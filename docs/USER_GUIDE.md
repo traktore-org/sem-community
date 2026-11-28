@@ -239,6 +239,10 @@ at once when **At least** is reached, the car is unplugged, the hour turns
 expensive, the peak limit is near, the home battery starts to feed the car,
 or the sun is gone.
 
+If SEM cannot read a price for a moment, a running session keeps going. It
+stops when the price is missing for most of five minutes. A new session does
+not start without a price; the card tells you SEM cannot read a price.
+
 After a restart of Home Assistant the car waits for the next plan before
 it charges this way again. Until then the mode works as before: spare sun
 by day, **At least** at night.
