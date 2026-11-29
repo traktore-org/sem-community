@@ -213,7 +213,8 @@ def test_the_rule_lives_in_one_place():
     assert "is_security_entity" in inspect.getsource(device_registry)
     src = inspect.getsource(pkg)
     # register_surplus_device, set_device_control_mapping, schedule_appliance
-    assert src.count("is_security_entity(hass") == 3
+    assert src.count("is_security_entity(hass") == 2
+    assert "_refuse_security_mapping(" in src   # the mapping service, #1443
     assert LDD.SECURITY_DOMAINS == frozenset({"camera", "alarm_control_panel", "siren"})
 
 

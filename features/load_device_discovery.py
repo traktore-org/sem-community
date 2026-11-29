@@ -193,6 +193,68 @@ def is_security_entity(hass: HomeAssistant, entity_id: Optional[str], *,
     return role == "security" or (role == "lock" and not chosen)
 
 
+#: (#1443) The keys of a control row that name an entity, and the service
+#: parameters that carry one (``{"entity_id": "<value>"}``).
+_CONTROL_ENTITY_KEYS: Final = ("entity", "entity_id", "control_entity", "switch_entity")
+_ENTITY_PARAMS: Final = ("entity_id", "entity")
+
+
+def is_security_service(service: Any) -> bool:
+    """(#1443) Is this service call one a security device answers?
+
+    A service control has no entity to judge, so its DOMAIN is judged: a
+    camera, an alarm panel, a siren or a lock is never switched by a load row,
+    whatever the user typed. (A lock service is refused outright: with no
+    entity there is no metadata that could mark it a child lock.)
+    """
+    domain = str(service or "").split(".", 1)[0].strip().lower()
+    return domain in SECURITY_DOMAINS or domain == LOCK_DOMAIN
+
+
+def _control_entities(control: Any) -> List[str]:
+    """Every entity id a control row names: its own keys, a service's
+    ``entity_id`` parameter values, and an ``entity_id`` in its data/target."""
+    if not isinstance(control, dict):
+        return []
+    found: List[str] = []
+
+    def _add(value: Any) -> None:
+        if isinstance(value, str) and "." in value:
+            found.append(value.strip())
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                _add(v)
+
+    for key in _CONTROL_ENTITY_KEYS:
+        _add(control.get(key))
+    if str(control.get("param") or "") in _ENTITY_PARAMS:
+        _add(control.get("shed_value"))
+        _add(control.get("restore_value"))
+    for holder in ("data", "target", "service_data"):
+        block = control.get(holder)
+        if isinstance(block, dict):
+            _add(block.get("entity_id"))
+    return found
+
+
+def is_security_control(hass: HomeAssistant, control: Any, *,
+                        chosen: bool = True) -> bool:
+    """(#1443) THE one question for a load row's control: does it reach a
+    security device? True when its service is a security service, or any
+    entity it names belongs to a security device.
+
+    One predicate for the control-mapping service, the saved-mapping check at
+    boot, the heat-pump relay fields and the load manager's write seam — the
+    same rule as :func:`is_security_entity`, applied to the whole row.
+    """
+    if not isinstance(control, dict):
+        return False
+    if is_security_service(control.get("service")):
+        return True
+    return any(is_security_entity(hass, entity, chosen=chosen)
+               for entity in _control_entities(control))
+
+
 class LoadDeviceDiscovery:
     """Auto-discover controllable devices for load management."""
 

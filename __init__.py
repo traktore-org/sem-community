@@ -4075,6 +4075,29 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     await _async_take_sems_own_files(hass, entry)
 
 
+def _refuse_security_mapping(hass, *, control_entity, control_type, service,
+                             param, shed_value, restore_value) -> None:
+    """(#1443) Raise when a control mapping would reach a security device.
+
+    One predicate (``is_security_control``) judges the whole row: the entity
+    of a switch mapping, the service DOMAIN of a service mapping (it has no
+    entity to judge) and any entity its parameters carry.
+    """
+    from .features.load_device_discovery import is_security_control
+    row = {
+        "type": control_type, "entity": control_entity or None,
+        "service": service if control_type == "service" else None,
+        "param": param, "shed_value": shed_value, "restore_value": restore_value,
+    }
+    if is_security_control(hass, row, chosen=True):
+        shown = control_entity or service or ""
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="security_device_not_a_load",
+            translation_placeholders={"entity": str(shown)},
+        )
+
+
 async def _async_take_sems_own_files(hass: HomeAssistant,
                                      entry: SEMConfigEntry) -> None:
     """(#935) Delete what SEM created, on removal. Never raises."""
@@ -5482,16 +5505,14 @@ async def _async_register_services(
         energy_sensor = call.data.get("energy_sensor")
         control_entity = call.data.get("control_entity", "")
         control_type = call.data.get("control_type", "switch")
-        # (#1419) A security device is never a load SEM may switch.
-        from .features.load_device_discovery import is_security_entity
-        if is_security_entity(hass, control_entity, chosen=True):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="security_device_not_a_load",
-                translation_placeholders={"entity": str(control_entity)},
-            )
-
         service = call.data.get("service")
+        # (#1419, #1443) A security device is never a load SEM may switch —
+        # by entity, by service domain, or by an entity in the service data.
+        _refuse_security_mapping(
+            hass, control_entity=control_entity, control_type=control_type,
+            service=service, param=call.data.get("param"),
+            shed_value=call.data.get("shed_value"),
+            restore_value=call.data.get("restore_value"))
 
         # Validate per control type: entity types need an entity; service needs a service.
         if control_type == "service":

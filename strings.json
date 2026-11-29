@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Warning level must be below the target peak limit — it is the early alert that the target is being approached.",
       "peak_emergency_not_above_target": "Emergency level must be above the target peak limit — otherwise SEM sheds loads before the limit it protects is even reached.",
       "heat_pump_partial_relays": "SG-Ready needs BOTH relay entities. Set both relays — or leave both empty and configure only the climate entity for climate-only setpoint boost.",
+      "heat_pump_security_device": "SEM never switches a camera, alarm, siren or lock. Choose another entity or service.",
       "deye_program_groups_incomplete": "All six Deye program groups must define time, SOC, and grid-charge entities.",
       "deye_work_mode_mapping_not_distinct": "Work Mode control needs two different options — one for Load First and one for Battery First. Pick both, and make sure they are not the same option.",
       "deye_force_charge_work_mode_invalid": "Choose which Work Mode SEM should use to force-charge the battery: Load First or Battery First.",

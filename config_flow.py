@@ -168,6 +168,19 @@ def _parse_service_data(raw) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+
+def _heat_pump_hits_security(hass, user_input) -> bool:
+    """(#1443) Do the heat pump's relay entities or its SG-Ready service name
+    a security device (camera, alarm panel, siren, lock)? SEM never switches
+    one, so the form says so instead of saving it."""
+    from .features.load_device_discovery import (
+        is_security_entity, is_security_service,
+    )
+    return any(
+        is_security_entity(hass, user_input.get(key), chosen=True)
+        for key in ("heat_pump_relay1_entity", "heat_pump_relay2_entity")
+    ) or is_security_service(user_input.get("heat_pump_sg_ready_service"))
+
 def _contact_values_missing(get) -> bool:
     """#801: a contact pointing at a VALUE entity (text/number/select) needs
     BOTH an ON and an OFF value.
@@ -4001,7 +4014,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             has_climate = bool(climate)
             service = (user_input.get("heat_pump_sg_ready_service") or "").strip()
             svc_data_raw = (user_input.get("heat_pump_sg_ready_service_data") or "").strip()
-            if has_one_relay and not has_climate and not service:
+            if _heat_pump_hits_security(self.hass, user_input):
+                errors["base"] = "heat_pump_security_device"
+            elif has_one_relay and not has_climate and not service:
                 errors["base"] = "heat_pump_partial_relays"
             elif _contact_values_missing(user_input.get):
                 errors["base"] = "heat_pump_contact_values_missing"
@@ -4200,7 +4215,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             climate = user_input.get("heat_pump_climate_entity")
             service = (user_input.get("heat_pump_sg_ready_service") or "").strip()
             svc_data_raw = (user_input.get("heat_pump_sg_ready_service_data") or "").strip()
-            if not ((relay1 and relay2) or climate or service):
+            if _heat_pump_hits_security(self.hass, user_input):
+                errors["base"] = "heat_pump_security_device"
+            elif not ((relay1 and relay2) or climate or service):
                 errors["base"] = "heat_pump_no_control"
             elif bool(relay1) ^ bool(relay2) and not (climate or service):
                 errors["base"] = "heat_pump_partial_relays"

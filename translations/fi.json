@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Varoitustason on oltava tavoitehuippurajan alapuolella – se on ennakkovaroitus siitä, että tavoitetta lähestytään.",
       "peak_emergency_not_above_target": "Hätätason on oltava tavoitehuippurajan yläpuolella – muuten SEM katkaisisi kuormia ennen kuin suojattava raja edes saavutetaan.",
       "heat_pump_partial_relays": "SG-Ready vaatii MOLEMMAT releentiteetit. Aseta molemmat releet — tai jätä molemmat tyhjiksi ja määritä vain ilmastointientiteetti pelkän ilmastoinnin asetusarvon boostia varten.",
+      "heat_pump_security_device": "SEM ei koskaan kytke kameraa, hälytintä, sireeniä tai lukkoa. Valitse toinen entiteetti tai palvelu.",
       "deye_program_groups_incomplete": "Kaikille kuudelle Deye-ohjelmaryhmälle on määritettävä aika-, SOC- ja verkkolataus-entiteetit.",
       "deye_work_mode_mapping_not_distinct": "Work Mode -ohjaus tarvitsee kaksi eri vaihtoehtoa – yhden Load First- ja yhden Battery First -tilalle. Valitse molemmat, älä samaa kahdesti.",
       "deye_force_charge_work_mode_invalid": "Valitse, mitä Work Mode -tilaa SEM käyttää akun pakkolataukseen: Load First vai Battery First.",

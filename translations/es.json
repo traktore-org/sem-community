@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "El nivel de aviso debe ser inferior al límite de pico objetivo: es la alerta temprana de que se está acercando al objetivo.",
       "peak_emergency_not_above_target": "El nivel de emergencia debe ser superior al límite de pico objetivo; de lo contrario, SEM desconectaría cargas antes de alcanzar el límite que protege.",
       "heat_pump_partial_relays": "SG-Ready necesita AMBAS entidades de relé. Configure los dos relés — o deje ambos vacíos y configure solo la entidad climate para el boost de consigna en modo solo-climate.",
+      "heat_pump_security_device": "SEM nunca conmuta una cámara, una alarma, una sirena ni una cerradura. Elija otra entidad u otro servicio.",
       "deye_program_groups_incomplete": "Los seis grupos de programa de Deye deben definir hora, SOC y entidades de carga desde red.",
       "deye_work_mode_mapping_not_distinct": "El control de Work Mode necesita dos opciones distintas: una para Load First y otra para Battery First. Elija ambas y que no sean la misma.",
       "deye_force_charge_work_mode_invalid": "Elija con qué Work Mode debe SEM forzar la carga de la batería: Load First o Battery First.",

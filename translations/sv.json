@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Varningsnivån måste ligga under den målsatta toppgränsen – den är den tidiga varningen om att målet närmar sig.",
       "peak_emergency_not_above_target": "Nödnivån måste ligga över den målsatta toppgränsen – annars kopplar SEM bort laster innan gränsen den skyddar ens nås.",
       "heat_pump_partial_relays": "SG-Ready kräver BÅDA reläentiteterna. Ange båda reläerna — eller lämna båda tomma och konfigurera endast klimatentiteten för börvärdesboost i klimatläge.",
+      "heat_pump_security_device": "SEM kopplar aldrig en kamera, ett larm, en siren eller ett lås. Välj en annan entitet eller tjänst.",
       "deye_program_groups_incomplete": "Alla sex Deye-programgrupper måste ha entiteter för tid, SOC och nätladdning.",
       "deye_work_mode_mapping_not_distinct": "Work Mode-styrning kräver två olika alternativ – ett för Load First och ett för Battery First. Välj båda, och inte samma två gånger.",
       "deye_force_charge_work_mode_invalid": "Välj vilket Work Mode SEM ska använda för att tvångsladda batteriet: Load First eller Battery First.",
