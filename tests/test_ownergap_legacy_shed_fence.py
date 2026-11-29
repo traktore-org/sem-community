@@ -53,7 +53,8 @@ def _lm():
     lm._devices = {
         WB: {"device_type": "ev_charger", "start_stop_entity": WALLBOX_SWITCH,
              "power_entity": WALLBOX_POWER},
-        PLUG: {"switch_entity": PLUG_SWITCH, "friendly_name": "Plug"},
+        PLUG: {"switch_entity": PLUG_SWITCH, "friendly_name": "Plug",
+                "control_mode": "peak_only"},   # the user turned SEM control on (#1419)
     }
     return lm
 

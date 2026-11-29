@@ -32,20 +32,24 @@ _ADDRESS = re.compile(
 _ALIAS = re.compile(r"\bha-(?:" + "|".join(("pr" + "od", "te" + "st", "ri" + "g")) + r")\b")
 _PRIVATE_DOMAIN = re.compile(r"\.home\.arpa\b|traktore" + r"\.(?:org|ch|com)\b")
 
-SKIP_NAMES = {"CLAUDE.md"}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", ".pytest_cache"}
+SKIP_NAMES = {"CLAUDE.md", ".mcp.json"}  # local, gitignored files
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", ".pytest_cache", ".claude", "graphify-out", "tmp"}
 
 
 def _files() -> list[Path]:
+    # The local test layout is a copy without .git: ask the source checkout
+    # (SEM_SRC) which files are tracked, so local ignored files never count.
+    src = os.environ.get("SEM_SRC")
     try:
         out = subprocess.run(
-            ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True,
-            check=True, text=True).stdout
-        return [ROOT / p for p in out.split("\0") if p]
+            ["git", "ls-files", "-z"], cwd=src if src and (Path(src) / ".git").exists() else ROOT,
+            capture_output=True, check=True, text=True).stdout
+        return [ROOT / p for p in out.split("\0") if p and (ROOT / p).exists()]
     except (OSError, subprocess.CalledProcessError):
         found = []
         for dirpath, dirnames, filenames in os.walk(ROOT):
-            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS
+                            and not (d.startswith(".") and d != ".github")]  # local tool dirs
             found += [Path(dirpath) / f for f in filenames]
         return found
 
