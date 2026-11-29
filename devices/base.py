@@ -211,6 +211,24 @@ class DeviceStatus:
     activation_count: int = 0
 
 
+def _names_security_entity(hass: Any, payload: dict) -> bool:
+    """(#1443) Does this service payload name an entity of a camera, alarm
+    panel or siren device? Never raises: an unreadable registry decides
+    nothing here (the load manager's own seam judges loads separately)."""
+    if hass is None:
+        return False
+    raw = payload.get("entity_id")
+    entities = raw if isinstance(raw, (list, tuple)) else [raw]
+    try:
+        from ..features.load_device_discovery import is_security_entity
+        return any(
+            isinstance(e, str) and "." in e
+            and is_security_entity(hass, e, chosen=True)
+            for e in entities)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class ControllableDevice(SetpointMemoMixin, ABC):
     """Base class for all controllable devices in the surplus management system.
 
@@ -1095,6 +1113,17 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         withheld. Returns True when the command actually went to hardware.
         """
         payload = dict(data or {})
+        # (#1443) A camera, an alarm panel or a siren is never written by SEM,
+        # whoever configured the entity (a heat-pump relay field saved before
+        # the options flow checked it). Judged by the device's own domains —
+        # a lock is not refused here: a charger's cable lock is a charger's.
+        if _names_security_entity(getattr(self, "hass", None), payload):
+            log_on_change(
+                _LOGGER, f"security:send:{getattr(self, 'device_id', '')}:{domain}.{service}",
+                logging.WARNING,
+                "SEM will not send %s.%s to a security device (#1443)",
+                domain, service)
+            return False
         # (#1039) A select takes the option it LISTS, never the label HA
         # shows for it (``max_charge``, not "Max charge"). Mapped here, before
         # the observer record, so what SEM WOULD send is what it would send.
@@ -1105,7 +1134,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
                 payload["option"])
         # (#1079) Another party steers this device and the user said SEM
         # yields: nothing goes out. The failsafe arming is the one
-        # exception — it does not steer, it keeps the box's own safety net
+        # exception (2.3.0 review: confirmed deliberate, pinned by
+        # tests/test_1079_external_control.py — do not close it) — it does not steer, it keeps the box's own safety net
         # set, and withholding it would let that net lapse. A device nobody
         # told is a device that acts (same default as observer_mode).
         # (#1381) The phase guard's own stop is the one write that goes

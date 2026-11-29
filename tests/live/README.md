@@ -30,7 +30,7 @@ that the dashboard actually reads.
   capture the repro as a live test, fix until it passes.
 
 Never run against HA-PROD. `lib.sh` refuses mutating helpers against
-the PROD host (`10.10.20.150`) unless `TESTS_LIVE_ALLOW_PROD=1` is
+the PROD host (`HA_PROD_HOST`) unless `TESTS_LIVE_ALLOW_PROD=1` is
 set explicitly.
 
 ## Running
@@ -47,8 +47,10 @@ bash tests/live/test_deadline_reset.sh
 
 Requirements on your machine:
 - `~/.config/sem/tokens.env` with `HA_TEST_TOKEN=...`
-- ssh config aliases for `ha-test` (10.10.20.46) — used by helpers that
-  read HA's local clock to compute relative times correctly.
+- `~/.config/sem/hosts.env` with `HA_TEST_HOST`, `HA_PROD_HOST`,
+  `HA_TEST_SSH` and `HA_PROD_SSH` (host addresses and ssh aliases; never
+  committed). The ssh alias is used by helpers that read HA's local clock
+  to compute relative times correctly.
 - HA-TEST reachable on its admin port.
 
 ## Writing a new test

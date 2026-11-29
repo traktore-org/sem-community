@@ -35,6 +35,10 @@ _DARK = ("unavailable", "unknown", "")
 
 KIND_SWITCH = "switch"
 KIND_SETPOINT = "setpoint"
+#: (#1443) A load shed through a SERVICE call (``<brand>.set_current`` with a shed
+#: value): there is no entity state to check, so the record holds the call
+#: that puts it back.
+KIND_SERVICE = "service"
 
 # What a resolve() says to do with one record.
 RESTORE, DROP, WAIT = "restore", "drop", "wait"
@@ -48,6 +52,8 @@ def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, s
     restore) or ``(WAIT, None)`` while the entity is not readable yet — right
     after a start its integration may not be up, and that is not "changed".
     """
+    if rec.get("kind") == KIND_SERVICE:
+        return _resolve_service(rec)
     raw = None if state is None else str(getattr(state, "state", "")).lower()
     if raw is None or raw in _DARK:
         return WAIT, None
@@ -57,6 +63,19 @@ def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, s
     if raw in _ON or raw != "off" or not rec.get("found_on"):
         return DROP, None
     return RESTORE, (rec.get("domain", "switch"), "turn_on", {"entity_id": entity})
+
+
+def _resolve_service(rec: Dict[str, Any]):
+    """(#1443) A service record has no state to compare with, so it is acted
+    on while it is fresh and dropped once it is older than ``STALE_AFTER``: a
+    day-old "set 16 A" could undo what somebody set since."""
+    domain, service, data = rec.get("domain"), rec.get("service"), rec.get("data")
+    if not domain or not service or not isinstance(data, dict):
+        return DROP, None
+    age = age_of(rec)
+    if age is None or age > STALE_AFTER:
+        return DROP, None
+    return RESTORE, (str(domain), str(service), dict(data))
 
 
 def _resolve_setpoint(rec: Dict[str, Any], entity: str, raw: str):
@@ -80,6 +99,14 @@ def make_record(kind: str, domain: str, entity: str, *, found_on: bool = False,
     return {"kind": kind, "domain": domain, "entity": entity,
             "found_on": bool(found_on), "found": found,
             "shed_value": shed_value, "at": dt_util.now().isoformat()}
+
+
+def make_service_record(domain: str, service: str,
+                        data: Dict[str, Any]) -> Dict[str, Any]:
+    """(#1443) The record written before a shed through a service call."""
+    return {"kind": KIND_SERVICE, "domain": domain, "service": service,
+            "data": dict(data), "entity": f"{domain}.{service}",
+            "at": dt_util.now().isoformat()}
 
 
 def age_of(rec: Dict[str, Any]) -> Optional[timedelta]:

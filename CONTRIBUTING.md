@@ -256,7 +256,7 @@ Bash + `curl` against a real Home Assistant instance. Reach for these when:
 - A unit test would pass but the live behaviour is what you actually care about
 - You want a forever sentinel against a regression class
 
-Live tests run against `HA-TEST` by default and **refuse to mutate `HA-PROD`** (`10.10.20.150`) unless `TESTS_LIVE_ALLOW_PROD=1` is set explicitly. See `tests/live/README.md` for the helpers and conventions.
+Live tests run against `HA-TEST` by default and **refuse to mutate `HA-PROD`** (the host in `HA_PROD_HOST`) unless `TESTS_LIVE_ALLOW_PROD=1` is set explicitly. See `tests/live/README.md` for the helpers and conventions.
 
 ### Scenario harness (`tests/scenarios/*.yaml`)
 

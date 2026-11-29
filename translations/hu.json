@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "A figyelmeztetési szintnek a cél csúcsteljesítmény-korlát alatt kell lennie – ez a korai jelzés, hogy a cél közeledik.",
       "peak_emergency_not_above_target": "A vészszintnek a cél csúcsteljesítmény-korlát fölött kell lennie – különben a SEM már azelőtt lekapcsolna fogyasztókat, hogy a védett korlátot elérné.",
       "heat_pump_partial_relays": "Az SG-Ready MINDKÉT relé entitást igényli. Állítsa be mindkét relét — vagy hagyja mindkettőt üresen, és csak a climate entitást konfigurálja a kizárólag climate alapú célhőmérséklet-emeléshez.",
+      "heat_pump_security_device": "A SEM soha nem kapcsol kamerát, riasztót, szirénát vagy zárat. Válasszon másik entitást vagy szolgáltatást.",
       "deye_program_groups_incomplete": "Mind a hat Deye programcsoportnak meg kell adnia az idő-, SOC- és hálózati töltés entitásokat.",
       "deye_work_mode_mapping_not_distinct": "A Work Mode vezérléshez két különböző opció kell – egy a Load First és egy a Battery First számára. Válassza ki mindkettőt, és ne ugyanazt kétszer.",
       "deye_force_charge_work_mode_invalid": "Válassza ki, melyik Work Mode móddal töltse a SEM kényszerítve az akkumulátort: Load First vagy Battery First.",
@@ -2159,7 +2160,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatizálások régi töltési mód neveket használnak",
-      "description": "A SEM töltési módjai most: Nap, Nap + tarifa, Most és Ki. A Home Assistant elutasítja a régi neveket a select.select_option hívásban, és a régi névre szóló eseményindító már nem indul. Módosítsd ezeket: {uses} A SEM a legtöbb helyet megtalálja. Ellenőrizd a blueprinteket és a felületen kívül készült automatizálásokat is."
+      "description": "A SEM töltési módjai most: Nap, Nap + tarifa, Most és Ki. A Home Assistant elutasítja a régi neveket a select.select_option hívásban, és a régi névre szóló eseményindító már nem indul. Módosítsd ezeket: {uses} A SEM a legtöbb helyet megtalálja. Ellenőrizd a blueprinteket és a felületen kívül készült automatizálásokat is. A SEM azokat az automatizálásokat, szkripteket és csomagokat is olvassa, amelyeket a Home Assistant nem töltött be. Nem látja a sablonban részekből összerakott opciónevet: ellenőrizd ezeket kézzel."
     },
     "shared_meter_two_prices": {
       "title": "Egy mérő két árral: {meter}",

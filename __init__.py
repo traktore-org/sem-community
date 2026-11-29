@@ -3758,14 +3758,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     # automations or scripts are reloaded.
     from homeassistant.helpers.event import async_call_later as _later_d19
     from homeassistant.helpers.start import async_at_started as _at_started_d19
-    from .coordinator.old_mode_names import check_old_mode_uses
+    from .coordinator.old_mode_names import async_check_old_mode_uses
+
+    async def _async_check_old_mode_names() -> None:
+        try:
+            await async_check_old_mode_uses(hass)
+        except Exception as err:  # noqa: BLE001 — a Repair never breaks setup
+            _LOGGER.debug("old charge mode names check failed: %s", err)
 
     @callback
     def _check_old_mode_names(_arg=None) -> None:
-        try:
-            check_old_mode_uses(hass)
-        except Exception as err:  # noqa: BLE001 — a Repair never breaks setup
-            _LOGGER.debug("old charge mode names check failed: %s", err)
+        hass.async_create_task(_async_check_old_mode_names())
 
     @callback
     def _schedule_old_mode_check(_h=None) -> None:
@@ -4075,6 +4078,29 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     await _async_take_sems_own_files(hass, entry)
 
 
+def _refuse_security_mapping(hass, *, control_entity, control_type, service,
+                             param, shed_value, restore_value) -> None:
+    """(#1443) Raise when a control mapping would reach a security device.
+
+    One predicate (``is_security_control``) judges the whole row: the entity
+    of a switch mapping, the service DOMAIN of a service mapping (it has no
+    entity to judge) and any entity its parameters carry.
+    """
+    from .features.load_device_discovery import is_security_control
+    row = {
+        "type": control_type, "entity": control_entity or None,
+        "service": service if control_type == "service" else None,
+        "param": param, "shed_value": shed_value, "restore_value": restore_value,
+    }
+    if is_security_control(hass, row, chosen=True):
+        shown = control_entity or service or ""
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="security_device_not_a_load",
+            translation_placeholders={"entity": str(shown)},
+        )
+
+
 async def _async_take_sems_own_files(hass: HomeAssistant,
                                      entry: SEMConfigEntry) -> None:
     """(#935) Delete what SEM created, on removal. Never raises."""
@@ -4089,15 +4115,20 @@ async def _async_take_sems_own_files(hass: HomeAssistant,
             if e.entry_id != entry.entry_id
         ]
         labels = 0
+        repairs = 0
+        resources: list = []
         if not remaining:
             stores += await cleanup.async_delete_stores(
                 hass, cleanup.install_wide_store_keys())
             # (#1428) SEM's labels are install-wide too; this entry's rows
             # still carry them (HA clears the rows after this hook)
             labels = cleanup.delete_own_labels(hass, [entry.entry_id])
-        repairs = cleanup.delete_repairs(hass)
-        resources = await cleanup.async_deregister_resources(hass)
-        cleanup.dismiss_notifications(hass)   # (#1428)
+            # (#1444) Repairs, the card resource row and the notifications
+            # are install-wide as well: a second entry still needs the cards
+            # and its own Repairs, so they go with the LAST entry only.
+            repairs = cleanup.delete_repairs(hass)
+            resources = await cleanup.async_deregister_resources(hass)
+            cleanup.dismiss_notifications(hass)   # (#1428)
         # (#1428) Entities and SEM's device go with the config entry (Home
         # Assistant removes the entry's registry rows). What stays is the
         # user's by design — say so where a person looks.
@@ -5477,16 +5508,14 @@ async def _async_register_services(
         energy_sensor = call.data.get("energy_sensor")
         control_entity = call.data.get("control_entity", "")
         control_type = call.data.get("control_type", "switch")
-        # (#1419) A security device is never a load SEM may switch.
-        from .features.load_device_discovery import is_security_entity
-        if is_security_entity(hass, control_entity, chosen=True):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="security_device_not_a_load",
-                translation_placeholders={"entity": str(control_entity)},
-            )
-
         service = call.data.get("service")
+        # (#1419, #1443) A security device is never a load SEM may switch —
+        # by entity, by service domain, or by an entity in the service data.
+        _refuse_security_mapping(
+            hass, control_entity=control_entity, control_type=control_type,
+            service=service, param=call.data.get("param"),
+            shed_value=call.data.get("shed_value"),
+            restore_value=call.data.get("restore_value"))
 
         # Validate per control type: entity types need an entity; service needs a service.
         if control_type == "service":
@@ -6751,10 +6780,22 @@ async def _async_register_phase_services(
                 or (target_entry.data or {}).get("ev_chargers")
                 or []
             )
+            # (#1381 S11) "now" is the user's own Now, and it has an end:
+            # started here through the same one function the select and the
+            # voice intents use. It is NOT stored as the untimed always_max
+            # (that is the old name's "until full" and stays what it was).
+            _now_ids: list[str] = []
+            _incoming = []
+            for _c in options["ev_chargers"]:
+                if (isinstance(_c, dict) and _c.get("id")
+                        and str(_c.get("charge_mode") or "") == "now"):
+                    _now_ids.append(str(_c["id"]))
+                    _c = {k: v for k, v in _c.items() if k != "charge_mode"}
+                _incoming.append(_c)
             options = {
                 **options,
                 "ev_chargers": _merge_ev_chargers_by_id(
-                    existing_list, options["ev_chargers"]),
+                    existing_list, _incoming),
             }
             # (#1412) a phase switch value its number cannot take
             _refused = _phase_values_refusal(
@@ -6765,6 +6806,16 @@ async def _async_register_phase_services(
                     translation_key="phase_switch_value_out_of_range",
                     translation_placeholders={"reason": _refused},
                 )
+            # started once the charger payload has passed its own checks
+            if _now_ids:
+                _coord = getattr(target_entry, "runtime_data", None)
+                if _coord is None or not hasattr(_coord, "start_user_now"):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="set_option_no_entry",
+                    )
+                for _cid in _now_ids:
+                    _coord.start_user_now(_cid)
 
         # (#1204) The Config card sends one battery's edit of a per-battery
         # list, by its place in the battery order the card read. It goes to

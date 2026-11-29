@@ -410,7 +410,7 @@ class ForceChargeNowIntent(intent.IntentHandler):
         # marked so, it runs an Off or paused charger for these minutes and
         # the charger is Off or paused again after. An unmarked force left
         # Off alone while the speech said "Charging now".
-        coordinator.set_plan_override(charger_id, "force", minutes, user_now=True)
+        coordinator.start_user_now(charger_id, minutes)
         response.response_type = intent.IntentResponseType.ACTION_DONE
         response.async_set_speech(f"Charging now, for {minutes} minutes.")
         return response
@@ -621,8 +621,7 @@ class ChargeNowUntilIntent(intent.IntentHandler):
         if minutes is None:
             response.async_set_speech("Say a time, such as 7 o'clock, or say full.")
             return response
-        coordinator.set_plan_override(
-            charger_id, "force", minutes, user_now=True, fixed_end=True)
+        coordinator.start_user_now(charger_id, minutes, fixed_end=True)
         end = (dt_util.now() + timedelta(minutes=minutes)).strftime("%H:%M")
         response.response_type = intent.IntentResponseType.ACTION_DONE
         response.async_set_speech(f"Charging now, until {end}." + _watch_only_note(coordinator))

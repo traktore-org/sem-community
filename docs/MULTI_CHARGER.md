@@ -361,6 +361,17 @@ Every command to a charger goes through one chain and one seam
   its turn (the first car's draw is reserved).
 - The hand-back record, its back-off and its failure count live with the
   charger's EV session state and survive a restart; an unplug ends them.
+- The hand-back record is written to disk the moment it is made or
+  released, not on the 120-second save: a crash right after a stop still
+  leaves a record to undo it.
+- A charger another party steers gets no command from SEM, with three
+  deliberate exceptions: the phase guard's own stop and its hand-back (the
+  fuse comes first), and the failsafe arming (`set_failsafe`). The failsafe
+  does not steer; it keeps the box's own safety net set, and withholding it
+  would let that net lapse (#1079). Pinned by
+  `tests/test_1079_external_control.py`.
+- A load row never writes to a charger's own entity or service: one fence
+  (`_charger_fenced`) covers every load write, the legacy switch rows too.
 - The user's mode reaches the loop as one stored strategy per charger
   (four modes + battery help → six strategies), read through
   `effective_charge_mode_for` like before.

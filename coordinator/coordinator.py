@@ -6422,14 +6422,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             if _owner.after_charger_cycle(
                                     self, cid, adapter, view.power, _pg_reason,
                                     yielded=_yielded, now=time.time()):
-                                self._save_ev_session_state()
+                                await self._flush_guard_stops()
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
                                           "for %s: %s", cid, e)
                 # (#1381) one charger per cycle gets its guard stop undone
                 from . import charger_owner as _owner_step
                 try:
-                    await _owner_step.fleet_step(self, now=time.time())
+                    if await _owner_step.fleet_step(self, now=time.time()):
+                        await self._flush_guard_stops()
                 except Exception as e:  # noqa: BLE001 — never breaks the cycle
                     _LOGGER.error("phase guard hand-back failed: %s", e)
                 self._save_ev_session_state()
@@ -6563,10 +6564,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # a hand-back failure is not an EV control error and never
                 # skips the save
                 try:
-                    _owner.after_charger_cycle(
+                    _changed = _owner.after_charger_cycle(
                         self, cid, adapter, view.power, _pg_reason,
                         yielded=self._yields_charger(cid), now=time.time())
-                    await _owner.fleet_step(self, now=time.time())
+                    _changed = bool(
+                        await _owner.fleet_step(self, now=time.time())) or _changed
+                    if _changed:
+                        await self._flush_guard_stops()
                 except Exception as e:  # noqa: BLE001 — never breaks the cycle
                     _LOGGER.error("phase guard hand-back failed: %s", e)
                 self._save_ev_session_state()
@@ -12886,41 +12890,74 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return {}
         return out
 
+    #: (#1381) the longest automatic "Now": a plan block that starts
+    #: tomorrow must not hold a car at full power all day. A time the user
+    #: chooses is honoured as set (up to the override's own 24 h bound).
+    NOW_AUTO_MAX_MINUTES = 8 * 60
+    NOW_DEFAULT_MINUTES = 120
+
     def now_minutes_for(self, cid: str, now=None) -> int:
         """(#1381 S11) How long "Now" runs when the user picks it: until the
         plan's next block for this charger starts, else two hours — never
         until the plan ends (#1424: pressed by day, that held a Sun charger
-        at full power until morning). 1–1440 minutes (the override's own
-        bounds).
+        at full power until morning). 1 to 480 minutes: an automatic end
+        is never longer than eight hours; a time the user names goes
+        through ``start_user_now(minutes=...)`` instead.
 
         Owner's rule: Now ends at the next plan block (or a time the user
         chooses). (#1381 D22) "Next block" is THIS charger's car's next
         block only; a block already running is not "next", and without one
         Now runs 120 minutes — never to the end of another device's block
-        (a battery block ending at 06:00 kept a car at full power ~13 h)."""
-        now = now or dt_util.utcnow()
+        (a battery block ending at 06:00 kept a car at full power ~13 h).
+
+        Never raises: a plan it cannot read (a naive or garbled timestamp)
+        gives the 120-minute default, and says so once."""
+        try:
+            return self._now_minutes_from_plan(cid, now)
+        except Exception:  # noqa: BLE001 — Now must start, plan or no plan
+            if not getattr(self, "_now_plan_warned", False):
+                self._now_plan_warned = True
+                _LOGGER.warning(
+                    "Now: the plan could not be read; using %d minutes",
+                    self.NOW_DEFAULT_MINUTES, exc_info=True)
+            return self.NOW_DEFAULT_MINUTES
+
+    def _now_minutes_from_plan(self, cid: str, now=None) -> int:
+        now = dt_util.as_utc(now) if now is not None else dt_util.utcnow()
         plan = getattr(self, "_energy_plan_shadow", None)
-        starts, ends = [], []
+        starts = []
         if isinstance(plan, dict):
             for b in plan.get("blocks") or ():
-                if not isinstance(b, dict):
+                if not isinstance(b, dict) or b.get("id") != f"ev:{cid}":
                     continue
                 try:
                     bs = dt_util.parse_datetime(str(b.get("start")))
-                    be = dt_util.parse_datetime(str(b.get("end")))
                 except (TypeError, ValueError):
                     continue
-                if bs is None or be is None:
+                if bs is None:
                     continue
-                if be > now:
-                    ends.append(be)
-                if b.get("id") == f"ev:{cid}" and bs > now:
+                # a naive timestamp is the HA time zone's wall clock
+                bs = dt_util.as_utc(bs)
+                if bs > now:
                     starts.append(bs)
-        target = min(starts) if starts else None
-        if target is None:
-            return 120
-        minutes = int((target - now).total_seconds() // 60)
-        return max(1, min(24 * 60, minutes))
+        if not starts:
+            return self.NOW_DEFAULT_MINUTES
+        minutes = int((min(starts) - now).total_seconds() // 60)
+        return max(1, min(self.NOW_AUTO_MAX_MINUTES, minutes))
+
+    def start_user_now(self, cid: str, minutes: Optional[int] = None, *,
+                       fixed_end: bool = False) -> int:
+        """(#1381 S11, #1430) THE one way a user's own Now starts: the plan
+        override "force", marked as the user's (it lifts a standing Off or a
+        pause until it ends). The mode select, ``set_option`` with
+        ``charge_mode: now`` and the voice intents all call this, so the same
+        word ends the same way on every route. ``minutes`` None = the
+        automatic end (``now_minutes_for``); a number is a time the user
+        chose. Returns the minutes used."""
+        used = self.now_minutes_for(cid) if minutes is None else int(minutes)
+        self.set_plan_override(cid, "force", used, user_now=True,
+                               fixed_end=fixed_end)
+        return used
 
     def _now_follow_car(self, cid: str, car_absent: Optional[bool]) -> None:
         """(#1381 D22/D30) A charger force waits for its car, then ends when
@@ -18056,6 +18093,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001
             _LOGGER.debug("restore_timers failed, skipping timer rebase", exc_info=True)
         self._ev_last_change_time = None
+
+    async def _flush_guard_stops(self) -> None:
+        """(2.3.0 review) A guard-stop record was made, changed or released:
+        write it to disk NOW. ``_save_ev_session_state`` only sets it in
+        memory and the disk write is throttled to 120 s, so a hard crash in
+        that window left a yielded charger stopped with no record to undo.
+        Only these changes pay for a write; every other session value keeps
+        the throttle."""
+        if not self._storage:
+            return
+        self._save_ev_session_state()
+        try:
+            await self._storage.async_save_daily()
+        except Exception as e:  # noqa: BLE001 — a failed write never breaks the cycle
+            _LOGGER.warning("Could not save the guard-stop record now: %s", e)
 
     def _save_ev_session_state(self) -> None:
         """Persist EV session state to storage."""

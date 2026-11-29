@@ -591,7 +591,7 @@ class TestTheHouseAxisIsHouseLevel:
 
 - [x] **Step 1: Suite + lint.** `semtest tests/ -q -rf` green; `/tmp/venv-ci/bin/ruff check .` clean; push and wait for CI on PR #965.
 
-- [x] **Step 2: The same live episode, on the new layering.** Deploy (`SRC=/home/sem/sem-arc-921 ~/bin/sem-deploy-175.sh`), stage export through the split-pair override (`grid_import_power_entity` → the 6000 W entity, `grid_export_power_entity` → the 0 W entity, **both**, then reload the entry — see `reference_175_harness.md`), hold the feed-in at −0.05, `export_guard_enabled: true`, `export_guard_engage_s: 60`. Read the rig's own surfaces with `~/bin/sem-sim-compress.sh 10.10.20.175 18.0 20`. Expect exactly what the first build produced, from the new seam:
+- [x] **Step 2: The same live episode, on the new layering.** Deploy (`SRC=/home/sem/sem-arc-921 ~/bin/sem-deploy-175.sh`), stage export through the split-pair override (`grid_import_power_entity` → the 6000 W entity, `grid_export_power_entity` → the 0 W entity, **both**, then reload the entry — see `reference_175_harness.md`), hold the feed-in at −0.05, `export_guard_enabled: true`, `export_guard_engage_s: 60`. Read the rig's own surfaces with `~/bin/sem-sim-compress.sh <rig-host> 18.0 20`. Expect exactly what the first build produced, from the new seam:
 
 ```
 WOULD export_guard    limit_export     | export cut holding — the meter is closed

@@ -69,6 +69,21 @@ The third stable release of the 2.x line. Needs Home Assistant 2026.8.0 or newer
 
 Fixed since 2.2: a battery night charge that never started when the night was short; a charge source that stayed on "solar only"; counters that stepped back inside a day; an idle load holding back sun it could not use; "Start now" holding full power too long; and a Powerwall reserve kept after a stop.
 
+### 🔒 Privacy and safety (found by the release review)
+
+- 🐛 **A load never switches a charger's own plug** (#1445). An old load row on a wallbox switch is now refused, on shed and on restore.
+- 🐛 **A charger SEM stopped keeps its record after a crash** (#1445). The record is saved at once, not within two minutes.
+- 🧪 **The charger-write check sees more call types** (#1445). It now flags entity writes and service names built at run time.
+- 🐛 **Now ends the same way everywhere** (#1446). Select, `set_option` and voice: next plan block, 8 hours at most, or your time.
+- 🐛 **A plan time without a time zone no longer stops Now** (#1446). Now starts with 2 hours if the plan cannot be read.
+- 🐛 **The old-name Repair reads more** (#1446). It finds renamed selects and automations Home Assistant did not load, and says what it cannot see.
+- 🔒 **The diagnostics file hides addresses, host names and emails** (#1442). One scrubber covers config, options and logs, your own entity ids included.
+- 🐛 **Security devices stay out of load rows** (#1443). Service mappings, heat pump relays and load writes now refuse a camera, alarm, siren or lock.
+- 🐛 **A load shed by a service call comes back after a restart** (#1443). Its undo call is saved first, and the shed re-checks your opt-in.
+- 🐛 **The upgrade pin covers only loads SEM controlled** (#1443). A dashboard priority or goal alone no longer turns peak shedding on for a device.
+- 🐛 **Removing one of two SEM entries keeps the other's Repairs and cards** (#1444).
+
+
 # [2.3.0-beta.31] — 28.11.2026
 
 - 📝 **The thin-sun reason says "cover", not "pay"** (#1440). "The house battery can cover part of this charge", in all 16 languages.

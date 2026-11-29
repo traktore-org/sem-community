@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Advarselsniveauet skal være under den målsatte spidsgrænse – det er den tidlige advarsel om, at målet nærmer sig.",
       "peak_emergency_not_above_target": "Nødniveauet skal være over den målsatte spidsgrænse – ellers ville SEM afbryde forbrug, før den beskyttede grænse overhovedet nås.",
       "heat_pump_partial_relays": "SG-Ready kræver BEGGE relæentiteter. Angiv begge relæer — eller lad begge stå tomme og konfigurer kun klimaentiteten til setpunkt-boost i klima-kun-tilstand.",
+      "heat_pump_security_device": "SEM skifter aldrig et kamera, en alarm, en sirene eller en lås. Vælg en anden entitet eller tjeneste.",
       "deye_program_groups_incomplete": "Alle seks Deye programgrupper skal angive tid, SOC og netopladnings-entiteter.",
       "deye_work_mode_mapping_not_distinct": "Work Mode-styring kræver to forskellige valg – ét til Load First og ét til Battery First. Vælg begge, og ikke det samme to gange.",
       "deye_force_charge_work_mode_invalid": "Vælg hvilken Work Mode SEM skal bruge til tvangsopladning af batteriet: Load First eller Battery First.",
@@ -2159,7 +2160,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatiseringer bruger gamle navne på ladetilstand",
-      "description": "SEM's ladetilstande hedder nu Sol, Sol + tarif, Nu og Fra. Home Assistant afviser de gamle navne i select.select_option, og en udløser på et gammelt navn udløses ikke længere. Ret disse: {uses} SEM finder de fleste steder. Tjek også blueprints og automatiseringer lavet uden for brugerfladen."
+      "description": "SEM's ladetilstande hedder nu Sol, Sol + tarif, Nu og Fra. Home Assistant afviser de gamle navne i select.select_option, og en udløser på et gammelt navn udløses ikke længere. Ret disse: {uses} SEM finder de fleste steder. Tjek også blueprints og automatiseringer lavet uden for brugerfladen. SEM læser også automatiseringer, scripts og pakker, som Home Assistant ikke indlæste. Den kan ikke se et valgnavn, der er sat sammen af dele i en skabelon: tjek dem selv."
     },
     "shared_meter_two_prices": {
       "title": "Én måler med to priser: {meter}",

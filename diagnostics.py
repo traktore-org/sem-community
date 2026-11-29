@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .utils.redact import collect_values, own_id_maps, scrub_payload, scrub_text
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import presence_of, presence_summary
 from .features.device_axes import has_control_handle, may_actuate, user_hands_off
@@ -821,7 +822,7 @@ async def async_get_config_entry_diagnostics(
     _box_stand_ins: dict = {}
     detection = redact_box_names(detection, in_ids=True, stand_ins=_box_stand_ins)
 
-    return {
+    payload = {
         "detection": detection,
         # (#923) the module verdict the platforms and the dashboard were built on
         "install_modules": presence_summary(presence_of(coordinator)),
@@ -1062,3 +1063,17 @@ async def async_get_config_entry_diagnostics(
         "foreign_logs": _foreign_logs(hass),
         "pacing_actuation": await _pacing_actuation(hass, coordinator),
     }
+    # (#1442) One scrubber over the whole file — config, options and the log
+    # lines alike. The ids the config section hides are hidden in the logs
+    # too, and addresses, hosts, emails and tokens go wherever they sit.
+    own_ids = collect_values(
+        {"data": dict(entry.data), "options": dict(entry.options)},
+        REDACT_CONFIG_KEYS)
+    # The detection block carries the entity ids a replay needs to rebuild
+    # the install (``diag_to_capture``), so the stand-in for the user's own
+    # ids is applied to the log lines only, where nothing replays them.
+    log_maps = own_id_maps(own_ids)
+    for key in ("recent_logs", "foreign_logs"):
+        payload[key] = [scrub_text(line, _maps=log_maps)
+                        for line in payload[key]]
+    return scrub_payload(payload)

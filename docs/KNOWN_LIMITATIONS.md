@@ -26,7 +26,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Easee sensors not found. | See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#car-charging). |
 | One car per charger. Two cars on one charger make % targets and the virtual SOC wrong. | Use a kWh target. Taper detection still stops a full car. |
 | Without a car charge-level sensor, the % target uses an estimate. | Set the car charge-level sensor on the charger. |
-| Now from **Charge now** ends at the plan's next block. With no plan, it ends after 2 hours. | Pick a time or **until full** on the charger. |
+| Now from **Charge now** ends at the plan's next block, after 8 hours at most. With no plan, it ends after 2 hours. | Pick a time or **until full** on the charger. |
+| The Repair for old charge-mode names reads your automations, scripts and packages, also those Home Assistant did not load. It cannot see an option name built from pieces in a template. | Search your files for `select.sem_charger_` and check those by hand. |
 | Lowering a charger's current before the phase guard stops it is not built. The guard stops the charger and switches it back on when every phase has room. Planned for 2.4. | Raise the phase limit, or spread the loads. |
 | A charger another app controls ("yield" mode) gets only a stop from the phase guard, never a lower current. | Same as above. |
 | Phase switching is off by default. | Turn on "Phase switching" for that charger on System › Chargers. |
@@ -68,6 +69,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | A load nobody turned on is not controlled. It shows "Not controlled — turn on". | Turn it on in its Devices card. |
 | A load that needs a switch is monitored only if it has none. | Add a switch, or use *Control it* on Devices. |
 | A surplus device runs only on solar. On a dark day its daily target is missed. | Use *Peak only* and your own automation with `binary_sensor.sem_surplus_available`. See [MULTI_DEVICE_GUIDE.md](MULTI_DEVICE_GUIDE.md#use-the-surplus-signal-in-your-own-automation). |
+| A camera, alarm panel, siren or lock is never a load. A service mapping with one of those domains is refused. | Use your own automation for it. |
+| After an upgrade from 2.2, a load SEM already shed or mapped keeps its *Peak only* mode, because that behaviour is what you had. A device with only a priority or a goal does not. | Set the mode on Devices. |
 | The grid operator's relay is the hard stop. SEM follows its limit, but only for loads it controls. | Mark a device *Behind the grid operator's relay*. |
 
 ## Energy counters

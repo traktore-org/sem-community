@@ -34,7 +34,8 @@ from ..ha_energy_reader import (
     _find_load_power_sensor,
 )
 from .load_device_discovery import (
-    LoadDeviceDiscovery, is_security_entity, resolve_load_is_on, security_role_of,
+    LoadDeviceDiscovery, is_security_control, is_security_entity, resolve_load_is_on,
+    security_role_of,
 )
 from .load_management import is_charger_load_row
 # (#780/#888) the two axes, asked of the module that owns them. Imported
@@ -243,6 +244,31 @@ def _freeze_known_control_modes(
             overrides[did] = LEGACY_DISCOVERED_CONTROL_MODE
             frozen.append(did)
     return frozen
+
+
+def _control_record_ids(data: Dict[str, Any], shed_ids=(), *,
+                        is_security=lambda control: False) -> List[str]:
+    """(#1443) The devices this install has actually CONTROLLED before — the
+    only ones the #805 upgrade pin may keep at ``peak_only``.
+
+    A record of control is a manual control mapping, a controllable or
+    critical choice, or a record in the shed ledger. A priority, a goal, a
+    rated power or a dependency says nothing about control: reading them
+    pinned a device the user never opted in (it only needed a place on the
+    dashboard card). A mapping that reaches a security device never pins.
+    """
+    ids: List[str] = []
+    mappings = data.get("mappings")
+    if isinstance(mappings, dict):
+        for key, control in mappings.items():
+            if isinstance(control, dict) and not is_security(control):
+                ids.append(key)
+    for name in ("controllable_overrides", "critical_overrides"):
+        block = data.get(name)
+        if isinstance(block, dict):
+            ids.extend(block)
+    ids.extend(str(d) for d in (shed_ids or ()))
+    return ids
 
 
 def _migrate_control_modes(overrides: Dict[str, str]) -> List[str]:
@@ -529,11 +555,13 @@ class UnifiedDeviceRegistry:
                 # riding the implicit default — exactly the set that would
                 # have silently stopped being shed. There is no
                 # "known_devices" roster key; these ARE the roster.
-                _known = []
-                for _k in ("priority_overrides", "mappings", "device_goals",
-                           "controllable_overrides", "rated_power_overrides",
-                           "dependencies", "critical_overrides"):
-                    _known.extend(list(data.get(_k, {}) or {}))
+                # (#1443) Only a RECORD OF CONTROL pins: a control mapping, a
+                # controllable/critical choice, or a shed-ledger record. A
+                # priority, a goal or a rating is no consent to shed.
+                _known = _control_record_ids(
+                    data, await self._shed_ledger_ids(),
+                    is_security=lambda c: is_security_control(
+                        self.hass, c, chosen=True))
                 _frozen = _freeze_known_control_modes(
                     self._control_mode_overrides, _known)
                 if _frozen:
@@ -562,6 +590,17 @@ class UnifiedDeviceRegistry:
                     await self._save_storage()
         except Exception as e:
             _LOGGER.warning("Could not load device mappings: %s", e)
+
+    async def _shed_ledger_ids(self) -> List[str]:
+        """(#1443) The ids in the shed ledger: loads SEM switched off before.
+        Never raises — no readable ledger means no records."""
+        try:
+            from .shed_ledger import LEDGER_KEY
+            found = await Store(self.hass, 1, f"{DOMAIN}_{LEDGER_KEY}").async_load()
+            records = found.get("records") if isinstance(found, dict) else None
+            return [str(k) for k in records] if isinstance(records, dict) else []
+        except Exception:  # noqa: BLE001
+            return []
 
     async def async_initialize(self) -> None:
         """Load manual mappings from storage, then refresh devices.
@@ -1094,9 +1133,8 @@ class UnifiedDeviceRegistry:
             has_manual = energy_sensor in self._manual_mappings
             # (#1419) a mapping saved before the security rule is re-checked:
             # a camera's switch is never a load's control, whoever chose it
-            if has_manual and is_security_entity(
-                    self.hass, (self._manual_mappings[energy_sensor] or {}).get("entity"),
-                    chosen=True):
+            if has_manual and is_security_control(
+                    self.hass, self._manual_mappings[energy_sensor], chosen=True):
                 self._note_security_exclusion(device_id, name)
                 has_manual = False
             if has_manual:

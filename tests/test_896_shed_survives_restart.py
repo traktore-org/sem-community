@@ -87,6 +87,8 @@ def lm(mock_hass):
         "switch_entity": ENT, "friendly_name": "Fridge", "power_rating": 100,
         "is_available": True, "priority": 9, "is_critical": False,
         "is_controllable": True, "has_control_handle": True,
+        # (#1443) the shed re-checks the user's opt-in: this load is opted in
+        "control_mode": "peak_only",
         "last_turned_on": dt_util.now() - timedelta(hours=2),
     }
     return c
@@ -271,7 +273,8 @@ async def test_setpoint_load_returns_to_what_it_was(lm):
     lm._devices["rod"] = {
         "control": {"type": "setpoint", "entity": "number.rod_w"},
         "friendly_name": "Rod", "is_available": True, "priority": 9,
-        "has_control_handle": True, "last_turned_on": dt_util.now() - timedelta(hours=2)}
+        "has_control_handle": True, "control_mode": "peak_only",
+        "last_turned_on": dt_util.now() - timedelta(hours=2)}
     lm.states["number.rod_w"] = _state("2500", min=0, max=3000)
     lm._can_shed_device = MagicMock(return_value=True)
     with patch(f"{LM}.resolved_control_type", return_value="setpoint"):

@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Poziom ostrzeżenia musi być niższy niż docelowy limit szczytu — to wczesne ostrzeżenie, że cel jest osiągany.",
       "peak_emergency_not_above_target": "Poziom awaryjny musi być wyższy niż docelowy limit szczytu — w przeciwnym razie SEM odłączy odbiorniki, zanim chroniony limit zostanie w ogóle osiągnięty.",
       "heat_pump_partial_relays": "SG-Ready wymaga OBU encji przekaźników. Ustaw oba przekaźniki — albo pozostaw oba puste i skonfiguruj tylko encję climate, aby korzystać z podbicia nastawy w trybie climate-only.",
+      "heat_pump_security_device": "SEM nigdy nie przełącza kamery, alarmu, syreny ani zamka. Wybierz inną encję lub usługę.",
       "deye_program_groups_incomplete": "Wszystkie sześć grup programów Deye musi definiować encje czasu, SOC i ładowania z sieci.",
       "deye_work_mode_mapping_not_distinct": "Sterowanie Work Mode wymaga dwóch różnych opcji — jednej dla Load First i jednej dla Battery First. Wybierz obie i nie dwa razy tej samej.",
       "deye_force_charge_work_mode_invalid": "Wybierz, którego trybu Work Mode SEM ma używać do wymuszonego ładowania akumulatora: Load First czy Battery First.",
@@ -2159,7 +2160,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatyzacje używają starych nazw trybu ładowania",
-      "description": "Tryby ładowania SEM to teraz Słońce, Słońce + taryfa, Teraz i Wył. Home Assistant odrzuca stare nazwy w select.select_option, a wyzwalacz na starej nazwie już nie działa. Zmień te: {uses} SEM znajduje większość miejsc. Sprawdź też blueprinty i automatyzacje utworzone poza interfejsem."
+      "description": "Tryby ładowania SEM to teraz Słońce, Słońce + taryfa, Teraz i Wył. Home Assistant odrzuca stare nazwy w select.select_option, a wyzwalacz na starej nazwie już nie działa. Zmień te: {uses} SEM znajduje większość miejsc. Sprawdź też blueprinty i automatyzacje utworzone poza interfejsem. SEM czyta też automatyzacje, skrypty i pakiety, których Home Assistant nie wczytał. Nie widzi nazwy opcji złożonej z części w szablonie: sprawdź je ręcznie."
     },
     "shared_meter_two_prices": {
       "title": "Jeden licznik z dwiema cenami: {meter}",

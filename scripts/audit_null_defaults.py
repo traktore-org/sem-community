@@ -11,8 +11,8 @@ present-with-a-value or absent, never present-holding-null. That third state is
 created only by the options flow and ``set_option``, i.e. only by a real
 install. So the audit has to run against one.
 
-    python3 scripts/audit_null_defaults.py --host root@10.10.20.150 \
-        --key ~/.ssh/ha-prod.key
+    python3 scripts/audit_null_defaults.py --host root@<ha-host> \
+        --key ~/.ssh/<ha-key>
 
 Reports each call site relying on a default for a key that is null on that
 install, and whether the default is consumed safely. A default only ever tested

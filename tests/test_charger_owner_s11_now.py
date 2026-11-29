@@ -19,6 +19,8 @@ from custom_components.solar_energy_management.coordinator import plan_override 
 from custom_components.solar_energy_management.coordinator.coordinator import SEMCoordinator
 from custom_components.solar_energy_management.select import SEMPerChargerSelect
 
+from ._now_helpers import forward_start_user_now
+
 
 def _select(stored="min_plus_solar", overrides=None):
     from homeassistant.components.select import SelectEntityDescription
@@ -35,6 +37,7 @@ def _select(stored="min_plus_solar", overrides=None):
             sel.coordinator._plan_overrides, cid, action,
             now + timedelta(minutes=minutes), now, user_now=user_now)
     sel.coordinator.set_plan_override = MagicMock(side_effect=_set)
+    forward_start_user_now(sel.coordinator)
 
     def _clear(cid):
         sel.coordinator._plan_overrides = po.clear_override(sel.coordinator._plan_overrides, cid)
@@ -142,4 +145,4 @@ def test_now_stays_inside_the_override_bounds():
     c = _coord_with_plan([
         {"id": "ev:ev_charger", "start": _iso(now + timedelta(days=3)), "end": _iso(now + timedelta(days=3, hours=1))},
     ])
-    assert c.now_minutes_for("ev_charger", now) == 24 * 60
+    assert c.now_minutes_for("ev_charger", now) == 8 * 60

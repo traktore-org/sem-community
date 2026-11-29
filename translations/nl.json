@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Het waarschuwingsniveau moet onder de doel-pieklimiet liggen — het is de vroege waarschuwing dat de doelwaarde wordt benaderd.",
       "peak_emergency_not_above_target": "Het noodniveau moet boven de doel-pieklimiet liggen — anders schakelt SEM verbruikers uit voordat de te beschermen limiet is bereikt.",
       "heat_pump_partial_relays": "SG-Ready heeft BEIDE relais-entiteiten nodig. Stel beide relais in — of laat beide leeg en configureer alleen de klimaat-entiteit voor een klimaat-only instelpunt-boost.",
+      "heat_pump_security_device": "SEM schakelt nooit een camera, alarm, sirene of slot. Kies een andere entiteit of service.",
       "deye_program_groups_incomplete": "Alle zes Deye-programmagroepen moeten tijd-, SOC- en netlaad-entiteiten opgeven.",
       "deye_work_mode_mapping_not_distinct": "Work Mode-aansturing heeft twee verschillende opties nodig — één voor Load First en één voor Battery First. Kies ze allebei, en niet tweemaal dezelfde.",
       "deye_force_charge_work_mode_invalid": "Kies met welke Work Mode SEM de batterij geforceerd moet laden: Load First of Battery First.",
@@ -2159,7 +2160,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatiseringen gebruiken oude laadmodusnamen",
-      "description": "De laadmodi van SEM heten nu Zon, Zon + tarief, Nu en Uit. Home Assistant weigert de oude namen in select.select_option, en een trigger op een oude naam gaat niet meer af. Pas deze aan: {uses} SEM vindt de meeste plekken. Controleer ook blueprints en automatiseringen die buiten de interface zijn gemaakt."
+      "description": "De laadmodi van SEM heten nu Zon, Zon + tarief, Nu en Uit. Home Assistant weigert de oude namen in select.select_option, en een trigger op een oude naam gaat niet meer af. Pas deze aan: {uses} SEM vindt de meeste plekken. Controleer ook blueprints en automatiseringen die buiten de interface zijn gemaakt. SEM leest ook automatiseringen, scripts en pakketten die Home Assistant niet heeft geladen. Een optienaam die in een sjabloon uit stukken is opgebouwd, ziet SEM niet: controleer die zelf."
     },
     "shared_meter_two_prices": {
       "title": "Eén meter met twee prijzen: {meter}",

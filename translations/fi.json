@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Varoitustason on oltava tavoitehuippurajan alapuolella – se on ennakkovaroitus siitä, että tavoitetta lähestytään.",
       "peak_emergency_not_above_target": "Hätätason on oltava tavoitehuippurajan yläpuolella – muuten SEM katkaisisi kuormia ennen kuin suojattava raja edes saavutetaan.",
       "heat_pump_partial_relays": "SG-Ready vaatii MOLEMMAT releentiteetit. Aseta molemmat releet — tai jätä molemmat tyhjiksi ja määritä vain ilmastointientiteetti pelkän ilmastoinnin asetusarvon boostia varten.",
+      "heat_pump_security_device": "SEM ei koskaan kytke kameraa, hälytintä, sireeniä tai lukkoa. Valitse toinen entiteetti tai palvelu.",
       "deye_program_groups_incomplete": "Kaikille kuudelle Deye-ohjelmaryhmälle on määritettävä aika-, SOC- ja verkkolataus-entiteetit.",
       "deye_work_mode_mapping_not_distinct": "Work Mode -ohjaus tarvitsee kaksi eri vaihtoehtoa – yhden Load First- ja yhden Battery First -tilalle. Valitse molemmat, älä samaa kahdesti.",
       "deye_force_charge_work_mode_invalid": "Valitse, mitä Work Mode -tilaa SEM käyttää akun pakkolataukseen: Load First vai Battery First.",
@@ -2159,7 +2160,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automaatiot käyttävät vanhoja lataustilan nimiä",
-      "description": "SEM:n lataustilat ovat nyt Aurinko, Aurinko + tariffi, Nyt ja Pois. Home Assistant hylkää vanhat nimet select.select_option-kutsussa, eikä vanhaan nimeen sidottu laukaisin enää laukea. Muuta nämä: {uses} SEM löytää useimmat kohdat. Tarkista myös blueprintit ja käyttöliittymän ulkopuolella tehdyt automaatiot."
+      "description": "SEM:n lataustilat ovat nyt Aurinko, Aurinko + tariffi, Nyt ja Pois. Home Assistant hylkää vanhat nimet select.select_option-kutsussa, eikä vanhaan nimeen sidottu laukaisin enää laukea. Muuta nämä: {uses} SEM löytää useimmat kohdat. Tarkista myös blueprintit ja käyttöliittymän ulkopuolella tehdyt automaatiot. SEM lukee myös automaatiot, skriptit ja paketit, joita Home Assistant ei ladannut. Se ei näe mallipohjassa osista koottua valinnan nimeä: tarkista ne käsin."
     },
     "shared_meter_two_prices": {
       "title": "Yksi mittari kahdella hinnalla: {meter}",

@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "O nível de aviso tem de ser inferior ao limite de pico alvo — é o alerta antecipado de que o alvo está a ser atingido.",
       "peak_emergency_not_above_target": "O nível de emergência tem de ser superior ao limite de pico alvo — caso contrário, o SEM desligaria cargas antes de atingir o limite que protege.",
       "heat_pump_partial_relays": "O SG-Ready necessita de AMBAS as entidades de relé. Defina os dois relés — ou deixe ambos vazios e configure apenas a entidade climate para o boost de setpoint em modo apenas-climate.",
+      "heat_pump_security_device": "O SEM nunca comuta uma câmara, um alarme, uma sirene ou uma fechadura. Escolha outra entidade ou serviço.",
       "deye_program_groups_incomplete": "Os seis grupos de programa Deye têm de definir hora, SOC e entidades de carga a partir da rede.",
       "deye_work_mode_mapping_not_distinct": "O controlo do Work Mode precisa de duas opções diferentes — uma para Load First e outra para Battery First. Escolha ambas e não duas vezes a mesma.",
       "deye_force_charge_work_mode_invalid": "Escolha com que Work Mode o SEM deve forçar a carga da bateria: Load First ou Battery First.",
@@ -2159,7 +2160,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automações usam nomes antigos do modo de carga",
-      "description": "Os modos de carga do SEM agora são Sol, Sol + tarifa, Agora e Desligado. O Home Assistant recusa os nomes antigos em select.select_option, e um gatilho com um nome antigo já não dispara. Altere estes: {uses} O SEM encontra a maioria dos usos. Verifique também os blueprints e as automações criadas fora da interface."
+      "description": "Os modos de carga do SEM agora são Sol, Sol + tarifa, Agora e Desligado. O Home Assistant recusa os nomes antigos em select.select_option, e um gatilho com um nome antigo já não dispara. Altere estes: {uses} O SEM encontra a maioria dos usos. Verifique também os blueprints e as automações criadas fora da interface. O SEM também lê as automações, scripts e pacotes que o Home Assistant não carregou. Não vê um nome de opção montado com partes num modelo: verifique-os à mão."
     },
     "shared_meter_two_prices": {
       "title": "Um contador com dois preços: {meter}",
