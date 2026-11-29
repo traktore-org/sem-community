@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 🐛 **The old-name Repair reads more** (#1446). It finds renamed selects and automations Home Assistant did not load, and says what it cannot see.
 - 🔒 **The diagnostics file hides addresses, host names and emails** (#1442). One scrubber covers config, options and logs, your own entity ids included.
+- 🐛 **Security devices stay out of load rows** (#1443). Service mappings, heat pump relays and load writes now refuse a camera, alarm, siren or lock.
+- 🐛 **A load shed by a service call comes back after a restart** (#1443). Its undo call is saved first, and the shed re-checks your opt-in.
+- 🐛 **The upgrade pin covers only loads SEM controlled** (#1443). A dashboard priority or goal alone no longer turns peak shedding on for a device.
+- 🐛 **Removing one of two SEM entries keeps the other's Repairs and cards** (#1444).
 
 # [2.3.0-beta.31] — 28.11.2026
 

@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Nivelul de avertizare trebuie să fie sub limita de vârf țintă – este alerta timpurie că ținta este atinsă.",
       "peak_emergency_not_above_target": "Nivelul de urgență trebuie să fie peste limita de vârf țintă – altfel SEM ar deconecta consumatori înainte ca limita protejată să fie atinsă.",
       "heat_pump_partial_relays": "SG-Ready necesită AMBELE entități de releu. Setați ambele relee — sau lăsați-le pe ambele goale și configurați doar entitatea climate pentru stimularea punctului de referință doar prin climate.",
+      "heat_pump_security_device": "SEM nu comută niciodată o cameră, o alarmă, o sirenă sau o încuietoare. Alegeți altă entitate sau alt serviciu.",
       "deye_program_groups_incomplete": "Toate cele șase grupuri de program Deye trebuie să definească entitățile de timp, SOC și încărcare din rețea.",
       "deye_work_mode_mapping_not_distinct": "Controlul Work Mode are nevoie de două opțiuni diferite – una pentru Load First și una pentru Battery First. Alegeți-le pe amândouă, nu de două ori aceeași.",
       "deye_force_charge_work_mode_invalid": "Alegeți ce Work Mode trebuie să folosească SEM pentru încărcarea forțată a bateriei: Load First sau Battery First.",

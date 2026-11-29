@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "警告级别必须低于目标峰值上限——它是接近目标时的提前预警。",
       "peak_emergency_not_above_target": "紧急级别必须高于目标峰值上限——否则 SEM 会在达到其保护的上限之前就开始卸载。",
       "heat_pump_partial_relays": "SG-Ready 需要【两个】继电器实体。请同时设置两个继电器 —— 或者将两者都留空，仅配置 climate 实体以使用仅温控设定值增强模式。",
+      "heat_pump_security_device": "SEM 绝不会切换摄像头、警报、警笛或门锁。请选择其他实体或服务。",
       "deye_program_groups_incomplete": "所有六个 Deye 程序组都必须定义时段、SOC 和电网充电实体。",
       "deye_work_mode_mapping_not_distinct": "Work Mode 控制需要两个不同的选项——一个用于 Load First，一个用于 Battery First。请两者都选，且不要选同一个。",
       "deye_force_charge_work_mode_invalid": "请选择 SEM 强制充电时使用的 Work Mode：Load First 或 Battery First。",

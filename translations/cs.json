@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Úroveň varování musí být nižší než cílový limit špičky – jde o včasné upozornění, že se cíl blíží.",
       "peak_emergency_not_above_target": "Nouzová úroveň musí být vyšší než cílový limit špičky – jinak by SEM odpojoval spotřebiče dřív, než je chráněný limit vůbec dosažen.",
       "heat_pump_partial_relays": "SG-Ready vyžaduje OBĚ entity relé. Nastavte obě relé — nebo ponechte obě prázdná a nakonfigurujte pouze entitu climate pro navýšení cílové teploty v režimu pouze climate.",
+      "heat_pump_security_device": "SEM nikdy nepřepíná kameru, alarm, sirénu ani zámek. Vyberte jinou entitu nebo službu.",
       "deye_program_groups_incomplete": "Všech šest skupin programů Deye musí mít definovanou entitu času, SOC a nabíjení ze sítě.",
       "deye_work_mode_mapping_not_distinct": "Řízení Work Mode vyžaduje dvě různé volby – jednu pro Load First a jednu pro Battery First. Vyberte obě, a ne dvakrát tutéž.",
       "deye_force_charge_work_mode_invalid": "Zvolte, kterým režimem Work Mode má SEM vynuceně nabíjet baterii: Load First, nebo Battery First.",

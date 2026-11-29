@@ -4078,6 +4078,29 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     await _async_take_sems_own_files(hass, entry)
 
 
+def _refuse_security_mapping(hass, *, control_entity, control_type, service,
+                             param, shed_value, restore_value) -> None:
+    """(#1443) Raise when a control mapping would reach a security device.
+
+    One predicate (``is_security_control``) judges the whole row: the entity
+    of a switch mapping, the service DOMAIN of a service mapping (it has no
+    entity to judge) and any entity its parameters carry.
+    """
+    from .features.load_device_discovery import is_security_control
+    row = {
+        "type": control_type, "entity": control_entity or None,
+        "service": service if control_type == "service" else None,
+        "param": param, "shed_value": shed_value, "restore_value": restore_value,
+    }
+    if is_security_control(hass, row, chosen=True):
+        shown = control_entity or service or ""
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="security_device_not_a_load",
+            translation_placeholders={"entity": str(shown)},
+        )
+
+
 async def _async_take_sems_own_files(hass: HomeAssistant,
                                      entry: SEMConfigEntry) -> None:
     """(#935) Delete what SEM created, on removal. Never raises."""
@@ -4092,15 +4115,20 @@ async def _async_take_sems_own_files(hass: HomeAssistant,
             if e.entry_id != entry.entry_id
         ]
         labels = 0
+        repairs = 0
+        resources: list = []
         if not remaining:
             stores += await cleanup.async_delete_stores(
                 hass, cleanup.install_wide_store_keys())
             # (#1428) SEM's labels are install-wide too; this entry's rows
             # still carry them (HA clears the rows after this hook)
             labels = cleanup.delete_own_labels(hass, [entry.entry_id])
-        repairs = cleanup.delete_repairs(hass)
-        resources = await cleanup.async_deregister_resources(hass)
-        cleanup.dismiss_notifications(hass)   # (#1428)
+            # (#1444) Repairs, the card resource row and the notifications
+            # are install-wide as well: a second entry still needs the cards
+            # and its own Repairs, so they go with the LAST entry only.
+            repairs = cleanup.delete_repairs(hass)
+            resources = await cleanup.async_deregister_resources(hass)
+            cleanup.dismiss_notifications(hass)   # (#1428)
         # (#1428) Entities and SEM's device go with the config entry (Home
         # Assistant removes the entry's registry rows). What stays is the
         # user's by design — say so where a person looks.
@@ -5480,16 +5508,14 @@ async def _async_register_services(
         energy_sensor = call.data.get("energy_sensor")
         control_entity = call.data.get("control_entity", "")
         control_type = call.data.get("control_type", "switch")
-        # (#1419) A security device is never a load SEM may switch.
-        from .features.load_device_discovery import is_security_entity
-        if is_security_entity(hass, control_entity, chosen=True):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="security_device_not_a_load",
-                translation_placeholders={"entity": str(control_entity)},
-            )
-
         service = call.data.get("service")
+        # (#1419, #1443) A security device is never a load SEM may switch —
+        # by entity, by service domain, or by an entity in the service data.
+        _refuse_security_mapping(
+            hass, control_entity=control_entity, control_type=control_type,
+            service=service, param=call.data.get("param"),
+            shed_value=call.data.get("shed_value"),
+            restore_value=call.data.get("restore_value"))
 
         # Validate per control type: entity types need an entity; service needs a service.
         if control_type == "service":

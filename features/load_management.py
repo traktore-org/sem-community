@@ -1869,6 +1869,8 @@ class LoadManagementCoordinator:
         control = device_info.get("control")
         if control:
             kind = resolved_control_type(control)
+            if kind == "service":
+                return self._probe_service(control)
             entity = control.get("entity")
             if not entity or kind not in ("switch", "input_boolean", "setpoint"):
                 return None
@@ -1877,6 +1879,18 @@ class LoadManagementCoordinator:
             return None
         entity = device_info.get("switch_entity")
         return self._probe_entity("switch", entity, entity.split(".")[0]) if entity else None
+
+    @staticmethod
+    def _probe_service(control: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """(#1443) The record for a shed through a service call: the call
+        that puts it back. A ``current`` control stays the charger's (its own
+        loop restores it); a service with no usable name leaves no record."""
+        parts = str(control.get("service") or "").split(".", 1)
+        if len(parts) != 2 or not all(parts):
+            return None
+        param = control.get("param", "current")
+        return SL.make_service_record(
+            parts[0], parts[1], {param: control.get("restore_value", 16)})
 
     def _probe_entity(self, kind: str, entity: str, domain: Optional[str] = None):
         state = self.hass.states.get(entity)
@@ -1903,6 +1917,13 @@ class LoadManagementCoordinator:
         if device_id in self._shedding_now or (
                 device_id in self._devices_shed and needs_device):
             return "held"     # a live shed owns it; a start-up pass leaves it
+        # (#1443) A load the surplus engine owns NOW is its engine's to
+        # restart, on its own criteria (#649): writing it back here is the
+        # all-night-on-grid failure. The record has done its job.
+        info = self._devices.get(device_id)
+        if info is not None and self._peak_managed_elsewhere(info):
+            await self._ledger.async_drop(device_id)
+            return "dropped"
         # A device missing from the roster (removed since, or not rebuilt yet)
         # is no reason to drop: the record holds the entity and the prior
         # state, and an off load is worse than a stale record.
@@ -2257,6 +2278,19 @@ class LoadManagementCoordinator:
         and unregistered loads; surplus loads are the load engine's, #649).
         Observer mode withholds the write here, for every caller —
         the peak shed, the phase guard, a restore. True = it went out."""
+        # (#1443) A security device is never a load: a camera, an alarm panel,
+        # a siren or a lock answers to nobody here — judged on the service
+        # domain and on every entity the call names, by the one predicate.
+        from .load_device_discovery import is_security_control
+        if is_security_control(
+                self.hass,
+                {"service": f"{domain}.{service}", "data": dict(data or {})},
+                chosen=True):
+            log_on_change(
+                _LOGGER, f"lm:security-write:{device_id}", logging.WARNING,
+                "Load management will not write %s.%s: a security device is "
+                "never a load (#1443)", domain, service)
+            return False
         if self._withheld(device_id, f"{domain}.{service}", None, data):
             return False
         # (#1381, charger owner S7) A charger is written by the charger
@@ -2302,6 +2336,13 @@ class LoadManagementCoordinator:
         # write — normal, emergency, futility, phase — not just the pickers.
         if device_info.get("is_critical", False):
             _LOGGER.debug("Not shedding %s: marked never switch off", device_id)
+            return False
+
+        # (#1443) The user's opt-in holds on EVERY path that reaches a write,
+        # not only in the pickers: a mode changed between the plan and the
+        # write (or a caller that skipped the picker) is read again here.
+        if not may_actuate(device_info):
+            _LOGGER.debug("Not shedding %s: SEM control is not turned on for it", device_id)
             return False
 
         # Check anti-flicker constraint

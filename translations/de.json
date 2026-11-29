@@ -788,6 +788,7 @@
       "peak_warning_not_below_target": "Der Warnpegel muss unter dem Ziel-Spitzenlimit liegen – er ist die Frühwarnung, dass das Ziel erreicht wird.",
       "peak_emergency_not_above_target": "Der Notfallpegel muss über dem Ziel-Spitzenlimit liegen – sonst schaltet SEM Verbraucher ab, bevor das zu schützende Limit überhaupt erreicht ist.",
       "heat_pump_partial_relays": "SG-Ready benötigt BEIDE Relais-Entitäten. Setze beide Relais — oder lasse beide leer und konfiguriere nur die climate-Entität für den climate-only Setpoint-Boost.",
+      "heat_pump_security_device": "SEM schaltet nie eine Kamera, einen Alarm, eine Sirene oder ein Schloss. Wähle eine andere Entität oder einen anderen Dienst.",
       "deye_program_groups_incomplete": "Alle sechs Deye-Programmgruppen müssen Zeit-, SOC- und Netzlade-Entitäten festlegen.",
       "deye_work_mode_mapping_not_distinct": "Die Work-Mode-Steuerung braucht zwei verschiedene Optionen – eine für Load First und eine für Battery First. Wählen Sie beide, und nicht zweimal dieselbe.",
       "deye_force_charge_work_mode_invalid": "Wählen Sie, mit welchem Work Mode SEM die Batterie zwangsladen soll: Load First oder Battery First.",
