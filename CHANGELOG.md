@@ -71,6 +71,8 @@ Fixed since 2.2: a battery night charge that never started when the night was sh
 
 ### 🔒 Privacy and safety (found by the release review)
 
+- 🐛 **The health check compares chargers on the fleet row's own day** (#1447). A night charge before 07:00 no longer logs a false double count.
+
 - 🐛 **A load never switches a charger's own plug** (#1445). An old load row on a wallbox switch is now refused, on shed and on restore.
 - 🐛 **A charger SEM stopped keeps its record after a crash** (#1445). The record is saved at once, not within two minutes.
 - 🧪 **The charger-write check sees more call types** (#1445). It now flags entity writes and service names built at run time.
