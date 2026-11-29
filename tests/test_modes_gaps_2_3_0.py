@@ -145,20 +145,18 @@ async def test_the_select_and_set_option_end_now_the_same_way(
     assert gap < 5, "the same Now ends at the same time on both routes"
 
 
-def test_the_voice_intents_start_now_through_the_one_function():
-    from custom_components.solar_energy_management import assist_intents as ai
-    import inspect
-    src = inspect.getsource(ai)
-    assert 'set_plan_override(charger_id, "force"' not in src
-    assert src.count("start_user_now(") >= 2
-
-
-def test_the_select_starts_now_through_the_one_function():
-    from custom_components.solar_energy_management import select as sl
-    import inspect
-    src = inspect.getsource(sl)
-    assert 'set_plan_override(\n                    self._charger_id, "force"' not in src
-    assert "start_user_now(self._charger_id)" in src
+def test_every_route_starts_now_through_the_one_function():
+    """The select, the voice intents and ``set_option`` call ``start_user_now``;
+    nothing but that function (and the explicit ``set_plan_override`` service)
+    starts a user's "force" by itself."""
+    from .ast_contracts import call_sites
+    sites = {str(p) for p, _l, _k in call_sites("start_user_now")}
+    assert {"select.py", "assist_intents.py", "__init__.py"} <= sites, sites
+    # the voice intents no longer call set_plan_override with a force of their own
+    forced_here = [(p, k) for p, _l, k in call_sites("set_plan_override")
+                   if str(p) in ("select.py", "assist_intents.py")]
+    force_calls = [k for _p, k in forced_here if "user_now" in k]
+    assert force_calls == [], forced_here
 
 
 # ─── the Repair sees what it did not see ────────────────────────────────

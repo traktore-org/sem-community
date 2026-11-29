@@ -305,14 +305,6 @@ def _publish(hass: Any, found: List[Tuple[str, str, str]]) -> None:
         _LOGGER.debug("old mode names Repair failed: %s", e)
 
 
-def check_old_mode_uses(hass: Any) -> List[Tuple[str, str, str]]:
-    """Scan the loaded configs (no file reads), then raise or clear the one
-    Repair. Returns what it found."""
-    found = _scan_all(hass, (), (), mode_select_ids(hass))
-    _publish(hass, found)
-    return found
-
-
 async def async_check_old_mode_uses(hass: Any) -> List[Tuple[str, str, str]]:
     """(2.3.0 review) The full check: the loaded configs, the renamed selects,
     and the files of automations and scripts Home Assistant did not load.
