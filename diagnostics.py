@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .utils.redact import collect_values, scrub_payload
+from .utils.redact import collect_values, own_id_maps, scrub_payload, scrub_text
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import presence_of, presence_summary
 from .features.device_axes import has_control_handle, may_actuate, user_hands_off
@@ -1069,4 +1069,11 @@ async def async_get_config_entry_diagnostics(
     own_ids = collect_values(
         {"data": dict(entry.data), "options": dict(entry.options)},
         REDACT_CONFIG_KEYS)
-    return scrub_payload(payload, own_ids)
+    # The detection block carries the entity ids a replay needs to rebuild
+    # the install (``diag_to_capture``), so the stand-in for the user's own
+    # ids is applied to the log lines only, where nothing replays them.
+    log_maps = own_id_maps(own_ids)
+    for key in ("recent_logs", "foreign_logs"):
+        payload[key] = [scrub_text(line, _maps=log_maps)
+                        for line in payload[key]]
+    return scrub_payload(payload)
