@@ -86,6 +86,12 @@ Fixed since 2.2: a battery night charge that never started when the night was sh
 - 🐛 **Removing one of two SEM entries keeps the other's Repairs and cards** (#1444).
 
 
+## 🙏 Thanks to our sponsors and contributors
+
+Sponsors: @Schariez, @markvdp, @Dioko1981, @fjbruwer, @RienduPre, and one private sponsor. You pay for the real hardware SEM is tested on.
+
+Testers and reporters of this release: @RienduPre, @Schariez, @markvdp, @fburgod, @matekogon, @BerndWilli60, @HorizonKane, @RVallen78, @R4ndyyyy, and everyone who tested the betas.
+
 # [2.3.0-beta.31] — 28.11.2026
 
 - 📝 **The thin-sun reason says "cover", not "pay"** (#1440). "The house battery can cover part of this charge", in all 16 languages.
