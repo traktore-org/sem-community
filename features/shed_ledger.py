@@ -35,7 +35,7 @@ _DARK = ("unavailable", "unknown", "")
 
 KIND_SWITCH = "switch"
 KIND_SETPOINT = "setpoint"
-#: (#1443) A load shed through a SERVICE call (``keba.set_current`` with a shed
+#: (#1443) A load shed through a SERVICE call (``<brand>.set_current`` with a shed
 #: value): there is no entity state to check, so the record holds the call
 #: that puts it back.
 KIND_SERVICE = "service"

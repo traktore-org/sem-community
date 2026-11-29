@@ -107,10 +107,9 @@ def test_the_mapping_service_allows_a_plain_load(monkeypatch):
 # -- entry 2: a saved mapping is re-checked at boot -------------------------
 
 def test_the_boot_check_reads_the_whole_saved_mapping():
-    import inspect
     from custom_components.solar_energy_management.features import device_registry
-    src = inspect.getsource(device_registry.UnifiedDeviceRegistry)
-    assert "is_security_control(" in src, (
+    from .ast_contracts import calls
+    assert calls(device_registry.UnifiedDeviceRegistry, "is_security_control"), (
         "the saved-mapping boot check must judge a service mapping too (#1443)")
 
 
@@ -197,9 +196,9 @@ def test_the_heat_pump_form_refuses_a_camera_switch_or_a_security_service(monkey
 
 
 def test_both_heat_pump_forms_ask_it():
-    import inspect
-    from custom_components.solar_energy_management import config_flow
-    assert inspect.getsource(config_flow).count("_heat_pump_hits_security(self.hass") == 2
+    from .ast_contracts import call_sites
+    sites = [x for x in call_sites("_heat_pump_hits_security") if x[0].endswith("config_flow.py")]
+    assert len(sites) == 2
 
 
 def test_the_error_exists_in_every_language():
