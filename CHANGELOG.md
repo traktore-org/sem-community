@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A load never switches a charger's own plug** (#1445). An old load row on a wallbox switch is now refused, on shed and on restore.
+- 🐛 **A charger SEM stopped keeps its record after a crash** (#1445). The record is saved at once, not within two minutes.
+- 🧪 **The charger-write check sees more call types** (#1445). It now flags entity writes and service names built at run time.
+
 # [2.3.0-beta.31] — 28.11.2026
 
 - 📝 **The thin-sun reason says "cover", not "pay"** (#1440). "The house battery can cover part of this charge", in all 16 languages.

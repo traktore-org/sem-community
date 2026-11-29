@@ -2218,6 +2218,39 @@ class LoadManagementCoordinator:
             why.upper(), what, info.get("friendly_name", device_id))
         return True
 
+    def _charger_fenced(self, device_id: str, domain: str, service: str,
+                        data: dict) -> bool:
+        """(#1381 S7, 2.3.0 review) True when this write names a charger's own
+        entity or service. THE one fence: ``_send`` and the legacy switch path
+        both ask it before anything goes out, so no load row reaches a charger.
+        Logs once per device."""
+        claimed = self._charger_claimed_entities()
+        target = str((data or {}).get("entity_id") or "")
+        if target in claimed or f"{domain}.{service}" in claimed:
+            log_on_change(
+                _LOGGER, f"lm:charger-write:{device_id}", logging.WARNING,
+                "Load management will not write %s.%s to %s: a charger owns "
+                "it (#1381)", domain, service, target or f"{domain}.{service}")
+            return True
+        return False
+
+    async def _legacy_switch(self, device_id: str, device_info: dict,
+                             verb: str) -> bool:
+        """(2.3.0 review) Shed or restore a legacy row (no ``control`` dict) by
+        its switch. Same gates as ``_send`` — observer withhold, then the
+        charger fence — before discovery's own service call. True = it went
+        out."""
+        entity = device_info.get("switch_entity")
+        if self._withheld(device_id, verb, entity):
+            return False
+        if entity and self._charger_fenced(
+                device_id, str(entity).split(".")[0], verb,
+                {"entity_id": entity}):
+            return False
+        helper = (self._device_discovery.turn_off_device if verb == "turn_off"
+                  else self._device_discovery.turn_on_device)
+        return await helper(device_info)
+
     async def _send(self, device_id: str, domain: str, service: str,
                     data: dict) -> bool:
         """(#1335) THE one place the load manager writes to a load (peak-only
@@ -2230,14 +2263,7 @@ class LoadManagementCoordinator:
         # owner only. A row that names a charger's own entity (an old
         # discovered plug on the charger's stop switch, #748) or a charger's
         # service is refused here, whichever caller got this far.
-        claimed = self._charger_claimed_entities()
-        if (str((data or {}).get("entity_id") or "") in claimed
-                or f"{domain}.{service}" in claimed):
-            log_on_change(
-                _LOGGER, f"lm:charger-write:{device_id}", logging.WARNING,
-                "Load management will not write %s.%s to %s: a charger owns "
-                "it (#1381)", domain, service,
-                (data or {}).get("entity_id") or f"{domain}.{service}")
+        if self._charger_fenced(device_id, domain, service, data):
             return False
         # OBSERVER-GATED: ``_withheld`` above returned for observer mode —
         # this is the seam, the same shape as ``send()``.
@@ -2427,8 +2453,8 @@ class LoadManagementCoordinator:
                         was_on = switch_state is not None and switch_state.state.lower() in ("on", "true", "1")
                         self._devices[device_id]["_pre_shed_was_on"] = was_on
 
-                    success = (not self._withheld(device_id, "turn_off", device_info.get("switch_entity"))
-                               and await self._device_discovery.turn_off_device(device_info))
+                    success = await self._legacy_switch(
+                        device_id, device_info, "turn_off")
 
             if success:
                 self._log_shed(device_id, reason, shed=True)
@@ -2620,8 +2646,8 @@ class LoadManagementCoordinator:
                             device_info.get("friendly_name", device_id)
                         )
                     else:
-                        success = (not self._withheld(device_id, "turn_on", device_info.get("switch_entity"))
-                                   and await self._device_discovery.turn_on_device(device_info))
+                        success = await self._legacy_switch(
+                            device_id, device_info, "turn_on")
 
             if success:
                 self._log_shed(device_id, "RESTORE", shed=False)

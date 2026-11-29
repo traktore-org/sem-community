@@ -6422,14 +6422,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             if _owner.after_charger_cycle(
                                     self, cid, adapter, view.power, _pg_reason,
                                     yielded=_yielded, now=time.time()):
-                                self._save_ev_session_state()
+                                await self._flush_guard_stops()
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
                                           "for %s: %s", cid, e)
                 # (#1381) one charger per cycle gets its guard stop undone
                 from . import charger_owner as _owner_step
                 try:
-                    await _owner_step.fleet_step(self, now=time.time())
+                    if await _owner_step.fleet_step(self, now=time.time()):
+                        await self._flush_guard_stops()
                 except Exception as e:  # noqa: BLE001 — never breaks the cycle
                     _LOGGER.error("phase guard hand-back failed: %s", e)
                 self._save_ev_session_state()
@@ -6563,10 +6564,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # a hand-back failure is not an EV control error and never
                 # skips the save
                 try:
-                    _owner.after_charger_cycle(
+                    _changed = _owner.after_charger_cycle(
                         self, cid, adapter, view.power, _pg_reason,
                         yielded=self._yields_charger(cid), now=time.time())
-                    await _owner.fleet_step(self, now=time.time())
+                    _changed = bool(
+                        await _owner.fleet_step(self, now=time.time())) or _changed
+                    if _changed:
+                        await self._flush_guard_stops()
                 except Exception as e:  # noqa: BLE001 — never breaks the cycle
                     _LOGGER.error("phase guard hand-back failed: %s", e)
                 self._save_ev_session_state()
@@ -18056,6 +18060,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001
             _LOGGER.debug("restore_timers failed, skipping timer rebase", exc_info=True)
         self._ev_last_change_time = None
+
+    async def _flush_guard_stops(self) -> None:
+        """(2.3.0 review) A guard-stop record was made, changed or released:
+        write it to disk NOW. ``_save_ev_session_state`` only sets it in
+        memory and the disk write is throttled to 120 s, so a hard crash in
+        that window left a yielded charger stopped with no record to undo.
+        Only these changes pay for a write; every other session value keeps
+        the throttle."""
+        if not self._storage:
+            return
+        self._save_ev_session_state()
+        try:
+            await self._storage.async_save_daily()
+        except Exception as e:  # noqa: BLE001 — a failed write never breaks the cycle
+            _LOGGER.warning("Could not save the guard-stop record now: %s", e)
 
     def _save_ev_session_state(self) -> None:
         """Persist EV session state to storage."""

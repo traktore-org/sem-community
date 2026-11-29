@@ -1105,7 +1105,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
                 payload["option"])
         # (#1079) Another party steers this device and the user said SEM
         # yields: nothing goes out. The failsafe arming is the one
-        # exception — it does not steer, it keeps the box's own safety net
+        # exception (2.3.0 review: confirmed deliberate, pinned by
+        # tests/test_1079_external_control.py — do not close it) — it does not steer, it keeps the box's own safety net
         # set, and withholding it would let that net lapse. A device nobody
         # told is a device that acts (same default as observer_mode).
         # (#1381) The phase guard's own stop is the one write that goes
