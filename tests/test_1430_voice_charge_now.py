@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+from ._now_helpers import forward_start_user_now
 from homeassistant.helpers import intent
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -35,6 +37,7 @@ def _coordinator(hass):
     coord._battery_adapters = {}
     coord._energy_plan_shadow = None
     coord.set_plan_override = MagicMock()
+    forward_start_user_now(coord)
     coord.clear_plan_override = MagicMock()
     coord._calendar_departure_for = MagicMock(return_value=None)
     return coord
@@ -105,6 +108,9 @@ def _real_override_coordinator(hass):
         source_recommendation=MagicMock(return_value=None),
         _calendar_departure_for=MagicMock(return_value=None))
     coord.set_plan_override = types.MethodType(SEMCoordinator.set_plan_override, coord)
+    coord.start_user_now = types.MethodType(SEMCoordinator.start_user_now, coord)
+    coord.now_minutes_for = types.MethodType(SEMCoordinator.now_minutes_for, coord)
+    coord._now_minutes_from_plan = types.MethodType(SEMCoordinator._now_minutes_from_plan, coord)
     coord.clear_plan_override = types.MethodType(SEMCoordinator.clear_plan_override, coord)
     return coord
 

@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatizaciones usan nombres antiguos del modo de carga",
-      "description": "Los modos de carga de SEM ahora son Sol, Sol + tarifa, Ahora y Apagado. Home Assistant rechaza los nombres antiguos en select.select_option, y un disparador con un nombre antiguo ya no se activa. Cambia estos: {uses} SEM encuentra la mayoría de los usos. Revisa también los blueprints y las automatizaciones creadas fuera de la interfaz."
+      "description": "Los modos de carga de SEM ahora son Sol, Sol + tarifa, Ahora y Apagado. Home Assistant rechaza los nombres antiguos en select.select_option, y un disparador con un nombre antiguo ya no se activa. Cambia estos: {uses} SEM encuentra la mayoría de los usos. Revisa también los blueprints y las automatizaciones creadas fuera de la interfaz. SEM también lee las automatizaciones, scripts y paquetes que Home Assistant no cargó. No ve un nombre de opción armado con partes en una plantilla: revísalos a mano."
     },
     "shared_meter_two_prices": {
       "title": "Un contador con dos precios: {meter}",

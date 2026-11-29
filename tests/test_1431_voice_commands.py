@@ -19,6 +19,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+from ._now_helpers import forward_start_user_now
 from homeassistant.core import ServiceCall
 from homeassistant.helpers import intent
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -48,6 +50,7 @@ def _coordinator(hass, observer=False, **config):
     coord.config = config
     coord._observer_mode = observer
     coord.set_plan_override = MagicMock()
+    forward_start_user_now(coord)
     coord.clear_plan_override = MagicMock()
     return coord
 

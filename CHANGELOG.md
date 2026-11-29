@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Now ends the same way everywhere** (#1446). Select, `set_option` and voice: next plan block, 8 hours at most, or your time.
+
+- 🐛 **A plan time without a time zone no longer stops Now** (#1446). Now starts with 2 hours if the plan cannot be read.
+
+- 🐛 **The old-name Repair reads more** (#1446). It finds renamed selects and automations Home Assistant did not load, and says what it cannot see.
+
 # [2.3.0-beta.31] — 28.11.2026
 
 - 📝 **The thin-sun reason says "cover", not "pay"** (#1440). "The house battery can cover part of this charge", in all 16 languages.

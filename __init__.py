@@ -3758,14 +3758,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     # automations or scripts are reloaded.
     from homeassistant.helpers.event import async_call_later as _later_d19
     from homeassistant.helpers.start import async_at_started as _at_started_d19
-    from .coordinator.old_mode_names import check_old_mode_uses
+    from .coordinator.old_mode_names import async_check_old_mode_uses
+
+    async def _async_check_old_mode_names() -> None:
+        try:
+            await async_check_old_mode_uses(hass)
+        except Exception as err:  # noqa: BLE001 — a Repair never breaks setup
+            _LOGGER.debug("old charge mode names check failed: %s", err)
 
     @callback
     def _check_old_mode_names(_arg=None) -> None:
-        try:
-            check_old_mode_uses(hass)
-        except Exception as err:  # noqa: BLE001 — a Repair never breaks setup
-            _LOGGER.debug("old charge mode names check failed: %s", err)
+        hass.async_create_task(_async_check_old_mode_names())
 
     @callback
     def _schedule_old_mode_check(_h=None) -> None:
@@ -6751,10 +6754,22 @@ async def _async_register_phase_services(
                 or (target_entry.data or {}).get("ev_chargers")
                 or []
             )
+            # (#1381 S11) "now" is the user's own Now, and it has an end:
+            # started here through the same one function the select and the
+            # voice intents use. It is NOT stored as the untimed always_max
+            # (that is the old name's "until full" and stays what it was).
+            _now_ids: list[str] = []
+            _incoming = []
+            for _c in options["ev_chargers"]:
+                if (isinstance(_c, dict) and _c.get("id")
+                        and str(_c.get("charge_mode") or "") == "now"):
+                    _now_ids.append(str(_c["id"]))
+                    _c = {k: v for k, v in _c.items() if k != "charge_mode"}
+                _incoming.append(_c)
             options = {
                 **options,
                 "ev_chargers": _merge_ev_chargers_by_id(
-                    existing_list, options["ev_chargers"]),
+                    existing_list, _incoming),
             }
             # (#1412) a phase switch value its number cannot take
             _refused = _phase_values_refusal(
@@ -6765,6 +6780,16 @@ async def _async_register_phase_services(
                     translation_key="phase_switch_value_out_of_range",
                     translation_placeholders={"reason": _refused},
                 )
+            # started once the charger payload has passed its own checks
+            if _now_ids:
+                _coord = getattr(target_entry, "runtime_data", None)
+                if _coord is None or not hasattr(_coord, "start_user_now"):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="set_option_no_entry",
+                    )
+                for _cid in _now_ids:
+                    _coord.start_user_now(_cid)
 
         # (#1204) The Config card sends one battery's edit of a per-battery
         # list, by its place in the battery order the card read. It goes to

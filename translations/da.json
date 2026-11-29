@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatiseringer bruger gamle navne på ladetilstand",
-      "description": "SEM's ladetilstande hedder nu Sol, Sol + tarif, Nu og Fra. Home Assistant afviser de gamle navne i select.select_option, og en udløser på et gammelt navn udløses ikke længere. Ret disse: {uses} SEM finder de fleste steder. Tjek også blueprints og automatiseringer lavet uden for brugerfladen."
+      "description": "SEM's ladetilstande hedder nu Sol, Sol + tarif, Nu og Fra. Home Assistant afviser de gamle navne i select.select_option, og en udløser på et gammelt navn udløses ikke længere. Ret disse: {uses} SEM finder de fleste steder. Tjek også blueprints og automatiseringer lavet uden for brugerfladen. SEM læser også automatiseringer, scripts og pakker, som Home Assistant ikke indlæste. Den kan ikke se et valgnavn, der er sat sammen af dele i en skabelon: tjek dem selv."
     },
     "shared_meter_two_prices": {
       "title": "Én måler med to priser: {meter}",

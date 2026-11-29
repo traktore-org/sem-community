@@ -61,7 +61,7 @@ def test_a_config_without_an_alias_is_named_by_its_id():
 
 def test_the_check_runs_after_start_and_after_reloads():
     from .ast_contracts import call_sites
-    sites = call_sites("check_old_mode_uses")
+    sites = call_sites("async_check_old_mode_uses")
     assert any(str(p).endswith("__init__.py") for p, _l, _k in sites), sites
     import ast
     from pathlib import Path
