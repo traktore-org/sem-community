@@ -2547,6 +2547,24 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 0.0, float(kwh or 0.0) + float(slot.get("offset", 0.0) or 0.0))
         return out
 
+    def _per_charger_daily_fleet_basis(self) -> Dict[str, float]:
+        """Each charger's kWh on the SAME day as the fleet daily EV row.
+
+        The fleet row rolls at the Charge-by time the chargers share (#279)
+        and at midnight when they disagree (#724). The health check compares
+        the members with that row, so it must read them on that day: the EV-day
+        bucket while the fleet rolls on a deadline, the calendar view when it
+        rolls at midnight. Reading the calendar view always made a night
+        charge before the deadline look like a double count all day."""
+        calc = getattr(self, "_energy_calculator", None)
+        offset = getattr(calc, "_ev_day_offset", None)
+        if isinstance(offset, str) and offset != "00:00":
+            return {
+                cid: max(0.0, float(kwh or 0.0))
+                for cid, kwh in dict(self._daily_ev_per_charger).items()
+            }
+        return SEMCoordinator._per_charger_daily_calendar(self)
+
     def _per_charger_daily_report(self, energy) -> Dict[str, float]:
         """Per-charger daily EV energy for the sensors.
 
@@ -6862,8 +6880,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # one whose stale bucket is inflating the sum.
                 energy=energy,
                 energy_flows=energy_flows,
-                # (#1146) by the calendar day, the fleet row's own day
-                per_charger_daily=self._per_charger_daily_calendar(),
+                # the fleet row's own day: its Charge-by day, or midnight
+                # when the chargers disagree (#1146 follow-up)
+                per_charger_daily=self._per_charger_daily_fleet_basis(),
                 live_charger_ids=[
                     str(c.get("id"))
                     for c in (self.config.get("ev_chargers") or [])
