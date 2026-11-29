@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import json
 import logging
+import math
 import re
 import time
 
@@ -13,6 +14,9 @@ from .consts.core import (
     SENSOR_DARK_READ_GRACE_S,
 )
 from .utils.attr_budget import fit_state_attributes
+from .utils.never_back import (
+    NEVER_BACK_MAX, RESET_SHARE, is_never_back, never_back,
+)
 from typing import Any, Dict, List, Optional
 
 from homeassistant.components.sensor import (
@@ -37,10 +41,12 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers import entity_registry as er
+
+from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
 
 from .utils.device_names import charger_display_name  # (#1053)
-from .const import SENSOR_LABEL_MAPPING
+from .const import DOMAIN, SENSOR_LABEL_MAPPING
 from .consts.labels import SEM_LABELS
 from .coordinator import SEMCoordinator
 from .coordinator.energy_calculator import GRID_CO2_KG_PER_KWH
@@ -64,7 +70,128 @@ _LOGGER = logging.getLogger(__name__)
 #: are TOTAL_INCREASING: no last_reset, a drop starts a new cycle.
 CAR_DAY_SENSOR_KEYS = frozenset({"daily_ev_energy"})
 
+#: (#1432) TOTAL sensors on a device's sunrise day, and the published start
+#: of the period each counts. The rows roll at sunrise, not at midnight; with
+#: no ``last_reset`` Home Assistant booked each sunrise drop as negative use.
+DEVICE_DAY_SENSOR_STARTS = {
+    "heat_pump_energy_today": "heat_pump_day_start",
+    "heat_pump_energy_shifted_today": "heat_pump_day_start",
+    "heat_pump_energy_month": "heat_pump_month_start",
+    "heat_pump_energy_year": "heat_pump_year_start",
+}
+
+#: (#1432) TOTAL sensors whose None ``last_reset`` is meant: they never fall
+#: back to 0 (lifetime totals), or a fall is a real change, not a new period.
+#: Every other TOTAL sensor must match a reset rule in ``last_reset`` — a test
+#: checks each one does (test_1432), so a new sensor cannot read None unseen.
+NO_RESET_TOTAL_KEYS = frozenset({
+    "lifetime_solar_yield_energy", "lifetime_total_savings",
+    "lifetime_grid_cost", "lifetime_co2_avoided",
+    "lifetime_trees_equivalent", "lifetime_ev_cost",
+    "battery_cycles_estimated", "roi_annual_savings",
+})
+
+#: (#1436) TOTAL sensors that count one session and fall to 0 when the next
+#: one starts. Their ``last_reset`` is the session's start, published with
+#: the value from the same session record, so the two move in one cycle.
+#: Each charger's own row (``charger_{cid}_session_energy``) has the same
+#: rule: ``period_start_key``.
+SESSION_SENSOR_STARTS = {
+    "session_energy": "session_start",
+    "session_cost": "session_start",
+    "battery_session_energy": "battery_session_start",
+    "battery_session_cost": "battery_session_start",
+    "battery_session_savings": "battery_session_start",
+}
+_CHARGER_SESSION_ENERGY = re.compile(r"charger_(.+)_session_energy")
+
+#: (#1438) TOTAL sensors whose period another module starts, at its own
+#: moment. The power charge falls to the new month's charge when load
+#: management books the month's first slot, near 00:15 on the 1st, not at
+#: midnight; a midnight ``last_reset`` counted last month's charge again
+#: under the new month and booked the fall as a minus. Its start is the
+#: month that peak belongs to, published with it.
+MODULE_PERIOD_SENSOR_STARTS = {
+    "power_charge_cost": "power_charge_month_start",
+}
+
+
+def _local_zone():
+    """The home's time zone: a start saved with no offset is local time."""
+    from homeassistant.util import dt as dt_util
+    return dt_util.get_default_time_zone()
+
+
+def period_start_key(sensor_key: str) -> Optional[str]:
+    """(#1432/#1436) The data key that says when the period ``sensor_key``
+    counts began — a device's sunrise day, month or year, a session, or
+    (#1438) a period another module starts — or None for a sensor with no
+    such start."""
+    if sensor_key in DEVICE_DAY_SENSOR_STARTS:
+        return DEVICE_DAY_SENSOR_STARTS[sensor_key]
+    if sensor_key in SESSION_SENSOR_STARTS:
+        return SESSION_SENSOR_STARTS[sensor_key]
+    if sensor_key in MODULE_PERIOD_SENSOR_STARTS:
+        return MODULE_PERIOD_SENSOR_STARTS[sensor_key]
+    found = _CHARGER_SESSION_ENERGY.fullmatch(sensor_key)
+    if found:
+        return f"charger_{found.group(1)}_session_start"
+    return None
+
+
+#: (#1432) TOTAL sensors that do fall but do not say when. The solar
+#: forecasts are not counters at all: a forecast takes no state class in
+#: Home Assistant, but dropping it ends their long-term statistics. Left
+#: open (#1436, a decision); listed so the guard test knows them.
+RESET_UNTOLD_TOTAL_KEYS = frozenset({
+    "forecast_today_kwh", "forecast_tomorrow_kwh",
+    "forecast_remaining_today_kwh",
+})
+
+#: Which calendar period a counter runs over, by a part of its key: the day
+#: (from midnight), the month or the year. ``last_reset`` publishes the
+#: period's start; (#1437) the guard against a step back uses the same rule,
+#: so the hold always ends where Home Assistant starts a new period.
+_DAY_KEY_PARTS = ("daily_", "flow_", "sem_daily_", "home_consumption_energy_daily")
+_MONTH_KEY_PARTS = ("monthly_", "home_consumption_energy_monthly")
+_YEAR_KEY_PARTS = ("yearly_",)
+
+
+def calendar_kind(sensor_key: str) -> Optional[str]:
+    """``"day"``, ``"month"`` or ``"year"`` for a counter that starts again
+    each calendar period, else None."""
+    for kind, parts in (("day", _DAY_KEY_PARTS), ("month", _MONTH_KEY_PARTS),
+                        ("year", _YEAR_KEY_PARTS)):
+        if any(part in sensor_key for part in parts):
+            return kind
+    return None
+
+
+def calendar_start(kind: Optional[str], now: datetime) -> Optional[datetime]:
+    """The start of the calendar period ``kind`` that ``now`` is in."""
+    if kind == "day":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if kind == "month":
+        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if kind == "year":
+        return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    return None
+
 PARALLEL_UPDATES = 0  # Coordinator handles all updates
+
+
+#: (#1399) HA refuses a state longer than this: the sensor reads "unknown"
+#: and HA logs an ERROR on every cycle.
+MAX_STATE_LEN = 255
+
+
+def _fit_state(value: Any) -> Any:
+    """(#1399) A text state HA will take: one longer than ``MAX_STATE_LEN``
+    is cut and ends in "…". The full text stays in the attributes that carry
+    it (``reason`` on the strategy sensor). Anything else passes as is."""
+    if isinstance(value, str) and len(value) > MAX_STATE_LEN:
+        return value[: MAX_STATE_LEN - 1] + "\u2026"
+    return value
 
 
 def _energy_plan_state(plan: Any) -> str:
@@ -91,6 +218,16 @@ def _energy_plan_state(plan: Any) -> str:
 # also decides what the LIVE state carries (``timeline_omitted``), so it
 # must not move with a rounding rule.
 _PLAN_ATTR_BUDGET_BYTES = RECORDER_ATTR_BUDGET_BYTES
+
+
+def _whole_watts(value: Any) -> Any:
+    """(#1282) A plan block's watts as the card shows them. Anything that
+    is not a number passes through unchanged."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    if not math.isfinite(value):
+        return value
+    return round(float(value), 0)
 
 
 def _merge_plan_blocks(blocks: Any) -> List[Dict[str, Any]]:
@@ -121,10 +258,18 @@ def _merge_plan_blocks(blocks: Any) -> List[Dict[str, Any]]:
             "id": b.get("id"),
             "start": b.get("start"),
             "end": b.get("end"),
-            "power_w": b.get("power_w"),
+            # (#1282) the plan keeps exact watts for its gates; the card
+            # shows whole watts, as it always has
+            "power_w": _whole_watts(b.get("power_w")),
         }
         if b.get("late"):
             row["late"] = True      # (#1023) the top-up stays its own run
+        if b.get("reason"):
+            # (#1321) why this block is here — a run merges only blocks
+            # with the same reason; params keep only what all of them share
+            row["reason"] = b["reason"]
+            if isinstance(b.get("reason_params"), dict) and b["reason_params"]:
+                row["reason_params"] = dict(b["reason_params"])
         by_id.setdefault(b.get("id"), []).append(row)
     out: List[Dict[str, Any]] = []
     for rows in by_id.values():
@@ -134,12 +279,36 @@ def _merge_plan_blocks(blocks: Any) -> List[Dict[str, Any]]:
             prev = run[-1] if run else None
             if (prev and prev["power_w"] == row["power_w"]
                     and prev.get("late") == row.get("late")
+                    and prev.get("reason") == row.get("reason")
                     and prev["end"] == row["start"]):
                 prev["end"] = row["end"]
+                if "reason_params" in prev:
+                    mine = row.get("reason_params") or {}
+                    shared = {k: v for k, v in prev["reason_params"].items()
+                              if mine.get(k) == v}
+                    if shared:
+                        prev["reason_params"] = shared
+                    else:
+                        del prev["reason_params"]
                 continue
             run.append(row)
         out.extend(run)
     return out
+
+
+def _demand_rows(demands: Any, blocks: List[Dict[str, Any]]) -> List[Any]:
+    """(#1321) Each demand names its own runs, ``[[start, end, watts], ...]``.
+
+    One source for who runs when: a card that has to drop the blocks (a day
+    on a quarter-hour market) still draws the real hours, and a gap between
+    two runs stays a gap. The first-to-last span in ``why.params`` never did.
+    """
+    runs: Dict[Any, List[List[Any]]] = {}
+    for b in blocks:
+        runs.setdefault(b["id"], []).append([b["start"], b["end"], b["power_w"]])
+    return [{**d, "runs": runs[d["id"]]}
+            if isinstance(d, dict) and d.get("id") in runs else d
+            for d in demands or []]
 
 
 def _batt_runs(slots: Any) -> List[List[int]]:
@@ -154,6 +323,126 @@ def _batt_runs(slots: Any) -> List[List[int]]:
         else:
             runs.append([i, i])
     return runs
+
+
+def _plan_ends_at(slots: Any) -> Optional[str]:
+    """(#1406) The plan's end: the latest slot end, as the plan wrote it.
+
+    Sent on its own key so the size trim below never takes it. The Plan
+    card's "Skip tonight" and "Start now" last until this time; with the
+    slots trimmed away, the card had only a 12-hour guess. Latest by time,
+    not by text: across a clock change the offsets differ. A row with no
+    readable, zoned end is skipped; none at all gives None."""
+    best: Optional[datetime] = None
+    best_text: Optional[str] = None
+    for row in slots if isinstance(slots, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("end"), str):
+            continue
+        try:
+            at = datetime.fromisoformat(row["end"])
+        except ValueError:
+            continue
+        if at.tzinfo is None:
+            continue
+        if best is None or at > best:
+            best, best_text = at, row["end"]
+    return best_text
+
+
+def _zoned_span(row: Any) -> Optional[tuple]:
+    """(#1408) A slot row's ``(start, end)`` as zoned times; None when it
+    has no readable, zoned span."""
+    if not isinstance(row, dict):
+        return None
+    try:
+        s = datetime.fromisoformat(row.get("start"))
+        e = datetime.fromisoformat(row.get("end"))
+    except (TypeError, ValueError):
+        return None
+    if s.tzinfo is None or e.tzinfo is None or e <= s:
+        return None
+    return s, e
+
+
+#: (#1408) A plan runs from now to the next night end, a day at most. More
+#: than two days of hours means a row with a wrong date; the list must not grow.
+_HOUSE_HOURS_MAX = 48
+#: (#1408) The house profile changes once an hour, so a real plan has a few
+#: runs. Past this many the runs are left out: the card spreads over whole
+#: hours then, and the list cannot grow to kilobytes.
+_HOUSE_RUNS_MAX = 24
+
+
+def _house_grid_hours(slots: Any) -> Optional[Dict[str, Any]]:
+    """(#1408) The house's own grid kWh per hour, read from the FULL slots.
+
+    The Plan card's headline counts the house's grid kWh from now to the
+    end of its chart. It read them from the slots. When the size trim
+    drops the slots, the card had only the whole plan's total, past hours
+    included: at 03:00 a plan made at 22:00 still counted the house from
+    22:00. The trim sends this in their place.
+
+    ``{"start", "kwh": [...], "runs": [[start, end], ...]}``: hour ``i``
+    runs from ``start + i h`` to ``start + (i + 1) h``; ``start`` is the
+    first slot's start on its whole hour, in its own offset. A slot that
+    crosses an hour is split by time. ``runs`` say when the house draws
+    (touching slots join), so the card spreads an hour's kWh over that
+    part only: a draw from 02:15 is not drawn from 02:00. A row with no
+    readable, zoned span is skipped; none at all gives None, and so does
+    a span longer than ``_HOUSE_HOURS_MAX`` hours.
+    """
+    rows = []
+    for row in slots if isinstance(slots, list) else []:
+        span = _zoned_span(row)
+        if span is None:
+            continue
+        try:
+            w = float(row.get("home_grid_w") or 0.0)
+        except (TypeError, ValueError):
+            w = 0.0
+        rows.append((span[0], span[1], w if math.isfinite(w) and w > 0 else 0.0,
+                     row["start"], row["end"]))
+    if not rows:
+        return None
+    rows.sort(key=lambda r: r[0])
+    start = rows[0][0].replace(minute=0, second=0, microsecond=0)
+    last = max(r[1] for r in rows)
+    count = math.ceil((last - start).total_seconds() / 3600.0)
+    if count > _HOUSE_HOURS_MAX:
+        return None
+    kwh = [0.0] * count
+    runs: List[List[Any]] = []        # [start, end, start text, end text]
+    for s, e, w, s_text, e_text in rows:
+        if w <= 0:
+            continue
+        if runs and runs[-1][1] == s:
+            runs[-1][1], runs[-1][3] = e, e_text
+        elif not runs or s > runs[-1][1]:
+            runs.append([s, e, s_text, e_text])
+        elif e > runs[-1][1]:         # rows that overlap: one run to the later end
+            runs[-1][1], runs[-1][3] = e, e_text
+        at = s
+        while at < e:
+            i = int((at - start).total_seconds() // 3600)
+            upto = min(e, start + timedelta(hours=i + 1))
+            kwh[i] += w * (upto - at).total_seconds() / 3.6e6
+            at = upto
+    return {"start": start.isoformat(), "kwh": [round(k, 3) for k in kwh],
+            "runs": ([[r[2], r[3]] for r in runs]
+                     if len(runs) <= _HOUSE_RUNS_MAX else [])}
+
+
+def _batt_times(slots: Any) -> List[List[str]]:
+    """(#1408) ``[[start, end], ...]`` — where the plan has the battery cover
+    the house, by time. ``batt_runs`` index the slots, so the trim that drops
+    the slots sends this in their place."""
+    rows = slots if isinstance(slots, list) else []
+    out: List[List[str]] = []
+    for first, last in _batt_runs(rows):
+        s, e = rows[first].get("start"), rows[last].get("end")
+        if isinstance(s, str) and isinstance(e, str):
+            out.append([s, e])
+    return out
 
 
 def _energy_plan_attrs(
@@ -187,16 +476,37 @@ def _energy_plan_attrs(
         # Daytime: no plan to project, but the review still has to reach the
         # card — it is the record of LAST night, not of tonight's.
         return {k: v for k, v in (extra or {}).items() if v}
+    merged_blocks = _merge_plan_blocks(plan.get("blocks"))
     attrs: Dict[str, Any] = {
         "computed_at": plan.get("computed_at"),
+        # (#1406) read from the FULL slots, before any trim below; no trim
+        # step touches it, so the card always knows when the plan ends
+        "ends_at": _plan_ends_at(plan.get("slots")),
         "fits": plan.get("fits"),
         "total_cost": plan.get("total_cost"),
+        # (#1325) the parts of total_cost: placed demands and the house's
+        # own grid draw (kwh, cost, reason when the cost is unknown).
+        "device_cost": plan.get("device_cost"),
+        "house_grid": plan.get("house_grid"),
+        # (#1321) the same grid energy bought now, and what waiting saves;
+        # absent when a price is unknown (see coordinator ``_cost_keys``)
+        **({"cost_if_now": plan["cost_if_now"], "saved": plan["saved"]}
+           if plan.get("saved") is not None
+           and plan.get("cost_if_now") is not None else {}),
         "takeover": plan.get("takeover"),
         "demands": plan.get("demands") or [],
         "slots": [{
             "start": s.get("start"), "end": s.get("end"),
-            "price": s.get("price"), "cheap": s.get("cheap"),
+            # (#1390) what a grid kWh costs in the slot: the price lane draws
+            # it. A sun slot's own ``price`` is the feed-in rate the sun
+            # earns, so it sends its ``buy`` (None: not known) instead. Same
+            # bytes as a grid slot; the card has no other use for it.
+            "price": s.get("buy") if s.get("sun") else s.get("price"),
+            # PRICE-ASK: a field name of the published slot, not a level
+            "cheap": s.get("cheap"),
             "home_grid_w": s.get("home_grid_w"),
+            # (#1085) only when the slot has a reading: no key, no bytes
+            **({"co2": s["co2"]} if s.get("co2") is not None else {}),
         } for s in (plan.get("slots") or [])],
         # (#1063) Where the plan drew the battery for the house, as
         # inclusive index runs over ``slots``. A flag per slot cost 14
@@ -206,7 +516,7 @@ def _energy_plan_attrs(
         # never marked a slot, and the card then keeps its old drawing.
         "batt_runs": (_batt_runs(plan.get("slots"))
                       if "has_battery" in plan else None),
-        "blocks": _merge_plan_blocks(plan.get("blocks")),
+        "blocks": merged_blocks,
         # A string here means the battery figures behind this plan came from
         # a SUBSET of the fleet (#638 finding #3) — the card says so rather
         # than presenting a degraded plan as a healthy one.
@@ -215,6 +525,10 @@ def _energy_plan_attrs(
         # battery icon and the hand-over time. None (a stash from before
         # #1063) keeps the card's old drawing.
         "has_battery": plan.get("has_battery"),
+        # (#1358) the floor the night plan drew the battery down to, and
+        # whether it is SEM's reserve or the inverter's own end of discharge
+        "battery_floor_pct": plan.get("battery_floor_pct"),
+        "battery_floor_source": plan.get("battery_floor_source"),
         # (#638 G4) True while the actuation switch is on — the plan's
         # blocks feed the night signals; the card swaps its shadow chip.
         "actuation": bool(plan.get("actuation", False)),
@@ -232,11 +546,20 @@ def _energy_plan_attrs(
         "why_codes": plan.get("why_codes") or [],
         # (#638 C7) per-demand plan-vs-reactive attribution, live.
         "coverage": plan.get("coverage") or {},
+        # (#1081) plain words for a device the plan holds no ask from
+        "coverage_why": plan.get("coverage_why") or {},
         # (#638, the last string) the shadow arbitrage advisor's verdict
         # with its numbers — the morning plan-vs-Sankey audit reads it
         # here. Small by construction (a few blocks at most).
         "arbitrage": plan.get("arbitrage"),
+        # (#1321) the battery when tonight's plan ends {kwh, pct, at}, and
+        # the floor the plan drew it to — the Plan card's "Expected" tile
+        "battery_end": plan.get("battery_end"),
     }
+    # (#1081) Diagnose: what heat costs per slot, per device. Only when a
+    # device has a COP shape or the pre-heat tick; read by no decision.
+    if plan.get("heat_cost"):
+        attrs["heat_cost"] = plan["heat_cost"]
     for key, value in (extra or {}).items():
         if value:
             attrs[key] = value
@@ -246,11 +569,41 @@ def _energy_plan_attrs(
         except (TypeError, ValueError):  # pragma: no cover — defensive
             return True
 
+    # (#1081) Diagnose goes first: a table is never worth the timeline.
+    if "heat_cost" in attrs and _too_big():
+        attrs.pop("heat_cost")
+        attrs["heat_cost_omitted"] = True
     if _too_big():
+        # (#1321) the slots are the bulk; the merged blocks are a few rows and
+        # carry who takes energy and when. Keep them: without them the card
+        # drew a chart with nothing planned beside a list that had windows.
         attrs["slots"] = []
-        attrs["blocks"] = []
         attrs["batt_runs"] = []
         attrs["timeline_omitted"] = True
+        # (#1408) what the card read from the slots goes on its own keys,
+        # read from the FULL slots: the house's grid kWh per hour, and
+        # where the battery covers the house. A few hundred bytes for the
+        # many thousand the slots took; no trim step below drops them.
+        attrs["house_grid_hours"] = _house_grid_hours(plan.get("slots"))
+        attrs["batt_times"] = (_batt_times(plan.get("slots"))
+                               if "has_battery" in plan else None)
+        if _too_big():
+            # (#1321) the blocks go; each demand's own runs say the same in
+            # fewer bytes, so a gap between two runs stays a gap. Never both:
+            # runs beside the blocks pushed a normal quarter-hour day over.
+            attrs["blocks"] = []
+            attrs["demands"] = _demand_rows(attrs["demands"], merged_blocks)
+        # Still too big: drop the runs of the demand with the most runs
+        # first, so a car's two hours survive a load that cycles all day.
+        while _too_big():
+            with_runs = [dem for dem in attrs["demands"]
+                         if isinstance(dem, dict) and dem.get("runs")]
+            if not with_runs:
+                break
+            longest = max(with_runs, key=lambda dem: len(dem["runs"]))
+            attrs["demands"] = [
+                {k: v for k, v in dem.items() if k != "runs"} if dem is longest else dem
+                for dem in attrs["demands"]]
     # (#758) The timeline is the biggest term, but it is not the only one,
     # and going over means the recorder keeps NOTHING. If dropping it was
     # not enough, drop what rode along and say so — the plan itself is what
@@ -1218,6 +1571,15 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
     ),
+    # (#1081 Slice A) what one kWh of HEAT costs right now — price / COP,
+    # not the raw electricity price. "CHF/kWh" is a label, not an HA
+    # device_class unit (MONETARY only accepts a bare currency code);
+    # the real currency is set at runtime below.
+    SensorEntityDescription(
+        key="heat_pump_cost_of_heat",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="CHF/kWh",
+    ),
     # Removed: Debug sensors not needed
     # daily_cost_data_source, monthly_cost_data_source
 
@@ -2063,47 +2425,6 @@ def _fix_entity_ids(
         _LOGGER.debug("Entity ID fix skipped: %s", e)
 
 
-def _cleanup_stale_entities(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    descriptions: list,
-    platform: str,
-) -> None:
-    """Remove orphaned entities from previous SEM versions.
-
-    Compares registered entities against current entity descriptions
-    and removes any that no longer exist in the code.
-    """
-    try:
-        registry = er.async_get(hass)
-        valid_keys = {d.key for d in descriptions}
-
-        stale = []
-        for entity_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
-            if entity_entry.domain != platform:
-                continue
-            # SEM uses two unique_id formats:
-            #   sensors: "sem_{key}"
-            #   numbers/switches: "{entry_id}_{key}"
-            unique_id = entity_entry.unique_id or ""
-            key = None
-            if unique_id.startswith("sem_"):
-                key = unique_id[4:]  # Strip "sem_" prefix
-            elif unique_id.startswith(f"{entry.entry_id}_"):
-                key = unique_id[len(entry.entry_id) + 1:]  # Strip entry_id prefix
-            if key and key not in valid_keys:
-                stale.append((entity_entry, key))
-
-        for entity_entry, key in stale:
-            _LOGGER.info(
-                "Removing stale entity %s (key '%s' no longer exists)",
-                entity_entry.entity_id, key,
-            )
-            registry.async_remove(entity_entry.entity_id)
-    except Exception as e:
-        _LOGGER.debug("Stale entity cleanup skipped: %s", e)
-
-
 def _device_tariff_descriptions(hass, coordinator) -> list:
     """(#812) One daily cost sensor per device that has its own tariff."""
     from .coordinator.device_tariff import tariff_of
@@ -2209,15 +2530,19 @@ async def async_setup_entry(
             # reload and may differ from the charger's own counter — load-
             # bearing for solar-share / cost calculations, NOT a pass-through.
             # This new ``_external`` sensor surfaces the charger's truth
-            # alongside it so users (and the dashboard) can compare. Falls
-            # back to 0 when the configured sensor is unavailable / missing.
+            # alongside it so users (and the dashboard) can compare. 0 with
+            # no counter set up; unknown while the counter cannot be read.
+            # (#1436) TOTAL_INCREASING: the charger resets its counter when
+            # it likes and SEM cannot see when, so Home Assistant takes a
+            # fall as a new session. As TOTAL it booked each fall as
+            # negative use.
             SensorEntityDescription(
                 key=f"charger_{cid}_session_energy_external",
                 name=f"{cname} Session Energy (charger)",
                 translation_key="per_charger_session_energy_external",
                 translation_placeholders={"charger": cname},
                 device_class=SensorDeviceClass.ENERGY,
-                state_class=SensorStateClass.TOTAL,
+                state_class=SensorStateClass.TOTAL_INCREASING,
                 native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                 suggested_display_precision=2,
             ),
@@ -2512,7 +2837,8 @@ async def async_setup_entry(
         + per_device_tariff_descriptions
     )
     _fix_entity_ids(hass, entry, all_descriptions, "sensor")
-    _cleanup_stale_entities(hass, entry, all_descriptions, "sensor")
+    # (#1428) report what was built; ONE sweep after setup removes the rest
+    report_built_keys(hass, entry, "sensor", (d.key for d in all_descriptions))
 
     # Apply labels to entities after they are created
     await _apply_labels_to_sensors(hass, sensors)
@@ -2527,7 +2853,8 @@ def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
     ``load_management_status`` the loads'.
     """
     from .coordinator.decision_log import (
-        KIND_BATTERY, KIND_CHARGER, KIND_LOAD, DecisionLog)
+        KIND_BATTERY, KIND_CHARGER, KIND_LOAD, DecisionLog, current,
+        current_by_kind)
     try:
         log = getattr(coordinator, "decision_log", None)
         if not isinstance(log, DecisionLog):
@@ -2539,15 +2866,15 @@ def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
                 for k, v in data.items()
                 if isinstance(k, str) and k.startswith("charger_")
                 and k.endswith("_strategy")}
-            return {"per_charger_last_decision": log.last_by_kind(KIND_CHARGER),
+            return {"per_charger_last_decision": current_by_kind(KIND_CHARGER, coordinator),
                     "per_charger_strategy": strategies}
         if key == "battery_status":
-            return {"per_battery_last_decision": log.last_by_kind(KIND_BATTERY)}
+            return {"per_battery_last_decision": current_by_kind(KIND_BATTERY, coordinator)}
         if key.startswith("battery_") and key.endswith("_status"):
             bid = key[len("battery_"):-len("_status")]
             # per-battery sensors only (b1, b2 …), not battery_priority_status
             if re.fullmatch(r"b\d+", bid):
-                return {"last_decision": log.last(KIND_BATTERY, bid)}
+                return {"last_decision": current(KIND_BATTERY, bid, coordinator)}
         if key == "load_management_status":
             return {"per_device_last_decision": log.last_by_kind(KIND_LOAD)}
     except Exception:  # noqa: BLE001 — attributes never break the entity
@@ -2573,6 +2900,14 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
     _last_good_value = None
     _last_good_at = None
     _stale_s = 0
+    # (#1436) the period start Home Assistant has, and when it last saw a
+    # state (``_start_told``); set from the restored state when added
+    _reset_told = None
+    _reset_floor = None
+    _reset_seen = None      # the last start seen in this run
+    # (#1437) the value last published in its period, and that period
+    _nb_floor = None
+    _nb_period = None
     _attr_should_poll = False
     _attr_has_entity_name = True
 
@@ -2604,6 +2939,7 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         "today_plan",
         "upcoming",
         "schedule_today",
+        "rate_steps",   # (#1390) the price lane's rule prices, today+tomorrow
         "schedule_surplus_hours",
         "schedule_ev_hours",
         "energy_dashboard",
@@ -2661,7 +2997,8 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         # "State attributes … exceed maximum size of 16384 bytes". It is a
         # live-card helper rebuilt from the registry on demand: nothing about
         # it charts, and the diagnostics download carries the full report.
-        "detection_report",
+        "setup_checklist",  # (#1379) the card reads the live state
+            "detection_report",
         # (#1221) the Energy Impact card's line under the daily CO2 avoided
         # (0.1 kWh, 1 g/kWh) — the state is the record, these are its parts
         "solar_used_kwh",
@@ -2724,6 +3061,11 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         if description.device_class == SensorDeviceClass.MONETARY:
             self._attr_native_unit_of_measurement = coordinator.hass.config.currency
 
+        # (#1081) a rate, not a device_class HA recognises — the real
+        # currency still comes from the house, the "/kWh" part does not.
+        if description.key == "heat_pump_cost_of_heat":
+            self._attr_native_unit_of_measurement = f"{coordinator.hass.config.currency}/kWh"
+
         # Entity category
         if description.key in self.DIAGNOSTIC_SENSORS:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -2747,6 +3089,10 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
 
     async def async_added_to_hass(self) -> None:
         """Register callbacks and restore state when entity is added to hass."""
+        # (#1436) before the first state is written: which period start
+        # Home Assistant already has
+        if self.entity_description.state_class == SensorStateClass.TOTAL:
+            await self._restore_reset()
         await super().async_added_to_hass()
 
         # Restore state for accumulating sensors (TOTAL state class)
@@ -2770,6 +3116,7 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                         # This is safe because daily reset in coordinator will handle stale data
                         self._attr_native_value = float(restored_value)
                         self._attr_native_unit_of_measurement = last_sensor_data.native_unit_of_measurement
+                        self._restore_not_back(float(restored_value))
                         _LOGGER.info(
                             f"Restored {self.entity_description.key} to {restored_value} "
                             f"with unit {last_sensor_data.native_unit_of_measurement}"
@@ -2983,6 +3330,10 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 self._last_good_value = None
                 self._last_good_at = None
             self._stale_s = 0
+            # (#1399) Every text state, not one key: the strategy text grew
+            # past 255 once the yield reason was put in front of it.
+            value = _fit_state(value)
+            value = self._not_back(value)
             if ((isinstance(value, (int, float)) and not isinstance(value, bool))
                     or (isinstance(value, str) and _HELD_TEXT_KEY.fullmatch(
                         self.entity_description.key))):
@@ -3076,7 +3427,35 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         # sensors now stop churning the recorder.
         attrs: Dict[str, Any] = {}
 
+        # (#1382) a daily row held above its meter says by how much, and a
+        # row that ended yesterday held says that too
+        _key = self.entity_description.key
+        if _key.startswith("daily_"):
+            try:
+                _calc = getattr(self.coordinator, "_energy_calculator", None)
+                _cat = _key[len("daily_"):]
+                _cat = _cat[: -len("_energy")] if _cat.endswith("_energy") else _cat
+                # the calculator's own day, not a clock read of this sensor's
+                _day = getattr(_calc, "booking_day", None)
+                _now = _calc.held_above_meter(_day) if _calc and _day else {}
+                if isinstance(_now, dict) and _cat in _now:
+                    attrs["held_above_meter_kwh"] = _now[_cat]
+                _ended = getattr(_calc, "day_end_held", None)
+                if isinstance(_ended, dict) and _cat in _ended:
+                    attrs["yesterday_ended_above_meter_kwh"] = _ended[_cat]
+            except Exception:  # noqa: BLE001 — an attribute never costs a cycle
+                pass
+
         # Add specific attributes based on sensor type
+        if self.entity_description.key == "diag_version":
+            # (#1381) The bundle token the server put on the card's URL. A
+            # card whose own token differs is a cached copy from before an
+            # update and asks the user to reload (25.11: an old card drew a
+            # single "Off" button after the mode names changed).
+            try:
+                attrs["card"] = (getattr(self.hass, "data", None) or {}).get(f"{DOMAIN}_card_version")
+            except Exception:  # noqa: BLE001 — an attribute never costs a cycle
+                attrs["card"] = None
         if self.entity_description.key == "charging_state":
             # #351 M4 — per-charger effective state map. Makes the
             # disagreement visible: fleet ``charging_state`` may be
@@ -3135,6 +3514,10 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                     cid = k[len("charger_"):-len("_active_phases")]
                     _per_charger_phases[cid] = {
                         "active_phases": v,
+                        # (#1407) the charger's own highest phase current, A;
+                        # None when it has no per-phase sensors
+                        "measured_current": self.coordinator.data.get(
+                            f"charger_{cid}_measured_current"),
                         "switch_entity": self.coordinator.data.get(
                             f"charger_{cid}_phase_switch_entity"),
                         "switch_valid": self.coordinator.data.get(
@@ -3160,6 +3543,15 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 if k.startswith("charger_") and k.endswith("_departure"):
                     cid = k[len("charger_"):-len("_departure")]
                     _per_charger_departure[cid] = v
+            # (#1085 Part B) this charger's one-off override, if any —
+            # "override active (skip) until 22:00". Read from the same
+            # dict Diagnose reads, keyed down to the ids known above so a
+            # battery's override never shows on the EV card.
+            _plan_overrides = self.coordinator.data.get("plan_overrides", {})
+            _per_charger_plan_override = {
+                cid: _plan_overrides[cid] for cid in _per_charger_states
+                if _plan_overrides.get(cid)
+            }
             attrs.update({
                 "battery_soc": self.coordinator.data.get("battery_soc"),
                 "calculated_current": self.coordinator.data.get("calculated_current"),
@@ -3172,6 +3564,9 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 "per_charger_states": _per_charger_states,
                 "per_charger_anticycle": _per_charger_anticycle,
                 "per_charger_stop_war": _per_charger_stop_war,
+                # (#1085 Part B) one-off override, per charger — empty
+                # when none is active.
+                "per_charger_plan_override": _per_charger_plan_override,
                 # (#846) fire → check → adjust: the measured watts-per-amp
                 # table, the samples still earning confidence, and every
                 # refusal with its reason — plus the cold-start replay
@@ -3222,6 +3617,11 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
             # priced at the house rate
             attrs["price_source"] = self.coordinator.data.get(
                 f"tariff_price_source_{did}")
+            # (#1417) a meter shared with other devices: what it counted
+            # today that none of them drew — that tariff's, not the house's
+            unassigned = self.coordinator.data.get(f"tariff_meter_unassigned_kwh_{did}")
+            if unassigned is not None:
+                attrs["shared_meter_unassigned_kwh_today"] = unassigned
         elif self.entity_description.key == "yearly_feed_in_fees":
             # (#1077) Where a tiered fee stands: this year's export, the fee
             # on the next kWh, and where the next tier starts.
@@ -3351,6 +3751,14 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 accuracy = self.coordinator.source_accuracy()
                 if accuracy:
                     attrs["source_accuracy"] = accuracy
+                # (#822) Advice, not an action: the user taps to switch.
+                rec = self.coordinator.source_recommendation()
+                if rec:
+                    attrs["recommended_source"] = rec["source"]
+                    attrs["recommended_by_pct"] = rec["by_pct"]
+                    attrs["recommended_days"] = rec["days"]
+                    attrs["recommended_tomorrow_by_pct"] = rec.get(
+                        "tomorrow_by_pct")
             except Exception:  # noqa: BLE001
                 pass
         elif self.entity_description.key == "diag_charger_control":
@@ -3358,6 +3766,8 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
             # control diag sensor — the Config tab's Detected-hardware section
             # and bug reports read it here.
             attrs["detection_report"] = self.coordinator.data.get("detection_report")
+            # (#1379) first-run checklist (small; same facts as the AI tool)
+            attrs["setup_checklist"] = self.coordinator.data.get("setup_checklist")
             # (#824) Per-charger control-entity verdicts ride here too:
             # a verdict that lives only in coordinator.data is invisible
             # to the card AND to anyone reading a diagnostics download,
@@ -3383,6 +3793,8 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         elif self.entity_description.key == "charging_strategy":
             attrs.update({
                 "reason": self.coordinator.data.get("charging_strategy_reason"),
+                "reason_code": self.coordinator.data.get("charging_strategy_reason_code") or "",
+                "reason_params": self.coordinator.data.get("charging_strategy_reason_params") or {},
                 "charging_state": self.coordinator.data.get("charging_state"),
                 "battery_soc": self.coordinator.data.get("battery_soc"),
                 "forecast_remaining_today_kwh": self.coordinator.data.get("forecast_remaining_today_kwh"),
@@ -3426,6 +3838,9 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 "next_cheap_end": d.get("tariff_next_cheap_end"),
                 "upcoming": d.get("tariff_upcoming"),
                 "schedule_today": d.get("tariff_schedule_today"),
+                # (#1390) a schedule or two-rate tariff's prices for today
+                # and tomorrow; None on a dynamic tariff (``upcoming``)
+                "rate_steps": d.get("tariff_rate_steps"),
             })
         elif self.entity_description.key == "heat_pump_registration_status":
             # #432: surface WHY the heat pump is or is not registered.
@@ -3618,6 +4033,28 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 "solar_used_kwh": d.get("daily_co2_solar_used_kwh"),
                 "co2_kg_per_kwh_today": d.get("daily_co2_kg_per_kwh"),
             })
+        elif self.entity_description.key == "heat_pump_cost_of_heat":
+            # (#1081) the COP this price was divided by, and where it came
+            # from — the card says "COP now 3.4 at 6 °C" from these two
+            d = self.coordinator.data
+            attrs.update({
+                "cop_used": d.get("heat_pump_cop"),
+                "cop_source": d.get("heat_pump_cop_source"),
+                "outdoor_c": d.get("heat_pump_cop_outdoor_c"),
+                # (#1081) a code, not a sentence: the card words it
+                "cop_hint": ("set_cop_curve"
+                             if d.get("heat_pump_cop_source") == "flat" else None),
+            })
+        elif self.entity_description.key in ("daily_costs", "monthly_costs", "yearly_costs"):
+            # (#1321) what SEM paid per bought kWh against the hours'
+            # average price — only on a dynamic tariff (else no keys)
+            d = self.coordinator.data
+            period = self.entity_description.key.split("_")[0]
+            if d.get("price_comparison"):
+                attrs.update({
+                    "avg_price_paid": d.get(f"{period}_avg_price_paid"),
+                    "avg_price_hours": d.get(f"{period}_avg_price_hours"),
+                })
         elif self.entity_description.key == "forecast_correction_factor":
             d = self.coordinator.data
             attrs.update({
@@ -3853,26 +4290,21 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         from homeassistant.util import dt as dt_util
         now = dt_util.now()
         sensor_key = self.entity_description.key
+        # (#1437) a calendar period starts when the counter's own day does:
+        # data read before midnight and published after it is still
+        # yesterday's, and starting today's period with it booked it twice
+        day_now = self._data_now(now)
 
-        # Daily reset patterns (reset at midnight 00:00:00)
-        daily_reset_patterns = [
-            "daily_",  # All daily_* sensors
-            "flow_",   # All flow energy sensors (reset daily)
-            "sem_daily_",  # SEM daily sensors
-            "home_consumption_energy_daily",  # Daily home consumption
-        ]
-
-        # Monthly reset patterns (reset at first day of month 00:00:00)
-        monthly_reset_patterns = [
-            "monthly_",  # All monthly_* sensors
-            "home_consumption_energy_monthly",  # Monthly home consumption
-            "power_charge_cost",  # Monthly power charge cost
-        ]
-
-        # Yearly reset patterns (reset on Jan 1 00:00:00)
-        yearly_reset_patterns = [
-            "yearly_",  # All yearly_* sensors
-        ]
+        # (#1432) A device row rolls at sunrise; (#1436) a session row falls
+        # to 0 when the next session starts; (#1438) the power charge falls
+        # when load management books the month's first slot. The start is
+        # published with the value, read from the same record, so the two
+        # move together.
+        start_key = period_start_key(sensor_key)
+        if start_key is not None:
+            raw = (self.coordinator.data or {}).get(start_key)
+            return self._start_told(
+                dt_util.parse_datetime(raw) if isinstance(raw, str) else None)
 
         # (#1176) The car's daily energy falls to 0 at the car day's start
         # (the Charge-by time), not at midnight. Saying midnight made the
@@ -3882,25 +4314,186 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
             calc = getattr(self.coordinator, "_energy_calculator", None)
             start = calc.ev_last_reset() if calc is not None else None
             if start is not None:
-                return start
+                return self._start_told(start)
 
-        # Check if sensor resets daily
-        if any(pattern in sensor_key for pattern in daily_reset_patterns):
-            # Return midnight of current day (00:00:00)
-            return now.replace(hour=0, minute=0, second=0, microsecond=0)
+        # A day (from midnight), month or year counter; a lifetime total
+        # (never reset) has None.
+        return calendar_start(calendar_kind(sensor_key), day_now)
 
-        # Check if sensor resets monthly
-        if any(pattern in sensor_key for pattern in monthly_reset_patterns):
-            # Return first day of current month at midnight
-            return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    def _start_told(self, start: Optional[datetime]) -> Optional[datetime]:
+        """(#1436) The period start to publish as ``last_reset``.
 
-        # Check if sensor resets yearly
-        if any(pattern in sensor_key for pattern in yearly_reset_patterns):
-            # Return Jan 1 of current year at midnight
-            return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+        Home Assistant reads a new ``last_reset`` as a new period from 0, so
+        a start may be published only in the cycle its period begins. A
+        period already running is counted under the old ``last_reset``: None
+        from a build without one, which is the upgrade, and also a beta
+        rolled back and installed again inside the period (SEM's store still
+        holds the start, Home Assistant forgot it). Its start now would
+        count it again.
 
-        # Lifetime totals (never reset) return None
+        ``_reset_told`` is the start Home Assistant has; ``_reset_floor`` is
+        when it last saw a state; both come from the restored state
+        (``_restore_reset``). A start is taken only when it is later than
+        the told one (a new period starts after the last), and when:
+
+        * it moved in this run: SEM saw the period begin;
+        * or Home Assistant has an older start: the period it saw ended,
+          while SEM was down;
+        * or Home Assistant has none, and the start is after its last state:
+          the period began while SEM was down.
+
+        The period start is not when SEM entered it (a polar day row starts
+        at 00:00 of the day before), so the floor is used only for the case
+        that needs it. None is never taken: it starts no period, and a start
+        that came back after a None would count its period again.
+        """
+        if start is not None and start.tzinfo is None:
+            start = start.replace(tzinfo=_local_zone())
+        told = self._reset_told
+        if start is None or start == told:
+            return told
+        seen, self._reset_seen = self._reset_seen, start
+        if told is not None and start < told:
+            return told
+        if seen is not None and start != seen:
+            take = True
+        elif told is not None:
+            take = True
+        else:
+            floor = self._reset_floor
+            take = floor is None or start > floor
+        if take:
+            self._reset_told = start
+        return self._reset_told
+
+    def _period_of(self, start: Optional[datetime]) -> Any:
+        """(#1437) Which period a counter is in: the start for a counter
+        with its own start, the day / month / year for the calendar ones,
+        and None for a lifetime counter. Read without touching the
+        ``last_reset`` bookkeeping (#1436)."""
+        key = self.entity_description.key
+        if start is None:
+            return None
+        if period_start_key(key) is not None or (
+                key in CAR_DAY_SENSOR_KEYS and self._car_day_start() is not None):
+            return round(start.timestamp())
+        kind = calendar_kind(key)
+        if kind == "day":
+            return start.date()
+        if kind == "month":
+            return (start.year, start.month)
+        if kind == "year":
+            return start.year
         return None
+
+    def _current_start(self) -> Optional[datetime]:
+        """(#1437) The start of the counter's period now, from the same
+        sources as ``last_reset``, with no side effects."""
+        from homeassistant.util import dt as dt_util
+        key = self.entity_description.key
+        start_key = period_start_key(key)
+        if start_key is not None:
+            raw = (self.coordinator.data or {}).get(start_key)
+            return dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+        if key in CAR_DAY_SENSOR_KEYS and self._car_day_start() is not None:
+            return self._car_day_start()
+        # as ``last_reset``: the car day keeps midnight until its first roll
+        return calendar_start(calendar_kind(key), self._data_now(dt_util.now()))
+
+    def _data_day(self) -> Optional[date]:
+        """(#1437) The calendar day this cycle booked the counter under:
+        the flow calculator's day for a flow or PV string row, the energy
+        calculator's for the rest. None before the first cycle."""
+        key = self.entity_description.key
+        if "flow_" in key or key.startswith("pv_string_"):
+            day = getattr(getattr(self.coordinator, "_flow_calculator", None),
+                          "flow_day", None)
+        else:
+            day = getattr(getattr(self.coordinator, "_energy_calculator", None),
+                          "booking_day", None)
+        if isinstance(day, date) and not isinstance(day, datetime):
+            return day
+        return None
+
+    def _data_now(self, now: datetime) -> datetime:
+        """``now`` on the counter's own day (``_data_day``); the clock's
+        day when the calculators have not booked one yet."""
+        day = self._data_day()
+        if day is None or day == now.date():
+            return now
+        return now.replace(year=day.year, month=day.month, day=day.day)
+
+    def _car_day_start(self) -> Optional[datetime]:
+        """(#1176) When the car day last began, or None before the first
+        roll this run saw."""
+        calc = getattr(self.coordinator, "_energy_calculator", None)
+        start = calc.ev_last_reset() if calc is not None else None
+        return start if isinstance(start, datetime) else None
+
+    def _not_back(self, value: Any) -> Any:
+        """(#1437) A counter never steps back inside its period — held
+        by at most ``NEVER_BACK_MAX`` (``utils/never_back.py``). A
+        TOTAL_INCREASING counter has no ``last_reset``: a fall Home
+        Assistant reads as a reset starts a new cycle."""
+        if (not is_never_back(self.entity_description.key)
+                or not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(value)):
+            return value
+        period = self._period_of(self._current_start())
+        floor = self._nb_floor if period == self._nb_period else None
+        # A TOTAL_INCREASING counter: a fall Home Assistant reads as a reset
+        # (below 90 %) and too large to be a wobble starts a new cycle. A
+        # real reset of 0.1 or less (one charger's car day that took only
+        # 0.1 kWh) is held until midnight ends the calendar period.
+        if (floor is not None and self.entity_description.state_class
+                == SensorStateClass.TOTAL_INCREASING
+                and value < RESET_SHARE * floor
+                and floor - value > NEVER_BACK_MAX):
+            floor = None
+        # A whole-number count moves in whole steps: one step is real.
+        if isinstance(value, int) and (floor is None or float(floor).is_integer()):
+            self._nb_floor, self._nb_period = value, period
+            return value
+        out = round(never_back(float(value), floor), 3)
+        if out == value:
+            out = value
+        self._nb_floor, self._nb_period = out, period
+        return out
+
+    def _restore_not_back(self, restored: float) -> None:
+        """(#1437) The restored value is the floor for the period it was
+        published in (the restored ``last_reset``); without a known period
+        a calendar counter starts with no floor."""
+        if not is_never_back(self.entity_description.key):
+            return
+        told = self._reset_told
+        period = self._period_of(told)
+        if period is None and told is None and (
+                self._current_start() is not None):
+            return
+        self._nb_floor, self._nb_period = restored, period
+
+    async def _restore_reset(self) -> None:
+        """(#1436) Read the ``last_reset`` Home Assistant has for this sensor,
+        and when it last saw a state, from the restored state. With none
+        saved, the floor is now: no period that began before this run is
+        told, as no start Home Assistant could have counted is."""
+        from homeassistant.util import dt as dt_util
+        told = floor = None
+        try:
+            last = await self.async_get_last_state()
+        except Exception:  # noqa: BLE001 — no restore: the floor is now
+            last = None
+        if last is not None:
+            raw = last.attributes.get("last_reset")
+            told = dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+            if told is not None and told.tzinfo is None:
+                told = told.replace(tzinfo=_local_zone())
+            floor = last.last_updated
+        self._reset_told = told
+        self._reset_floor = floor if floor is not None else dt_util.utcnow()
+        self._reset_seen = None
 
     def _format_charging_state(self, state: str) -> str:
         """Format charging state to human-readable message (#62).

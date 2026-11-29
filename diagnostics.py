@@ -11,10 +11,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .utils.redact import collect_values, own_id_maps, scrub_payload, scrub_text
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import presence_of, presence_summary
 from .features.device_axes import has_control_handle, may_actuate, user_hands_off
-from .ha_energy_reader import unsourced_counters
+from .ha_energy_reader import battery_units, unit_soc_sensor, unsourced_counters
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +84,48 @@ def _call_dict_or_none(fn):
         return _dict_or_none(fn())
     except Exception:  # noqa: BLE001 — diagnostics never fail on a surface
         return None
+
+
+def _comfort_devices(coordinator: Any) -> dict[str, Any]:
+    """(#1395) Each device with a comfort band: what the user set, what it
+    reads, and why the plan got no ask from it. A heat pump report could not
+    say whether "Yes, in cheap hours" was set at all — these were missing.
+    Read-only and None-safe: one odd device never costs the download."""
+    out: dict[str, Any] = {}
+    ctl = getattr(coordinator, "_surplus_controller", None)
+    try:
+        devices = ctl.get_devices_sorted() if ctl else []
+    except Exception:  # noqa: BLE001
+        return out
+    for dev in devices:
+        if not hasattr(dev, "comfort_plan_blocker"):
+            continue
+        row: dict[str, Any] = {}
+        for key, fn in (
+                ("keep_at", lambda d: getattr(d, "comfort_target", None)),
+                ("never_colder_than", lambda d: getattr(d, "comfort_limit", None)),
+                ("extra", lambda d: getattr(d, "comfort_offset", None)),
+                ("purchase_policy", lambda d: getattr(d, "top_up_policy", None)),
+                ("battery_overnight", lambda d: getattr(d, "battery_eligible_overnight", None)),
+                ("control_mode", lambda d: getattr(getattr(d, "control_mode", None), "value", None)),
+                ("comfort_state", lambda d: d.comfort_state),
+                ("reading_c", lambda d: d._comfort_reading()),
+                ("start_gap_c", lambda d: d.comfort_goal_start_gap_c()),
+                ("run_power_w", lambda d: d.comfort_run_power_w()),
+                ("learned_cooling", lambda d: bool(getattr(d, "_comfort_off_samples", None))),
+                ("no_ask_because", lambda d: d.comfort_plan_blocker()),
+                # (#1396) a set target above what the unit accepts
+                ("targets_above_unit_max", lambda d: {
+                    k: f"{v['wanted']:g} > {v['unit_max']:g}"
+                    for k, v in getattr(d, "sp_above_max", {}).items()} or None),
+                ("setpoint_waiting", lambda d: getattr(d, "sp_refused", None))):
+            try:
+                value = fn(dev)
+            except Exception:  # noqa: BLE001
+                value = None
+            row[key] = value if isinstance(value, (str, int, float, bool, type(None), dict)) else str(value)
+        out[str(getattr(dev, "device_id", "?"))] = row
+    return out
 
 
 def _foreign_logs(hass: HomeAssistant) -> list[str]:
@@ -276,6 +319,8 @@ REDACT_CONFIG_KEYS = {
     # (#1166) the pack's own end-of-charge level, shared and per battery
     "battery_charge_end_soc_entity",
     "battery_charge_end_soc_entities",
+    # (#1358) the inverter's own end-of-discharge level
+    "battery_discharge_end_soc_entity",
     # (#915, 06.09 audit) the split pair the sources step now fills for any
     # split-meter brand — same privacy class as the keys above
     "grid_import_power_entity",
@@ -291,6 +336,23 @@ REDACT_CONFIG_KEYS = {
     # ``notify.mobile_app_<device name>`` and the Companion App names the
     # device after its owner — a person's name in every diagnostics file.
     "mobile_notification_service",
+    # (#1375) the power sensors of the batteries the user turned over
+    "battery_sign_user_flip_sensors",
+}
+
+
+# (#1270) Entity ids in the battery-sign block: same class as the config keys.
+REDACT_BATTERY_SIGN_KEYS = {
+    "battery_power_sensor", "sensor", "counters",
+    "charge_counters", "discharge_counters",
+    "user_flip_sensors",               # (#1375) the batteries the user flipped
+}
+
+# (#1294) …and in the grid-sign block. ``grid_source_kind`` keeps the shape.
+REDACT_GRID_SIGN_KEYS = {
+    "grid_power_sensor", "grid_seed_sensor", "grid_source",
+    "grid_read_source", "user_flip_source",
+    "import_counters", "export_counters",
 }
 
 
@@ -342,6 +404,13 @@ async def async_get_config_entry_diagnostics(
             }
     except Exception:  # noqa: BLE001 — diagnostics must never fail the download
         ev_stability["error"] = "collection failed"
+
+    # (#1381) the charger owner: who changed each decision, what holds for a time
+    try:
+        from .coordinator.charger_owner import diagnostics as _owner_diag
+        ev_stability["charger_owner"] = _owner_diag(coordinator)
+    except Exception:  # noqa: BLE001 — diagnostics must never fail the download
+        ev_stability["charger_owner"] = "collection failed"
 
     # Load manager info
     load_info = _load_manager_diagnostics(coordinator)
@@ -405,6 +474,11 @@ async def async_get_config_entry_diagnostics(
             "unsourced_counters": {
                 kind: unsourced_counters(ed_config, kind)
                 for kind in ("solar", "battery")},
+            # (#1373) each battery's SOC sensor picked in HA's battery dialog
+            "battery_unit_soc": {
+                unit: unit_soc_sensor(ed_config, unit)
+                for unit in battery_units(ed_config)
+                if unit_soc_sensor(ed_config, unit)},
         }
         per_source_readings = {
             "solar": {eid: _read_state(eid) for eid in per_source_lists["solar_power_list"]},
@@ -413,6 +487,18 @@ async def async_get_config_entry_diagnostics(
                 + [e for pair in battery_pairs for e in pair])},
             "grid": {eid: _read_state(eid) for eid in per_source_lists["grid_power_list"]},
         }
+        # (#1373) the SOC sensor each battery is read from: the one picked in
+        # HA, else the one SEM found on its device (None: none found yet)
+        _found_soc = getattr(getattr(coordinator, "_sensor_reader", None),
+                             "_soc_entity_by_power", None)
+        _found_soc = _found_soc if isinstance(_found_soc, dict) else {}
+        per_source_readings["battery_soc"] = {}
+        for unit in battery_units(ed_config):
+            picked = unit_soc_sensor(ed_config, unit)
+            eid = picked or _found_soc.get(unit)
+            per_source_readings["battery_soc"][unit] = {
+                "entity": eid, "picked_in_ha": bool(picked),
+                **(_read_state(eid) or {})}
 
         ed_info = {
             "has_solar": ed_config.has_solar,
@@ -441,14 +527,20 @@ async def async_get_config_entry_diagnostics(
             },
         }
 
-    # #588 — battery sign detection state (mirrors grid sign block above).
+    # #588 — battery sign detection state. (#1294) The grid's beside it: the
+    # file had no grid sign at all, so a wrong saved lock could not be seen.
     battery_sign_info: dict[str, Any] = {}
+    grid_sign_info: dict[str, Any] = {}
     reader_pre = getattr(coordinator, "_sensor_reader", None)
     if reader_pre is not None:
         try:
             battery_sign_info = reader_pre.battery_sign_diagnostics()
         except Exception:  # noqa: BLE001 — diagnostics must never raise
             battery_sign_info = {"error": "diagnostics_failed"}
+        try:
+            grid_sign_info = reader_pre.grid_sign_diagnostics()
+        except Exception:  # noqa: BLE001 — diagnostics must never raise
+            grid_sign_info = {"error": "diagnostics_failed"}
 
     # Split-grid discovery state (issue #166): surface which import/export
     # sensors auto-discovery picked and how confident it is. A "split-lowconf"
@@ -475,6 +567,10 @@ async def async_get_config_entry_diagnostics(
             "import_sensor": disc.get("import"),
             "export_sensor": disc.get("export"),
             "confidence": disc.get("confidence"),
+            # (#1241) the pairs of the other grid meters, and the counters
+            # of a meter that has none (then the main pair is read alone)
+            "other_meter_pairs": [list(p) for p in (disc.get("more") or [])],
+            "meters_without_pair": list(disc.get("more_missing") or ()),
             "grid_energy_device_resolved": grid_device_resolved,
             # (#947 review) A field named "corroborated" reporting None for a
             # pick that is trusted WITHOUT corroboration is self-contradictory.
@@ -631,6 +727,15 @@ async def async_get_config_entry_diagnostics(
                     "battery_grid_arbitrage_enabled", False),
                 "inverter_device_id_set": bool(full_cfg.get("inverter_device_id")),
                 "battery_charge_platform": full_cfg.get("battery_charge_platform"),
+                # (#1346) a grid charge started by a select
+                "battery_charge_select_entity": full_cfg.get(
+                    "battery_charge_select_entity") or None,
+                "battery_charge_select_option": full_cfg.get(
+                    "battery_charge_select_option") or None,
+                "battery_hold_select_entity": full_cfg.get(
+                    "battery_hold_select_entity") or None,
+                "battery_hold_select_option": full_cfg.get(
+                    "battery_hold_select_option") or None,
                 "battery_force_discharge_control_entity": full_cfg.get(
                     "battery_force_discharge_control_entity") or None,
                 "battery_force_discharge_entities": full_cfg.get(
@@ -651,6 +756,15 @@ async def async_get_config_entry_diagnostics(
         _hold = getattr(coordinator, "_charge_target_hold_obj", None)
         if isinstance(_hold, ChargeTargetHold):
             battery_info["charge_target_held"] = _hold.snapshot()
+        # (#1181) each switch or mode select SEM turned on and has not seen off
+        from .coordinator.battery_adapters.charge_record import ForcedChargeRecord
+        _rec = getattr(coordinator, "_forced_charge_record_obj", None)
+        if isinstance(_rec, ForcedChargeRecord):
+            battery_info["forced_charge_running"] = _rec.snapshot()
+        # (#1362) each select SEM turned to a hold option and has not put back
+        _held = getattr(coordinator, "_battery_hold_record_obj", None)
+        if isinstance(_held, ForcedChargeRecord):
+            battery_info["battery_hold_running"] = _held.snapshot()
         # #709 — Deye forced-grid-charge observability. Read-only. Keep the
         # generic payload unchanged when no Deye adapter exists.
         deye_info = _build_deye_diagnostics(_adapters)
@@ -708,7 +822,7 @@ async def async_get_config_entry_diagnostics(
     _box_stand_ins: dict = {}
     detection = redact_box_names(detection, in_ids=True, stand_ins=_box_stand_ins)
 
-    return {
+    payload = {
         "detection": detection,
         # (#923) the module verdict the platforms and the dashboard were built on
         "install_modules": presence_summary(presence_of(coordinator)),
@@ -743,6 +857,7 @@ async def async_get_config_entry_diagnostics(
             },
             "night_targets": _dict_or_none(
                 getattr(coordinator, "_night_target_per_charger_map", None)),
+            "comfort_devices": _comfort_devices(coordinator),   # (#1395)
         },
         # (#1084) why each command changed — the last 200 changes, oldest
         # first. In memory only, so it starts empty after a restart.
@@ -824,7 +939,9 @@ async def async_get_config_entry_diagnostics(
         "external_control": _safe(
             lambda: coordinator._external_control.rows()) or [],
         "energy_dashboard": ed_info,
-        "battery_sign": battery_sign_info,
+        "grid_sign": async_redact_data(grid_sign_info, REDACT_GRID_SIGN_KEYS),
+        "battery_sign": async_redact_data(
+            battery_sign_info, REDACT_BATTERY_SIGN_KEYS),
         "split_grid_discovery": split_grid_info,
         "pv_strings_discovery": pv_strings_info,
         "charger_adapters": charger_adapter_info,
@@ -946,3 +1063,17 @@ async def async_get_config_entry_diagnostics(
         "foreign_logs": _foreign_logs(hass),
         "pacing_actuation": await _pacing_actuation(hass, coordinator),
     }
+    # (#1442) One scrubber over the whole file — config, options and the log
+    # lines alike. The ids the config section hides are hidden in the logs
+    # too, and addresses, hosts, emails and tokens go wherever they sit.
+    own_ids = collect_values(
+        {"data": dict(entry.data), "options": dict(entry.options)},
+        REDACT_CONFIG_KEYS)
+    # The detection block carries the entity ids a replay needs to rebuild
+    # the install (``diag_to_capture``), so the stand-in for the user's own
+    # ids is applied to the log lines only, where nothing replays them.
+    log_maps = own_id_maps(own_ids)
+    for key in ("recent_logs", "foreign_logs"):
+        payload[key] = [scrub_text(line, _maps=log_maps)
+                        for line in payload[key]]
+    return scrub_payload(payload)

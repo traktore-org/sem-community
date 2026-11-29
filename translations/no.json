@@ -43,21 +43,19 @@
       },
       "hardware": {
         "title": "Maskinvare",
-        "description": "Siste trinn! SEM fant automatisk inverterens entitet for utladingsstyring: {discharge_entity}\n\nLa dashbord-valget stå PÅ, så bygger SEM Lovelace-dashbordet sitt for deg. **Merk: dette starter Home Assistant på nytt omtrent 5 sekunder etter at installasjonen er ferdig.**\n\nAlt annet — også toppgrensen din mot nettet — bruker trygge standardverdier som du kan justere rett etter oppsettet: toppgrensen med glidebryteren på fanen **Kontroll**, alt annet på fanen **Konfigurasjon** på SEM-dashbordet — blant annet elbilladere, varmepumpe, tariff og batterisoner.",
+        "description": "Siste trinn! SEM fant automatisk inverterens entitet for utladingsstyring: {discharge_entity}\n\nLa dashbord-valget stå PÅ, så bygger SEM Lovelace-dashbordet sitt for deg. **Merk: dette starter Home Assistant på nytt omtrent 5 sekunder etter at installasjonen er ferdig.**\n\nAlt annet — også toppgrensen din mot nettet — bruker trygge standardverdier som du kan justere rett etter oppsettet: toppgrensen på skjermen **Enheter**, alt annet på skjermen **System** på SEM-dashbordet — blant annet elbilladere, varmepumpe, tariff og batterisoner.",
         "data": {
           "battery_capacity_kwh": "Husbatteriets kapasitet (kWh)",
-          "generate_dashboard_on_install": "Generer SEM-dashbordet nå (starter HA på nytt)",
-          "diagram_style": "Systemdiagram stil"
+          "generate_dashboard_on_install": "Generer SEM-dashbordet nå (starter HA på nytt)"
         },
         "data_description": {
           "battery_capacity_kwh": "Total brukbar kapasitet på husbatteriet ditt (IKKE elbilen) i kWh. Brukes av den prognosestyrte ladestrategien til å anslå hvor mye batteriet kan dekke et solunderskudd. Se spesifikasjonen for inverteren din.",
-          "generate_dashboard_on_install": "Når dette er aktivert, oppretter SEM Lovelace-dashbordet umiddelbart etter at dette steget er fullført, og starter deretter Home Assistant på nytt etter ca. 5 s slik at det nye dashbordet blir synlig. Du kan alltid kjøre det manuelt senere via tjenesten solar_energy_management.generate_dashboard.",
-          "diagram_style": "Velg systemdiagram på Hjem-fanen. 'SEM' bruker det innebygde animerte diagrammet. 'K-Flow' bruker K-Flow HACS-kortet (må installeres separat)."
+          "generate_dashboard_on_install": "Når dette er aktivert, oppretter SEM Lovelace-dashbordet umiddelbart etter at dette steget er fullført, og starter deretter Home Assistant på nytt etter ca. 5 s slik at det nye dashbordet blir synlig. Du kan alltid kjøre det manuelt senere via tjenesten solar_energy_management.generate_dashboard."
         }
       },
       "reconfigure": {
         "title": "Konfigurer Solar Energy Management på nytt",
-        "description": "Oppdater innstillingene for EV-lader og varslinger",
+        "description": "Oppdater innstillingene for EV-lader og varslinger{charger_note}",
         "data": {
           "ev_connected_sensor": "EV Tilkoblingsstatus",
           "ev_charging_sensor": "EV Ladestatus",
@@ -133,7 +131,7 @@
       },
       "pick_grid": {
         "title": "Velg nettmåleren din",
-        "description": "SEM fant ingen sensor for netteffekt. Uten den vet ikke SEM hva du kjøper eller sender ut.\n\nVelg den nedenfor, eller trykk **Send** for å hoppe over. Du kan sette den senere i fanen Konfigurasjon.\n\nSol: {solar}. Batteri: {battery}.",
+        "description": "SEM fant ingen sensor for netteffekt. Uten den vet ikke SEM hva du kjøper eller sender ut.\n\nVelg den nedenfor, eller trykk **Send** for å hoppe over. Du kan sette den senere på skjermen System.\n\nSol: {solar}. Batteri: {battery}.",
         "data": {
           "grid_power_sensor": "Netteffekt"
         },
@@ -168,7 +166,7 @@
     "step": {
       "ev_charger": {
         "title": "EV Lader",
-        "description": "Tips: de fleste innstillinger finnes nå på SEM-dashbordet → fanen Konfigurasjon (fargerikt, live). Denne flyten beholdes for oppsett uten dashbord.\n\nGå gjennom og oppdater entitetskoblingene for elbilladeren din. Feltene for kjøretøyets SOC brukes bare hvis du oppgir en SOC-sensor for kjøretøyets batteri.",
+        "description": "Tips: de fleste innstillinger finnes på SEM-dashbordet: skjermene Enheter og System. Denne flyten beholdes for oppsett uten dashbord.\n\nGå gjennom og oppdater entitetskoblingene for elbilladeren din. Feltene for kjøretøyets SOC brukes bare hvis du oppgir en SOC-sensor for kjøretøyets batteri.",
         "data": {
           "ev_connected_sensor": "EV Tilkoblingsstatus",
           "ev_charging_sensor": "EV Ladestatus",
@@ -219,7 +217,6 @@
           "electricity_export_rate": "Eksportpris strøm (per kWh)",
           "demand_charge_rate": "Effekttariffsats (CHF/kW/måned)",
           "observer_mode": "Observatørmodus (skrivebeskyttet)",
-          "smart_night_charging": "Smart nattlading",
           "vehicle_soc_entity": "Kjøretøyets batteri-SOC",
           "ev_battery_capacity_kwh": "Elbilbatteriets kapasitet (kWh)",
           "ev_target_soc": "Regn som full ved (%)",
@@ -229,17 +226,17 @@
           "hot_water_solar_target": "Mål for solvarmet varmtvann (°C)",
           "legionella_target_temp": "Mål for legionelladesinfeksjon (°C)",
           "legionella_interval_hours": "Maks. timer mellom desinfeksjonssykluser",
-          "diagram_style": "Systemdiagram stil",
           "battery_assist_min_surplus": "Batteristøtte – min. soloverskudd (W)",
           "grid_sign_invert": "Snu fortegn for netteffekt",
           "battery_operating_mode_entity": "Batteriets driftsmodus-entitet (overvåket)",
-          "battery_charge_end_soc_entity": "Batteriets ladestoppnivå (valgfritt)"
+          "battery_charge_end_soc_entity": "Batteriets ladestoppnivå (valgfritt)",
+          "battery_discharge_end_soc_entity": "Batteriets utladingsstoppnivå (valgfritt)"
         },
         "data_description": {
           "update_interval": "Hvor ofte koordinatoren leser sensorer og justerer maskinvaren. 10 s gir den mest nøyaktige energiintegrasjonen; verdier over 30 s vil telle for lite energi. Område 10–60 s.",
           "battery_priority_soc": "Grensen sone 1 → sone 2. Under denne SOC-en går all sol til batteriet, og elbilen blokkeres. Standard 30 %. Firesone-strategien (Architecture-dokumentasjonen) krever at denne er LAV (5–60 %) — må IKKE forveksles med den gamle 3-sonebetydningen der dette var et høyt mål.",
           "battery_buffer_soc": "Grensen sone 2 → sone 3. Over denne SOC-en kan batteriet lade ut for å dekke solunderskudd mens elbilen lader. Standard 70 %.",
-          "battery_auto_start_soc": "Grensen sone 3 → sone 4. Over denne SOC-en kan elbilen begynne å lade selv uten soloverskudd, ved å trekke fra batteriet. Standard 90 %.",
+          "battery_auto_start_soc": "Grensen sone 3 → sone 4. Fra denne SOC-en kan batteriet hjelpe bilen fullt ut, fortsatt bare med nok soloverskudd. Standard 90 %.",
           "min_solar_power": "Nedre grense for rå PV-produksjon — paneleffekten der „solen er aktiv“ er usann: solar_only starter ikke, og vernet mot dypt underskudd behandler det som mørke (ladingen stopper altså raskt i stedet for å bygge bro via strømnettet). Dette er RÅ produksjon, IKKE overskudd — i motsetning til „Batteristøtte – min. soloverskudd“ (sol − hjem), som avgjør når hjemmebatteriet kan hjelpe. Standard 1000 W; hold den under EV-laderens maskinvareminimum (~4140 W ved 3-fase, ~1380 W ved 1-fase).",
           "daily_ev_target": "SEM fyller på fra nettet om natten så bilen har minst dette om morgenen. Dette er en bunngrense, ikke en grense — sola kan legge til mer. 0 = bruk aldri nettet.",
           "battery_assist_max_power": "Maksimal effekt husbatteriet kan lade ut for å støtte elbilen i sone 3/4. Standard 4500 W.",
@@ -251,16 +248,15 @@
           "electricity_export_rate": "Innmatingspris betalt av nettselskapet (CHF/kWh).",
           "demand_charge_rate": "Månedlig effektledd per kW topplast (CHF/kW/måned). Sett til 0 hvis avtalen din ikke har effektledd.",
           "observer_mode": "Når denne er PÅ, overvåker og beregner SEM alt, men sender aldri et tjenestekall til maskinvaren. Brukes på en test-/staging-HA som speiler en produksjonsinstallasjon.",
-          "smart_night_charging": "Når denne er PÅ, hopper SEM intelligent over eller reduserer nattladingen basert på estimert SOC på elbilen, solprognose, temperaturjustert forbruksprognose og innlærte kjøremønstre.",
           "battery_discharge_control_entity": "Number-entitet som styrer inverterens grense for utladeeffekt (f.eks. number.batteries_maximale_entladeleistung på Huawei). Oppdages automatisk ved installasjon; overstyr her ved behov.",
-          "diagram_style": "Velg systemdiagram på Hjem-fanen. 'SEM' bruker det innebygde animerte diagrammet. 'K-Flow' bruker K-Flow HACS-kortet (må installeres separat).",
           "hot_water_solar_target": "Måltemperatur (°C) for solstøttet varmtvannsoppvarming. SEM booster berederen når det er overskudd tilgjengelig.",
           "legionella_target_temp": "Temperaturen (°C) varmtvannssystemet må nå under en legionelladesinfeksjonssyklus.",
           "legionella_interval_hours": "Maksimalt antall timer mellom legionelladesinfeksjonssykluser før SEM tvinger fram en oppvarming.",
           "battery_assist_min_surplus": "Minste reelle soloverskudd før husbatteriet kan bidra til å lade EV-en — i alle lademoduser. Under dette er batteriet reservert for huset (bilen henter fra nettet + sol). Standard 1200 W. Sett til 0 for å la batteriet støtte EV-en overalt, også om natten.",
           "grid_sign_invert": "Slå på kun hvis nettimport vises som en positiv verdi (f.eks. Enphase). SEMs konvensjon er negativ = import; dette negerer råavlesningen og hopper over automatisk fortegnsgjenkjenning.",
           "battery_operating_mode_entity": "Inverterens driftspolicy-velger (f.eks. Huaweis 'Working mode'). SEM LESER den bare: modusen vises ved siden av batteribeviset, og en engangsreparasjon advarer når det ikke er egenforbruksmodusen SEMs planlegging forutsetter. SEM endrer den aldri. La stå tom for å deaktivere overvåkingen.",
-          "battery_charge_end_soc_entity": "Hvor vekselretteren selv stopper ladingen av batteriet, i %. SEM leser det bare og skriver det aldri. Tvungen lading slutter da også der når det er under 90 %."
+          "battery_charge_end_soc_entity": "Hvor vekselretteren selv stopper ladingen av batteriet, i %. SEM leser det bare og skriver det aldri. Tvungen lading slutter da også der når det er under 90 %.",
+          "battery_discharge_end_soc_entity": "Der omformeren selv stopper utladingen, i %. SEM leser det bare. Nattplanen regner aldri batteriet under det eller under reserven."
         }
       },
       "settings_battery_limit": {
@@ -280,7 +276,6 @@
         "data": {
           "daily_ev_target": "Garanter minst (kWh)",
           "observer_mode": "Observatørmodus (skrivebeskyttet, ingen maskinvarestyring)",
-          "smart_night_charging": "Reduser nattmålet basert på morgendagens prognose",
           "minimum_solar_power": "Minimum soleffekt for å starte EV-lading (W)",
           "curtailment_probe_enabled": "Begrensningssonde (høst begrenset solenergi)",
           "export_limit_entity": "Eksportgrense-entitet (valgfritt)"
@@ -288,7 +283,6 @@
         "data_description": {
           "daily_ev_target": "SEM fyller på fra nettet om natten så bilen har minst dette om morgenen. Dette er en bunngrense, ikke en grense — sola kan legge til mer. 0 = bruk aldri nettet.",
           "observer_mode": "Når denne er PÅ, overvåker SEM alt, men sender aldri kommandoer til maskinvaren.",
-          "smart_night_charging": "Når denne er PÅ, reduserer SEM målet for nattlading når morgendagens solprognose er tilstrekkelig.",
           "minimum_solar_power": "Minste soloverskudd (W) som kreves før SEM starter sollading av elbilen.",
           "curtailment_probe_enabled": "Når inverteren begrenser netteksporten (f.eks. ved negative priser), låses produksjonen til forbruket og reell solenergi forblir usynlig. Valgfritt: SEM starter bilen kort på minimumsstrøm og fortsetter bare hvis produksjonen følger etter.",
           "export_limit_entity": "Inverterens eksportgrense-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom). Skjerper deteksjonen og hindrer unødvendige sonder."
@@ -454,6 +448,7 @@
           "vehicle_soc_entity": "SOC-sensor for kjøretøyets batteri (valgfri)",
           "vehicle_range_entity": "Kjøretøyets rekkeviddesensor",
           "ev_kwh_per_100km": "Kjøretøyets forbruk (kWh/100km)",
+          "departure_calendar_entity": "Avgangskalender",
           "ev_target_soc": "Regn som full ved (%)",
           "ev_battery_capacity_kwh": "Elbilbatteriets kapasitet (kWh)",
           "initial_current": "Startstrøm (A)",
@@ -462,7 +457,8 @@
           "ev_phase_switch_entity": "Faseskifte-entitet (valgfritt)",
           "ev_phase_switch_value_1p": "Faseskifte: verdi for 1-fase (valgfritt)",
           "ev_phase_switch_value_3p": "Faseskifte: verdi for 3-fase (valgfritt)",
-          "ev_phase_switching_enabled": "Faseskifte"
+          "ev_phase_switching_enabled": "Faseskifte",
+          "finish_by_departure": "Ferdig før avreise"
         },
         "data_description": {
           "charger_name": "Visningsnavn for denne laderen på dashbordet.",
@@ -493,7 +489,8 @@
           "ev_phase_switch_entity": "Select/number/switch som veksler laderen mellom 1- og 3-fase lading (go-e 'psm', KEBA X-serien, openWB). SEM observerer og validerer foreløpig bare — automatisk veksling kommer i en senere versjon.",
           "ev_phase_switch_value_1p": "Hva som skrives til skifte-entiteten for 1-fase lading — et selects alternativnavn, et numbers verdi eller on/off. Påkrevd for select-entiteter; number-standard 1, switch-standard off.",
           "ev_phase_switch_value_3p": "Hva som skrives til skifte-entiteten for 3-fase lading — et selects alternativnavn, et numbers verdi eller on/off. Påkrevd for select-entiteter; number-standard 3, switch-standard on.",
-          "ev_phase_switching_enabled": "Av som standard mens 1/3-fasemodellen omarbeides (den satte ladere på pause som aldri gjenopptok, på enkelte merker). Slå på for å teste det på laderen din."
+          "ev_phase_switching_enabled": "Av som standard mens 1/3-fasemodellen omarbeides (den satte ladere på pause som aldri gjenopptok, på enkelte merker). Slå på for å teste det på laderen din.",
+          "finish_by_departure": "Av som standard. På: SEM lader videre etter nattens slutt fram til tiden «Lad innen», fra nettet til dagpris. Er det tid til overs og ingen topplastgrense, venter den på planens billigste timer; ellers lader den med akkurat nok strøm."
         }
       },
       "ev_charger_add": {
@@ -520,6 +517,7 @@
           "vehicle_soc_entity": "SOC-sensor for kjøretøyets batteri (valgfri)",
           "vehicle_range_entity": "Kjøretøyets rekkeviddesensor",
           "ev_kwh_per_100km": "Kjøretøyets forbruk (kWh/100km)",
+          "departure_calendar_entity": "Avgangskalender",
           "ev_target_soc": "Regn som full ved (%)",
           "ev_battery_capacity_kwh": "Elbilbatteriets kapasitet (kWh)",
           "initial_current": "Startstrøm (A)",
@@ -527,7 +525,8 @@
           "ev_phase_switch_entity": "Faseskifte-entitet (valgfritt)",
           "ev_phase_switch_value_1p": "Faseskifte: verdi for 1-fase (valgfritt)",
           "ev_phase_switch_value_3p": "Faseskifte: verdi for 3-fase (valgfritt)",
-          "ev_phase_switching_enabled": "Faseskifte"
+          "ev_phase_switching_enabled": "Faseskifte",
+          "finish_by_departure": "Ferdig før avreise"
         },
         "data_description": {
           "charger_name": "Visningsnavn for denne laderen på dashbordet.",
@@ -557,7 +556,8 @@
           "ev_phase_switch_entity": "Select/number/switch som veksler laderen mellom 1- og 3-fase lading (go-e 'psm', KEBA X-serien, openWB). SEM observerer og validerer foreløpig bare — automatisk veksling kommer i en senere versjon.",
           "ev_phase_switch_value_1p": "Hva som skrives til skifte-entiteten for 1-fase lading — et selects alternativnavn, et numbers verdi eller on/off. Påkrevd for select-entiteter; number-standard 1, switch-standard off.",
           "ev_phase_switch_value_3p": "Hva som skrives til skifte-entiteten for 3-fase lading — et selects alternativnavn, et numbers verdi eller on/off. Påkrevd for select-entiteter; number-standard 3, switch-standard on.",
-          "ev_phase_switching_enabled": "Av som standard mens 1/3-fasemodellen omarbeides (den satte ladere på pause som aldri gjenopptok, på enkelte merker). Slå på for å teste det på laderen din."
+          "ev_phase_switching_enabled": "Av som standard mens 1/3-fasemodellen omarbeides (den satte ladere på pause som aldri gjenopptok, på enkelte merker). Slå på for å teste det på laderen din.",
+          "finish_by_departure": "Av som standard. På: SEM lader videre etter nattens slutt fram til tiden «Lad innen», fra nettet til dagpris. Er det tid til overs og ingen topplastgrense, venter den på planens billigste timer; ellers lader den med akkurat nok strøm."
         }
       },
       "pv_naming": {
@@ -579,8 +579,10 @@
           "heat_pump_relay1_entity": "SG-Ready-relé 1 (valgfri switch-entitet)",
           "heat_pump_relay2_entity": "SG-Ready-relé 2 (valgfri switch-entitet)",
           "heat_pump_invert_sg_ready": "Inverter SG-Ready-kontakter (for NC-kobling)",
+          "heat_pump_step_down": "Skru ned når strømmen er knapp",
           "heat_pump_climate_entity": "Klimaentitet for settpunkt-boost (valgfri)",
           "heat_pump_power_sensor": "Effektsensor (valgfri)",
+          "heat_pump_heat_energy_sensor": "Varmemåler (valgfritt)",
           "heat_pump_boost_offset": "Temperatur-boost-offset (°C)",
           "heat_pump_max_setpoint": "Maksimalt temperatursettpunkt (°C)",
           "heat_pump_priority": "Overskuddsprioritet (1=høyeste)",
@@ -599,8 +601,10 @@
           "heat_pump_relay1_entity": "Switch-entitet for SG-Ready-relé 1 (signal for normal drift). Angis sammen med relé 2 for SG-Ready-protokollen.",
           "heat_pump_relay2_entity": "Switch-entitet for SG-Ready-relé 2 (signal for overskudds-boost). Angis sammen med relé 1 for SG-Ready-protokollen.",
           "heat_pump_invert_sg_ready": "Aktiver kun hvis varmepumpens SG-Ready-kontakter er koblet som normalt lukket (NC). SEM følger standard sannhetstabell for SG-Ready; hvis boost blokkerer pumpen (og omvendt), slår du på dette for å snu begge reléene.",
+          "heat_pump_step_down": "Når huset kjøper nettstrøm i en dyr time, eller nærmer seg effektgrensen din, senker SEM settpunktet eller sender SG-Ready-sperresignalet. Det krever et komfortbånd (Hold på og Kjør straks over); SEM skrur aldri ned under det.",
           "heat_pump_climate_entity": "Klimaentitet som brukes til å heve settpunktet under soloverskudd. Tilstrekkelig alene for kun-klima-modus (ingen reléer nødvendig).",
           "heat_pump_power_sensor": "Valgfri sensor (W) som rapporterer varmepumpens nåværende effektforbruk.",
+          "heat_pump_heat_energy_sensor": "Levert varme, totalt i kWh (ikke daglig). SEM lærer pumpens reelle COP fra den.",
           "heat_pump_boost_offset": "Antall grader Celsius som legges til det normale settpunktet under en boost med soloverskudd.",
           "heat_pump_max_setpoint": "Øvre temperaturgrense (°C) som SEM setter under en boost-syklus.",
           "heat_pump_priority": "Prioritet ved fordeling av overskudd i forhold til andre enheter. Lavere tall betjenes først.",
@@ -692,7 +696,7 @@
       },
       "deye": {
         "title": "Deye tvunget nettlading",
-        "description": "Koble til en Deye hybrid-inverter for planlagt nettlading. Observatørmodus er PÅ og aktivering AV som standard, så ingenting skrives til inverteren før du uttrykkelig aktiverer det.",
+        "description": "Koble til en Deye hybrid-inverter for planlagt nettlading. Tørrkjøring er PÅ og aktivering AV som standard, så ingenting skrives til inverteren før du uttrykkelig aktiverer det.",
         "data": {
           "deye_grid_charge_switch": "Nettlading-bryter (entitet)",
           "deye_charge_current_entity": "Ladestrøm-number-entitet (A)",
@@ -702,7 +706,7 @@
           "deye_bms_max_charge_current_a": "BMS maks. ladestrøm (A)",
           "deye_max_discharge_power": "Maks. utladingseffekt (W)",
           "deye_program_control": "Styr programmets tidsrom",
-          "deye_observer_mode": "Observatørmodus (skrivebeskyttet)",
+          "deye_observer_mode": "Deye-tørrkjøring (kun logg)",
           "deye_actuation_enabled": "Aktiver styring (skriv til inverter)",
           "deye_work_mode_control": "Styr arbeidsmodus",
           "deye_work_mode_entity": "Arbeidsmodus-select-entitet",
@@ -736,7 +740,7 @@
         "data_description": {
           "deye_bms_max_charge_current_a": "Valgfritt BMS-pålagt tak. 0 = ingen BMS-grense — inverterens eget maksimum gjelder.",
           "deye_observer_mode": "Når PÅ beregner og logger SEM sine Deye-handlinger, men skriver aldri til inverteren.",
-          "deye_actuation_enabled": "Når AV skriver SEM aldri til inverteren, selv om observatørmodus også er av. Begge portene må tillate før en kommando sendes.",
+          "deye_actuation_enabled": "Når AV skriver SEM aldri til inverteren, selv om tørrkjøring også er av. Begge portene må tillate før en kommando sendes.",
           "deye_max_charge_current_a": "Trygg øvre grense SEM vil kommandere på ladestrøm-entiteten."
         }
       },
@@ -755,9 +759,11 @@
           "heat_pump_relay1_entity": "SG-Ready-relé 1",
           "heat_pump_relay2_entity": "SG-Ready-relé 2",
           "heat_pump_invert_sg_ready": "Inverter SG-Ready-reléer (NC-kobling)",
+          "heat_pump_step_down": "Skru ned når strømmen er knapp",
           "heat_pump_climate_entity": "Klimaentitet",
           "heat_pump_power_sensor": "Effektsensor",
           "heat_pump_energy_sensor": "Energisensor",
+          "heat_pump_heat_energy_sensor": "Varmemåler",
           "heat_pump_temperature_sensor": "Temperatursensor",
           "heat_pump_rated_power": "Nominell effekt",
           "heat_pump_boost_offset": "Boost-offset",
@@ -782,6 +788,7 @@
       "peak_warning_not_below_target": "Varselnivået må være under mål-toppgrensen – det er den tidlige varslingen om at målet nærmer seg.",
       "peak_emergency_not_above_target": "Nødnivået må være over mål-toppgrensen – ellers ville SEM koble ut laster før grensen den beskytter i det hele tatt nås.",
       "heat_pump_partial_relays": "SG-Ready krever BEGGE reléentitetene. Angi begge reléene — eller la begge stå tomme og konfigurer kun klimaentiteten for settpunkt-boost i kun-klima-modus.",
+      "heat_pump_security_device": "SEM slår aldri av eller på et kamera, en alarm, en sirene eller en lås. Velg en annen entitet eller tjeneste.",
       "deye_program_groups_incomplete": "Alle seks Deye programgrupper må angi tid, SOC og nettladings-entiteter.",
       "deye_work_mode_mapping_not_distinct": "Work Mode-styring krever to forskjellige valg – ett for Load First og ett for Battery First. Velg begge, og ikke det samme to ganger.",
       "deye_force_charge_work_mode_invalid": "Velg hvilken Work Mode SEM skal bruke til tvangslading av batteriet: Load First eller Battery First.",
@@ -791,7 +798,8 @@
       "heat_pump_service_data_invalid": "SG-Ready tjenestedata må være et JSON-objekt.",
       "heat_pump_contact_values_missing": "Dette SG-Ready-reléet er en text-/number-/select-entitet, så SEM trenger både ON- og OFF-verdien å skrive. Fyll ut begge, eller velg en bryter-entitet.",
       "calendar_needs_schedule": "Kalendermodus trenger en tidsplan for høylast. Velg en Tidsplan-hjelper eller en annen tariffmodus.",
-      "value_needs_spot_basis": "Et påslag, elavgift eller mva gjelder bare ved en spotpris. Velg spotgrunnlaget, eller sett dem til 0."
+      "value_needs_spot_basis": "Et påslag, elavgift eller mva gjelder bare ved en spotpris. Velg spotgrunnlaget, eller sett dem til 0.",
+      "phase_switch_value_out_of_range": "Verdien for 1 fase eller 3 faser er utenfor området til faseskift-entiteten. Skriv inn verdier som entiteten godtar."
     }
   },
   "entity": {
@@ -1216,6 +1224,9 @@
       "heat_pump_mode": {
         "name": "Varmepumpemodus"
       },
+      "heat_pump_cost_of_heat": {
+        "name": "Varmepumpe varmekostnad"
+      },
       "heat_pump_registration_status": {
         "name": "Varmepumpe registreringsstatus"
       },
@@ -1607,9 +1618,6 @@
       "battery_may_export": {
         "name": "Batteriet kan selge til nettet"
       },
-      "battery_may_assist_ev": {
-        "name": "Batteriet kan lade bilen"
-      },
       "forecast_spending_enabled": {
         "name": "Prognosestyrt bruk"
       },
@@ -1619,11 +1627,17 @@
       "export_guard_enabled": {
         "name": "Eksportvakt"
       },
+      "assist_write_intents_enabled": {
+        "name": "Talekommandoer"
+      },
       "export_guard_override_external": {
         "name": "Eksportvakt: overstyr ekstern styring"
       },
       "battery_house_sink_enabled": {
         "name": "Huset som batterisluk"
+      },
+      "battery_peak_hold_enabled": {
+        "name": "Spar batteriet til effektgrensen"
       },
       "ev_morning_window_enabled": {
         "name": "Morgenvindu for elbilen"
@@ -1681,6 +1695,9 @@
       "heat_pump_boost_offset": {
         "name": "Varmepumpe boost-offset"
       },
+      "heat_pump_cop": {
+        "name": "Varmepumpe COP"
+      },
       "system_size_kwp": {
         "name": "Størrelse på solcelleanlegg"
       },
@@ -1708,8 +1725,8 @@
       "electricity_export_rate": {
         "name": "Eksportpris strøm"
       },
-      "night_earliest_start": {
-        "name": "Natt tidligste start"
+      "night_start_offset_min": {
+        "name": "Natt start forskyvning"
       },
       "night_latest_end": {
         "name": "Natt seneste slutt"
@@ -1730,7 +1747,7 @@
         "name": "Overskuddshendelse terskel"
       },
       "daily_ev_target": {
-        "name": "{charger} Nattmål"
+        "name": "{charger} Garanter minst (kWh)"
       },
       "ev_min_current": {
         "name": "{charger} Min. ampere"
@@ -1742,13 +1759,13 @@
         "name": "{charger} Kjøretøyets min. ampere"
       },
       "ev_target_soc": {
-        "name": "{charger} Mål-SOC"
+        "name": "{charger} Regn som full ved (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Solmaksimum"
+        "name": "{charger} Lad aldri utover (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Maks. sol-SOC"
+        "name": "{charger} Lad aldri utover (%)"
       },
       "ev_battery_capacity_kwh": {
         "name": "{charger} Batterikapasitet"
@@ -1758,6 +1775,9 @@
       },
       "ev_phases": {
         "name": "{charger} Faser"
+      },
+      "battery_unit_capacity": {
+        "name": "Batterikapasitet"
       }
     },
     "select": {
@@ -1773,10 +1793,13 @@
         "state": {
           "solar_only": "Kun sol",
           "solar_plus_battery": "Sol + batteri",
-          "solar_plus_cheap": "Sol + billigste timer",
+          "solar_plus_cheap": "Sol + tariff",
           "min_plus_solar": "Min + Sol",
           "always_max": "Alltid (maks)",
-          "off": "Av"
+          "off": "Av",
+          "sun": "Sol",
+          "sun_tariff": "Sol + tariff",
+          "now": "Nå"
         }
       },
       "phase_mode": {
@@ -1840,6 +1863,9 @@
     "invalid_device_property": {
       "message": "Ugyldig enhetsegenskap: «{property}»."
     },
+    "device_named_elsewhere": {
+      "message": "«{device_id}» kan ikke navngis her. En lader navngis i sitt eget oppsett; batteriet har ikke noe navn."
+    },
     "invalid_deadline_format": {
       "message": "Ugyldig fristformat: «{deadline}». Bruk ISO 8601-format, for eksempel 2026-05-27T07:00:00."
     },
@@ -1856,7 +1882,7 @@
       "message": "Fant ingen apparatplan for {device_id}. Kontroller enhets-ID-en du brukte med tjenesten schedule_appliance."
     },
     "load_management_disabled": {
-      "message": "Laststyring er slått av, så det finnes ingen utkoblingsliste å oppdatere. Slå den på under Konfigurasjon → Laststyring på SEM-dashbordet, og prøv igjen."
+      "message": "Laststyring er slått av, så det finnes ingen utkoblingsliste å oppdatere. Slå den på under System → Laststyring på SEM-dashbordet, og prøv igjen."
     },
     "load_management_failed_to_start": {
       "message": "Laststyring er slått på, men kunne ikke starte, så SEM kan ikke bruke enhetslisten sin. Sjekk Home Assistant-loggen for \"Failed to initialize load management\" og last integrasjonen på nytt."
@@ -1878,6 +1904,12 @@
     },
     "value_needs_spot_basis": {
       "message": "Et påslag, elavgift eller mva gjelder bare ved en spotpris. Velg spotgrunnlaget, eller sett dem til 0."
+    },
+    "phase_switch_value_out_of_range": {
+      "message": "Verdien for faseskift ble ikke lagret: {reason}. Skriv inn en verdi som entiteten godtar."
+    },
+    "security_device_not_a_load": {
+      "message": "{entity} hører til en sikkerhetsenhet (kamera, alarm, lås eller sirene). SEM styrer aldri sikkerhetsenheter."
     }
   },
   "issues": {
@@ -1945,14 +1977,14 @@
         "step": {
           "confirm": {
             "title": "Rapporter dette til SEM",
-            "description": "**{name}** er satt til et lademål i prosent, men kjøretøyet rapporterer ikke ladenivået sitt akkurat nå, så SEM kan ikke stoppe *nøyaktig* ved **{target}%**.\n\nDen lader likevel ikke i blinde: fra den siste ekte avlesningen i denne økten teller den energien som faktisk er levert, og stopper når den målte summen når målet ditt — overskridelsen er bare det bilen har tatt siden den avlesningen. Har det ikke kommet noen ekte avlesning i det hele tatt i denne økten (eller startet SEM på nytt midt i ladingen), mangler referansepunktet, og ladingen fortsetter til bilen selv trapper ned nær fullt.\n\nFor en grense som treffer, koble en **ekte SOC-sensor for kjøretøyet** til denne laderen (Konfigurasjon → EV → Kjøretøyets SOC-entitet). Batteriprosenten på dashbordet er SEMs *estimerte* SOC, som bevisst ignoreres for den harde grensen (den kan drifte). Denne reparasjonen forsvinner automatisk så snart en ekte SOC-avlesning er tilgjengelig igjen.\n\nSEM mener at denne feilen er dens egen. Hvis du kan, åpne en feilrapport med knappen i varselet — skjemaet er allerede fylt ut. Du kan også kopiere konteksten nedenfor til en e-post eller et foruminnlegg. Denne dialogen sender ingenting noe sted.\n\n```\n{context}\n```\n\nBekreft for å lukke varselet."
+            "description": "**{name}** er satt til et lademål i prosent, men kjøretøyet rapporterer ikke ladenivået sitt akkurat nå, så SEM kan ikke stoppe *nøyaktig* ved **{target}%**.\n\nDen lader likevel ikke i blinde: fra den siste ekte avlesningen i denne økten teller den energien som faktisk er levert, og stopper når den målte summen når målet ditt — overskridelsen er bare det bilen har tatt siden den avlesningen. Har det ikke kommet noen ekte avlesning i det hele tatt i denne økten (eller startet SEM på nytt midt i ladingen), mangler referansepunktet, og ladingen fortsetter til bilen selv trapper ned nær fullt.\n\nFor en grense som treffer, koble en **ekte SOC-sensor for kjøretøyet** til denne laderen (System → Ladere). Batteriprosenten på dashbordet er SEMs *estimerte* SOC, som bevisst ignoreres for den harde grensen (den kan drifte). Denne reparasjonen forsvinner automatisk så snart en ekte SOC-avlesning er tilgjengelig igjen.\n\nSEM mener at denne feilen er dens egen. Hvis du kan, åpne en feilrapport med knappen i varselet — skjemaet er allerede fylt ut. Du kan også kopiere konteksten nedenfor til en e-post eller et foruminnlegg. Denne dialogen sender ingenting noe sted.\n\n```\n{context}\n```\n\nBekreft for å lukke varselet."
           }
         }
       }
     },
     "unmanaged_charger_found": {
       "title": "SEM fant en lader den ikke styrer",
-      "description": "Enheten **{name}** ser ut som en elbillader, men ingen lader er satt opp i SEM — så SEM lar den være ({count} kandidat(er) funnet).\n\nLegg den til under Innstillinger → Enheter og tjenester → SEM → Konfigurer for at SEM skal optimalisere lading med sol og billige tariffer. Da dukker også EV-fanen med lademodusene opp.\n\nEr det ikke en lader? Se bort fra dette — SEM styrer den uansett ikke."
+      "description": "Enheten **{name}** ser ut som en elbillader, men ingen lader er satt opp i SEM — så SEM lar den være ({count} kandidat(er) funnet).\n\nLegg den til under Innstillinger → Enheter og tjenester → SEM → Konfigurer for at SEM skal optimalisere lading med sol og billige tariffer. Da vises den også på skjermen Devices med lademodusene.\n\nEr det ikke en lader? Se bort fra dette — SEM styrer den uansett ikke."
     },
     "lovelace_yaml_mode": {
       "title": "Lovelace i YAML-modus — legg til SEMs kortressurser",
@@ -1960,7 +1992,7 @@
     },
     "charger_control_entity_broken": {
       "title": "Ladeboksens styringsentitet virker ikke: {name}",
-      "description": "SEM bruker **`{entity_id}`** til å {capability} på **{name}**, men den entiteten er `{reason}` — hver kommando forsvinner. Sjekk entiteten i **Utviklerverktøy → Tilstander** og fiks den ved kilden, eller pek SEM et annet sted via **Innstillinger → Enheter og tjenester → SEM → Konfigurer → Ladeboks → Rediger**."
+      "description": "SEM bruker **`{entity_id}`** til å {capability} på **{name}**, men den entiteten er `{reason}` — hver kommando forsvinner. Sjekk entiteten i **Utviklerverktøy → Tilstander** og fiks den ved kilden, eller pek SEM et annet sted via **System → Ladere**."
     },
     "battery_force_discharge_unsupported": {
       "title": "Batteriets effektsettpunkt kan ikke skrives: {entity_id}",
@@ -1980,7 +2012,7 @@
     },
     "deye_system_work_mode_invalid": {
       "title": "Deye-eksportstyring kan ikke brukes: {entity_id}",
-      "description": "SEM kan ikke bruke {entity_id} til eksportstyring: {reason}. Sjekk velgerentiteten og navnene på de tre valgene under Konfigurasjon → Batteriintelligens."
+      "description": "SEM kan ikke bruke {entity_id} til eksportstyring: {reason}. Sjekk velgerentiteten og navnene på de tre valgene under System → Batteriregler."
     },
     "battery_operating_mode_unexpected": {
       "title": "Batteriet er i «{mode}» — SEM planlegger som om det var «{expected}»",
@@ -1992,7 +2024,7 @@
     },
     "battery_night_backfill_blocked": {
       "title": "Batteriets natthistorikk kan ikke bygges opp",
-      "description": "SEM kunne ikke bygge opp natthistorikken fordi denne installasjonen mangler en **{missing}**-sensor.\n\nSEM lærer hvor mye av batteriet som trygt kan brukes ved å se hva huset tar ut av det om natten, og vil ha fem gode netter før det oppgir et tall. Oppbyggingen leser målerens *egen* registrerte historikk slik at du slipper å vente — men måleren må finnes.\n\n**Slik gjør du:** legg til en akkumulert energisensor (kWh, ikke watt) for **{missing}** i Home Assistants energioversikt, og trykk på **Bygg opp fra historikk** på Batteri-fanen igjen. Å vente koster ingenting — SEM leser målerens historikk, så det fungerer like godt senere. I mellomtiden fortsetter registreringen, én natt per dag."
+      "description": "SEM kunne ikke bygge opp natthistorikken fordi denne installasjonen mangler en **{missing}**-sensor.\n\nSEM lærer hvor mye av batteriet som trygt kan brukes ved å se hva huset tar ut av det om natten, og vil ha fem gode netter før det oppgir et tall. Oppbyggingen leser målerens *egen* registrerte historikk slik at du slipper å vente — men måleren må finnes.\n\n**Slik gjør du:** legg til en akkumulert energisensor (kWh, ikke watt) for **{missing}** i Home Assistants energioversikt, og trykk på **Bygg opp fra historikk** på skjermen Devices igjen. Å vente koster ingenting — SEM leser målerens historikk, så det fungerer like godt senere. I mellomtiden fortsetter registreringen, én natt per dag."
     },
     "battery_night_backfill_incomplete": {
       "title": "Oppbygde netter ser ikke nettets andel",
@@ -2008,19 +2040,19 @@
     },
     "battery_platform_pinned_generic": {
       "title": "Batteriplattform låst til Generisk på en {brand}-installasjon",
-      "description": "SEMs batteriplattform er satt til **Generisk/annen**, men {brand}-integrasjonen er lastet inn. Tidligere versjoner av innstillingsveiviseren tilbød bare Generisk og Deye og valgte Generisk som standard, så ett gjennomløp av den siden degraderte da en {brand}-installasjon til den generiske adapteren — ingen tvangslading, ingen idempotente registerskrivinger. Åpne **Innstillinger → Integrasjoner → SEM → Konfigurer → Batteriplanlegger** og sett **Batteriets ladeplattform** til **Automatisk deteksjon**. Hvis Generisk er et bevisst valg (et batteri med sine egne styringsentiteter), sett den entiteten, og denne meldingen forsvinner."
+      "description": "SEMs batteriplattform er satt til **Generisk/annen**, men {brand}-integrasjonen er lastet inn. Tidligere versjoner av innstillingsveiviseren tilbød bare Generisk og Deye og valgte Generisk som standard, så ett gjennomløp av den siden degraderte da en {brand}-installasjon til den generiske adapteren — ingen tvangslading, ingen idempotente registerskrivinger. Åpne **Innstillinger → Enheter og tjenester → SEM → Konfigurer → Batterilade planlegger** og sett **Batteriets ladeplattform** til **Automatisk deteksjon**. Hvis Generisk er et bevisst valg (et batteri med sine egne styringsentiteter), sett den entiteten, og denne meldingen forsvinner."
     },
     "split_grid_guessed": {
       "title": "SEM sjekker to gjettede nettmålere",
-      "description": "SEM har ingen netteffekt-sensor, så den gjettet ut fra navnet: **{import_entity}** for nettimport og **{export_entity}** for netteksport. SEM bruker dem ikke før de stemmer med energitellerne dine for nettet, så netteffekten viser 0 inntil videre. Slik velger du måleren din: åpne SEM-dashbordet, fanen ⚙ **Konfigurasjon**, og velg **Alle innstillinger** øverst. Sett deretter **Netteffekt** i delen **Sensorkilder**. Har måleren din én sensor for import og én for eksport, setter du i stedet **Nettimport-sensor** og **Netteksport-sensor** i delen **Tariff og priser**."
+      "description": "SEM har ingen netteffekt-sensor, så den gjettet ut fra navnet: **{import_entity}** for nettimport og **{export_entity}** for netteksport. SEM bruker dem ikke før de stemmer med energitellerne dine for nettet, så netteffekten viser 0 inntil videre. Slik velger du måleren din: åpne SEM-dashbordet, fanen **System**, og velg **Alle innstillinger** øverst. Sett deretter **Netteffekt** i delen **Hva SEM leser**. Har måleren din én sensor for import og én for eksport, setter du i stedet **Nettimport-sensor** og **Netteksport-sensor** i delen **Hva SEM leser**."
     },
     "battery_control_write_not_taken": {
       "title": "En batteristyringsskriving tas ikke: {entity_id}",
-      "description": "SEM satte **`{entity_id}`** til **{wanted}**; i de neste syklusene leste den fortsatt **{seen}**, {strikes} ganger på rad. Kallet feilet ikke — registeret beholdt bare ikke verdien. **Løsning:** sett entiteten for hånd i Utviklerverktøy → Tilstander. Holder den ikke, er det feil entitet for rollen: velg en annen i konfigurasjonskortet. Holder den for hånd, men ikke for SEM, fortell oss merke og entitet. Forsvinner så snart en skriving speiles."
+      "description": "SEM satte **`{entity_id}`** til **{wanted}**; i de neste syklusene leste den fortsatt **{seen}**, {strikes} ganger på rad. Kallet feilet ikke — registeret beholdt bare ikke verdien. **Løsning:** sett entiteten for hånd i Utviklerverktøy → Tilstander. Holder den ikke, er det feil entitet for rollen: velg en annen under **System → Batteriregler**. Holder den for hånd, men ikke for SEM, fortell oss merke og entitet. Forsvinner så snart en skriving speiles."
     },
     "soc_zones_out_of_order": {
       "title": "Batteriets SOC-soner er i feil rekkefølge",
-      "description": "Batterisonene dine leser **Prioritet {priority}% · Buffer {buffer}% · Autostart {auto_start}%**, men SEM forventer at de stiger i den rekkefølgen: Prioritet er reserven du aldri bruker, Buffer er der batteriassistanse stopper, og Autostart er der batteriet er fullt nok til å gi fritt.\n\nSEM bruker **{used}** som grenser — de samme tre tallene, sortert — slik at ingen sone hoppes over og ingenting oppfører seg uforutsigbart. Den forteller deg dette fordi rekkefølgen du tastet inn, nesten helt sikkert ikke er den du mente.\n\nRett det i **Innstillinger → Enheter og tjenester → SEM → Konfigurer → Batteri** eller på dashbordets Konfigurasjon-fane. Alle verdier er tillatt så lenge de stiger; brede soner er greit — 20/30/50 er et helt fint oppsett på en stor pakke."
+      "description": "Batterisonene dine leser **Prioritet {priority}% · Buffer {buffer}% · Autostart {auto_start}%**, men SEM forventer at de stiger i den rekkefølgen: Prioritet er reserven du aldri bruker, Buffer er der batteriassistanse stopper, og Autostart er der batteriet er fullt nok til å gi fritt.\n\nSEM bruker **{used}** som grenser — de samme tre tallene, sortert — slik at ingen sone hoppes over og ingenting oppfører seg uforutsigbart. Den forteller deg dette fordi rekkefølgen du tastet inn, nesten helt sikkert ikke er den du mente.\n\nRett det i **System → Batteriregler**. Alle verdier er tillatt så lenge de stiger; brede soner er greit — 20/30/50 er et helt fint oppsett på en stor pakke."
     },
     "previous_install_leftovers": {
       "title": "Filer fra en tidligere SEM-installasjon ble funnet",
@@ -2028,19 +2060,44 @@
     },
     "heat_pump_contact_values_missing": {
       "title": "SG-Ready-relé {contact} kan ikke styres",
-      "description": "**{entity_id}** er satt som SG-Ready {contact}, men det er en text-/number-/select-entitet, og dens **{missing}**-verdi er ikke konfigurert — så SEM har ingenting å skrive, og hver SG-Ready-kommando til denne varmepumpen feiler. Åpne **Innstillinger → Enheter og tjenester → SEM → Konfigurer → Varmepumpe** (eller dashbordets Konfigurasjon-fane), og fyll ut både ON- og OFF-verdien for dette reléet, eller pek det mot en bryter-entitet i stedet."
+      "description": "**{entity_id}** er satt som SG-Ready {contact}, men det er en text-/number-/select-entitet, og dens **{missing}**-verdi er ikke konfigurert — så SEM har ingenting å skrive, og hver SG-Ready-kommando til denne varmepumpen feiler. Åpne **System → Varmepumpe og varmtvann**, og fyll ut både ON- og OFF-verdien for dette reléet, eller pek det mot en bryter-entitet i stedet."
     },
     "split_grid_rejected": {
       "title": "SEM fant ikke nettmålerne dine",
-      "description": "SEM har ingen netteffekt-sensor, og det den gjettet ut fra navnet, er ikke nettmåleren din: **{import_entity}** for import, **{export_entity}** for eksport. De stemmer ikke med energitellerne dine for nettet, eller en av de to mangler. SEM viser heller ingen netteffekt enn en feil. Slik velger du måleren din: åpne SEM-dashbordet, fanen ⚙ **Konfigurasjon**, og velg **Alle innstillinger** øverst. Sett deretter **Netteffekt** i delen **Sensorkilder**. Har måleren din én sensor for import og én for eksport, setter du i stedet **Nettimport-sensor** og **Netteksport-sensor** i delen **Tariff og priser**."
+      "description": "SEM har ingen netteffekt-sensor, og det den gjettet ut fra navnet, er ikke nettmåleren din: **{import_entity}** for import, **{export_entity}** for eksport. De stemmer ikke med energitellerne dine for nettet, eller en av de to mangler. SEM viser heller ingen netteffekt enn en feil. Slik velger du måleren din: åpne SEM-dashbordet, fanen **System**, og velg **Alle innstillinger** øverst. Sett deretter **Netteffekt** i delen **Hva SEM leser**. Har måleren din én sensor for import og én for eksport, setter du i stedet **Nettimport-sensor** og **Netteksport-sensor** i delen **Hva SEM leser**."
     },
     "power_sensor_not_found": {
       "title": "Ingen effektsensor for {energy_entity}",
-      "description": "Energi-dashbordet teller **{energy_entity}** i kWh, men SEM fant ingen effektsensor (W) for den. SEM leser derfor denne effekten som 0 W, og energiflytene og overskuddet blir feil. Rett det ved å legge effektsensoren til denne oppføringen i Energi-dashbordet. Eller åpne SEM-dashbordet, fanen ⚙ **Konfigurasjon**, og velg **Alle innstillinger** øverst. Sett deretter sensoren i delen **Sensorkilder**. Finnes det ingen effektsensor, kan du ignorere denne meldingen."
+      "description": "Energi-dashbordet teller **{energy_entity}** i kWh, men SEM fant ingen effektsensor (W) for den. SEM leser derfor denne effekten som 0 W, og energiflytene og overskuddet blir feil. Rett det ved å legge effektsensoren til denne oppføringen i Energi-dashbordet. Eller åpne SEM-dashbordet, fanen **System**, og velg **Alle innstillinger** øverst. Sett deretter sensoren i delen **Hva SEM leser**. Finnes det ingen effektsensor, kan du ignorere denne meldingen."
     },
     "power_sensor_not_found_unit": {
       "title": "Ingen effektsensor for {energy_entity}",
       "description": "Energi-dashbordet teller **{energy_entity}** i kWh, men SEM fant ingen effektsensor (W) for den. SEM legger derfor bare sammen de andre sol- eller batterioppføringene, og energiflytene og overskuddet blir feil. Rett det ved å legge effektsensoren til denne oppføringen i Energi-dashbordet. Finnes det ingen effektsensor, kan du ignorere denne meldingen."
+    },
+    "power_sensor_not_found_fixable": {
+      "title": "Ingen effektsensor for {energy_entity}",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Erstatt en manglende batterisensor ({position})",
+            "description": "SEM bruker disse batterisensorene og styringene, men de mangler eller er utilgjengelige:\n\n{missing}\n\nVelg en sensor for **{old}**, eller la feltet stå tomt for å beholde den. Batteriet beholder SEM-innstillingene sine (reserve-SOC, modus og resten). Nevner Energi-dashbordet fortsatt den gamle sensoren, endre den også der.",
+            "data": {
+              "replacement": "Erstatning"
+            }
+          }
+        },
+        "abort": {
+          "nothing_chosen": "Ingen erstatning ble valgt, så ingenting er endret."
+        }
+      }
+    },
+    "half_grid_pair": {
+      "title": "SEM ser ikke netteksporten din",
+      "description": "Bare netimport-sensoren **{import_entity}** er satt, så SEM leser eksporten som 0 W. Men eksporttelleren din **{export_entity}** viser at strøm gikk til nettet. Slik retter du det: åpne SEM-dashbordet, fanen **System**, og velg **Alle innstillinger** øverst. Sett deretter **Netteksport-sensor** i delen **Hva SEM leser**. Eller tøm **Nettimport-sensor**, så finner SEM paret selv."
+    },
+    "unseen_power_row": {
+      "title": "SEM ser ikke all sol- eller batterieffekten din",
+      "description": "Energi-dashbordet teller **{energy_entity}** i kWh, og telleren stiger fortsatt. Men effekten SEM leser (**{power_entity}**) inneholder den ikke, så SEM viser for lite sol- eller batterieffekt. SEM tar ikke en ny effektsensor fra en enhet den allerede leser, fordi den kunne telle samme effekt to ganger. Rett det ved å legge til en effektsensor for denne oppføringen i Energi-dashbordet."
     },
     "charger_device_gone": {
       "title": "Lader {name}: enheten mangler",
@@ -2056,7 +2113,62 @@
     },
     "external_write_seen": {
       "title": "En annen part skriver til {name}",
-      "description": "Noe annet enn SEM endrer hele tiden **{name}**, og SEM og den parten angrer hverandres arbeid. Sett enheten til *Ja, SEM viker* i SEMs fane Konfigurasjon, og velg entiteten som viser når den andre parten har styringen."
+      "description": "Noe annet enn SEM endrer hele tiden **{name}**, og SEM og den parten angrer hverandres arbeid. Slå på **Alle innstillinger** på skjermen **System**, og sett **styrt av en annen part** for enheten (under **Batteriregler** eller **Ladere**) til *Ja, SEM viker*, og velg entiteten som viser når den andre parten har styringen."
+    },
+    "heater_no_rise": {
+      "title": "Varmtvannsberederen blir ikke varm",
+      "description": "{name} brukte strøm i {minutes} minutter og ble stående på {temp} °C. Sjekk varmeelementet og berederens termostat eller sikring. Dette forsvinner når berederen blir varm igjen."
+    },
+    "legionella_below_stop": {
+      "title": "Legionellakjøringen når ikke målet",
+      "description": "{name}: stoppet ditt ved {stop} °C er under legionellamålet {target} °C. SEM kan ikke desinfisere berederen og hopper over kjøringen. Hev stoppet eller senk målet. Forsvinner av seg selv."
+    },
+    "charge_select_stuck": {
+      "title": "Valget for nettlading står fortsatt på: {entity}",
+      "description": "Valget **{entity}** står fortsatt på **{option}**, og SEM kan ikke sette det tilbake: det tidligere alternativet finnes ikke lenger i listen. Sett det tilbake for hånd. Til da kan batteriet fortsette å lade fra nettet. Forsvinner når valget endres."
+    },
+    "classic_dashboard_kept": {
+      "title": "Det gamle SEM-dashbordet finnes fortsatt",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Det gamle SEM-dashbordet finnes fortsatt",
+            "description": "Det gamle SEM-dashbordet på `/{path}` er utgått. Du har endret det, så SEM lot oppsettet stå. SEM-kortene i det viser nå en lenke til det nye SEM-dashbordet. Bekreft for å slette det gamle."
+          }
+        }
+      }
+    },
+    "legionella_above_unit_max": {
+      "title": "Tanken når ikke legionellamålet",
+      "description": "{name}: tanken tar høyst {max} °C, under legionellamålet {target} °C. SEM varmer til {max} °C, som kanskje ikke desinfiserer tanken. Senk målet, eller sjekk tankens maksimum. Meldingen forsvinner av seg selv."
+    },
+    "phase_switch_refused": {
+      "title": "Faseskifte avvist",
+      "description": "SEM prøvde {tries} ganger å skifte {charger} til {phases} faser. Home Assistant avviste kommandoen hver gang. SEM prøver ikke mer. Sjekk at entiteten for faseskifte er tilgjengelig og godtar verdien som er satt."
+    },
+    "guard_left_off": {
+      "title": "Lader slått av etter fasevakten",
+      "description": "SEM stoppet {charger} fordi en fase var over grensen. Den prøvde {tries} ganger å slå den på igjen, og hver gang gikk fasen over igjen. SEM prøver ikke mer. Slå på laderen selv, eller i appen som styrer den, når huset bruker mindre strøm."
+    },
+    "old_found_loads_removed": {
+      "title": "SEM bruker ikke lenger gamle automatisk funnede enheter",
+      "description": "Eldre versjoner fant disse bryterne på navnet og brukte dem som laster: **{names}**. Du kunne ikke se eller stille dem, og toppgrensen kunne slå dem av. SEM bruker dem ikke lenger. Skal SEM styre en av dem, legg den til med **Legg til en enhet** under Enheter."
+    },
+    "security_devices_not_used": {
+      "title": "SEM lar sikkerhetsenheter være",
+      "description": "Disse enhetene er sikkerhetsenheter (kamera, alarm, sirene eller dørlås): **{names}**. SEM viser og styrer dem ikke lenger. Energien deres teller fortsatt med i husets forbruk. Er en av dem et apparat med lås og ikke en dørlås, legg den til med **Legg til en enhet**."
+    },
+    "old_charge_mode_names": {
+      "title": "Automatiseringer bruker gamle navn på lademodus",
+      "description": "SEMs lademoduser heter nå Sol, Sol + tariff, Nå og Av. Home Assistant avviser de gamle navnene i select.select_option, og en utløser på et gammelt navn slår ikke lenger til. Endre disse: {uses} SEM finner de fleste stedene. Sjekk også blueprints og automasjoner laget utenfor grensesnittet. SEM leser også automasjoner, skript og pakker som Home Assistant ikke lastet. Den kan ikke se et valgnavn som er satt sammen av deler i en mal: sjekk dem selv."
+    },
+    "shared_meter_two_prices": {
+      "title": "Én måler med to priser: {meter}",
+      "description": "Enhetene {devices} deler måleren {meter}, men har ulike priser. En måler har én pris, så SEM bruker prisen til {used} for alle. Gi alle samme pris under Enhetens tariff."
+    },
+    "battery_hold_would_charge": {
+      "title": "SEM holder ikke batteriet: det ville lade fra nettet",
+      "description": "SEM holder batteriet med {hold_entity}. I den modusen lader vekselretteren også batteriet fra nettet hvis ladekilden {entity_id} tillater det; den viser «{state}». SEM fant ikke noe valg der som sikkert ikke bruker nettet, så det holder ikke. Sett {entity_id} til et valg som aldri lader fra nettet, eller slå av Huset som batterisluk."
     }
   },
   "selector": {
@@ -2065,12 +2177,6 @@
         "disabled": "Deaktivert",
         "grid_only": "Kun nettforsyning",
         "hybrid_load_port": "Nett + hybridinverterens Load/EPS-utgang"
-      }
-    },
-    "diagram_style": {
-      "options": {
-        "sem": "SEM (innebygd)",
-        "kflow": "K-Flow (HACS)"
       }
     },
     "tariff_mode": {
@@ -2145,6 +2251,13 @@
       "options": {
         "none": "ikke funnet",
         "why_guessed": "Energi-dashbordet ditt har ingen sensor for netteffekt, så SEM gjettet en."
+      }
+    },
+    "heat_pump_step_down": {
+      "options": {
+        "off": "Av",
+        "setpoint": "Senk settpunktet",
+        "block": "Send sperresignalet"
       }
     }
   }

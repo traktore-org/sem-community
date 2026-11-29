@@ -43,21 +43,19 @@
       },
       "hardware": {
         "title": "Hardware",
-        "description": "Laatste stap! SEM heeft de ontlaad-besturingsentiteit van je omvormer automatisch gedetecteerd: {discharge_entity}\n\nLaat de dashboardoptie AAN staan zodat SEM automatisch je Lovelace-dashboard voor je aanmaakt. **Let op: dit veroorzaakt ongeveer 5 seconden na het voltooien van de installatie een herstart van Home Assistant.**\n\nVoor al het overige — inclusief je piekvermogenlimiet — gebruikt SEM veilige standaardwaardes die je direct na de installatie kunt aanpassen: de piekvermogenlimiet via de schuifregelaar op het tabblad **Besturing**, de rest via het tabblad **Configuratie** van het SEM-dashboard — waaronder EV-laders, warmtepomp, tarief en batterijzones.",
+        "description": "Laatste stap! SEM heeft de ontlaad-besturingsentiteit van je omvormer automatisch gedetecteerd: {discharge_entity}\n\nLaat de dashboardoptie AAN staan zodat SEM automatisch je Lovelace-dashboard voor je aanmaakt. **Let op: dit veroorzaakt ongeveer 5 seconden na het voltooien van de installatie een herstart van Home Assistant.**\n\nVoor al het overige — inclusief je piekvermogenlimiet — gebruikt SEM veilige standaardwaardes die je direct na de installatie kunt aanpassen: de piekvermogenlimiet op het scherm **Apparaten**, de rest op het scherm **Systeem** van het SEM-dashboard — waaronder EV-laders, warmtepomp, tarief en batterijzones.",
         "data": {
           "battery_capacity_kwh": "Thuis Batterij Capaciteit (kWh)",
-          "generate_dashboard_on_install": "Genereer het SEM dashboard nu (HA wordt geherstart)",
-          "diagram_style": "Systeemdiagram stijl"
+          "generate_dashboard_on_install": "Genereer het SEM dashboard nu (HA wordt geherstart)"
         },
         "data_description": {
           "battery_capacity_kwh": "Totale capaciteit van je thuis batterij in kWh. Wordt gebruikt om voorspellingen te doen ten behoeve van de laad en ontlaad strategie.",
-          "generate_dashboard_on_install": "Als je dit aanzet, zal SEM automatisch je dashboard configureren en meteen na deze stap zal Home Assistant opnieuw opstarten. Je kan dit ook handmatig forceren door de service solar_energy_management.generate_dashboard aan te roepen.",
-          "diagram_style": "Kies welke systeemdiagramkaart op het Home-tabblad wordt gebruikt. 'SEM' gebruikt het ingebouwde geanimeerde diagram. 'K-Flow' gebruikt de K-Flow HACS-kaart (apart te installeren)."
+          "generate_dashboard_on_install": "Als je dit aanzet, zal SEM automatisch je dashboard configureren en meteen na deze stap zal Home Assistant opnieuw opstarten. Je kan dit ook handmatig forceren door de service solar_energy_management.generate_dashboard aan te roepen."
         }
       },
       "reconfigure": {
         "title": "SEM Herconfigureren",
-        "description": "Werk uw EV lader en meldingsinstellingen bij",
+        "description": "Werk uw EV lader en meldingsinstellingen bij{charger_note}",
         "data": {
           "ev_connected_sensor": "EV Verbonden Status",
           "ev_charging_sensor": "EV Laadstatus",
@@ -133,7 +131,7 @@
       },
       "pick_grid": {
         "title": "Kies je netmeter",
-        "description": "SEM vond geen sensor voor het netvermogen. Zonder die sensor weet SEM niet wat je koopt of teruglevert.\n\nKies hem hieronder, of druk op **Verzenden** om over te slaan. Je kunt hem later instellen in het tabblad Configuratie.\n\nZon: {solar}. Batterij: {battery}.",
+        "description": "SEM vond geen sensor voor het netvermogen. Zonder die sensor weet SEM niet wat je koopt of teruglevert.\n\nKies hem hieronder, of druk op **Verzenden** om over te slaan. Je kunt hem later instellen op het scherm Systeem.\n\nZon: {solar}. Batterij: {battery}.",
         "data": {
           "grid_power_sensor": "Netvermogen"
         },
@@ -168,7 +166,7 @@
     "step": {
       "ev_charger": {
         "title": "EV-lader",
-        "description": "Tip: de meeste instellingen staan nu op het SEM-dashboard → tabblad Configuratie (kleurrijk, live). Deze flow blijft voor installaties zonder dashboard.\n\nControleer en werk de entiteitstoewijzingen van uw EV-lader bij. De voertuig-SOC-velden worden alleen gebruikt als u een voertuig-batterij-SOC-sensor opgeeft.",
+        "description": "Tip: de meeste instellingen staan op het SEM-dashboard: de schermen Apparaten en Systeem. Deze flow blijft voor installaties zonder dashboard.\n\nControleer en werk de entiteitstoewijzingen van uw EV-lader bij. De voertuig-SOC-velden worden alleen gebruikt als u een voertuig-batterij-SOC-sensor opgeeft.",
         "data": {
           "ev_connected_sensor": "EV-verbindingsstatus",
           "ev_charging_sensor": "EV-laadstatus",
@@ -220,7 +218,6 @@
           "electricity_export_rate": "Elektriciteit terugleververgoeding (per kWh)",
           "demand_charge_rate": "Capaciteitstarief (CHF/kW/maand)",
           "observer_mode": "Observatiemodus (alleen-lezen)",
-          "smart_night_charging": "Slimme nachtelijke laadreductie",
           "vehicle_soc_entity": "Voertuig batterij SOC",
           "ev_battery_capacity_kwh": "EV batterijcapaciteit (kWh)",
           "ev_target_soc": "Beschouw als vol bij (%)",
@@ -230,16 +227,16 @@
           "hot_water_solar_target": "Doeltemperatuur zonneboiler (°C)",
           "legionella_target_temp": "Legionella desinfectie doeltemperatuur (°C)",
           "legionella_interval_hours": "Maximaal aantal uren tussen desinfectiecycli",
-          "diagram_style": "Systeemdiagram stijl",
           "grid_sign_invert": "Teken van netvermogen omkeren",
           "battery_operating_mode_entity": "Batterij-bedrijfsmodus-entiteit (gevolgd)",
-          "battery_charge_end_soc_entity": "Laadeinde-niveau van de batterij (optioneel)"
+          "battery_charge_end_soc_entity": "Laadeinde-niveau van de batterij (optioneel)",
+          "battery_discharge_end_soc_entity": "Ontlaadeinde-niveau van de batterij (optioneel)"
         },
         "data_description": {
           "update_interval": "Hoe vaak de coördinator sensoren uitleest en hardware aanstuurt. 10 s geeft de meest nauwkeurige energie-integratie; waarden boven 30 s zullen energie onderschatten. Bereik 10–60 s.",
           "battery_priority_soc": "Grens tussen zone 1 en zone 2. Onder deze SOC gaat alle zonne-energie naar de batterij en wordt de EV geblokkeerd. Standaard 30%. De vierzone-strategie vereist dat deze waarde LAAG is (5–60%) — verwar dit niet met de oude 3-zonebetekenis waarbij dit een hoge doelwaarde was.",
           "battery_buffer_soc": "Grens tussen zone 2 en zone 3. Boven deze SOC mag de batterij ontladen om tekorten in zonne-energie op te vangen terwijl de EV wordt geladen. Standaard 70%.",
-          "battery_auto_start_soc": "Grens tussen zone 3 en zone 4. Boven deze SOC kan de EV beginnen met laden, zelfs zonder zonne-overschot, gebruikmakend van de batterij. Standaard 90%.",
+          "battery_auto_start_soc": "Grens tussen zone 3 en zone 4. Vanaf deze SOC mag de accu de auto volledig helpen, nog steeds alleen met genoeg zonne-overschot. Standaard 90 %.",
           "min_solar_power": "Ondergrens voor ruwe PV-productie — het paneelvermogen waaronder 'zon is actief' onwaar is: solar_only start niet en de diepe-tekort-bewaking behandelt het als duisternis (laden stopt dus snel in plaats van te overbruggen op het net). Dit is RUWE productie, GEEN overschot — in tegenstelling tot 'Min. zonne-overschot voor batterij-ondersteuning' (zon − huis), dat bepaalt wanneer de thuisbatterij mag helpen. Standaard 1000 W; houd dit onder het hardware-minimum van de EV-lader (~4140 W bij 3-fase, ~1380 W bij 1-fase).",
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "battery_assist_max_power": "Maximaal vermogen dat de thuisbatterij kan ontladen om de EV te ondersteunen in zone 3/4. Standaard 4500 W.",
@@ -252,15 +249,14 @@
           "electricity_export_rate": "Terugleververgoeding van de energieleverancier (Euro/kWh).",
           "demand_charge_rate": "Maandelijkse capaciteitstarief per kW piekvermogen (Euro/kW/maand). Zet op 0 als dit niet van toepassing is.",
           "observer_mode": "Indien AAN, monitort en berekent SEM alles, maar stuurt geen commando's naar hardware. Te gebruiken in een test-/acceptatieomgeving.",
-          "smart_night_charging": "Indien AAN, slaat SEM nachtelijk laden slim over of vermindert dit op basis van geschatte EV SOC, zonneverwachting, temperatuurgecorrigeerde verbruiksvoorspelling en geleerde rijpatronen.",
           "battery_discharge_control_entity": "Nummer-entiteit die het ontlaadvermogen van de omvormer regelt (bijv. number.batteries_maximale_entladeleistung op Huawei). Wordt automatisch gedetecteerd bij installatie; hier handmatig aan te passen indien nodig.",
-          "diagram_style": "Kies welke systeemdiagramkaart op het Home-tabblad wordt gebruikt. 'SEM' gebruikt het ingebouwde geanimeerde diagram. 'K-Flow' gebruikt de K-Flow HACS-kaart (apart te installeren).",
           "hot_water_solar_target": "Doeltemperatuur (°C) voor zonnegenereerde warmwaterverwarming. SEM activeert de ketel wanneer er overschot beschikbaar is.",
           "legionella_target_temp": "Temperatuur (°C) die het warmwatersysteem moet bereiken tijdens een legionella-desinfectiecyclus.",
           "legionella_interval_hours": "Maximaal aantal uren tussen legionella-desinfectiecycli voordat SEM een opwarmcyclus forceert.",
           "grid_sign_invert": "Alleen inschakelen als netafname als positieve waarde wordt weergegeven (bijv. Enphase). SEM's conventie is negatief = afname; dit keert de ruwe meting om en omzeilt de automatische tekenherkenning.",
           "battery_operating_mode_entity": "De bedrijfsmodus-keuzeschakelaar van de omvormer (bijv. Huawei's 'Working mode'). SEM LEEST hem alleen: de modus wordt naast het batterijbewijs getoond, en een eenmalige reparatiemelding waarschuwt als het niet de zelfconsumptiemodus is die SEM's planning veronderstelt. SEM verandert hem nooit. Laat leeg om het volgen uit te schakelen.",
-          "battery_charge_end_soc_entity": "Waar de omvormer zelf stopt met het laden van de batterij, in %. SEM leest het alleen en schrijft het nooit. Geforceerd laden stopt dan ook daar als het onder 90 % ligt."
+          "battery_charge_end_soc_entity": "Waar de omvormer zelf stopt met het laden van de batterij, in %. SEM leest het alleen en schrijft het nooit. Geforceerd laden stopt dan ook daar als het onder 90 % ligt.",
+          "battery_discharge_end_soc_entity": "Waar de omvormer zelf stopt met ontladen, in %. SEM leest het alleen. Het nachtplan rekent de batterij nooit lager, en nooit onder de reserve."
         }
       },
       "settings_battery_limit": {
@@ -280,7 +276,6 @@
         "data": {
           "daily_ev_target": "Minimaal garanderen (kWh)",
           "observer_mode": "Observatiemodus (alleen lezen, geen hardwarebesturing)",
-          "smart_night_charging": "Nachtdoel verlagen op basis van voorspelling van morgen",
           "minimum_solar_power": "Minimaal zonnevermogen om EV-laden te starten (W)",
           "curtailment_probe_enabled": "Curtailment-sonde (begrensde zonne-energie benutten)",
           "export_limit_entity": "Exportlimiet-entiteit (optioneel)"
@@ -288,7 +283,6 @@
         "data_description": {
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "observer_mode": "Wanneer AAN, bewaakt SEM alles maar stuurt nooit opdrachten naar hardware.",
-          "smart_night_charging": "Wanneer AAN, verlaagt SEM het nachtlaaddoel wanneer de zonne-energieprognose voor morgen voldoende is.",
           "minimum_solar_power": "Minimaal zonne-energieoverschot (W) dat vereist is voordat SEM begint met zonneladen voor de EV.",
           "curtailment_probe_enabled": "Als de omvormer de netexport begrenst (bijv. bij negatieve prijzen), wordt de productie op het verbruik vastgezet en blijft echte zonne-energie onzichtbaar. Opt-in: SEM start de EV kort op minimale stroom en laadt alleen door als de productie meestijgt.",
           "export_limit_entity": "De exportlimiet-entiteit van je omvormer (automatisch gedetecteerd voor Huawei, GoodWe, SolaX, Victron e.a. indien leeg). Verscherpt de detectie en voorkomt onnodige sondes."
@@ -454,6 +448,7 @@
           "vehicle_soc_entity": "Voertuig-batterij-SOC-sensor (optioneel)",
           "vehicle_range_entity": "Voertuig-bereiksensor",
           "ev_kwh_per_100km": "Voertuigverbruik (kWh/100km)",
+          "departure_calendar_entity": "Vertrekkalender",
           "ev_target_soc": "Beschouw als vol bij (%)",
           "ev_battery_capacity_kwh": "EV-batterijcapaciteit (kWh)",
           "initial_current": "Startstroom (A)",
@@ -462,7 +457,8 @@
           "ev_phase_switch_entity": "Faseomschakelings-entiteit (optioneel)",
           "ev_phase_switch_value_1p": "Faseomschakeling: waarde voor 1-fase (optioneel)",
           "ev_phase_switch_value_3p": "Faseomschakeling: waarde voor 3-fase (optioneel)",
-          "ev_phase_switching_enabled": "Faseomschakeling"
+          "ev_phase_switching_enabled": "Faseomschakeling",
+          "finish_by_departure": "Afmaken vóór vertrek"
         },
         "data_description": {
           "charger_name": "Weergavenaam voor deze laadpaal in het dashboard.",
@@ -493,7 +489,8 @@
           "ev_phase_switch_entity": "Select/number/switch die de lader tussen 1- en 3-fasig laden omschakelt (go-e 'psm', KEBA X-serie, openWB). SEM observeert en valideert voorlopig alleen — automatisch omschakelen volgt in een latere release.",
           "ev_phase_switch_value_1p": "Wat voor 1-fasig laden naar de omschakel-entiteit wordt geschreven — een select-optienaam, een getal of on/off. Vereist voor select-entiteiten; number-standaard is 1, switch-standaard off.",
           "ev_phase_switch_value_3p": "Wat voor 3-fasig laden naar de omschakel-entiteit wordt geschreven — een select-optienaam, een getal of on/off. Vereist voor select-entiteiten; number-standaard is 3, switch-standaard on.",
-          "ev_phase_switching_enabled": "Standaard uit terwijl het 1/3-fasemodel wordt herzien (bij sommige merken pauzeerde dit laders die niet meer hervatten). Zet aan om het op jouw lader te testen."
+          "ev_phase_switching_enabled": "Standaard uit terwijl het 1/3-fasemodel wordt herzien (bij sommige merken pauzeerde dit laders die niet meer hervatten). Zet aan om het op jouw lader te testen.",
+          "finish_by_departure": "Standaard uit. Aan: SEM laadt na het einde van de nacht door tot de tijd 'Opladen vóór', van het net tegen dagtarief. Met tijd over en geen limiet op het piekvermogen wacht het op de goedkoopste uren van het plan; anders laadt het met de stroom die net genoeg is."
         }
       },
       "ev_charger_add": {
@@ -520,6 +517,7 @@
           "vehicle_soc_entity": "Voertuig-batterij-SOC-sensor (optioneel)",
           "vehicle_range_entity": "Voertuig-bereiksensor",
           "ev_kwh_per_100km": "Voertuigverbruik (kWh/100km)",
+          "departure_calendar_entity": "Vertrekkalender",
           "ev_target_soc": "Beschouw als vol bij (%)",
           "ev_battery_capacity_kwh": "EV-batterijcapaciteit (kWh)",
           "initial_current": "Startstroom (A)",
@@ -527,7 +525,8 @@
           "ev_phase_switch_entity": "Faseomschakelings-entiteit (optioneel)",
           "ev_phase_switch_value_1p": "Faseomschakeling: waarde voor 1-fase (optioneel)",
           "ev_phase_switch_value_3p": "Faseomschakeling: waarde voor 3-fase (optioneel)",
-          "ev_phase_switching_enabled": "Faseomschakeling"
+          "ev_phase_switching_enabled": "Faseomschakeling",
+          "finish_by_departure": "Afmaken vóór vertrek"
         },
         "data_description": {
           "charger_name": "Weergavenaam voor deze laadpaal in het dashboard.",
@@ -557,7 +556,8 @@
           "ev_phase_switch_entity": "Select/number/switch die de lader tussen 1- en 3-fasig laden omschakelt (go-e 'psm', KEBA X-serie, openWB). SEM observeert en valideert voorlopig alleen — automatisch omschakelen volgt in een latere release.",
           "ev_phase_switch_value_1p": "Wat voor 1-fasig laden naar de omschakel-entiteit wordt geschreven — een select-optienaam, een getal of on/off. Vereist voor select-entiteiten; number-standaard is 1, switch-standaard off.",
           "ev_phase_switch_value_3p": "Wat voor 3-fasig laden naar de omschakel-entiteit wordt geschreven — een select-optienaam, een getal of on/off. Vereist voor select-entiteiten; number-standaard is 3, switch-standaard on.",
-          "ev_phase_switching_enabled": "Standaard uit terwijl het 1/3-fasemodel wordt herzien (bij sommige merken pauzeerde dit laders die niet meer hervatten). Zet aan om het op jouw lader te testen."
+          "ev_phase_switching_enabled": "Standaard uit terwijl het 1/3-fasemodel wordt herzien (bij sommige merken pauzeerde dit laders die niet meer hervatten). Zet aan om het op jouw lader te testen.",
+          "finish_by_departure": "Standaard uit. Aan: SEM laadt na het einde van de nacht door tot de tijd 'Opladen vóór', van het net tegen dagtarief. Met tijd over en geen limiet op het piekvermogen wacht het op de goedkoopste uren van het plan; anders laadt het met de stroom die net genoeg is."
         }
       },
       "pv_naming": {
@@ -579,8 +579,10 @@
           "heat_pump_relay1_entity": "SG-Ready relais 1 (optionele switch-entiteit)",
           "heat_pump_relay2_entity": "SG-Ready relais 2 (optionele switch-entiteit)",
           "heat_pump_invert_sg_ready": "SG-Ready contacten omkeren (voor NC-bedrading)",
+          "heat_pump_step_down": "Terugschakelen bij stroomtekort",
           "heat_pump_climate_entity": "Klimaat-entiteit voor instelpunt-boost (optioneel)",
           "heat_pump_power_sensor": "Vermogenssensor (optioneel)",
+          "heat_pump_heat_energy_sensor": "Warmtemeter (optioneel)",
           "heat_pump_boost_offset": "Temperatuur-boost-offset (°C)",
           "heat_pump_max_setpoint": "Maximaal temperatuur-instelpunt (°C)",
           "heat_pump_priority": "Overschotprioriteit (1 = hoogste)",
@@ -599,8 +601,10 @@
           "heat_pump_relay1_entity": "Switch-entiteit voor SG-Ready relais 1 (signaal voor normaal bedrijf). Stel samen met relais 2 in voor het SG-Ready protocol.",
           "heat_pump_relay2_entity": "Switch-entiteit voor SG-Ready relais 2 (signaal voor overschot-boost). Stel samen met relais 1 in voor het SG-Ready protocol.",
           "heat_pump_invert_sg_ready": "Schakel dit alleen in als de SG-Ready contacten van je warmtepomp als verbreekcontact (NC) zijn bedraad. SEM stuurt de standaard SG-Ready waarheidstabel aan; als de boost de pomp blokkeert (en omgekeerd), zet dit dan aan om beide relais om te keren.",
+          "heat_pump_step_down": "Koopt het huis in een duur uur netstroom, of nadert het je pieklimiet, dan verlaagt SEM het setpoint of stuurt het SG-Ready-blokkeersignaal. Hiervoor is een comfortband nodig (Houden op en Direct draaien voorbij); daaronder schakelt SEM nooit terug.",
           "heat_pump_climate_entity": "Klimaat-entiteit waarmee het instelpunt wordt verhoogd tijdens zonne-overschot. Op zichzelf voldoende voor de klimaat-only modus (geen relais nodig).",
           "heat_pump_power_sensor": "Optionele sensor (W) die het huidige stroomverbruik van de warmtepomp rapporteert.",
+          "heat_pump_heat_energy_sensor": "Geleverde warmte, kWh-totaal (niet per dag). SEM leert hiermee de echte COP van de pomp.",
           "heat_pump_boost_offset": "Graden Celsius die tijdens een zonne-overschot-boost bij het normale instelpunt worden opgeteld.",
           "heat_pump_max_setpoint": "Bovengrens voor de temperatuur (°C) die SEM tijdens een boostcyclus instelt.",
           "heat_pump_priority": "Prioriteit bij de overschotverdeling ten opzichte van andere apparaten. Lagere getallen worden als eerste bediend.",
@@ -692,7 +696,7 @@
       },
       "deye": {
         "title": "Deye geforceerd netladen",
-        "description": "Sluit een Deye hybride omvormer aan voor gepland netladen. Waarnemersmodus staat standaard AAN en aansturing UIT, dus er wordt niets naar de omvormer geschreven tot je dit expliciet inschakelt.",
+        "description": "Sluit een Deye hybride omvormer aan voor gepland netladen. Proefdraaien staat standaard AAN en aansturing UIT, dus er wordt niets naar de omvormer geschreven tot je dit expliciet inschakelt.",
         "data": {
           "deye_grid_charge_switch": "Netladen-schakelaar (entiteit)",
           "deye_charge_current_entity": "Laadstroom-numberentiteit (A)",
@@ -702,7 +706,7 @@
           "deye_bms_max_charge_current_a": "BMS max. laadstroom (A)",
           "deye_max_discharge_power": "Max. ontlaadvermogen (W)",
           "deye_program_control": "Programma-tijdvakken beheren",
-          "deye_observer_mode": "Waarnemersmodus (alleen-lezen)",
+          "deye_observer_mode": "Deye-proefdraaien (alleen loggen)",
           "deye_actuation_enabled": "Aansturing inschakelen (naar omvormer schrijven)",
           "deye_work_mode_control": "Werkmodus beheren",
           "deye_work_mode_entity": "Werkmodus-select (entiteit)",
@@ -736,7 +740,7 @@
         "data_description": {
           "deye_bms_max_charge_current_a": "Optioneel door het BMS opgelegd maximum. 0 betekent geen BMS-limiet — het maximum van de omvormer geldt.",
           "deye_observer_mode": "Indien AAN berekent en logt SEM zijn Deye-acties, maar schrijft nooit naar de omvormer.",
-          "deye_actuation_enabled": "Indien UIT schrijft SEM nooit naar de omvormer, zelfs als de waarnemersmodus ook uit staat. Beide poorten moeten toestaan voordat een commando wordt verzonden.",
+          "deye_actuation_enabled": "Indien UIT schrijft SEM nooit naar de omvormer, zelfs als proefdraaien ook uit staat. Beide poorten moeten toestaan voordat een commando wordt verzonden.",
           "deye_max_charge_current_a": "Veilige bovengrens die SEM op de laadstroom-entiteit stuurt."
         }
       },
@@ -755,9 +759,11 @@
           "heat_pump_relay1_entity": "SG-Ready relais 1",
           "heat_pump_relay2_entity": "SG-Ready relais 2",
           "heat_pump_invert_sg_ready": "SG-Ready relais omkeren (NC-bedrading)",
+          "heat_pump_step_down": "Terugschakelen bij stroomtekort",
           "heat_pump_climate_entity": "Climate-entiteit",
           "heat_pump_power_sensor": "Vermogenssensor",
           "heat_pump_energy_sensor": "Energiesensor",
+          "heat_pump_heat_energy_sensor": "Warmtemeter",
           "heat_pump_temperature_sensor": "Temperatuursensor",
           "heat_pump_rated_power": "Nominaal vermogen",
           "heat_pump_boost_offset": "Boost-offset",
@@ -782,6 +788,7 @@
       "peak_warning_not_below_target": "Het waarschuwingsniveau moet onder de doel-pieklimiet liggen — het is de vroege waarschuwing dat de doelwaarde wordt benaderd.",
       "peak_emergency_not_above_target": "Het noodniveau moet boven de doel-pieklimiet liggen — anders schakelt SEM verbruikers uit voordat de te beschermen limiet is bereikt.",
       "heat_pump_partial_relays": "SG-Ready heeft BEIDE relais-entiteiten nodig. Stel beide relais in — of laat beide leeg en configureer alleen de klimaat-entiteit voor een klimaat-only instelpunt-boost.",
+      "heat_pump_security_device": "SEM schakelt nooit een camera, alarm, sirene of slot. Kies een andere entiteit of service.",
       "deye_program_groups_incomplete": "Alle zes Deye-programmagroepen moeten tijd-, SOC- en netlaad-entiteiten opgeven.",
       "deye_work_mode_mapping_not_distinct": "Work Mode-aansturing heeft twee verschillende opties nodig — één voor Load First en één voor Battery First. Kies ze allebei, en niet tweemaal dezelfde.",
       "deye_force_charge_work_mode_invalid": "Kies met welke Work Mode SEM de batterij geforceerd moet laden: Load First of Battery First.",
@@ -791,7 +798,8 @@
       "heat_pump_service_data_invalid": "De SG-Ready-servicegegevens moeten een JSON-object zijn.",
       "heat_pump_contact_values_missing": "Dit SG-Ready-contact is een tekst-/getal-/select-entiteit, dus SEM heeft zowel de AAN- als de UIT-waarde nodig om te schrijven. Vul beide in, of kies een schakelaar-entiteit.",
       "calendar_needs_schedule": "Kalendermodus heeft een piekuren-schema nodig. Kies een Schema-helper of een andere tariefmodus.",
-      "value_needs_spot_basis": "Een opslag, energiebelasting of btw geldt alleen bij een spotprijs. Kies de spotbasis of zet ze op 0."
+      "value_needs_spot_basis": "Een opslag, energiebelasting of btw geldt alleen bij een spotprijs. Kies de spotbasis of zet ze op 0.",
+      "phase_switch_value_out_of_range": "De waarde voor 1 fase of 3 fasen valt buiten het bereik van de fase-omschakelentiteit. Voer waarden in die de entiteit accepteert."
     }
   },
   "entity": {
@@ -1216,6 +1224,9 @@
       "heat_pump_mode": {
         "name": "Warmtepomp Modus"
       },
+      "heat_pump_cost_of_heat": {
+        "name": "Warmtepomp warmtekosten"
+      },
       "heat_pump_registration_status": {
         "name": "Warmtepomp Registratie Status"
       },
@@ -1607,9 +1618,6 @@
       "battery_may_export": {
         "name": "Accu mag aan net verkopen"
       },
-      "battery_may_assist_ev": {
-        "name": "Accu mag de auto laden"
-      },
       "forecast_spending_enabled": {
         "name": "Voorspellinggestuurd besteden"
       },
@@ -1619,11 +1627,17 @@
       "export_guard_enabled": {
         "name": "Exportwaker"
       },
+      "assist_write_intents_enabled": {
+        "name": "Spraakopdrachten"
+      },
       "export_guard_override_external": {
         "name": "Exportwaker: externe sturing negeren"
       },
       "battery_house_sink_enabled": {
         "name": "Huis als batterij-afnemer"
+      },
+      "battery_peak_hold_enabled": {
+        "name": "Batterij bewaren voor de pieklimiet"
       },
       "ev_morning_window_enabled": {
         "name": "Ochtendvenster voor de EV"
@@ -1681,6 +1695,9 @@
       "heat_pump_boost_offset": {
         "name": "Warmtepomp Boost-offset"
       },
+      "heat_pump_cop": {
+        "name": "Warmtepomp COP"
+      },
       "system_size_kwp": {
         "name": "PV-systeemgrootte"
       },
@@ -1708,8 +1725,8 @@
       "electricity_export_rate": {
         "name": "Stroomexporttarief"
       },
-      "night_earliest_start": {
-        "name": "Nacht Vroegste Start"
+      "night_start_offset_min": {
+        "name": "Nachtstart-verschuiving"
       },
       "night_latest_end": {
         "name": "Nacht Laatste Einde"
@@ -1730,7 +1747,7 @@
         "name": "Overschot-event drempel"
       },
       "daily_ev_target": {
-        "name": "{charger} Nachtdoel"
+        "name": "{charger} Minimaal garanderen (kWh)"
       },
       "ev_min_current": {
         "name": "{charger} Min. ampère"
@@ -1742,13 +1759,13 @@
         "name": "{charger} Voertuig min. ampère"
       },
       "ev_target_soc": {
-        "name": "{charger} Doel-SOC"
+        "name": "{charger} Beschouw als vol bij (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Zonne-maximum"
+        "name": "{charger} Nooit verder laden dan (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Zonne-max SOC"
+        "name": "{charger} Nooit verder laden dan (%)"
       },
       "ev_battery_capacity_kwh": {
         "name": "{charger} Accucapaciteit"
@@ -1758,6 +1775,9 @@
       },
       "ev_phases": {
         "name": "{charger} Fasen"
+      },
+      "battery_unit_capacity": {
+        "name": "Batterijcapaciteit"
       }
     },
     "select": {
@@ -1773,10 +1793,13 @@
         "state": {
           "solar_only": "Alleen zon",
           "solar_plus_battery": "Zon + accu",
-          "solar_plus_cheap": "Zon + goedkoopste uren",
+          "solar_plus_cheap": "Zon + tarief",
           "min_plus_solar": "Mininmaal + Zon",
           "always_max": "Altijd (max)",
-          "off": "Uit"
+          "off": "Uit",
+          "sun": "Zon",
+          "sun_tariff": "Zon + tarief",
+          "now": "Nu"
         }
       },
       "phase_mode": {
@@ -1840,6 +1863,9 @@
     "invalid_device_property": {
       "message": "Ongeldige apparaateigenschap: “{property}”."
     },
+    "device_named_elsewhere": {
+      "message": "\"{device_id}\" kan hier geen naam krijgen. Een laadpaal krijgt zijn naam in zijn eigen instellingen; de batterij heeft geen naam."
+    },
     "invalid_deadline_format": {
       "message": "Ongeldig deadlineformaat: “{deadline}”. Gebruik de ISO 8601-notatie, bijvoorbeeld 2026-05-27T07:00:00."
     },
@@ -1856,7 +1882,7 @@
       "message": "Geen apparaatschema gevonden voor {device_id}. Controleer de apparaat-ID die je bij de service schedule_appliance hebt gebruikt."
     },
     "load_management_disabled": {
-      "message": "Lastbeheer staat uit, dus er is geen afschakellijst om bij te werken. Zet het aan via Configuratie → Lastbeheer op het SEM-dashboard en probeer het opnieuw."
+      "message": "Lastbeheer staat uit, dus er is geen afschakellijst om bij te werken. Zet het aan via Systeem → Lastbeheer op het SEM-dashboard en probeer het opnieuw."
     },
     "load_management_failed_to_start": {
       "message": "Lastbeheer staat aan maar kon niet starten, dus SEM kan zijn apparatenlijst niet gebruiken. Controleer het Home Assistant-logboek op \"Failed to initialize load management\" en herlaad de integratie."
@@ -1878,6 +1904,12 @@
     },
     "value_needs_spot_basis": {
       "message": "Een opslag, energiebelasting of btw geldt alleen bij een spotprijs. Kies de spotbasis of zet ze op 0."
+    },
+    "phase_switch_value_out_of_range": {
+      "message": "De waarde voor fase-omschakeling is niet opgeslagen: {reason}. Voer een waarde in die de entiteit accepteert."
+    },
+    "security_device_not_a_load": {
+      "message": "{entity} hoort bij een beveiligingsapparaat (camera, alarm, slot of sirene). SEM schakelt beveiligingsapparaten nooit."
     }
   },
   "issues": {
@@ -1945,14 +1977,14 @@
         "step": {
           "confirm": {
             "title": "Aan SEM melden",
-            "description": "**{name}** heeft een laaddoel in procenten, maar uw voertuig meldt op dit moment geen laadtoestand — SEM kan daardoor niet *precies* bij **{target}%** stoppen.\n\nBlind laden doet SEM echter niet: vanaf de laatste echte meting van deze sessie telt het de werkelijk geleverde energie mee en stopt het zodra dat gemeten totaal uw doel bereikt — de overschrijding is alleen wat de auto sinds die meting heeft opgenomen. Is er in deze sessie helemaal geen echte meting binnengekomen (of is SEM tijdens het laden herstart), dan ontbreekt het ankerpunt en wordt er geladen tot de auto zelf bijna vol terugregelt.\n\nVoor een limiet die exact uitkomt, koppelt u een **echte voertuig-SOC-sensor** aan deze laadpaal (Configuratie → EV → Voertuig-SOC-entiteit). Het batterijpercentage op het dashboard is SEM's *geschatte* SOC, die het voor de harde limiet bewust negeert (die kan afwijken). Deze reparatie verdwijnt automatisch zodra er weer een echte SOC-meting beschikbaar is.\n\nSEM denkt dat deze fout bij SEM zelf ligt. Open als het kan een bugmelding met de knop in de melding — het formulier is dan al ingevuld. Kopieer anders de context hieronder in een e-mail of forumbericht. Dit venster verstuurt nergens iets naartoe.\n\n```\n{context}\n```\n\nBevestig om de melding te sluiten."
+            "description": "**{name}** heeft een laaddoel in procenten, maar uw voertuig meldt op dit moment geen laadtoestand — SEM kan daardoor niet *precies* bij **{target}%** stoppen.\n\nBlind laden doet SEM echter niet: vanaf de laatste echte meting van deze sessie telt het de werkelijk geleverde energie mee en stopt het zodra dat gemeten totaal uw doel bereikt — de overschrijding is alleen wat de auto sinds die meting heeft opgenomen. Is er in deze sessie helemaal geen echte meting binnengekomen (of is SEM tijdens het laden herstart), dan ontbreekt het ankerpunt en wordt er geladen tot de auto zelf bijna vol terugregelt.\n\nVoor een limiet die exact uitkomt, koppelt u een **echte voertuig-SOC-sensor** aan deze laadpaal (Systeem → Laders). Het batterijpercentage op het dashboard is SEM's *geschatte* SOC, die het voor de harde limiet bewust negeert (die kan afwijken). Deze reparatie verdwijnt automatisch zodra er weer een echte SOC-meting beschikbaar is.\n\nSEM denkt dat deze fout bij SEM zelf ligt. Open als het kan een bugmelding met de knop in de melding — het formulier is dan al ingevuld. Kopieer anders de context hieronder in een e-mail of forumbericht. Dit venster verstuurt nergens iets naartoe.\n\n```\n{context}\n```\n\nBevestig om de melding te sluiten."
           }
         }
       }
     },
     "unmanaged_charger_found": {
       "title": "SEM vond een laadpunt dat het niet beheert",
-      "description": "Het apparaat **{name}** lijkt op een laadpunt, maar er is geen laadpunt geconfigureerd in SEM — SEM laat het dus met rust ({count} kandidaat(en) gevonden).\n\nVoeg het toe via Instellingen → Apparaten & Diensten → SEM → Configureren om laden met zon en goedkope tarieven te laten optimaliseren. Daarmee verschijnt ook het EV-tabblad met de laadmodi.\n\nIs dit geen laadpunt? Negeer deze melding — SEM stuurt het hoe dan ook niet aan."
+      "description": "Het apparaat **{name}** lijkt op een laadpunt, maar er is geen laadpunt geconfigureerd in SEM — SEM laat het dus met rust ({count} kandidaat(en) gevonden).\n\nVoeg het toe via Instellingen → Apparaten & Diensten → SEM → Configureren om laden met zon en goedkope tarieven te laten optimaliseren. Daarmee verschijnt het ook op het scherm Devices met de laadmodi.\n\nIs dit geen laadpunt? Negeer deze melding — SEM stuurt het hoe dan ook niet aan."
     },
     "lovelace_yaml_mode": {
       "title": "Lovelace in YAML-modus — voeg SEM-kaartbronnen toe",
@@ -1960,7 +1992,7 @@
     },
     "charger_control_entity_broken": {
       "title": "Besturingsentiteit van de laadpaal werkt niet: {name}",
-      "description": "SEM gebruikt **`{entity_id}`** om {capability} op **{name}**, maar die entiteit is `{reason}` — elke opdracht komt nergens aan. Controleer de entiteit in **Ontwikkelhulpmiddelen → Statussen** en herstel deze bij de bron, of wijs SEM opnieuw aan via **Instellingen → Apparaten & diensten → SEM → Configureren → Laadpaal → Bewerken**."
+      "description": "SEM gebruikt **`{entity_id}`** om {capability} op **{name}**, maar die entiteit is `{reason}` — elke opdracht komt nergens aan. Controleer de entiteit in **Ontwikkelhulpmiddelen → Statussen** en herstel deze bij de bron, of wijs SEM opnieuw aan via **Systeem → Laders**."
     },
     "battery_force_discharge_unsupported": {
       "title": "Batterij-vermogensinstelpunt kan niet worden geschreven: {entity_id}",
@@ -1980,7 +2012,7 @@
     },
     "deye_system_work_mode_invalid": {
       "title": "Deye-exportbesturing kan niet worden gebruikt: {entity_id}",
-      "description": "SEM kan {entity_id} niet gebruiken voor exportbesturing: {reason}. Controleer de select-entiteit en de drie optielabels onder Configuratie → Batterij-intelligentie."
+      "description": "SEM kan {entity_id} niet gebruiken voor exportbesturing: {reason}. Controleer de select-entiteit en de drie optielabels onder Systeem → Accuregels."
     },
     "battery_operating_mode_unexpected": {
       "title": "Batterij staat in “{mode}” — SEM plant alsof hij in “{expected}” stond",
@@ -1992,7 +2024,7 @@
     },
     "battery_night_backfill_blocked": {
       "title": "Batterij-nachtgeschiedenis kan niet worden opgebouwd",
-      "description": "SEM kon de batterij-nachtgeschiedenis niet opbouwen, omdat deze installatie geen **{missing}**-sensor heeft.\n\nSEM leert hoeveel van uw batterij veilig besteed kan worden door te kijken wat uw huis er 's nachts uit haalt, en wil vijf goede nachten voordat het een cijfer geeft. Opbouwen leest de *eigen* opgeslagen historie van de teller zodat u niet hoeft te wachten — maar die teller moet wel bestaan.\n\n**Te doen:** voeg een cumulatieve energiesensor (kWh, geen watt) voor **{missing}** toe aan het Energiedashboard van Home Assistant en druk op het Batterij-tabblad opnieuw op **Uit historie opbouwen**. Wachten kost niets — SEM leest de historie van de teller, dus het werkt later net zo goed. Ondertussen loopt de registratie door, één nacht per dag."
+      "description": "SEM kon de batterij-nachtgeschiedenis niet opbouwen, omdat deze installatie geen **{missing}**-sensor heeft.\n\nSEM leert hoeveel van uw batterij veilig besteed kan worden door te kijken wat uw huis er 's nachts uit haalt, en wil vijf goede nachten voordat het een cijfer geeft. Opbouwen leest de *eigen* opgeslagen historie van de teller zodat u niet hoeft te wachten — maar die teller moet wel bestaan.\n\n**Te doen:** voeg een cumulatieve energiesensor (kWh, geen watt) voor **{missing}** toe aan het Energiedashboard van Home Assistant en druk op het scherm Devices opnieuw op **Uit historie opbouwen**. Wachten kost niets — SEM leest de historie van de teller, dus het werkt later net zo goed. Ondertussen loopt de registratie door, één nacht per dag."
     },
     "battery_night_backfill_incomplete": {
       "title": "Opgebouwde nachten zien het aandeel van het net niet",
@@ -2012,15 +2044,15 @@
     },
     "split_grid_guessed": {
       "title": "SEM controleert twee geraden netmeters",
-      "description": "SEM heeft geen netvermogensensor en heeft daarom op naam geraden: **{import_entity}** voor netimport en **{export_entity}** voor netexport. SEM gebruikt ze pas als ze overeenkomen met je energietellers van het net, dus het netvermogen staat voorlopig op 0. Zo kies je je meter: open het SEM-dashboard, tabblad ⚙ **Configuratie**, en kies bovenaan **Alle instellingen**. Stel daarna **Netvermogen** in bij sectie **Sensorbronnen**. Heeft je meter één sensor voor import en één voor export, stel dan in plaats daarvan **Netimportsensor** en **Netexportsensor** in bij sectie **Tarief & prijzen**."
+      "description": "SEM heeft geen netvermogensensor en heeft daarom op naam geraden: **{import_entity}** voor netimport en **{export_entity}** voor netexport. SEM gebruikt ze pas als ze overeenkomen met je energietellers van het net, dus het netvermogen staat voorlopig op 0. Zo kies je je meter: open het SEM-dashboard, tabblad **Systeem**, en kies bovenaan **Alle instellingen**. Stel daarna **Netvermogen** in bij sectie **Wat SEM leest**. Heeft je meter één sensor voor import en één voor export, stel dan in plaats daarvan **Netimportsensor** en **Netexportsensor** in bij sectie **Wat SEM leest**."
     },
     "battery_control_write_not_taken": {
       "title": "Een batterij-stuurwaarde wordt niet overgenomen: {entity_id}",
-      "description": "SEM zette **`{entity_id}`** op **{wanted}**; in de volgende cycli stond er nog **{seen}**, {strikes} keer op rij. De aanroep faalde niet — het register hield de waarde niet vast. **Oplossing:** zet de entiteit met de hand in Ontwikkelhulpmiddelen → Statussen. Houdt hij niet vast, dan is het de verkeerde entiteit voor deze rol: kies een andere in de configuratiekaart. Houdt hij wel met de hand maar niet voor SEM, meld ons dan merk en entiteit. Verdwijnt zodra een schrijfactie wordt overgenomen."
+      "description": "SEM zette **`{entity_id}`** op **{wanted}**; in de volgende cycli stond er nog **{seen}**, {strikes} keer op rij. De aanroep faalde niet — het register hield de waarde niet vast. **Oplossing:** zet de entiteit met de hand in Ontwikkelhulpmiddelen → Statussen. Houdt hij niet vast, dan is het de verkeerde entiteit voor deze rol: kies een andere onder **Systeem → Accuregels**. Houdt hij wel met de hand maar niet voor SEM, meld ons dan merk en entiteit. Verdwijnt zodra een schrijfactie wordt overgenomen."
     },
     "soc_zones_out_of_order": {
       "title": "Batterij-SOC-zones staan in de verkeerde volgorde",
-      "description": "Je batterijzones tonen **Prioriteit {priority}% · Buffer {buffer}% · Auto-start {auto_start}%**, maar SEM verwacht dat ze in die volgorde oplopen: Prioriteit is de reserve die je nooit verbruikt, Buffer is waar batterijondersteuning stopt, en Auto-start is waar het pakket vol genoeg is om vrij te geven.\n\nSEM gebruikt **{used}** als grenzen — dezelfde drie getallen, gesorteerd — zodat geen zone wordt overgeslagen en niets onvoorspelbaar gedraagt. Dit wordt gemeld omdat de ingevoerde indeling vrijwel zeker niet de bedoelde is.\n\nLos het op via **Instellingen → Apparaten & Diensten → SEM → Configureren → Batterij** of op het Configuratie-tabblad van het dashboard. Elke waarde is toegestaan zolang ze oplopen; brede zones zijn prima — 20 / 30 / 50 is bij een groot pakket een prima indeling."
+      "description": "Je batterijzones tonen **Prioriteit {priority}% · Buffer {buffer}% · Auto-start {auto_start}%**, maar SEM verwacht dat ze in die volgorde oplopen: Prioriteit is de reserve die je nooit verbruikt, Buffer is waar batterijondersteuning stopt, en Auto-start is waar het pakket vol genoeg is om vrij te geven.\n\nSEM gebruikt **{used}** als grenzen — dezelfde drie getallen, gesorteerd — zodat geen zone wordt overgeslagen en niets onvoorspelbaar gedraagt. Dit wordt gemeld omdat de ingevoerde indeling vrijwel zeker niet de bedoelde is.\n\nLos het op via **Systeem → Accuregels**. Elke waarde is toegestaan zolang ze oplopen; brede zones zijn prima — 20 / 30 / 50 is bij een groot pakket een prima indeling."
     },
     "previous_install_leftovers": {
       "title": "Bestanden van een eerdere SEM-installatie gevonden",
@@ -2028,19 +2060,44 @@
     },
     "heat_pump_contact_values_missing": {
       "title": "SG-Ready-contact {contact} kan niet worden aangestuurd",
-      "description": "**{entity_id}** is ingesteld als SG-Ready {contact}, maar het is een tekst-/getal-/select-entiteit en de **{missing}**-waarde is niet geconfigureerd — SEM heeft dus niets om te schrijven, en elk SG-Ready-commando voor deze warmtepomp mislukt. Open **Instellingen → Apparaten & Diensten → SEM → Configureren → Warmtepomp** (of het Configuratie-tabblad van het dashboard) en vul zowel de AAN- als de UIT-waarde voor dit contact in, of wijs in plaats daarvan een schakelaar-entiteit aan."
+      "description": "**{entity_id}** is ingesteld als SG-Ready {contact}, maar het is een tekst-/getal-/select-entiteit en de **{missing}**-waarde is niet geconfigureerd — SEM heeft dus niets om te schrijven, en elk SG-Ready-commando voor deze warmtepomp mislukt. Open **Systeem → Warmtepomp en warm water** en vul zowel de AAN- als de UIT-waarde voor dit contact in, of wijs in plaats daarvan een schakelaar-entiteit aan."
     },
     "split_grid_rejected": {
       "title": "SEM kon je netvermogensmeters niet vinden",
-      "description": "SEM heeft geen netvermogensensor, en wat het op naam heeft geraden is niet je netmeter: **{import_entity}** voor import, **{export_entity}** voor export. Ze komen niet overeen met je energietellers van het net, of een van de twee ontbreekt. SEM toont liever geen netvermogen dan een verkeerd. Zo kies je je meter: open het SEM-dashboard, tabblad ⚙ **Configuratie**, en kies bovenaan **Alle instellingen**. Stel daarna **Netvermogen** in bij sectie **Sensorbronnen**. Heeft je meter één sensor voor import en één voor export, stel dan in plaats daarvan **Netimportsensor** en **Netexportsensor** in bij sectie **Tarief & prijzen**."
+      "description": "SEM heeft geen netvermogensensor, en wat het op naam heeft geraden is niet je netmeter: **{import_entity}** voor import, **{export_entity}** voor export. Ze komen niet overeen met je energietellers van het net, of een van de twee ontbreekt. SEM toont liever geen netvermogen dan een verkeerd. Zo kies je je meter: open het SEM-dashboard, tabblad **Systeem**, en kies bovenaan **Alle instellingen**. Stel daarna **Netvermogen** in bij sectie **Wat SEM leest**. Heeft je meter één sensor voor import en één voor export, stel dan in plaats daarvan **Netimportsensor** en **Netexportsensor** in bij sectie **Wat SEM leest**."
     },
     "power_sensor_not_found": {
       "title": "Geen vermogenssensor voor {energy_entity}",
-      "description": "Het Energiedashboard telt **{energy_entity}** in kWh, maar SEM vond er geen vermogenssensor (W) voor. SEM leest dit vermogen als 0 W, dus de energiestromen en het overschot kloppen niet. Voeg daarom de vermogenssensor toe aan deze regel in het Energiedashboard. Of open het SEM-dashboard, tab ⚙ **Configuratie**, en kies bovenaan **Alle instellingen**. Stel dan de sensor in bij sectie **Sensorbronnen**. Is er geen vermogenssensor, dan kun je deze melding negeren."
+      "description": "Het Energiedashboard telt **{energy_entity}** in kWh, maar SEM vond er geen vermogenssensor (W) voor. SEM leest dit vermogen als 0 W, dus de energiestromen en het overschot kloppen niet. Voeg daarom de vermogenssensor toe aan deze regel in het Energiedashboard. Of open het SEM-dashboard, **Systeem**, en kies bovenaan **Alle instellingen**. Stel dan de sensor in bij sectie **Wat SEM leest**. Is er geen vermogenssensor, dan kun je deze melding negeren."
     },
     "power_sensor_not_found_unit": {
       "title": "Geen vermogenssensor voor {energy_entity}",
       "description": "Het Energiedashboard telt **{energy_entity}** in kWh, maar SEM vond er geen vermogenssensor (W) voor. SEM telt alleen de andere zonne- of batterijregels op, dus de energiestromen en het overschot kloppen niet. Voeg daarom de vermogenssensor toe aan deze regel in het Energiedashboard. Is er geen vermogenssensor, dan kun je deze melding negeren."
+    },
+    "power_sensor_not_found_fixable": {
+      "title": "Geen vermogenssensor voor {energy_entity}",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Een ontbrekende batterijsensor vervangen ({position})",
+            "description": "SEM heeft deze batterijsensoren en -regelingen nodig, maar ze ontbreken of zijn niet beschikbaar:\n\n{missing}\n\nKies een sensor voor **{old}**, of laat het leeg om hem te houden. De batterij houdt haar SEM-instellingen (reserve-SOC, modus en de rest). Noemt het Energiedashboard nog de oude sensor, wijzig hem daar dan ook.",
+            "data": {
+              "replacement": "Vervanger"
+            }
+          }
+        },
+        "abort": {
+          "nothing_chosen": "Er is geen vervanger gekozen, dus er is niets veranderd."
+        }
+      }
+    },
+    "half_grid_pair": {
+      "title": "SEM ziet je teruglevering niet",
+      "description": "Alleen de netimportsensor **{import_entity}** is ingesteld, dus SEM leest export als 0 W. Maar je exportteller **{export_entity}** laat zien dat er stroom naar het net ging. Open om dit op te lossen het SEM-dashboard, tabblad **Systeem**, en kies bovenaan **Alle instellingen**. Stel daarna de **Netexportsensor** in bij sectie **Wat SEM leest**. Of maak de **Netimportsensor** leeg, dan zoekt SEM het paar zelf."
+    },
+    "unseen_power_row": {
+      "title": "SEM ziet niet al je zonne- of batterijvermogen",
+      "description": "Het Energiedashboard telt **{energy_entity}** in kWh, en de teller blijft stijgen. Maar het vermogen dat SEM leest (**{power_entity}**) bevat hem niet, dus SEM toont te weinig zonne- of batterijvermogen. SEM neemt geen tweede vermogenssensor van een apparaat dat het al leest, omdat het hetzelfde vermogen dubbel zou kunnen tellen. Voeg om dit te herstellen een vermogenssensor toe voor deze regel in het Energiedashboard."
     },
     "charger_device_gone": {
       "title": "Lader {name}: apparaat ontbreekt",
@@ -2056,7 +2113,62 @@
     },
     "external_write_seen": {
       "title": "Een andere partij schrijft naar {name}",
-      "description": "Iets anders dan SEM verandert steeds **{name}**, en SEM en die partij maken elkaars werk ongedaan. Zet dit apparaat in SEM's tabblad Configuratie op *Ja, SEM houdt zich in* en kies de entiteit die laat zien wanneer de andere partij de controle heeft."
+      "description": "Iets anders dan SEM verandert steeds **{name}**, en SEM en die partij maken elkaars werk ongedaan. Zet op het scherm **Systeem** **Alle instellingen** aan en zet **extern gestuurd** voor dit apparaat (onder **Accuregels** of **Laders**) op *Ja, SEM houdt zich in* en kies de entiteit die laat zien wanneer de andere partij de controle heeft."
+    },
+    "heater_no_rise": {
+      "title": "Warmwaterboiler wordt niet warm",
+      "description": "{name} gebruikte {minutes} minuten stroom en bleef op {temp} °C. Controleer het verwarmingselement en de eigen thermostaat of beveiliging van de boiler. Dit verdwijnt zodra de boiler weer warm wordt."
+    },
+    "legionella_below_stop": {
+      "title": "Legionella-run haalt zijn doel niet",
+      "description": "{name}: je stop op {stop} °C ligt onder het legionelladoel {target} °C. SEM kan de boiler niet desinfecteren en slaat de run over. Verhoog de stop of verlaag het doel. Dit verdwijnt vanzelf."
+    },
+    "charge_select_stuck": {
+      "title": "De selectie voor netladen staat nog aan: {entity}",
+      "description": "De selectie **{entity}** staat nog op **{option}**, en SEM kan haar niet terugzetten: de eerdere optie staat niet meer in de lijst. Zet haar met de hand terug. Tot dan laadt de batterij mogelijk door vanaf het net. Verdwijnt zodra de selectie verandert."
+    },
+    "classic_dashboard_kept": {
+      "title": "Het oude SEM-dashboard staat er nog",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Het oude SEM-dashboard staat er nog",
+            "description": "Het oude SEM-dashboard op `/{path}` is vervallen. Je hebt het aangepast, dus SEM liet de indeling staan. De SEM-kaarten erin tonen nu een link naar het nieuwe SEM-dashboard. Bevestig om het oude te verwijderen."
+          }
+        }
+      }
+    },
+    "legionella_above_unit_max": {
+      "title": "Boiler haalt het legionelladoel niet",
+      "description": "{name}: de boiler neemt hoogstens {max} °C aan, onder het legionelladoel {target} °C. SEM verwarmt tot {max} °C; dat desinfecteert de boiler mogelijk niet. Verlaag het doel of controleer het maximum van de boiler. Deze melding verdwijnt vanzelf."
+    },
+    "phase_switch_refused": {
+      "title": "Fasewissel geweigerd",
+      "description": "SEM heeft {tries} keer geprobeerd {charger} naar {phases} fasen te schakelen. Home Assistant weigerde de opdracht elke keer. SEM probeert het niet meer. Controleer of de entiteit voor de fasewissel beschikbaar is en de ingestelde waarde accepteert."
+    },
+    "guard_left_off": {
+      "title": "Laadpunt uit na de fasebewaking",
+      "description": "SEM heeft {charger} gestopt omdat een fase boven de limiet zat. Het heeft {tries} keer geprobeerd het weer aan te zetten, en elke keer ging de fase weer te hoog. SEM probeert het niet meer. Zet het laadpunt zelf aan, of in de app die het stuurt, als het huis minder stroom gebruikt."
+    },
+    "old_found_loads_removed": {
+      "title": "SEM gebruikt oude automatisch gevonden apparaten niet meer",
+      "description": "Oudere versies vonden deze schakelaars op naam en gebruikten ze als lasten: **{names}**. Je kon ze niet zien of instellen, en de piekgrens kon ze uitschakelen. SEM gebruikt ze niet meer. Wil je dat SEM er een stuurt, voeg het dan toe met **Apparaat toevoegen** bij Apparaten."
+    },
+    "security_devices_not_used": {
+      "title": "SEM laat beveiligingsapparaten met rust",
+      "description": "Deze apparaten zijn beveiligingsapparaten (camera, alarm, sirene of deurslot): **{names}**. SEM toont en schakelt ze niet meer. Hun verbruik telt nog mee in het huisverbruik. Is er een een apparaat met een slot en geen deurslot, voeg het dan toe met **Apparaat toevoegen**."
+    },
+    "old_charge_mode_names": {
+      "title": "Automatiseringen gebruiken oude laadmodusnamen",
+      "description": "De laadmodi van SEM heten nu Zon, Zon + tarief, Nu en Uit. Home Assistant weigert de oude namen in select.select_option, en een trigger op een oude naam gaat niet meer af. Pas deze aan: {uses} SEM vindt de meeste plekken. Controleer ook blueprints en automatiseringen die buiten de interface zijn gemaakt. SEM leest ook automatiseringen, scripts en pakketten die Home Assistant niet heeft geladen. Een optienaam die in een sjabloon uit stukken is opgebouwd, ziet SEM niet: controleer die zelf."
+    },
+    "shared_meter_two_prices": {
+      "title": "Eén meter met twee prijzen: {meter}",
+      "description": "De apparaten {devices} delen de meter {meter} maar hebben verschillende prijzen. Eén meter heeft één prijs, dus SEM gebruikt de prijs van {used} voor allemaal. Geef ze onder Apparaattarief allemaal dezelfde prijs."
+    },
+    "battery_hold_would_charge": {
+      "title": "SEM houdt de batterij niet vast: die zou van het net laden",
+      "description": "SEM houdt de batterij vast met {hold_entity}. In die stand laadt de omvormer de batterij ook van het net als de laadbron {entity_id} dat toestaat; die toont “{state}”. SEM vond daar geen optie die zeker geen net gebruikt, dus houdt hij niet vast. Zet {entity_id} op een optie die nooit van het net laadt, of zet Huis als batterij-afnemer uit."
     }
   },
   "selector": {
@@ -2065,12 +2177,6 @@
         "disabled": "Uitgeschakeld",
         "grid_only": "Alleen netvoeding",
         "hybrid_load_port": "Net + Load/EPS-uitgang van de hybride omvormer"
-      }
-    },
-    "diagram_style": {
-      "options": {
-        "sem": "SEM (ingebouwd)",
-        "kflow": "K-Flow (HACS)"
       }
     },
     "tariff_mode": {
@@ -2145,6 +2251,13 @@
       "options": {
         "none": "niet gevonden",
         "why_guessed": "Je Energie-dashboard heeft geen sensor voor het netvermogen, dus SEM heeft er een geraden."
+      }
+    },
+    "heat_pump_step_down": {
+      "options": {
+        "off": "Uit",
+        "setpoint": "Setpoint verlagen",
+        "block": "Blokkeersignaal sturen"
       }
     }
   }

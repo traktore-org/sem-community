@@ -1,0 +1,594 @@
+"""(#1362) A battery HELD by a select, not by a discharge limit.
+
+Some inverters have no discharge-limit number; only a mode select with an
+option that stops the battery giving (the loads run from the grid and the
+battery rests). The user names the select and that option. SEM sets it to
+hold the battery for a dearer hour and puts it back to what it showed before.
+
+Asleep until BOTH settings are set, and only when no discharge-limit entity
+is set: that number is the better control and keeps its own path.
+
+A select says yes or no, never "500 W": SEM holds only when the decision is
+0 W. Any other limit releases the hold, and the adapter says it cannot cap.
+
+The record is ``ForcedChargeRecord`` (#1181), a second file: the same
+prior-before-write rule and shared owners per pack, apart from the grid
+charge's, so one restore never blocks the other (class 183).
+"""
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Optional
+
+from homeassistant.util import dt as dt_util
+
+from ...utils.log_gate import log_on_change
+from ...utils.select_option import listed_option
+from .charge_record import ForcedChargeRecord
+from ...consts.role_lexicon import hold_charge_source
+from .charge_select import (
+    AWAY_FOR_S, SELECT_KEY as CHARGE_SELECT_KEY, SHOW_WITHIN_S, read_select,
+    select_setup)
+
+_LOGGER = logging.getLogger(__name__)
+
+HOLD_SELECT_KEY = "battery_hold_select_entity"
+HOLD_OPTION_KEY = "battery_hold_select_option"
+RECORD_KEY = "battery_hold_record"
+
+#: what a hold that is waiting is answered with: not an error
+SETTLING = "settling"
+
+# The numbers below are limits on how hard SEM leans on a select. WHY: a
+# mode select is often a cloud call, and some inverters keep a mode in
+# flash memory that wears with every write; a limit that moves between 0 W
+# and a cover must never turn into one write per cycle.
+
+#: a hold, once set, stays at least this long, and a release waits as long
+#: after a hold (Off, unload and a restore after a refusal never wait)
+MIN_HOLD_S = 30 * 60.0
+#: select writes SEM may make to the hold select in one local day (the
+#: count is on disk and starts again at the day roll). A start over it
+#: stays in the current option; a put-back is never held back by it: it
+#: gives the battery back to the house (#1362). Nor is a grid charge.
+MAX_WRITES_PER_DAY = 12
+# (#1377) ``SHOW_WITHIN_S`` (60 s, shared with the charge select, imported
+# above): the select must show the hold option that long after a write (a
+# cloud integration is slow); then ONE re-send, then the hold is refused.
+#: a battery that keeps discharging above this while the select shows the
+#: hold option, for this long, ignores the hold: it is refused
+DISCHARGE_REFUSE_W = 100.0
+DISCHARGE_REFUSE_S = 5 * 60.0
+#: after a refusal no hold is tried again for this long
+REFUSAL_MEMORY_S = 24 * 3600.0
+
+
+def hold_setup(config: dict) -> Optional[tuple]:
+    """``(select entity, hold option)`` when both are set, else None. The
+    grid charge's own select is never the hold select: one entity, two
+    meanings, one record."""
+    config = config or {}
+    entity = str(config.get(HOLD_SELECT_KEY) or "").strip()
+    option = str(config.get(HOLD_OPTION_KEY) or "").strip()
+    if not entity or not option:
+        return None
+    if entity == str(config.get(CHARGE_SELECT_KEY) or "").strip():
+        return None
+    return entity, option
+
+
+def guard_setup(config: dict) -> Optional[tuple]:
+    """(#1362) ``(charge-source select, its grid-charge option)`` when a hold
+    select AND a charge select are both set, else None. The hold mode runs
+    the house from the grid; on many inverters it then also charges the
+    battery from the grid when the charge source allows it, so a hold must
+    keep the charge source on an option without the grid."""
+    if hold_setup(config) is None:
+        return None
+    return select_setup(config)
+
+
+class SelectHold:
+    """Holds one battery through the hold select and puts it back."""
+
+    #: writes one hold may make: the write and ONE re-send
+    WRITES_PER_ATTEMPT = 2
+    #: the numbers, as attributes so a test can move them
+    MIN_HOLD_S = MIN_HOLD_S
+    SHOW_WITHIN_S = SHOW_WITHIN_S
+    #: (#1377) the old option read after SEM's was shown counts this late
+    AWAY_FOR_S = AWAY_FOR_S
+    #: a record older than this is not acted on after a restart
+    ORPHAN_MAX_AGE_H = 48.0
+
+    def __init__(self, hass: Any, config: dict) -> None:
+        self.hass, self.config = hass, config
+        rec = config.get(RECORD_KEY)
+        self.record = rec if isinstance(rec, ForcedChargeRecord) else ForcedChargeRecord()
+        self.active = False
+        #: a hold on this select was refused lately (read from the record)
+        self.refused = False
+        self._why = ""
+        self._writes, self._seen, self._spent = 0, False, None
+        self._wrote_at: Optional[float] = None
+        #: (#1377) since when the select reads its old option after it
+        #: showed the hold option
+        self._away_since: Optional[float] = None
+        self._discharging_since: Optional[float] = None
+        self._adopted = False
+        #: (#1362) the hold was asked for a grid charge: its put-back never
+        #: waits for the minimum hold (that rule stops flip-flop, not a charge)
+        self._for_charge = False
+        #: (#1362) the grid charge's adapter, set by the battery adapter: one
+        #: memory of what the user set on the charge source, for both
+        self.source_view: Any = None
+
+    def _battery(self) -> str:
+        return str(self.config.get("battery_id", "") or "")
+
+    def refused_text(self, entity: str) -> str:
+        """(#1427) What a hold refused lately says — the hold's own error
+        and the adapter's "cannot cap" answer use the same words."""
+        return (f"{self._why or entity + ' did not hold the battery lately'}"
+                " — no new hold for 24 h")
+
+    def _fail(self, why: str) -> str:
+        log_on_change(_LOGGER, f"hold_select:{self._battery()}", logging.WARNING,
+                      "Battery: hold by select: %s (#1362)", why)
+        return why
+
+    def _since_write(self) -> float:
+        at = self._wrote_at
+        return float("inf") if at is None else time.monotonic() - at
+
+    def _recent(self) -> bool:
+        return self._since_write() < self.MIN_HOLD_S
+
+    def forget(self) -> None:
+        """The attempt ends: the next hold may write again."""
+        self._writes, self._seen, self._spent = 0, False, None
+        self._discharging_since = None
+        self._for_charge = False
+        self._away_since = None
+
+    @staticmethod
+    def _day() -> str:
+        return dt_util.now().date().isoformat()
+
+    async def _select(self, entity: str, option: str) -> None:
+        """The one select write: the option as the select lists it, counted
+        for the day. Raises what the service raises."""
+        await self.hass.services.async_call(
+            "select", "select_option",
+            {"entity_id": entity,
+             "option": listed_option(self.hass, entity, option)})
+        self._wrote_at = time.monotonic()
+        await self.record.count_write(entity, self._day())
+
+    async def _capped(self, entity: str) -> Optional[str]:
+        """Text when today's writes to this select are used up."""
+        if await self.record.writes_on(entity, self._day()) < MAX_WRITES_PER_DAY:
+            return None
+        return self._fail(f"{entity} has had {MAX_WRITES_PER_DAY} writes from "
+                          "SEM today — it stays as it is until tomorrow")
+
+    async def read_refusal(self) -> None:
+        """(#1427) Is a hold refused lately? Reads only. Watch-only never
+        tries a hold, which is where the refusal is read, so its list asks
+        here before it shows a 0 W hold."""
+        chosen = hold_setup(self.config)
+        if chosen is None:
+            return
+        at = await self.record.refused_at(chosen[0])
+        self.refused = at is not None and (time.time() - at) < REFUSAL_MEMORY_S
+
+    async def _read_refusal(self, entity: str) -> None:
+        at = await self.record.refused_at(entity)
+        self.refused = at is not None and (time.time() - at) < REFUSAL_MEMORY_S
+        if at is not None and not self.refused:
+            await self.record.clear_refusal(entity)
+
+    async def hold(self, pack_w: Optional[float] = None,
+                   for_charge: bool = False) -> Optional[str]:
+        """None: the battery is held. ``SETTLING``: not yet, no error. Any
+        other text: why it is not. ``pack_w`` is this battery's own power
+        (SEM's sign: below 0 is discharge), for the check that the inverter
+        keeps the hold. Nothing is written when the select cannot be read or
+        does not list the option, and a select that shows it is not written."""
+        chosen = hold_setup(self.config)
+        if chosen is None:
+            return "no hold select set"
+        entity, option = chosen
+        self._for_charge = for_charge
+        await self._read_refusal(entity)
+        if self.refused:
+            await self._release(entity, option, urgent=True)
+            return self._fail(self.refused_text(entity))
+        state, options = read_select(self.hass, entity)
+        if state is None:
+            if not await self.record.running(entity, self._battery()):
+                await self._unguard()           # never half a hold
+            return self._fail(f"{entity} is unavailable — SEM cannot ask it, "
+                              "so the battery is not held")
+        wanted = listed_option(self.hass, entity, option)
+        if wanted not in options:
+            return self._fail(f"{entity} does not list '{option}'")
+        if for_charge:
+            # (#1362) a grid charge needs the charge option: the charge
+            # adapter writes it, with the user's own value as its prior
+            await self._unguard()
+        else:
+            blocked = await self._guard(entity)
+            if blocked is not None:
+                if await self.record.running(entity, self._battery()):
+                    await self._release(entity, option, urgent=True)
+                return self._fail(blocked)
+        if state == wanted:
+            # (#1377) seen once a read SHOW_WITHIN_S after the write still
+            # shows it: a cloud select shows a write at once, before a poll
+            if self._writes and self._since_write() >= self.SHOW_WITHIN_S:
+                self._seen = True
+            self._away_since = None
+            return await self._join(entity, pack_w)
+        return await self._not_shown(entity, option, wanted, state)
+
+    def shows(self) -> bool:
+        """(#1362) The hold select shows the hold option now."""
+        chosen = hold_setup(self.config)
+        if chosen is None:
+            return False
+        state, _ = read_select(self.hass, chosen[0])
+        return state is not None and state == listed_option(self.hass, *chosen)
+
+    async def _not_shown(self, entity: str, option: str, wanted: str,
+                         state: str) -> Optional[str]:
+        if self._spent:
+            return self._spent
+        went_back = (f"{entity} went back to '{state}' by itself — SEM "
+                     "does not hold it again")
+        if self._writes:
+            # (#1377) neither SEM's option nor the old one: set since, and a
+            # cloud read only lags to the old one — over at once, seen or not
+            prior = await self.record.prior_of(entity)
+            if prior is not None and state != prior:
+                return await self._give_up(entity, went_back)
+        if self._writes and self._seen:
+            if await self._away_waits(entity, state, wanted):
+                return SETTLING
+            return await self._give_up(entity, went_back)
+        if self._writes:                        # a write waits to be shown
+            if self._since_write() < self.SHOW_WITHIN_S:
+                return SETTLING
+            if self._writes >= self.WRITES_PER_ATTEMPT:
+                return await self._refuse(
+                    entity, option, f"{entity} did not show '{wanted}' after "
+                    "a second write — the hold is refused")
+        elif self._recent() and not self._for_charge:
+            return SETTLING
+        # (#1362) a grid charge the plan booked is not held back by the
+        # day's count: a night of holds used it up by 22:00 and the cheap
+        # hours went by with no charge. Its writes still count, and its own
+        # limits stay: two writes per attempt, then a refusal for 24 h.
+        capped = None if self._for_charge else await self._capped(entity)
+        return capped or await self._write(entity, wanted, state)
+
+    async def _join(self, entity: str, pack_w: Optional[float]) -> Optional[str]:
+        """The select shows the option. A hold SEM's record names (another
+        pack's) gains this pack as an owner; any other is the user's and is
+        left alone. A hold of SEM's is watched against the pack's own power."""
+        if await self.record.prior_of(entity) is None:
+            # (#1426) right after SEM's own release a cloud poll can still
+            # show the hold option: it reads as the user's hold for those
+            # minutes; nothing is saved or written (left open, low)
+            self.active = False
+            return None
+        if not await self.record.started(entity, self._battery()):
+            return self._fail("SEM could not save its record")
+        self.active = True
+        return await self._watch(entity, pack_w)
+
+    async def _watch(self, entity: str, pack_w: Optional[float]) -> Optional[str]:
+        """A battery that goes on discharging while the select shows the hold
+        option is not held: after ``DISCHARGE_REFUSE_S`` the hold is refused.
+        No reading keeps the count; a pack under the limit ends it."""
+        if pack_w is None:
+            return None
+        if pack_w >= -DISCHARGE_REFUSE_W:
+            self._discharging_since = None
+            return None
+        now = time.monotonic()
+        if self._discharging_since is None:
+            self._discharging_since = now
+        if now - self._discharging_since < DISCHARGE_REFUSE_S:
+            return None
+        option = (hold_setup(self.config) or ("", ""))[1]
+        return await self._refuse(
+            entity, option, f"{entity} shows the hold option but the battery "
+            f"still gives {abs(pack_w):.0f} W — the hold is refused")
+
+    async def _refuse(self, entity: str, option: str, why: str) -> str:
+        """The inverter does not keep the hold: no new hold for 24 h, and the
+        select goes back to what it showed before."""
+        await self.record.refuse(entity)
+        self.refused, self._why = True, why
+        await self._send_prior_once(entity)         # (#1377) never shown
+        await self._release(entity, option, urgent=True)
+        return self._fail(why)
+
+    async def _away_waits(self, entity: str, state: str, wanted: str) -> bool:
+        """(#1377) The select showed the hold option and reads the option it
+        had before SEM's write: a cloud read may show that for minutes after
+        a write that landed. True: wait, write nothing, until it has read so
+        for ``AWAY_FOR_S``. Any other option is a change made since."""
+        prior = await self.record.prior_of(entity)
+        if prior is None or state != prior or prior == wanted:
+            return False
+        now = time.monotonic()
+        if self._away_since is None:
+            self._away_since = now
+        if now - self._away_since >= self.AWAY_FOR_S:
+            return False
+        log_on_change(_LOGGER, f"hold_select_away:{entity}", logging.INFO,
+                      "Battery: %s reads '%s' again — SEM waits up to %d min "
+                      "for '%s' before it ends the hold: a cloud read can "
+                      "show the old value for minutes (#1377)", entity, state,
+                      int(self.AWAY_FOR_S // 60), wanted)
+        return True
+
+    async def _send_prior_once(self, entity: str) -> None:
+        """(#1377) A hold SEM wrote ends while the select reads its old
+        option: that option goes out once more, so a hold write still on its
+        way in the cloud cannot land later with no one to put it back. A
+        select that shows it is not changed by it; a value set since is the
+        user's; a select another pack holds is left. Never raises."""
+        if not self._writes:
+            return
+        try:
+            prior = await self.record.prior_of(entity)
+            state, options = read_select(self.hass, entity)
+            if (prior is None or state != prior or prior not in options
+                    or await self.record.others(entity, self._battery())):
+                return
+            await self._select(entity, prior)
+        except Exception:  # noqa: BLE001 — the end has happened regardless
+            _LOGGER.debug("old hold option not sent again", exc_info=True)
+
+    async def _give_up(self, entity: str, why: str) -> str:
+        self._spent = why
+        self.active = False
+        await self._send_prior_once(entity)         # (#1377)
+        await self.record.left(entity, self._battery())
+        await self._unguard()
+        return self._fail(why)
+
+    async def _write(self, entity: str, wanted: str, state: str) -> Optional[str]:
+        retry = self._writes > 0
+        if not retry:
+            await self.record.stopped(entity)   # a name from a hold that ended
+            saved = await self.record.started(
+                entity, self._battery(), prior=state, option=wanted)
+            if not saved:                       # saved BEFORE the write
+                return self._fail("SEM could not save its record")
+        try:
+            await self._select(entity, wanted)
+        except Exception as exc:  # noqa: BLE001
+            if read_select(self.hass, entity)[0] != wanted:
+                await self.record.left(entity, self._battery())
+            return self._fail(f"write failed: {exc}")
+        self._writes += 1
+        self._discharging_since = None
+        self.active = True
+        return None
+
+    async def _guard(self, hold_entity: str) -> Optional[str]:
+        """(#1362) Keep the charge source off the grid for the hold. None:
+        the hold may go on (no charge select, it already shows an option
+        without the grid, or SEM set one). Text: no hold — the select
+        cannot be read, or no option is surely without the grid (a Repair
+        says so, and the user picks the charge source)."""
+        from ..repair_issues import (
+            clear_battery_hold_would_charge, raise_battery_hold_would_charge)
+        g = guard_setup(self.config)
+        if g is None:
+            return None
+        src, charge = g
+        state, options = read_select(self.hass, src)
+        if state is None:
+            return (f"{src} is unavailable — SEM cannot check that the hold "
+                    "takes no grid charge, so the battery is not held")
+        if await self.record.running(src, self._battery()):
+            shown = await self._guard_option(src)
+            if shown is not None and state == shown:
+                return None                     # SEM's guard still shows
+        # (#1362) the user's value, not a read of SEM's own: right after
+        # the charge put the source back, a slow read still shows the charge
+        # option, and saved as the prior it would come back after the hold
+        state = await self._source_as_user_sees(src, state)
+        verdict, target = hold_charge_source(
+            options, state, listed_option(self.hass, src, charge))
+        if verdict == "keep":
+            clear_battery_hold_would_charge(self.hass, src)
+            return None
+        if verdict == "none":
+            raise_battery_hold_would_charge(
+                self.hass, src, hold_entity=hold_entity, state=state)
+            return (f"{src} shows '{state}', which lets the inverter charge "
+                    "from the grid during a hold, and no option is surely "
+                    "without the grid — the battery is not held")
+        clear_battery_hold_would_charge(self.hass, src)
+        if not await self.record.running(src, self._battery()):
+            if not await self.record.started(
+                    src, self._battery(), prior=state, option=target):
+                return "SEM could not save its record"
+        try:
+            await self._select(src, target)
+        except Exception as exc:  # noqa: BLE001
+            if read_select(self.hass, src)[0] != target:
+                await self.record.left(src, self._battery())
+            return f"{src}: write failed: {exc} — the battery is not held"
+        _LOGGER.info("Battery: %s set to '%s' for the hold, so the inverter "
+                     "takes no grid charge; it goes back to '%s' after (#1362)",
+                     src, target, state)
+        return None
+
+    async def _source_as_user_sees(self, src: str, state: str) -> str:
+        """(#1362) The charge source as the user set it: the charge
+        adapter's memory of its own put-back. Never raises."""
+        if self.source_view is None:
+            return state
+        try:
+            seen = await self.source_view.user_value(src, state)
+        except Exception:  # noqa: BLE001 — a hint, never a reason to fail
+            _LOGGER.debug("charge source memory not read", exc_info=True)
+            return state
+        return seen if seen is not None else state
+
+    async def _guard_option(self, src: str) -> Optional[str]:
+        for entity, _prior, option in await self.record.select_records(
+                self._battery()):
+            if entity == src:
+                return option
+        return None
+
+    async def _unguard(self) -> None:
+        """(#1362) Put the charge source back to what it showed before the
+        hold — only while it still shows SEM's option: a choice made since
+        is the user's. Never raises."""
+        try:
+            g = guard_setup(self.config)
+            if g is None or not await self.record.running(g[0], self._battery()):
+                return
+            src = g[0]
+            prior = await self.record.prior_of(src)
+            option = await self._guard_option(src)
+            state, options = read_select(self.hass, src)
+            if state is None:
+                return                          # put back when it answers
+            if option is not None and state == option and prior in options:
+                await self._select(src, prior)
+                # (#1362) the charge's next start reads the user's value
+                # while a slow read still shows the hold's
+                if self.source_view is not None:
+                    await self.source_view.note_put_back(src, option, prior)
+            await self.record.stopped(src)
+        except Exception:  # noqa: BLE001 — a put-back never costs a cycle
+            _LOGGER.debug("charge source not put back after the hold",
+                          exc_info=True)
+
+    async def release(self, urgent: bool = True) -> Optional[str]:
+        """Put the select back to what it showed before SEM's hold, but only
+        while it still shows the hold option: a choice made by hand since is
+        the user's. A select another pack still holds goes back with the
+        last of them. None: nothing is left to put back. Not ``urgent``
+        (normal, a partial limit) waits out the minimum hold and the day's
+        write limit; Off, an unload and a refusal never wait."""
+        chosen = hold_setup(self.config)
+        urgent = urgent or self._for_charge     # (#1362) a charge's put-back
+        self.forget()
+        if chosen is None:
+            return None
+        entity, option = chosen
+        err = await self._release(entity, option, urgent)
+        if err is None:
+            await self._unguard()               # mode first, then the source
+        return err
+
+    async def _release(self, entity: str, option: str, urgent: bool) -> Optional[str]:
+        if not await self.record.running(entity, self._battery()):
+            self.active = False
+            return None
+        # (#1362) a put-back gives the battery back to the house: the day's
+        # write limit never holds it back, only the writes that take it away
+        if not urgent and self._recent():
+            return SETTLING
+        if await self.record.others(entity, self._battery()):
+            await self.record.left(entity, self._battery())
+            self.active = False
+            return None
+        prior = await self.record.prior_of(entity)
+        return await self._put_back(entity, option, prior or "")
+
+    async def _put_back(self, entity: str, option: str, prior: str) -> Optional[str]:
+        state, options = read_select(self.hass, entity)
+        if state is None:
+            return self._fail(f"{entity} is unavailable — it is put back "
+                              "when it answers")
+        if state == listed_option(self.hass, entity, option):
+            if prior not in options:
+                return self._fail(f"{entity} no longer lists '{prior}' — "
+                                  "the battery stays held until you set it")
+            try:
+                await self._select(entity, prior)
+            except Exception as exc:  # noqa: BLE001
+                return self._fail(f"put back failed: {exc}")
+        await self.record.stopped(entity)
+        self.active = False
+        return None
+
+    async def adopt(self) -> None:
+        """Before the decisions after a restart: a hold SEM's record names
+        for this pack, still shown by the select, is active again, so the
+        unload hand-back and the next release see it. Reads only; asked
+        again until the select can be read."""
+        chosen = hold_setup(self.config)
+        if self._adopted or chosen is None:
+            return
+        entity, option = chosen
+        if not await self.record.running(entity, self._battery()):
+            self._adopted = True
+            await self._unguard()               # (#1362) no hold, no guard
+            return
+        state, _ = read_select(self.hass, entity)
+        if state is None:
+            return
+        self._adopted = True
+        if state == listed_option(self.hass, entity, option):
+            self.active = True
+        else:
+            await self.record.left(entity, self._battery())
+
+    async def restore_orphan(self, observer: bool = False) -> None:
+        """A restart with the hold settings cleared: the record still names a
+        select this pack turned to the hold option. Put it back once if it
+        still shows that option, then drop the name. Observer mode sends
+        nothing and keeps the record. Never raises."""
+        if getattr(self, "_orphans_settled", False):
+            return
+        try:
+            live = {(hold_setup(self.config) or ("",))[0],
+                    (guard_setup(self.config) or ("",))[0]}
+            for entity, prior, option in await self.record.select_records(
+                    self._battery()):
+                if entity not in live and not await self._restore_one(
+                        entity, prior, option, observer):
+                    return                      # asked again next cycle
+            self._orphans_settled = True
+        except Exception:  # noqa: BLE001 — a record never costs a cycle
+            _LOGGER.debug("orphan hold not restored", exc_info=True)
+
+    async def _restore_one(self, entity: str, prior: str, option: str,
+                           observer: bool) -> bool:
+        """True: this record is settled (restored or nothing to do)."""
+        state, options = read_select(self.hass, entity)
+        if state is None or observer:
+            return False
+        age = await self.record.age_h(entity)
+        if age is not None and age > self.ORPHAN_MAX_AGE_H:
+            _LOGGER.warning("Battery: SEM's hold record for %s is %.0f h old — "
+                            "dropped, the select is left as it is (#1362)",
+                            entity, age)
+            await self.record.stopped(entity)
+            return True
+        if await self.record.others(entity, self._battery()):
+            await self.record.left(entity, self._battery())
+            return True
+        if option and state == listed_option(self.hass, entity, option):
+            if prior not in options:
+                self._fail(f"{entity} no longer lists '{prior}'")
+                return False
+            await self._select(entity, prior)
+            _LOGGER.info("Battery: %s put back to '%s' after a restart with "
+                         "the hold select unset (#1362)", entity, prior)
+        await self.record.stopped(entity)
+        return True

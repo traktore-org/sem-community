@@ -529,8 +529,13 @@ def problems(refs: List[dict], resolved: List[dict], *,
             continue
         name = (ref.get("settings") or {}).get("name") or ref["id"]
         if not device_exists(dev):
-            out.append({"kind": "charger_device_gone", "id": ref["id"],
-                        "name": name})
+            # every entity it runs on still exists: moved to helper or
+            # template entities, so the old device is no loss (#1248)
+            ids = [str(v) for k in CHARGER_ENTITY_KEYS
+                   if (v := card.get(k)) and "." in str(v)]
+            if not ids or not all(entity_exists(i) for i in ids):
+                out.append({"kind": "charger_device_gone", "id": ref["id"],
+                            "name": name})
             continue
         # the crawler's own rule for a charger SEM can run (#1092)
         missing = _offer_missing({k: v for k, v in card.items() if v})
@@ -919,10 +924,13 @@ def sure_devices(hass, devices: Iterable[str]) -> set:
     out = set()
     for dev in devices or ():
         device = dreg.async_get(dev)
-        if device is None or not device.config_entries:
+        # (#1312) A device belongs to ONE config entry since HA 2026.8 (our
+        # floor); ``config_entries`` is a deprecated shim that stops working
+        # in HA 2027.10.
+        entry_id = getattr(device, "config_entry_id", None) if device else None
+        if not entry_id:
             continue
-        loaded = [hass.config_entries.async_get_entry(eid)
-                  for eid in device.config_entries]
+        loaded = [hass.config_entries.async_get_entry(entry_id)]
         if any(e is None or e.state is not ConfigEntryState.LOADED
                for e in loaded):
             continue
@@ -962,10 +970,17 @@ def async_reconcile(hass, entry) -> Optional[List[dict]]:
         ent = ereg.async_get(eid)
         return getattr(ent, "device_id", None) if ent else None
 
-    from .hardware_detection import link_as_charging, site_limit_controls
+    from .hardware_detection import (
+        link_as_charging,
+        service_fields,
+        site_limit_controls,
+    )
 
     def _refuse(card: Dict[str, Any]) -> Tuple[str, ...]:
-        return (site_limit_controls(card, ereg.async_get)
+        # (#1376) a service is the site's by its own fields too, when they
+        # can be read now (a save with no field name)
+        return (site_limit_controls(card, ereg.async_get,
+                                    lambda svc: service_fields(hass, svc))
                 + link_as_charging(card, ereg.async_get))
 
     # (#1144) the primary charger's old flat keys are read when its card

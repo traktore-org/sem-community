@@ -140,6 +140,15 @@ class EnergyDashboardConfig:
     # instead of guessing via device-registry heuristics.
     battery_soc: Optional[str] = None
     battery_soc_list: List[str] = field(default_factory=list)
+    #: (#1373) Each battery's own ``stat_soc``, by its ``battery_units``
+    #: entry. ``battery_soc_list`` skips a battery with none, so entry N of
+    #: it is not battery bN. Read through ``unit_soc_sensor``.
+    battery_unit_soc: Dict[str, str] = field(default_factory=dict)
+    #: (#1373) The ``stat_soc`` of a battery with counters and no power
+    #: sensor, by its ``(charge, discharge)`` counters: the derive gives it
+    #: to the power sensor it finds for that battery.
+    battery_energy_only_soc: Dict[Tuple[Optional[str], Optional[str]], str] = field(
+        default_factory=dict)
 
     # Energy sensors (for cumulative tracking)
     solar_energy: Optional[str] = None
@@ -198,6 +207,11 @@ class EnergyDashboardConfig:
     #: after the derive, by "solar" / "battery". The reader files the
     #: ``power_sensor_not_found`` Repair for them (#1188).
     unsourced_counters: Dict[str, List[str]] = field(default_factory=dict)
+    #: (#1236) The counters of the sources the derive set aside and asked for
+    #: nothing (their device is read already, or a link of the kind cannot be
+    #: placed), by "solar" / "battery". They are not called missing. The
+    #: reader only checks whether their kWh shows up in the power it reads.
+    left_alone_counters: Dict[str, List[str]] = field(default_factory=dict)
 
     def is_minimally_configured(self) -> bool:
         """Check if Energy Dashboard has minimum required configuration.
@@ -304,6 +318,17 @@ def unsourced_counters(ed_config: Any, kind: str) -> List[str]:
     return [c for c in dict.fromkeys(listed) if isinstance(c, str) and c]
 
 
+def left_alone_counters(ed_config: Any, kind: str) -> List[str]:
+    """(#1236) The counters of the ``kind`` sources ("solar" / "battery")
+    that the derive set aside: no power sensor was asked for them, and none
+    is read for them. Their kWh may or may not be inside the power SEM reads."""
+    found = getattr(ed_config, "left_alone_counters", None)
+    listed = found.get(kind) if isinstance(found, dict) else None
+    if not isinstance(listed, (list, tuple)):
+        return []
+    return [c for c in dict.fromkeys(listed) if isinstance(c, str) and c]
+
+
 def battery_units(ed_config: Any) -> List[str]:
     """One entity per battery, in the order of its slug ``b1``, ``b2`` … (#1171).
 
@@ -367,6 +392,7 @@ def yield_found_units_to_picks(ed_config: Any, *, solar_pick: Any = None,
                 u for u in ed_config.battery_power_list if u not in dropped]
             for unit in dropped:
                 ed_config.battery_unit_counters.pop(unit, None)
+                ed_config.battery_unit_soc.pop(unit, None)       # (#1373)
                 found.pop(unit, None)
             if ed_config.battery_power in dropped:
                 ed_config.battery_power = (ed_config.battery_power_list[0]
@@ -413,6 +439,74 @@ def unit_energy_counters(
     if isinstance(pair, (list, tuple)) and len(pair) == 2:
         return pair[0] or None, pair[1] or None
     return None
+
+
+def unit_soc_sensor(ed_config: Any, unit: Optional[str]) -> Optional[str]:
+    """The SOC sensor the user picked for this battery in HA's battery
+    dialog (``stat_soc``), or None when it has none (#1373).
+
+    ``unit`` is the battery's ``battery_units`` entry. The parser records the
+    SOC of the dashboard source that gave the battery its power sensor, so a
+    battery never reads another battery's SOC. SEM read only the first
+    source's ``stat_soc``, and only on a one-battery home; each battery of a
+    fleet took a guess from its device, and a ``soc_status`` code (0) on
+    that device read as 0 %.
+    """
+    socs = getattr(ed_config, "battery_unit_soc", None)
+    if not unit or not isinstance(socs, dict):
+        return None
+    soc = socs.get(unit)
+    return soc if isinstance(soc, str) and soc else None
+
+
+def other_battery_socs(ed_config: Any, unit: Optional[str]) -> set:
+    """(#1373) The SOC sensors other batteries were given in HA's battery
+    dialog: every source's pick but this battery's own. No guess for this
+    battery may land on one of them, even when the other battery has no
+    power sensor and so is no ``battery_units`` entry."""
+    picks = getattr(ed_config, "battery_soc_list", None)
+    if not isinstance(picks, (list, tuple)):
+        return set()
+    return {p for p in picks if isinstance(p, str) and p} - {
+        unit_soc_sensor(ed_config, unit)}
+
+
+def unpowered_battery_socs(ed_config: Any) -> List[str]:
+    """(#1373) With no battery power read at all, each battery's pick, once.
+    Two of them are two batteries: the home's level is their average, not
+    the first one's."""
+    if battery_units(ed_config):
+        return []
+    picks = getattr(ed_config, "battery_soc_list", None)
+    if not isinstance(picks, (list, tuple)):
+        return []
+    return list(dict.fromkeys(p for p in picks if isinstance(p, str) and p))
+
+
+def one_battery_soc(ed_config: Any) -> Optional[str]:
+    """The SOC sensor of a home read as one battery (#1373), or None.
+
+    With one battery read, its own pick: the first source's ``stat_soc`` may
+    belong to a battery with no power sensor, listed first. With no battery
+    power read at all, the first source's, as before, but only when no
+    other source has a pick. A fleet has none: its SOC is the average of
+    its batteries.
+    """
+    units = battery_units(ed_config)
+    if len(units) > 1:
+        return None
+    soc = getattr(ed_config, "battery_soc", None)
+    first = soc if isinstance(soc, str) and soc else None
+    if not units:
+        # No battery power read: the first pick, unless two batteries
+        # have one (the first is then one battery of two, not the home's).
+        return None if len(unpowered_battery_socs(ed_config)) > 1 else first
+    own = unit_soc_sensor(ed_config, units[0])
+    # A pick the parser recorded for no battery at all (a config built
+    # without the record) is no answer about whose it is: the first stays.
+    recorded = (getattr(ed_config, "battery_unit_soc", None)
+                or getattr(ed_config, "battery_energy_only_soc", None))
+    return own if (own or recorded) else first
 
 
 def _parse_prefs(
@@ -850,10 +944,16 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
     if unit:
         config.battery_unit_counters.setdefault(
             unit, (charge_energy or None, discharge_energy or None))
+        if soc:
+            # (#1373) its own SOC, by the same entry
+            config.battery_unit_soc.setdefault(unit, soc)
     elif charge_energy or discharge_energy:
         # (#1226) no power at all: the derive looks for one on its device
         config.battery_energy_only.append(
             (charge_energy or None, discharge_energy or None))
+        if soc:
+            config.battery_energy_only_soc.setdefault(
+                (charge_energy or None, discharge_energy or None), soc)
 
     config.has_battery = bool(
         config.battery_discharge_energy_list
@@ -897,8 +997,9 @@ def _derive_battery_power_if_unrepresented(hass, config) -> None:
              for unit, counters in config.battery_unit_counters.items()]
     links += [(pair, config.battery_unit_counters.get(pair[1]) or ())
               for pair in config.battery_power_pairs]
+    aside: List[str] = []
     for (charge, discharge), found in _derive_unit_power(
-            hass, "battery", config.battery_energy_only, read, links):
+            hass, "battery", config.battery_energy_only, read, links, aside):
         if not found:
             config.unsourced_counters.setdefault("battery", []).append(
                 charge or discharge)
@@ -912,15 +1013,31 @@ def _derive_battery_power_if_unrepresented(hass, config) -> None:
         config.derived_units[found] = charge or discharge
         # (#1193) found on this battery's counter device: its counters
         config.battery_unit_counters.setdefault(found, (charge, discharge))
+        # (#1373) …and the SOC sensor the user picked for this battery
+        soc = config.battery_energy_only_soc.get((charge, discharge))
+        if soc:
+            config.battery_unit_soc.setdefault(found, soc)
         _LOGGER.info(
             "Derived battery power sensor %s from energy device of %s "
             "(no stat_rate in Energy Dashboard)", found, charge or discharge,
         )
+    _record_left_alone(config, "battery", aside)
+
+
+def _record_left_alone(config: "EnergyDashboardConfig", kind: str,
+                       counters: List[str]) -> None:
+    """(#1236) What the derive set aside THIS run replaces what an earlier
+    run set aside: the derive runs again until every source resolves."""
+    if counters:
+        config.left_alone_counters[kind] = list(dict.fromkeys(counters))
+    else:
+        config.left_alone_counters.pop(kind, None)
 
 
 def _derive_unit_power(
     hass, kind: str, sources: List[Tuple[Optional[str], ...]],
     read: List[Optional[str]], links: Any = (),
+    left_alone: Optional[List[str]] = None,
 ) -> List[Tuple[Tuple[Optional[str], ...], Optional[str]]]:
     """(#1226) Look for a power sensor for each ``kind`` source in
     ``sources`` (its kWh counters; it has no power sensor), in dashboard
@@ -940,7 +1057,15 @@ def _derive_unit_power(
     then no source of this kind is asked, and none is called missing. Two
     sensors for the same watts read high, and a high surplus starts loads
     on grid power.
+
+    (#1236) The counters of every source set aside are added to
+    ``left_alone``, so the reader can check their kWh against the power it
+    reads. Nothing here adds power.
     """
+    def _set_aside(counters) -> None:
+        if left_alone is not None:
+            left_alone.extend(c for c in counters if c)
+
     def _devices(entities) -> set:
         return {d for d in (_registry_device_id(hass, e)
                             for e in entities if e) if d}
@@ -954,6 +1079,8 @@ def _derive_unit_power(
                     ", ".join(p for p in powers if p),
                     ", ".join(c for c in counters if c) or "no counter",
                     kind, ", ".join(c for src in sources for c in src if c))
+                for src in sources:
+                    _set_aside(src)
                 return []
     used = _devices(read)
     asked: List[Tuple[Tuple[Optional[str], ...], Optional[str]]] = []
@@ -967,6 +1094,7 @@ def _derive_unit_power(
                 "%s counter %s is on a device SEM already reads power from; "
                 "no second power sensor is taken from it (#1226)",
                 kind, counter)
+            _set_aside(counters)
             continue
         found = _find_power_sensor_on_device(
             hass, counter, _POWER_DERIVE_RULES[kind])
@@ -1275,10 +1403,12 @@ def _derive_missing_power_sensors(
     # has a counter and no power sensor, not only when the first has none.
     powered = [c for c in config.solar_energy_list
                if c not in config.solar_energy_only]
+    aside: List[str] = []
     for (counter,), found in _derive_unit_power(
             hass, "solar", [(c,) for c in config.solar_energy_only],
             list(config.solar_power_list) + powered,
-            [((p,), (c,)) for p, c in config.solar_unit_counters.items()]):
+            [((p,), (c,)) for p, c in config.solar_unit_counters.items()],
+            aside):
         if not found:
             config.unsourced_counters.setdefault("solar", []).append(counter)
             continue
@@ -1291,6 +1421,7 @@ def _derive_missing_power_sensors(
             "Derived solar power sensor %s from energy device of %s "
             "(no stat_rate in Energy Dashboard)", found, counter,
         )
+    _record_left_alone(config, "solar", aside)
 
     # Grid: combined meter power (measured_power etc.). Sign auto-detected later.
     if not config.grid_import_power and config.grid_import_energy:

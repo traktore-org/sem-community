@@ -131,6 +131,23 @@ class PowerReadings:
     # empty (see ``flow_calculator.calculate_power_flows``). Drives the
     # per-charger flow attribution that closes the #316 family.
     ev_power_per_charger: "Dict[str, float]" = field(default_factory=dict)
+    #: (#1422) True for a charger whose own power sensor gave a number this
+    #: cycle. A dark sensor's watts above are the reader's 0.0 (after the
+    #: median), which is also what a stopped charger reads. A charger
+    #: missing here was not read.
+    ev_power_per_charger_read: "Dict[str, bool]" = field(default_factory=dict)
+    #: (#1422) The same answer for the one fleet sensor (Energy Dashboard or
+    #: the top-level sensor) that a charger with no sensor of its own reads.
+    #: True when no fleet sensor was read: no sensor is not a dark one.
+    ev_power_fleet_read: bool = True
+    #: (#1425) This cycle's RAW read of each charger's own power sensor, in
+    #: watts, before the median; None when it was dark. The median needs
+    #: two reads to follow a car that starts by itself, so its first cycle
+    #: reads 0 W: the phase switch asks both before it calls a box at rest.
+    ev_power_per_charger_raw: "Dict[str, Optional[float]]" = field(default_factory=dict)
+    #: (#1425) The same raw read for the one fleet sensor; None when dark
+    #: or when no fleet sensor was read.
+    ev_power_fleet_raw: "Optional[float]" = None
 
     # (#1044) WHAT ``ev_power`` was read from this cycle — the per-charger
     # sensors summed, or the one fleet sensor read instead (Energy
@@ -244,6 +261,9 @@ class PowerReadings:
     #: that was fine. The reader knows the names; now they travel.
     dark_inputs: tuple = ()
     solar_power_unavailable: bool = False
+    # (#1335) was there a solar reading at all? An install with no solar
+    # sensor reads 0.0 with nothing dark, which is not night.
+    solar_power_read: bool = True
     #: (#1022) minutes every solar read came back dark today — the PV
     #: health sensor's downtime figure. Adds up in the reader, resets at
     #: midnight.
@@ -702,6 +722,17 @@ class CostData:
     daily_feed_in_fees: float = 0.0
     yearly_feed_in_fees: float = 0.0
 
+    # (#1321) average price paid per bought kWh, and the hours' average
+    # price over the same period — None on a fixed tariff (no comparison)
+    # or before there is data. ``price_comparison``: the tariff is dynamic.
+    price_comparison: bool = False
+    daily_avg_price_paid: Optional[float] = None
+    daily_avg_price_hours: Optional[float] = None
+    monthly_avg_price_paid: Optional[float] = None
+    monthly_avg_price_hours: Optional[float] = None
+    yearly_avg_price_paid: Optional[float] = None
+    yearly_avg_price_hours: Optional[float] = None
+
     # Environmental impact
     daily_co2_avoided_kg: float = 0.0
     # (#1221) the kWh and kg/kWh behind ``daily_co2_avoided_kg``; None
@@ -787,6 +818,12 @@ class LoadManagementData:
     controlled_tariff_status: str = "unknown"
     load_management_recommendation: str = "none"
     power_charge_cost: float = 0.0
+    #: (#1438) the start of the month ``power_charge_cost`` counts, from
+    #: the load manager's same snapshot (its ``last_reset``); None with no
+    #: load manager. Left open (a decision): then the charge reads 0, not
+    #: unknown, so switching load management off mid-month books it once
+    #: as a minus.
+    power_charge_month_start: Optional[str] = None
     peak_trend: str = "stable"
     tariff_type: str = "unknown"
     # (#657) The managed-device table the load-management card renders.
@@ -953,11 +990,26 @@ class HeatPumpSensorData:
     heat_pump_energy_total: float = 0.0
     heat_pump_energy_shifted_today: float = 0.0
     heat_pump_energy_shifted_total: float = 0.0
+    # (#1432) When the rows above began, ISO: the sunrise that opened the
+    # heat pump's day, month and year — their sensors' ``last_reset``. None
+    # for a period that was running when this code first published.
+    heat_pump_day_start: Optional[str] = None
+    heat_pump_month_start: Optional[str] = None
+    heat_pump_year_start: Optional[str] = None
     # Provenance, carried from the device (#768): counter / power / rated /
     # none. ``measured`` is False when the figure is ``rated_power`` × runtime,
     # which may be displayed but never fed back as training data (#755).
     heat_pump_energy_source: str = "none"
     heat_pump_energy_measured: bool = False
+    # (#1081 Slice A) the configured COP and the live price/COP cost of
+    # one kWh of heat — None only when the live price itself is unknown.
+    heat_pump_cop: Optional[float] = None
+    # (#1081) where that COP came from: "curve" (the outdoor temperature on
+    # the user's curve) or "flat" (the one COP set)
+    heat_pump_cop_source: Optional[str] = None
+    # (#1081) the outdoor °C that COP was read at — only with a curve
+    heat_pump_cop_outdoor_c: Optional[float] = None
+    heat_pump_cost_of_heat: Optional[float] = None
 
 
 @dataclass
@@ -1206,6 +1258,8 @@ class SEMData:
     charging_state: str = "idle"
     charging_strategy: str = "idle"
     charging_strategy_reason: str = ""
+    charging_strategy_reason_code: str = ""
+    charging_strategy_reason_params: Dict[str, Any] = field(default_factory=dict)
     available_power: float = 0.0
     calculated_current: float = 0.0
     # (#657) The "why is my car not charging" flags. All three are decided
@@ -1453,6 +1507,15 @@ class SEMData:
             "daily_feed_in_fees": self.costs.daily_feed_in_fees,
             "yearly_feed_in_fees": self.costs.yearly_feed_in_fees,
 
+            # (#1321) paid vs the hours' average price
+            "price_comparison": self.costs.price_comparison,
+            "daily_avg_price_paid": self.costs.daily_avg_price_paid,
+            "daily_avg_price_hours": self.costs.daily_avg_price_hours,
+            "monthly_avg_price_paid": self.costs.monthly_avg_price_paid,
+            "monthly_avg_price_hours": self.costs.monthly_avg_price_hours,
+            "yearly_avg_price_paid": self.costs.yearly_avg_price_paid,
+            "yearly_avg_price_hours": self.costs.yearly_avg_price_hours,
+
             # Environmental impact
             "daily_co2_avoided": self.costs.daily_co2_avoided_kg,
             "daily_co2_solar_used_kwh": self.costs.daily_co2_solar_used_kwh,
@@ -1490,6 +1553,8 @@ class SEMData:
             "charging_state": self.charging_state,
             "charging_strategy": self.charging_strategy,
             "charging_strategy_reason": self.charging_strategy_reason,
+            "charging_strategy_reason_code": self.charging_strategy_reason_code,
+            "charging_strategy_reason_params": dict(self.charging_strategy_reason_params or {}),
             "available_power": int(round(self.available_power or 0)),
             "calculated_current": self.calculated_current,
             # (#657) EV block reasons + budget internals.
@@ -1535,6 +1600,7 @@ class SEMData:
             "controlled_tariff_status": self.load_management.controlled_tariff_status,
             "load_management_recommendation": self.load_management.load_management_recommendation,
             "power_charge_cost": self.load_management.power_charge_cost,
+            "power_charge_month_start": self.load_management.power_charge_month_start,
             "peak_trend": self.load_management.peak_trend,
             "tariff_type": self.load_management.tariff_type,
             "load_management_devices": self.load_management.devices,
@@ -1644,8 +1710,15 @@ class SEMData:
             "heat_pump_energy_total": self.heat_pump.heat_pump_energy_total,
             "heat_pump_energy_shifted_today": self.heat_pump.heat_pump_energy_shifted_today,
             "heat_pump_energy_shifted_total": self.heat_pump.heat_pump_energy_shifted_total,
+            "heat_pump_day_start": self.heat_pump.heat_pump_day_start,
+            "heat_pump_month_start": self.heat_pump.heat_pump_month_start,
+            "heat_pump_year_start": self.heat_pump.heat_pump_year_start,
             "heat_pump_energy_source": self.heat_pump.heat_pump_energy_source,
             "heat_pump_energy_measured": self.heat_pump.heat_pump_energy_measured,
+            "heat_pump_cop": self.heat_pump.heat_pump_cop,
+            "heat_pump_cop_source": self.heat_pump.heat_pump_cop_source,
+            "heat_pump_cop_outdoor_c": self.heat_pump.heat_pump_cop_outdoor_c,
+            "heat_pump_cost_of_heat": self.heat_pump.heat_pump_cost_of_heat,
 
             # Hot water (#454)
             "hot_water_registered": self.hot_water.hot_water_registered,
@@ -1689,6 +1762,9 @@ class SEMData:
             "session_energy": self.session.energy_kwh,
             "session_solar_share": self.session.solar_share_pct,
             "session_cost": self.session.cost_chf,
+            # (#1436) when the session began: the energy and cost sensors'
+            # last_reset, from the same record as their value
+            "session_start": self.session.start_time,
             "session_duration": self.session.published()["duration_minutes"],
             "session_solar_energy": self.session.solar_energy_kwh,
             "session_grid_energy": self.session.grid_energy_kwh,
@@ -1703,6 +1779,7 @@ class SEMData:
             "battery_session_cost": self.battery_session.cost,
             # (#829) currency precision, not 17 digits
             "battery_session_savings": round(self.battery_session.savings or 0.0, 2),
+            "battery_session_start": self.battery_session.start_time,  # (#1436)
             "battery_session_duration": self.battery_session.published()["duration_minutes"],
             "battery_session_avg_power": self.battery_session.published()["avg_power_w"],
 
@@ -1719,6 +1796,7 @@ class SEMData:
                 session = self.sessions.get(cid, SessionData())
                 data.update({
                     f"charger_{cid}_session_energy": round(session.energy_kwh, 2),
+                    f"charger_{cid}_session_start": session.start_time,  # (#1436)
                     f"charger_{cid}_session_solar_share": round(session.solar_share_pct, 1),
                     f"charger_{cid}_session_duration": round(session.duration_minutes, 1),
                     f"charger_{cid}_daily_energy": round(
@@ -1845,7 +1923,9 @@ class SEMData:
         charger sits at 0 A. Left out of ``solar_states`` so it falls through
         to the ``elif`` → ``"target_reached"``.
         """
-        solar_states = ["solar_charging_active", "solar_super_charging", "solar_min_pv"]
+        # (#1403) solar_full_power: the day state of a full-current charge.
+        solar_states = ["solar_charging_active", "solar_super_charging",
+                        "solar_full_power", "solar_min_pv"]
         if self.charging_state in solar_states:
             return "active"
         elif "solar" in self.charging_state.lower():

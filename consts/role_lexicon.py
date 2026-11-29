@@ -49,8 +49,12 @@ ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
     # ── battery control ────────────────────────────────────────────────
     "battery_discharge_limit": {
         "platform": "number",
+        # (#1158) ``battery_discharging_power`` as a NUMBER is the limit an
+        # inverter without watt registers offers, in percent of its rating
+        # (a reading of that name is a sensor, and never matches here).
         "any": (r"max.*discharg.*power", r"discharg.*power.*(limit|max)",
-                r"storage_maximum_discharging", r"discharge_power_limit"),
+                r"storage_maximum_discharging", r"discharge_power_limit",
+                r"^battery_discharging_power$"),
         # a current register is amperes: writing watts into it is the #749
         # bug this project already shipped once
         "not": (r"current", r"soc", r"percent", r"cutoff", r"voltage"),
@@ -78,6 +82,22 @@ ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
                 r"backup", r"off_?grid", r"eps", r"peak_shaving",
                 r"smart_load", r"generator", r"grid_peak", r"^charge_state_"),
     },
+    # (#1358) The twin of the end-of-charge level: where the inverter
+    # itself STOPS DISCHARGING the pack on grid (Huawei "End-of-discharge
+    # SOC"). SEM only READS it — the night plan never counts the battery
+    # below it. A backup / EPS / off-grid reserve is a different level (it
+    # holds energy for a grid outage), so it is not this role.
+    "battery_discharge_end_soc": {
+        "platform": "number",
+        "any": (r"(?:^|_)soc_lower_limit",
+                r"(?:^|_)(min|minimum|lower)_(\w+_)?discharg\w*_soc(?:_|$)",
+                r"discharg\w*_cut_?off_(soc|capacity)",
+                r"end_of_discharge", r"(?:^|_)discharge_end_soc"),
+        "not": (r"power", r"current", r"voltage", r"^system_", r"global",
+                r"(?:^|_)(max|maximum|upper)", r"couple",
+                r"backup", r"off_?grid", r"eps", r"peak_shaving",
+                r"smart_load", r"generator", r"grid_peak", r"^charge_state_"),
+    },
     "battery_target_soc": {
         "platform": "number",
         # ``soc`` must be a whole SEGMENT. Unanchored, it matched SENEC's
@@ -90,8 +110,12 @@ ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
         # charge target with a one-click accept. Huawei's capacity-control
         # family is a peak-shaving feature, not a target; there is no brand
         # whose target SOC is named only by those two words.
+        # (#1158) ``grid_max_charge`` is the level a grid charge stops at on
+        # an inverter that has a grid-charge switch and no program groups:
+        # the target of exactly the charge that switch starts.
         "any": (r"(target|charge|end).*(?:^|_)soc(?:_|$)",
-                r"(?:^|_)soc(?:_|$).*(limit|target)"),
+                r"(?:^|_)soc(?:_|$).*(limit|target)",
+                r"(?:^|_)grid_max_charge$"),
         # (#810, @Azlinon on real EG4 hardware) A declared key is not
         # automatically a key SEM may WRITE. He named three that look like a
         # target SOC and are not: ``system_charge_soc_limit`` is the global
@@ -108,6 +132,9 @@ ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
                 # a smart-load threshold decides when a SECOND load runs,
                 # not how full the pack should be
                 r"smart_load", r"generator", r"grid_peak",
+                # (#810) a START threshold says when AC charging begins, not
+                # how full the pack may get
+                r"(?:^|_)start(?:_|$)",
                 # A protection FLOOR is not a target, and confusing the two
                 # is not a near miss — it inverts the knob. Write "charge to
                 # 80" into "never discharge below" and the pack stops
@@ -158,6 +185,12 @@ ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
         "platform": "switch",
         "any": (r"force.*charg", r"forcible.*charg", r"quick_charge",
                 r"ac_charge(_enable)?$"),
+        # (#1158) A ``grid_charging`` switch is two different things. In
+        # the stick-logger profiles it charges the pack from the grid while
+        # it is on, up to ``grid_max_charge``. Elsewhere the same words are
+        # a permission ("the battery MAY charge from the grid"), which
+        # starts nothing — so the word counts for that one integration.
+        "brand_any": {"solarman": (r"^battery_grid_charging$",)},
         "not": (r"discharg",),
     },
     # ── EV charger control ────────────────────────────────────────────
@@ -189,8 +222,12 @@ ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
         # charger it is the current it offers the car; on an inverter it is
         # the battery's charge limit — the #809 trap — so it is never in
         # the general list above.
+        # (#915) The same holds for the bare ``current_limit`` (GARO),
+        # ``virtual_current`` (Heidelberg) and ``current_intensity`` (V2C):
+        # nothing else names its current without saying what it limits.
         "charger_only_any": (r"^amp$", r"^charge_rate$",
-                             r"^charging_current$"),
+                             r"^charging_current$", r"^current_limit$",
+                             r"^virtual_current$", r"^current_intensity$"),
         # (#1141) ``available_current`` is a whole site's limit: Zaptec's
         # installation current, which every charger on the site shares and
         # the owner sets as a grid guard (#804, 3x25 A). It is never one
@@ -241,8 +278,18 @@ READ_ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
     "solar_power": {
         "platform": "sensor",
         "any": (r"^(pv|solar|input)_power$", r"^power_pv", r"pv_active_power",
-                r"^solar_generation", r"^inverter_input_power$"),
-        "not": (r"total", r"today", r"daily", r"yesterday", r"month",
+                r"^solar_generation", r"^inverter_input_power$",
+                # the sum of all strings, named "total" (#810, EG4)
+                r"^(pv|solar)_total_power$", r"^total_(pv|solar)_power$",
+                # (#915) word order and the "instant" family of real
+                # integrations: Fronius ``power_photovoltaics``, Powerwall
+                # ``solar_instant_power``, Enphase ``current_power_production``
+                # (NOT the bare ``power_production``: a smart meter's export),
+                # Growatt ``mix_wattage_pv_all`` (the sum of all strings).
+                r"^power_photovoltaics?$", r"^(pv|solar)_instant_power$",
+                r"^current_power_production$", r"(^|_)wattage_pv_all$"),
+        "not": (r"^(?!(pv|solar)_total_power$|total_(pv|solar)_power$).*total",
+                r"today", r"daily", r"yesterday", r"month",
                 r"forecast", r"string", r"pv\d", r"mppt"),
     },
     "grid_power": {
@@ -261,7 +308,8 @@ READ_ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
                 r"^grid_power_signed$",       # anker_solix
                 r"^site_grid_power$",         # enphase_ev
                 r"^input_grid_power$",        # silla_prism
-                r"^power_flow_grid$"),        # tibber
+                r"^power_flow_grid$",         # tibber
+                r"^site_instant_power$"),     # powerwall (the site meter)
         "not": (r"today", r"daily", r"total", r"phase", r"l1", r"l2", r"l3",
                 r"import_energy", r"export_energy"),
     },
@@ -317,6 +365,42 @@ READ_ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
                       "tibber": (r"^power_production$",)},
         "not": (r"energy", r"today", r"daily", r"total", r"month", r"year",
                 r"cumulative", r"phase", r"l1", r"l2", r"l3", r"limit"),
+    },
+    # (#1168) The price a kWh costs to BUY right now. Discovery only: the
+    # tariff code still finds its price sensor by brand name. Only the keys
+    # the integrations themselves declare are listed. Amber declares
+    # ``current`` and ``forecasts`` for import, feed-in and controlled load
+    # alike, so no key tells its directions apart: it gets no price role.
+    # Octopus, aWATTar and the Nord Pool the roster lists declare no
+    # translation keys. ``current_price`` is a common word: it counts in
+    # ENTSO-e only.
+    "import_price": {
+        "platform": "sensor",
+        "any": (r"^electricity_price$",       # tibber
+                r"^current_interval_price$"),  # tibber_prices
+        "brand_any": {"entsoe": (r"^current_price$",)},
+        "not": (r"average", r"level", r"rank", r"rating", r"base", r"trend",
+                r"phase", r"next", r"last", r"min", r"max", r"percent"),
+    },
+    # (#1081) The heat a heat pump has DELIVERED, as a rising kWh counter —
+    # its own heat meter. With the electricity it used, SEM learns the
+    # pump's real COP at each outdoor temperature. Only a lifetime total
+    # counts: a daily/monthly one resets, and hot water, cooling or defrost
+    # heat is not the space heat the curve is for. SEM only reads it.
+    "heat_pump_heat_energy": {
+        "platform": "sensor",
+        "any": (r"thermal_energy", r"(?:^|_)heat_energy",
+                r"produced_heat(ing)?", r"heat_meter", r"heat_quantity",
+                r"heat_output_energy", r"thermal_energy_output"),
+        "not": (r"daily", r"today", r"month", r"year", r"hour", r"week",
+                r"consum", r"electric", r"input", r"cool", r"defrost",
+                r"drinking", r"hot_water", r"dhw", r"tapping", r"water_heat",
+                r"circulation", r"flow", r"current_yield", r"power", r"cop",
+                r"temp", r"pool",
+                # a counter that is not the lifetime one, or not the pump's
+                r"yesterday", r"last", r"since", r"reset", r"session",
+                r"cycle", r"solar", r"boiler", r"biomass", r"^bb_",
+                r"pellet", r"wood", r"gas"),
     },
     "battery_power": {
         "platform": "sensor",
@@ -507,6 +591,8 @@ SEM_CONFIG_KEY_FOR_ROLE: Final[Dict[str, str]] = {
     "battery_target_soc": "battery_target_soc_entity",
     # (#1166) read only — see READ_ONLY_CONTROL_ROLES
     "battery_charge_end_soc": "battery_charge_end_soc_entity",
+    # (#1358) read only — see READ_ONLY_CONTROL_ROLES
+    "battery_discharge_end_soc": "battery_discharge_end_soc_entity",
     "battery_power_strategy": "battery_strategy_control_entity",
     "battery_force_charge": "battery_force_charge_switch",
     "battery_power_setpoint": "battery_force_discharge_control_entity",
@@ -521,6 +607,8 @@ SEM_CONFIG_KEY_FOR_ROLE: Final[Dict[str, str]] = {
     # confirmed proposal is
     "grid_import_power": "grid_import_power_entity",
     "grid_export_power": "grid_export_power_entity",
+    # (#1081) the primary heat pump's heat meter — read only
+    "heat_pump_heat_energy": "heat_pump_heat_energy_sensor",
 }
 
 #: Roles that only mean anything TOGETHER. A brand that declares one half of
@@ -559,6 +647,18 @@ PER_CHARGER_ROLES: Final[frozenset] = frozenset({
     "ev_current_control", "ev_charge_mode",
 })
 
+#: (#1158) The key of a PROGRAM GROUP: the numbered charge programs some
+#: inverters are driven through. Integrations and profiles name them
+#: ``program_1_soc``, ``prog2_time``, ``slice_1_time``, ``time_point_1``
+#: or ``timeslot_1``. On such an inverter the grid-charge switch is a
+#: permission the programs use, not a command, and SEM drives it through
+#: the program-group adapter. So a role read from a device profile is
+#: offered only to an install that has no entity of this shape: what the
+#: install has decides, never the name of a brand or a profile. A numbered
+#: timed-charge WINDOW (``timed_charge_1_start``) is not a program group.
+PROGRAM_GROUP_KEY: Final[str] = (
+    r"(?:^|_)(?:prog(?:ram)?|slice|time_?point|time_?slot)_?\d+(?:_|$)")
+
 #: Roles SEM names and WATCHES but must never write (#845). A proposal here
 #: carries no button, and says so — the name is the value: the Config card
 #: can tell a Victron owner "this is your ESS mode; SEM reads it, you set it".
@@ -567,7 +667,8 @@ OBSERVE_ONLY_ROLES: Final[frozenset] = frozenset({"battery_strategy"})
 #: (#1166) Roles bound with the same one-click accept as a control, whose
 #: entity SEM only READS. Not observe-only: the user picks it, so it has a
 #: config key. Nothing in SEM may write it; a test walks every service call.
-READ_ONLY_CONTROL_ROLES: Final[frozenset] = frozenset({"battery_charge_end_soc"})
+READ_ONLY_CONTROL_ROLES: Final[frozenset] = frozenset({
+    "battery_charge_end_soc", "battery_discharge_end_soc"})
 
 #: What the entity behind a role has to MEASURE for SEM to write or read it
 #: correctly. Checked against the live state at proposal time: a key can be
@@ -577,20 +678,27 @@ READ_ONLY_CONTROL_ROLES: Final[frozenset] = frozenset({"battery_charge_end_soc"}
 #: (switches, selects).
 UNIT_CLASSES: Final[Dict[str, frozenset]] = {
     "power": frozenset({"W", "kW"}),
+    # (#1158) a limit in percent of the pack's rating: SEM converts its
+    # watts with the maximum discharge power the user has set
+    "power_or_percent": frozenset({"W", "kW", "%"}),
     "percent": frozenset({"%"}),
     "current": frozenset({"A"}),
+    # (#1081) a counter of energy, any size
+    "energy": frozenset({"Wh", "kWh", "MWh"}),
 }
 ROLE_EXPECTED_UNIT: Final[Dict[str, str]] = {
     "battery_charge_limit": "power",
-    "battery_discharge_limit": "power",
+    "battery_discharge_limit": "power_or_percent",
     "battery_target_soc": "percent",
     "battery_charge_end_soc": "percent",       # (#1166)
+    "battery_discharge_end_soc": "percent",    # (#1358)
     "battery_power": "power",
     "battery_soc": "percent",
     "solar_power": "power",
     "grid_power": "power",
     "grid_import_power": "power",
     "grid_export_power": "power",
+    "heat_pump_heat_energy": "energy",       # (#1081)
     "ev_current_control": "current",
     "vehicle_soc": "percent",
 }
@@ -714,10 +822,47 @@ SELECT_PHASE_OPTIONS: Final[tuple] = ("1", "3")
 #: ``current_p2`` / ``current_p3`` limits each phase on its own and can run
 #: a charger on one phase (``p1`` only) or three (Easee's
 #: ``set_circuit_dynamic_limit``). A service whose only current field is
-#: ``available_current`` sets the current an installation may use (Zaptec's
-#: ``limit_current``). The rule set never names a service.
+#: ``available_current`` (or a per-phase twin, ``SITE_CURRENT_KEY``) sets the
+#: current an installation may use (Zaptec's ``limit_current``). The rule set
+#: never names a service.
 SERVICE_PHASE_FIELDS: Final[tuple] = ("current_p1", "current_p2", "current_p3")
-SERVICE_SITE_CURRENT_FIELDS: Final[tuple] = ("available_current",)
+#: (#1015) A per-phase service SEM may WRITE in the control loop is the one
+#: whose limit is temporary. One that sets a stored maximum or the limit a
+#: box falls back to offline is a setting that outlives the session — the
+#: #976 lesson (a kept 0 A is a lockout, not a pause). Read off the name.
+SERVICE_PHASE_NOT: Final[tuple] = (r"(?:^|_)max(?:_|$)", r"offline", r"fallback",
+                                   r"failsafe")
+#: (#1015) The read-back of that service: a sensor of the same device that
+#: reports the limit it took, one value per phase in its ATTRIBUTES (keys
+#: ending p1 / p2 / p3). 0 on a phase means that phase is off.
+PHASE_READBACK_RULE: Final[dict] = {
+    "platform": "sensor",
+    "any": (r"(?:^|_)dynamic_circuit_limit$", r"(?:^|_)circuit_dynamic_limit$",
+            r"(?:^|_)phase_currents?_limit$"),
+    "not": (r"max", r"offline"),
+}
+PHASE_READBACK_ATTR_ENDINGS: Final[tuple] = ("p1", "p2", "p3")
+
+#: (#1407) The charger's own measured current on one phase: one sensor per
+#: phase, the phase number in its key — Zaptec ``current_phase1``, Peblar
+#: ``current_phase_1``, go-e ``i_l1``, NRGkick ``l1_current``. Read from the
+#: translation key and unique id, which keep these English words in every
+#: language. A reading only: it shows the current and the phases a charge
+#: uses, whoever started it. Never a control.
+PHASE_CURRENT_LEG: Final[str] = (
+    r"(?:^|[-_.:])(?:l|phase[-_]?)([123])(?:[-_.:]|$)")
+#: (#1407) A current that is a limit, an offer, a request or a setting, not
+#: what flows — Zaptec's installation ``available_current_phase1``, Easee's
+#: ``dynamic_circuit_limit`` — or the current of another circuit the box
+#: meters (the house, the grid, the solar array). Unique ids are often
+#: ``{serial}-{key}``, so a dash or a dot ends a word too.
+PHASE_CURRENT_LEG_NOT: Final[tuple] = (
+    r"(?:^|[-_.:])(?:available|max|maximum|min|minimum|limits?|offered|offer|"
+    r"set|setpoint|target|requested|request|allocated|assigned|pilot|margin|"
+    r"rated|nominal|capacity|allowed|dynamic|circuit|fallback|offline|"
+    r"failsafe|house|household|grid|mains|utility|site|installation|"
+    r"solar|pv|photovoltaic|battery|inverter|shaper|equalizer)(?:[-_.:]|$)",
+)
 
 
 #: Every rule set the crawler may apply, by kind.
@@ -754,3 +899,134 @@ def role_for(platform: str, key: str, domain: str = "") -> str | None:
 #: ``(domain, <name>)``), never with a guess; without one the service stays
 #: a proposal to wire by hand.
 DEVICE_NAME_FIELDS: Final[tuple] = ("charger_name", "charger", "device_name")
+
+
+# ── (#1362) roles read from a select's OPTIONS ─────────────────────────────
+# A select has no declared meaning beyond its option words. The roles below
+# are decided by those words (never by integration domain), on the device of
+# a battery / solar / grid power reading. Matching is on whole word tokens.
+
+#: role -> (select setting, option setting) it fills
+OPTION_ROLE_KEYS: Final[Dict[str, tuple]] = {
+    "battery_charge_select": ("battery_charge_select_entity",
+                              "battery_charge_select_option"),
+    "battery_hold_select": ("battery_hold_select_entity",
+                            "battery_hold_select_option"),
+}
+
+#: roles whose settings exist in this build; the rest are found and shown
+#: with no button until their settings land (the hold select, #1362)
+OPTION_ROLES_WIRED: Final = frozenset({"battery_charge_select"})
+
+_SOLAR_WORDS: Final = frozenset({"solar", "pv", "photovoltaic"})
+_GRID_WORDS: Final = frozenset({"grid", "mains", "utility", "ac", "line"})
+_BATTERY_WORDS: Final = frozenset({"battery", "bat"})
+#: a select that drives something else: never a battery select
+_SELECT_VETO: Final = frozenset({"ev", "wallbox", "loadpoint", "vehicle",
+                                 "heat", "pump", "boiler", "thermostat"})
+
+
+def option_tokens(text: str) -> list:
+    """Lower-case word tokens of an option or a name."""
+    return _re.findall(r"[a-z0-9]+", str(text).lower())
+
+
+#: words that may sit in a mode option beside the source words; any other
+#: word (``import``, ``power``, ``to``) means it is not a mode name
+_FILLER: Final = frozenset({"and", "plus", "with", "or", "then", "only",
+                            "first", "priority", "mode", "charging", "charge"})
+_WORDS: Final = _SOLAR_WORDS | _GRID_WORDS | _BATTERY_WORDS | _FILLER
+
+
+def _modeish(tokens: list) -> bool:
+    return bool(tokens) and len(tokens) <= 5 and set(tokens) <= _WORDS
+
+
+def _charge_options(options) -> tuple:
+    """``(grid option, has a solar-only option)`` of a charge-source select."""
+    grid, solar_only = None, False
+    for opt in options:
+        t = option_tokens(opt)
+        s, g = bool(_SOLAR_WORDS & set(t)), bool(_GRID_WORDS & set(t))
+        if t == ["snu"] or (s and g and _modeish(t)):
+            grid = grid or opt
+        elif t == ["oso"] or (s and "only" in t and _modeish(t)):
+            solar_only = True
+    return grid, solar_only
+
+
+def _grid_first(tokens: list) -> bool:
+    if tokens == ["usb"]:
+        return True
+    if not _modeish(tokens):
+        return False
+    first = next((w for w in tokens
+                  if w in _GRID_WORDS | _SOLAR_WORDS | _BATTERY_WORDS), None)
+    return first in _GRID_WORDS
+
+
+def _battery_mode(tokens: list) -> bool:
+    if tokens == ["sbu"]:
+        return True
+    hit = [i for i, w in enumerate(tokens) if w in _BATTERY_WORDS]
+    gi = [i for i, w in enumerate(tokens) if w in _GRID_WORDS]
+    return (bool(hit) and _modeish(tokens)
+            and not (gi and gi[0] < hit[0]))
+
+
+def _hold_option(options) -> str | None:
+    """The grid-first option of a select that also has a battery mode."""
+    if not any(_battery_mode(option_tokens(o)) for o in options):
+        return None
+    return next((o for o in options if _grid_first(option_tokens(o))
+                 and not _battery_mode(option_tokens(o))), None)
+
+
+def hold_charge_source(options, state: str, charge_option: str) -> tuple:
+    """(#1362) What a charge-source select should show while SEM holds the
+    battery through a mode select. The hold mode runs the house from the
+    grid, and many inverters then also charge the battery from the grid when
+    the charge source allows it — a hold that became a grid charge
+    (26.11.2026: "Utility" + "Solar and mains" charged 13:00–15:00).
+
+    ``("keep", None)``: the option shown takes no grid. ``("set", option)``:
+    show this one during the hold — the one solar-only option. ``("none",
+    None)``: no option is surely without the grid, so SEM must not hold.
+    """
+    opts = [str(o) for o in (options or ()) if str(o).strip()]
+
+    def _no_grid_only(opt: str) -> bool:
+        t = option_tokens(opt)
+        return (t == ["oso"]
+                or ("only" in t and bool(_SOLAR_WORDS & set(t))
+                    and not _GRID_WORDS & set(t)))
+
+    only = [o for o in opts if o != charge_option and _no_grid_only(o)]
+    if len(only) == 1:
+        return ("keep", None) if state == only[0] else ("set", only[0])
+    t = option_tokens(state)
+    if (state != charge_option and t and not (_GRID_WORDS & set(t))
+            and t not in (["snu"], ["usb"], ["sub"])):
+        return ("keep", None)
+    return ("none", None)
+
+
+def option_roles(options, name: str = "") -> Dict[str, str]:
+    """(#1362) The option roles a select plays, ``{role: option SEM would
+    write}``. Empty for a select that is not one of them. A select that fits
+    both is split by its name (``charg``), else it is ambiguous: empty."""
+    opts = [str(o) for o in (options or ()) if str(o).strip()]
+    if len(opts) < 2 or _SELECT_VETO & set(option_tokens(name)):
+        return {}
+    out: Dict[str, str] = {}
+    grid, solar_only = _charge_options(opts)
+    if grid and solar_only:
+        out["battery_charge_select"] = grid
+    hold = _hold_option(opts)
+    if hold:
+        out["battery_hold_select"] = hold
+    if len(out) == 2:
+        keep = ("battery_charge_select" if "charg" in str(name).lower()
+                else "battery_hold_select")
+        return {keep: out[keep]}
+    return out

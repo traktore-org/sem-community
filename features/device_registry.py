@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
@@ -32,12 +33,18 @@ from ..ha_energy_reader import (
     get_all_individual_devices,
     _find_load_power_sensor,
 )
-from .load_device_discovery import LoadDeviceDiscovery, resolve_load_is_on
+from .load_device_discovery import (
+    LoadDeviceDiscovery, is_security_control, is_security_entity, resolve_load_is_on,
+    security_role_of,
+)
+from .load_management import is_charger_load_row
 # (#780/#888) the two axes, asked of the module that owns them. Imported
 # unaliased so a structural test can see the call.
 from .device_axes import user_hands_off
+from .host_guard import area_name_of, looks_like_host
 from ..devices.base import (
-    CurrentControlDevice,
+    BandedCurrentLoad,
+    CLIMATE_HVAC_MODES,
     SwitchDevice,
     surplus_device_from_spec,
 )
@@ -47,22 +54,45 @@ from ..devices.power_setpoint import (   # (#880) ONE producer, over there
 from ..devices.base import _MAX_PLAUSIBLE_LOAD_W
 from ..devices.held_power import held_power_from_states
 from ..consts.core import RATED_POWER_RULE, RATED_POWER_START_PEAK_RATIO
-from ..hardware_detection import discover_ev_charger_from_registry
+from ..hardware_detection import discover_ev_charger_from_registry, find_heater_thermometer
+from ..const import DOMAIN
 from ..const import LOAD_PRIORITY_BASE as _LOAD_PRIORITY_BASE
 from ..consts.devices import load_phase
+from ..coordinator.units import finite_float
 
 #: (#880) Domains whose control is a watt SETPOINT rather than a contact.
 #: The reporter configured "Control type: Number entity" and got a
 #: SwitchDevice, so SEM turned the AC-THOR fully on and wrote no value.
 _LOGGER = logging.getLogger(__name__)
 
+#: Seconds the delayed re-discovery waits after start, so other
+#: integrations' entities exist by then.
+REDISCOVERY_DELAY_S = 35
+
 STORAGE_VERSION = 1
 STORAGE_KEY = "sem_device_mappings"
+#: (#1253) a copy of the two keys older builds drop when they rewrite the
+#: device file; a file of its own, which they never touch
+STORAGE_COPY_KEY = f"{DOMAIN}_device_marks"
 
 
 #: (#880) The top of every EVSE SEM supports. A "current" control that
 #: ranges past it is not amperes — see ``_register_current_control``.
 MAX_PLAUSIBLE_CHARGER_AMPS: int = 32
+
+
+#: (#1341) The longest name a user may give a load.
+LOAD_NAME_MAX = 60
+
+
+def clean_load_name(value: Any) -> str:
+    """(#1341) A load name as typed, made safe to store and show: one line
+    of plain text, trimmed, at most ``LOAD_NAME_MAX`` characters. Empty
+    means "no own name" — the automatic one applies."""
+    if value is None:
+        return ""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(value))
+    return " ".join(text.split())[:LOAD_NAME_MAX].strip()
 
 
 def _tariff_payload(live: Any, goals: Dict[str, Any]) -> Dict[str, Any]:
@@ -98,6 +128,8 @@ class UnifiedDevice:
     is_ev: bool = False
     control: Optional[Dict[str, Any]] = None
     is_critical: bool = False
+    # (#896) its name or area says it powers the network / HA host
+    host_guard: bool = False
     has_manual_mapping: bool = False
     # (#650) "hands off this device" — the user's explicit opt-out, applied from
     # the registry's ``_controllable_overrides`` at build. Only ever RESTRICTS:
@@ -167,6 +199,7 @@ class UnifiedDevice:
             "user_hands_off": self.user_hands_off,
             "is_controllable": self.is_controllable,
             "is_critical": self.is_critical,
+            "host_guard": self.host_guard,
             "power_entity": self.power_sensor,
             "energy_sensor": self.energy_sensor,
             "control": self.control,
@@ -213,6 +246,31 @@ def _freeze_known_control_modes(
     return frozen
 
 
+def _control_record_ids(data: Dict[str, Any], shed_ids=(), *,
+                        is_security=lambda control: False) -> List[str]:
+    """(#1443) The devices this install has actually CONTROLLED before — the
+    only ones the #805 upgrade pin may keep at ``peak_only``.
+
+    A record of control is a manual control mapping, a controllable or
+    critical choice, or a record in the shed ledger. A priority, a goal, a
+    rated power or a dependency says nothing about control: reading them
+    pinned a device the user never opted in (it only needed a place on the
+    dashboard card). A mapping that reaches a security device never pins.
+    """
+    ids: List[str] = []
+    mappings = data.get("mappings")
+    if isinstance(mappings, dict):
+        for key, control in mappings.items():
+            if isinstance(control, dict) and not is_security(control):
+                ids.append(key)
+    for name in ("controllable_overrides", "critical_overrides"):
+        block = data.get(name)
+        if isinstance(block, dict):
+            ids.extend(block)
+    ids.extend(str(d) for d in (shed_ids or ()))
+    return ids
+
+
 def _migrate_control_modes(overrides: Dict[str, str]) -> List[str]:
     """Map the removed 'surplus_target' control mode to 'surplus' in place (#235).
 
@@ -239,6 +297,7 @@ class UnifiedDeviceRegistry:
         self._load_manager = load_manager
         self._discovery = discovery
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._copy_store = Store(hass, STORAGE_VERSION, STORAGE_COPY_KEY)
         self._devices: List[UnifiedDevice] = []
         self._manual_mappings: Dict[str, Dict[str, Any]] = {}
         self._priority_overrides: Dict[str, int] = {}
@@ -265,6 +324,9 @@ class UnifiedDeviceRegistry:
         # "un-mark it"); ``_controllable_overrides`` stores only False — a True
         # override can't invent controllability, so re-enabling deletes the key.
         self._critical_overrides: Dict[str, bool] = {}
+        # (#896) ids "never switch off" by the host/network guard alone (no
+        # explicit user flag): the guard's default, which the user may lift
+        self._host_guarded: set = set()
         self._controllable_overrides: Dict[str, bool] = {}
         # (#650) the legacy adoption must run EXACTLY ONCE. On any later refresh
         # the LoadManagement dict is the registry's OWN last sync, so re-reading
@@ -326,6 +388,8 @@ class UnifiedDeviceRegistry:
         # the other — the value would silently drop back to 0 (caught live on
         # the Heizband PROD test). One lock makes each update atomic.
         self._goal_write_lock = asyncio.Lock()
+        # (#1341) device_id → the name a load has without the user's own
+        self._auto_names: Dict[str, str] = {}
         # (#622) Callback that re-applies persisted per-device accrued daily
         # runtime from the coordinator's storage onto any device that came back
         # EMPTY after a rebuild. Set by the coordinator after construction.
@@ -341,6 +405,29 @@ class UnifiedDeviceRegistry:
         """Return current device list."""
         return self._devices
 
+    async def _restore_from_copy(self, data: dict) -> tuple:
+        """(#1253) A device file with no hands-off latch was rewritten by an
+        older build, which keeps only the keys it knows. Put the two it
+        dropped back from the copy; a mode the older build changed or
+        removed is no longer the user's."""
+        copy_store = getattr(self, "_copy_store", None)
+        try:
+            kept = await copy_store.async_load() if copy_store is not None else None
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("(#1253) could not read the marks copy: %s", err)
+            kept = None
+        if not isinstance(kept, dict) or "legacy_flags_adopted" not in kept:
+            return data, False
+        kept_users = kept.get("control_modes_user") or []
+        if not isinstance(kept_users, list):
+            return data, False
+        modes = data.get("control_modes") or {}
+        users = [d for d in kept_users if isinstance(d, str) and d in modes]
+        _LOGGER.info("(#1253) restored the hands-off latch and %d load mode(s) "
+                     "an older SEM version dropped", len(users))
+        return {**data, "legacy_flags_adopted": bool(kept["legacy_flags_adopted"]),
+                "control_modes_user": users}, True
+
     async def _load_storage(self) -> None:
         """Load the registry's own store and run its one-shot upgrades.
 
@@ -352,6 +439,9 @@ class UnifiedDeviceRegistry:
         """
         try:
             data = await self._store.async_load()
+            restored = False
+            if data and "legacy_flags_adopted" not in data:
+                data, restored = await self._restore_from_copy(data)
             if data:
                 self._manual_mappings = data.get("mappings", {})
                 self._priority_overrides = data.get("priority_overrides", {})
@@ -465,11 +555,13 @@ class UnifiedDeviceRegistry:
                 # riding the implicit default — exactly the set that would
                 # have silently stopped being shed. There is no
                 # "known_devices" roster key; these ARE the roster.
-                _known = []
-                for _k in ("priority_overrides", "mappings", "device_goals",
-                           "controllable_overrides", "rated_power_overrides",
-                           "dependencies", "critical_overrides"):
-                    _known.extend(list(data.get(_k, {}) or {}))
+                # (#1443) Only a RECORD OF CONTROL pins: a control mapping, a
+                # controllable/critical choice, or a shed-ledger record. A
+                # priority, a goal or a rating is no consent to shed.
+                _known = _control_record_ids(
+                    data, await self._shed_ledger_ids(),
+                    is_security=lambda c: is_security_control(
+                        self.hass, c, chosen=True))
                 _frozen = _freeze_known_control_modes(
                     self._control_mode_overrides, _known)
                 if _frozen:
@@ -493,8 +585,22 @@ class UnifiedDeviceRegistry:
                     len(self._priority_overrides),
                     len(self._control_mode_overrides),
                 )
+                if restored:
+                    # everything is loaded, so the save writes the whole file
+                    await self._save_storage()
         except Exception as e:
             _LOGGER.warning("Could not load device mappings: %s", e)
+
+    async def _shed_ledger_ids(self) -> List[str]:
+        """(#1443) The ids in the shed ledger: loads SEM switched off before.
+        Never raises — no readable ledger means no records."""
+        try:
+            from .shed_ledger import LEDGER_KEY
+            found = await Store(self.hass, 1, f"{DOMAIN}_{LEDGER_KEY}").async_load()
+            records = found.get("records") if isinstance(found, dict) else None
+            return [str(k) for k in records] if isinstance(records, dict) else []
+        except Exception:  # noqa: BLE001
+            return []
 
     async def async_initialize(self) -> None:
         """Load manual mappings from storage, then refresh devices.
@@ -526,11 +632,19 @@ class UnifiedDeviceRegistry:
 
         # Schedule delayed re-discovery after entities are fully loaded
         async def _delayed_rediscovery():
-            await asyncio.sleep(35)
+            await self._rediscovery_wait()
             _LOGGER.info("Running delayed device re-discovery...")
             await self.async_refresh_devices()
 
         self.hass.async_create_task(_delayed_rediscovery())
+
+    async def _rediscovery_wait(self) -> None:
+        """How long the delayed re-discovery waits for entities to load.
+
+        Its own method so a test can let the wait end when setup is done,
+        not 35 real seconds later (#1266).
+        """
+        await asyncio.sleep(REDISCOVERY_DELAY_S)
 
     # (#559) goal properties settable via update_device_config / register.
     # Grounded core after the beta.19 freeze: runtime target + top-up policy
@@ -552,6 +666,8 @@ class UnifiedDeviceRegistry:
         # (#705) thermal comfort band — Phase 1 consumes them on climate
         # devices; stored against any device (Phase 2 opens switch loads).
         "comfort_entity", "comfort_target", "comfort_offset", "comfort_limit",
+        # (#1081) heat on to the top in the planned cheap hours (default off)
+        "preheat",
         # (#1020) a Schedule helper that sets the mode while it is on —
         # applied to switch loads only.
         "schedule_entity", "schedule_mode",
@@ -559,10 +675,51 @@ class UnifiedDeviceRegistry:
         "phase",
         # (#1021) wiring: this load sits behind the grid operator's relay
         "behind_operator_relay",
+        # (#1323) a climate unit's mode: heat, cool, or by the forecast
+        "hvac_mode",
         # (#812) the load's own tariff: a fixed rate or a price entity, and
         # its own meter. None set = the house tariff.
         "tariff_rate", "tariff_entity", "tariff_meter",
+        # (#1341) the name the user gave the load — display only
+        "name",
+        # (#1081) a heat pump's COP against the outdoor temperature
+        "cop_curve",
+        # (#1081) …and where it comes from: flat, curve or learned
+        "cop_source",
     )
+
+    def own_name(self, device_id: str) -> str:
+        """(#1341) The name the user gave this load, or ``""``."""
+        goals = getattr(self, "_device_goals", None) or {}
+        return clean_load_name((goals.get(device_id) or {}).get("name"))
+
+    def name_for(self, device_id: str, automatic: Any) -> str:
+        """(#1341) The ONE answer to "what is this load called": the user's
+        own name when they gave one, else the automatic name (Energy
+        dashboard, sensor, registration). The automatic name is remembered
+        so clearing the own name brings it back without a restart."""
+        auto = str(automatic or "") or device_id
+        names = self.__dict__.setdefault("_auto_names", {})
+        names[device_id] = auto
+        return self.own_name(device_id) or auto
+
+    def can_be_named(self, device_id: str) -> bool:
+        """(#1341) May the user name this row here? A load, yes. A charger
+        is named in its own setup and the battery row has no name to set: a
+        name stored for either would be read by nothing."""
+        live = (self._surplus_controller.get_device(device_id)
+                if self._surplus_controller is not None else None)
+        if live is not None and getattr(live, "is_ev", False) is True:
+            return False
+        try:
+            row = self.get_devices_for_sensor().get(device_id) or {}
+        except Exception:  # noqa: BLE001 — an unbuildable payload names nothing
+            return False
+        return row.get("device_type") not in ("ev_charger", "ev_charging", "battery")
+
+    def automatic_name(self, device_id: str) -> str:
+        """(#1341) The name the load has without the user's own."""
+        return (self.__dict__.get("_auto_names") or {}).get(device_id, "")
 
     def phase_for(self, device_id: str) -> str:
         """(#1048) The phase the user put this load on, ``unknown`` until
@@ -579,6 +736,18 @@ class UnifiedDeviceRegistry:
         goals = self._device_goals.get(device.device_id)
         if not goals:
             return
+        # (#1341) the user's own name, key-present-only. The live object was
+        # built with the automatic name (or already carries the own one, an
+        # Energy-dashboard row is named before it is built): remember the
+        # automatic name once, then show the own name, or the automatic one
+        # again when it was cleared.
+        if "name" in goals:
+            _did = device.device_id
+            _auto = self.automatic_name(_did)
+            if not _auto:
+                _auto = str(getattr(device, "name", "") or _did)
+                self.__dict__.setdefault("_auto_names", {})[_did] = _auto
+            device.name = self.own_name(_did) or _auto
         # (#1048) key-present-only, like the anti-cycle windows below
         if "phase" in goals:
             device.phase = load_phase(goals.get("phase"))
@@ -586,6 +755,9 @@ class UnifiedDeviceRegistry:
         if "behind_operator_relay" in goals:
             device.behind_operator_relay = _goal_bool(
                 goals.get("behind_operator_relay"))
+        # (#1081) key-present-only; the device decides whether it counts
+        if "preheat" in goals:
+            device.preheat = _goal_bool(goals.get("preheat"))
         # (#812) key-present-only, like the phase: a heat pump's config row
         # seeds its tariff, a stored goal overrides the fields it names.
         from ..coordinator.device_tariff import TARIFF_KEYS, apply_tariff
@@ -633,6 +805,22 @@ class UnifiedDeviceRegistry:
             for _sk in ("schedule_entity", "schedule_mode"):
                 if _sk in goals:
                     setattr(device, _sk, str(goals.get(_sk) or ""))
+        # (#1323) a climate unit's mode, key-present-only: the goal overrides
+        # the mode the unit was registered with. A value HA's climate does
+        # not know is ignored, and a switch load has no mode to set.
+        if "hvac_mode" in goals and hasattr(device, "hvac_setting"):
+            _mode = str(goals.get("hvac_mode") or "").strip().lower()
+            if _mode in CLIMATE_HVAC_MODES:
+                device.hvac_mode = _mode
+        # (#1081) a heat pump's COP curve, key-present-only; a device with
+        # no COP (anything but a heat pump) has nothing to apply it to.
+        if "cop_curve" in goals and hasattr(device, "cop_curve"):
+            from ..coordinator.heat_cost import parse_cop_curve
+            device.cop_curve = parse_cop_curve(goals.get("cop_curve"))
+        if "cop_source" in goals and hasattr(device, "cop_source"):
+            from ..coordinator.heat_cost import COP_SOURCES
+            _src = str(goals.get("cop_source") or "").strip().lower()
+            device.cop_source = _src if _src in COP_SOURCES else ""
         if "comfort_entity" in goals:
             device.comfort_entity = str(goals.get("comfort_entity", "") or "")
         for _ck in ("comfort_target", "comfort_offset", "comfort_limit"):
@@ -655,12 +843,18 @@ class UnifiedDeviceRegistry:
         """Set one goal property, persist it, and apply it live (#559)."""
         if prop not in self.GOAL_PROPERTIES:
             raise ValueError(f"Unknown goal property: {prop}")
+        if prop == "name":
+            if not self.can_be_named(device_id):
+                raise ValueError(f"{device_id} is not named here")
+            value = clean_load_name(value)
         async with self._goal_write_lock:
             goals = self._device_goals.setdefault(device_id, {})
             goals[prop] = value
             device = self._surplus_controller.get_device(device_id)
             if device:
                 self._apply_goals(device)
+            if prop == "name":
+                self._rename_rows(device_id)
             # (#1048) the shedder reads the phase off its own row: put it
             # there now, not at the next registry sync
             if prop == "phase" and self._load_manager is not None:
@@ -670,11 +864,29 @@ class UnifiedDeviceRegistry:
             await self._save_storage()
         _LOGGER.info("Device goal updated: %s.%s = %s", device_id, prop, value)
 
+    def _rename_rows(self, device_id: str) -> None:
+        """(#1341) Put a changed name on the rows that copied it: the
+        Energy-dashboard record and the load manager's row. Nothing is
+        rebuilt — a rename must not touch a running load."""
+        for record in self._devices:
+            if record.device_id == device_id:
+                record.name = self.name_for(
+                    device_id, self.automatic_name(device_id) or record.name)
+        lm = self._load_manager
+        row = lm._devices.get(device_id) if lm is not None else None
+        if isinstance(row, dict) and "friendly_name" in row:
+            row["friendly_name"] = self.name_for(
+                device_id, self.automatic_name(device_id) or row["friendly_name"])
+
     def _register_service_devices(self) -> None:
         """(Re-)register all persisted service registrations with the
         surplus controller."""
         from ..devices.base import DeviceControlMode
         for device_id, spec in self._service_registrations.items():
+            # (#1419) a registration saved before the security rule
+            if is_security_entity(self.hass, spec.get("entity_id"), chosen=True):
+                self._note_security_exclusion(device_id, spec.get("name") or device_id)
+                continue
             device = surplus_device_from_spec(self.hass, device_id, spec)
             # (#890) the spec is the SEED; a persisted drag outranks it.
             device.priority = self._service_device_priority(device_id, spec)
@@ -827,8 +1039,9 @@ class UnifiedDeviceRegistry:
         """Read Energy Dashboard, discover controls, build device list, sync."""
         # (#748) Reconcile persisted charger-duplicate rows FIRST, before the
         # early-returns below. A persisted ``load_device_<slug>`` smart-switch
-        # dup is immortal regardless of ED shape (the sync's prune spares every
-        # ``load_device_*`` key), so an install with a charger but NO Energy
+        # dup is immortal regardless of ED shape (the sync's prune spared every
+        # ``load_device_*`` key; since #1419 only a charger's, and LoadManagement
+        # no longer loads the rest), so an install with a charger but NO Energy
         # Dashboard individual devices — where the two returns below skip the
         # sync entirely — would otherwise keep its duplicate forever. This pass
         # depends only on the charger rows + LoadManagement._devices, not on the
@@ -883,6 +1096,27 @@ class UnifiedDeviceRegistry:
                 )
                 continue
 
+            # (#1419) A security device (camera, alarm, lock, siren) is never
+            # a load: switching it off to save watts stops recording, the
+            # alarm or the lock. It is not listed and never controlled; its
+            # energy still counts in the home total, which the meters give.
+            if not is_ev and (is_security_entity(self.hass, energy_sensor)
+                              or is_security_entity(self.hass, power_sensor)):
+                _LOGGER.info(
+                    "Skipping Energy Dashboard device '%s' (%s): security "
+                    "device — SEM never lists or controls it", name, energy_sensor)
+                # a door-lock verdict from an unmarked lock is the safe side,
+                # not a certainty: name it, known before or not
+                _weak = "security" not in (
+                    security_role_of(self.hass, energy_sensor),
+                    security_role_of(self.hass, power_sensor))
+                self._note_security_exclusion(
+                    UnifiedDevice(energy_sensor=energy_sensor,
+                                  power_sensor=power_sensor, name=name,
+                                  priority=position, is_ev=False).device_id, name,
+                    always=_weak)
+                continue
+
             # Build a temporary device to get device_id
             temp = UnifiedDevice(
                 energy_sensor=energy_sensor,
@@ -892,9 +1126,17 @@ class UnifiedDeviceRegistry:
                 is_ev=is_ev,
             )
             device_id = temp.device_id
+            # (#1341) the user's own name wins over the Energy dashboard's
+            name = self.name_for(device_id, name)
 
             # Manual mapping takes precedence over auto-discovery
             has_manual = energy_sensor in self._manual_mappings
+            # (#1419) a mapping saved before the security rule is re-checked:
+            # a camera's switch is never a load's control, whoever chose it
+            if has_manual and is_security_control(
+                    self.hass, self._manual_mappings[energy_sensor], chosen=True):
+                self._note_security_exclusion(device_id, name)
+                has_manual = False
             if has_manual:
                 control = self._manual_mappings[energy_sensor]
             else:
@@ -926,6 +1168,9 @@ class UnifiedDeviceRegistry:
             seed = position if is_ev else position + _LOAD_PRIORITY_BASE
             priority = self._priority_overrides.get(device_id, seed)
 
+            _crit, _host = self._critical_for(
+                device_id, name, energy_sensor, power_sensor,
+                (control or {}).get("entity") if isinstance(control, dict) else None)
             device = UnifiedDevice(
                 energy_sensor=energy_sensor,
                 power_sensor=power_sensor,
@@ -936,7 +1181,8 @@ class UnifiedDeviceRegistry:
                 has_manual_mapping=has_manual,
                 # (#650) re-apply the user's flags — the rebuild is exactly
                 # where they used to be lost.
-                is_critical=bool(self._critical_overrides.get(device_id, False)),
+                is_critical=_crit,
+                host_guard=_host,
                 controllable_override=self._controllable_overrides.get(device_id),
             )
             devices.append(device)
@@ -974,7 +1220,7 @@ class UnifiedDeviceRegistry:
         # including any ED row it just re-added that names a charger entity. If
         # it removed any, de-persist immediately — the row lives in
         # LoadManagement's OWN store and is otherwise reloaded on every restart
-        # (its prune spares all load_device_* keys). Without this, the fix only
+        # (its prune spared all load_device_* keys before #1419). Without this, the fix only
         # helps installs that never had the duplicate.
         if self._sync_to_load_manager():
             try:
@@ -1253,7 +1499,7 @@ class UnifiedDeviceRegistry:
                 clear_load_current_control_wrong_unit(self.hass, device.device_id)
             except Exception:  # noqa: BLE001
                 pass
-            self._surplus_controller.register_device(PowerSetpointDevice(
+            _watt_load = PowerSetpointDevice(
                 hass=self.hass,
                 device_id=device.device_id,
                 name=device.name,
@@ -1263,7 +1509,12 @@ class UnifiedDeviceRegistry:
                 entity_id=entity,
                 power_entity_id=device.power_sensor,
                 energy_entity_id=getattr(device, "energy_sensor", None),
-            ))
+            )
+            # (#1344) its stored goals — the comfort band among them — were
+            # never put on the live object on this path
+            self._apply_saved_load_choices(_watt_load)
+            self._apply_goals(_watt_load)
+            self._surplus_controller.register_device(_watt_load)
             return
 
         try:
@@ -1274,7 +1525,8 @@ class UnifiedDeviceRegistry:
         except Exception:  # noqa: BLE001
             pass
 
-        surplus_device = CurrentControlDevice(
+        # (#1344) a load, not a car: it carries the comfort band
+        surplus_device = BandedCurrentLoad(
             hass=self.hass,
             device_id=device.device_id,
             name=device.name,
@@ -1292,7 +1544,47 @@ class UnifiedDeviceRegistry:
         # be "stopped" with a 0 A profile the charge point keeps.
         from ..hardware_detection import wire_current_entity
         wire_current_entity(self.hass, surplus_device, device.device_id, entity)
+        self._apply_saved_load_choices(surplus_device)
+        self._apply_goals(surplus_device)     # (#1344) as on every other path
         self._surplus_controller.register_device(surplus_device)
+
+    def _apply_saved_load_choices(self, live) -> None:
+        """(#1344) The user's Mode and "Requires" link, put back on a load
+        this path rebuilds — as the switch path has done since #49 / #122.
+
+        A load driven by a watt or ampere setpoint was rebuilt with the
+        class default on every restart, re-discovery and reorder: a heating
+        rod the user had set to Solar came back as peak-only, so SEM
+        stopped driving it — a tank under its too-cold limit included."""
+        from ..devices.base import DeviceControlMode
+        try:
+            live.control_mode = DeviceControlMode(
+                self.control_mode_for(live.device_id))
+        except ValueError:
+            live.control_mode = DeviceControlMode(DEFAULT_DISCOVERED_CONTROL_MODE)
+        except AttributeError:
+            # a registry with no stores yet (built bare) has no saved choice
+            return
+        deps = getattr(self, "_dependency_overrides", {}).get(live.device_id)
+        if deps:
+            live.depends_on = list(deps)
+
+    def _note_security_exclusion(self, device_id: str, name: str, *,
+                                 always: bool = False) -> None:
+        """(#1419) A device SEM knew before and now leaves alone because it
+        is a security device is named in a Repair — never a silent drop. A
+        device SEM never knew is skipped quietly."""
+        known = (set(self._control_mode_overrides) | set(self._priority_overrides)
+                 | set(self._critical_overrides) | set(self._service_registrations)
+                 | set(getattr(self, "_device_goals", {}) or {}))
+        if device_id not in known and not always:
+            return
+        names = self.__dict__.setdefault("_security_excluded", {})
+        if names.get(device_id) == name:
+            return
+        names[device_id] = name
+        from ..coordinator.repair_issues import raise_security_devices_not_used
+        raise_security_devices_not_used(self.hass, sorted(names.values()))
 
     def control_mode_for(self, device_id: str) -> str:
         """What a device may do: the user's choice, else the discovery default.
@@ -1312,9 +1604,32 @@ class UnifiedDeviceRegistry:
         # while running as "surplus" there.
         spec = self._service_registrations.get(device_id)
         if spec is not None:
-            return spec.get("control_mode", "surplus")
-        return self._control_mode_overrides.get(
-            device_id, DEFAULT_DISCOVERED_CONTROL_MODE)
+            mode = spec.get("control_mode", "surplus")
+        else:
+            mode = self._control_mode_overrides.get(
+                device_id, DEFAULT_DISCOVERED_CONTROL_MODE)
+        # (#896) The surplus engine stops a load when the surplus ends: for a
+        # router or HA host that is the same cut shedding would make. While
+        # the guard stands, "surplus" reads as peak-only (which never sheds
+        # it); lifting the guard gives the user's choice back.
+        if mode == "surplus" and device_id in getattr(self, "_host_guarded", ()):
+            return "peak_only"
+        return mode
+
+    def _critical_for(self, device_id: str, name: str, *entities) -> tuple:
+        """(#896) ``(is_critical, host_guard)``: the user's flag when they
+        set one (either way), else the host/network guard's default."""
+        ents = [e for e in entities if e]
+        host = looks_like_host(
+            device_id, name, *ents, *(area_name_of(self.hass, e) for e in ents))
+        explicit = self._critical_overrides.get(device_id)
+        # a registry built bare (tests, early boot) has no set yet
+        guarded = self.__dict__.setdefault("_host_guarded", set())
+        if explicit is None and host:
+            guarded.add(device_id)
+        else:
+            guarded.discard(device_id)
+        return (host if explicit is None else bool(explicit)), host
 
     def _sync_to_load_manager(self) -> bool:
         """Populate LoadManagement._devices dict from registry devices.
@@ -1392,6 +1707,7 @@ class UnifiedDeviceRegistry:
                 "is_available": True,
                 "priority": device.priority,
                 "is_critical": device.is_critical,
+                "host_guard": device.host_guard,
                 # (#780) the registry derives both axes; LoadManagement reads
                 # them rather than keeping its own idea of either. The mixed
                 # key is still written, derived, for readers on the old name.
@@ -1402,6 +1718,9 @@ class UnifiedDeviceRegistry:
                 # (#895) the same default the surplus side applies — the
                 # shedder used to carry its own "peak_only" literal here.
                 "control_mode": self.control_mode_for(device.device_id),
+                # (#1419) did the user pick this mode? Off by default reads
+                # "Not controlled — turn on" on the card.
+                "mode_chosen": device.device_id in getattr(self, "_user_control_modes", ()),
                 # (#649) Is this device driven by the surplus controller? Only
                 # then may load_management stand down from shedding it — a
                 # surplus-mode device with no live controller object (e.g. a
@@ -1423,6 +1742,8 @@ class UnifiedDeviceRegistry:
             written.add(device_id)
 
         for did, spec in self._service_registrations.items():
+            if is_security_entity(self.hass, spec.get("entity_id"), chosen=True):
+                continue   # (#1419) never a load; named in a Repair at boot
             self._load_manager._devices[did] = self._service_lm_row(did, spec)
             written.add(did)
 
@@ -1430,11 +1751,20 @@ class UnifiedDeviceRegistry:
         # registrations) and the per-charger EV rows. Everything else in
         # LoadManagement's dict is stale — including a row this registry
         # derived on an EARLIER pass and folded on this one.
+        #
+        # (#1419) "Per-charger EV row" was tested by its ``load_device_``
+        # prefix (#436). The old pattern discovery used the same prefix, so
+        # every row it saved was kept too: a camera's "enabled" switch, a
+        # bedroom plug — not on the Devices card, no Mode, no critical flag,
+        # and shed at night. #779 and #781 removed two kinds of them; the
+        # rest stayed. The charger row is the one with the charger's type.
+        # A row removed here while SEM holds it off is put back from the
+        # shed ledger by LoadManagement's next clean-up, not left off.
         old_ids = [
-            did for did in list(self._load_manager._devices.keys())
+            did for did, info in list(self._load_manager._devices.items())
             if did not in written
             # (#436) per-charger EV rows are registered by __init__.py, not here
-            and not did.startswith("load_device_")
+            and not is_charger_load_row(did, info)
         ]
         for did in old_ids:
             del self._load_manager._devices[did]
@@ -1444,8 +1774,8 @@ class UnifiedDeviceRegistry:
         # display fold. #700 suppressed the duplicate only in
         # get_devices_for_sensor (the card payload); it never removed the row
         # from LoadManagement._devices, and _sync_to_load_manager's prune above
-        # deliberately SPARES every ``load_device_*`` key (#436) — so a
-        # persisted smart-switch row (``load_device_<slug>``) that shares the
+        # spared every ``load_device_*`` key (#436; since #1419 only a
+        # charger's) — so a persisted smart-switch row (``load_device_<slug>``) that shares the
         # charger's stop switch, and any ED row re-added just above that names a
         # charger entity, survived here: controllable, sheddable, acting on the
         # charger behind the EV controller's back. Drop them now, at the
@@ -1453,42 +1783,21 @@ class UnifiedDeviceRegistry:
         # (``load_device_<charger_id>``) are kept.
         charger_pruned = self._prune_charger_duplicate_lm_rows()
 
-        # (#779) The NON-charger twin of the #748 fold, one roster short. The
-        # #436 spare keeps EVERY ``load_device_*`` key so a legacy pattern-
-        # discovered smart-switch row (``load_device_<slug>``, minted by
-        # LoadManagement's own ``discover_controllable_devices`` before the
-        # registry took over) is immortal — but #748 only dropped the ones that
-        # share a CHARGER's entity. A plain smart plug (dishwasher, heat pump,
-        # network gear) shares none, so it survived as a second, separately
-        # actuatable representation of a device the registry now owns as
-        # ``energy_dashboard_<slug>``. The ED row carries the user's Mode
-        # setting (``control_mode``); the ghost carries none, so Mode=Off never
-        # reached it and SEM shed the appliance behind the user's back. Fold it
-        # on the shared CONTROL surface (class 12's closure), not id — and never
-        # on a shareable power/energy sensor (#744 derived/multi-channel), so a
-        # neighbouring load is never folded.
-        ed_pruned = self._prune_ed_duplicate_lm_rows()
-
-        # (#781) The rows that were never loads at all. Same immortality as
-        # above (the #436 spare keeps every ``load_device_*`` key), different
-        # reason: these are a device's own CONFIGURATION knobs, admitted by
-        # pattern discovery because a ``switch.*`` that pairs with a power
-        # sensor was the whole test. Filtering discovery does nothing for an
-        # install that already persisted them — pattern discovery is guarded
-        # off once the registry is active, so nothing re-derives these keys and
-        # nothing else would ever remove them.
-        config_pruned = self._prune_config_surface_lm_rows()
+        # (#779, #781) Two prunes stood here: a pattern row that shared an
+        # Energy Dashboard device's switch, and one whose switch was a device
+        # setting. (#1419) The keep rule above now drops every pattern row,
+        # so both are gone.
 
         _LOGGER.info(
             "Synced %d devices to LoadManagement", len(self._devices)
         )
         # (#744) A stale row removed above is also a change the caller must
         # persist — otherwise LoadManagement's own store reloads it at the next
-        # restart and the row is back. Three independent reasons to persist,
-        # and they compose: a charger twin folded, an ED twin folded, or a row
-        # the registry no longer derives. Any one of them means the store is
-        # now behind the roster.
-        return charger_pruned or ed_pruned or config_pruned or bool(old_ids)
+        # restart and the row is back. Two independent reasons to persist,
+        # and they compose: a charger twin folded, or a row the registry no
+        # longer derives (#1419: a pattern row among them). Either one means
+        # the store is now behind the roster.
+        return charger_pruned or bool(old_ids)
 
     async def _reconcile_charger_dups_and_persist(self) -> None:
         """(#748) Drop charger-duplicate LoadManagement rows and de-persist if
@@ -1568,157 +1877,6 @@ class UnifiedDeviceRegistry:
             _LOGGER.info(
                 "#748 dropped charger-duplicate load row %s "
                 "(shares a configured charger's entity)", did,
-            )
-        return bool(removed)
-
-    def _registry_owned_control_entities(self) -> set:
-        """(#779) The on/off CONTROL entity of each registry-owned non-EV
-        Energy-Dashboard device — its actuation surface. A ``load_device_<slug>``
-        row whose switch names this exact entity drives the SAME relay, so it is
-        the same physical device, with the ED row authoritative.
-
-        Deliberately NARROW — only the control entity, NOT the power / energy
-        sensors. A load's power sensor can be *derived* (#744) and a
-        multi-channel device (a Shelly 2PM) can present two distinct ED loads
-        that resolve to the SAME whole-device power sensor, so matching on
-        power / energy could fold a legitimate neighbour. The shared control
-        surface is the one signal that cannot false-positive: two rows that
-        actuate the same switch ARE one device. EV rows are excluded — charger
-        duplicates are ``_prune_charger_duplicate_lm_rows``'s job. Never raises.
-        """
-        owned: set = set()
-        try:
-            for dev in self._devices:
-                if getattr(dev, "is_ev", False):
-                    continue
-                ent = getattr(dev, "control_entity", None)
-                if ent:
-                    owned.add(ent)
-        except Exception:  # pragma: no cover - defensive
-            return owned
-        return owned
-
-    def _prune_ed_duplicate_lm_rows(self) -> bool:
-        """(#779) Drop legacy ``load_device_<slug>`` smart-switch rows that
-        DUPLICATE a registry-owned Energy-Dashboard device — dedup on the shared
-        ENTITY, not the id (BUG_CLASSES class 12).
-
-        With the registry active, LoadManagement's own pattern discovery is
-        guarded off (``_unified_registry_active``), so a ``load_device_<slug>``
-        smart-switch row can only be one a pre-2.0 version persisted. When the
-        same physical device is also in the Energy Dashboard, the registry
-        re-adds it as ``energy_dashboard_<slug>`` — the authoritative
-        representation the 2.0 UI shows and the one that carries the user's Mode
-        setting (``control_mode``). The stale ``load_device_*`` twin has no
-        ``control_mode`` (so Mode=Off on the ED row never reaches it) and stays
-        ``is_controllable``/sheddable — SEM switches the appliance off behind
-        the user's back (#779: dishwasher, heat pump, network gear). Drop it, at
-        the data layer, when its switch/control entity is the SAME actuation
-        surface the ED device controls (dedup on the shared CONTROL entity — the
-        one signal that cannot false-positive; see
-        ``_registry_owned_control_entities`` for why power/energy are excluded).
-        A ``load_device_*`` row with NO matching ED twin is the device's ONLY
-        representation and is left untouched (#748's ``load_device_dishwasher``
-        survives because that install had no ED device for it). Authoritative
-        per-charger rows (``device_type == "ev_charger"``) and service
-        registrations are never matched. Returns True if it removed anything.
-        Never raises."""
-        lm = self._load_manager
-        if not lm:
-            return False
-        owned = self._registry_owned_control_entities()
-        if not owned:
-            return False
-        removed: List[str] = []
-        for did, info in list(getattr(lm, "_devices", {}).items()):
-            if not did.startswith("load_device_") or not isinstance(info, dict):
-                continue
-            if info.get("device_type") == "ev_charger":
-                continue  # authoritative charger row
-            if did in self._service_registrations:
-                continue  # explicit service registration
-            control = info.get("control") or {}
-            candidates = [
-                info.get("switch_entity"),
-                control.get("entity"),
-            ]
-            if any(e and e in owned for e in candidates):
-                removed.append(did)
-        for did in removed:
-            try:
-                del lm._devices[did]
-            except KeyError:  # pragma: no cover - defensive
-                pass
-            # A pruned ghost must not linger in the shed list — _restore_loads
-            # indexes _devices[did] and would KeyError on a removed row.
-            shed = getattr(lm, "_devices_shed", None)
-            if isinstance(shed, list) and did in shed:
-                shed.remove(did)
-            _LOGGER.info(
-                "#779 dropped legacy smart-switch ghost load row %s — it "
-                "duplicates a registry-owned Energy-Dashboard device (shared "
-                "entity); the ED row is authoritative", did,
-            )
-        return bool(removed)
-
-    def _prune_config_surface_lm_rows(self) -> bool:
-        """(#781) Drop legacy ``load_device_<slug>`` rows whose control entity
-        is a device's CONFIGURATION knob, not a load.
-
-        onkelfu's diagnostics: 24 of 50 Load-Management rows are
-        ``load_device_wled_*`` — reverse, freeze, nightlight, sync send/receive.
-        Pattern discovery admitted them because it asked only "is this a
-        ``switch.*`` I can pair with a power sensor", and one
-        ``sensor.wled_treppe_power`` pairs with every sibling. Each row landed
-        ``is_controllable`` at ``peak_only``, so a peak event could flip an LED
-        strip's settings looking for watts it never drew (``W = 0``).
-
-        Discovery now refuses them (``LoadDeviceDiscovery.is_config_surface`` —
-        one rule, read from HA's own ``entity_category``), but a filter alone
-        leaves an upgraded install exactly as it was: with the registry active,
-        LoadManagement's pattern discovery is guarded off, so no pass
-        re-derives these keys, and ``_sync_to_load_manager``'s prune spares
-        every ``load_device_*`` key by design (#436). They have to be retired
-        explicitly. The same three spares as the sibling prunes: authoritative
-        per-charger rows, explicit service registrations, and anything the
-        registry itself owns (``energy_dashboard_*`` re-derives every refresh).
-        Returns True if it removed anything. Never raises."""
-        lm = self._load_manager
-        if not lm or not self._discovery:
-            return False
-        authoritative = {
-            f"load_device_{c.get('id')}"
-            for c in self._ev_charger_rows if c.get("id")
-        }
-        removed: List[str] = []
-        try:
-            for did, info in list(getattr(lm, "_devices", {}).items()):
-                if not did.startswith("load_device_") or not isinstance(info, dict):
-                    continue
-                if did in authoritative or info.get("device_type") == "ev_charger":
-                    continue  # authoritative charger row
-                if did in self._service_registrations:
-                    continue  # explicit user registration, not a discovery guess
-                control = info.get("control") or {}
-                candidates = [info.get("switch_entity"), control.get("entity")]
-                if any(self._discovery.is_config_surface(e) for e in candidates):
-                    removed.append(did)
-        except Exception as e:  # pragma: no cover - defensive
-            _LOGGER.debug("#781 config-surface prune skipped: %s", e)
-            return False
-        for did in removed:
-            try:
-                del lm._devices[did]
-            except KeyError:  # pragma: no cover - defensive
-                pass
-            # A pruned row must not linger in the shed list — _restore_loads
-            # indexes _devices[did] and would KeyError on a removed row.
-            shed = getattr(lm, "_devices_shed", None)
-            if isinstance(shed, list) and did in shed:
-                shed.remove(did)
-            _LOGGER.info(
-                "#781 dropped load row %s — its control entity is a "
-                "configuration/diagnostic knob, not a load", did,
             )
         return bool(removed)
 
@@ -1810,7 +1968,7 @@ class UnifiedDeviceRegistry:
                 state = self.hass.states.get(device.power_sensor)
                 if state and state.state not in ("unknown", "unavailable"):
                     try:
-                        current_power = float(state.state)
+                        current_power = finite_float(state.state)
                     except (ValueError, TypeError):
                         pass
             # (#745) On/off must prefer the device's OWN control-entity state.
@@ -1833,12 +1991,14 @@ class UnifiedDeviceRegistry:
                 "user_hands_off": device.user_hands_off,
                 "is_controllable": device.is_controllable,
                 "is_critical": device.is_critical,
+                "host_guard": device.host_guard,
                 # (#559) rated_power, not the raw live sensor: the live
                 # ControllableDevice carries a self-calibrating rated_power
                 # (snapped to the real draw when the load runs), so an OFF
                 # device shows its rated power instead of a bare 0 W. Falls
                 # back to the live sensor when no device is registered yet.
                 "power_rating": self._rated_power_for(did, device.power_sensor),
+                "rating_measured": self._rating_measured_for(did),
                 "power_entity": device.power_sensor,
                 "energy_sensor": device.energy_sensor,
                 "switch_entity": device.control_entity,
@@ -1850,6 +2010,9 @@ class UnifiedDeviceRegistry:
                 "has_manual_mapping": device.has_manual_mapping,
                 "control": device.control,
                 "control_mode": self.control_mode_for(did),
+                # (#1419) did the user pick this mode? Off by default reads
+                # "Not controlled — turn on" on the card.
+                "mode_chosen": did in getattr(self, "_user_control_modes", ()),
                 # (#122/#576) the "Requires" link — read from the persistent
                 # store so it both survives rebuilds AND shows on the card
                 # (pre-fix it was never emitted, so the card couldn't display it).
@@ -1863,6 +2026,8 @@ class UnifiedDeviceRegistry:
         # (#559) service-registered devices — pre-fix they never appeared
         # on the Control tab at all.
         for did, spec in self._service_registrations.items():
+            if is_security_entity(self.hass, spec.get("entity_id"), chosen=True):
+                continue   # (#1419) a security device is never listed
             if did in result:
                 continue
             live = self._surplus_controller.get_device(did)
@@ -1871,7 +2036,7 @@ class UnifiedDeviceRegistry:
             # kW here, so a 2 kW draw rendered as "2 W"). Matches the ED rows.
             current_power = round(live.get_current_consumption()) if is_on and live else 0.0
             result[did] = {
-                "name": spec.get("name", did),
+                "name": self.name_for(did, spec.get("name", did)),
                 # (#890) the one axis, not the spec — a drag must show here
                 "priority": self._service_device_priority(did, spec),
                 # (#780) an explicit registration IS the control handle.
@@ -1885,6 +2050,7 @@ class UnifiedDeviceRegistry:
                 # card forever, even once it had measured itself.
                 "power_rating": self._rated_power_for(
                     did, spec.get("power_entity_id")),
+                "rating_measured": self._rating_measured_for(did),
                 "power_entity": spec.get("power_entity_id"),
                 # the service accepts energy_entity_id (#600) — emit it
                 # instead of a hardcoded None, else registering a device that
@@ -1941,6 +2107,20 @@ class UnifiedDeviceRegistry:
         # slot, not a standalone ``heat_pump_priority`` / ``hot_water_priority``
         # knob. No separate emit path needed (a parallel one was dead code).
 
+        # (#1321) a load's active one-off ("run now" / "not now") and its
+        # end, so the card can say "Boost until 14:30" and offer Back.
+        # Absent = none. The surplus walk holds what it acts on this cycle.
+        _status = getattr(self._surplus_controller, "load_override_status", None)
+        if callable(_status):
+            for did, row in result.items():
+                try:
+                    ov = _status(did)
+                except Exception:  # noqa: BLE001 — a row never fails the map
+                    ov = None
+                if isinstance(ov, dict):
+                    row["override"] = {"action": ov.get("action"),
+                                       "until": ov.get("until")}
+
         # (#576) the home battery — a draggable sink in the same priority list.
         # Loads ABOVE it reclaim the power that would charge the battery; loads
         # BELOW it yield. It's a passive device (no on/off, no mode): its only
@@ -1987,7 +2167,7 @@ class UnifiedDeviceRegistry:
             st = self.hass.states.get(entity)
             if st and st.state not in ("unknown", "unavailable"):
                 try:
-                    return float(st.state)
+                    return finite_float(st.state)
                 except (ValueError, TypeError):
                     return None
             return None
@@ -2052,6 +2232,7 @@ class UnifiedDeviceRegistry:
             "is_controllable": True,
             "is_critical": False,
             "power_rating": round(float(getattr(dev, "rated_power", 0) or 0)),
+            "rating_measured": bool(getattr(dev, "rated_power_measured", True)),
             "power_entity": getattr(dev, "power_entity_id", None),
             # (#600) surface the companion energy counter if the controller has
             # one, so the card can show derived power for a power-sensor-less HP.
@@ -2089,6 +2270,9 @@ class UnifiedDeviceRegistry:
         same axes the ED rows carry, read from the same resolvers (mode,
         priority, rating), so the shedder's roster matches the card's."""
         entity = spec.get("entity_id") or None
+        _crit, _host = self._critical_for(
+            device_id, self.name_for(device_id, spec.get("name", device_id)),
+            entity, spec.get("power_entity_id"))
         live = (
             self._surplus_controller.get_device(device_id)
             if self._surplus_controller is not None else None
@@ -2098,20 +2282,24 @@ class UnifiedDeviceRegistry:
             "energy_entity": spec.get("energy_entity_id"),
             "switch_entity": entity,
             "control": {"type": "switch", "entity": entity} if entity else None,
-            "friendly_name": spec.get("name", device_id),
+            "friendly_name": self.name_for(device_id, spec.get("name", device_id)),
             "device_type": "individual_device",
             "description": f"Registered device: {spec.get('name', device_id)}",
             "source": "service_registration",
             "power_rating": self._rated_power_for(device_id, spec.get("power_entity_id")),
             "is_available": True,
             "priority": self._service_device_priority(device_id, spec),
-            "is_critical": bool(self._critical_overrides.get(device_id, False)),
+            "is_critical": _crit,
+            "host_guard": _host,
             # (#780) an explicit registration IS the control handle.
             "has_control_handle": entity is not None,
             "user_hands_off": False,
             "is_controllable": entity is not None,
             "is_ev": False,
             "control_mode": self.control_mode_for(device_id),
+            # (#1419) did the user pick this mode? Off by default reads
+            # "Not controlled — turn on" on the card.
+            "mode_chosen": device_id in getattr(self, "_user_control_modes", ()),
             # (#649) as the ED rows: a live controller object exists. Whether
             # it sheds the load is the mode's question (surplus → the surplus
             # controller's; peak_only → this row is the shedder's).
@@ -2430,19 +2618,39 @@ class UnifiedDeviceRegistry:
                 "min_off_effective_min": (
                     None if live is None or getattr(live, "min_off_seconds", None) is None
                     else round(float(live.min_off_seconds) / 60.0, 1)),
+                # (#1341) the user's own name ("" = none) and the name the
+                # load has without it — the editor's field and its hint
+                "name": self.own_name(device_id),
+                "automatic_name": self.automatic_name(device_id),
                 # (#1048) the supply phase — the editor's select
                 "phase": load_phase(goals.get("phase")),
+                # (#1081) the COP curve "°C:COP, …" ("" = none) — only a
+                # load with a COP (a heat pump) gets the key at all
+                **({"cop_curve": str(goals.get("cop_curve") or "")}
+                   if live is not None and hasattr(live, "cop_curve") else {}),
+                # (#1081) the COP's source ("" = never chosen) and what the
+                # learner has: state, hours, the range, the points
+                **({"cop_source": str(goals.get("cop_source") or ""),
+                    "cop_learn": getattr(live, "cop_learn_summary", None)}
+                   if live is not None and hasattr(live, "cop_source") else {}),
                 # (#1021) the Configure-device switch
                 "behind_operator_relay": _goal_bool(
                     goals.get("behind_operator_relay")),
                 # (#812) the load's own tariff — what the LIVE device holds,
                 # so a heat pump's config-seeded tariff shows here too
                 **_tariff_payload(live, goals),
+                # (#1323) a climate unit's mode — what the user picked, not
+                # the season in force. Absent on a load that has no mode.
+                **({"hvac_mode": str(live.hvac_setting)}
+                   if hasattr(live, "hvac_setting") else {}),
                 # (#705) the comfort band — pre-fill for the editor.
                 "comfort_entity": goals.get("comfort_entity", ""),
                 "comfort_target": goals.get("comfort_target", 0),
                 "comfort_offset": goals.get("comfort_offset", 0),
                 "comfort_limit": goals.get("comfort_limit", 0),
+                # (#1081) the pre-heat tick: present only when ticked, so a
+                # device without it publishes what it always did
+                **({"preheat": True} if _goal_bool(goals.get("preheat")) else {}),
                 # (#1020) the schedule, and whether it is running now
                 "schedule_entity": goals.get("schedule_entity", ""),
                 "schedule_mode": goals.get("schedule_mode", ""),
@@ -2459,7 +2667,59 @@ class UnifiedDeviceRegistry:
             "locked_by_operator": bool(
                 live is not None
                 and getattr(live, "locked_by_operator", False) is True),
-        } | self._comfort_payload(live)
+        } | self._comfort_payload(live) | self._intent_payload(device_id) \
+          | self._thermometer_proposal_payload(device_id, goals, live)
+
+    #: (#1353) seconds a heater's thermometer proposal is kept before the
+    #: crawler looks again (a registry walk is not free; the payload is
+    #: built every cycle)
+    _THERMO_RESCAN_S = 300
+
+    def _thermometer_proposal_payload(self, device_id: str, goals: Dict[str, Any],
+                                      live) -> Dict[str, Any]:
+        """(#1353) ``{"thermometer_proposal": {entity_id, name, why}}`` for a
+        heater that has no thermometer yet, else ``{}``. The card shows it
+        and the user confirms; nothing is bound here."""
+        if live is None or not hasattr(live, "comfort_state"):
+            return {}
+        if goals.get("comfort_entity") or getattr(live, "temperature_entity_id", None):
+            return {}
+        try:
+            if live._comfort_reading() is not None:   # it has its own thermometer
+                return {}
+        except Exception:  # noqa: BLE001
+            return {}
+        cache = self.__dict__.setdefault("_thermo_cache", {})
+        now = time.monotonic()
+        hit = cache.get(device_id)
+        if hit is None or now - hit[0] > self._THERMO_RESCAN_S:
+            bound = {str(g.get("comfort_entity"))
+                     for d, g in (getattr(self, "_device_goals", None) or {}).items()
+                     if d != device_id and g.get("comfort_entity")}
+            own = [getattr(live, a, None) for a in ("entity_id", "power_entity_id")]
+            # (#1353 review) a sensor in the same ROOM is offered only to a
+            # hot water tank; any other load takes one on its own device
+            is_tank = getattr(type(live), "check_legionella_cycle", None) is not None
+            # a payload must never break the sensor: no hass is no proposal
+            found = find_heater_thermometer(getattr(self, "hass", None), own, bound,
+                                            area_ok=is_tank)
+            hit = (now, found[0] if found else None)
+            cache[device_id] = hit
+        best = hit[1]
+        if not best or best["entity_id"] == goals.get("comfort_entity"):
+            return {}
+        return {"thermometer_proposal": {k: best[k] for k in ("entity_id", "name", "why")}}
+
+    def _intent_payload(self, device_id: str) -> Dict[str, Any]:
+        """(#1321) What the load engine decided for this load THIS cycle:
+        ``{"intent": {"on", "source", "code"}}``. Absent until the first
+        cycle. The card says it in words; nothing here is prose."""
+        ask = getattr(self._surplus_controller, "load_intent", None)
+        try:
+            rec = ask(device_id) if callable(ask) else None
+        except Exception:  # noqa: BLE001 — a payload must never break the sensor
+            return {}
+        return {"intent": rec} if isinstance(rec, dict) and rec else {}
 
     @staticmethod
     def _comfort_payload(live) -> Dict[str, Any]:
@@ -2475,17 +2735,212 @@ class UnifiedDeviceRegistry:
         """
         if live is None or not hasattr(live, "comfort_state"):
             return {}
+
+        def _is_away(dev) -> bool:
+            rule = getattr(dev, "away_pauses", None)
+            return callable(rule) and rule() is True
+
+        goal = UnifiedDeviceRegistry._tank_goal(live)
         try:
-            return {"comfort": {
-                "state": str(live.comfort_state),
+            out = {
+                # (#1369) a tank's state is the goal's; its band_state is the
+                # same reading and rules as ``comfort_state``
+                "state": goal.band_state if goal else str(live.comfort_state),
                 "reading_c": live._comfort_reading(),
                 # so the chip says cooling vs heating without guessing —
                 # from the band's own direction hook, not hvac_mode (a
                 # switch heater has no hvac_mode).
                 "hvac": live._comfort_direction(),
-            }}
+                # (#1344) the house is away and this heater is paused: the
+                # state above reads disengaged then, so the card needs the
+                # cause to say "away" and not "no band"
+                "away": _is_away(live),
+            }
         except Exception:  # noqa: BLE001 — a payload must never break the sensor
             return {}
+        out.update(UnifiedDeviceRegistry._band_lines(live))
+        # (#1081) Diagnose: the stored drift rows' summary (record only);
+        # no rows, no key
+        _ds = getattr(live, "drift_summary", None)
+        _drift = _ds() if callable(_ds) else None
+        if isinstance(_drift, dict) and _drift:
+            out["drift"] = _drift
+        return {"comfort": out} | UnifiedDeviceRegistry._goal_shadow(live)
+
+    @staticmethod
+    def _tank_goal(live):
+        """(#1369, step 2) A hot water tank's goal object, or None for any
+        other device (or a goal that cannot be built): the block then keeps
+        its own derivation."""
+        ask = getattr(live, "tank_goal", None)
+        if not callable(ask):
+            return None
+        try:
+            goal = ask()
+        except Exception:  # noqa: BLE001 — a payload must never break the sensor
+            return None
+        from ..devices.tank_goal import TankGoal
+        return goal if isinstance(goal, TankGoal) else None
+
+    @staticmethod
+    def _goal_shadow(live) -> Dict[str, Any]:
+        """(#1369, step 1) Where a tank's goal object differed from today's
+        decision — diagnostics only, and absent while there is nothing to say."""
+        diffs = getattr(live, "tank_goal_diffs", None)
+        errors = getattr(live, "tank_goal_errors", 0)
+        if not isinstance(diffs, dict) or not isinstance(errors, int):
+            return {}
+        if not (diffs or errors):
+            return {}
+        return {"goal_shadow": {"diffs": dict(diffs), "errors": errors}}
+
+    @staticmethod
+    def _band_lines(live) -> Dict[str, Any]:
+        """(#1321) The band's lines in °C, as the engine holds them: Keep at,
+        the line a planned run starts under, how far the sun may go and the
+        too-cold limit. From the device, never re-derived by the card. Empty
+        for a band that is not set."""
+        if not (getattr(live, "comfort_target", None)
+                and getattr(live, "comfort_limit", None)):
+            return {}
+        try:
+            keep, extra, limit = (float(v) for v in live._comfort_thresholds_c())
+            gap_fn = getattr(live, "comfort_goal_start_gap_c", None)
+            gap = float(gap_fn()) if callable(gap_fn) else 0.0
+            cooling = live._comfort_direction() == "cool"
+        except Exception:  # noqa: BLE001 — an unreadable band publishes no lines
+            return {}
+        sign = 1.0 if cooling else -1.0
+        top = keep - sign * extra
+        # (#1369) a tank's lines come from its goal: Keep at, the limit and
+        # the band's top (Keep at + Extra, at most the Legionella target and
+        # the user's stop). Without a usable top the typed one stands.
+        goal, goal_top = UnifiedDeviceRegistry._tank_goal(live), False
+        if goal is not None and not cooling:
+            keep = goal.keep_at if goal.keep_at is not None else keep
+            limit = goal.too_cold_below if goal.too_cold_below is not None else limit
+            if goal.band_top is not None:
+                top, goal_top = goal.band_top, True
+        # (#1369) the engine's own top: Keep at + Extra, capped at the
+        # Legionella target on a hot water tank
+        _top_fn = getattr(live, "_band_fields_top_c", None)
+        if callable(_top_fn) and not cooling and not goal_top:
+            try:
+                _t = _top_fn()
+                if _t is not None:
+                    top = float(_t)
+            except Exception:  # noqa: BLE001 — the typed top stands
+                pass
+        # (#1369) the user's own stop on the tank's temperature ends a run
+        # first when it is lower: the card names the real top
+        _stop_fn = getattr(live, "user_stop_c", None)
+        _stop = None
+        if callable(_stop_fn) and not cooling:
+            try:
+                _stop = _stop_fn()
+            except Exception:  # noqa: BLE001
+                _stop = None
+            if _stop is not None:
+                top = min(top, float(_stop))
+        return {
+            "keep_c": round(keep, 2),
+            "start_c": round(keep + sign * gap, 2),
+            "max_c": round(top, 2),
+            # (#1369) a stop below the Legionella target: no disinfection
+            # only while a run is due within a day: the rest of the time the
+            # card says what the tank does next, not this
+            "legionella_blocked": (getattr(live, "legionella_blocked_by_stop", False) is True
+                                   and getattr(live, "legionella_due_within_a_day", False) is True),
+            "stop_c": (round(float(_stop), 1) if _stop is not None else None),
+            "legionella_c": (round(float(live.legionella_target_temp), 1)
+                             if getattr(live, "legionella_target_temp", None) else None),
+            "limit_c": round(limit, 2),
+            # (#1102) the device's own run — the tank heats past Keep at
+            "own_run": getattr(live, "runs_without_surplus", False) is True,
+            # (#1369) that run started early, in a sunny hour
+            "own_run_early": (getattr(live, "runs_without_surplus", False) is True
+                              and getattr(live, "_legionella_early", False) is True
+                              and getattr(live, "legionella_overdue", False) is not True),
+            # (#1369) the minimum pause holds the next start: until when
+            "pause_until": UnifiedDeviceRegistry._pause_until(live),
+            # (#1369) a Legionella run is due within a day: it may start in
+            # the next sunny hour
+            "own_run_soon": getattr(live, "legionella_early_window", False) is True,
+            # (#1369) the tank drew power for two hours and did not warm
+            "heating_fault": getattr(live, "heating_fault", False) is True,
+            # (#1369) the boiler's own thermostat cut it off at this reading
+            "own_thermostat_c": (float(live.own_thermostat_c)
+                                 if isinstance(getattr(live, "own_thermostat_c", None), (int, float))
+                                 else None),
+            # (#1102) may a planned hour be BOUGHT to reach Keep at? The
+            # device's own rule; without it only the sun keeps the tank.
+            "may_buy": UnifiedDeviceRegistry._may_buy(live),
+            # (#1349) may it reach Keep at at night from the house battery?
+            "may_use_battery": UnifiedDeviceRegistry._may_use_battery(live),
+            # (#705/#1349) the band rides the unit's own live setpoint: Keep
+            # at IS that setpoint, the typed limit only gives its distance.
+            # The card shows these lines, not the typed numbers.
+            "anchored": UnifiedDeviceRegistry._anchored(live),
+            # (#1081) the pre-heat tick: what is stored (only when true) and
+            # whether this load can do it (only when it can). An absent key
+            # reads as off / not offered, so every other load publishes what
+            # it always did.
+            **({"preheat": True} if getattr(live, "preheat", False) is True else {}),
+            **({"preheat_ok": True} if UnifiedDeviceRegistry._preheat_ok(live) else {}),
+        }
+
+    @staticmethod
+    def _pause_until(live):
+        """(#1369) "HH:MM" the minimum pause ends, or None when no pause
+        holds the next start."""
+        try:
+            from datetime import datetime, timedelta
+            from homeassistant.util import dt as dt_util
+            off = getattr(live, "_last_deactivated", None)
+            secs = float(getattr(live, "min_off_seconds", 0) or 0)
+            if not isinstance(off, datetime) or secs <= 0 or getattr(live, "is_active", False):
+                return None
+            end = off + timedelta(seconds=secs)
+            now = datetime.now(end.tzinfo) if end.tzinfo else datetime.now()
+            if end <= now:
+                return None
+            # the min-run clock is the process's local time: shown in HA's zone
+            aware = end if end.tzinfo else end.astimezone()
+            return dt_util.as_local(aware).strftime("%H:%M")
+        except Exception:  # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _may_buy(live) -> bool:
+        ask = getattr(live, "comfort_goal_may_buy", None)
+        try:
+            return ask() is True if callable(ask) else False
+        except Exception:  # noqa: BLE001 — an unreadable rule buys nothing
+            return False
+
+    @staticmethod
+    def _preheat_ok(live) -> bool:
+        ask = getattr(live, "comfort_preheat_supported", None)
+        try:
+            return ask() is True if callable(ask) else False
+        except Exception:  # noqa: BLE001 — an unreadable rule offers nothing
+            return False
+
+    @staticmethod
+    def _anchored(live) -> bool:
+        ask = getattr(live, "_comfort_anchor_c", None)
+        try:
+            return callable(ask) and ask() is not None
+        except Exception:  # noqa: BLE001 — a broken anchor is no anchor
+            return False
+
+    @staticmethod
+    def _may_use_battery(live) -> bool:
+        ask = getattr(live, "comfort_goal_may_use_battery", None)
+        try:
+            return ask() is True if callable(ask) else False
+        except Exception:  # noqa: BLE001 — an unreadable rule takes nothing
+            return False
 
     async def async_set_manual_mapping(
         self,
@@ -2692,73 +3147,22 @@ class UnifiedDeviceRegistry:
             self._service_registrations[device_id]["control_mode"] = mode
 
         # Apply to running surplus device if registered
+        # (#896) the effective mode: the host guard may hold "surplus" back
+        control_mode = DeviceControlMode(self.control_mode_for(device_id))
+        mode = control_mode.value
         surplus_device = self._surplus_controller.get_device(device_id)
         if surplus_device:
             surplus_device.control_mode = control_mode
             _LOGGER.info(
                 "Updated %s control mode to %s", device_id, mode,
             )
-            # (class-17 sibling, live PROD 2026-07-23) One-shot release on the
-            # transition INTO Off: turn a load SEM is DRIVING off once, then
-            # keep its hands off — without this a SEM-driven load was stranded
-            # on forever ("mode off and SEM does not touch the device any
-            # more"). The user's explicit mode change overrides the min_on
-            # anti-flicker (a deliberate command beats flicker protection).
-            #
-            # (#847, Hoyte, fresh install) But this release must ONLY touch a
-            # load SEM actually started — gate it on ``_sem_owned``, exactly as
-            # the two steady-state release paths do (``compute_load_intent`` and
-            # the imperative ``update()`` peak/goal pass both read it and both
-            # say "a user-turned-on load stays untouched"). This immediate
-            # handler was the one straggler that ignored ownership, so setting a
-            # peak-management device to Mode=Off switched off loads the USER had
-            # running (default mode is peak_only, which SEM never drives on, so
-            # ``_sem_owned`` is False and there is nothing to strand). #779 made
-            # ``_sem_owned`` the honest answer to "did SEM start this?" (adoption
-            # is gated on SURPLUS mode); a genuinely SEM-driven surplus load is
-            # re-adopted post-restart before any mode change, so the strand case
-            # is still covered while the user's own loads are left exactly as-is.
-            if (control_mode is DeviceControlMode.OFF
-                    and getattr(surplus_device, "_sem_owned", False)):
-                try:
-                    obs = surplus_device.observed_on()
-                except Exception:  # noqa: BLE001
-                    obs = None
-                if obs is True or (obs is None and surplus_device.is_active):
-                    if getattr(surplus_device, "_sem_commanded", False):
-                        # SEM issued the ON: opt-out undoes SEM's own action.
-                        # Clear the UNIFIED clock (#644) — the attribute
-                        # ``deactivate()`` actually gates on. This used to
-                        # clear ``_status.last_activated``, a DIFFERENT
-                        # attribute, so the comment above ("a deliberate
-                        # command beats flicker protection") was not true: a
-                        # Mode→Off inside ``min_on_seconds`` returned at the
-                        # anti-flicker guard and left the load ON, with no
-                        # error and no log.
-                        surplus_device._last_activated = None
-                        if getattr(surplus_device, "_status", None) is not None:
-                            surplus_device._status.last_activated = None
-                        await surplus_device.deactivate()
-                        _LOGGER.info(
-                            "Mode off: released %s (turned off once — SEM "
-                            "will not touch it again while mode stays off)",
-                            device_id,
-                        )
-                    else:
-                        # (#847 refinement, 2.1) ADOPTED only — a running
-                        # load claimed under Surplus so goal gates could
-                        # stop it, never started by SEM. Opt-out releases
-                        # the claim with ZERO writes.
-                        _LOGGER.info(
-                            "Mode off: released adopted load %s without "
-                            "actuation (#847)", device_id,
-                        )
-                    surplus_device._offpeak_forced = False
-                    surplus_device._offpeak_forced_date = None
-                    surplus_device._batt_overnight_forced = False
-                    surplus_device._batt_overnight_forced_date = None
-                    surplus_device._sem_owned = False
-                    surplus_device._sem_commanded = False
+            # (#1335) That is all this handler does. Whether SEM lets go of
+            # the load is layer 1's Off branch (a load SEM started is stopped
+            # once, an adopted one released with no write, the user's own
+            # left alone — #847), and the stop goes through
+            # ``reconcile_load``, where the user's Off beats the minimum run
+            # and observer mode withholds it. The service caller asks for a
+            # refresh, so the stop lands at once.
 
         # (#649) Keep the load manager's copy in step NOW. It is only rebuilt by
         # the 35 s rediscovery, so until then a device the user has just handed
@@ -2990,6 +3394,16 @@ class UnifiedDeviceRegistry:
             "control_modes_user": sorted(self._user_control_modes),   # (#1119)
         }
         await self._store.async_save(data)
+        copy_store = getattr(self, "_copy_store", None)
+        if copy_store is not None:
+            # (#1253) the copy is a safety net; it must never fail the real save
+            try:
+                await copy_store.async_save({
+                    "legacy_flags_adopted": data["legacy_flags_adopted"],
+                    "control_modes_user": data["control_modes_user"],
+                })
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("(#1253) could not save the marks copy: %s", err)
         _LOGGER.debug("Saved device mappings to storage")
 
     def discover_ev_charger(self) -> Dict[str, Any]:
@@ -3015,7 +3429,7 @@ class UnifiedDeviceRegistry:
                 # unrounded this mirrored the sensor tick for tick. 10 W
                 # steps: a 37.5->40.1 W jitter stays 40, and a 42 W load
                 # still gets a rating instead of the 0 that 100 W gave it.
-                return float(round(float(state.state) / 10.0) * 10)
+                return float(round(finite_float(state.state) / 10.0) * 10)
             except (ValueError, TypeError):
                 pass
         return 0.0
@@ -3052,6 +3466,18 @@ class UnifiedDeviceRegistry:
         if rated > 0:
             return rated
         return self._get_power_rating(power_sensor)
+
+    def _rating_measured_for(self, device_id: str) -> Optional[bool]:
+        """(#1326) Whether ``power_rating`` is a measurement or the 1 kW
+        placeholder an unmeasured switch load starts with. None when no live
+        device exists yet: the row then shows the sensor's own reading."""
+        sc = self._surplus_controller
+        live = sc.get_device(device_id) if sc is not None else None
+        if live is None:
+            return None
+        if float(getattr(live, "rated_power", 0) or 0) <= 0:
+            return None
+        return bool(getattr(live, "rated_power_measured", True))
 
     def _initial_rated_power(self, device_id: str, power_sensor: Optional[str]) -> float:
         """(#576) The rated power to hand a freshly-built device.

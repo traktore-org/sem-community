@@ -3,8 +3,8 @@
 Composes a single forward-looking plan list from the four data sources we
 already have per cycle:
 
-* **Tariff curve** — ``upcoming_prices`` (24-48 hourly points with cheap/normal/
-  expensive level classification)
+* **Tariff curve** — ``upcoming_prices`` (up to 48 h of hourly or 15-minute
+  points with cheap/normal/expensive level classification)
 * **Solar forecast** — Solcast peak time + remaining today + tomorrow total
 * **EV state** — Min, Max, deadline, tariff opt-in, remaining-to-Min
 * **Night window** — start (sunset+10 / 20:30 floor) and end (07:00 default)
@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
-from .price_signal import CHEAP_LEVELS, EXPENSIVE_LEVELS
+from .price_view import CHEAP_WORDS, PEAK_WORDS  # (#1372)
 
 
 # Row kinds — keyed strings the card maps to icons + colors.
@@ -305,8 +305,8 @@ def compose_today_plan(
                 continue
 
         # (#994) one vocabulary, and a flat tariff draws neither block.
-        cheap_levels = tuple(lv.value for lv in CHEAP_LEVELS)
-        expensive_levels = tuple(lv.value for lv in EXPENSIVE_LEVELS)
+        cheap_levels = CHEAP_WORDS
+        expensive_levels = PEAK_WORDS
 
         for block in _consecutive_blocks(future, cheap_levels, min_block_len=2):
             avg_price = sum(block["prices"]) / len(block["prices"])
@@ -415,10 +415,13 @@ def compose_today_plan(
             # the honest answer where the old value was the inner block's.
             last_end = max(we for _ws, we, _late in windows)
             if now < last_end < horizon:
-                # The plan's own promise — not a rate estimate.
+                # The plan's own promise — not a rate estimate. (#1310) Its
+                # text names {kwh}, as the estimate's does below: with no
+                # value the card printed "Min reached ({kwh} kWh)".
                 rows.append(PlanRow(
                     when=last_end, kind=KIND_EV_MIN_REACHED,
                     label="plan_ev_min_reached",
+                    values={"kwh": f"{ev_min_remaining_kwh:.1f}"},
                 ))
         # (#742) waiting + a window is the honest display signal
         # REGARDLESS of who produced it: the legacy tariff mode
@@ -483,14 +486,14 @@ def compose_today_plan(
     # ``plan_ev_min_reached`` above which is a NIGHT planner estimate
     # (when will the deadline-floor be hit). This row tracks the LIVE
     # session's projected completion.
-    if ev_target_eta and now < ev_target_eta < horizon:
+    # (#1310) The text names {kwh}, so no kWh means no row: an empty value
+    # printed "EV reaches target ({kwh} kWh)". The caller sets both together.
+    if (ev_target_eta and ev_target_kwh is not None
+            and now < ev_target_eta < horizon):
         rows.append(PlanRow(
             when=ev_target_eta, kind=KIND_EV_TARGET_REACHED,
             label="plan_ev_target_reached",
-            values=(
-                {"kwh": f"{ev_target_kwh:.1f}"}
-                if ev_target_kwh is not None else {}
-            ),
+            values={"kwh": f"{ev_target_kwh:.1f}"},
         ))
 
     # Home battery — full or empty ETA. Mutually exclusive in practice

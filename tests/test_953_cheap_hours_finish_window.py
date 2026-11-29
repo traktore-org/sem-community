@@ -54,6 +54,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
     solar_bounded_surplus,
     sun_can_still_finish,
 )
+from custom_components.solar_energy_management.coordinator.plan_verdict import PlanVerdict
 from custom_components.solar_energy_management.devices.base import DeviceControlMode
 
 _SC = Path(__file__).resolve().parent.parent / "coordinator" / "surplus_controller.py"
@@ -201,7 +202,8 @@ def _load(device_id="pump", priority=1, min_power=731, *,
 
 
 async def _run(sc, *, cycles=1, daylight_remaining_s, is_night,
-               price_level="cheap", solar_w=78.0, export_w=0.0):
+               price_level="cheap", solar_w=78.0, export_w=0.0,
+               plan_windows=None):
     """The reporter's readings through the coordinator's own surplus line."""
     for _ in range(cycles):
         surplus = solar_bounded_surplus(
@@ -211,7 +213,8 @@ async def _run(sc, *, cycles=1, daylight_remaining_s, is_night,
         await sc.update(
             surplus, price_level=price_level, reclaim_w=0.0,
             battery_priority=100, battery_soc=81.0, battery_reserve_soc=10.0,
-            is_night=is_night, daylight_remaining_s=daylight_remaining_s)
+            is_night=is_night, daylight_remaining_s=daylight_remaining_s,
+            plan_windows=plan_windows)
 
 
 @pytest.mark.unit
@@ -369,6 +372,14 @@ class TestComfortIsExempt:
         # The finish window must not cut a run the joint plan created.
         assert not grid_top_up_defers_to_sun(
             self._dev("willing"), daylight_remaining_s=DAYLIGHT_AT_0752,
+            is_night=False, comfort_block_open=True)
+
+    def test_a_willing_band_without_its_block_still_waits(self):
+        # (#1102) A tank sits in its willing band most of the day. The
+        # state alone is not a banking run: its daily minimum waits for
+        # the sun like any other load's.
+        assert grid_top_up_defers_to_sun(
+            self._dev("willing"), daylight_remaining_s=DAYLIGHT_AT_0752,
             is_night=False)
 
     def test_a_plain_runtime_floor_still_waits(self):
@@ -391,7 +402,10 @@ class TestComfortIsExempt:
         dev.needs_offpeak_activation = False
         dev.get_current_consumption = MagicMock(return_value=731.0)
         sc.register_device(dev)
-        await _run(sc, daylight_remaining_s=DAYLIGHT_AT_0752, is_night=False)
+        # (#1102) a banking run lives in its comfort block
+        await _run(sc, daylight_remaining_s=DAYLIGHT_AT_0752, is_night=False,
+                   plan_windows={dev.device_id: PlanVerdict(
+                       in_block=True, comfort_in_block=True)})
         assert not dev.deactivate.called
         assert dev._offpeak_forced is True
 
@@ -555,9 +569,10 @@ class TestSourceGuards:
         assert "min" in _calls(_func("price_damped_pool"))
 
     def test_the_cheap_hours_pass_consults_the_finish_window(self):
-        # Both halves, in the one function PROD runs: the start gate in the
-        # off-peak activation pass and the force-expiry twin.
-        assert _calls(_func("update")).count("grid_top_up_defers_to_sun") >= 2
+        # (#1335) One engine: layer 1 decides start and stop alike from the
+        # finish window; ``update`` no longer carries a pass of its own.
+        assert "grid_top_up_defers_to_sun" not in _calls(_func("update"))
+        assert "grid_top_up_defers_to_sun" in _calls(_func("compute_load_intent"))
 
     def test_the_intent_path_consults_it_too(self):
         assert "grid_top_up_defers_to_sun" in _calls(
@@ -586,11 +601,12 @@ class TestSourceGuards:
         else:
             raise AssertionError(
                 "the surplus update() is not handed daylight_remaining_s (#953)")
-        # and that helper reads the SAME sun authority is_night_mode does
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) \
-                    and node.name == "_daylight_remaining_s_now":
-                assert "get_sunset_plus_10_time" in _calls(node)
-                break
-        else:
-            raise AssertionError("_daylight_remaining_s_now not found")
+        # and that helper reads the SAME sun authority is_night_mode does —
+        # (#1330) through ``_daylight_frame``, the one reader the plan's
+        # copy of the wait reads too
+        funcs = {n.name: n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef)}
+        assert "_daylight_remaining_s_now" in funcs, \
+            "_daylight_remaining_s_now not found"
+        assert "_daylight_frame" in _calls(funcs["_daylight_remaining_s_now"])
+        assert "get_sunset_plus_10_time" in _calls(funcs["_daylight_frame"])

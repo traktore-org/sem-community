@@ -398,7 +398,10 @@ async def test_async_load_563_inflated_lifetime_keeps_dailies(storage):
 
     The calculator's accumulators live in the DAILY store. A pre-#551
     store holding ×1000-inflated lifetime counters (>100 MWh) must NOT
-    take the day's dailies, monthlies and cost accumulators with it."""
+    take the day's dailies, monthlies and cost accumulators with it.
+    (#1295) The store keeps lifetime totals of any size: a meter can count
+    past 100 MWh. The seed heals an inflated one from its own counter
+    (tests/test_1295_lifetime_above_100_mwh.py)."""
     daily_store = {
         "baselines": {},
         "flow_accumulators": {},
@@ -419,10 +422,11 @@ async def test_async_load_563_inflated_lifetime_keeps_dailies(storage):
     assert d["daily_accumulators"]["solar_2026-07-04"] == 38.2
     assert d["monthly_accumulators"]["solar_2026-07"] == 150.0
     assert d["daily_cost_accumulators"]["cost_2026-07-04"] == 1.31
-    # Only the inflated lifetime entries are gone (re-seeded from hw later)
-    assert "lifetime_solar" not in d["lifetime_accumulators"]
-    assert "lifetime_grid_import" not in d["lifetime_accumulators"]
-    assert d["lifetime_accumulators"]["lifetime_home"] == 55.0
+    # Lifetime totals reach the calculator as saved (#1295)
+    assert d["lifetime_accumulators"] == {
+        "lifetime_solar": 3_200_000.0, "lifetime_grid_import": 640_000.0,
+        "lifetime_home": 55.0,
+    }
 
 
 def test_validate_daily_data_structural_corruption():
@@ -435,3 +439,23 @@ def test_validate_daily_data_negative_daily_clamped():
     data = {"daily_accumulators": {"solar_2026-07-04": -3.5}}
     assert SEMStorage._validate_daily_data(data) is True
     assert data["daily_accumulators"]["solar_2026-07-04"] == 0.0
+
+
+# ──────────────────────────────────────────────
+# Plan overrides (#1085 Part B)
+# ──────────────────────────────────────────────
+
+def test_get_plan_overrides_defaults_empty(storage):
+    assert storage.get_plan_overrides() == {}
+
+
+def test_set_then_get_plan_overrides_round_trips(storage):
+    state = {"charger1": {"action": "skip", "expires_at": "2026-10-29T22:00:00+01:00",
+                          "value": None, "set_at": "2026-10-29T18:00:00+01:00"}}
+    storage.set_plan_overrides(state)
+    assert storage.get_plan_overrides() == state
+    # The top-level dict is new (same shallow-copy contract as
+    # set_energy_plan_state) — a second device added after the fact
+    # does not leak into the stored copy.
+    state["charger2"] = {"action": "force"}
+    assert "charger2" not in storage.get_plan_overrides()

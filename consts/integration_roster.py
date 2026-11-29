@@ -30,7 +30,7 @@ from typing import Any, Dict, Final
 SCHEMA: Final = 1
 
 
-ROSTER_META: Final[Dict[str, Any]] = {'generated_at': '2026-10-28T11:49:57Z', 'sources': {'core_analytics': 'https://analytics.home-assistant.io/data.json', 'core_index': 'https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/generated/integrations.json', 'custom_installs': 'https://analytics.home-assistant.io/custom_integrations.json', 'hacs': 'https://data-v2.hacs.xyz/integration/data.json', 'website': 'https://www.home-assistant.io/integrations.json'}, 'install_floor': 50, 'candidates': 1365, 'kept': 202, 'with_roles': 67, 'roles_mined': 191}
+ROSTER_META: Final[Dict[str, Any]] = {'generated_at': '2026-11-17T11:44:47Z', 'sources': {'core_analytics': 'https://analytics.home-assistant.io/data.json', 'core_index': 'https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/generated/integrations.json', 'custom_installs': 'https://analytics.home-assistant.io/custom_integrations.json', 'hacs': 'https://data-v2.hacs.xyz/integration/data.json', 'website': 'https://www.home-assistant.io/integrations.json'}, 'install_floor': 50, 'candidates': 1365, 'kept': 203, 'with_roles': 75, 'roles_mined': 215}
 
 #: domain -> what the ecosystem says this integration is.
 ROSTER: Final[Dict[str, Dict[str, Any]]] = {
@@ -72,9 +72,9 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'energytariff': {'name': 'EnergyTariff', 'repo': 'epaulsen/energytariff', 'origin': 'hacs', 'installs': 106, 'kind': 'energy', 'kind_from': 'keyword'},
     'energyzero': {'name': 'EnergyZero', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 2205, 'kind': 'energy', 'kind_from': 'keyword'},
     'enpal_webparser': {'name': 'Enpal Solar', 'repo': 'derolli1976/enpal', 'origin': 'hacs', 'installs': 460, 'kind': 'energy', 'kind_from': 'keyword'},
-    'enphase_envoy': {'name': 'Enphase Envoy', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 10437, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
+    'enphase_envoy': {'name': 'Enphase Envoy', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 10437, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'enphase_ev': {'name': 'Enphase Energy', 'repo': 'barneyonline/ha-enphase-energy', 'origin': 'hacs', 'installs': 347, 'kind': 'energy', 'kind_from': 'vocabulary'},
-    'entsoe': {'name': 'ENTSO-e Transparency Platform', 'repo': 'JaccoR/hass-entso-e', 'origin': 'hacs', 'installs': 1515, 'kind': 'energy', 'kind_from': 'keyword'},
+    'entsoe': {'name': 'ENTSO-e Transparency Platform', 'repo': 'JaccoR/hass-entso-e', 'origin': 'hacs', 'installs': 1515, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'envertech_solar': {'name': 'Envertech Solar', 'repo': 'jimmybonesde/envertech_solar', 'origin': 'hacs', 'installs': 165, 'kind': 'energy', 'kind_from': 'keyword'},
     'epex_spot': {'name': 'EPEX Spot', 'repo': 'mampfes/ha_epex_spot', 'origin': 'hacs', 'installs': 3737, 'kind': 'energy', 'kind_from': 'keyword'},
     'ev_charger_modbus': {'name': 'ABL EMH1 EV Charger Modbus', 'repo': 'matfroh/abl_emh1_modbus', 'origin': 'hacs', 'installs': 11, 'kind': 'charger', 'kind_from': 'vocabulary'},
@@ -90,7 +90,8 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'fujitsu_fglair': {'name': 'FGLair', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 245, 'kind': 'other', 'kind_from': 'keyword'},
     'fusion_solar': {'name': 'Fusion Solar', 'repo': 'tijsverkoyen/HomeAssistant-FusionSolar', 'origin': 'hacs', 'installs': 2831, 'kind': 'energy', 'kind_from': 'keyword'},
     'fusionsolarplus': {'name': 'FusionSolarPlus', 'repo': 'JortvanSchijndel/FusionSolarPlus', 'origin': 'hacs', 'installs': 947, 'kind': 'energy', 'kind_from': 'keyword'},
-    'garo_wallbox': {'name': 'Garo Wallbox', 'repo': 'sockless-coding/garo_wallbox', 'origin': 'hacs', 'installs': 108, 'kind': 'charger', 'kind_from': 'vocabulary_name_only'},
+    'garo_wallbox': {'name': 'Garo Wallbox', 'repo': 'sockless-coding/garo_wallbox', 'origin': 'hacs', 'installs': 108, 'kind': 'charger', 'kind_from': 'vocabulary'},
+    'generic': {'name': 'generic', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 35054, 'kind': 'energy', 'kind_from': 'keyword'},
     'geo_home': {'name': 'Geo Home Smart Meter Integration', 'repo': 'mmillmor/geo_home', 'origin': 'hacs', 'installs': 119, 'kind': 'energy', 'kind_from': 'keyword'},
     'givenergy_local': {'name': 'GivEnergy Local', 'repo': 'dewet22/givenergy-hass', 'origin': 'hacs', 'installs': 190, 'kind': 'energy', 'kind_from': 'keyword'},
     'goecharger': {'name': 'go-eCharger', 'repo': 'cathiele/homeassistant-goecharger', 'origin': 'hacs', 'installs': 502, 'kind': 'charger', 'kind_from': 'vocabulary'},
@@ -103,7 +104,7 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'growatt_server': {'name': 'growatt_server', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 4480, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'ha_heliotherm': {'name': 'ha_heliotherm', 'repo': 'mbuchber/ha_heliotherm', 'origin': 'hacs', 'installs': 69, 'kind': 'energy', 'kind_from': 'keyword'},
     'ha_kia_hyundai': {'name': 'Kia/Hyundai/Genesis (USA)', 'repo': 'MarcusTaz/ha_kia_hyundai_USA', 'origin': 'hacs', 'installs': 335, 'kind': 'vehicle', 'kind_from': 'vocabulary'},
-    'heidelberg_energy_control': {'name': 'Heidelberg Energy Control', 'repo': 'Schrolli91/heidelberg_energy_control', 'origin': 'hacs', 'installs': 32, 'kind': 'charger', 'kind_from': 'vocabulary_name_only'},
+    'heidelberg_energy_control': {'name': 'Heidelberg Energy Control', 'repo': 'Schrolli91/heidelberg_energy_control', 'origin': 'hacs', 'installs': 32, 'kind': 'charger', 'kind_from': 'vocabulary'},
     'homematicip_local': {'name': 'Homematic(IP) Local for OpenCCU', 'repo': 'SukramJ/homematicip_local', 'origin': 'hacs', 'installs': 10162, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
     'homewizard': {'name': 'HomeWizard', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 19304, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
     'huawei_solar': {'name': 'Huawei Solar', 'repo': 'wlcrs/huawei_solar', 'origin': 'hacs', 'installs': 6133, 'kind': 'energy', 'kind_from': 'vocabulary'},
@@ -115,7 +116,7 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'keba': {'name': 'Keba Charging Station', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 427, 'kind': 'charger', 'kind_from': 'vocabulary'},
     'kia_uvo': {'name': 'Kia Uvo / Hyundai Bluelink', 'repo': 'Hyundai-Kia-Connect/kia_uvo', 'origin': 'hacs', 'installs': 5987, 'kind': 'appliance', 'kind_from': 'keyword'},
     'kostal_plenticore': {'name': 'Kostal Plenticore Solar Inverter', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 2309, 'kind': 'energy', 'kind_from': 'keyword'},
-    'lambda_heat_pumps': {'name': 'Lambda Heat Pumps', 'repo': 'GuidoJeuken-6512/lambda_heat_pumps', 'origin': 'hacs', 'installs': 276, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
+    'lambda_heat_pumps': {'name': 'Lambda Heat Pumps', 'repo': 'GuidoJeuken-6512/lambda_heat_pumps', 'origin': 'hacs', 'installs': 276, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'lektrico': {'name': 'Lektrico Charging Station', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 159, 'kind': 'other', 'kind_from': 'keyword'},
     'leneda': {'name': 'Leneda', 'repo': 'koosoli/Leneda-integration', 'origin': 'hacs', 'installs': 58, 'kind': 'other', 'kind_from': 'keyword'},
     'luxtronik2': {'name': 'Luxtronik', 'repo': 'BenPru/luxtronik', 'origin': 'hacs', 'installs': 614, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
@@ -183,7 +184,7 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'solaredgeoptimizers': {'name': 'SolarEdge Optimizers Data', 'repo': 'ProudElm/solaredgeoptimizers', 'origin': 'hacs', 'installs': 607, 'kind': 'energy', 'kind_from': 'keyword'},
     'solarfocus': {'name': 'Solarfocus eco manager-touch', 'repo': 'LavermanJJ/home-assistant-solarfocus', 'origin': 'hacs', 'installs': 78, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'solarlog': {'name': 'Solar-Log', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 424, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
-    'solarman': {'name': 'Solarman Integration', 'repo': 'StephanJoubert/home_assistant_solarman', 'origin': 'hacs', 'installs': 10076, 'kind': 'energy', 'kind_from': 'keyword'},
+    'solarman': {'name': 'Solarman', 'repo': 'davidrapan/ha-solarman', 'origin': 'hacs', 'installs': 10076, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'solarwatt_manager': {'name': 'SOLARWATT Manager', 'repo': 'thokaro/solarwatt-manager-homeassistant', 'origin': 'hacs', 'installs': 66, 'kind': 'energy', 'kind_from': 'keyword'},
     'solax': {'name': 'SolaX Power', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 762, 'kind': 'energy', 'kind_from': 'keyword'},
     'solax_cloud_api': {'name': 'Solax Cloud API for Single and Multi Inverter Systems', 'repo': 'NoUsername10/Solax-Cloud-API-for-Home-assistant', 'origin': 'hacs', 'installs': 270, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
@@ -197,7 +198,7 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'solstice_season': {'name': 'Solstice Season', 'repo': 'moerk-o/SolsticeHub', 'origin': 'hacs', 'installs': 77, 'kind': 'energy', 'kind_from': 'keyword'},
     'stiebel_eltron': {'name': 'STIEBEL ELTRON', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 152, 'kind': 'energy', 'kind_from': 'keyword'},
     'stiebel_eltron_http': {'name': 'Stiebel Eltron', 'repo': 'pmq/stiebel-eltron-http', 'origin': 'hacs', 'installs': 59, 'kind': 'energy', 'kind_from': 'keyword'},
-    'stiebel_eltron_isg': {'name': 'Stiebel Eltron ISG', 'repo': 'pail23/stiebel_eltron_isg_component', 'origin': 'hacs', 'installs': 816, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
+    'stiebel_eltron_isg': {'name': 'Stiebel Eltron ISG', 'repo': 'pail23/stiebel_eltron_isg_component', 'origin': 'hacs', 'installs': 816, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'stromligning': {'name': 'Strømligning', 'repo': 'MTrab/stromligning', 'origin': 'hacs', 'installs': 575, 'kind': 'energy', 'kind_from': 'keyword'},
     'subaru': {'name': 'Subaru', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 556, 'kind': 'vehicle', 'kind_from': 'vocabulary'},
     'sungrow': {'name': 'Sungrow iSolarCloud', 'repo': 'KRoperUK/sungrow-hass', 'origin': 'hacs', 'installs': 595, 'kind': 'energy', 'kind_from': 'vocabulary'},
@@ -216,7 +217,7 @@ ROSTER: Final[Dict[str, Dict[str, Any]]] = {
     'thermiq_mqtt': {'name': 'ThermIQ MQTT', 'repo': 'ThermIQ/thermiq_mqtt-ha', 'origin': 'hacs', 'installs': 56, 'kind': 'energy', 'kind_from': 'keyword'},
     'tibber': {'name': 'Tibber', 'repo': 'home-assistant/core', 'origin': 'core', 'installs': 10917, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'tibber_graph': {'name': 'Tibber Graph', 'repo': 'stefanes/tibber-graph', 'origin': 'hacs', 'installs': 259, 'kind': 'other', 'kind_from': 'keyword'},
-    'tibber_prices': {'name': 'Tibber Price Information & Ratings', 'repo': 'jpawlowski/hass.tibber_prices', 'origin': 'hacs', 'installs': 1008, 'kind': 'energy', 'kind_from': 'vocabulary_name_only'},
+    'tibber_prices': {'name': 'Tibber Price Information & Ratings', 'repo': 'jpawlowski/hass.tibber_prices', 'origin': 'hacs', 'installs': 1008, 'kind': 'energy', 'kind_from': 'vocabulary'},
     'toyota': {'name': 'Toyota EU community integration', 'repo': 'pytoyoda/ha_toyota', 'origin': 'hacs', 'installs': 1344, 'kind': 'vehicle', 'kind_from': 'vocabulary'},
     'tuya_heat_pump': {'name': 'Tuya Heat Pump', 'repo': 'Korkuttum/tuya_heat_pump', 'origin': 'hacs', 'installs': 104, 'kind': 'other', 'kind_from': 'keyword'},
     'uconnect': {'name': 'Uconnect', 'repo': 'hass-uconnect/hass-uconnect', 'origin': 'hacs', 'installs': 707, 'kind': 'vehicle', 'kind_from': 'vocabulary'},
@@ -290,10 +291,17 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
         'battery_strategy': {'platform': 'select', 'keys': ('operating_mode',), 'options': ('normal', 'standby')},
         'battery_target_soc': {'platform': 'number', 'keys': ('ac_charge_soc_limit',), 'options': ()},
         'grid_power': {'platform': 'sensor', 'keys': ('grid_power',), 'options': ()},
+        'solar_power': {'platform': 'sensor', 'keys': ('pv_total_power',), 'options': ()},
+    },
+    'enphase_envoy': {
+        'solar_power': {'platform': 'sensor', 'keys': ('current_power_production',), 'options': ()},
     },
     'enphase_ev': {
         'ev_charge_mode': {'platform': 'select', 'keys': ('charge_mode',), 'options': ()},
         'grid_power': {'platform': 'sensor', 'keys': ('site_grid_power',), 'options': ()},
+    },
+    'entsoe': {
+        'import_price': {'platform': 'sensor', 'keys': ('current_price',), 'options': ()},
     },
     'ev_charger_modbus': {
         'ev_current_control': {'platform': 'service', 'keys': ('ev_charger_modbus.set_charging_current',), 'options': (), 'services': {'ev_charger_modbus.set_charging_current': {'fields': ('current',), 'target': 'entity'}}},
@@ -308,6 +316,10 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
         'grid_export_power': {'platform': 'sensor', 'keys': ('power_grid_export',), 'options': ()},
         'grid_import_power': {'platform': 'sensor', 'keys': ('power_grid_import',), 'options': ()},
         'grid_power': {'platform': 'sensor', 'keys': ('power_grid',), 'options': ()},
+        'solar_power': {'platform': 'sensor', 'keys': ('power_photovoltaics',), 'options': ()},
+    },
+    'garo_wallbox': {
+        'ev_current_control': {'platform': 'number', 'keys': ('current_limit',), 'options': ()},
     },
     'goecharger': {
         'ev_current_control': {'platform': 'service', 'keys': ('goecharger.set_max_current',), 'options': (), 'services': {'goecharger.set_max_current': {'fields': ('charger_name', 'max_current'), 'target': None}}},
@@ -325,21 +337,27 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
         'grid_export_power': {'platform': 'sensor', 'keys': ('grid_export_power', 'power_to_grid'), 'options': (), 'exact_only': ('power_to_grid',)},
         'grid_import_power': {'platform': 'sensor', 'keys': ('grid_import_power',), 'options': ()},
         'grid_power': {'platform': 'sensor', 'keys': ('grid_power',), 'options': (), 'exact_only': ('grid_power',)},
+        'solar_power': {'platform': 'sensor', 'keys': ('pv_total_power',), 'options': ()},
     },
     'growatt_server': {
         'battery_charge_limit': {'platform': 'number', 'keys': ('battery_charge_power_limit',), 'options': ()},
         'battery_discharge_limit': {'platform': 'number', 'keys': ('battery_discharge_power_limit',), 'options': ()},
         'battery_force_charge': {'platform': 'switch', 'keys': ('ac_charge',), 'options': ()},
         'battery_target_soc': {'platform': 'number', 'keys': ('battery_charge_soc_limit',), 'options': ()},
+        'solar_power': {'platform': 'sensor', 'keys': ('mix_wattage_pv_all',), 'options': ()},
     },
     'ha_kia_hyundai': {
         'vehicle_range': {'platform': 'sensor', 'keys': ('ev_remaining_range_value', 'total_remaining_range_value'), 'options': ()},
         'vehicle_soc': {'platform': 'sensor', 'keys': ('ev_battery_level',), 'options': ()},
     },
+    'heidelberg_energy_control': {
+        'ev_current_control': {'platform': 'number', 'keys': ('virtual_current',), 'options': ()},
+    },
     'huawei_solar': {
         'battery_capacity_spec': {'platform': 'sensor', 'keys': ('rated_ess_capacity', 'storage_rated_capacity'), 'options': ()},
         'battery_charge_end_soc': {'platform': 'number', 'keys': ('storage_charging_cutoff_capacity',), 'options': ()},
         'battery_charge_limit': {'platform': 'number', 'keys': ('storage_maximum_charging_power',), 'options': ()},
+        'battery_discharge_end_soc': {'platform': 'number', 'keys': ('storage_discharging_cutoff_capacity',), 'options': ()},
         'battery_discharge_limit': {'platform': 'number', 'keys': ('storage_maximum_discharging_power',), 'options': ()},
         'battery_power': {'platform': 'sensor', 'keys': ('battery_charge_discharge_power', 'storage_charge_discharge_power'), 'options': ()},
         'battery_soc': {'platform': 'sensor', 'keys': ('state_of_capacity', 'storage_state_of_capacity'), 'options': (), 'exact_only': ('state_of_capacity',)},
@@ -356,13 +374,18 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
     },
     'idm_heatpump': {
         'battery_soc': {'platform': 'sensor', 'keys': ('battery_soc',), 'options': ()},
+        'heat_pump_heat_energy': {'platform': 'sensor', 'keys': ('total_heat_energy',), 'options': ()},
     },
     'keba': {
         'ev_current_control': {'platform': 'service', 'keys': ('keba.set_current',), 'options': (), 'services': {'keba.set_current': {'fields': ('current',), 'target': None}}},
     },
+    'lambda_heat_pumps': {
+        'heat_pump_heat_energy': {'platform': 'sensor', 'keys': ('compressor_thermal_energy_output_accumulated', 'heating_thermal_energy_total'), 'options': ()},
+    },
     'marstek_venus_energy_manager': {
         'battery_charge_end_soc': {'platform': 'number', 'keys': ('charging_cutoff_capacity',), 'options': ()},
         'battery_charge_limit': {'platform': 'number', 'keys': ('max_charge_power', 'system_max_charge_power'), 'options': (), 'exact_only': ('max_charge_power',)},
+        'battery_discharge_end_soc': {'platform': 'number', 'keys': ('discharging_cutoff_capacity',), 'options': ()},
         'battery_discharge_limit': {'platform': 'number', 'keys': ('max_discharge_power', 'system_max_discharge_power'), 'options': (), 'exact_only': ('max_discharge_power',)},
         'battery_power': {'platform': 'sensor', 'keys': ('battery_power',), 'options': ()},
         'battery_soc': {'platform': 'sensor', 'keys': ('battery_soc',), 'options': ()},
@@ -405,6 +428,8 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
     },
     'powerwall': {
         'battery_capacity_spec': {'platform': 'sensor', 'keys': ('battery_capacity',), 'options': ()},
+        'grid_power': {'platform': 'sensor', 'keys': ('site_instant_power',), 'options': ()},
+        'solar_power': {'platform': 'sensor', 'keys': ('solar_instant_power',), 'options': ()},
     },
     'pysmaplus': {
         'grid_power': {'platform': 'sensor', 'keys': ('grid_power',), 'options': ()},
@@ -420,6 +445,7 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
     'sigen': {
         'battery_charge_end_soc': {'platform': 'number', 'keys': ('plant_charge_cut_off_soc',), 'options': ()},
         'battery_charge_limit': {'platform': 'number', 'keys': ('dc_charger_max_charging_power_limit',), 'options': ()},
+        'battery_discharge_end_soc': {'platform': 'number', 'keys': ('plant_discharge_cut_off_soc',), 'options': ()},
         'battery_discharge_limit': {'platform': 'number', 'keys': ('dc_charger_max_discharging_power_limit',), 'options': ()},
         'ev_current_control': {'platform': 'number', 'keys': ('ac_charger_output_current',), 'options': ()},
     },
@@ -443,7 +469,14 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
         'solar_power': {'platform': 'sensor', 'keys': ('solar_power',), 'options': ()},
     },
     'solarfocus': {
+        'heat_pump_heat_energy': {'platform': 'sensor', 'keys': ('hp_thermal_energy_heating', 'hp_thermal_energy_total'), 'options': ()},
         'solar_power': {'platform': 'sensor', 'keys': ('pv_power',), 'options': ()},
+    },
+    'solarman': {
+        'battery_discharge_limit': {'platform': 'number', 'keys': ('battery_discharging_power',), 'options': (), 'profile': True},
+        'battery_force_charge': {'platform': 'switch', 'keys': ('battery_grid_charging',), 'options': (), 'profile': True},
+        'battery_strategy': {'platform': 'select', 'keys': ('battery_operation_mode', 'energy_pattern', 'work_mode'), 'options': ('Voltage', 'Capacity', 'No Battery', 'Battery First', 'Load First', 'Off', 'On', 'Time of Use'), 'profile': True},
+        'battery_target_soc': {'platform': 'number', 'keys': ('battery_grid_max_charge',), 'options': (), 'profile': True},
     },
     'solis_cloud_control': {
         'battery_charge_end_soc': {'platform': 'number', 'keys': ('battery_max_charge_soc',), 'options': ()},
@@ -454,12 +487,16 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
         'battery_soc': {'platform': 'sensor', 'keys': ('battery_soc',), 'options': ()},
         'grid_power': {'platform': 'sensor', 'keys': ('grid_active_power',), 'options': ()},
     },
+    'stiebel_eltron_isg': {
+        'heat_pump_heat_energy': {'platform': 'sensor', 'keys': ('produced_heating', 'produced_heating_total'), 'options': ()},
+    },
     'subaru': {
         'vehicle_range': {'platform': 'sensor', 'keys': ('ev_range', 'range'), 'options': (), 'exact_only': ('range',)},
         'vehicle_soc': {'platform': 'sensor', 'keys': ('ev_battery_level',), 'options': ()},
     },
     'sungrow': {
         'battery_charge_end_soc': {'platform': 'number', 'keys': ('soc_upper_limit',), 'options': ()},
+        'battery_discharge_end_soc': {'platform': 'number', 'keys': ('soc_lower_limit',), 'options': ()},
         'battery_target_soc': {'platform': 'number', 'keys': ('forced_charging_target_soc_1', 'forced_charging_target_soc_2'), 'options': ()},
     },
     'sunsynk': {
@@ -488,7 +525,11 @@ ROLE_VOCAB: Final[Dict[str, Dict[str, Dict[str, Any]]]] = {
         'grid_export_power': {'platform': 'sensor', 'keys': ('power_flow_to_grid', 'power_production'), 'options': ()},
         'grid_import_power': {'platform': 'sensor', 'keys': ('power', 'power_flow_from_grid'), 'options': (), 'exact_only': ('power',)},
         'grid_power': {'platform': 'sensor', 'keys': ('power_flow_grid',), 'options': ()},
+        'import_price': {'platform': 'sensor', 'keys': ('electricity_price',), 'options': ()},
         'system_size_spec': {'platform': 'sensor', 'keys': ('storage_rated_power',), 'options': ()},
+    },
+    'tibber_prices': {
+        'import_price': {'platform': 'sensor', 'keys': ('current_interval_price',), 'options': ()},
     },
     'toyota': {
         'vehicle_range': {'platform': 'sensor', 'keys': ('battery_range', 'total_range'), 'options': ()},

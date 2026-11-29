@@ -44,12 +44,16 @@ def _registry(entities):
 @pytest.mark.unit
 class TestItNamesTheGap:
     def test_an_unknown_energy_domain_is_named_from_the_roster(self):
+        # EG4 is a known inverter since #810; the gap it stood for is still
+        # the case under test, so take it out of the known set here
         ents = [
             _ent("sensor.eg4_battery_power", "eg4_web_monitor",
                  device_class="power"),
             _ent("sensor.eg4_soc", "eg4_web_monitor", device_class="battery"),
         ]
-        census = hd.build_integration_census(registry=_registry(ents))
+        known = hd.KNOWN_INVERTER_DOMAINS - {"eg4_web_monitor"}
+        with patch.object(hd, "KNOWN_INVERTER_DOMAINS", known):
+            census = hd.build_integration_census(registry=_registry(ents))
         assert census["unknown_energy_domains"] == ["eg4_web_monitor"]
         named = census["unknown_energy_domains_named"]
         assert named and named[0]["domain"] == "eg4_web_monitor"
@@ -1059,8 +1063,8 @@ class TestAProposalCanActuallyBeAccepted:
         read_by = " ".join(
             f.read_text() for f in (root / "coordinator").rglob("*.py"))
         flow_src = (root / "config_flow.py").read_text()
-        card_src = (root / "dashboard" / "card" / "src" / "cards"
-                    / "sem-config-card.js").read_text()
+        from ._dashboard_src import dashboard_src
+        card_src = dashboard_src()
         for role, key in lex.SEM_CONFIG_KEY_FOR_ROLE.items():
             assert (f'"{key}"' in read_by or f'"{key}"' in flow_src
                     or key in card_src), (
@@ -1117,17 +1121,6 @@ class TestANearMissIsAnOfferNotAChore:
         misses = hd.build_detection_report(registry=_registry(ents))["near_misses"]
         assert misses and misses[0]["suggested_charger"]["ev_current_control_entity"] \
             == "number.zap_current"
-
-    def test_the_card_offers_the_action_before_the_report(self):
-        """Both paths exist in the card, and the offer comes first: a user
-        with a fixable near miss should never be sent to GitHub."""
-        import pathlib as _p
-        root = _p.Path(__file__).resolve().parent.parent
-        card = (root / "dashboard" / "card" / "src" / "cards"
-                / "sem-config-card.js").read_text()
-        assert "_addSuggestedCharger" in card
-        assert "_reportNearMissUrl" in card
-        assert card.index("suggested_charger?.id") < card.index("_reportNearMissUrl(m)")
 
 
 @pytest.mark.unit

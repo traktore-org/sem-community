@@ -29,6 +29,12 @@ Issues filed today:
   * ``power_sensor_not_found_<source>`` — the Energy Dashboard counts the
     grid, solar or battery in kWh and SEM found no power sensor for it
     (#1188). Cleared the cycle a sensor is found.
+  * ``half_grid_pair`` — only the grid import power sensor is set, export
+    reads 0 W, and the export counter moved (#1238). Cleared the cycle the
+    import half is no longer read alone.
+  * ``unseen_power_row_<kind>`` — a second inverter or battery whose counter
+    SEM set aside gained kWh that the power SEM reads does not explain
+    (#1236). Cleared when no counter is set aside any more.
 
 The legacy log-channel feedback ("the solar_energy_management
 component should handle unavailability gracefully instead of
@@ -242,6 +248,16 @@ _ENTITY_ID_RE = re.compile(
 #: tests/test_831_repair_next_step.py — every anchor must resolve to a real
 #: heading, the #219 lesson shape.
 _DOCS_ANCHORS = {
+    # (#1362) a hold by select would charge the battery from the grid
+    "battery_hold_would_charge": "holding-the-battery-would-charge-it-from-the-grid",
+    # (#1417) devices that share one meter carry different prices
+    "shared_meter_two_prices": "one-meter-shows-two-prices",
+    # (#1369) the tank draws power but does not warm
+    "heater_no_rise": "the-hot-water-tank-draws-power-but-does-not-warm",
+    # (#1369) the user's stop sits below the Legionella target
+    "legionella_below_stop": "legionella-cycle-not-running",
+    # (#1396) the tank's own maximum is below the Legionella target
+    "legionella_above_unit_max": "legionella-cycle-not-running",
     "sensor_unavailable": "a-configured-sensor-is-unavailable",
     # (#900) the options wizard pinned a brand install to the generic adapter
     "battery_platform_pinned_generic": "the-battery-platform-is-pinned-to-generic",
@@ -257,6 +273,11 @@ _DOCS_ANCHORS = {
     "power_sensor_not_found": "sem-found-no-power-sensor",
     # (#1226) …for one inverter or battery, beside others that read
     "power_sensor_not_found_unit": "sem-found-no-power-sensor",
+    "power_sensor_not_found_fixable": "sem-found-no-power-sensor",
+    # (#1238) only the grid import sensor is set; the export counter moves
+    "half_grid_pair": "sem-does-not-see-your-grid-export",
+    # (#1236) a second inverter or battery's kWh is not inside the power read
+    "unseen_power_row": "sem-does-not-see-all-your-solar-or-battery-power",
     # (#935) files from an install that came before this one
     "previous_install_leftovers": "files-from-a-previous-sem-install",
     "sensor_stale": "a-sensor-stopped-updating-stale",
@@ -271,6 +292,8 @@ _DOCS_ANCHORS = {
     "charger_control_entity_broken": "a-charger-control-entity-is-broken",
     # (#915) a battery control SEM wrote never reflected the value
     "battery_control_write_not_taken": "a-battery-control-write-is-not-taken",
+    # (#1346) the grid-charge select cannot be put back: its old option is gone
+    "charge_select_stuck": "the-grid-charge-select-is-still-on",
     # KEBA has a dedicated deep-dive doc — richer than a troubleshooting
     # section, so the builder serves it whole (a full URL passes through).
     "keba_failsafe_active":
@@ -302,6 +325,10 @@ _DOCS_ANCHORS = {
         "a-load-is-set-to-current-control-but-its-entity-is-in-watts",
     # (#896) The peak is driven by a load SEM does not control.
     "load_shed_futile": "the-grid-peak-is-driven-by-a-load-sem-does-not-control",
+    # (#1419) Old automatically found loads, dropped at upgrade.
+    "old_found_loads_removed": "sem-no-longer-uses-old-automatically-found-devices",
+    # (#1419) A device SEM knew is a security device and left alone now.
+    "security_devices_not_used": "sem-leaves-security-devices-alone",
 }
 
 
@@ -449,6 +476,74 @@ def raise_split_grid_rejected(hass: HomeAssistant, *, import_entity, export_enti
         _LOGGER.debug("issue_registry.create (split_grid_rejected) failed: %s", e)
 
 
+def raise_half_grid_pair(hass: HomeAssistant, *, import_entity, export_entity) -> None:
+    """(#1238) Only the grid IMPORT power sensor is set, so export reads 0 W,
+    and the export counter shows that power went to the grid. Non-persistent:
+    the reader proves it again after every start."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="half_grid_pair",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="half_grid_pair",
+            learn_more_url=next_step_url("docs", "half_grid_pair", **_versions(hass)),
+            translation_placeholders={
+                "import_entity": str(import_entity or "—"),
+                "export_entity": str(export_entity or "—"),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create (half_grid_pair) failed: %s", e)
+
+
+def clear_half_grid_pair(hass: HomeAssistant) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "half_grid_pair")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete (half_grid_pair) failed: %s", e)
+
+
+def _unseen_row_issue_id(kind: str) -> str:
+    return f"unseen_power_row_{kind}"
+
+
+def raise_unseen_power_row(hass: HomeAssistant, kind: str, *,
+                           energy_entity, power_entity) -> None:
+    """(#1236) A counter SEM set aside (its device is read already, or a link
+    SEM cannot place may hold it) gained kWh that the power SEM reads does
+    not explain. Said, not fixed: a second power sensor could count the same
+    watts twice. Non-persistent: the reader proves it again after a start."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id=_unseen_row_issue_id(kind),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="unseen_power_row",
+            learn_more_url=next_step_url("docs", "unseen_power_row", **_versions(hass)),
+            translation_placeholders={
+                "energy_entity": str(energy_entity or "—"),
+                "power_entity": str(power_entity or "—"),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create (unseen_power_row_%s) failed: %s",
+                      kind, e)
+
+
+def clear_unseen_power_row(hass: HomeAssistant, kind: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _unseen_row_issue_id(kind))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete (unseen_power_row_%s) failed: %s",
+                      kind, e)
+
+
 def clear_split_grid_guessed(hass: HomeAssistant) -> None:
     """Retire BOTH grid-guess notices — the question is settled."""
     for issue_id in ("split_grid_guessed", "split_grid_rejected"):
@@ -468,7 +563,8 @@ def _power_not_found_issue_id(source: str) -> str:
 
 
 def raise_power_sensor_not_found(hass: HomeAssistant, source: str, *,
-                                 energy_entity, beside: bool = False) -> bool:
+                                 energy_entity, beside: bool = False,
+                                 rows=None) -> bool:
     """(#1188) The Energy Dashboard counts this source in kWh, and SEM found
     no power sensor for it, so the source reads 0 W. Until now one log line
     said so. Non-persistent: the reader asks again after every start.
@@ -478,23 +574,34 @@ def raise_power_sensor_not_found(hass: HomeAssistant, source: str, *,
     Dashboard only: the Config card pick stands for the whole source, so it
     would drop the units that read.
 
+    (#1256) ``rows``: for a battery, every battery entity that is gone
+    (``battery_sensor_check.battery_problems``). When SEM can re-point one,
+    the Repair is fixable: its flow lets the user pick each replacement.
+
     True when the Repair was filed, so the caller tries again when not."""
     tr_key = "power_sensor_not_found"
     if beside:
         tr_key = "power_sensor_not_found_unit"
+    fixable = bool(rows) and any(r.get("editable") for r in rows)
+    placeholders = {"energy_entity": str(energy_entity or "—")}
+    data = None
+    if fixable:
+        tr_key = "power_sensor_not_found_fixable"
+        placeholders["missing"] = "\n".join(
+            f"- {r.get('entity') or r.get('label')}" for r in rows)
+        data = {"rows": [dict(r) for r in rows], "placeholders": dict(placeholders)}
     try:
         ir.async_create_issue(
             hass,
             domain=DOMAIN,
             issue_id=_power_not_found_issue_id(source),
-            is_fixable=False,
+            is_fixable=fixable,
             is_persistent=False,
             severity=ir.IssueSeverity.ERROR,
             translation_key=tr_key,
             learn_more_url=next_step_url("docs", tr_key, **_versions(hass)),
-            translation_placeholders={
-                "energy_entity": str(energy_entity or "—"),
-            },
+            translation_placeholders=placeholders,
+            data=data,
         )
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.create (power_sensor_not_found_%s) "
@@ -678,6 +785,41 @@ def clear_charger_failsafe_suspected(hass: HomeAssistant, device_id: str) -> Non
         ir.async_delete_issue(hass, DOMAIN, _failsafe_issue_id(device_id))
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete failed for %s: %s", device_id, e)
+
+
+def _hold_charges_issue_id(entity_id: str) -> str:
+    return f"battery_hold_would_charge_{entity_id}"
+
+
+def raise_battery_hold_would_charge(hass: HomeAssistant, entity_id: str, *,
+                                    hold_entity: str, state: str) -> None:
+    """(#1362) SEM holds the battery with a mode select, but the charge
+    source shows an option that lets the inverter charge from the grid in
+    that mode, and no option is surely without the grid. SEM does not hold;
+    the user picks the charge source. Clears itself once a hold can run."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN,
+            issue_id=_hold_charges_issue_id(entity_id),
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="battery_hold_would_charge",
+            translation_placeholders={
+                "entity_id": entity_id, "hold_entity": hold_entity,
+                "state": str(state),
+            },
+            learn_more_url=next_step_url(
+                "docs", "battery_hold_would_charge", **_versions(hass)),
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create failed for %s: %s", entity_id, e)
+
+
+def clear_battery_hold_would_charge(hass: HomeAssistant, entity_id: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _hold_charges_issue_id(entity_id))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
 
 
 def _battery_force_discharge_issue_id(entity_id: str) -> str:
@@ -1147,6 +1289,48 @@ def clear_load_shed_futile(hass: HomeAssistant) -> None:
         _LOGGER.debug("issue_registry.delete load_shed_futile failed: %s", e)
 
 
+def raise_old_found_loads_removed(hass: HomeAssistant, names: list) -> None:
+    """(#1419) Old builds found loads by name (any ``switch.*`` next to a
+    power sensor) and stored them. Nobody could see or set them, and the peak
+    shed switched them off — a camera's "enabled" switch among them. They
+    are not loaded any more; this names them once so a wanted one can be
+    added back with Add a device."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="old_found_loads_removed",
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="old_found_loads_removed",
+            learn_more_url=next_step_url("docs", "old_found_loads_removed", **_versions(hass)),
+            translation_placeholders={"names": ", ".join(str(n) for n in names)},
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create old_found_loads_removed failed: %s", e)
+
+
+def raise_security_devices_not_used(hass: HomeAssistant, names: list) -> None:
+    """(#1419) Devices SEM listed or controlled before are security devices
+    (a camera, alarm panel, siren or the device's own lock). SEM leaves them
+    alone now; this names them so nothing disappears silently."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="security_devices_not_used",
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="security_devices_not_used",
+            learn_more_url=next_step_url("docs", "security_devices_not_used", **_versions(hass)),
+            translation_placeholders={"names": ", ".join(str(n) for n in names)},
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create security_devices_not_used failed: %s", e)
+
+
 def raise_no_forecast_integration(hass: HomeAssistant) -> None:
     """File a repair when SEM has been running without a usable
     solar-forecast integration for long enough that the user
@@ -1414,6 +1598,11 @@ def clear_orphan_hot_water_repairs(
                 eid = issue_id[len("hot_water_temperature_sensor_unavailable_"):]
                 if eid not in keep_temp:
                     candidates.append(issue_id)
+            elif (issue_id.startswith("heater_no_rise_")
+                  or issue_id.startswith("legionella_below_stop_")
+                  or issue_id.startswith("legionella_above_unit_max_")) and not keep_entity:
+                # (#1369) no tank left in the settings: nothing to warm
+                candidates.append(issue_id)
         for issue_id in candidates:
             try:
                 ir.async_delete_issue(hass, DOMAIN, issue_id)
@@ -1735,6 +1924,39 @@ def clear_battery_control_write_not_taken(hass: HomeAssistant, entity_id: str) -
         _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
 
 
+def _charge_select_issue_id(entity_id: str) -> str:
+    return f"charge_select_stuck_{entity_id}"
+
+
+def raise_charge_select_stuck(hass: HomeAssistant, *, entity: str,
+                              option: str) -> None:
+    """(#1346) SEM started a grid charge through a select and cannot put it
+    back: the option the select showed before is no longer listed. Three
+    failed stops in a row on one list; the user sets it back by hand."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id=_charge_select_issue_id(entity),
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="charge_select_stuck",
+            learn_more_url=next_step_url(
+                "docs", "charge_select_stuck", **_versions(hass)),
+            translation_placeholders={"entity": entity, "option": str(option)},
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create failed for %s: %s", entity, e)
+
+
+def clear_charge_select_stuck(hass: HomeAssistant, entity_id: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _charge_select_issue_id(entity_id))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
+
+
 def clear_charger_control_entity_broken(
     hass: HomeAssistant, device_id: str, entity_id: str,
 ) -> None:
@@ -1817,9 +2039,11 @@ _ORPHAN_SWEPT_ISSUE_IDS = {
     "read": (_sensor_issue_id, _stale_issue_id),
     "battery": (
         _battery_write_issue_id,
+        _charge_select_issue_id,
         _battery_force_discharge_issue_id,
         _operating_mode_issue_id,
         _work_mode_issue_id,
+        _hold_charges_issue_id,      # (#1362) the charge select
     ),
     "device": (_actuation_issue_id,),
 }
@@ -1951,3 +2175,124 @@ def clear_external_write_seen(hass: HomeAssistant, device: str) -> None:
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete (external_write_seen_%s) "
                       "failed: %s", device, e)
+
+
+def _heater_issue_id(tank_id: str) -> str:
+    return f"heater_no_rise_{tank_id}"
+
+
+def raise_heater_no_rise(hass: HomeAssistant, tank_id: str, *, name: str,
+                         minutes: int, temp_c: float) -> None:
+    """(#1369) The tank drew power for ``minutes`` and did not warm."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=_heater_issue_id(tank_id),
+            is_fixable=False, is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="heater_no_rise",
+            learn_more_url=next_step_url("docs", "heater_no_rise", **_versions(hass)),
+            translation_placeholders={
+                "name": name, "minutes": str(minutes), "temp": f"{temp_c:.1f}"},
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create failed for heater %s: %s", tank_id, e)
+
+
+def clear_heater_no_rise(hass: HomeAssistant, tank_id: str) -> None:
+    """(#1369) A later run warmed the tank: the fault is gone."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _heater_issue_id(tank_id))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed for heater %s: %s", tank_id, e)
+
+
+def _legionella_stop_issue_id(tank_id: str) -> str:
+    return f"legionella_below_stop_{tank_id}"
+
+
+def raise_legionella_below_stop(hass: HomeAssistant, tank_id: str, *, name: str,
+                                stop_c: float, target_c: float) -> None:
+    """(#1369) A due Legionella run was skipped: the user's own stop on the
+    tank's temperature sits below the Legionella target."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=_legionella_stop_issue_id(tank_id),
+            is_fixable=False, is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="legionella_below_stop",
+            learn_more_url=next_step_url("docs", "legionella_below_stop", **_versions(hass)),
+            translation_placeholders={
+                "name": name, "stop": f"{stop_c:.0f}", "target": f"{target_c:.0f}"},
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create failed for legionella stop %s: %s", tank_id, e)
+
+
+def _legionella_max_issue_id(tank_id: str) -> str:
+    return f"legionella_above_unit_max_{tank_id}"
+
+
+def raise_legionella_above_unit_max(hass: HomeAssistant, tank_id: str, *,
+                                    name: str, max_c: float,
+                                    target_c: float) -> None:
+    """(#1396) The tank accepts at most ``max_c``, below the Legionella
+    target: SEM heats to the maximum, which may not disinfect the tank."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=_legionella_max_issue_id(tank_id),
+            is_fixable=False, is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="legionella_above_unit_max",
+            learn_more_url=next_step_url("docs", "legionella_above_unit_max", **_versions(hass)),
+            translation_placeholders={
+                "name": name, "max": f"{max_c:.0f}", "target": f"{target_c:.0f}"},
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create failed for legionella max %s: %s", tank_id, e)
+
+
+def clear_legionella_above_unit_max(hass: HomeAssistant, tank_id: str) -> None:
+    """(#1396) The target fits the tank again (or no maximum is known)."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _legionella_max_issue_id(tank_id))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed for legionella max %s: %s", tank_id, e)
+
+
+def clear_legionella_below_stop(hass: HomeAssistant, tank_id: str) -> None:
+    """(#1369) The stop no longer blocks the run (raised, removed, or the
+    target lowered): the repair is gone."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _legionella_stop_issue_id(tank_id))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed for legionella stop %s: %s", tank_id, e)
+
+
+def _shared_meter_issue_id(meter: str) -> str:
+    return "shared_meter_two_prices_" + "".join(
+        ch if ch.isalnum() else "_" for ch in str(meter).lower())
+
+
+def raise_shared_meter_two_prices(hass: HomeAssistant, meter: str, *,
+                                  devices: str, used: str) -> None:
+    """(#1417) Devices that share one own meter carry different prices. One
+    meter has one price: SEM uses the first device's for all of them."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=_shared_meter_issue_id(meter),
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="shared_meter_two_prices",
+            learn_more_url=next_step_url("docs", "shared_meter_two_prices", **_versions(hass)),
+            translation_placeholders={"meter": str(meter), "devices": devices,
+                                      "used": used},
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create (shared_meter_two_prices): %s", e)
+
+
+def clear_shared_meter_two_prices(hass: HomeAssistant, meter: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _shared_meter_issue_id(meter))
+    except Exception:  # noqa: BLE001
+        pass

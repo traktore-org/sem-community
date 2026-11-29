@@ -395,11 +395,10 @@ class TestConfigSurface:
         assert not missing, missing
 
     def test_config_card_renders_the_toggle(self):
-        src = (
-            _ROOT / "dashboard" / "card" / "src" / "cards" / "sem-config-card.js"
-        ).read_text()
-        assert "'peak_limit_unlimited'" in src
-        assert "config_lm_unlimited_value" in src
+        from ._dashboard_src import dashboard_src
+        src = dashboard_src()
+        assert "peak_limit_unlimited" in src
+        assert "peak_q_choice_none" in src       # the "No limit" answer
 
     def test_bundle_is_rebuilt(self):
         """Deploy scripts only rsync — an un-rebuilt bundle ships the old

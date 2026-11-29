@@ -59,15 +59,24 @@ def _ids(hass):
 #: Every Repair keyed on one thing (an entity, a device, a contact) → what
 #: clears it once that thing leaves SEM. A new keyed Repair must answer.
 KEYED = {
+    "raise_shared_meter_two_prices":
+        "#1417: the coordinator clears it when the meter's devices agree or "
+        "it is no longer shared; the Repair is non-persistent, a restart drops it",
     "raise_sensor_unavailable": "#1140 sweep: the entities the reader reads",
     "raise_sensor_stale": "#1140 sweep: the entities the reader reads",
     "raise_battery_control_write_not_taken":
         "#1140 sweep: the battery entities the config names",
     "raise_battery_force_discharge_unsupported":
         "#1140 sweep: the battery entities the config names",
+    "raise_charge_select_stuck":
+        "#1140 sweep: the battery entities the config names (the charge "
+        "select, #1346)",
     "raise_battery_operating_mode_unexpected":
         "#1140 sweep: the battery entities the config names (non-persistent, "
         "but an options reload keeps it)",
+    "raise_battery_hold_would_charge":
+        "#1140 sweep: the battery entities the config names (the charge "
+        "select); the hold clears it once the source takes no grid (#1362)",
     "raise_deye_system_work_mode_invalid":
         "#1140 sweep: the battery entities the config names (non-persistent, "
         "but an options reload keeps it)",
@@ -86,6 +95,15 @@ KEYED = {
         "clear_orphan_hot_water_repairs, once per coordinator (#454)",
     "raise_hot_water_temperature_sensor_unavailable":
         "clear_orphan_hot_water_repairs, once per coordinator (#454)",
+    "raise_legionella_below_stop":
+        "cleared the cycle the stop no longer blocks the run; "
+        "clear_orphan_hot_water_repairs once no tank is configured (#1369)",
+    "raise_legionella_above_unit_max":
+        "cleared the cycle the target fits the tank's maximum; "
+        "clear_orphan_hot_water_repairs once no tank is configured (#1396)",
+    "raise_heater_no_rise":
+        "clear_orphan_hot_water_repairs once no tank is configured; a warming "
+        "run clears it, also after a restart (#1369)",
     "raise_external_write_seen":
         "keyed on the device (charger:<id> or battery); every known device is "
         "cleared each cycle its writes stop or its mode is not observe "
@@ -94,6 +112,10 @@ KEYED = {
         "keyed on the fixed source (grid/solar/battery); each is cleared the "
         "cycle the dashboard read finds its sensor or stops counting it "
         "(#1188), and a restart drops the non-persistent Repair",
+    "raise_unseen_power_row":
+        "keyed on the fixed kind (solar/battery); cleared on a reader's "
+        "first look and every cycle nothing is left alone (#1236), and a "
+        "restart drops the non-persistent Repair",
     "raise_heat_pump_contact_values_missing":
         "keyed on the fixed slot (relay1/relay2), and both slots are cleared "
         "every cycle their contact is complete or gone (#801)",
@@ -111,9 +133,14 @@ RAISE = {
             h, entity_id=x, wanted="1 W", seen="0 W", strikes=3))),
     "raise_battery_force_discharge_unsupported": ("battery", lambda h, x: (
         ri.raise_battery_force_discharge_unsupported(h, x, error="e"))),
+    "raise_charge_select_stuck": ("battery", lambda h, x: (
+        ri.raise_charge_select_stuck(h, entity=x, option="o"))),
     "raise_battery_operating_mode_unexpected": ("battery", lambda h, x: (
         ri.raise_battery_operating_mode_unexpected(
             h, x, mode="fully_fed_to_grid", expected="self"))),
+    "raise_battery_hold_would_charge": ("battery", lambda h, x: (
+        ri.raise_battery_hold_would_charge(
+            h, x, hold_entity="select.mode", state="Solar and mains"))),
     "raise_deye_system_work_mode_invalid": ("battery", lambda h, x: (
         ri.raise_deye_system_work_mode_invalid(h, x, reason="r"))),
     "raise_charger_actuation_failed": ("device", lambda h, x: (

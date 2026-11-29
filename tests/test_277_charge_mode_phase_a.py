@@ -13,8 +13,9 @@ Phase A is purely additive:
 
 These tests pin the four moving pieces:
   1. ``_derive_charge_mode`` — the migration's decision tree
-  2. ``SEMPerChargerSelect`` options behaviour (Q1: hide
-     ``solar_plus_cheap`` when no dynamic tariff)
+  2. ``SEMPerChargerSelect`` options behaviour (Q1 hid
+     ``solar_plus_cheap`` with no dynamic tariff; since #885 it is always
+     listed and greyed when the tariff has no cheap hours, #1385)
   3. The full migration loop in ``async_migrate_entry``
   4. ``_effective_charge_mode_for`` equivalence (stored vs derived)
 """
@@ -166,7 +167,8 @@ def _build_charge_mode_select(
 
 
 class TestChargeModeOptions:
-    """Q1: ``solar_plus_cheap`` only appears when tariff_mode == 'dynamic'."""
+    """Q1, then #885 and #1385: ``solar_plus_cheap`` is always listed; the
+    tariff says whether it can be picked."""
 
     def test_solar_plus_cheap_always_listed_gate_moved_to_attribute(self):
         """(#885 matrix, decision 3) supersedes the #277 Q1 HIDE rule.
@@ -179,17 +181,37 @@ class TestChargeModeOptions:
         """
         for tariff_mode in ("static", "calendar", "dynamic"):
             sel = _build_charge_mode_select(tariff_mode=tariff_mode)
-            assert "solar_plus_cheap" in sel.options, tariff_mode
-            assert set(sel.options) == set(EV_CHARGE_MODES.keys()), tariff_mode
+            # (#1381 S9) the four user modes, all listed on every tariff
+            assert "sun_tariff" in sel.options, tariff_mode
+            assert sel.options == ["sun", "sun_tariff", "now", "off"], tariff_mode
 
     def test_the_tariff_gate_now_lives_on_the_attribute(self):
+        # (#1385) The tariff answers, not its mode name: a one-price static
+        # tariff and a calendar with no peak block have no cheap hours; a
+        # dynamic one has. A calendar with two rates is in
+        # test_1385_schedule_tariff_cheap_mode.py.
+        from custom_components.solar_energy_management.tariff.calendar_provider import (
+            CalendarTariffProvider,
+        )
+        from custom_components.solar_energy_management.tariff.tariff_provider import (
+            DynamicTariffProvider, StaticTariffProvider,
+        )
+        providers = {
+            "static": StaticTariffProvider(peak_rate=0.3, off_peak_rate=0.3),
+            "calendar": CalendarTariffProvider(MagicMock(), rules=[]),
+            "dynamic": DynamicTariffProvider.__new__(DynamicTariffProvider),
+        }
         for tariff_mode, avail in (("static", False), ("calendar", False),
                                    ("dynamic", True)):
             sel = _build_charge_mode_select(tariff_mode=tariff_mode)
+            sel.coordinator._tariff_provider = providers[tariff_mode]
             a = sel.extra_state_attributes
             assert a is not None, tariff_mode
             assert a.get("tariff_available") is avail, (tariff_mode, a)
-            assert "solar_plus_cheap" in a.get("modes_needing_tariff", []), a
+            # (#1411) "Solar + tariff" works on one price too: the grid's
+            # "At least" at night and the thin-sun rule by day. No mode
+            # needs cheap hours any more, so the card disables none.
+            assert a.get("modes_needing_tariff") == [], a
 
     def test_valid_value_set_always_full(self):
         """Universe of valid values is always the 5 — only the UI list
@@ -197,7 +219,9 @@ class TestChargeModeOptions:
         install must stay readable so a re-enable of tariff restores
         the mode automatically rather than silently resetting."""
         sel = _build_charge_mode_select(tariff_mode="static")
-        assert sel._valid_value_set() == set(EV_CHARGE_MODES.keys())
+        # (#1381 S9) the four user modes plus the six stored names (aliases)
+        assert sel._valid_value_set() == set(EV_CHARGE_MODES.keys()) | {
+            "sun", "sun_tariff", "now"}
 
     def test_stored_solar_plus_cheap_survives_losing_the_tariff(self):
         """User had dynamic tariff + ``solar_plus_cheap`` mode, then
@@ -222,10 +246,11 @@ class TestChargeModeOptions:
         # degrades gracefully (its day path delegates to solar_only when
         # no cheap window is in effect). The original point of this test
         # survives below: stored intent is never silently rewritten.
-        assert "solar_plus_cheap" in sel.options
-        assert sel.current_option == "solar_plus_cheap"
-        # Stored intent preserved — Phase B must read this, not current_option
-        assert sel._value == "solar_plus_cheap"
+        # (#1381 S9) shown as its user mode; the stored strategy is never
+        # rewritten by a read (the select writes only on a user's pick)
+        assert "sun_tariff" in sel.options
+        assert sel.current_option == "sun_tariff"
+        assert sel.coordinator.config["ev_chargers"][0]["charge_mode"] == "solar_plus_cheap"
 
 
 # ──────────────────────────────────────────────────────────────────────

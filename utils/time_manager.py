@@ -4,7 +4,8 @@ This module handles all time-related calculations including sunrise/sunset,
 night mode detection, night end time, and meter day calculations.
 
 Key methods:
-- is_night_mode(): sunset+10 (or 20:30) until sunrise (or 07:00)
+- is_night_mode(): sunset + user offset (default 30 min; 20:30 without a sun
+  reading) until sunrise (or 07:00)
 - get_night_end_time(): min(sunrise, 07:00) — used by latest-start planning
 - get_current_meter_day_sunrise_based(): daily bucket boundary for energy tracking
 """
@@ -25,7 +26,7 @@ class TimeManager:
 
     Handles:
     - Sunrise/sunset times from Home Assistant sun integration
-    - Night mode detection (sunset-based with configurable floor/ceiling)
+    - Night mode detection (sunset plus a user offset, with a morning ceiling)
     - Night window duration and sufficiency checks
     - Sunrise-based meter day calculations for daily energy tracking
     """
@@ -62,17 +63,59 @@ class TimeManager:
         # exactly that minute), but the sequence is unambiguous.
         self._night_ended_on = None
 
-    def _get_night_earliest_start(self) -> str:
-        """Get the floor for night start as HH:MM.
+    def _get_night_start_offset_min(self) -> int:
+        """Minutes after sunset the night window opens (#1318).
 
-        Reads from config `night_earliest_start` (float hours, e.g., 20.5 = 20:30).
-        Default: 20:30.
+        Reads config ``night_start_offset_min`` (0..400, default 30).
         """
-        from ..consts.core import DEFAULT_NIGHT_EARLIEST_START
-        hours = self._config.get("night_earliest_start", DEFAULT_NIGHT_EARLIEST_START)
-        h = int(hours)
-        m = int((hours - h) * 60)
-        return f"{h:02d}:{m:02d}"
+        from ..consts.core import DEFAULT_NIGHT_START_OFFSET_MIN
+        try:
+            offset = int(float(self._config.get(
+                "night_start_offset_min", DEFAULT_NIGHT_START_OFFSET_MIN)))
+        except (TypeError, ValueError):
+            offset = DEFAULT_NIGHT_START_OFFSET_MIN
+        return max(0, min(400, offset))
+
+    def _sunset_datetime(self):
+        """The next sunset as a local datetime, or None when the sun
+        integration does not answer. After today's sunset this is
+        tomorrow's; the callers only read its clock time, which is the
+        same within a minute, so no day correction (and no day-boundary
+        read, #645) is needed here.
+        """
+        try:
+            sun_state = self.hass.states.get("sun.sun")
+            if sun_state and sun_state.attributes:
+                next_setting = sun_state.attributes.get("next_setting")
+                if next_setting:
+                    if isinstance(next_setting, str):
+                        next_setting = datetime.fromisoformat(
+                            next_setting.replace('Z', '+00:00'))
+                    return dt_util.as_local(next_setting)
+        except Exception as e:  # noqa: BLE001 — unreadable sun = no reading
+            _LOGGER.debug(f"Could not get sunset datetime: {e}")
+        return None
+
+    def get_night_start_time(self) -> str:
+        """The night window's start as HH:MM (#1318): sunset plus the user's
+        offset, in every season. A start that would pass midnight is held
+        at 23:59 — the window is compared as HH:MM strings, so a start on
+        the next day would read as the night's end.
+
+        Records the source on ``self._last_sunset_source`` (#424):
+        ``sun_integration`` / ``fallback_default``. Without a sun reading
+        the start is "20:30", the old fixed floor, so a missing sun
+        integration never opens the night at noon.
+        """
+        sunset = self._sunset_datetime()
+        if sunset is None:
+            self._last_sunset_source = "fallback_default"
+            return "20:30"
+        self._last_sunset_source = "sun_integration"
+        start = sunset + timedelta(minutes=self._get_night_start_offset_min())
+        if start.date() > sunset.date():
+            return "23:59"
+        return start.strftime("%H:%M")
 
     def _get_night_latest_end(self) -> str:
         """Get the ceiling for night end as HH:MM.
@@ -90,11 +133,13 @@ class TimeManager:
         """Determine if we're in night mode based on sunrise/sunset.
 
         Night mode is defined as:
-        - From max(sunset+10, earliest_start) until min(sunrise, latest_end)
+        - From sunset + ``night_start_offset_min`` (default 30, #1318)
+          until min(sunrise, latest_end)
 
-        The earliest_start floor (default 20:30) prevents night mode during
-        daytime. The latest_end ceiling (default 07:00) stops night charging
-        even if sunrise is later in winter.
+        The start follows the sun in every season; a fixed 20:30 floor used
+        to hold the winter start back by hours. The latest_end ceiling
+        (default 07:00) stops night charging even if sunrise is later in
+        winter.
 
         Records the branch on ``self._last_night_window_path`` (#424):
         ``pre_midnight_in_night`` / ``post_midnight_in_night`` /
@@ -173,11 +218,9 @@ class TimeManager:
             (night_start, night_end) tuple of HH:MM strings
         """
         sunrise = self.get_sunrise_time()
-        sunset_plus_10 = self.get_sunset_plus_10_time()
-        earliest_start = self._get_night_earliest_start()
         latest_end = self._get_night_latest_end()
 
-        night_start = max(sunset_plus_10, earliest_start)
+        night_start = self.get_night_start_time()
         night_end = min(sunrise, latest_end)
         return night_start, night_end
 
@@ -282,38 +325,101 @@ class TimeManager:
         Returns:
             Sunrise datetime in local timezone, or 06:00 today as fallback
         """
+        next_rising = None
+        from_location = False
         try:
             sun_state = self.hass.states.get("sun.sun")
             if sun_state and sun_state.attributes:
                 next_rising = sun_state.attributes.get("next_rising")
-                if next_rising:
-                    # Handle both datetime and string formats
-                    if isinstance(next_rising, str):
-                        # Parse ISO format string to datetime
-                        next_rising = datetime.fromisoformat(next_rising.replace('Z', '+00:00'))
-                    # Convert to local time
-                    sunrise = dt_util.as_local(next_rising)
-
-                    # BUG FIX: next_rising can be tomorrow's sunrise if called after today's sunrise
-                    # If sunrise is tomorrow, subtract 24 hours to get today's sunrise
-                    now = dt_util.now()
-                    if sunrise.date() > now.date():
-                        sunrise = sunrise - timedelta(days=1)
-                        # Same class of bug as #416 forecast_tracker.
-                        # Tracking here so we can see how often the
-                        # next_rising-is-tomorrow case fires in practice.
-                        self._last_sunrise_correction = "next_rising_was_tomorrow"
-                    else:
-                        self._last_sunrise_correction = "none"
-
-                    return sunrise
+                # Handle both datetime and string formats
+                if isinstance(next_rising, str):
+                    # Parse ISO format string to datetime
+                    next_rising = datetime.fromisoformat(next_rising.replace('Z', '+00:00'))
         except Exception as e:
             _LOGGER.debug(f"Could not get sunrise datetime, using default: {e}")
+            next_rising = None
+        if not isinstance(next_rising, datetime):
+            # (#1432) No ``sun.sun`` (not set up yet after a restart): the
+            # same next rising, from the home's location, read the same way
+            # below. A fixed 06:00 put a winter morning restart in the new
+            # meter day; once ``sun.sun`` came up the day stepped back, and
+            # the device rows read yesterday again.
+            next_rising = self._astral_next_rising()
+            from_location = next_rising is not None
+        if next_rising is not None:
+            # Convert to local time
+            sunrise = dt_util.as_local(next_rising)
+
+            # BUG FIX: next_rising can be tomorrow's sunrise if called after today's sunrise
+            # If sunrise is tomorrow, subtract 24 hours to get today's sunrise
+            now = dt_util.now()
+            if sunrise.date() > now.date():
+                # (#1432) Today's own sunrise, from the location. Tomorrow's
+                # minus 24 h is a minute or two later in autumn: the meter
+                # day rolled minutes after sunrise.
+                today = self._astral_sunrise(now.date())
+                sunrise = (today if today is not None and today <= now
+                           else sunrise - timedelta(days=1))
+                # Same class of bug as #416 forecast_tracker.
+                # Tracking here so we can see how often the
+                # next_rising-is-tomorrow case fires in practice.
+                self._last_sunrise_correction = "next_rising_was_tomorrow"
+            else:
+                self._last_sunrise_correction = "none"
+            if from_location:
+                self._last_sunrise_correction = "fallback_location"
+            return sunrise
 
         # Fallback: 06:00 today in local time
         self._last_sunrise_correction = "fallback_default_06_00"
         now = dt_util.now()
         return now.replace(hour=6, minute=0, second=0, microsecond=0)
+
+    def sunrise_on(self, day: date) -> datetime:
+        """(#1432) The sunrise that opens the meter day ``day``, local time.
+
+        One answer per date, from the home's location: the same at noon, at
+        night and after a restart. Sensors build ``last_reset`` on it, and
+        Home Assistant reads a changed ``last_reset`` as a new period — so it
+        must not depend on the clock or on ``sun.sun``, whose next rising
+        moves to tomorrow once the sun is up. A date with no sunrise (far
+        north in winter) starts at midnight.
+        """
+        rising = self._astral_sunrise(day)
+        return rising if rising is not None else dt_util.start_of_local_day(day)
+
+    def _astral_sunrise(self, day: date):
+        """(#1432) The sunrise on ``day`` from the home's location, local
+        time — the same sum the sun integration makes. None when that date
+        has no sunrise or there is no location to read.
+
+        Astral picks the sunrise by the solar day at the home's longitude.
+        Near the date line the clock's day is another one (Apia, Tonga), so
+        the neighbours are tried and only a sunrise on ``day`` itself is
+        taken."""
+        try:
+            from homeassistant.const import SUN_EVENT_SUNRISE
+            from homeassistant.helpers.sun import get_astral_event_date
+            for d in (day, day - timedelta(days=1), day + timedelta(days=1)):
+                rising = get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, d)
+                if isinstance(rising, datetime):
+                    rising = dt_util.as_local(rising)
+                    if rising.date() == day:
+                        return rising
+        except Exception:  # noqa: BLE001 — no location reads as no sunrise
+            return None
+        return None
+
+    def _astral_next_rising(self):
+        """(#1432) The next sunrise from the home's location, UTC — what
+        ``sun.sun`` publishes as ``next_rising``. None without a location."""
+        try:
+            from homeassistant.const import SUN_EVENT_SUNRISE
+            from homeassistant.helpers.sun import get_astral_event_next
+            rising = get_astral_event_next(self.hass, SUN_EVENT_SUNRISE)
+        except Exception:  # noqa: BLE001 — no location reads as no sunrise
+            return None
+        return rising if isinstance(rising, datetime) else None
 
     def get_current_meter_day_sunrise_based(self) -> date:
         """Determine which 'meter day' we're in based on last sunrise.

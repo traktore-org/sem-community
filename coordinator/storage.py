@@ -8,6 +8,8 @@ Uses two storage strategies:
 from __future__ import annotations
 
 import logging
+import math
+import re
 import time
 from datetime import datetime
 from typing import Dict, Any, Optional, Callable
@@ -18,6 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from ..consts.core import MAX_PLAUSIBLE_DAILY_KWH
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +54,28 @@ DAY_TAGS_MAX = 400
 SIMULATION_RUNS_MAX = 3
 SIMULATION_RUN_DAYS_MAX = 365
 
+# (#563, #1295) The rows the load check repairs, each with the largest value
+# it can hold. A value above it was read in the wrong unit (Wh as kWh) and is
+# dropped. A year holds 366 days at the daily ceiling: a large solar array
+# passes 100 MWh in a year. ``None`` = no fixed bound:
+# * a lifetime total follows meters that count since they were fitted — a
+#   Dutch P1 import counter read 122,342 kWh (#1294). Dropped at each restart,
+#   the seed rebuilt the home from the import step alone. The seed compares
+#   each lifetime total with its own counter instead (#551).
+# * a cost row is money: a year in yen or forint, a month in rupiah, passes
+#   100,000 in a normal home.
+# A new row must be listed here; a test checks every calculator row is.
+ACCUMULATOR_ROW_BOUNDS: Dict[str, Optional[float]] = {
+    "accumulators": 100_000.0,
+    "daily_accumulators": 100_000.0,
+    "monthly_accumulators": 100_000.0,
+    "yearly_accumulators": 366 * MAX_PLAUSIBLE_DAILY_KWH,
+    "lifetime_accumulators": None,
+    "daily_cost_accumulators": None,
+    "monthly_cost_accumulators": None,
+    "yearly_cost_accumulators": None,
+}
+
 # (#668) The keys of ``EnergyCalculator.get_state()`` that this layer carries.
 #
 # ONE list, deliberately. Before #668 the export and the import each had their
@@ -65,6 +90,7 @@ SIMULATION_RUN_DAYS_MAX = 365
 # *save* timestamp from ``_energy_data`` instead (see the export below). It is
 # the one key whose two directions legitimately differ.
 CALCULATOR_STATE_KEYS: tuple[str, ...] = (
+    "published_flows",   # (#1382) daily flows as last published
     "daily_accumulators",
     "monthly_accumulators",
     "yearly_accumulators",
@@ -79,10 +105,15 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     "ev_counter_baselines",
     # (#812) a device's own meter baseline: without it the first step after
     # every restart is re-baselined and its kWh are never priced
+    "meter_members",   # (#1417)
     "device_meter_last",
     # (#1228) an own meter's step over an outage, waiting for the house rows
     # over the same time: lost, a restart inside the wait drops it
     "device_meter_gaps",
+    # (#1293) the time SEM saw and the flows an own meter's step is spread
+    # over: lost, the first step after a short restart is shared against one
+    # cycle's import
+    "meter_watch",
     # (#1049) each charger's own counter baselines, and what each box drew
     # since its counter last moved
     "charger_counter_baselines",
@@ -103,6 +134,10 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     # (#1176) the car day daily_ev last read from, and when it last rolled
     "ev_seen_day",
     "ev_rolled_at",
+    # (#1432) the first device day this code published: device periods
+    # running then say no last_reset
+    "device_period_since",
+    "device_period_kept",
     # (#668) lifetime running totals, summed at each day rollover. Dropped
     # since they were introduced, so ``lifetime_total_savings`` fell back to a
     # 7-day-average-rate ESTIMATE of the entire history after every restart
@@ -138,6 +173,12 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     # (#1046) the EV day the car's flow rows were first booked on. Lost,
     # every restart would read as the upgrade day.
     "ev_flow_since",
+    # (#1245) the battery sale's history was read into its rows. Lost, every
+    # restart would ask the recorder again.
+    "sale_history_read",
+    # (#1295) a seed checked the lifetime home for the old 100 MWh bound.
+    # Lost, every restart would rebuild the home from the counters again.
+    "lifetime_home_checked",
 )
 
 
@@ -173,7 +214,11 @@ class SEMStorage:
         # State tracking
         self._loaded = False
         self._shutdown_listener: Optional[Callable] = None
-        self._last_daily_save_ts: float = 0.0  # monotonic, for the throttle
+        # monotonic, for the throttles. "Never saved" is minus infinity, not
+        # 0: time.monotonic() counts from the host's boot, so 0 read as "saved
+        # at boot" and refused every save in the first minutes of uptime.
+        self._last_daily_save_ts: float = float("-inf")
+        self._last_energy_save_ts: float = float("-inf")
         self._closed = False   # (#1209) set by async_close on unload
 
     @property
@@ -251,18 +296,14 @@ class SEMStorage:
         offending accumulator: #563 proved the all-or-nothing version
         destroyed data — one ×1000-inflated lifetime counter (pre-#551
         Wh-as-kWh reads) tripped the 100 MWh cap on the upgrade restart
-        and wiped every daily/monthly/cost accumulator with it. Dropped
-        lifetime entries are re-seeded from hardware counters by the
-        energy calculator; daily/monthly entries rebuild naturally.
+        and wiped every daily/monthly/cost accumulator with it. Since
+        #1295 a lifetime total has no fixed bound (a meter can count past
+        100 MWh): the seed checks it against its own counter.
         """
         if not isinstance(data, dict):
             return False
 
-        if not SEMStorage._repair_accumulator_dicts(
-            data,
-            ("accumulators", "daily_accumulators", "monthly_accumulators",
-             "yearly_accumulators", "lifetime_accumulators"),
-        ):
+        if not SEMStorage._repair_accumulator_dicts(data):
             return False
 
         # Validate last_update timestamp if present
@@ -281,28 +322,23 @@ class SEMStorage:
         per-entry repair semantics as ``_validate_energy_data``.
         ``solar_counter_baselines`` (#556) is deliberately NOT in the
         whitelist — it holds nested dicts and a date string, which the
-        numeric-value repair would mangle."""
+        numeric-value repair would mangle. The rows checked and their
+        bounds are ``ACCUMULATOR_ROW_BOUNDS``."""
         if not isinstance(data, dict):
             return False
-        return SEMStorage._repair_accumulator_dicts(
-            data,
-            ("daily_accumulators", "monthly_accumulators",
-             "yearly_accumulators", "lifetime_accumulators",
-             "daily_cost_accumulators", "monthly_cost_accumulators",
-             "yearly_cost_accumulators"),
-        )
+        return SEMStorage._repair_accumulator_dicts(data)
 
     @staticmethod
-    def _repair_accumulator_dicts(data: Dict[str, Any], acc_keys) -> bool:
-        """Per-entry repair of accumulator dicts inside ``data``.
+    def _repair_accumulator_dicts(data: Dict[str, Any]) -> bool:
+        """Per-entry repair of the accumulator rows inside ``data``.
 
-        Returns False only on STRUCTURAL corruption (an accumulator
-        container that is not a dict). Bad entries are repaired in
-        place: non-numeric and >100 MWh values are dropped (dropped
-        lifetime entries get re-seeded from hardware counters by the
-        energy calculator; daily/monthly rebuild naturally), negative
-        daily values are clamped to 0."""
-        for acc_key in acc_keys:
+        Every row of ``ACCUMULATOR_ROW_BOUNDS`` the store holds is checked.
+        Returns False only on STRUCTURAL corruption (a row that is not a
+        dict). Bad entries are repaired in place: a value that is no finite
+        number is dropped, and so is one above its row's bound (day, month
+        and year rebuild; lifetime and cost rows have no bound, #1295).
+        Negative daily values are clamped to 0."""
+        for acc_key, bound in ACCUMULATOR_ROW_BOUNDS.items():
             accumulators = data.get(acc_key)
             if accumulators is None:
                 continue
@@ -311,19 +347,19 @@ class SEMStorage:
                 return False
             dropped = []
             for key, value in accumulators.items():
-                if not isinstance(value, (int, float)):
+                if (not isinstance(value, (int, float))
+                        or isinstance(value, bool) or not math.isfinite(value)):
                     _LOGGER.warning(
                         "Non-numeric accumulator %s.%s=%s — dropping entry",
                         acc_key, key, value,
                     )
                     dropped.append(key)
                     continue
-                # Sane range: no single accumulator should exceed 100 MWh
-                if abs(value) > 100_000:
+                if bound is not None and abs(value) > bound:
                     _LOGGER.warning(
-                        "Accumulator %s.%s=%.1f kWh exceeds 100 MWh limit — "
-                        "dropping entry (rest of the store is kept)",
-                        acc_key, key, value,
+                        "Accumulator %s.%s=%.1f kWh exceeds the %.0f kWh "
+                        "limit — dropping entry (rest of the store is kept)",
+                        acc_key, key, value, bound,
                     )
                     dropped.append(key)
                     continue
@@ -436,6 +472,7 @@ class SEMStorage:
         self, device_id: str, accumulated_sec: float, meter_day: str,
         accumulated_kwh: float = 0.0,
         counter_baseline_kwh: Optional[float] = None,
+        counter_moved_at: Optional[str] = None,
     ) -> None:
         """Persist a device's daily runtime and daily energy.
 
@@ -446,7 +483,8 @@ class SEMStorage:
         ``counter_baseline_kwh`` is the last reading of the device's own energy
         counter. Restoring it is what lets a same-day restart book the energy
         the meter recorded while HA was down instead of re-baselining and
-        losing it.
+        losing it. ``counter_moved_at`` (#1302): when SEM last saw that
+        counter move up, as an ISO time — where the next step begins.
         """
         if "device_runtimes" not in self._daily_data:
             self._daily_data["device_runtimes"] = {}
@@ -454,6 +492,7 @@ class SEMStorage:
             "accumulated_sec": accumulated_sec,
             "accumulated_kwh": accumulated_kwh,
             "counter_baseline_kwh": counter_baseline_kwh,
+            "counter_moved_at": counter_moved_at,
             "meter_day": meter_day,
         }
 
@@ -502,6 +541,17 @@ class SEMStorage:
     def set_ev_session_state(self, state: Dict[str, Any]) -> None:
         """Persist EV session state (survives restarts)."""
         self._daily_data["ev_session"] = state
+
+    # (#1436) The battery session — a restart resumes it, as the car's does.
+    def get_battery_session_state(self) -> Dict[str, Any]:
+        """The battery session's saved record, or {}."""
+        state = self._daily_data.get("battery_session")
+        return dict(state) if isinstance(state, dict) else {}
+
+    def set_battery_session_state(self, state: Dict[str, Any]) -> None:
+        """Rides the daily store with ``ev_session``. Lost, a restart cut
+        the session to 0 and Home Assistant booked the fall as use."""
+        self._daily_data["battery_session"] = dict(state)
 
     # (#1069) The current 15-minute peak slot — a restart resumes it spent.
     def get_peak_slot_state(self) -> Dict[str, Any]:
@@ -607,6 +657,19 @@ class SEMStorage:
         self._energy_data["energy_plan"] = dict(state)
         self._energy_data.pop("overnight_plan", None)
 
+    def get_plan_overrides(self) -> Dict[str, Any]:
+        """(#1085 Part B) One-off per-device overrides, raw (still JSON
+        shape — ``plan_override.deserialize`` turns this into
+        ``PlanOverride`` records). Nobody re-sets a "don't charge
+        tonight" at 2am, so this must survive a restart same as the
+        energy plan stamp above."""
+        return self._energy_data.get("plan_overrides", {})
+
+    def set_plan_overrides(self, state: Dict[str, Any]) -> None:
+        """(#1085 Part B) Persist the override set; saved by the same
+        delayed-save cycle as ``set_energy_plan_state``."""
+        self._energy_data["plan_overrides"] = dict(state)
+
     # (#755) The third number: what each demand actually DID. Durable on
     # purpose — a night spans midnight and the daily bucket empties there,
     # so the per-device runtime accumulators cannot carry a night's outcome.
@@ -629,6 +692,14 @@ class SEMStorage:
 
     def set_battery_night_state(self, state: Dict[str, Any]) -> None:
         self._energy_data["battery_nights"] = dict(state)
+
+    # (#970) Whether the peak hold last let go — its return gap must outlive
+    # a restart, or a pack inside the gap is held again at every boot.
+    def get_peak_hold_released(self) -> bool:
+        return bool(self._energy_data.get("peak_hold_released", False))
+
+    def set_peak_hold_released(self, released: bool) -> None:
+        self._energy_data["peak_hold_released"] = bool(released)
 
     # (#778) The forecast ledger — "on day D we said D+h would make X; D+h made
     # Y", per horizon. Durable for the same reason as the night records: it is a
@@ -721,10 +792,65 @@ class SEMStorage:
         """Get the persisted last-legionella ISO timestamp, or None."""
         return self._energy_data.get("legionella_last_time")
 
+    def get_legionella_run_hours(self) -> Optional[float]:
+        """(#1368) How long the last Legionella run took (h), or None."""
+        v = self._energy_data.get("legionella_run_hours")
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 24 else None
+
+    def set_legionella_run_hours(self, hours: float) -> None:
+        if 0 < float(hours) < 24:
+            self._energy_data["legionella_run_hours"] = round(float(hours), 2)
+
     def set_legionella_time(self, iso_ts: Optional[str]) -> None:
         """Persist the last-legionella ISO timestamp."""
         if iso_ts:
             self._energy_data["legionella_last_time"] = iso_ts
+
+    # (#1323) A heat pump SEM stepped down: what a restart needs to take it
+    # back (the action, and the setpoint to restore), by device id.
+    def get_step_down_state(self) -> Dict[str, Any]:
+        value = self._energy_data.get("step_down_state")
+        return dict(value) if isinstance(value, dict) else {}
+
+    def set_step_down_state(self, state: Dict[str, Any]) -> None:
+        self._energy_data["step_down_state"] = dict(state or {})
+
+    # (#1081) The setpoint a unit showed before SEM moved it, by device id:
+    # what a restart needs to put it back.
+    def get_setpoint_memo_state(self) -> Dict[str, Any]:
+        value = self._energy_data.get("setpoint_memo_state")
+        return dict(value) if isinstance(value, dict) else {}
+
+    def set_setpoint_memo_state(self, state: Dict[str, Any]) -> None:
+        self._energy_data["setpoint_memo_state"] = dict(state or {})
+
+    # (#1323) A climate unit that picks heat or cool itself: the season in
+    # force and when it began, by device id — so a restart keeps the dead
+    # band and the day's dwell instead of deciding anew.
+    # (#1081) each heat pump's COP learner: ``{device_id: state}``
+    def get_cop_learn_state(self) -> Dict[str, Any]:
+        value = self._energy_data.get("cop_learn_state")
+        return dict(value) if isinstance(value, dict) else {}
+
+    def set_cop_learn_state(self, state: Dict[str, Any]) -> None:
+        self._energy_data["cop_learn_state"] = dict(state or {})
+
+    # (#1081) each unit's free-running drift rows, kept 14 days:
+    # ``{device_id: {"hours": [[hour, slope, mean, outdoor, n], ...]}}``.
+    # Record only — nothing in the plan reads it.
+    def get_drift_state(self) -> Dict[str, Any]:
+        value = self._energy_data.get("drift_state")
+        return dict(value) if isinstance(value, dict) else {}
+
+    def set_drift_state(self, state: Dict[str, Any]) -> None:
+        self._energy_data["drift_state"] = dict(state or {})
+
+    def get_season_state(self) -> Dict[str, Any]:
+        value = self._energy_data.get("season_state")
+        return dict(value) if isinstance(value, dict) else {}
+
+    def set_season_state(self, state: Dict[str, Any]) -> None:
+        self._energy_data["season_state"] = dict(state or {})
 
     # Day-rollover decay bookkeeping (#645) — the date the virtual-SOC daily
     # decay LAST RAN, as an ISO date string. Distinct from the coordinator's
@@ -761,6 +887,60 @@ class SEMStorage:
         """Get EV session history (bounded to ``SESSION_HISTORY_MAX``)."""
         state = self.get_ev_intelligence_state()
         return state.get("session_history", [])
+
+    def unit_ids_used(self, kind: str) -> set:
+        """(#1421) Every id ``kind`` (``ev_chargers``, ``heat_pumps``) had:
+        the ids noted at setup, and the ids this store keeps data under —
+        so a unit removed before the note existed counts too. A new unit
+        must not get one of them (``unit_ids.next_unit_id``). Each part is
+        read on its own: a bad one adds nothing and hides no other."""
+        def _dict(store, key):
+            value = store.get(key) if isinstance(store, dict) else None
+            return value if isinstance(value, dict) else {}
+
+        out: set = set()
+        noted = _dict(self._energy_data, "unit_ids_used").get(kind)
+        if isinstance(noted, list):
+            out |= {str(i) for i in noted if isinstance(i, str) and i}
+        if kind == "ev_chargers":
+            intel = _dict(self._energy_data, "ev_intelligence")
+            history = intel.get("session_history")
+            if isinstance(history, list):
+                out |= {str(s.get("charger_id")) for s in history
+                        if isinstance(s, dict) and s.get("charger_id")}
+            out |= {str(c) for c in _dict(intel, "chargers") if c}
+            daily = _dict(self._daily_data, "per_charger_daily")
+            for part in ("date", "values", "calendar"):
+                out |= {str(c) for c in _dict(daily, part) if c}
+        elif kind == "heat_pumps":
+            # the day runtime and meter reading, the learned COP and drift
+            # rows, and the ledger's month, year and lifetime rows
+            keys = set(_dict(self._daily_data, "device_runtimes"))
+            keys |= set(_dict(self._energy_data, "cop_learn_state"))
+            keys |= set(_dict(self._energy_data, "drift_state"))
+            for name in CALCULATOR_STATE_KEYS:
+                for row in _dict(self._daily_data, name):
+                    # a unit's number, then its split, date or the end; the
+                    # primary's ``device:heat_pump_2026_11`` is no unit
+                    found = re.match(r"device:(heat_pump_\d{1,3})(?=[#_]|$)", str(row))
+                    if found:
+                        keys.add(found.group(1))
+            out |= {str(k) for k in keys if re.fullmatch(r"heat_pump_\d+", str(k))}
+        return out
+
+    def note_unit_ids(self, kind: str, ids) -> bool:
+        """(#1421) Add ``ids`` to the ids ``kind`` had. True when new; the
+        next energy save writes it."""
+        record = self._energy_data.get("unit_ids_used")
+        if not isinstance(record, dict):
+            record = {}
+        before = record.get(kind) if isinstance(record.get(kind), list) else []
+        merged = sorted({str(i) for i in before if i} | {str(i) for i in ids or () if i})
+        if merged == before:
+            return False
+        record[kind] = merged
+        self._energy_data["unit_ids_used"] = record
+        return True
 
     def get_day_tags(self) -> list:
         """(#1083) The stored day tags, oldest first."""
@@ -801,17 +981,6 @@ class SEMStorage:
         runs.append(record)
         self._daily_data["simulation_runs"] = runs[-SIMULATION_RUNS_MAX:]
 
-    def note_start(self, iso_date: str) -> None:
-        """(#1083) Remember the days SEM started on — a restart makes that
-        day's data less trustworthy for a replay. Last 30 kept."""
-        starts = [d for d in (self._daily_data.get("sem_starts") or [])
-                  if isinstance(d, str) and d != iso_date]
-        starts.append(str(iso_date))
-        self._daily_data["sem_starts"] = sorted(starts)[-30:]
-
-    def started_on(self, iso_date: str) -> bool:
-        return iso_date in (self._daily_data.get("sem_starts") or [])
-
     # Save operations
     async def async_save_energy_delayed(self) -> None:
         """Save energy data with delayed write for performance.
@@ -833,7 +1002,7 @@ class SEMStorage:
         except (OSError, TypeError) as e:
             _LOGGER.warning("Failed to schedule energy data save: %s", e)
 
-    async def async_save_energy_now(self) -> None:
+    async def async_save_energy_now(self) -> bool:
         """Write the energy store to disk immediately (#645).
 
         Deliberately NOT ``async_save_energy_delayed``: ``async_delay_save``
@@ -845,31 +1014,37 @@ class SEMStorage:
 
         Only for rare, restart-critical writes — the decay date changes at most
         once a day. Do NOT reach for this in the per-cycle path.
+
+        Returns True only when the write was made (#1375: a caller that must
+        not go on before the data is on disk).
         """
         if self._ended("energy save"):
-            return
+            return False
         try:
             await self._energy_store.async_save({
                 **self._energy_data,
                 "last_update": dt_util.now().isoformat(),
             })
             _LOGGER.debug("Saved energy data immediately")
+            return True
         except (OSError, TypeError) as e:
             _LOGGER.warning("Failed to save energy data: %s", e)
+            return False
 
     async def async_save_energy_throttled(self) -> None:
         """Write the energy store to disk, at most once per
         ENERGY_SAVE_INTERVAL seconds (#800 round 3).
 
-        The battery-night recorder updates its open record every cycle; a
-        record whose whole point is surviving an UNCLEAN reboot cannot be
+        The cycle persist (every home, #1252) and the battery-night recorder
+        write through here; a record whose whole point is surviving an
+        UNCLEAN reboot cannot be
         written by ``async_delay_save`` (re-arms on every call → fires only
         at a graceful stop; see ``async_save_energy_now``'s docstring — the
         trap this file has now documented three times). Mirrors
         ``async_save_daily_throttled``: a real write, bounded.
         """
         now = time.monotonic()
-        if now - getattr(self, "_last_energy_save_ts", 0.0) < ENERGY_SAVE_INTERVAL:
+        if now - self._last_energy_save_ts < ENERGY_SAVE_INTERVAL:
             return
         self._last_energy_save_ts = now
         await self.async_save_energy_now()

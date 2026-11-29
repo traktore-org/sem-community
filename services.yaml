@@ -1,12 +1,8 @@
 generate_dashboard:
   name: Generate SEM Dashboard
   description: >
-    Generate and install the SEM v6.0 dashboard with 7 views:
-    Home (system diagram + solar summary), Energy (Sankey + gauges),
-    Battery (SOC zones), EV (session tracking), Control, Costs, System.
-
-    Installs the SVG system diagram, registers the dashboard in the
-    sidebar, and restarts HA to apply changes.
+    Generate and install the SEM dashboard: five screens (Now, Plan,
+    Devices, Insights, System), registered in the sidebar.
   fields:
     dashboard_title:
       name: Dashboard Title
@@ -24,6 +20,24 @@ generate_dashboard:
       example: "sem-dashboard"
       selector:
         text:
+    template:
+      name: Template
+      description: "next (default) builds the SEM dashboard. classic is retired: it is accepted as an alias for next and logs a warning."
+      required: false
+      default: "next"
+      example: "next"
+      selector:
+        select:
+          options:
+            - "classic"
+            - "next"
+    restart:
+      name: Restart on first install
+      description: "When the dashboard cannot appear live (Home Assistant has not loaded it yet), restart Home Assistant 5 seconds later. Turn off to leave the restart to you."
+      required: false
+      default: true
+      selector:
+        boolean:
 
 sync_priorities_from_dashboard:
   name: Sync Priorities from Dashboard
@@ -76,11 +90,19 @@ update_device_config:
             - critical
             - phase
             - behind_operator_relay
+            - name
+            - cop_curve
+            - cop_source
+            - preheat
     value:
       name: Value
       description: >-
         New boolean value — or, for phase (#1048), the supply phase the load
-        sits on: L1, L2, L3, 3ph or unknown.
+        sits on: L1, L2, L3, 3ph or unknown. For cop_curve (#1081), 2 or 3
+        points of outdoor °C and COP, like "-7:2.5, 2:3.2, 12:4.2"; empty
+        clears it. For cop_source: flat, curve or learned (the COP learned
+        from the heat meter); empty = the curve if set, else flat. For
+        preheat (#1081): true heats on to the top in the cheap hours.
       required: true
       selector:
         boolean:
@@ -214,7 +236,7 @@ register_surplus_device:
             - climate
     hvac_mode:
       name: HVAC Mode (climate only)
-      description: For a climate device, the hvac_mode to set when SEM turns it ON (cool for an AC, heat/heat_cool for heating). Ignored for switch devices.
+      description: For a climate device, the hvac_mode to set when SEM turns it ON (cool for an AC, heat/heat_cool for heating; by_forecast lets SEM pick heat or cool from the outdoor forecast). Ignored for switch devices.
       required: false
       default: cool
       selector:
@@ -226,6 +248,7 @@ register_surplus_device:
             - dry
             - fan_only
             - auto
+            - by_forecast
     target_temperature:
       name: Target Temperature (climate only)
       description: For a climate device, the comfort target temperature to set when SEM turns it ON. Leave empty to keep the unit's current setpoint. Ignored for switch devices.
@@ -519,11 +542,19 @@ flip_battery_sign:
     payload (raw battery value, configured counters, accumulator evidence)
     that the Config-tab button copies for a GitHub issue. Use when battery
     charge/discharge appears inverted and a re-learn can't fix it.
-    Calling it again flips back.
+    Calling it again flips back. With several batteries it flips ONE, the
+    one named in battery (its power sensor); a two-sensor battery is never
+    flipped.
   fields:
     entry_id:
       name: Config entry
       description: "SEM config entry id (only needed with multiple SEM entries)"
+      required: false
+      selector:
+        text:
+    battery:
+      name: Battery
+      description: "Power sensor of the battery to flip (needed with several batteries)"
       required: false
       selector:
         text:
@@ -602,7 +633,7 @@ get_config:
     response. Home Assistant's own `config_entries/get` strips both for
     security, so this is the only way to read back option-only fields.
 
-    Used by the dashboard's Configuration tab. Read-only.
+    Used by the dashboard's System screen. Read-only.
   fields:
     entry_id:
       name: Config Entry ID
@@ -643,7 +674,7 @@ set_option:
     Write one or more configuration options, merging them into the SEM
     config entry exactly as the Options flow does.
 
-    Used by the dashboard's Configuration tab. Prefer the UI — this service
+    Used by the dashboard's System screen. Prefer the UI — this service
     does not validate the way the config flow does, and an unknown key is
     stored rather than rejected.
   fields:
@@ -689,6 +720,69 @@ start_battery_boost:
 stop_battery_boost:
   name: Stop the battery boost
   description: (#1025) End the running battery boost.
+
+plan_override:
+  name: Override a device for one night
+  description: >-
+    (#1085) Change what one battery, charger or load does, for this many
+    minutes only — then it reverts, even across a restart. The standing mode
+    is not changed. A load acts on skip or force, in Smart mode only.
+  fields:
+    device_id:
+      name: Device
+      description: "The battery, charger or load id, as in SEM's configuration."
+      required: true
+      selector:
+        text:
+    action:
+      name: Action
+      description: "skip (don't run), force (run now), cap or move (stored, not yet acted on)."
+      required: true
+      selector:
+        select:
+          options:
+            - skip
+            - cap
+            - move
+            - force
+    minutes:
+      name: For
+      description: "How long the override holds, in minutes."
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+    value:
+      name: Value
+      description: "A number the action needs (unused today)."
+      required: false
+      selector:
+        number:
+    user_now:
+      name: The user's Now
+      description: "A charger force that is the user's own Now. Only this runs a charger set to Off or paused."
+      required: false
+      selector:
+        boolean:
+    fixed_end:
+      name: Ends at a set time
+      description: "The minutes give a clock time. Without it, a charger force set while the car is away counts its minutes from the plug-in."
+      required: false
+      selector:
+        boolean:
+
+plan_override_clear:
+  name: End a device's override
+  description: (#1085) End a device's override now, before its time is up.
+  fields:
+    device_id:
+      name: Device
+      description: "The battery, charger or load id, as in SEM's configuration."
+      required: true
+      selector:
+        text:
 
 set_charger_departure:
   name: Set a charger's departure plan

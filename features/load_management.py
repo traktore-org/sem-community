@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any, Tuple
 
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -29,7 +30,8 @@ from ..const import (
     LoadManagementState,
 )
 from ..devices.power_setpoint import SETPOINT_DOMAINS, setpoint_domain
-from .device_axes import may_actuate
+from .device_axes import has_control_handle, may_actuate, user_hands_off
+from . import shed_ledger as SL
 from .load_device_discovery import LoadDeviceDiscovery
 from ..consts.devices import load_phase
 from .phase_shed import (
@@ -38,11 +40,82 @@ from .phase_shed import (
     order_candidates,
     relief_a,
 )
+from ..coordinator.units import finite_float
+from ..utils.log_gate import log_on_change
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def month_start(moment: datetime) -> datetime:
+    """(#1438) The first instant of ``moment``'s calendar month, in its
+    own time zone."""
+    return moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def same_month(a: datetime, b: datetime) -> bool:
+    """(#1438) Two moments in one calendar month, each read in its own
+    zone: a changed time zone does not start a new month."""
+    return (a.year, a.month) == (b.year, b.month)
+
+
+def _parse_month_start(raw: Any) -> Optional[datetime]:
+    """(#1438) A saved month start as saved, with its own offset, so its
+    month is the one it names. None when absent, broken or without a
+    zone."""
+    if not isinstance(raw, str):
+        return None
+    parsed = dt_util.parse_datetime(raw)
+    if parsed is None or parsed.tzinfo is None:
+        return None
+    return month_start(parsed)
+
 STORAGE_VERSION = 1
 STORAGE_KEY = "load_management_devices"
+LEDGER_KEY = SL.LEDGER_KEY
+
+#: (#1381) Shed only when everything SEM may shed covers at least this share
+#: of the need. Below it, switching loads off changes nothing that matters.
+SHED_MIN_COVER_SHARE = 0.25
+
+#: (#1419) The id prefix of the rows ``register_ev_charger`` writes.
+CHARGER_ROW_PREFIX = "load_device_"
+
+
+def is_charger_load_row(device_id: Any, info: Any) -> bool:
+    """(#1419) Is this a per-charger row from ``register_ev_charger``?
+
+    Two writers used the ``load_device_`` prefix: ``register_ev_charger``
+    and the old pattern discovery, which took any ``switch.*`` it could pair
+    with a power sensor by name. The second is gone. Its saved rows never
+    reached the Devices card, so nobody could see them, mark them critical
+    or set their Mode — and the peak shed switched them off (a camera's
+    "enabled" switch, a bedroom plug). So the prefix alone says nothing:
+    only a ``load_device_`` row whose type is ``ev_charger`` is a row SEM
+    still makes. Every other one is a left-over and is not kept.
+    """
+    return (
+        str(device_id).startswith(CHARGER_ROW_PREFIX)
+        and isinstance(info, Mapping)
+        and info.get("device_type") == "ev_charger"
+    )
+
+
+#: (#1419) Sources a row SEM still builds carries. A ``load_device_*`` row
+#: with none of them (or with the old discovery's "pattern") is a left-over.
+_CURRENT_ROW_SOURCES = frozenset({
+    "unified_registry", "service_registration", "energy_dashboard"})
+
+
+def is_old_found_row(device_id: Any, info: Any) -> bool:
+    """(#1419) A row the old pattern discovery saved — decided by what the
+    row says it is, not by its id alone: a service registration the user
+    named ``load_device_pool`` is not one."""
+    if not str(device_id).startswith(CHARGER_ROW_PREFIX):
+        return False
+    if is_charger_load_row(device_id, info):
+        return False
+    source = (info or {}).get("source") if isinstance(info, Mapping) else None
+    return source not in _CURRENT_ROW_SOURCES
 
 
 def resolved_control_type(control: Optional[Mapping]) -> str:
@@ -186,6 +259,15 @@ class LoadManagementCoordinator:
         self._device_discovery = LoadDeviceDiscovery(hass)
         self._devices: Dict[str, Dict] = {}
         self._devices_shed: List[str] = []
+        # (#896) what SEM switched off, on disk: a restart or a crash must
+        # not leave a shed circuit off with nobody to restore it
+        self._ledger = SL.ShedLedger(Store(hass, STORAGE_VERSION, f"{DOMAIN}_{LEDGER_KEY}"))
+        self._shedding_now: set = set()   # ids with a shed write in flight
+        self._recover_noted: set = set()  # observer: a held restore, said once
+        # (#1419) shed rows that left the roster: put back from the ledger
+        self._recover_due: set = set()
+        self._init_task = None
+        self._unsub_stop = None
 
         # State tracking
         self._state = LoadManagementState.NORMAL
@@ -198,6 +280,13 @@ class LoadManagementCoordinator:
         self._consecutive_peak_15min: float = 0.0  # Current 15-min rolling average (kW)
         self._monthly_consecutive_peak: float = 0.0  # Highest 15-min peak this month (kW)
         self._monthly_peak_month: Optional[int] = None  # Track which month the peak belongs to
+        #: (#1438) The start of the month the held peak belongs to — the
+        #: power charge sensor's ``last_reset``. A new month starts when its
+        #: first slot is booked (near 00:15 on the 1st), not at midnight, so
+        #: the start moves with the peak, never with the clock. Set from now
+        #: here and at load; a slot of an earlier month is not booked, so
+        #: the start never moves back.
+        self._monthly_peak_start: datetime = month_start(dt_util.now())
 
         # Callbacks for main coordinator
         self._update_callbacks = []
@@ -208,6 +297,8 @@ class LoadManagementCoordinator:
         # Observer mode: skip all hardware control (same merged view — the
         # switch writes options, so options still wins when present)
         self._observer_mode = _cfg.get("observer_mode", False)
+        # (#1335) what the seam held back, newest last (as on a device)
+        self.withheld_commands: List[Dict[str, Any]] = []
         # (#1084) the decision log, handed over by the coordinator each
         # cycle; None = record nothing
         self.decision_log = None
@@ -258,6 +349,9 @@ class LoadManagementCoordinator:
         try:
             # Load device configuration from storage
             await self._load_device_configuration()
+            await self._ledger.async_load()
+            self._unsub_stop = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STOP, self._async_on_ha_stop)
 
             # Schedule discovery with retry if result is incomplete
             async def _discovery_with_retry():
@@ -282,9 +376,10 @@ class LoadManagementCoordinator:
                     )
                     await asyncio.sleep(retry_delay)
                     await self._discover_devices()
+                await self._recovery_loop()
 
             # Start discovery in background
-            self.hass.async_create_task(_discovery_with_retry())
+            self._init_task = self.hass.async_create_task(_discovery_with_retry())
 
             _LOGGER.info(
                 "Load management initialized: %s devices loaded from storage, "
@@ -304,13 +399,47 @@ class LoadManagementCoordinator:
             data = await self._store.async_load()
             if data:
                 if "devices" in data:
-                    self._devices = data["devices"]
+                    # (#1419) A row pattern discovery saved is not loaded —
+                    # see is_charger_load_row. If SEM had shed one, its
+                    # ledger record still names the switch, and the
+                    # start-up recovery puts it back.
+                    saved = data["devices"] or {}
+                    left = sorted(
+                        did for did, info in saved.items()
+                        if is_old_found_row(did, info)
+                    )
+                    self._devices = {
+                        did: info for did, info in saved.items() if did not in left
+                    }
+                    if left:
+                        from ..coordinator.repair_issues import (
+                            raise_old_found_loads_removed,
+                        )
+                        raise_old_found_loads_removed(self.hass, [
+                            (saved.get(did) or {}).get("friendly_name") or did
+                            for did in left
+                        ])
+                        _LOGGER.info(
+                            "Not loading %d old switch row(s) that SEM found by "
+                            "name and nobody could set: %s",
+                            len(left), ", ".join(left),
+                        )
                     _LOGGER.debug("Loaded %s devices from storage", len(self._devices))
 
                 # Restore monthly peak (only if same month)
                 stored_month = data.get("monthly_peak_month")
-                current_month = dt_util.now().month
-                if stored_month == current_month:
+                now = dt_util.now()
+                current_month = now.month
+                # (#1438) the saved month start names the year too; a store
+                # from an older build has the month number only. A start of
+                # this month is kept as saved: the sensor already told it.
+                stored_start = _parse_month_start(data.get("monthly_peak_start"))
+                same = (same_month(stored_start, now) if stored_start is not None
+                        else stored_month == current_month)
+                self._monthly_peak_start = (
+                    stored_start if same and stored_start is not None
+                    else month_start(now))
+                if same:
                     self._monthly_consecutive_peak = data.get("monthly_consecutive_peak", 0.0)
                     self._monthly_peak_month = current_month
                     _LOGGER.info(
@@ -334,6 +463,8 @@ class LoadManagementCoordinator:
                 "last_updated": dt_util.now().isoformat(),
                 "monthly_consecutive_peak": self._monthly_consecutive_peak,
                 "monthly_peak_month": self._monthly_peak_month,
+                # (#1438) the month with its year: what the sensor says
+                "monthly_peak_start": self._monthly_peak_start.isoformat(),
             }
             await self._store.async_save(data)
             _LOGGER.debug("Saved device configuration to storage")
@@ -341,11 +472,20 @@ class LoadManagementCoordinator:
             _LOGGER.error("Failed to save device configuration: %s", e)
 
     async def _discover_devices(self):
-        """Discover new controllable devices.
+        """Discover the Energy Dashboard's individual devices.
 
-        Discovery priority:
-        1. Energy Dashboard individual devices (primary source)
-        2. Pattern-based discovery (fallback for devices not in Energy Dashboard)
+        Only used while the unified device registry is not active (it owns
+        the device list once it is).
+
+        (#1419) There was a second source: pattern discovery, which took any
+        ``switch.*`` it could pair with a power sensor by name. Its rows never
+        reached the Devices card, so the peak shed switched off loads nobody
+        could see or set — and it still ran on 2.x, because this pass starts
+        30 s after this manager does (#1106 moved that before the first
+        refresh) while the flag that stops it is set only after the
+        registry's own start. A load SEM may switch is one the user can see
+        and set: the Energy Dashboard's, a charger's, or one registered by
+        service.
         """
         if self._unified_registry_active:
             _LOGGER.debug("Skipping device discovery — UnifiedDeviceRegistry is active")
@@ -354,27 +494,8 @@ class LoadManagementCoordinator:
         try:
             _LOGGER.info("Starting device discovery process...")
 
-            # First, discover from Energy Dashboard individual devices
-            energy_dashboard_devices = await self._device_discovery.discover_from_energy_dashboard()
-            _LOGGER.info("Energy Dashboard discovery: found %s devices", len(energy_dashboard_devices))
-
-            # Then, pattern-based discovery for additional devices.
-            # (#748) Exclude every entity a configured charger already owns (its
-            # stop switch, current number, power / status sensors) so the
-            # ``switch.*`` smart-switch glob doesn't rediscover the charger's
-            # own start/stop switch as a smart plug — the third duplicate row.
-            excluded_entities = self._charger_claimed_entities()
-            pattern_discovered = self._device_discovery.discover_controllable_devices(
-                excluded_entities=excluded_entities
-            )
-            _LOGGER.info("Pattern-based discovery: found %s devices", len(pattern_discovered))
-
-            # Merge discoveries - Energy Dashboard takes priority
-            all_discovered = {}
-            all_discovered.update(pattern_discovered)
-            all_discovered.update(energy_dashboard_devices)  # Override with Energy Dashboard
-
-            _LOGGER.info("Total discovered: %s unique devices", len(all_discovered))
+            all_discovered = await self._device_discovery.discover_from_energy_dashboard()
+            _LOGGER.info("Energy Dashboard discovery: found %s devices", len(all_discovered))
 
             # Add new devices while preserving existing configuration
             for device_id, device_info in all_discovered.items():
@@ -382,7 +503,7 @@ class LoadManagementCoordinator:
                     self._devices[device_id] = device_info
                     switch_info = device_info.get('switch_entity', 'no switch')
                     power_info = device_info.get('power_entity', 'no power sensor')
-                    source = device_info.get('source', 'pattern')
+                    source = device_info.get('source', 'energy_dashboard')
                     _LOGGER.info("Added new device: %s (%s + %s) [source: %s]", device_id, switch_info, power_info, source)
                 else:
                     # Update availability and power rating, preserve user settings
@@ -397,7 +518,7 @@ class LoadManagementCoordinator:
                         "power_entity": device_info.get("power_entity"),
                         "energy_entity": device_info.get("energy_entity"),
                         "switch_entity": device_info.get("switch_entity") or existing.get("switch_entity"),
-                        "source": device_info.get("source", "pattern"),
+                        "source": device_info.get("source", "energy_dashboard"),
                     }
                     # Only set priority from discovery if the user hasn't customized it
                     if not existing.get("user_set_priority", False):
@@ -419,12 +540,12 @@ class LoadManagementCoordinator:
             _LOGGER.error("Device discovery failed: %s", e, exc_info=True)
 
     def _charger_claimed_entities(self) -> set:
-        """(#748) Every entity owned by a registered EV charger — its current
-        control / power sensor, its start/stop switch and its status sensor.
-        Pattern discovery excludes these so a charger's own stop switch is not
-        rediscovered as a smart plug. Reads the charger rows registered by
-        ``register_ev_charger`` (device_type ``ev_charger``); an install with
-        no charger yields an empty set (no exclusion). Never raises."""
+        """(#748, #1381 S7) Every entity owned by a registered EV charger — its
+        current control / power sensor, its start/stop switch and its status
+        sensor, and its service. ``_send`` refuses a write to any of them: a
+        charger is written by the charger owner only. Reads the charger rows
+        registered by ``register_ev_charger`` (device_type ``ev_charger``); an
+        install with no charger yields an empty set. Never raises."""
         claimed: set = set()
         try:
             for info in self._devices.values():
@@ -435,9 +556,6 @@ class LoadManagementCoordinator:
                     "start_stop_entity", "status_entity",
                 ):
                     ent = info.get(key)
-                    # charger_service is a "domain.service" string, not an
-                    # entity — but it can never match a switch/power entity_id,
-                    # so including it is harmless and keeps the set simple.
                     if ent:
                         claimed.add(ent)
         except Exception:  # pragma: no cover - defensive
@@ -881,7 +999,7 @@ class LoadManagementCoordinator:
             row = self._devices[device_id]
             row["user_hands_off"] = bool(hands_off)
             row["is_controllable"] = (  # LEGACY-WRITE (#780) — derived
-                may_actuate({**row, "control_mode": None}))
+                has_control_handle(row) and not user_hands_off(row))
             await self._save_device_configuration()
             _LOGGER.debug("Updated %s hands-off to %s", device_id, hands_off)
 
@@ -924,15 +1042,23 @@ class LoadManagementCoordinator:
         a boundary at twice what the bill sees. A slot of a new month starts
         that month's peak.
 
+        (#1438) The month is the slot's month, with its year: the start
+        ``monthly_peak_start`` publishes moves in the cycle the peak does.
+
         Returns True when the monthly peak changed (caller persists).
         """
-        month = slot_start.month
-        if self._monthly_peak_month is not None and month != self._monthly_peak_month:
+        local = dt_util.as_local(slot_start)
+        month = local.month
+        if not same_month(local, self._monthly_peak_start):
+            if local < self._monthly_peak_start:
+                # (#1438) a slot of a month already over: booking it would
+                # move the month back, and the sensor's start with it
+                return False
             _LOGGER.info(
                 "Monthly peak reset: previous month peak was %.3f kW",
                 self._monthly_consecutive_peak,
             )
-            self._monthly_consecutive_peak = 0.0
+            self._monthly_peak_start = month_start(local)
             self._monthly_peak_month = month
             self._monthly_consecutive_peak = round(float(average_kw), 3)
             return True
@@ -998,6 +1124,7 @@ class LoadManagementCoordinator:
         try:
             # Clean up shed list: remove devices that powered off naturally
             self._cleanup_shed_list()
+            await self._recover_left_rows()
 
             # Determine current state based on peak levels
             old_state = self._state
@@ -1061,8 +1188,15 @@ class LoadManagementCoordinator:
         for device_id in self._devices_shed:
             device_info = self._devices.get(device_id)
             if device_info is None:
-                # Device was removed from the device list entirely
+                # Device was removed from the device list entirely.
+                # (#1419) Its record is NOT forgotten: SEM switched it off,
+                # and with the row gone nothing else would turn it back on
+                # (the registry drops a row it no longer derives, and since
+                # #1419 every old pattern row). The ledger names the entity;
+                # the next recovery puts it back if it still shows the shed
+                # value — a load changed by hand since is left alone.
                 stale.append(device_id)
+                self._recover_due.add(device_id)
                 continue
 
             # (#649) Not ours to hold — evict regardless of on/off. A stale
@@ -1079,11 +1213,16 @@ class LoadManagementCoordinator:
             device_state = self._device_discovery.get_device_current_state(device_info)
             if device_state["is_on"]:
                 device_info["_ran_since_shed"] = True
+                # (#896) somebody switched it back on: it is theirs now, and
+                # a later hand-off must not read as ours to restore
+                self._ledger.drop_soon(device_id)
             elif device_state["current_power"] <= 0 and device_info.get("_ran_since_shed"):
                 stale.append(device_id)
 
         for device_id in stale:
             self._devices_shed.remove(device_id)
+            if device_id not in self._recover_due:
+                self._ledger.drop_soon(device_id)
             self._phase_shed_ids.pop(device_id, None)   # (#1048)
             if device_id in self._devices:
                 self._devices[device_id].pop("_ran_since_shed", None)
@@ -1337,6 +1476,19 @@ class LoadManagementCoordinator:
         candidates.sort(key=lambda c: c[1].get("priority", 5), reverse=True)
 
         uncontrolled_w = grid_import_w - sheddable_w
+        # (#1381) Too small to matter: everything SEM may shed would cover
+        # less than SHED_MIN_COVER_SHARE of the need. Shedding then switches
+        # loads off for no effect — the reporter's night: a camera, a bedroom
+        # plug and a TV display (0.03 kW together) against a 10 kW car. The
+        # ``futile`` test above misses it when the meter sits between the aim
+        # and the target. Hold, without a Repair: nothing is wrong with setup.
+        # Judged on the whole episode, not on what is left after each shed:
+        # what SEM may still shed PLUS what it already holds off for this
+        # excess. A shed that did not move the meter must not end shedding
+        # (the next load still counts), and a shed/restore never changes the
+        # sum, so the verdict cannot flap.
+        too_small = (need_w > 0 and sheddable_w + self._shed_draw_w()
+                     < SHED_MIN_COVER_SHARE * need_w)
         return {
             "grid_import_w": grid_import_w,
             "target_w": target_w,
@@ -1346,6 +1498,7 @@ class LoadManagementCoordinator:
             "uncontrolled_w": uncontrolled_w,
             "managed_charger_w": managed_charger_w,
             "futile": need_w > 0 and uncontrolled_w > target_w,
+            "too_small": too_small,
             "candidates": candidates,
         }
 
@@ -1383,6 +1536,7 @@ class LoadManagementCoordinator:
                     plan["grid_import_w"] / 1000.0, plan["sheddable_w"] / 1000.0,
                     plan["uncontrolled_w"] / 1000.0, plan["target_w"] / 1000.0,
                 )
+            await self._restore_if_too_small(plan)
             return
 
         # (#933) …and on the first reachable plan of this shedder's life: the
@@ -1397,6 +1551,11 @@ class LoadManagementCoordinator:
 
         if plan["need_w"] <= 0:
             self._shed_path = "held:under_aim"
+            return
+
+        if plan.get("too_small"):
+            self._shed_path = "held:too_small"
+            await self._restore_if_too_small(plan)
             return
 
         if self._observer_mode and plan["candidates"]:
@@ -1454,7 +1613,7 @@ class LoadManagementCoordinator:
         the bus event the mobile/notification layer listens on."""
         names = [
             self._devices.get(did, {}).get("friendly_name", did)
-            for did in self._devices_shed
+            for did in self._held_shed_ids()
         ]
         grid_kw = plan["grid_import_w"] / 1000.0
         target_kw = plan["target_w"] / 1000.0
@@ -1477,7 +1636,7 @@ class LoadManagementCoordinator:
             self.hass.bus.async_fire(f"{DOMAIN}_notification", {
                 "category": "alerts",
                 "event": "load_shed",
-                "devices": list(self._devices_shed),
+                "devices": self._held_shed_ids(),
                 "grid_import_kw": round(grid_kw, 2),
                 "target_kw": round(target_kw, 2),
             })
@@ -1695,8 +1854,277 @@ class LoadManagementCoordinator:
         except Exception as e:  # noqa: BLE001
             _LOGGER.debug("phase shed notification dismiss failed: %s", e)
 
+    # ── (#896) restore what SEM shed: unload, HA stop, restart, crash ───
+
+    #: recovery after a start: how many passes, and the pause between them
+    #: (an entity's integration may come up minutes after SEM)
+    _RECOVERY_PASSES = 20
+    _RECOVERY_PAUSE_S = 30
+    _WRITE_TIMEOUT_S = 10   # one hung device must not delay the rest
+
+    def _ledger_probe(self, device_info: Dict) -> Optional[Dict[str, Any]]:
+        """The record for a shed about to happen, or None when there is
+        nothing a restart could put back (a charger: its own loop restores it;
+        a service call: no readable state to check against)."""
+        control = device_info.get("control")
+        if control:
+            kind = resolved_control_type(control)
+            if kind == "service":
+                return self._probe_service(control)
+            entity = control.get("entity")
+            if not entity or kind not in ("switch", "input_boolean", "setpoint"):
+                return None
+            return self._probe_entity(kind, entity)
+        if device_info.get("control_type") in ("current", "start_stop"):
+            return None
+        entity = device_info.get("switch_entity")
+        return self._probe_entity("switch", entity, entity.split(".")[0]) if entity else None
+
+    @staticmethod
+    def _probe_service(control: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """(#1443) The record for a shed through a service call: the call
+        that puts it back. A ``current`` control stays the charger's (its own
+        loop restores it); a service with no usable name leaves no record."""
+        parts = str(control.get("service") or "").split(".", 1)
+        if len(parts) != 2 or not all(parts):
+            return None
+        param = control.get("param", "current")
+        return SL.make_service_record(
+            parts[0], parts[1], {param: control.get("restore_value", 16)})
+
+    def _probe_entity(self, kind: str, entity: str, domain: Optional[str] = None):
+        state = self.hass.states.get(entity)
+        if state is None:
+            return None
+        if kind == "setpoint":
+            try:
+                found = finite_float(state.state)
+            except (TypeError, ValueError):
+                return None
+            return SL.make_record(
+                SL.KIND_SETPOINT, setpoint_domain(entity), entity, found=found,
+                shed_value=setpoint_floor(getattr(state, "attributes", None)))
+        if str(state.state).lower() not in ("on", "true", "1"):
+            return None
+        return SL.make_record(SL.KIND_SWITCH, domain or kind, entity, found_on=True)
+
+    async def _recover_one(self, device_id: str, *, needs_device: bool) -> str:
+        """One record: put the load back if it still shows the shed value.
+        Returns "restored", "dropped", "wait" or "held". One write at most."""
+        rec = self._ledger.records.get(device_id)
+        if rec is None:
+            return "dropped"
+        if device_id in self._shedding_now or (
+                device_id in self._devices_shed and needs_device):
+            return "held"     # a live shed owns it; a start-up pass leaves it
+        # (#1443) A load the surplus engine owns NOW is its engine's to
+        # restart, on its own criteria (#649): writing it back here is the
+        # all-night-on-grid failure. The record has done its job.
+        info = self._devices.get(device_id)
+        if info is not None and self._peak_managed_elsewhere(info):
+            await self._ledger.async_drop(device_id)
+            return "dropped"
+        # A device missing from the roster (removed since, or not rebuilt yet)
+        # is no reason to drop: the record holds the entity and the prior
+        # state, and an off load is worse than a stale record.
+        verdict, call = SL.resolve(rec, self.hass.states.get(rec.get("entity")))
+        if verdict == SL.WAIT:
+            return "wait"
+        if verdict == SL.DROP or call is None:
+            await self._ledger.async_drop(device_id)
+            return "dropped"
+        age = SL.age_of(rec)
+        if age is not None and age > SL.STALE_AFTER:
+            _LOGGER.warning("Restoring %s from a shed record %s old — it still "
+                            "shows the shed value", rec.get("entity"), age)
+        if self._observer_mode and device_id in self._recover_noted:
+            return "held"     # said once already; nothing written, record kept
+        self._recover_noted.add(device_id)
+        try:
+            sent = await asyncio.wait_for(
+                self._send(device_id, *call), self._WRITE_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            _LOGGER.warning("Restoring %s timed out — one hung device must "
+                            "not hold the rest", rec.get("entity"))
+            return "held"
+        if not sent:
+            return "held"     # observer mode: nothing written, record kept
+        self._recover_noted.discard(device_id)
+        self._after_recovered(device_id)
+        await self._ledger.async_drop(device_id)
+        return "restored"
+
+    def _after_recovered(self, device_id: str) -> None:
+        self._log_shed(device_id, "RESTORE", shed=False)
+        if device_id in self._devices_shed:
+            self._devices_shed.remove(device_id)
+        self._phase_shed_ids.pop(device_id, None)
+        # the normal restore's anti-flicker hold, for a recovered load too
+        self._last_restore_time = dt_util.now()
+        if device_id in self._devices:
+            self._devices[device_id]["last_turned_on"] = dt_util.now()
+            self._devices[device_id].pop("shed_reason", None)
+            self._devices[device_id].pop("_ran_since_shed", None)
+        _LOGGER.info("Restored %s from the shed ledger",
+                     (self._devices.get(device_id) or {}).get("friendly_name", device_id))
+
+    async def async_sync_observer(self, observer: bool) -> None:
+        """(#896) The cycle's observer flag. When watch-only ends, one
+        recovery pass puts back what SEM shed before it began."""
+        was, self._observer_mode = self._observer_mode, bool(observer)
+        if was and not self._observer_mode and self._ledger.records:
+            self._recover_noted.clear()
+            await self.async_recover_pass()
+
+    async def async_sync_enabled(self, enabled: bool) -> None:
+        """(#896) Load management switched OFF at runtime: shedding stops, and
+        what SEM already shed goes back — same hand-change rule, same gate."""
+        was, self._enabled = self._enabled, bool(enabled)
+        if not self._enabled and (was or self._ledger.records):
+            await self.async_restore_all_shed()
+
+    async def async_recover_pass(self) -> int:
+        """One sweep after a start. Returns the records still waiting."""
+        for device_id in list(self._ledger.records):
+            try:
+                await self._recover_one(device_id, needs_device=True)
+            except Exception:  # noqa: BLE001 — one load must not stop the rest
+                _LOGGER.warning("Shed recovery failed for %s", device_id, exc_info=True)
+        return len(self._ledger.records)
+
+    async def _recover_left_rows(self) -> None:
+        """(#1419) Put back what SEM shed on a row that left the roster.
+
+        ``_cleanup_shed_list`` queues them. One record each, the same rule
+        as after a start: only while the entity still shows the shed value.
+        A record that cannot be read or written yet (dark entity, observer
+        mode) stays queued; a failing one goes to the start-up recovery.
+        """
+        for device_id in list(self._recover_due):
+            try:
+                verdict = await self._recover_one(device_id, needs_device=False)
+            except Exception:  # noqa: BLE001 — one load must not stop the rest
+                _LOGGER.warning("Shed recovery failed for %s", device_id, exc_info=True)
+                verdict = "dropped"
+            if verdict in ("restored", "dropped"):
+                self._recover_due.discard(device_id)
+
+    async def _recovery_loop(self) -> None:
+        for _ in range(self._RECOVERY_PASSES):
+            if not self._ledger.records or not await self.async_recover_pass():
+                return
+            if not self._devices:
+                _LOGGER.debug("Shed recovery: no devices known yet")
+            await asyncio.sleep(self._RECOVERY_PAUSE_S)
+        if self._ledger.records:
+            _LOGGER.warning("Shed ledger: %d load(s) never became readable: %s",
+                            len(self._ledger.records), sorted(self._ledger.records))
+
+    async def async_restore_all_shed(self) -> int:
+        """Unload / HA stop: turn back on what SEM shed, one at a time,
+        through the observer gate. Returns how many were written."""
+        done = 0
+        for device_id in list(self._ledger.records):
+            try:
+                if await self._recover_one(device_id, needs_device=False) == "restored":
+                    done += 1
+            except Exception:  # noqa: BLE001 — teardown must finish
+                _LOGGER.warning("Could not restore %s on shutdown", device_id, exc_info=True)
+        return done
+
+    async def _async_on_ha_stop(self, _event=None) -> None:
+        self._unsub_stop = None
+        await self.async_restore_all_shed()
+
+    async def async_shutdown(self) -> int:
+        """Unload: stop the start-up tasks, then restore what SEM shed."""
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
+        task, self._init_task = self._init_task, None
+        if task is not None and hasattr(task, "cancel"):
+            task.cancel()
+        return await self.async_restore_all_shed()
+
+    def _handed_back(self, device_id: str) -> bool:
+        """(#1419) Has somebody switched this shed load back on since?
+
+        ``_cleanup_shed_list`` marks it (``_ran_since_shed``) and drops its
+        ledger record: it is theirs now. It stays on the shed list until the
+        peak is over, so SEM does not shed it again meanwhile — but SEM no
+        longer holds it off, so it is not shown as shed.
+        """
+        return bool((self._devices.get(device_id) or {}).get("_ran_since_shed"))
+
+    def _held_shed_ids(self) -> List[str]:
+        """(#1419) The shed loads SEM still holds off — the ones to show."""
+        return [d for d in self._devices_shed if not self._handed_back(d)]
+
+    def _release_handed_back(self) -> None:
+        """(#1419) The peak is over: a load handed back leaves the list
+        without a write — on, it needs nothing; off again, that was their
+        choice too. Before this it stayed listed, and as ``_restore_loads``
+        tries one load per pass and a load that is on can never be
+        "restored", every other shed load stayed off behind it."""
+        released = [
+            d for d in self._devices_shed
+            if self._handed_back(d)
+            and (self._phase_may_restore or not self._is_phase_shed(d))
+        ]
+        for device_id in released:
+            self._devices_shed.remove(device_id)
+            self._ledger.drop_soon(device_id)
+            self._phase_shed_ids.pop(device_id, None)
+            info = self._devices.get(device_id) or {}
+            for key in ("_ran_since_shed", "shed_reason", "shed_phase"):
+                info.pop(key, None)
+            _LOGGER.info(
+                "%s was switched back on by hand while shed — no longer held",
+                info.get("friendly_name", device_id),
+            )
+        if released and not self._devices_shed:
+            self._end_shed_episode()
+        if released and not self._phase_episode_open():
+            self._end_phase_episode()
+
+    async def _restore_if_too_small(self, plan: Dict[str, Any]) -> None:
+        """(#1381) What SEM already shed for this excess comes back when it
+        cannot matter: the state stays SHEDDING as long as a large load runs
+        (a 10 kW car), so the NORMAL-only restore never came and the cameras
+        stayed off for three hours. Back one at a time, with the usual
+        restore delay and anti-flicker checks, and only while the shed loads
+        plus everything still sheddable cover less than the share — so a
+        restored load is never shed again by the next pass."""
+        if not self._devices_shed or plan["need_w"] <= 0:
+            return
+        if plan.get("too_small"):
+            self._shed_path = "restore:too_small"
+            await self._restore_loads()
+
+    def _shed_draw_w(self) -> float:
+        """(#1381) What the loads SEM holds off for the peak drew before:
+        their last reading, else their rating. Loads shed for a phase are the
+        guard's and not counted."""
+        total = 0.0
+        for did in self._devices_shed:
+            if self._is_phase_shed(did):
+                continue
+            info = self._devices.get(did) or {}
+            for key in ("shed_draw_w", "power_rating"):
+                try:
+                    v = float(info.get(key) or 0.0)
+                except (TypeError, ValueError):
+                    v = 0.0
+                if v > 0:
+                    total += v
+                    break
+        return total
+
     async def _restore_loads(self):
         """Restore loads that were shed."""
+        if not self._devices_shed:
+            return
+        self._release_handed_back()
         if not self._devices_shed:
             return
 
@@ -1711,7 +2139,7 @@ class LoadManagementCoordinator:
         devices_to_restore = sorted(
             (d for d in self._devices_shed
              if self._phase_may_restore or not self._is_phase_shed(d)),
-            key=lambda device_id: self._devices[device_id].get("priority", 5),
+            key=lambda device_id: (self._devices.get(device_id) or {}).get("priority", 5),
             reverse=True
         )
 
@@ -1791,6 +2219,91 @@ class LoadManagementCoordinator:
         device_state = self._device_discovery.get_device_current_state(device_info)
         return device_state["is_on"]
 
+    def _withheld(self, device_id: str, what: str, target: Any,
+                  data: Optional[dict] = None) -> bool:
+        """(#1335) The withhold half of the seam: observer mode sends nothing
+        — and says what it held back, as ``ControllableDevice.send`` does.
+        A peak shed still reaches a load another party steers
+        (``external_yield``), as it always did: the fuse comes first."""
+        info = self._devices.get(device_id) or {}
+        if not self._observer_mode:
+            return False
+        why = "observer"
+        self.withheld_commands.append(
+            {"device_id": device_id, "service": what,
+             "data": dict(data or {}) or {"entity_id": target}, "why": why})
+        del self.withheld_commands[:-20]
+        log_on_change(
+            _LOGGER, f"lm:withheld:{device_id}:{what}", logging.INFO,
+            "%s · load manager WOULD send %s to %s",
+            why.upper(), what, info.get("friendly_name", device_id))
+        return True
+
+    def _charger_fenced(self, device_id: str, domain: str, service: str,
+                        data: dict) -> bool:
+        """(#1381 S7, 2.3.0 review) True when this write names a charger's own
+        entity or service. THE one fence: ``_send`` and the legacy switch path
+        both ask it before anything goes out, so no load row reaches a charger.
+        Logs once per device."""
+        claimed = self._charger_claimed_entities()
+        target = str((data or {}).get("entity_id") or "")
+        if target in claimed or f"{domain}.{service}" in claimed:
+            log_on_change(
+                _LOGGER, f"lm:charger-write:{device_id}", logging.WARNING,
+                "Load management will not write %s.%s to %s: a charger owns "
+                "it (#1381)", domain, service, target or f"{domain}.{service}")
+            return True
+        return False
+
+    async def _legacy_switch(self, device_id: str, device_info: dict,
+                             verb: str) -> bool:
+        """(2.3.0 review) Shed or restore a legacy row (no ``control`` dict) by
+        its switch. Same gates as ``_send`` — observer withhold, then the
+        charger fence — before discovery's own service call. True = it went
+        out."""
+        entity = device_info.get("switch_entity")
+        if self._withheld(device_id, verb, entity):
+            return False
+        if entity and self._charger_fenced(
+                device_id, str(entity).split(".")[0], verb,
+                {"entity_id": entity}):
+            return False
+        helper = (self._device_discovery.turn_off_device if verb == "turn_off"
+                  else self._device_discovery.turn_on_device)
+        return await helper(device_info)
+
+    async def _send(self, device_id: str, domain: str, service: str,
+                    data: dict) -> bool:
+        """(#1335) THE one place the load manager writes to a load (peak-only
+        and unregistered loads; surplus loads are the load engine's, #649).
+        Observer mode withholds the write here, for every caller —
+        the peak shed, the phase guard, a restore. True = it went out."""
+        # (#1443) A security device is never a load: a camera, an alarm panel,
+        # a siren or a lock answers to nobody here — judged on the service
+        # domain and on every entity the call names, by the one predicate.
+        from .load_device_discovery import is_security_control
+        if is_security_control(
+                self.hass,
+                {"service": f"{domain}.{service}", "data": dict(data or {})},
+                chosen=True):
+            log_on_change(
+                _LOGGER, f"lm:security-write:{device_id}", logging.WARNING,
+                "Load management will not write %s.%s: a security device is "
+                "never a load (#1443)", domain, service)
+            return False
+        if self._withheld(device_id, f"{domain}.{service}", None, data):
+            return False
+        # (#1381, charger owner S7) A charger is written by the charger
+        # owner only. A row that names a charger's own entity (an old
+        # discovered plug on the charger's stop switch, #748) or a charger's
+        # service is refused here, whichever caller got this far.
+        if self._charger_fenced(device_id, domain, service, data):
+            return False
+        # OBSERVER-GATED: ``_withheld`` above returned for observer mode —
+        # this is the seam, the same shape as ``send()``.
+        await self.hass.services.async_call(domain, service, dict(data), blocking=True)
+        return True
+
     async def _shed_device(self, device_id: str, reason: str) -> bool:
         """Turn off a device for load shedding. True when the switch was thrown.
 
@@ -1804,10 +2317,6 @@ class LoadManagementCoordinator:
         the meter answer. EMERGENCY is bounded by the plan's need instead —
         several switches in one pass when the need says so.
         """
-        if self._observer_mode:
-            _LOGGER.debug("Observer mode: skipping shed of %s", device_id)
-            return False
-
         if device_id not in self._devices:
             return False
 
@@ -1822,6 +2331,19 @@ class LoadManagementCoordinator:
             return False
 
         device_info = self._devices[device_id]
+
+        # (#896) "Never switch off" holds on EVERY path that reaches a
+        # write — normal, emergency, futility, phase — not just the pickers.
+        if device_info.get("is_critical", False):
+            _LOGGER.debug("Not shedding %s: marked never switch off", device_id)
+            return False
+
+        # (#1443) The user's opt-in holds on EVERY path that reaches a write,
+        # not only in the pickers: a mode changed between the plan and the
+        # write (or a caller that skipped the picker) is read again here.
+        if not may_actuate(device_info):
+            _LOGGER.debug("Not shedding %s: SEM control is not turned on for it", device_id)
+            return False
 
         # Check anti-flicker constraint
         if not self._can_shed_device(device_id, device_info):
@@ -1843,8 +2365,16 @@ class LoadManagementCoordinator:
         # Get control config (new style) or fall back to legacy style
         control = device_info.get("control")
         success = False
+        rec = None
+        failed = False
 
+        self._shedding_now.add(device_id)
         try:
+            # (#896) On disk BEFORE the write: a crash between the write and
+            # the next line must still find this load off in the ledger.
+            rec = None if self._observer_mode else self._ledger_probe(device_info)
+            if rec is not None:
+                await self._ledger.async_remember(device_id, rec)
             if control:
                 # New unified control config from discover_control_for_energy_device().
                 # (#880) Resolved against the ENTITY, not taken on the dict's
@@ -1861,17 +2391,14 @@ class LoadManagementCoordinator:
                         previous = None
                         if state is not None:
                             try:
-                                previous = float(state.state)
+                                previous = finite_float(state.state)
                             except (ValueError, TypeError):
                                 previous = None
                         self._devices[device_id]["_pre_shed_setpoint"] = previous
 
-                        await self.hass.services.async_call(
-                            setpoint_domain(entity), "set_value",
-                            {"entity_id": entity, "value": floor},
-                            blocking=True
-                        )
-                        success = True
+                        success = await self._send(
+                            device_id, setpoint_domain(entity), "set_value",
+                            {"entity_id": entity, "value": floor})
                         _LOGGER.debug(
                             "Shed device via setpoint %s (%s W -> %s W)",
                             entity, previous, floor,
@@ -1885,12 +2412,9 @@ class LoadManagementCoordinator:
                         was_on = switch_state is not None and switch_state.state.lower() in ("on", "true", "1")
                         self._devices[device_id]["_pre_shed_was_on"] = was_on
 
-                        await self.hass.services.async_call(
-                            "switch", "turn_off",
-                            {"entity_id": entity},
-                            blocking=True
-                        )
-                        success = True
+                        success = await self._send(
+                            device_id, "switch", "turn_off",
+                            {"entity_id": entity})
                         _LOGGER.debug("Shed device via switch %s (was_on=%s)", entity, was_on)
 
                 elif control_type == "current":
@@ -1900,16 +2424,13 @@ class LoadManagementCoordinator:
                         current_state = self.hass.states.get(entity)
                         if current_state:
                             try:
-                                self._devices[device_id]["_pre_shed_current"] = float(current_state.state)
+                                self._devices[device_id]["_pre_shed_current"] = finite_float(current_state.state)
                             except (ValueError, TypeError):
                                 self._devices[device_id]["_pre_shed_current"] = control.get("original_value", 16)
 
-                        await self.hass.services.async_call(
-                            "number", "set_value",
-                            {"entity_id": entity, "value": 0},
-                            blocking=True
-                        )
-                        success = True
+                        success = await self._send(
+                            device_id, "number", "set_value",
+                            {"entity_id": entity, "value": 0})
                         _LOGGER.debug("Shed device via current control %s (set to 0A)", entity)
 
                 elif control_type == "service":
@@ -1921,12 +2442,9 @@ class LoadManagementCoordinator:
                         parts = service.split(".", 1)
                         if len(parts) == 2:
                             domain, svc = parts
-                            await self.hass.services.async_call(
-                                domain, svc,
-                                {param: shed_value},
-                                blocking=True
-                            )
-                            success = True
+                            success = await self._send(
+                                device_id, domain, svc,
+                                {param: shed_value})
                             _LOGGER.debug("Shed device via service %s", service)
 
                 elif control_type == "input_boolean":
@@ -1937,12 +2455,9 @@ class LoadManagementCoordinator:
                         was_on = bool_state is not None and bool_state.state.lower() in ("on", "true", "1")
                         self._devices[device_id]["_pre_shed_was_on"] = was_on
 
-                        await self.hass.services.async_call(
-                            "input_boolean", "turn_off",
-                            {"entity_id": entity},
-                            blocking=True
-                        )
-                        success = True
+                        success = await self._send(
+                            device_id, "input_boolean", "turn_off",
+                            {"entity_id": entity})
                         _LOGGER.debug("Shed device via input_boolean %s (was_on=%s)", entity, was_on)
 
             else:
@@ -1961,22 +2476,16 @@ class LoadManagementCoordinator:
                     charger_service = device_info.get("charger_service")
 
                     if current_entity and self.hass.states.get(current_entity):
-                        await self.hass.services.async_call(
-                            "number", "set_value",
-                            {"entity_id": current_entity, "value": 0},
-                            blocking=True
-                        )
-                        success = True
+                        success = await self._send(
+                            device_id, "number", "set_value",
+                            {"entity_id": current_entity, "value": 0})
                     elif charger_service:
                         parts = charger_service.split(".", 1)
                         if len(parts) == 2:
                             domain, service = parts
-                            await self.hass.services.async_call(
-                                domain, service,
-                                {"current": 0},
-                                blocking=True
-                            )
-                            success = True
+                            success = await self._send(
+                                device_id, domain, service,
+                                {"current": 0})
                 else:
                     # Record pre-shed state for legacy switch devices
                     switch_entity = device_info.get("switch_entity")
@@ -1985,7 +2494,8 @@ class LoadManagementCoordinator:
                         was_on = switch_state is not None and switch_state.state.lower() in ("on", "true", "1")
                         self._devices[device_id]["_pre_shed_was_on"] = was_on
 
-                    success = await self._device_discovery.turn_off_device(device_info)
+                    success = await self._legacy_switch(
+                        device_id, device_info, "turn_off")
 
             if success:
                 self._log_shed(device_id, reason, shed=True)
@@ -1993,13 +2503,25 @@ class LoadManagementCoordinator:
                 self._devices[device_id]["last_turned_off"] = dt_util.now()
                 self._devices[device_id]["shed_reason"] = reason
                 self._devices[device_id].pop("_ran_since_shed", None)
+                # (#1381) what switching it off freed, for _shed_draw_w
+                try:
+                    _st = self._device_discovery.get_device_current_state(device_info)
+                    self._devices[device_id]["shed_draw_w"] = float(
+                        _st.get("current_power") or 0.0)
+                except Exception:  # noqa: BLE001 — a reading is a nicety here
+                    pass
                 _LOGGER.info(
                     "Shed device %s (%s load shedding)",
                     device_info.get('friendly_name', device_id), reason,
                 )
 
         except Exception as e:
+            failed = True   # the write may have landed: keep the record
             _LOGGER.error("Failed to shed device %s: %s", device_id, e)
+        finally:
+            self._shedding_now.discard(device_id)
+        if rec is not None and not success and not failed:
+            await self._ledger.async_drop(device_id)   # nothing was switched
         return success
 
     def _log_shed(self, device_id: str, reason: str, *, shed: bool,
@@ -2032,10 +2554,6 @@ class LoadManagementCoordinator:
         - service: Call service with restore_value
         - input_boolean: Turn on the input_boolean
         """
-        if self._observer_mode:
-            _LOGGER.debug("Observer mode: skipping restore of %s", device_id)
-            return
-
         if device_id not in self._devices or device_id not in self._devices_shed:
             return
 
@@ -2050,6 +2568,7 @@ class LoadManagementCoordinator:
         # exactly the #649 all-night-on-grid failure.
         if self._peak_managed_elsewhere(device_info):
             self._devices_shed = [d for d in self._devices_shed if d != device_id]
+            await self._ledger.async_drop(device_id)
             return
 
         # Check anti-flicker constraint
@@ -2069,12 +2588,9 @@ class LoadManagementCoordinator:
                     entity = control.get("entity")
                     previous = device_info.get("_pre_shed_setpoint")
                     if entity and previous is not None:
-                        await self.hass.services.async_call(
-                            setpoint_domain(entity), "set_value",
-                            {"entity_id": entity, "value": float(previous)},
-                            blocking=True
-                        )
-                        success = True
+                        success = await self._send(
+                            device_id, setpoint_domain(entity), "set_value",
+                            {"entity_id": entity, "value": float(previous)})
                         _LOGGER.debug("Restored setpoint %s to %s W", entity, previous)
                     elif entity:
                         # Never read a pre-shed value (shed before an upgrade,
@@ -2102,12 +2618,9 @@ class LoadManagementCoordinator:
                             success = True
                             _LOGGER.info("Skipping restore of %s — was off before shedding", entity)
                         else:
-                            await self.hass.services.async_call(
-                                "switch", "turn_on",
-                                {"entity_id": entity},
-                                blocking=True
-                            )
-                            success = True
+                            success = await self._send(
+                                device_id, "switch", "turn_on",
+                                {"entity_id": entity})
                             _LOGGER.debug("Restored device via switch %s", entity)
 
                 elif control_type == "current":
@@ -2130,12 +2643,9 @@ class LoadManagementCoordinator:
                         parts = service.split(".", 1)
                         if len(parts) == 2:
                             domain, svc = parts
-                            await self.hass.services.async_call(
-                                domain, svc,
-                                {param: restore_value},
-                                blocking=True
-                            )
-                            success = True
+                            success = await self._send(
+                                device_id, domain, svc,
+                                {param: restore_value})
                             _LOGGER.debug("Restored device via service %s", service)
 
                 elif control_type == "input_boolean":
@@ -2149,12 +2659,9 @@ class LoadManagementCoordinator:
                             success = True
                             _LOGGER.info("Skipping restore of %s — was off before shedding", entity)
                         else:
-                            await self.hass.services.async_call(
-                                "input_boolean", "turn_on",
-                                {"entity_id": entity},
-                                blocking=True
-                            )
-                            success = True
+                            success = await self._send(
+                                device_id, "input_boolean", "turn_on",
+                                {"entity_id": entity})
                             _LOGGER.debug("Restored device via input_boolean %s", entity)
 
             else:
@@ -2180,11 +2687,13 @@ class LoadManagementCoordinator:
                             device_info.get("friendly_name", device_id)
                         )
                     else:
-                        success = await self._device_discovery.turn_on_device(device_info)
+                        success = await self._legacy_switch(
+                            device_id, device_info, "turn_on")
 
             if success:
                 self._log_shed(device_id, "RESTORE", shed=False)
                 self._devices_shed.remove(device_id)
+                await self._ledger.async_drop(device_id)
                 self._last_restore_time = dt_util.now()
                 self._devices[device_id]["last_turned_on"] = dt_util.now()
                 self._devices[device_id].pop("shed_reason", None)
@@ -2203,6 +2712,7 @@ class LoadManagementCoordinator:
     def get_load_management_data(self) -> Dict[str, Any]:
         """Get current load management data for sensors."""
         total_devices = len(self._devices)
+        held = self._held_shed_ids()
         # "Switchable" = controllable AND currently on (i.e. could be shed now).
         # Previously counted all available+controllable devices, which kept the
         # number at "10" even when the user had turned them all off (#193).
@@ -2254,12 +2764,13 @@ class LoadManagementCoordinator:
             "peak_limit_unlimited": self._peak_unlimited,
             "total_devices": total_devices,
             "controllable_devices": controllable_devices,
-            "devices_shed": len(self._devices_shed),
-            "devices_shed_list": self._devices_shed.copy(),
+            # (#1419) what SEM holds off — not a load handed back by hand
+            "devices_shed": len(held),
+            "devices_shed_list": held,
             "available_load_reduction": round(available_reduction, 2),
             "enabled": self._enabled,
             "devices": {
-                did: {**dinfo, "is_shed": did in self._devices_shed
+                did: {**dinfo, "is_shed": did in held
                       or did in self._phase_held, **self._phase_overlay(did)}
                 for did, dinfo in self._devices.items()
             },
@@ -2269,6 +2780,8 @@ class LoadManagementCoordinator:
             "phase_held": dict(self._phase_held),
             "consecutive_peak_15min": self._consecutive_peak_15min,
             "monthly_consecutive_peak": self._monthly_consecutive_peak,
+            # (#1438) the month that peak belongs to, published with it
+            "monthly_peak_start": self._monthly_peak_start.isoformat(),
             # #433 — telemetry surface (mirrors classifier_path /
             # dampening_path pattern). Last-call decision paths so
             # users hitting an unexpected state can self-diagnose.

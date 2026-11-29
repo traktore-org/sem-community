@@ -58,6 +58,7 @@ PERSISTED_FLAG_DEFAULTS: Final[Dict[str, bool]] = {
     "export_guard_enabled": False,
     "export_guard_override_external": False,
     "battery_house_sink_enabled": False,
+    "battery_peak_hold_enabled": False,   # (#970)
     "ev_morning_window_enabled": False,
     # (#1083) the Simulation tab ships hidden.
     "simulation_tab": False,
@@ -66,6 +67,9 @@ PERSISTED_FLAG_DEFAULTS: Final[Dict[str, bool]] = {
     # (#1080) ships off: SEM does not buy from the grid on a negative export
     # value unless this says so.
     "ev_absorb_grid_fill": False,
+    # (#1086 Part A) ships off: Assist can always EXPLAIN a decision; a
+    # WRITE intent ("charge the Audi to 80%") needs this said first.
+    "assist_write_intents_enabled": False,
 }
 
 

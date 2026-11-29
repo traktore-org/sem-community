@@ -78,6 +78,13 @@ BATTERY_WIRING_KEYS: tuple[str, ...] = (
     # bound one proves a battery like the SOC sensor does
     "battery_charge_end_soc_entity",
     "battery_charge_end_soc_entities",
+    # (#1346) the select SEM sets to start a grid charge: only a battery
+    # has one
+    "battery_charge_select_entity",
+    # (#1362) the select SEM sets to hold a battery: only a battery has one
+    "battery_hold_select_entity",
+    # (#1358) the inverter's own end-of-discharge level, read every plan
+    "battery_discharge_end_soc_entity",
     # (#923, ruflo) seeded by the config flow when it finds a battery-mode
     # select, and watched every cycle by the #845 BatteryModeWatch — a battery
     # SEM can watch but not yet drive is still a battery.
@@ -92,8 +99,8 @@ BATTERY_WIRING_KEYS: tuple[str, ...] = (
     # (#869) the charge/discharge direction select a direction_select
     # setpoint needs — wired, it is evidence of a battery like the rest.
     "battery_power_direction_entity",
-    # An explicit platform is a choice; its default "auto" is not (see
-    # _DEFAULT_VALUES below).
+    # An explicit brand platform is a choice; "auto" and "generic" are the
+    # defaults the options form saved (see _DEFAULT_VALUES below).
     "battery_charge_platform",
 )
 EV_WIRING_KEYS: tuple[str, ...] = (
@@ -128,6 +135,7 @@ HEAT_PUMP_WIRING_KEYS: tuple[str, ...] = (
     "heat_pump_power_sensor",
     "heat_pump_energy_sensor",
     "heat_pump_temperature_sensor",
+    "heat_pump_heat_energy_sensor",   # (#1081) a heat pump's heat meter
 )
 HOT_WATER_WIRING_KEYS: tuple[str, ...] = (
     "hot_water_entity",
@@ -138,8 +146,13 @@ HOT_WATER_WIRING_KEYS: tuple[str, ...] = (
 
 # A wiring key holding its INSTALL DEFAULT says nothing: "auto" asks SEM to
 # detect a battery platform, it does not declare that a battery exists.
+# (#1376) Nor does "generic": before #900 the options form DEFAULTED to it,
+# so a home with no battery that walked through the form kept "generic" and
+# read as a battery for good — no SOC ever came, so no night plan was ever
+# made. A real generic battery has its SOC or power sensor wired, or SEM
+# reads its level at runtime (``runtime["battery"]``, see ``module_verdict``).
 _DEFAULT_VALUES: Mapping[str, tuple[str, ...]] = {
-    "battery_charge_platform": ("auto",),
+    "battery_charge_platform": ("auto", "generic"),
 }
 
 # (#996) The option keys a capability verdict reads. They are NOT reload
@@ -225,6 +238,15 @@ def _runtime_answer(runtime: Mapping[str, Any] | None, fact: str) -> bool | None
     return value if isinstance(value, bool) else None
 
 
+def _generic_with_runtime_battery(config: Mapping[str, Any],
+                                  runtime: Mapping[str, Any] | None) -> bool:
+    """(#1376) A saved "generic" platform proves a battery only when SEM
+    also READS one: the SOC it measured or the pack it detected
+    (``runtime["battery"]``, the same signals ``battery_unseen`` asks)."""
+    platform = str(config.get("battery_charge_platform") or "").strip().lower()
+    return platform == "generic" and _runtime_answer(runtime, "battery") is True
+
+
 def module_verdict(
     config: Mapping[str, Any],
     ed_config: Any | None,
@@ -280,7 +302,10 @@ def module_verdict(
     tariff_mode = str(config.get("tariff_mode") or "static").strip().lower()
 
     return {
-        Module.BATTERY: _config_or_dashboard(_wired(config, BATTERY_WIRING_KEYS), battery_declared),
+        Module.BATTERY: _config_or_dashboard(
+            _wired(config, BATTERY_WIRING_KEYS) or _generic_with_runtime_battery(
+                config, runtime),
+            battery_declared),
         Module.EV: _config_or_dashboard(_wired(config, EV_WIRING_KEYS), ev_declared),
         Module.HEAT_PUMP: _config_only(_wired(config, HEAT_PUMP_WIRING_KEYS)),
         Module.HOT_WATER: _config_only(_wired(config, HOT_WATER_WIRING_KEYS)),
@@ -377,6 +402,7 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
     _rows("switch", _B, (
         "battery_may_export",
         "battery_house_sink_enabled",   # arc #921 (#879)
+        "battery_peak_hold_enabled",    # (#970)
     )),
     # (#996) Spending and pacing plan the battery against the forecast:
     # ``battery_spendable_kwh`` is the forecast budget, pacing runs only
@@ -402,7 +428,6 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "battery_assist_max_power", "battery_assist_min_surplus",
     )),
     _rows("switch", _BE, (
-        "battery_may_assist_ev",
         "battery_discharge_limit_caps_charge",   # (#1078)
         "ev_morning_window_enabled",    # arc #921 (#892): the pack AND the car
     )),
@@ -439,9 +464,11 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "heat_pump_energy_today", "heat_pump_energy_total", "heat_pump_energy_year",
         "heat_pump_mode", "heat_pump_registration_status",
         "heat_pump_sg_ready_state",
+        "heat_pump_cost_of_heat",  # (#1081 Slice A)
     )),
     _rows("number", _HP, (
         "heat_pump_boost_offset",
+        "heat_pump_cop",  # (#1081 Slice A)
     )),
     _rows("binary_sensor", _HP, (
         "heat_pump_registered", "heat_pump_solar_boost",
@@ -524,7 +551,7 @@ CORE_BY_DECISION: Mapping[tuple[str, str], str] = {
     ("number", "regulation_offset"): "the grid-balance offset SEM regulates every load to",
     ("number", "system_size_kwp"): "the input that makes the per-kWp rows exist — must stay to be set",
     ("number", "system_investment_cost"): "the input that makes the ROI rows exist — must stay to be set",
-    ("number", "night_earliest_start"): "the night window bounds EV night charging and the battery plan",
+    ("number", "night_start_offset_min"): "the night window bounds EV night charging and the battery plan",
     ("number", "night_latest_end"): "the night window bounds EV night charging and the battery plan",
     ("switch", "observer_mode"): "hands-off mode applies to every command SEM could send",
     ("switch", "vacation_mode"): "vacation lowers every target on every install",
@@ -532,6 +559,9 @@ CORE_BY_DECISION: Mapping[tuple[str, str], str] = {
     ("switch", "simulation_tab"): (
         "the Simulation tab replays recorded days with a battery of any size; "
         "a house without one asks what one would save (#1083)"),
+    ("switch", "assist_write_intents_enabled"): (
+        "gates a voice write-intent, not a hardware module — every install "
+        "runs Assist or none (#1086)"),
     # (#996) Tell-tales: a flat tariff or a missing forecast stays visible.
     ("sensor", "forecast_source"): "says 'none' when there is no forecast — the tell-tale",
     ("binary_sensor", "forecast_available"): "off when there is no forecast — the tell-tale",

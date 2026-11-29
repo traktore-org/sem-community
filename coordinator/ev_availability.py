@@ -71,27 +71,38 @@ def plan_connectivity(cid, charger_cfg, full_config, power):
     return None
 
 
+def plug_sensor_entity(charger_cfg, full_config):
+    """The entity that says whether a car is plugged in at THIS charger, or
+    None (#1153, #1412).
+
+    This charger's nested ``ev_connected_sensor``, or the legacy flat keys.
+    (#1150) The flat keys count only with one charger: with more they
+    answer for the fleet, not for this charger (class 147). The ONE reader
+    of where the plug sensor is: ``has_plug_sensor`` asks whether there is
+    one, the phase tick asks whether it answers right now — an older
+    single-charger install names it in the main settings only, and a
+    reader of the nested key alone took its dropout for an unplug.
+    """
+    own = (charger_cfg or {}).get("ev_connected_sensor")
+    if own:
+        return own
+    if not fleet_flag_is_own(full_config):
+        return None
+    return ((full_config or {}).get("ev_connected_sensor")
+            or (full_config or {}).get("ev_plug_sensor") or None)
+
+
 def has_plug_sensor(charger_cfg, full_config) -> bool:
     """Can SEM ask this charger whether a car is plugged in? (#1153)
 
-    This charger's nested ``ev_connected_sensor``, or the legacy flat
-    keys. Without one the car shows only through the charger's draw
-    (the physics defence, #285+1), so "not connected" is no answer:
-    ``plan_connectivity`` reads it as ``None`` and ``build_charger_view``
-    as ``plug_known=False``. One test for both, so the plan and the
-    control loop cannot disagree about which chargers can say.
-
-    (#1150) The flat keys count only with one charger: with more they
-    answer for the fleet, not for this charger (class 147).
+    Without a plug sensor (``plug_sensor_entity``) the car shows only
+    through the charger's draw (the physics defence, #285+1), so "not
+    connected" is no answer: ``plan_connectivity`` reads it as ``None`` and
+    ``build_charger_view`` as ``plug_known=False``. One test for both, so
+    the plan and the control loop cannot disagree about which chargers can
+    say.
     """
-    if (charger_cfg or {}).get("ev_connected_sensor"):
-        return True
-    if not fleet_flag_is_own(full_config):
-        return False
-    return bool(
-        (full_config or {}).get("ev_connected_sensor")
-        or (full_config or {}).get("ev_plug_sensor")
-    )
+    return bool(plug_sensor_entity(charger_cfg, full_config))
 
 
 def fleet_flag_is_own(full_config) -> bool:
@@ -126,6 +137,35 @@ def charger_state(cid, power, full_config, field: str) -> bool:
         return own_w is not None and float(own_w) > EV_ACTIVE_CHARGE_FLOOR_W
     except (TypeError, ValueError):
         return False
+
+
+def charger_power_known(cid, power) -> bool:
+    """(#1422) Did THIS charger's power read give a number this cycle?
+
+    The same choice as the watts it goes with (``build_charger_view``):
+    the charger's own sensor when the reader has an entry for it, else the
+    one fleet sensor. Unsaid is True — a charger nobody marked keeps
+    today's meaning."""
+    if cid in (getattr(power, "ev_power_per_charger", None) or {}):
+        read = getattr(power, "ev_power_per_charger_read", None) or {}
+        return read.get(cid, True) is not False
+    return getattr(power, "ev_power_fleet_read", True) is not False
+
+
+def charger_power_raw_w(cid, power):
+    """(#1425) THIS charger's raw power read this cycle, in watts, before
+    the median — the same choice of sensor as :func:`charger_power_known`.
+    None when the read was dark or nothing raw was recorded: unsaid is no
+    reading, never 0 W."""
+    raw_map = getattr(power, "ev_power_per_charger_raw", None) or {}
+    if cid in (getattr(power, "ev_power_per_charger", None) or {}):
+        val = raw_map.get(cid)
+    else:
+        val = getattr(power, "ev_power_fleet_raw", None)
+    try:
+        return None if val is None else float(val)
+    except (TypeError, ValueError):
+        return None
 
 
 def plan_car_fullness(detector, drawing_w=None, handshake_w=500.0):

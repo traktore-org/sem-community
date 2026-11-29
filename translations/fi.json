@@ -43,21 +43,19 @@
       },
       "hardware": {
         "title": "Laitteisto",
-        "description": "Viimeinen vaihe! SEM tunnisti automaattisesti invertterisi purkuohjauksen entiteetin: {discharge_entity}\n\nJätä koontinäyttövalinta PÄÄLLE, niin SEM rakentaa Lovelace-koontinäyttönsä puolestasi. **Huomaa: tämä käynnistää Home Assistantin uudelleen noin 5 sekuntia asennuksen valmistumisen jälkeen.**\n\nKaikki muu — myös verkon huipputehon raja — käyttää turvallisia oletusarvoja, joita voit säätää heti asennuksen jälkeen: huipputehon rajan välilehden **Ohjaus** liukusäätimellä, kaiken muun SEM-koontinäytön välilehdellä **Asetukset** — mukaan lukien sähköauton laturit, lämpöpumppu, tariffi ja akkualueet.",
+        "description": "Viimeinen vaihe! SEM tunnisti automaattisesti invertterisi purkuohjauksen entiteetin: {discharge_entity}\n\nJätä koontinäyttövalinta PÄÄLLE, niin SEM rakentaa Lovelace-koontinäyttönsä puolestasi. **Huomaa: tämä käynnistää Home Assistantin uudelleen noin 5 sekuntia asennuksen valmistumisen jälkeen.**\n\nKaikki muu — myös verkon huipputehon raja — käyttää turvallisia oletusarvoja, joita voit säätää heti asennuksen jälkeen: huipputehon rajan **Laitteet**-näytöllä, kaiken muun SEM-koontinäytön **Järjestelmä**-näytöllä — mukaan lukien sähköauton laturit, lämpöpumppu, tariffi ja akkualueet.",
         "data": {
           "battery_capacity_kwh": "Kotiakun kapasiteetti (kWh)",
-          "generate_dashboard_on_install": "Luo SEM-koontinäyttö nyt (käynnistää HA:n uudelleen)",
-          "diagram_style": "Järjestelmäkaavion tyyli"
+          "generate_dashboard_on_install": "Luo SEM-koontinäyttö nyt (käynnistää HA:n uudelleen)"
         },
         "data_description": {
           "battery_capacity_kwh": "Kotiakkusi (EI sähköauton) käytettävissä oleva kokonaiskapasiteetti kilowattitunteina. Ennusteohjattu latausstrategia käyttää tätä arvioidakseen, kuinka paljon akku voi paikata aurinkovajetta. Tarkista invertterin tekniset tiedot.",
-          "generate_dashboard_on_install": "Kun tämä on käytössä, SEM luo Lovelace-koontinäytön heti tämän vaiheen päätyttyä ja käynnistää Home Assistantin uudelleen noin 5 s myöhemmin, jotta uusi koontinäyttö tulee näkyviin. Voit aina luoda sen myöhemmin uudelleen palvelulla solar_energy_management.generate_dashboard.",
-          "diagram_style": "Valitse järjestelmäkaavio Koti-välilehdellä. 'SEM' käyttää sisäänrakennettua animoitua kaaviota. 'K-Flow' käyttää K-Flow HACS-korttia (asennettava erikseen)."
+          "generate_dashboard_on_install": "Kun tämä on käytössä, SEM luo Lovelace-koontinäytön heti tämän vaiheen päätyttyä ja käynnistää Home Assistantin uudelleen noin 5 s myöhemmin, jotta uusi koontinäyttö tulee näkyviin. Voit aina luoda sen myöhemmin uudelleen palvelulla solar_energy_management.generate_dashboard."
         }
       },
       "reconfigure": {
         "title": "Määritä Solar Energy Management uudelleen",
-        "description": "Päivitä sähköauton laturin ja ilmoitusten asetukset",
+        "description": "Päivitä sähköauton laturin ja ilmoitusten asetukset{charger_note}",
         "data": {
           "ev_connected_sensor": "Sähköauto yhdistetty",
           "ev_charging_sensor": "Sähköauton lataustila",
@@ -133,7 +131,7 @@
       },
       "pick_grid": {
         "title": "Valitse verkkomittarisi",
-        "description": "SEM ei löytänyt verkkotehon anturia. Ilman sitä SEM ei tiedä, mitä ostat tai myyt.\n\nValitse se alta tai ohita painamalla **Lähetä**. Voit asettaa sen myöhemmin Asetukset-välilehdellä.\n\nAurinko: {solar}. Akku: {battery}.",
+        "description": "SEM ei löytänyt verkkotehon anturia. Ilman sitä SEM ei tiedä, mitä ostat tai myyt.\n\nValitse se alta tai ohita painamalla **Lähetä**. Voit asettaa sen myöhemmin Järjestelmä-näytöllä.\n\nAurinko: {solar}. Akku: {battery}.",
         "data": {
           "grid_power_sensor": "Verkkoteho"
         },
@@ -168,7 +166,7 @@
     "step": {
       "ev_charger": {
         "title": "Sähköauton laturi",
-        "description": "Vinkki: useimmat asetukset ovat nyt SEM-koontinäytöllä → Määritykset-välilehti (värikäs, reaaliaikainen). Tämä kulku jää käyttöön ilman koontinäyttöä.\n\nTarkista ja päivitä sähköauton laturin entiteettien määritykset. Ajoneuvon SOC-kenttiä käytetään vain, jos annat ajoneuvon akun SOC-anturin.",
+        "description": "Vinkki: useimmat asetukset ovat SEM-koontinäytöllä: Laitteet- ja Järjestelmä-näytöillä. Tämä kulku jää käyttöön ilman koontinäyttöä.\n\nTarkista ja päivitä sähköauton laturin entiteettien määritykset. Ajoneuvon SOC-kenttiä käytetään vain, jos annat ajoneuvon akun SOC-anturin.",
         "data": {
           "ev_connected_sensor": "Sähköauto yhdistetty",
           "ev_charging_sensor": "Sähköauton lataustila",
@@ -219,7 +217,6 @@
           "electricity_export_rate": "Sähkön vientihinta (per kWh)",
           "demand_charge_rate": "Tehomaksun hinta (CHF/kW/kk)",
           "observer_mode": "Tarkkailutila (vain luku)",
-          "smart_night_charging": "Älykäs yölataus",
           "vehicle_soc_entity": "Ajoneuvon akun SOC",
           "ev_battery_capacity_kwh": "Sähköauton akun kapasiteetti (kWh)",
           "ev_target_soc": "Katso täydeksi kohdassa (%)",
@@ -229,17 +226,17 @@
           "hot_water_solar_target": "Käyttöveden aurinkolämmityksen tavoite (°C)",
           "legionella_target_temp": "Legionelladesinfioinnin tavoite (°C)",
           "legionella_interval_hours": "Enimmäisaika desinfiointijaksojen välillä (tuntia)",
-          "diagram_style": "Järjestelmäkaavion tyyli",
           "battery_assist_min_surplus": "Akkutuki – vähimmäisaurinkoylijäämä (W)",
           "grid_sign_invert": "Käännä verkkotehon etumerkki",
           "battery_operating_mode_entity": "Akun käyttötila-entiteetti (tarkkailtu)",
-          "battery_charge_end_soc_entity": "Akun latauksen lopetustaso (valinnainen)"
+          "battery_charge_end_soc_entity": "Akun latauksen lopetustaso (valinnainen)",
+          "battery_discharge_end_soc_entity": "Akun purkauksen lopetustaso (valinnainen)"
         },
         "data_description": {
           "update_interval": "Kuinka usein koordinaattori lukee anturit ja säätää laitteistoa. 10 s antaa tarkimman energiaintegroinnin; yli 30 s:n arvot aliarvioivat energian. Alue 10–60 s.",
           "battery_priority_soc": "Vyöhykkeen 1 → vyöhykkeen 2 raja. Tämän varaustason alapuolella kaikki aurinkoenergia menee akkuun ja sähköauton lataus on estetty. Oletus 30 %. Neljän vyöhykkeen strategia (Architecture-dokumentaatio) vaatii tämän MATALAKSI (5–60 %) — älä sekoita vanhaan 3-vyöhykkeiseen merkitykseen, jossa tämä oli korkea tavoite.",
           "battery_buffer_soc": "Vyöhykkeen 2 → vyöhykkeen 3 raja. Tämän varaustason yläpuolella akku saa purkautua paikatakseen aurinkovajetta sähköauton latauksen aikana. Oletus 70 %.",
-          "battery_auto_start_soc": "Vyöhykkeen 3 → vyöhykkeen 4 raja. Tämän varaustason yläpuolella sähköauto voi aloittaa latauksen ilman aurinkoylijäämääkin ottamalla energiaa akusta. Oletus 90 %.",
+          "battery_auto_start_soc": "Vyöhykkeen 3 → vyöhykkeen 4 raja. Tästä varaustasosta akku saa auttaa autoa täysin, silti vain, kun aurinkoylijäämää on tarpeeksi. Oletus 90 %.",
           "min_solar_power": "Raa'an PV-tuotannon alaraja — paneeliteho, jonka alapuolella ”aurinko on aktiivinen” on epätosi: solar_only ei käynnisty ja syvän vajeen suojaus käsittelee sen pimeytenä (lataus pysähtyy siis nopeasti sen sijaan, että se siltautuisi verkosta). Tämä on RAAKA tuotanto, EI ylijäämä — toisin kuin ”Akkutuki – vähimmäisaurinkoylijäämä” (aurinko − koti), joka päättää, milloin kotiakku saa auttaa. Oletus 1000 W; pidä se EV-laturin laitteistominimin alapuolella (~4140 W 3-vaiheisena, ~1380 W 1-vaiheisena).",
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "battery_assist_max_power": "Suurin teho, jolla kotiakku saa purkautua avustaakseen sähköautoa vyöhykkeellä 3/4. Oletus 4500 W.",
@@ -251,16 +248,15 @@
           "electricity_export_rate": "Verkkoyhtiön maksama syöttötariffi (CHF/kWh).",
           "demand_charge_rate": "Kuukausittainen tehomaksu huipputehon kilowattia kohti (CHF/kW/kk). Aseta arvoon 0, jos sopimuksessasi ei ole tehomaksua.",
           "observer_mode": "Kun tämä on PÄÄLLÄ, SEM seuraa ja laskee kaiken, mutta ei koskaan lähetä palvelukutsua laitteistolle. Käytä testi- tai staging-HA:ssa, joka jäljittelee tuotantoasennusta.",
-          "smart_night_charging": "Kun tämä on PÄÄLLÄ, SEM ohittaa tai pienentää yölatausta älykkäästi arvioidun sähköauton SOC:n, aurinkoennusteen, lämpötilakorjatun kulutusennusteen ja opittujen ajotottumusten perusteella.",
           "battery_discharge_control_entity": "Number-entiteetti, joka ohjaa invertterin purkutehon rajaa (esim. number.batteries_maximale_entladeleistung Huaweilla). Tunnistetaan automaattisesti asennuksessa; ohita tässä tarvittaessa.",
-          "diagram_style": "Valitse järjestelmäkaavio Koti-välilehdellä. 'SEM' käyttää sisäänrakennettua animoitua kaaviota. 'K-Flow' käyttää K-Flow HACS-korttia (asennettava erikseen).",
           "hot_water_solar_target": "Tavoitelämpötila (°C) auringolla avustetulle käyttöveden lämmitykselle. SEM boostaa varaajaa, kun ylijäämää on saatavilla.",
           "legionella_target_temp": "Lämpötila (°C), johon käyttövesijärjestelmän on yllettävä legionelladesinfiointijakson aikana.",
           "legionella_interval_hours": "Enimmäistuntimäärä legionelladesinfiointijaksojen välillä, ennen kuin SEM pakottaa lämmityksen.",
           "battery_assist_min_surplus": "Pienin todellinen aurinkoylijäämä, ennen kuin kotiakku saa auttaa EV:n lataamisessa — kaikissa lataustiloissa. Tämän alapuolella akku on varattu talolle (auto ottaa verkosta + auringosta). Oletus 1200 W. Aseta arvoon 0, jotta akku tukee EV:tä kaikkialla, myös yöllä.",
           "grid_sign_invert": "Ota käyttöön vain, jos verkosta otto näkyy positiivisena arvona (esim. Enphase). SEM:n käytäntö on negatiivinen = otto; tämä kääntää raakalukeman ja ohittaa etumerkin automaattitunnistuksen.",
           "battery_operating_mode_entity": "Invertterin käytäntövalitsin (esim. Huawein 'Working mode'). SEM vain LUKEE sitä: tila näytetään akkutietojen vieressä, ja kertaluonteinen korjaus varoittaa, kun se ei ole se omakulutustila, jota SEM:n suunnittelu olettaa. SEM ei koskaan muuta sitä. Jätä tyhjäksi poistaaksesi tarkkailun käytöstä.",
-          "battery_charge_end_soc_entity": "Missä invertteri itse lopettaa akun latauksen, %. SEM vain lukee sen eikä koskaan kirjoita sitä. Pakkolataus päättyy silloin myös siihen, kun se on alle 90 %."
+          "battery_charge_end_soc_entity": "Missä invertteri itse lopettaa akun latauksen, %. SEM vain lukee sen eikä koskaan kirjoita sitä. Pakkolataus päättyy silloin myös siihen, kun se on alle 90 %.",
+          "battery_discharge_end_soc_entity": "Taso, jolla invertteri itse lopettaa purkamisen, %. SEM vain lukee sen. Yösuunnitelma ei koskaan laske akkua sen tai varauksen alle."
         }
       },
       "settings_battery_limit": {
@@ -280,7 +276,6 @@
         "data": {
           "daily_ev_target": "Takaa vähintään (kWh)",
           "observer_mode": "Tarkkailutila (vain luku, ei laitteiston ohjausta)",
-          "smart_night_charging": "Pienennä yötavoitetta huomisen ennusteen perusteella",
           "minimum_solar_power": "Vähimmäisaurinkoteho sähköauton latauksen käynnistämiseen (W)",
           "curtailment_probe_enabled": "Rajoitusanturi (hyödynnä rajoitettu aurinkoenergia)",
           "export_limit_entity": "Vientirajaentiteetti (valinnainen)"
@@ -288,7 +283,6 @@
         "data_description": {
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "observer_mode": "Kun tämä on PÄÄLLÄ, SEM seuraa kaikkea, mutta ei koskaan lähetä komentoja laitteistolle.",
-          "smart_night_charging": "Kun tämä on PÄÄLLÄ, SEM pienentää yölatauksen tavoitetta, kun huomisen aurinkoennuste on riittävä.",
           "minimum_solar_power": "Vähimmäisaurinkoylijäämä (W), joka vaaditaan ennen kuin SEM aloittaa sähköauton aurinkolatauksen.",
           "curtailment_probe_enabled": "Kun invertteri rajoittaa verkkovientiä (esim. negatiivisilla hinnoilla), tuotanto lukittuu kulutukseen ja todellinen aurinkoenergia jää näkymättömäksi. Valinnainen: SEM käynnistää auton hetkeksi miniminvirralla ja jatkaa vain, jos tuotanto seuraa.",
           "export_limit_entity": "Invertterin vientirajaentiteetti (tunnistetaan automaattisesti Huawei, GoodWe, SolaX, Victron ym., jos tyhjä). Tarkentaa tunnistusta ja estää turhat anturit."
@@ -454,6 +448,7 @@
           "vehicle_soc_entity": "Ajoneuvon akun SOC-anturi (valinnainen)",
           "vehicle_range_entity": "Ajoneuvon toimintamatka-anturi",
           "ev_kwh_per_100km": "Ajoneuvon kulutus (kWh/100km)",
+          "departure_calendar_entity": "Lähtökalenteri",
           "ev_target_soc": "Katso täydeksi kohdassa (%)",
           "ev_battery_capacity_kwh": "Sähköauton akun kapasiteetti (kWh)",
           "initial_current": "Aloitusvirta (A)",
@@ -462,7 +457,8 @@
           "ev_phase_switch_entity": "Vaiheenvaihtoentiteetti (valinnainen)",
           "ev_phase_switch_value_1p": "Vaiheenvaihto: 1-vaiheen arvo (valinnainen)",
           "ev_phase_switch_value_3p": "Vaiheenvaihto: 3-vaiheen arvo (valinnainen)",
-          "ev_phase_switching_enabled": "Vaihekytkentä"
+          "ev_phase_switching_enabled": "Vaihekytkentä",
+          "finish_by_departure": "Valmis ennen lähtöä"
         },
         "data_description": {
           "charger_name": "Laturin selkokielinen nimi, joka näkyy koontinäytöllä.",
@@ -493,7 +489,8 @@
           "ev_phase_switch_entity": "Select/number/switch, joka vaihtaa laturin 1- ja 3-vaiheisen latauksen välillä (go-e 'psm', KEBA X-sarja, openWB). SEM vain havainnoi ja validoi toistaiseksi — automaattinen vaihto tulee myöhemmässä versiossa.",
           "ev_phase_switch_value_1p": "Mitä vaihtoentiteettiin kirjoitetaan 1-vaiheista latausta varten — selectin vaihtoehdon nimi, numberin arvo tai on/off. Pakollinen select-entiteeteille; numberin oletus 1, switchin off.",
           "ev_phase_switch_value_3p": "Mitä vaihtoentiteettiin kirjoitetaan 3-vaiheista latausta varten — selectin vaihtoehdon nimi, numberin arvo tai on/off. Pakollinen select-entiteeteille; numberin oletus 3, switchin on.",
-          "ev_phase_switching_enabled": "Oletuksena pois, kun 1/3-vaihemallia uudistetaan (se pysäytti joillakin merkeillä laturit, jotka eivät enää jatkaneet). Kytke päälle testataksesi laturillasi."
+          "ev_phase_switching_enabled": "Oletuksena pois, kun 1/3-vaihemallia uudistetaan (se pysäytti joillakin merkeillä laturit, jotka eivät enää jatkaneet). Kytke päälle testataksesi laturillasi.",
+          "finish_by_departure": "Oletuksena pois. Päällä: SEM jatkaa latausta yön päätyttyä 'Lataa mennessä' -aikaan asti, verkosta päivähintaan. Jos aikaa on eikä huipputehorajaa ole asetettu, se odottaa suunnitelman halvimpia tunteja; muuten se lataa juuri riittävällä virralla."
         }
       },
       "ev_charger_add": {
@@ -520,6 +517,7 @@
           "vehicle_soc_entity": "Ajoneuvon akun SOC-anturi (valinnainen)",
           "vehicle_range_entity": "Ajoneuvon toimintamatka-anturi",
           "ev_kwh_per_100km": "Ajoneuvon kulutus (kWh/100km)",
+          "departure_calendar_entity": "Lähtökalenteri",
           "ev_target_soc": "Katso täydeksi kohdassa (%)",
           "ev_battery_capacity_kwh": "Sähköauton akun kapasiteetti (kWh)",
           "initial_current": "Aloitusvirta (A)",
@@ -527,7 +525,8 @@
           "ev_phase_switch_entity": "Vaiheenvaihtoentiteetti (valinnainen)",
           "ev_phase_switch_value_1p": "Vaiheenvaihto: 1-vaiheen arvo (valinnainen)",
           "ev_phase_switch_value_3p": "Vaiheenvaihto: 3-vaiheen arvo (valinnainen)",
-          "ev_phase_switching_enabled": "Vaihekytkentä"
+          "ev_phase_switching_enabled": "Vaihekytkentä",
+          "finish_by_departure": "Valmis ennen lähtöä"
         },
         "data_description": {
           "charger_name": "Laturin selkokielinen nimi, joka näkyy koontinäytöllä.",
@@ -557,7 +556,8 @@
           "ev_phase_switch_entity": "Select/number/switch, joka vaihtaa laturin 1- ja 3-vaiheisen latauksen välillä (go-e 'psm', KEBA X-sarja, openWB). SEM vain havainnoi ja validoi toistaiseksi — automaattinen vaihto tulee myöhemmässä versiossa.",
           "ev_phase_switch_value_1p": "Mitä vaihtoentiteettiin kirjoitetaan 1-vaiheista latausta varten — selectin vaihtoehdon nimi, numberin arvo tai on/off. Pakollinen select-entiteeteille; numberin oletus 1, switchin off.",
           "ev_phase_switch_value_3p": "Mitä vaihtoentiteettiin kirjoitetaan 3-vaiheista latausta varten — selectin vaihtoehdon nimi, numberin arvo tai on/off. Pakollinen select-entiteeteille; numberin oletus 3, switchin on.",
-          "ev_phase_switching_enabled": "Oletuksena pois, kun 1/3-vaihemallia uudistetaan (se pysäytti joillakin merkeillä laturit, jotka eivät enää jatkaneet). Kytke päälle testataksesi laturillasi."
+          "ev_phase_switching_enabled": "Oletuksena pois, kun 1/3-vaihemallia uudistetaan (se pysäytti joillakin merkeillä laturit, jotka eivät enää jatkaneet). Kytke päälle testataksesi laturillasi.",
+          "finish_by_departure": "Oletuksena pois. Päällä: SEM jatkaa latausta yön päätyttyä 'Lataa mennessä' -aikaan asti, verkosta päivähintaan. Jos aikaa on eikä huipputehorajaa ole asetettu, se odottaa suunnitelman halvimpia tunteja; muuten se lataa juuri riittävällä virralla."
         }
       },
       "pv_naming": {
@@ -579,8 +579,10 @@
           "heat_pump_relay1_entity": "SG-Ready-rele 1 (valinnainen switch-entiteetti)",
           "heat_pump_relay2_entity": "SG-Ready-rele 2 (valinnainen switch-entiteetti)",
           "heat_pump_invert_sg_ready": "Käännä SG-Ready-koskettimet (NC-kytkentä)",
+          "heat_pump_step_down": "Vähennä, kun sähköä on niukasti",
           "heat_pump_climate_entity": "Ilmastointientiteetti asetusarvon boostiin (valinnainen)",
           "heat_pump_power_sensor": "Tehoanturi (valinnainen)",
+          "heat_pump_heat_energy_sensor": "Lämpöenergiamittari (valinnainen)",
           "heat_pump_boost_offset": "Lämpötilan boost-poikkeama (°C)",
           "heat_pump_max_setpoint": "Suurin lämpötilan asetusarvo (°C)",
           "heat_pump_priority": "Ylijäämäprioriteetti (1=korkein)",
@@ -599,8 +601,10 @@
           "heat_pump_relay1_entity": "Switch-entiteetti SG-Ready-releelle 1 (normaalikäytön signaali). Aseta yhdessä releen 2 kanssa SG-Ready-protokollaa varten.",
           "heat_pump_relay2_entity": "Switch-entiteetti SG-Ready-releelle 2 (ylijäämäboostin signaali). Aseta yhdessä releen 1 kanssa SG-Ready-protokollaa varten.",
           "heat_pump_invert_sg_ready": "Ota käyttöön vain, jos lämpöpumppusi SG-Ready-koskettimet on kytketty normaalisti suljettuina (NC). SEM noudattaa SG-Readyn vakiototuustaulukkoa; jos boost estää pumpun (ja päinvastoin), kytke tämä päälle kääntääksesi molemmat releet.",
+          "heat_pump_step_down": "Kun talo ostaa verkkosähköä kalliina tuntina tai lähestyy tehorajaasi, SEM laskee asetusarvoa tai lähettää SG-Ready-estosignaalin. Tähän tarvitaan mukavuusalue (Pidä lämpötilassa ja Käynnistä heti yli); SEM ei koskaan vähennä sen alle.",
           "heat_pump_climate_entity": "Ilmastointientiteetti, jolla asetusarvoa nostetaan aurinkoylijäämän aikana. Riittää yksinään pelkän ilmastoinnin tilaan (releitä ei tarvita).",
           "heat_pump_power_sensor": "Valinnainen anturi (W), joka raportoi lämpöpumpun nykyisen tehonkulutuksen.",
+          "heat_pump_heat_energy_sensor": "Toimitettu lämpö, kWh-kokonaissumma (ei päivittäinen). SEM oppii siitä pumpun todellisen COP:n.",
           "heat_pump_boost_offset": "Celsiusasteet, jotka lisätään normaaliin asetusarvoon aurinkoylijäämän boostin aikana.",
           "heat_pump_max_setpoint": "Ylempi lämpötilaraja (°C), jonka SEM asettaa boost-jakson aikana.",
           "heat_pump_priority": "Ylijäämän jakoprioriteetti suhteessa muihin laitteisiin. Pienemmät numerot palvellaan ensin.",
@@ -692,7 +696,7 @@
       },
       "deye": {
         "title": "Deye pakotettu verkkolataus",
-        "description": "Liitä Deye-hybridi-invertteri ajastettuun verkkolataukseen. Tarkkailutila on oletuksena PÄÄLLÄ ja ohjaus POIS, joten invertteriin ei kirjoiteta mitään ennen kuin otat sen nimenomaisesti käyttöön.",
+        "description": "Liitä Deye-hybridi-invertteri ajastettuun verkkolataukseen. Kuivaharjoitus on oletuksena PÄÄLLÄ ja ohjaus POIS, joten invertteriin ei kirjoiteta mitään ennen kuin otat sen nimenomaisesti käyttöön.",
         "data": {
           "deye_grid_charge_switch": "Verkkolatauksen kytkin (entiteetti)",
           "deye_charge_current_entity": "Latausvirran number-entiteetti (A)",
@@ -702,7 +706,7 @@
           "deye_bms_max_charge_current_a": "BMS:n suurin latausvirta (A)",
           "deye_max_discharge_power": "Suurin purkausteho (W)",
           "deye_program_control": "Ohjaa ohjelman aikavälejä",
-          "deye_observer_mode": "Tarkkailutila (vain luku)",
+          "deye_observer_mode": "Deye-kuivaharjoitus (vain loki)",
           "deye_actuation_enabled": "Ota ohjaus käyttöön (kirjoita invertteriin)",
           "deye_work_mode_control": "Ohjaa työtilaa",
           "deye_work_mode_entity": "Työtilan select-entiteetti",
@@ -736,7 +740,7 @@
         "data_description": {
           "deye_bms_max_charge_current_a": "Valinnainen BMS:n asettama katto. 0 = ei BMS-rajaa; invertterin oma maksimi pätee.",
           "deye_observer_mode": "Kun PÄÄLLÄ, SEM laskee ja kirjaa Deye-toimensa mutta ei koskaan kirjoita invertteriin.",
-          "deye_actuation_enabled": "Kun POIS, SEM ei koskaan kirjoita invertteriin, vaikka tarkkailutila olisi myös pois. Molempien porttien on sallittava ennen komennon lähetystä.",
+          "deye_actuation_enabled": "Kun POIS, SEM ei koskaan kirjoita invertteriin, vaikka kuivaharjoitus olisi myös pois. Molempien porttien on sallittava ennen komennon lähetystä.",
           "deye_max_charge_current_a": "Turvallinen yläraja, jonka SEM komentaa latausvirran entiteetille."
         }
       },
@@ -755,9 +759,11 @@
           "heat_pump_relay1_entity": "SG-Ready-rele 1",
           "heat_pump_relay2_entity": "SG-Ready-rele 2",
           "heat_pump_invert_sg_ready": "Käännä SG-Ready-releet (NC-kytkentä)",
+          "heat_pump_step_down": "Vähennä, kun sähköä on niukasti",
           "heat_pump_climate_entity": "Ilmastointientiteetti",
           "heat_pump_power_sensor": "Tehoanturi",
           "heat_pump_energy_sensor": "Energia-anturi",
+          "heat_pump_heat_energy_sensor": "Lämpöenergiamittari",
           "heat_pump_temperature_sensor": "Lämpötila-anturi",
           "heat_pump_rated_power": "Nimellisteho",
           "heat_pump_boost_offset": "Boost-poikkeama",
@@ -782,6 +788,7 @@
       "peak_warning_not_below_target": "Varoitustason on oltava tavoitehuippurajan alapuolella – se on ennakkovaroitus siitä, että tavoitetta lähestytään.",
       "peak_emergency_not_above_target": "Hätätason on oltava tavoitehuippurajan yläpuolella – muuten SEM katkaisisi kuormia ennen kuin suojattava raja edes saavutetaan.",
       "heat_pump_partial_relays": "SG-Ready vaatii MOLEMMAT releentiteetit. Aseta molemmat releet — tai jätä molemmat tyhjiksi ja määritä vain ilmastointientiteetti pelkän ilmastoinnin asetusarvon boostia varten.",
+      "heat_pump_security_device": "SEM ei koskaan kytke kameraa, hälytintä, sireeniä tai lukkoa. Valitse toinen entiteetti tai palvelu.",
       "deye_program_groups_incomplete": "Kaikille kuudelle Deye-ohjelmaryhmälle on määritettävä aika-, SOC- ja verkkolataus-entiteetit.",
       "deye_work_mode_mapping_not_distinct": "Work Mode -ohjaus tarvitsee kaksi eri vaihtoehtoa – yhden Load First- ja yhden Battery First -tilalle. Valitse molemmat, älä samaa kahdesti.",
       "deye_force_charge_work_mode_invalid": "Valitse, mitä Work Mode -tilaa SEM käyttää akun pakkolataukseen: Load First vai Battery First.",
@@ -791,7 +798,8 @@
       "heat_pump_service_data_invalid": "SG-Ready-palvelun datan on oltava JSON-objekti.",
       "heat_pump_contact_values_missing": "Tämä SG-Ready-kosketin on teksti-/number-/select-entiteetti, joten SEM tarvitsee sekä PÄÄLLÄ- että POIS-arvon kirjoittaakseen. Täytä molemmat, tai valitse kytkinentiteetti.",
       "calendar_needs_schedule": "Kalenteri-tila tarvitsee huippuajan aikataulun. Valitse Aikataulu-apuri tai toinen tariffitila.",
-      "value_needs_spot_basis": "Marginaali, energiavero tai ALV koskee vain pörssihintaa. Valitse pörssihinta perusteeksi tai aseta ne nollaan."
+      "value_needs_spot_basis": "Marginaali, energiavero tai ALV koskee vain pörssihintaa. Valitse pörssihinta perusteeksi tai aseta ne nollaan.",
+      "phase_switch_value_out_of_range": "Arvo 1 vaiheelle tai 3 vaiheelle on vaiheenvaihtoentiteetin alueen ulkopuolella. Anna arvot, jotka entiteetti hyväksyy."
     }
   },
   "entity": {
@@ -1216,6 +1224,9 @@
       "heat_pump_mode": {
         "name": "Lämpöpumpun tila"
       },
+      "heat_pump_cost_of_heat": {
+        "name": "Lämpöpumpun lämmön hinta"
+      },
       "heat_pump_registration_status": {
         "name": "Lämpöpumpun rekisteröinnin tila"
       },
@@ -1607,9 +1618,6 @@
       "battery_may_export": {
         "name": "Akku saa myydä verkkoon"
       },
-      "battery_may_assist_ev": {
-        "name": "Akku saa ladata auton"
-      },
       "forecast_spending_enabled": {
         "name": "Ennusteohjattu käyttö"
       },
@@ -1619,11 +1627,17 @@
       "export_guard_enabled": {
         "name": "Vientivahti"
       },
+      "assist_write_intents_enabled": {
+        "name": "Äänikomennot"
+      },
       "export_guard_override_external": {
         "name": "Vientivahti: ohita ulkoinen ohjaus"
       },
       "battery_house_sink_enabled": {
         "name": "Talo akun kohteena"
+      },
+      "battery_peak_hold_enabled": {
+        "name": "Säästä akku tehorajaa varten"
       },
       "ev_morning_window_enabled": {
         "name": "Aamuikkuna sähköautolle"
@@ -1681,6 +1695,9 @@
       "heat_pump_boost_offset": {
         "name": "Lämpöpumpun boost-poikkeama"
       },
+      "heat_pump_cop": {
+        "name": "Lämpöpumpun COP"
+      },
       "system_size_kwp": {
         "name": "PV-järjestelmän koko"
       },
@@ -1708,8 +1725,8 @@
       "electricity_export_rate": {
         "name": "Sähkön vientihinta"
       },
-      "night_earliest_start": {
-        "name": "Yöjakson aikaisin alku"
+      "night_start_offset_min": {
+        "name": "Yöjakson alun siirto"
       },
       "night_latest_end": {
         "name": "Yöjakson myöhäisin loppu"
@@ -1730,7 +1747,7 @@
         "name": "Ylijäämätapahtuman kynnys"
       },
       "daily_ev_target": {
-        "name": "{charger} Yötavoite"
+        "name": "{charger} Takaa vähintään (kWh)"
       },
       "ev_min_current": {
         "name": "{charger} Vähimmäisvirta"
@@ -1742,13 +1759,13 @@
         "name": "{charger} Ajoneuvon vähimmäisvirta"
       },
       "ev_target_soc": {
-        "name": "{charger} Tavoite-SOC"
+        "name": "{charger} Katso täydeksi kohdassa (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Aurinkomaksimi"
+        "name": "{charger} Älä koskaan lataa yli (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Aurinko-SOC enintään"
+        "name": "{charger} Älä koskaan lataa yli (%)"
       },
       "ev_battery_capacity_kwh": {
         "name": "{charger} Akun kapasiteetti"
@@ -1758,6 +1775,9 @@
       },
       "ev_phases": {
         "name": "{charger} Vaiheet"
+      },
+      "battery_unit_capacity": {
+        "name": "Akun kapasiteetti"
       }
     },
     "select": {
@@ -1773,10 +1793,13 @@
         "state": {
           "solar_only": "Vain aurinko",
           "solar_plus_battery": "Aurinko + akku",
-          "solar_plus_cheap": "Aurinko + halvimmat tunnit",
+          "solar_plus_cheap": "Aurinko + tariffi",
           "min_plus_solar": "Min + Aurinko",
           "always_max": "Aina (max)",
-          "off": "Pois"
+          "off": "Pois",
+          "sun": "Aurinko",
+          "sun_tariff": "Aurinko + tariffi",
+          "now": "Nyt"
         }
       },
       "phase_mode": {
@@ -1840,6 +1863,9 @@
     "invalid_device_property": {
       "message": "Virheellinen laiteominaisuus: ”{property}”."
     },
+    "device_named_elsewhere": {
+      "message": "Laitetta ”{device_id}” ei voi nimetä tässä. Laturi nimetään sen omissa asetuksissa; akulla ei ole nimeä."
+    },
     "invalid_deadline_format": {
       "message": "Virheellinen määräajan muoto: ”{deadline}”. Käytä ISO 8601 -muotoa, esimerkiksi 2026-05-27T07:00:00."
     },
@@ -1856,7 +1882,7 @@
       "message": "Laitteelle {device_id} ei löytynyt laiteaikataulua. Tarkista laitetunnus, jota käytit palvelun schedule_appliance kanssa."
     },
     "load_management_disabled": {
-      "message": "Kuormanhallinta on pois päältä, joten päivitettävää irtikytkentälistaa ei ole. Kytke se päälle SEM-kojelaudan kohdasta Asetukset → Kuormanhallinta ja yritä uudelleen."
+      "message": "Kuormanhallinta on pois päältä, joten päivitettävää irtikytkentälistaa ei ole. Kytke se päälle SEM-kojelaudan kohdasta Järjestelmä → Kuormanhallinta ja yritä uudelleen."
     },
     "load_management_failed_to_start": {
       "message": "Kuormanhallinta on päällä, mutta se ei käynnistynyt, joten SEM ei voi käyttää laitelistaansa. Tarkista Home Assistantin lokista \"Failed to initialize load management\" ja lataa integraatio uudelleen."
@@ -1878,6 +1904,12 @@
     },
     "value_needs_spot_basis": {
       "message": "Marginaali, energiavero tai ALV koskee vain pörssihintaa. Valitse pörssihinta perusteeksi tai aseta ne nollaan."
+    },
+    "phase_switch_value_out_of_range": {
+      "message": "Vaiheenvaihdon arvoa ei tallennettu: {reason}. Anna arvo, jonka entiteetti hyväksyy."
+    },
+    "security_device_not_a_load": {
+      "message": "{entity} kuuluu turvalaitteeseen (kamera, hälytin, lukko tai sireeni). SEM ei koskaan ohjaa turvalaitteita."
     }
   },
   "issues": {
@@ -1945,14 +1977,14 @@
         "step": {
           "confirm": {
             "title": "Ilmoita tästä SEM:lle",
-            "description": "**{name}** on asetettu prosentuaaliseen lataustavoitteeseen, mutta ajoneuvo ei juuri nyt raportoi varaustasoaan, joten SEM ei voi pysähtyä *tarkalleen* kohtaan **{target}%**.\n\nSe ei silti lataa sokkona: viimeisimmästä tämän istunnon todellisesta lukemasta lähtien se laskee tosiasiassa toimitetun energian ja pysäyttää latauksen, kun mitattu summa saavuttaa tavoitteesi — ylitys on vain se, minkä auto on ottanut kyseisen lukeman jälkeen. Jos tässä istunnossa ei ole saapunut yhtään todellista lukemaa (tai SEM käynnistyi uudelleen kesken latauksen), vertailukohtaa ei ole ja lataus jatkuu, kunnes auto itse laskee tehoa lähellä täyttä.\n\nJotta raja osuisi kohdalleen, määritä tälle latausasemalle **todellinen ajoneuvon SOC-anturi** (Määritykset → EV → Ajoneuvon SOC-entiteetti). Koontinäytön akkuprosentti on SEM:n *arvioitu* varaustaso, joka jätetään tarkoituksella huomiotta kovassa rajassa (se voi ajautua). Tämä korjaus poistuu automaattisesti heti, kun todellinen SOC-lukema on taas saatavilla.\n\nSEM arvelee, että tämä vika on sen oma. Jos voit, avaa vikaraportti ilmoituksen painikkeella — lomake on jo valmiiksi täytetty. Voit myös kopioida alla olevan kontekstin sähköpostiin tai foorumiviestiin. Tämä ikkuna ei lähetä mitään minnekään.\n\n```\n{context}\n```\n\nVahvista, niin ilmoitus suljetaan."
+            "description": "**{name}** on asetettu prosentuaaliseen lataustavoitteeseen, mutta ajoneuvo ei juuri nyt raportoi varaustasoaan, joten SEM ei voi pysähtyä *tarkalleen* kohtaan **{target}%**.\n\nSe ei silti lataa sokkona: viimeisimmästä tämän istunnon todellisesta lukemasta lähtien se laskee tosiasiassa toimitetun energian ja pysäyttää latauksen, kun mitattu summa saavuttaa tavoitteesi — ylitys on vain se, minkä auto on ottanut kyseisen lukeman jälkeen. Jos tässä istunnossa ei ole saapunut yhtään todellista lukemaa (tai SEM käynnistyi uudelleen kesken latauksen), vertailukohtaa ei ole ja lataus jatkuu, kunnes auto itse laskee tehoa lähellä täyttä.\n\nJotta raja osuisi kohdalleen, määritä tälle latausasemalle **todellinen ajoneuvon SOC-anturi** (Järjestelmä → Laturit). Koontinäytön akkuprosentti on SEM:n *arvioitu* varaustaso, joka jätetään tarkoituksella huomiotta kovassa rajassa (se voi ajautua). Tämä korjaus poistuu automaattisesti heti, kun todellinen SOC-lukema on taas saatavilla.\n\nSEM arvelee, että tämä vika on sen oma. Jos voit, avaa vikaraportti ilmoituksen painikkeella — lomake on jo valmiiksi täytetty. Voit myös kopioida alla olevan kontekstin sähköpostiin tai foorumiviestiin. Tämä ikkuna ei lähetä mitään minnekään.\n\n```\n{context}\n```\n\nVahvista, niin ilmoitus suljetaan."
           }
         }
       }
     },
     "unmanaged_charger_found": {
       "title": "SEM löysi latauslaitteen, jota se ei ohjaa",
-      "description": "Laite **{name}** näyttää sähköauton laturilta, mutta SEM:iin ei ole määritetty laturia — joten SEM ei koske siihen ({count} ehdokasta löytyi).\n\nLisää se kohdassa Asetukset → Laitteet ja palvelut → SEM → Määritä, niin SEM voi optimoida latauksen auringolla ja halvoilla tariffeilla. Samalla tulee näkyviin EV-välilehti lataustiloineen.\n\nJos tämä ei ole laturi, jätä ilmoitus huomiotta — SEM ei ohjaa sitä joka tapauksessa."
+      "description": "Laite **{name}** näyttää sähköauton laturilta, mutta SEM:iin ei ole määritetty laturia — joten SEM ei koske siihen ({count} ehdokasta löytyi).\n\nLisää se kohdassa Asetukset → Laitteet ja palvelut → SEM → Määritä, niin SEM voi optimoida latauksen auringolla ja halvoilla tariffeilla. Samalla se tulee näkyviin Devices-näytölle lataustiloineen.\n\nJos tämä ei ole laturi, jätä ilmoitus huomiotta — SEM ei ohjaa sitä joka tapauksessa."
     },
     "lovelace_yaml_mode": {
       "title": "Lovelace YAML-tilassa — lisää SEM:n korttiresurssit",
@@ -1960,7 +1992,7 @@
     },
     "charger_control_entity_broken": {
       "title": "Latauslaitteen ohjausentiteetti ei toimi: {name}",
-      "description": "SEM käyttää entiteettiä **`{entity_id}`** toimintoon {capability} laitteella **{name}**, mutta entiteetti on `{reason}` — jokainen komento katoaa. Tarkista entiteetti kohdassa **Kehittäjätyökalut → Tilat** ja korjaa se lähteessä tai osoita SEM uudelleen: **Asetukset → Laitteet ja palvelut → SEM → Määritä → Latauslaite → Muokkaa**."
+      "description": "SEM käyttää entiteettiä **`{entity_id}`** toimintoon {capability} laitteella **{name}**, mutta entiteetti on `{reason}` — jokainen komento katoaa. Tarkista entiteetti kohdassa **Kehittäjätyökalut → Tilat** ja korjaa se lähteessä tai osoita SEM uudelleen: **Järjestelmä → Laturit**."
     },
     "battery_force_discharge_unsupported": {
       "title": "Akun tehon asetusarvoa ei voi kirjoittaa: {entity_id}",
@@ -1980,7 +2012,7 @@
     },
     "deye_system_work_mode_invalid": {
       "title": "Deye-vientiohjausta ei voi käyttää: {entity_id}",
-      "description": "SEM ei voi käyttää kohdetta {entity_id} vientiohjaukseen: {reason}. Tarkista select-entiteetti ja kolme vaihtoehdon nimeä kohdasta Asetukset → Akun äly."
+      "description": "SEM ei voi käyttää kohdetta {entity_id} vientiohjaukseen: {reason}. Tarkista select-entiteetti ja kolme vaihtoehdon nimeä kohdasta Järjestelmä → Akun säännöt."
     },
     "battery_operating_mode_unexpected": {
       "title": "Akku on tilassa “{mode}” — SEM suunnittelee ikään kuin se olisi “{expected}”",
@@ -1992,7 +2024,7 @@
     },
     "battery_night_backfill_blocked": {
       "title": "Akun yöhistoriaa ei voi rakentaa",
-      "description": "SEM ei voinut rakentaa yöhistoriaa, koska tässä asennuksessa ei ole **{missing}** -anturia.\n\nSEM oppii, kuinka paljon akusta voi turvallisesti käyttää seuraamalla, mitä talo ottaa siitä yön aikana, ja haluaa viisi hyvää yötä ennen kuin se antaa luvun. Rakentaminen lukee mittarin *oman* tallennetun historian, jotta sinun ei tarvitse odottaa — mutta mittarin on oltava olemassa.\n\n**Tee näin:** lisää kumulatiivinen energia-anturi (kWh, ei wattia) kohteelle **{missing}** Home Assistantin energianäkymään ja paina Akku-välilehdellä uudelleen **Rakenna historiasta**. Odottaminen ei maksa mitään — SEM lukee mittarin historian, joten se toimii yhtä hyvin myöhemmin. Sillä välin tallennus jatkuu, yksi yö päivässä."
+      "description": "SEM ei voinut rakentaa yöhistoriaa, koska tässä asennuksessa ei ole **{missing}** -anturia.\n\nSEM oppii, kuinka paljon akusta voi turvallisesti käyttää seuraamalla, mitä talo ottaa siitä yön aikana, ja haluaa viisi hyvää yötä ennen kuin se antaa luvun. Rakentaminen lukee mittarin *oman* tallennetun historian, jotta sinun ei tarvitse odottaa — mutta mittarin on oltava olemassa.\n\n**Tee näin:** lisää kumulatiivinen energia-anturi (kWh, ei wattia) kohteelle **{missing}** Home Assistantin energianäkymään ja paina Devices-näytöllä uudelleen **Rakenna historiasta**. Odottaminen ei maksa mitään — SEM lukee mittarin historian, joten se toimii yhtä hyvin myöhemmin. Sillä välin tallennus jatkuu, yksi yö päivässä."
     },
     "battery_night_backfill_incomplete": {
       "title": "Rakennetut yöt eivät näe verkon osuutta",
@@ -2012,15 +2044,15 @@
     },
     "split_grid_guessed": {
       "title": "SEM tarkistaa kahta arvattua verkkomittaria",
-      "description": "SEM:llä ei ole verkon tehoanturia, joten se arvasi nimen perusteella: **{import_entity}** verkosta tuontiin ja **{export_entity}** verkkoon vientiin. SEM ei käytä niitä ennen kuin ne vastaavat verkon energialaskureitasi, joten verkon teho näyttää toistaiseksi 0. Näin valitset mittarisi: avaa SEM-koontinäyttö, välilehti ⚙ **Asetukset**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten **Verkon teho** osiossa **Anturilähteet**. Jos mittarissasi on yksi anturi tuonnille ja toinen viennille, aseta sen sijaan **Verkon tuontianturi** ja **Verkon vientianturi** osiossa **Tariffi ja hinnoittelu**."
+      "description": "SEM:llä ei ole verkon tehoanturia, joten se arvasi nimen perusteella: **{import_entity}** verkosta tuontiin ja **{export_entity}** verkkoon vientiin. SEM ei käytä niitä ennen kuin ne vastaavat verkon energialaskureitasi, joten verkon teho näyttää toistaiseksi 0. Näin valitset mittarisi: avaa SEM-koontinäyttö, välilehti **Järjestelmä**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten **Verkon teho** osiossa **Mitä SEM lukee**. Jos mittarissasi on yksi anturi tuonnille ja toinen viennille, aseta sen sijaan **Verkon tuontianturi** ja **Verkon vientianturi** osiossa **Mitä SEM lukee**."
     },
     "battery_control_write_not_taken": {
       "title": "Akun ohjauskirjoitus ei jää voimaan: {entity_id}",
-      "description": "SEM asetti kohteen **`{entity_id}`** arvoon **{wanted}**; seuraavilla jaksoilla se luki yhä **{seen}**, {strikes} kertaa peräkkäin. Kutsu ei epäonnistunut — rekisteri ei vain pitänyt arvoa. **Korjaus:** aseta entiteetti käsin kohdassa Kehittäjätyökalut → Tilat. Jos arvo ei pysy, se on väärä entiteetti tähän rooliin: valitse toinen Asetukset-kortista. Jos se pysyy käsin mutta ei SEM:lle, kerro meille merkki ja entiteetti. Katoaa heti, kun kirjoitus näkyy."
+      "description": "SEM asetti kohteen **`{entity_id}`** arvoon **{wanted}**; seuraavilla jaksoilla se luki yhä **{seen}**, {strikes} kertaa peräkkäin. Kutsu ei epäonnistunut — rekisteri ei vain pitänyt arvoa. **Korjaus:** aseta entiteetti käsin kohdassa Kehittäjätyökalut → Tilat. Jos arvo ei pysy, se on väärä entiteetti tähän rooliin: valitse toinen kohdasta **Järjestelmä → Akun säännöt**. Jos se pysyy käsin mutta ei SEM:lle, kerro meille merkki ja entiteetti. Katoaa heti, kun kirjoitus näkyy."
     },
     "soc_zones_out_of_order": {
       "title": "Akun SOC-vyöhykkeet ovat väärässä järjestyksessä",
-      "description": "Akkusi vyöhykkeet lukevat **Prioriteetti {priority}% · Puskuri {buffer}% · Autokäynnistys {auto_start}%**, mutta SEM odottaa niiden nousevan tässä järjestyksessä: Prioriteetti on reservi, jota et koskaan kuluta, Puskuri on raja, jossa akkutuki päättyy, ja Autokäynnistys on raja, jossa akku on tarpeeksi täynnä antaakseen vapaasti.\n\nSEM käyttää arvoja **{used}** rajoina — samat kolme lukua, järjestettynä — jotta mikään vyöhyke ei jää väliin eikä mikään käyttäydy arvaamattomasti. Se kertoo tästä, koska kirjoittamasi järjestys ei lähes varmasti ole se, mitä tarkoitit.\n\nKorjaa se kohdassa **Asetukset → Laitteet ja palvelut → SEM → Määritä → Akku** tai koontinäytön Asetukset-välilehdellä. Mikä tahansa arvo käy, kunhan ne nousevat; leveät vyöhykkeet ovat ihan hyviä — 20 / 30 / 50 on täysin toimiva järjestys suurelle akulle."
+      "description": "Akkusi vyöhykkeet lukevat **Prioriteetti {priority}% · Puskuri {buffer}% · Autokäynnistys {auto_start}%**, mutta SEM odottaa niiden nousevan tässä järjestyksessä: Prioriteetti on reservi, jota et koskaan kuluta, Puskuri on raja, jossa akkutuki päättyy, ja Autokäynnistys on raja, jossa akku on tarpeeksi täynnä antaakseen vapaasti.\n\nSEM käyttää arvoja **{used}** rajoina — samat kolme lukua, järjestettynä — jotta mikään vyöhyke ei jää väliin eikä mikään käyttäydy arvaamattomasti. Se kertoo tästä, koska kirjoittamasi järjestys ei lähes varmasti ole se, mitä tarkoitit.\n\nKorjaa se kohdassa **Järjestelmä → Akun säännöt**. Mikä tahansa arvo käy, kunhan ne nousevat; leveät vyöhykkeet ovat ihan hyviä — 20 / 30 / 50 on täysin toimiva järjestys suurelle akulle."
     },
     "previous_install_leftovers": {
       "title": "Aiemman SEM-asennuksen jäänteitä löytyi",
@@ -2028,19 +2060,44 @@
     },
     "heat_pump_contact_values_missing": {
       "title": "SG-Ready-koskettimen {contact} ohjaus epäonnistuu",
-      "description": "**{entity_id}** on asetettu SG-Readyn koskettimeksi {contact}, mutta se on teksti-/number-/select-entiteetti eikä sen **{missing}**-arvoa ole määritetty — joten SEM:llä ei ole mitään kirjoitettavaa, ja jokainen tämän lämpöpumpun SG-Ready-komento epäonnistuu. Avaa **Asetukset → Laitteet ja palvelut → SEM → Määritä → Lämpöpumppu** (tai koontinäytön Asetukset-välilehti) ja täytä sekä PÄÄLLÄ- että POIS-arvo tälle koskettimelle, tai osoita se kytkinentiteettiin sen sijaan."
+      "description": "**{entity_id}** on asetettu SG-Readyn koskettimeksi {contact}, mutta se on teksti-/number-/select-entiteetti eikä sen **{missing}**-arvoa ole määritetty — joten SEM:llä ei ole mitään kirjoitettavaa, ja jokainen tämän lämpöpumpun SG-Ready-komento epäonnistuu. Avaa **Järjestelmä → Lämpöpumppu ja lämmin vesi** ja täytä sekä PÄÄLLÄ- että POIS-arvo tälle koskettimelle, tai osoita se kytkinentiteettiin sen sijaan."
     },
     "split_grid_rejected": {
       "title": "SEM ei löytänyt verkkomittareitasi",
-      "description": "SEM:llä ei ole verkon tehoanturia, eivätkä sen nimen perusteella arvaamat anturit ole verkkomittarisi: **{import_entity}** tuonnille, **{export_entity}** viennille. Ne eivät vastaa verkon energialaskureitasi, tai toinen niistä puuttuu. SEM jättää verkon tehon mieluummin näyttämättä kuin näyttää väärän arvon. Näin valitset mittarisi: avaa SEM-koontinäyttö, välilehti ⚙ **Asetukset**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten **Verkon teho** osiossa **Anturilähteet**. Jos mittarissasi on yksi anturi tuonnille ja toinen viennille, aseta sen sijaan **Verkon tuontianturi** ja **Verkon vientianturi** osiossa **Tariffi ja hinnoittelu**."
+      "description": "SEM:llä ei ole verkon tehoanturia, eivätkä sen nimen perusteella arvaamat anturit ole verkkomittarisi: **{import_entity}** tuonnille, **{export_entity}** viennille. Ne eivät vastaa verkon energialaskureitasi, tai toinen niistä puuttuu. SEM jättää verkon tehon mieluummin näyttämättä kuin näyttää väärän arvon. Näin valitset mittarisi: avaa SEM-koontinäyttö, välilehti **Järjestelmä**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten **Verkon teho** osiossa **Mitä SEM lukee**. Jos mittarissasi on yksi anturi tuonnille ja toinen viennille, aseta sen sijaan **Verkon tuontianturi** ja **Verkon vientianturi** osiossa **Mitä SEM lukee**."
     },
     "power_sensor_not_found": {
       "title": "Ei tehoanturia kohteelle {energy_entity}",
-      "description": "Energia-paneeli laskee **{energy_entity}** kWh:na, mutta SEM ei löytänyt sille tehoanturia (W). SEM lukee siksi tämän tehon 0 W:ksi, joten energiavirrat ja ylijäämä ovat väärin. Korjaa se lisäämällä tehoanturi tähän kohtaan Energia-paneelissa. Tai avaa SEM-hallintapaneeli, välilehti ⚙ **Asetukset**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten anturi osiossa **Anturilähteet**. Jos tehoanturia ei ole, voit ohittaa tämän ilmoituksen."
+      "description": "Energia-paneeli laskee **{energy_entity}** kWh:na, mutta SEM ei löytänyt sille tehoanturia (W). SEM lukee siksi tämän tehon 0 W:ksi, joten energiavirrat ja ylijäämä ovat väärin. Korjaa se lisäämällä tehoanturi tähän kohtaan Energia-paneelissa. Tai avaa SEM-hallintapaneeli, välilehti **Järjestelmä**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten anturi osiossa **Mitä SEM lukee**. Jos tehoanturia ei ole, voit ohittaa tämän ilmoituksen."
     },
     "power_sensor_not_found_unit": {
       "title": "Ei tehoanturia kohteelle {energy_entity}",
       "description": "Energia-paneeli laskee **{energy_entity}** kWh:na, mutta SEM ei löytänyt sille tehoanturia (W). SEM laskee siksi yhteen vain muut aurinko- tai akkukohdat, joten energiavirrat ja ylijäämä ovat väärin. Korjaa se lisäämällä tehoanturi tähän kohtaan Energia-paneelissa. Jos tehoanturia ei ole, voit ohittaa tämän ilmoituksen."
+    },
+    "power_sensor_not_found_fixable": {
+      "title": "Ei tehoanturia kohteelle {energy_entity}",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Korvaa puuttuva akkuanturi ({position})",
+            "description": "SEM tarvitsee nämä akun anturit ja ohjaukset, mutta ne puuttuvat tai eivät ole käytettävissä:\n\n{missing}\n\nValitse anturi kohteelle **{old}** tai jätä tyhjäksi, niin se säilyy. Akku säilyttää SEM-asetuksensa (varaus-SOC, tila ja muut). Jos Energia-kojetaulu mainitsee yhä vanhan anturin, vaihda se myös siellä.",
+            "data": {
+              "replacement": "Korvaaja"
+            }
+          }
+        },
+        "abort": {
+          "nothing_chosen": "Korvaajaa ei valittu, joten mikään ei muuttunut."
+        }
+      }
+    },
+    "half_grid_pair": {
+      "title": "SEM ei näe verkkoon vientiäsi",
+      "description": "Vain verkon tuontianturi **{import_entity}** on asetettu, joten SEM lukee viennin arvona 0 W. Mutta vientilaskurisi **{export_entity}** näyttää, että sähköä meni verkkoon. Korjaa avaamalla SEM-koontinäyttö, välilehti **Järjestelmä**, ja valitse ylhäältä **Kaikki asetukset**. Aseta sitten **Verkon vientianturi** osiossa **Mitä SEM lukee**. Tai tyhjennä **Verkon tuontianturi**, niin SEM etsii parin itse."
+    },
+    "unseen_power_row": {
+      "title": "SEM ei näe kaikkea aurinko- tai akkutehoasi",
+      "description": "Energia-paneeli laskee **{energy_entity}** kWh:na, ja sen laskuri nousee edelleen. Mutta teho, jonka SEM lukee (**{power_entity}**), ei sisällä sitä, joten SEM näyttää liian vähän aurinko- tai akkutehoa. SEM ei ota toista tehoanturia laitteelta, jota se jo lukee, koska se voisi laskea saman tehon kahdesti. Korjaa se lisäämällä tehoanturi tälle kohdalle Energia-paneelissa."
     },
     "charger_device_gone": {
       "title": "Laturi {name}: laite puuttuu",
@@ -2056,7 +2113,62 @@
     },
     "external_write_seen": {
       "title": "Toinen osapuoli kirjoittaa kohteeseen {name}",
-      "description": "Jokin muu kuin SEM muuttaa kohdetta **{name}** jatkuvasti, ja SEM ja se osapuoli kumoavat toistensa työn. Aseta laite SEM:n Asetukset-välilehdellä tilaan *Kyllä, SEM väistyy* ja valitse entiteetti, joka näyttää, milloin toinen osapuoli ohjaa."
+      "description": "Jokin muu kuin SEM muuttaa kohdetta **{name}** jatkuvasti, ja SEM ja se osapuoli kumoavat toistensa työn. Kytke **Järjestelmä**-näytöllä päälle **Kaikki asetukset** ja aseta laitteelle (kohdassa **Akun säännöt** tai **Laturit**) **toisen osapuolen ohjaama** tilaan *Kyllä, SEM väistyy* ja valitse entiteetti, joka näyttää, milloin toinen osapuoli ohjaa."
+    },
+    "heater_no_rise": {
+      "title": "Lämminvesivaraaja ei lämpene",
+      "description": "{name} käytti sähköä {minutes} minuuttia ja jäi {temp} °C:een. Tarkista vastus ja varaajan termostaatti tai ylikuumenemissuoja. Ilmoitus poistuu, kun varaaja lämpenee taas."
+    },
+    "legionella_below_stop": {
+      "title": "Legionellakierto ei saavuta tavoitettaan",
+      "description": "{name}: pysäytyksesi {stop} °C on legionellatavoitteen {target} °C alapuolella. SEM ei voi desinfioida varaajaa ja ohittaa kierron. Nosta pysäytystä tai laske tavoitetta. Poistuu itsestään."
+    },
+    "charge_select_stuck": {
+      "title": "Verkkolatauksen valinta on yhä päällä: {entity}",
+      "description": "Valinta **{entity}** on yhä arvossa **{option}**, eikä SEM voi palauttaa sitä: aiempaa vaihtoehtoa ei enää ole luettelossa. Palauta se käsin. Siihen asti akku voi jatkaa latausta verkosta. Poistuu, kun valintaa muutetaan."
+    },
+    "classic_dashboard_kept": {
+      "title": "Vanha SEM-näkymä on yhä olemassa",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Vanha SEM-näkymä on yhä olemassa",
+            "description": "Vanha SEM-näkymä osoitteessa `/{path}` on poistettu käytöstä. Muokkasit sitä, joten SEM jätti sen asettelun ennalleen. Sen SEM-kortit näyttävät nyt linkin uuteen SEM-näkymään. Vahvista, niin vanha poistetaan."
+          }
+        }
+      }
+    },
+    "legionella_above_unit_max": {
+      "title": "Varaaja ei saavuta legionellatavoitetta",
+      "description": "{name}: varaaja ottaa enintään {max} °C, alle legionellatavoitteen {target} °C. SEM lämmittää {max} °C:een, mikä ei ehkä desinfioi varaajaa. Laske tavoitetta tai tarkista varaajan maksimi. Ilmoitus poistuu itsestään."
+    },
+    "phase_switch_refused": {
+      "title": "Vaiheiden vaihto hylätty",
+      "description": "SEM yritti {tries} kertaa vaihtaa laitteen {charger} {phases} vaiheelle. Home Assistant hylkäsi komennon joka kerta. SEM ei enää yritä. Tarkista, että vaiheiden vaihdon entiteetti on käytettävissä ja hyväksyy asetetun arvon."
+    },
+    "guard_left_off": {
+      "title": "Latausasema jäi pois vaihesuojan jälkeen",
+      "description": "SEM pysäytti {charger}, koska vaihe ylitti rajansa. Se yritti {tries} kertaa käynnistää sen, ja joka kerta vaihe ylittyi taas. SEM ei enää yritä. Käynnistä latausasema itse tai sitä ohjaavassa sovelluksessa, kun talo käyttää vähemmän sähköä."
+    },
+    "old_found_loads_removed": {
+      "title": "SEM ei enää käytä vanhoja automaattisesti löydettyjä laitteita",
+      "description": "Vanhemmat versiot löysivät nämä kytkimet nimen perusteella ja käyttivät niitä kuormina: **{names}**. Et voinut nähdä tai asettaa niitä, ja huippuraja saattoi sammuttaa ne. SEM ei enää käytä niitä. Jos haluat SEMin ohjaavan jotakin niistä, lisää se kohdasta **Lisää laite** Laitteet-näkymässä."
+    },
+    "security_devices_not_used": {
+      "title": "SEM jättää turvalaitteet rauhaan",
+      "description": "Nämä laitteet ovat turvalaitteita (kamera, hälytin, sireeni tai ovilukko): **{names}**. SEM ei enää näytä eikä ohjaa niitä. Niiden energia lasketaan yhä kodin kulutukseen. Jos jokin on laite, jossa on lukitus, eikä ovilukko, lisää se kohdasta **Lisää laite**."
+    },
+    "old_charge_mode_names": {
+      "title": "Automaatiot käyttävät vanhoja lataustilan nimiä",
+      "description": "SEM:n lataustilat ovat nyt Aurinko, Aurinko + tariffi, Nyt ja Pois. Home Assistant hylkää vanhat nimet select.select_option-kutsussa, eikä vanhaan nimeen sidottu laukaisin enää laukea. Muuta nämä: {uses} SEM löytää useimmat kohdat. Tarkista myös blueprintit ja käyttöliittymän ulkopuolella tehdyt automaatiot. SEM lukee myös automaatiot, skriptit ja paketit, joita Home Assistant ei ladannut. Se ei näe mallipohjassa osista koottua valinnan nimeä: tarkista ne käsin."
+    },
+    "shared_meter_two_prices": {
+      "title": "Yksi mittari kahdella hinnalla: {meter}",
+      "description": "Laitteet {devices} jakavat mittarin {meter}, mutta niillä on eri hinnat. Mittarilla on yksi hinta, joten SEM käyttää laitteen {used} hintaa kaikille. Anna kaikille sama hinta kohdassa Laitteen tariffi."
+    },
+    "battery_hold_would_charge": {
+      "title": "SEM ei pidätä akkua: se latautuisi verkosta",
+      "description": "SEM pidättää akun valinnalla {hold_entity}. Siinä tilassa invertteri lataa akkua myös verkosta, jos latauslähde {entity_id} sallii sen; se näyttää ”{state}”. SEM ei löytänyt sieltä vaihtoehtoa, joka varmasti ei käytä verkkoa, joten se ei pidätä. Aseta {entity_id} vaihtoehtoon, joka ei koskaan lataa verkosta, tai kytke pois Talo akun kohteena."
     }
   },
   "selector": {
@@ -2065,12 +2177,6 @@
         "disabled": "Poistettu käytöstä",
         "grid_only": "Vain verkkosyöttö",
         "hybrid_load_port": "Sähköverkko + hybridi-invertterin Load/EPS-lähtö"
-      }
-    },
-    "diagram_style": {
-      "options": {
-        "sem": "SEM (sisäänrakennettu)",
-        "kflow": "K-Flow (HACS)"
       }
     },
     "tariff_mode": {
@@ -2145,6 +2251,13 @@
       "options": {
         "none": "ei löytynyt",
         "why_guessed": "Energia-kojelaudallasi ei ole verkkotehon anturia, joten SEM arvasi yhden."
+      }
+    },
+    "heat_pump_step_down": {
+      "options": {
+        "off": "Pois",
+        "setpoint": "Laske asetusarvoa",
+        "block": "Lähetä estosignaali"
       }
     }
   }

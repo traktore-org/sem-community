@@ -601,7 +601,7 @@ Per `feedback_live_test_before_deploy` — backend pipeline change needs live ve
 - [ ] **Step 2: Drive an IDLE condition** — set EV mode to `min_plus_solar` (or `off`) with no surplus on HA-TEST so `decide()` returns IDLE. Then watch the log for 2 minutes:
 
 ```bash
-ssh ha-test "ha core logs 2>/dev/null | grep -E 'keba.disable|reconcile|actuate.ev' | tail -40"
+ssh <test-ssh-alias> "ha core logs 2>/dev/null | grep -E 'keba.disable|reconcile|actuate.ev' | tail -40"
 ```
 
 **Expected:** `keba.disable` fires **at most once** on the transition into idle, then **silence** (no per-cycle repeats). Before the fix it fired every 10 s.

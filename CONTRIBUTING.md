@@ -56,7 +56,16 @@ Open an issue with the `enhancement` label. Describe the use case, not just the 
 - Python: follow existing patterns in the codebase
 - No new dependencies unless absolutely necessary
 - Add tests for new features
-- Update translations (15 languages: de, en, es, fr, it, nl, pt, pl, sv, cs, da, fi, hu, ro, no) for user-facing text
+- Update translations for user-facing text (see "Dashboard, cards and translations" below)
+
+### Dashboard, cards and translations
+
+1. Edit the card source in `dashboard/card/src/cards/`.
+2. Build the bundle: `cd dashboard/card && npm run build`. It writes `dashboard/card/dist/sem-cards.js`. Commit that file.
+3. Edit the screen template in `dashboard/sem_next_template.yaml` if the layout changes.
+4. For user-facing text, edit `dashboard/translations.json` (all 16 languages), then run `python3 scripts/regenerate_localize.py`. Never edit `dashboard/card/sem-localize*.js`.
+5. Card tests: `cd dashboard/card && npm test`.
+6. Deploy (see Development Setup), restart Home Assistant, then call the `generate_dashboard` service. It applies template and translation changes.
 
 ### Adding a charger or inverter brand (#814)
 
@@ -77,8 +86,8 @@ Support is DATA first. Adding a brand means three things, and CI checks two of t
    export the row stays `requested` and the brand sits in the ratchet's
    shrink-only gap list.
 
-Users see what detection did on the dashboard **Configuration → Detected
-hardware** (evidence per role, near-misses named); when triaging a report, ask
+Users see what detection did on the dashboard: **System → Health → Hardware**
+(evidence per role, near-misses named); when triaging a report, ask
 for that section or the diagnostics download — the same report is in both.
 
 #### Which brand next? Ask the roster (#915)
@@ -163,27 +172,27 @@ rsync -av --delete --exclude='__pycache__' --exclude='.git' \
 
 ## Which Home Assistant the suite runs against
 
-The CI matrix lists Python versions, but it is really a **Home Assistant**
-matrix: `pytest-homeassistant-custom-component` pins exactly one HA per
-release and each release has a Python floor, so the interpreter picks the HA.
+The CI matrix is a **Home Assistant** matrix: `pytest-homeassistant-custom-component`
+(phacc) pins exactly one HA per release, so the phacc pin picks the HA.
 
-| CI leg | phacc pin | Home Assistant | Blocking? |
+| CI check | phacc pin | Home Assistant | Blocking? |
 |---|---|---|---|
-| Python 3.13 | `0.13.316` | 2026.2.3 — the `hacs.json` floor | yes |
-| Python 3.14 | `0.13.356` | 2026.8.2 — what HA-PROD runs | yes |
+| test HA 2026.8 (Python 3.14) | `0.13.356` | 2026.8.2 — the `hacs.json` floor | yes |
+| test HA 2026.10 (Python 3.14) | `0.13.375` | 2026.10.4 | yes |
 
-Both rungs block. There is no `continue-on-error` anywhere in the matrix and
-there must not be again (#835): the 3.13 rung spent its entire life marked
+Both checks run Python 3.14, so a marker cannot pick the pin: the floor rung
+installs the marker pin from `tests/requirements_test.txt`, and each newer rung
+carries its own pin as `phacc` in the workflow matrix (#1298). HA-PROD runs
+2026.11; that rung comes when a phacc release supports it (#1313).
+
+Every rung blocks. There is no `continue-on-error` anywhere in the matrix and
+there must not be again (#835): a rung once spent its entire life marked
 advisory and never passed once, invisibly, because a rung that cannot fail the
 board is a rung nobody reads.
 
-A third rung — Python 3.12 → HA 2025.1.4 — was removed in #836 together with
-the 2025.1 floor it verified. Of 62 issues stating an HA version the oldest
-ever reported is 2026.4.3, and none is on 2025.x; since the old floor let such
-users install and file, that is absence rather than sampling. Note that 2026.2
-is the **last HA that runs on Python 3.13** — raising the floor further makes
-every rung 3.14, at which point the interpreter can no longer select the HA and
-the matrix has to be re-cut around the phacc version.
+Older rungs went with the floor they verified: Python 3.12 → HA 2025.1.4 in
+#836 (of 62 issues stating an HA version, the oldest was 2026.4.3), and Python
+3.13 → HA 2026.2.3 in #1313, when the floor rose to 2026.8.
 
 Until #787 this was two legs both installing 2025.1.4, and nothing said so:
 every test was green against an HA nineteen months older than the one users
@@ -247,7 +256,7 @@ Bash + `curl` against a real Home Assistant instance. Reach for these when:
 - A unit test would pass but the live behaviour is what you actually care about
 - You want a forever sentinel against a regression class
 
-Live tests run against `HA-TEST` by default and **refuse to mutate `HA-PROD`** (`10.10.20.150`) unless `TESTS_LIVE_ALLOW_PROD=1` is set explicitly. See `tests/live/README.md` for the helpers and conventions.
+Live tests run against `HA-TEST` by default and **refuse to mutate `HA-PROD`** (the host in `HA_PROD_HOST`) unless `TESTS_LIVE_ALLOW_PROD=1` is set explicitly. See `tests/live/README.md` for the helpers and conventions.
 
 ### Scenario harness (`tests/scenarios/*.yaml`)
 

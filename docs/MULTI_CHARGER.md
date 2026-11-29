@@ -327,7 +327,7 @@ strings), `tests/test_548_mode_parity.py` (every mode actuates like KEBA),
 | KEBA | core `keba` | low | `keba.set_current` (`current`) | `keba.disable` | binary `charging_state` (power-based) | dedicated adapter; 6 A min, self-resume, 110 W handshake |
 | Wallbox | core `wallbox` | ~90 s cloud | `number.*_max_charging_current` | pause switch `switch.*_charging_enable` | `sensor.*_status` | dedicated adapter (pause switch); set-current-0 ≠ stop |
 | Easee | HACS `nordicopen/easee_hass` | ~60 s cloud | `easee.set_charger_dynamic_limit` (`current`, **device_id**) | `easee.action_command` `pause`/`stop` | `sensor.*_status` | **set-current-0 ≠ stop**; smart-charge/auth = locked; power in **kW** |
-| Zaptec | HACS `custom-components/zaptec` | 60–600 s cloud | `number.*_charger_max_current` (never the installation's `available_current`, #1141) | switch / `stop_charging_final` | `sensor.*_charger_mode` | command-validity gating; power in W |
+| Zaptec | HACS `custom-components/zaptec` | 60–600 s cloud | `number.*_charger_max_current` (never the installation's `available_current`, #1141) | `button.*_resume_charging` / `button.*_stop_charging`; SEM presses Resume when the charger is paused | `sensor.*_charger_mode` | command-validity gating; power in W |
 | go-eCharger | HACS `cathiele/...goecharger` | ~20 s local | `goecharger.set_max_current` (`max_current`, 6–32) | `switch.*_allow_charging` (`alw`) | `sensor.*_car_status` | **set-current-0 ≠ stop** (clamps ≥6 A); power in **kW** |
 | Ohme | core `ohme` | ~30 s cloud | **none — no amp control** | `select.*_charge_mode` (`paused`) | `sensor.*_status` | **on/off only, cannot amp-modulate**; force `max_charge`; `pending_approval` lock |
 | OCPP | HACS `lbbrhzn/ocpp` | ~60 s local | `number.*_maximum_current` (needs SmartCharging profile) | `switch.*_charge_control` | `sensor.*_status_connector` | optimistic slider; power unit W **or** kW (auto-detect) |
@@ -345,6 +345,36 @@ each; the status classifier is independent of these):
   per-cycle re-assert (reconciler heartbeat) covers this.
 
 ---
+
+## The charger owner and the ledger (#1381)
+
+Every command to a charger goes through one chain and one seam
+(`charger_owner.resolve` → `device.send`); see ARCHITECTURE.md,
+"Charger command owner". Per charger:
+
+- `send` records each write with the entity's state just before, and who
+  asked (`ChargerDecision.source`, `klass`). The record is per charger and
+  never shared.
+- A safety stop of a charger another party steers is *owed*: the owner hands
+  it back when the phase has room, one charger per cycle, the higher
+  priority first, and only after the first car draws does a second one get
+  its turn (the first car's draw is reserved).
+- The hand-back record, its back-off and its failure count live with the
+  charger's EV session state and survive a restart; an unplug ends them.
+- The hand-back record is written to disk the moment it is made or
+  released, not on the 120-second save: a crash right after a stop still
+  leaves a record to undo it.
+- A charger another party steers gets no command from SEM, with three
+  deliberate exceptions: the phase guard's own stop and its hand-back (the
+  fuse comes first), and the failsafe arming (`set_failsafe`). The failsafe
+  does not steer; it keeps the box's own safety net set, and withholding it
+  would let that net lapse (#1079). Pinned by
+  `tests/test_1079_external_control.py`.
+- A load row never writes to a charger's own entity or service: one fence
+  (`_charger_fenced`) covers every load write, the legacy switch rows too.
+- The user's mode reaches the loop as one stored strategy per charger
+  (four modes + battery help → six strategies), read through
+  `effective_charge_mode_for` like before.
 
 ## See also
 

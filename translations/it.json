@@ -43,21 +43,19 @@
       },
       "hardware": {
         "title": "Hardware",
-        "description": "Ultimo passo! SEM ha rilevato automaticamente l'entità di controllo della scarica del tuo inverter: {discharge_entity}\n\nLascia ATTIVA l'opzione dashboard perché SEM crei la sua dashboard Lovelace per te. **Nota: questo riavvia Home Assistant circa 5 secondi dopo la fine dell'installazione.**\n\nTutto il resto — compreso il limite di picco di rete — usa valori predefiniti sicuri che puoi regolare subito dopo la configurazione: il limite di picco con il cursore della scheda **Controllo**, tutto il resto nella scheda **Configurazione** della dashboard SEM — compresi caricatori EV, pompa di calore, tariffa e zone della batteria.",
+        "description": "Ultimo passo! SEM ha rilevato automaticamente l'entità di controllo della scarica del tuo inverter: {discharge_entity}\n\nLascia ATTIVA l'opzione dashboard perché SEM crei la sua dashboard Lovelace per te. **Nota: questo riavvia Home Assistant circa 5 secondi dopo la fine dell'installazione.**\n\nTutto il resto — compreso il limite di picco di rete — usa valori predefiniti sicuri che puoi regolare subito dopo la configurazione: il limite di picco nella schermata **Dispositivi**, tutto il resto nella schermata **Sistema** della dashboard SEM — compresi caricatori EV, pompa di calore, tariffa e zone della batteria.",
         "data": {
           "battery_capacity_kwh": "Capacità batteria domestica (kWh)",
-          "generate_dashboard_on_install": "Genera ora la dashboard SEM (riavvia HA)",
-          "diagram_style": "Stile del diagramma di sistema"
+          "generate_dashboard_on_install": "Genera ora la dashboard SEM (riavvia HA)"
         },
         "data_description": {
           "battery_capacity_kwh": "Capacità utilizzabile totale della tua batteria domestica (NON quella del VE) in kWh. Usata dalla strategia di carica basata sulle previsioni per stimare quanta batteria può compensare un deficit solare. Controlla le specifiche del tuo inverter.",
-          "generate_dashboard_on_install": "Se attivata, SEM crea la dashboard Lovelace subito dopo la fine di questo passo e poi riavvia Home Assistant ~5 s dopo, così la nuova dashboard diventa visibile. Puoi sempre rieseguirla manualmente in seguito tramite il servizio solar_energy_management.generate_dashboard.",
-          "diagram_style": "Scegli quale diagramma di sistema usare nella scheda Home. 'SEM' usa il diagramma animato integrato. 'K-Flow' usa la scheda K-Flow HACS (da installare separatamente)."
+          "generate_dashboard_on_install": "Se attivata, SEM crea la dashboard Lovelace subito dopo la fine di questo passo e poi riavvia Home Assistant ~5 s dopo, così la nuova dashboard diventa visibile. Puoi sempre rieseguirla manualmente in seguito tramite il servizio solar_energy_management.generate_dashboard."
         }
       },
       "reconfigure": {
         "title": "Riconfigura Solar Energy Management",
-        "description": "Aggiorna le impostazioni del caricatore VE e delle notifiche",
+        "description": "Aggiorna le impostazioni del caricatore VE e delle notifiche{charger_note}",
         "data": {
           "ev_connected_sensor": "Stato connessione VE",
           "ev_charging_sensor": "Stato di carica VE",
@@ -133,7 +131,7 @@
       },
       "pick_grid": {
         "title": "Scegli il contatore di rete",
-        "description": "SEM non ha trovato un sensore di potenza di rete. Senza, SEM non sa cosa compri o immetti.\n\nSceglilo qui sotto, oppure premi **Invia** per saltare. Puoi impostarlo più tardi nella scheda Configurazione.\n\nSolare: {solar}. Batteria: {battery}.",
+        "description": "SEM non ha trovato un sensore di potenza di rete. Senza, SEM non sa cosa compri o immetti.\n\nSceglilo qui sotto, oppure premi **Invia** per saltare. Puoi impostarlo più tardi nella schermata Sistema.\n\nSolare: {solar}. Batteria: {battery}.",
         "data": {
           "grid_power_sensor": "Potenza di rete"
         },
@@ -168,7 +166,7 @@
     "step": {
       "ev_charger": {
         "title": "Caricatore VE",
-        "description": "Suggerimento: la maggior parte delle impostazioni è ora nella dashboard SEM → scheda Configurazione (a colori, in tempo reale). Questo flusso resta per installazioni senza dashboard.\n\nVerifica e aggiorna le mappature delle entità del caricatore VE. I campi SOC del veicolo vengono utilizzati solo se fornisci un sensore SOC batteria del veicolo.",
+        "description": "Suggerimento: la maggior parte delle impostazioni è nella dashboard SEM: le schermate Dispositivi e Sistema. Questo flusso resta per installazioni senza dashboard.\n\nVerifica e aggiorna le mappature delle entità del caricatore VE. I campi SOC del veicolo vengono utilizzati solo se fornisci un sensore SOC batteria del veicolo.",
         "data": {
           "ev_connected_sensor": "Stato connessione VE",
           "ev_charging_sensor": "Stato di carica VE",
@@ -219,7 +217,6 @@
           "electricity_export_rate": "Tariffa di esportazione elettricità (per kWh)",
           "demand_charge_rate": "Tariffa potenza impegnata (CHF/kW/mese)",
           "observer_mode": "Modalità osservatore (sola lettura)",
-          "smart_night_charging": "Forecast Night Reduction",
           "vehicle_soc_entity": "SOC batteria veicolo",
           "ev_battery_capacity_kwh": "Capacità batteria VE (kWh)",
           "ev_target_soc": "Considera pieno al (%)",
@@ -229,17 +226,17 @@
           "hot_water_solar_target": "Obiettivo riscaldamento solare acqua calda (°C)",
           "legionella_target_temp": "Obiettivo disinfezione legionella (°C)",
           "legionella_interval_hours": "Ore massime tra i cicli di disinfezione",
-          "diagram_style": "Stile del diagramma di sistema",
           "battery_assist_min_surplus": "Assistenza batteria – surplus solare min. (W)",
           "grid_sign_invert": "Inverti il segno della potenza di rete",
           "battery_operating_mode_entity": "Entità modalità di funzionamento batteria (monitorata)",
-          "battery_charge_end_soc_entity": "Livello di fine carica della batteria (opzionale)"
+          "battery_charge_end_soc_entity": "Livello di fine carica della batteria (opzionale)",
+          "battery_discharge_end_soc_entity": "Livello di fine scarica della batteria (opzionale)"
         },
         "data_description": {
           "update_interval": "Ogni quanto il coordinatore legge i sensori e regola l'hardware. 10 s garantisce l'integrazione energetica più accurata; valori superiori a 30 s sottostimano l'energia. Intervallo 10–60 s.",
           "battery_priority_soc": "Confine Zona 1 → Zona 2. Sotto questo SOC tutto il solare va alla batteria e il VE è bloccato. Predefinito 30 %. La strategia a quattro zone (documentazione Architecture) richiede un valore BASSO (5–60 %) — da NON confondere con il vecchio significato a 3 zone in cui questo era un obiettivo elevato.",
           "battery_buffer_soc": "Confine Zona 2 → Zona 3. Sopra questo SOC la batteria può scaricarsi per compensare i deficit solari mentre carica il VE. Predefinito 70 %.",
-          "battery_auto_start_soc": "Confine Zona 3 → Zona 4. Sopra questo SOC il VE può iniziare a caricare anche senza eccedenza solare, prelevando dalla batteria. Predefinito 90 %.",
+          "battery_auto_start_soc": "Confine Zona 3 → Zona 4. Da questo SOC la batteria può aiutare pienamente l'auto, sempre solo con abbastanza surplus solare. Predefinito 90 %.",
           "min_solar_power": "Soglia di produzione FV grezza — la potenza dei pannelli sotto la quale «il solare è attivo» è falso: solar_only non si avvia e la protezione da deficit profondo la tratta come oscurità (la carica si arresta quindi rapidamente invece di compensare dalla rete). Questa è produzione GREZZA, NON surplus — a differenza di «Assistenza batteria – surplus solare min.» (solare − casa), che decide quando la batteria domestica può aiutare. Predefinito 1000 W; mantenerlo sotto il minimo hardware del caricatore EV (~4140 W trifase, ~1380 W monofase).",
           "daily_ev_target": "SEM ricarica dalla rete di notte perché l'auto abbia almeno questo al mattino. È un minimo, non un limite — il sole può aggiungere altro. 0 = non usare mai la rete.",
           "battery_assist_max_power": "Potenza massima che la batteria domestica può scaricare per assistere il VE nelle Zone 3/4. Predefinito 4500 W.",
@@ -251,16 +248,15 @@
           "electricity_export_rate": "Tariffa di immissione pagata dal fornitore (CHF/kWh).",
           "demand_charge_rate": "Costo mensile della potenza impegnata per kW di picco (CHF/kW/mese). Imposta 0 se il tuo contratto non prevede costi di potenza impegnata.",
           "observer_mode": "Se ATTIVA, SEM monitora e calcola tutto ma non invia mai una chiamata di servizio all'hardware. Da usare su un HA di test/staging che replica un'installazione di produzione.",
-          "smart_night_charging": "Se ATTIVA, SEM salta o riduce in modo intelligente la carica notturna in base al SOC stimato del VE, alla previsione solare, alla previsione di consumo corretta per la temperatura e alle abitudini di guida apprese.",
           "battery_discharge_control_entity": "Entità Number che controlla il limite di potenza di scarica dell'inverter (es. number.batteries_maximale_entladeleistung su Huawei). Rilevata automaticamente all'installazione; sovrascrivila qui se necessario.",
-          "diagram_style": "Scegli quale diagramma di sistema usare nella scheda Home. 'SEM' usa il diagramma animato integrato. 'K-Flow' usa la scheda K-Flow HACS (da installare separatamente).",
           "hot_water_solar_target": "Temperatura obiettivo (°C) per il riscaldamento dell'acqua calda assistito dal solare. SEM attiva il boiler quando è disponibile un'eccedenza.",
           "legionella_target_temp": "Temperatura (°C) che l'impianto di acqua calda deve raggiungere durante un ciclo di disinfezione anti-legionella.",
           "legionella_interval_hours": "Ore massime tra i cicli di disinfezione anti-legionella prima che SEM forzi un riscaldamento.",
           "battery_assist_min_surplus": "Surplus solare reale minimo prima che la batteria domestica possa contribuire a caricare l’EV — in qualsiasi modalità di ricarica. Al di sotto, la batteria è riservata alla casa (l’auto preleva da rete + solare). Predefinito 1200 W. Imposta 0 per far sì che la batteria supporti l’EV ovunque, anche di notte.",
           "grid_sign_invert": "Attiva solo se il prelievo dalla rete appare come valore positivo (es. Enphase). La convenzione di SEM è negativo = prelievo; questo nega la lettura grezza e ignora il rilevamento automatico del segno.",
           "battery_operating_mode_entity": "Il selettore della policy operativa dell'inverter (ad esempio 'Working mode' di Huawei). SEM si limita a LEGGERLO: la modalità è mostrata accanto alle prove della batteria, e una riparazione una tantum avvisa quando non è la modalità di autoconsumo che la pianificazione di SEM presuppone. SEM non la modifica mai. Lascia vuoto per disattivare il monitoraggio.",
-          "battery_charge_end_soc_entity": "Dove l'inverter stesso smette di caricare la batteria, in %. SEM lo legge soltanto, non lo scrive mai. La carica forzata finisce allora anche lì quando è sotto il 90 %."
+          "battery_charge_end_soc_entity": "Dove l'inverter stesso smette di caricare la batteria, in %. SEM lo legge soltanto, non lo scrive mai. La carica forzata finisce allora anche lì quando è sotto il 90 %.",
+          "battery_discharge_end_soc_entity": "Dove l'inverter stesso smette di scaricare, in %. SEM lo legge soltanto. Il piano notturno non conta mai la batteria sotto questo livello né sotto la riserva."
         }
       },
       "settings_battery_limit": {
@@ -280,7 +276,6 @@
         "data": {
           "daily_ev_target": "Garantire almeno (kWh)",
           "observer_mode": "Modalità osservatore (solo lettura, nessun controllo hardware)",
-          "smart_night_charging": "Ridurre obiettivo notturno in base alla previsione di domani",
           "minimum_solar_power": "Potenza solare minima per avviare la carica VE (W)",
           "curtailment_probe_enabled": "Sonda di limitazione (raccogliere il solare limitato)",
           "export_limit_entity": "Entità limite di esportazione (opzionale)"
@@ -288,7 +283,6 @@
         "data_description": {
           "daily_ev_target": "SEM ricarica dalla rete di notte perché l'auto abbia almeno questo al mattino. È un minimo, non un limite — il sole può aggiungere altro. 0 = non usare mai la rete.",
           "observer_mode": "Se ATTIVA, SEM monitora tutto ma non invia mai comandi all'hardware.",
-          "smart_night_charging": "Se ATTIVA, SEM riduce l'obiettivo di carica notturna quando la previsione solare di domani è sufficiente.",
           "minimum_solar_power": "Potenza solare in eccedenza minima (W) richiesta prima che SEM avvii la carica solare del VE.",
           "curtailment_probe_enabled": "Quando l'inverter limita l'export in rete (es. prezzi negativi), la produzione si blocca sul consumo e il solare reale resta invisibile. Opt-in: SEM avvia brevemente l'EV alla corrente minima e continua solo se la produzione segue.",
           "export_limit_entity": "L'entità del limite di esportazione dell'inverter (autorilevata per Huawei, GoodWe, SolaX, Victron e altri se vuota). Affina il rilevamento ed evita sonde inutili."
@@ -454,6 +448,7 @@
           "vehicle_soc_entity": "Sensore SOC batteria veicolo (opzionale)",
           "vehicle_range_entity": "Sensore di autonomia del veicolo",
           "ev_kwh_per_100km": "Consumo del veicolo (kWh/100km)",
+          "departure_calendar_entity": "Calendario di partenza",
           "ev_target_soc": "Considera pieno al (%)",
           "ev_battery_capacity_kwh": "Capacità batteria VE (kWh)",
           "initial_current": "Corrente iniziale (A)",
@@ -462,7 +457,8 @@
           "ev_phase_switch_entity": "Entità di commutazione fasi (opzionale)",
           "ev_phase_switch_value_1p": "Commutazione fasi: valore monofase (opzionale)",
           "ev_phase_switch_value_3p": "Commutazione fasi: valore trifase (opzionale)",
-          "ev_phase_switching_enabled": "Commutazione fasi"
+          "ev_phase_switching_enabled": "Commutazione fasi",
+          "finish_by_departure": "Completare entro la partenza"
         },
         "data_description": {
           "charger_name": "Nome descrittivo di questo caricatore mostrato nella dashboard.",
@@ -493,7 +489,8 @@
           "ev_phase_switch_entity": "Select/number/switch che commuta il caricatore tra carica mono e trifase (go-e 'psm', KEBA serie X, openWB). Per ora SEM osserva e convalida soltanto — la commutazione automatica arriverà in una versione futura.",
           "ev_phase_switch_value_1p": "Cosa scrivere nell'entità di commutazione per la carica monofase — nome opzione di un select, valore di un number, o on/off. Obbligatorio per entità select; number predefinito 1, switch predefinito off.",
           "ev_phase_switch_value_3p": "Cosa scrivere nell'entità di commutazione per la carica trifase — nome opzione di un select, valore di un number, o on/off. Obbligatorio per entità select; number predefinito 3, switch predefinito on.",
-          "ev_phase_switching_enabled": "Disattivato per impostazione predefinita durante la revisione del modello 1/3 fasi (metteva in pausa caricatori che non riprendevano mai su alcune marche). Attivalo per testarlo sul tuo caricatore."
+          "ev_phase_switching_enabled": "Disattivato per impostazione predefinita durante la revisione del modello 1/3 fasi (metteva in pausa caricatori che non riprendevano mai su alcune marche). Attivalo per testarlo sul tuo caricatore.",
+          "finish_by_departure": "Disattivato per impostazione predefinita. Attivo: SEM continua a caricare dopo la fine della notte fino all'ora «Carica entro», dalla rete a prezzo diurno. Se c'è tempo e nessun limite di picco, attende le ore più economiche del piano; altrimenti carica con la corrente appena sufficiente."
         }
       },
       "ev_charger_add": {
@@ -520,6 +517,7 @@
           "vehicle_soc_entity": "Sensore SOC batteria veicolo (opzionale)",
           "vehicle_range_entity": "Sensore di autonomia del veicolo",
           "ev_kwh_per_100km": "Consumo del veicolo (kWh/100km)",
+          "departure_calendar_entity": "Calendario di partenza",
           "ev_target_soc": "Considera pieno al (%)",
           "ev_battery_capacity_kwh": "Capacità batteria VE (kWh)",
           "initial_current": "Corrente iniziale (A)",
@@ -527,7 +525,8 @@
           "ev_phase_switch_entity": "Entità di commutazione fasi (opzionale)",
           "ev_phase_switch_value_1p": "Commutazione fasi: valore monofase (opzionale)",
           "ev_phase_switch_value_3p": "Commutazione fasi: valore trifase (opzionale)",
-          "ev_phase_switching_enabled": "Commutazione fasi"
+          "ev_phase_switching_enabled": "Commutazione fasi",
+          "finish_by_departure": "Completare entro la partenza"
         },
         "data_description": {
           "charger_name": "Nome descrittivo di questo caricatore mostrato nella dashboard.",
@@ -557,7 +556,8 @@
           "ev_phase_switch_entity": "Select/number/switch che commuta il caricatore tra carica mono e trifase (go-e 'psm', KEBA serie X, openWB). Per ora SEM osserva e convalida soltanto — la commutazione automatica arriverà in una versione futura.",
           "ev_phase_switch_value_1p": "Cosa scrivere nell'entità di commutazione per la carica monofase — nome opzione di un select, valore di un number, o on/off. Obbligatorio per entità select; number predefinito 1, switch predefinito off.",
           "ev_phase_switch_value_3p": "Cosa scrivere nell'entità di commutazione per la carica trifase — nome opzione di un select, valore di un number, o on/off. Obbligatorio per entità select; number predefinito 3, switch predefinito on.",
-          "ev_phase_switching_enabled": "Disattivato per impostazione predefinita durante la revisione del modello 1/3 fasi (metteva in pausa caricatori che non riprendevano mai su alcune marche). Attivalo per testarlo sul tuo caricatore."
+          "ev_phase_switching_enabled": "Disattivato per impostazione predefinita durante la revisione del modello 1/3 fasi (metteva in pausa caricatori che non riprendevano mai su alcune marche). Attivalo per testarlo sul tuo caricatore.",
+          "finish_by_departure": "Disattivato per impostazione predefinita. Attivo: SEM continua a caricare dopo la fine della notte fino all'ora «Carica entro», dalla rete a prezzo diurno. Se c'è tempo e nessun limite di picco, attende le ore più economiche del piano; altrimenti carica con la corrente appena sufficiente."
         }
       },
       "pv_naming": {
@@ -579,8 +579,10 @@
           "heat_pump_relay1_entity": "Relè 1 SG-Ready (entità switch opzionale)",
           "heat_pump_relay2_entity": "Relè 2 SG-Ready (entità switch opzionale)",
           "heat_pump_invert_sg_ready": "Inverti contatti SG-Ready (per cablaggio NC)",
+          "heat_pump_step_down": "Ridurre quando manca energia",
           "heat_pump_climate_entity": "Entità climate per il boost del setpoint (opzionale)",
           "heat_pump_power_sensor": "Sensore di potenza (opzionale)",
+          "heat_pump_heat_energy_sensor": "Contatore di calore (opzionale)",
           "heat_pump_boost_offset": "Offset boost temperatura (°C)",
           "heat_pump_max_setpoint": "Setpoint massimo di temperatura (°C)",
           "heat_pump_priority": "Priorità eccedenza (1=massima)",
@@ -599,8 +601,10 @@
           "heat_pump_relay1_entity": "Entità switch del relè 1 SG-Ready (segnale di funzionamento normale). Impostala insieme al relè 2 per il protocollo SG-Ready.",
           "heat_pump_relay2_entity": "Entità switch del relè 2 SG-Ready (segnale di boost da eccedenza). Impostala insieme al relè 1 per il protocollo SG-Ready.",
           "heat_pump_invert_sg_ready": "Attiva solo se i contatti SG-Ready della tua pompa di calore sono cablati come normalmente chiusi (NC). SEM applica la tabella di verità standard SG-Ready; se il boost blocca la pompa (e viceversa), attiva questa opzione per invertire entrambi i relè.",
+          "heat_pump_step_down": "Quando la casa compra energia dalla rete in un'ora cara, o si avvicina al limite di potenza, SEM abbassa il setpoint o invia il segnale di blocco SG-Ready. Serve una fascia di comfort (Mantieni a e Forza oltre); SEM non scende mai sotto.",
           "heat_pump_climate_entity": "Entità climate usata per alzare il setpoint durante l'eccedenza solare. Da sola è sufficiente per la modalità solo-climate (nessun relè necessario).",
           "heat_pump_power_sensor": "Sensore opzionale (W) che riporta il consumo attuale della pompa di calore.",
+          "heat_pump_heat_energy_sensor": "Calore fornito, totale in kWh (non giornaliero). SEM ne impara il COP reale della pompa.",
           "heat_pump_boost_offset": "Gradi Celsius aggiunti al setpoint normale durante un boost da eccedenza solare.",
           "heat_pump_max_setpoint": "Limite superiore di temperatura (°C) che SEM imposterà durante un ciclo di boost.",
           "heat_pump_priority": "Priorità nella distribuzione dell'eccedenza rispetto agli altri dispositivi. I numeri più bassi vengono serviti per primi.",
@@ -692,7 +696,7 @@
       },
       "deye": {
         "title": "Carica di rete forzata Deye",
-        "description": "Collega un inverter ibrido Deye per la carica di rete pianificata. La modalità osservatore è attiva e l'attuazione disattivata per impostazione predefinita, quindi non viene scritto nulla sull'inverter finché non lo abiliti esplicitamente.",
+        "description": "Collega un inverter ibrido Deye per la carica di rete pianificata. La prova a vuoto è attiva e l'attuazione disattivata per impostazione predefinita, quindi non viene scritto nulla sull'inverter finché non lo abiliti esplicitamente.",
         "data": {
           "deye_grid_charge_switch": "Interruttore carica di rete (entità)",
           "deye_charge_current_entity": "Entità number corrente di carica (A)",
@@ -702,7 +706,7 @@
           "deye_bms_max_charge_current_a": "Corrente di carica max BMS (A)",
           "deye_max_discharge_power": "Potenza di scarica max (W)",
           "deye_program_control": "Controlla le fasce orarie del programma",
-          "deye_observer_mode": "Modalità osservatore (sola lettura)",
+          "deye_observer_mode": "Prova a vuoto Deye (solo log)",
           "deye_actuation_enabled": "Abilita attuazione (scrittura sull'inverter)",
           "deye_work_mode_control": "Controlla la modalità di lavoro",
           "deye_work_mode_entity": "Entità select della modalità di lavoro",
@@ -736,7 +740,7 @@
         "data_description": {
           "deye_bms_max_charge_current_a": "Limite opzionale imposto dal BMS. 0 = nessun limite BMS; vale il massimo dell'inverter.",
           "deye_observer_mode": "Se attivo, SEM calcola e registra le sue azioni Deye ma non scrive mai sull'inverter.",
-          "deye_actuation_enabled": "Se disattivato, SEM non scrive mai sull'inverter, anche se la modalità osservatore è pure disattivata. Entrambi i gate devono consentire prima di inviare un comando.",
+          "deye_actuation_enabled": "Se disattivato, SEM non scrive mai sull'inverter, anche se la prova a vuoto è pure disattivata. Entrambi i gate devono consentire prima di inviare un comando.",
           "deye_max_charge_current_a": "Limite superiore sicuro che SEM imposterà sull'entità di corrente di carica."
         }
       },
@@ -755,9 +759,11 @@
           "heat_pump_relay1_entity": "Relè 1 SG-Ready",
           "heat_pump_relay2_entity": "Relè 2 SG-Ready",
           "heat_pump_invert_sg_ready": "Inverti contatti SG-Ready (per cablaggio NC)",
+          "heat_pump_step_down": "Ridurre quando manca energia",
           "heat_pump_climate_entity": "Entità climate",
           "heat_pump_power_sensor": "Sensore di potenza",
           "heat_pump_energy_sensor": "Sensore di energia",
+          "heat_pump_heat_energy_sensor": "Contatore di calore",
           "heat_pump_temperature_sensor": "Sensore di temperatura",
           "heat_pump_rated_power": "Potenza nominale",
           "heat_pump_boost_offset": "Offset boost",
@@ -782,6 +788,7 @@
       "peak_warning_not_below_target": "Il livello di avviso deve essere inferiore al limite di picco obiettivo: è l'allerta anticipata che l'obiettivo si sta avvicinando.",
       "peak_emergency_not_above_target": "Il livello di emergenza deve essere superiore al limite di picco obiettivo, altrimenti SEM staccherebbe i carichi prima di raggiungere il limite che protegge.",
       "heat_pump_partial_relays": "SG-Ready richiede ENTRAMBE le entità relè. Imposta entrambi i relè — oppure lasciali entrambi vuoti e configura solo l'entità climate per il boost del setpoint in modalità solo-climate.",
+      "heat_pump_security_device": "SEM non commuta mai una telecamera, un allarme, una sirena o una serratura. Scegli un'altra entità o un altro servizio.",
       "deye_program_groups_incomplete": "Tutti e sei i gruppi di programma Deye devono definire le entità ora, SOC e carica da rete.",
       "deye_work_mode_mapping_not_distinct": "Il controllo Work Mode richiede due opzioni diverse: una per Load First e una per Battery First. Selezionale entrambe e non due volte la stessa.",
       "deye_force_charge_work_mode_invalid": "Scegli con quale Work Mode SEM deve forzare la carica della batteria: Load First o Battery First.",
@@ -791,7 +798,8 @@
       "heat_pump_service_data_invalid": "I dati del servizio SG-Ready devono essere un oggetto JSON.",
       "heat_pump_contact_values_missing": "Questo contatto SG-Ready è un'entità testo/numero/selettore, quindi SEM ha bisogno sia del valore ON sia del valore OFF da scrivere. Compila entrambi, oppure scegli un'entità interruttore.",
       "calendar_needs_schedule": "La modalità Calendario richiede un orario di punta. Scegli un aiutante Pianificazione o un'altra modalità tariffaria.",
-      "value_needs_spot_basis": "Un ricarico, un'accisa o l'IVA valgono solo con un prezzo spot. Scegli la base spot o impostali a 0."
+      "value_needs_spot_basis": "Un ricarico, un'accisa o l'IVA valgono solo con un prezzo spot. Scegli la base spot o impostali a 0.",
+      "phase_switch_value_out_of_range": "Il valore per 1 fase o 3 fasi è fuori dall'intervallo dell'entità di commutazione delle fasi. Inserisci valori che l'entità accetta."
     }
   },
   "entity": {
@@ -1216,6 +1224,9 @@
       "heat_pump_mode": {
         "name": "Modalità Pompa di Calore"
       },
+      "heat_pump_cost_of_heat": {
+        "name": "Costo del calore pompa di calore"
+      },
       "heat_pump_registration_status": {
         "name": "Stato registrazione pompa di calore"
       },
@@ -1607,9 +1618,6 @@
       "battery_may_export": {
         "name": "La batteria può vendere alla rete"
       },
-      "battery_may_assist_ev": {
-        "name": "La batteria può caricare l'auto"
-      },
       "forecast_spending_enabled": {
         "name": "Spesa guidata dalla previsione"
       },
@@ -1619,11 +1627,17 @@
       "export_guard_enabled": {
         "name": "Guardia dell'esportazione"
       },
+      "assist_write_intents_enabled": {
+        "name": "Comandi vocali"
+      },
       "export_guard_override_external": {
         "name": "Guardia dell'esportazione: ignora controllo esterno"
       },
       "battery_house_sink_enabled": {
         "name": "Casa come destinazione della batteria"
+      },
+      "battery_peak_hold_enabled": {
+        "name": "Tieni la batteria per il limite di potenza"
       },
       "ev_morning_window_enabled": {
         "name": "Finestra mattutina EV"
@@ -1681,6 +1695,9 @@
       "heat_pump_boost_offset": {
         "name": "Offset Boost Pompa di Calore"
       },
+      "heat_pump_cop": {
+        "name": "COP Pompa di Calore"
+      },
       "system_size_kwp": {
         "name": "Dimensione Impianto PV"
       },
@@ -1708,8 +1725,8 @@
       "electricity_export_rate": {
         "name": "Tariffa Esportazione Elettricità"
       },
-      "night_earliest_start": {
-        "name": "Inizio Notte Più Presto"
+      "night_start_offset_min": {
+        "name": "Ritardo inizio notte"
       },
       "night_latest_end": {
         "name": "Fine Notte Più Tardi"
@@ -1730,7 +1747,7 @@
         "name": "Soglia evento surplus"
       },
       "daily_ev_target": {
-        "name": "{charger} Obiettivo notturno"
+        "name": "{charger} Garantire almeno (kWh)"
       },
       "ev_min_current": {
         "name": "{charger} Ampere min."
@@ -1742,13 +1759,13 @@
         "name": "{charger} Ampere min. veicolo"
       },
       "ev_target_soc": {
-        "name": "{charger} SOC obiettivo"
+        "name": "{charger} Considera pieno al (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Massimo solare"
+        "name": "{charger} Non caricare oltre (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} SOC max solare"
+        "name": "{charger} Non caricare oltre (%)"
       },
       "ev_battery_capacity_kwh": {
         "name": "{charger} Capacità batteria"
@@ -1758,6 +1775,9 @@
       },
       "ev_phases": {
         "name": "{charger} Fasi"
+      },
+      "battery_unit_capacity": {
+        "name": "Capacità Batteria"
       }
     },
     "select": {
@@ -1773,10 +1793,13 @@
         "state": {
           "solar_only": "Solo solare",
           "solar_plus_battery": "Solare + batteria",
-          "solar_plus_cheap": "Solare + ore più economiche",
+          "solar_plus_cheap": "Solare + tariffa",
           "min_plus_solar": "Min + Solare",
           "always_max": "Sempre (max)",
-          "off": "Spento"
+          "off": "Spento",
+          "sun": "Sole",
+          "sun_tariff": "Sole + tariffa",
+          "now": "Ora"
         }
       },
       "phase_mode": {
@@ -1840,6 +1863,9 @@
     "invalid_device_property": {
       "message": "Proprietà del dispositivo non valida: «{property}»."
     },
+    "device_named_elsewhere": {
+      "message": "«{device_id}» non può essere rinominato qui. Una wallbox si rinomina nella propria configurazione; la batteria non ha un nome."
+    },
     "invalid_deadline_format": {
       "message": "Formato scadenza non valido: «{deadline}». Usa il formato ISO 8601, ad esempio 2026-05-27T07:00:00."
     },
@@ -1856,7 +1882,7 @@
       "message": "Nessuna pianificazione dell’elettrodomestico trovata per {device_id}. Controlla l’ID dispositivo che hai usato con il servizio schedule_appliance."
     },
     "load_management_disabled": {
-      "message": "La gestione dei carichi è disattivata, quindi non c'è alcun elenco di distacco da aggiornare. Attivala in Configurazione → Gestione carichi nella dashboard SEM e riprova."
+      "message": "La gestione dei carichi è disattivata, quindi non c'è alcun elenco di distacco da aggiornare. Attivala in Sistema → Gestione carichi nella dashboard SEM e riprova."
     },
     "load_management_failed_to_start": {
       "message": "La gestione dei carichi è attiva ma non è riuscita ad avviarsi, quindi SEM non può usare il suo elenco dispositivi. Controlla il log di Home Assistant per \"Failed to initialize load management\" e ricarica l'integrazione."
@@ -1878,6 +1904,12 @@
     },
     "value_needs_spot_basis": {
       "message": "Un ricarico, un'accisa o l'IVA valgono solo con un prezzo spot. Scegli la base spot o impostali a 0."
+    },
+    "phase_switch_value_out_of_range": {
+      "message": "Il valore di commutazione delle fasi non è stato salvato: {reason}. Inserisci un valore che l'entità accetta."
+    },
+    "security_device_not_a_load": {
+      "message": "{entity} appartiene a un dispositivo di sicurezza (telecamera, allarme, serratura o sirena). SEM non comanda mai i dispositivi di sicurezza."
     }
   },
   "issues": {
@@ -1945,14 +1977,14 @@
         "step": {
           "confirm": {
             "title": "Segnala questo a SEM",
-            "description": "**{name}** è impostato su un obiettivo di carica in percentuale, ma il veicolo al momento non comunica il proprio stato di carica: SEM non può quindi fermarsi *esattamente* a **{target}%**.\n\nNon sta però caricando alla cieca: dall'ultima lettura reale di questa sessione conteggia l'energia effettivamente erogata e si ferma quando quel totale misurato raggiunge l'obiettivo — lo sforamento è solo ciò che l'auto ha assorbito da quella lettura in poi. Se in questa sessione non è arrivata alcuna lettura reale (o SEM è stato riavviato durante la carica) manca il riferimento e la carica prosegue finché è l'auto stessa a ridurre la potenza, quasi piena.\n\nPer un limite che cada sul numero esatto, collega un **sensore reale di SOC del veicolo** a questa stazione (Configurazione → EV → Entità SOC veicolo). La percentuale di batteria sulla dashboard è il SOC *stimato* di SEM, che viene deliberatamente ignorato per il limite rigido (può andare alla deriva). Questa riparazione si risolve automaticamente non appena torna disponibile una lettura reale del SOC.\n\nSEM ritiene che questo errore sia suo. Se puoi, apri una segnalazione di bug con il pulsante nell'avviso — il modulo arriva già compilato. Se preferisci, copia invece il contesto qui sotto in un'email o in un post del forum. Questa finestra non invia nulla da nessuna parte.\n\n```\n{context}\n```\n\nConferma per chiudere l'avviso."
+            "description": "**{name}** è impostato su un obiettivo di carica in percentuale, ma il veicolo al momento non comunica il proprio stato di carica: SEM non può quindi fermarsi *esattamente* a **{target}%**.\n\nNon sta però caricando alla cieca: dall'ultima lettura reale di questa sessione conteggia l'energia effettivamente erogata e si ferma quando quel totale misurato raggiunge l'obiettivo — lo sforamento è solo ciò che l'auto ha assorbito da quella lettura in poi. Se in questa sessione non è arrivata alcuna lettura reale (o SEM è stato riavviato durante la carica) manca il riferimento e la carica prosegue finché è l'auto stessa a ridurre la potenza, quasi piena.\n\nPer un limite che cada sul numero esatto, collega un **sensore reale di SOC del veicolo** a questa stazione (Sistema → Colonnine). La percentuale di batteria sulla dashboard è il SOC *stimato* di SEM, che viene deliberatamente ignorato per il limite rigido (può andare alla deriva). Questa riparazione si risolve automaticamente non appena torna disponibile una lettura reale del SOC.\n\nSEM ritiene che questo errore sia suo. Se puoi, apri una segnalazione di bug con il pulsante nell'avviso — il modulo arriva già compilato. Se preferisci, copia invece il contesto qui sotto in un'email o in un post del forum. Questa finestra non invia nulla da nessuna parte.\n\n```\n{context}\n```\n\nConferma per chiudere l'avviso."
           }
         }
       }
     },
     "unmanaged_charger_found": {
       "title": "SEM ha trovato una wallbox che non gestisce",
-      "description": "Il dispositivo **{name}** sembra una wallbox, ma in SEM non è configurata alcuna wallbox — quindi SEM non la tocca ({count} candidato/i trovato/i).\n\nPer far ottimizzare la ricarica con il solare e le tariffe convenienti, aggiungila in Impostazioni → Dispositivi e servizi → SEM → Configura. Così compare anche la scheda EV con le modalità di ricarica.\n\nSe non è una wallbox, ignora questo avviso — SEM non la controllerà comunque."
+      "description": "Il dispositivo **{name}** sembra una wallbox, ma in SEM non è configurata alcuna wallbox — quindi SEM non la tocca ({count} candidato/i trovato/i).\n\nPer far ottimizzare la ricarica con il solare e le tariffe convenienti, aggiungila in Impostazioni → Dispositivi e servizi → SEM → Configura. Così compare anche nella schermata Devices con le modalità di ricarica.\n\nSe non è una wallbox, ignora questo avviso — SEM non la controllerà comunque."
     },
     "lovelace_yaml_mode": {
       "title": "Lovelace in modalità YAML — aggiungi le risorse delle schede SEM",
@@ -1960,7 +1992,7 @@
     },
     "charger_control_entity_broken": {
       "title": "L'entità di controllo della wallbox non funziona: {name}",
-      "description": "SEM usa **`{entity_id}`** per {capability} su **{name}**, ma quell'entità è `{reason}` — ogni comando si perde. Controlla l'entità in **Strumenti per sviluppatori → Stati** e correggila all'origine, oppure riassegna SEM in **Impostazioni → Dispositivi e servizi → SEM → Configura → Wallbox → Modifica**."
+      "description": "SEM usa **`{entity_id}`** per {capability} su **{name}**, ma quell'entità è `{reason}` — ogni comando si perde. Controlla l'entità in **Strumenti per sviluppatori → Stati** e correggila all'origine, oppure riassegna SEM in **Sistema → Colonnine**."
     },
     "battery_force_discharge_unsupported": {
       "title": "Impossibile scrivere il setpoint di potenza della batteria: {entity_id}",
@@ -1980,7 +2012,7 @@
     },
     "deye_system_work_mode_invalid": {
       "title": "Il controllo di esportazione Deye non può essere usato: {entity_id}",
-      "description": "SEM non può usare {entity_id} per il controllo di esportazione: {reason}. Controlla l'entità selettore e le tre etichette di opzione sotto Configurazione → Intelligenza batteria."
+      "description": "SEM non può usare {entity_id} per il controllo di esportazione: {reason}. Controlla l'entità selettore e le tre etichette di opzione sotto Sistema → Regole batteria."
     },
     "battery_operating_mode_unexpected": {
       "title": "Batteria in « {mode} », SEM pianifica come « {expected} »",
@@ -1992,7 +2024,7 @@
     },
     "battery_night_backfill_blocked": {
       "title": "Lo storico notturno della batteria non può essere ricostruito",
-      "description": "SEM non ha potuto ricostruire lo storico notturno perché questo impianto non ha un sensore **{missing}**.\n\nSEM impara quanta batteria si può spendere in sicurezza osservando quanto la casa preleva di notte, e vuole cinque notti buone prima di proporre un valore. La ricostruzione legge lo storico *proprio* del contatore così non devi aspettare — ma quel contatore deve esistere.\n\n**Cosa fare:** aggiungi un sensore di energia cumulativa (kWh, non watt) per **{missing}** alla dashboard Energia di Home Assistant, poi premi di nuovo **Ricostruisci dallo storico** nella scheda Batteria. Aspettare non costa nulla: SEM legge lo storico del contatore, funzionerà altrettanto bene più avanti. Nel frattempo la registrazione prosegue, una notte al giorno."
+      "description": "SEM non ha potuto ricostruire lo storico notturno perché questo impianto non ha un sensore **{missing}**.\n\nSEM impara quanta batteria si può spendere in sicurezza osservando quanto la casa preleva di notte, e vuole cinque notti buone prima di proporre un valore. La ricostruzione legge lo storico *proprio* del contatore così non devi aspettare — ma quel contatore deve esistere.\n\n**Cosa fare:** aggiungi un sensore di energia cumulativa (kWh, non watt) per **{missing}** alla dashboard Energia di Home Assistant, poi premi di nuovo **Ricostruisci dallo storico** nella schermata Devices. Aspettare non costa nulla: SEM legge lo storico del contatore, funzionerà altrettanto bene più avanti. Nel frattempo la registrazione prosegue, una notte al giorno."
     },
     "battery_night_backfill_incomplete": {
       "title": "Le notti ricostruite non vedono la quota della rete",
@@ -2008,19 +2040,19 @@
     },
     "battery_platform_pinned_generic": {
       "title": "Piattaforma batteria bloccata su Generico su un'installazione {brand}",
-      "description": "La piattaforma batteria di SEM è impostata su **Generico / altro**, ma l'integrazione {brand} è caricata. Le versioni precedenti della procedura guidata delle opzioni offrivano solo Generico e Deye, con Generico come predefinito, quindi passare da quella pagina ha retrocesso un'installazione {brand} all'adattatore generico — nessuna carica forzata, nessuna scrittura di registro idempotente. Apri **Impostazioni → Integrazioni → SEM → Configura → Pianificatore batteria** e imposta **Piattaforma di carica batteria** su **Rilevamento automatico**. Se Generico è una scelta deliberata (una batteria con le proprie entità di controllo), imposta quell'entità e questo avviso scompare."
+      "description": "La piattaforma batteria di SEM è impostata su **Generico / altro**, ma l'integrazione {brand} è caricata. Le versioni precedenti della procedura guidata delle opzioni offrivano solo Generico e Deye, con Generico come predefinito, quindi passare da quella pagina ha retrocesso un'installazione {brand} all'adattatore generico — nessuna carica forzata, nessuna scrittura di registro idempotente. Apri **Impostazioni → Dispositivi e servizi → SEM → Configura → Pianificatore di carica batteria** e imposta **Piattaforma di carica batteria** su **Rilevamento automatico**. Se Generico è una scelta deliberata (una batteria con le proprie entità di controllo), imposta quell'entità e questo avviso scompare."
     },
     "split_grid_guessed": {
       "title": "SEM sta controllando due contatori di rete indovinati",
-      "description": "SEM non ha un sensore di potenza di rete, quindi ha indovinato dal nome: **{import_entity}** per l'importazione dalla rete e **{export_entity}** per l'esportazione in rete. SEM non li usa finché non corrispondono ai tuoi contatori di energia di rete, quindi per ora la potenza di rete indica 0. Per scegliere il tuo contatore: apri la dashboard SEM, scheda ⚙ **Configurazione**, e scegli **Tutte le impostazioni** in alto. Poi imposta **Potenza di rete** nella sezione **Sorgenti dei sensori**. Se il tuo contatore ha un sensore per l'importazione e uno per l'esportazione, imposta invece **Sensore importazione rete** e **Sensore esportazione rete** nella sezione **Tariffa e prezzi**."
+      "description": "SEM non ha un sensore di potenza di rete, quindi ha indovinato dal nome: **{import_entity}** per l'importazione dalla rete e **{export_entity}** per l'esportazione in rete. SEM non li usa finché non corrispondono ai tuoi contatori di energia di rete, quindi per ora la potenza di rete indica 0. Per scegliere il tuo contatore: apri la dashboard SEM, scheda **Sistema**, e scegli **Tutte le impostazioni** in alto. Poi imposta **Potenza di rete** nella sezione **Cosa legge SEM**. Se il tuo contatore ha un sensore per l'importazione e uno per l'esportazione, imposta invece **Sensore importazione rete** e **Sensore esportazione rete** nella sezione **Cosa legge SEM**."
     },
     "battery_control_write_not_taken": {
       "title": "Una scrittura di controllo batteria non viene accettata: {entity_id}",
-      "description": "SEM ha impostato **`{entity_id}`** a **{wanted}**; nei cicli successivi leggeva ancora **{seen}**, {strikes} volte di fila. La chiamata non è fallita — il registro non ha trattenuto il valore. **Soluzione:** imposta l’entità a mano in Strumenti per sviluppatori → Stati. Se non regge, è l’entità sbagliata per questo ruolo: scegline un’altra nella scheda Configurazione. Se regge a mano ma non per SEM, dicci marca ed entità. Sparisce appena una scrittura viene riflessa."
+      "description": "SEM ha impostato **`{entity_id}`** a **{wanted}**; nei cicli successivi leggeva ancora **{seen}**, {strikes} volte di fila. La chiamata non è fallita — il registro non ha trattenuto il valore. **Soluzione:** imposta l’entità a mano in Strumenti per sviluppatori → Stati. Se non regge, è l’entità sbagliata per questo ruolo: scegline un’altra in **Sistema → Regole batteria**. Se regge a mano ma non per SEM, dicci marca ed entità. Sparisce appena una scrittura viene riflessa."
     },
     "soc_zones_out_of_order": {
       "title": "Le zone SOC della batteria sono in disordine",
-      "description": "Le tue zone di batteria indicano **Priorità {priority}% · Buffer {buffer}% · Avvio auto {auto_start}%**, ma SEM si aspetta che salgano in quest'ordine: Priorità è la riserva che non spendi mai, Buffer è il punto in cui l'assistenza della batteria si ferma, e Avvio auto è il punto in cui il pacco è abbastanza pieno da dare liberamente.\n\nSEM sta usando **{used}** come confini — gli stessi tre numeri, ordinati — così nessuna zona viene saltata e nulla si comporta in modo imprevedibile. Te lo segnala perché la disposizione che hai digitato quasi certamente non è quella che intendevi.\n\nCorreggila in **Impostazioni → Dispositivi e servizi → SEM → Configura → Batteria** o nella scheda Configurazione della dashboard. Sono ammessi tutti i valori purché crescano; zone ampie vanno benissimo — 20 / 30 / 50 è una disposizione perfettamente valida su un pacco grande."
+      "description": "Le tue zone di batteria indicano **Priorità {priority}% · Buffer {buffer}% · Avvio auto {auto_start}%**, ma SEM si aspetta che salgano in quest'ordine: Priorità è la riserva che non spendi mai, Buffer è il punto in cui l'assistenza della batteria si ferma, e Avvio auto è il punto in cui il pacco è abbastanza pieno da dare liberamente.\n\nSEM sta usando **{used}** come confini — gli stessi tre numeri, ordinati — così nessuna zona viene saltata e nulla si comporta in modo imprevedibile. Te lo segnala perché la disposizione che hai digitato quasi certamente non è quella che intendevi.\n\nCorreggila in **Sistema → Regole batteria**. Sono ammessi tutti i valori purché crescano; zone ampie vanno benissimo — 20 / 30 / 50 è una disposizione perfettamente valida su un pacco grande."
     },
     "previous_install_leftovers": {
       "title": "Sono stati trovati file di una precedente installazione di SEM",
@@ -2028,19 +2060,44 @@
     },
     "heat_pump_contact_values_missing": {
       "title": "Il contatto SG-Ready {contact} non può essere pilotato",
-      "description": "**{entity_id}** è impostata come SG-Ready {contact}, ma è un'entità testo/numero/selettore e il suo valore **{missing}** non è configurato — SEM non ha quindi nulla da scrivere e ogni comando SG-Ready per questa pompa di calore fallisce. Apri **Impostazioni → Integrazioni → SEM → Configura → Pompa di calore** (o la scheda Configurazione della dashboard) e compila sia il valore ON sia il valore OFF per questo contatto, oppure puntalo su un'entità interruttore."
+      "description": "**{entity_id}** è impostata come SG-Ready {contact}, ma è un'entità testo/numero/selettore e il suo valore **{missing}** non è configurato — SEM non ha quindi nulla da scrivere e ogni comando SG-Ready per questa pompa di calore fallisce. Apri **Sistema → Pompa di calore e acqua calda** e compila sia il valore ON sia il valore OFF per questo contatto, oppure puntalo su un'entità interruttore."
     },
     "split_grid_rejected": {
       "title": "SEM non è riuscito a trovare i tuoi contatori di potenza di rete",
-      "description": "SEM non ha un sensore di potenza di rete, e i sensori indovinati dal nome non sono il tuo contatore di rete: **{import_entity}** per l'importazione, **{export_entity}** per l'esportazione. Non corrispondono ai tuoi contatori di energia di rete, oppure uno dei due manca. SEM preferisce non mostrare alcuna potenza di rete piuttosto che una sbagliata. Per scegliere il tuo contatore: apri la dashboard SEM, scheda ⚙ **Configurazione**, e scegli **Tutte le impostazioni** in alto. Poi imposta **Potenza di rete** nella sezione **Sorgenti dei sensori**. Se il tuo contatore ha un sensore per l'importazione e uno per l'esportazione, imposta invece **Sensore importazione rete** e **Sensore esportazione rete** nella sezione **Tariffa e prezzi**."
+      "description": "SEM non ha un sensore di potenza di rete, e i sensori indovinati dal nome non sono il tuo contatore di rete: **{import_entity}** per l'importazione, **{export_entity}** per l'esportazione. Non corrispondono ai tuoi contatori di energia di rete, oppure uno dei due manca. SEM preferisce non mostrare alcuna potenza di rete piuttosto che una sbagliata. Per scegliere il tuo contatore: apri la dashboard SEM, scheda **Sistema**, e scegli **Tutte le impostazioni** in alto. Poi imposta **Potenza di rete** nella sezione **Cosa legge SEM**. Se il tuo contatore ha un sensore per l'importazione e uno per l'esportazione, imposta invece **Sensore importazione rete** e **Sensore esportazione rete** nella sezione **Cosa legge SEM**."
     },
     "power_sensor_not_found": {
       "title": "Nessun sensore di potenza per {energy_entity}",
-      "description": "La dashboard Energia conta **{energy_entity}** in kWh, ma SEM non ha trovato alcun sensore di potenza (W) per esso. SEM legge questa potenza come 0 W, quindi i flussi di energia e il surplus sono sbagliati. Per correggere, aggiungi il sensore di potenza a questa voce nella dashboard Energia. Oppure apri la dashboard SEM, scheda ⚙ **Configurazione**, e scegli **Tutte le impostazioni** in alto. Poi imposta il sensore nella sezione **Sorgenti dei sensori**. Se non esiste un sensore di potenza, puoi ignorare questo avviso."
+      "description": "La dashboard Energia conta **{energy_entity}** in kWh, ma SEM non ha trovato alcun sensore di potenza (W) per esso. SEM legge questa potenza come 0 W, quindi i flussi di energia e il surplus sono sbagliati. Per correggere, aggiungi il sensore di potenza a questa voce nella dashboard Energia. Oppure apri la dashboard SEM, scheda **Sistema**, e scegli **Tutte le impostazioni** in alto. Poi imposta il sensore nella sezione **Cosa legge SEM**. Se non esiste un sensore di potenza, puoi ignorare questo avviso."
     },
     "power_sensor_not_found_unit": {
       "title": "Nessun sensore di potenza per {energy_entity}",
       "description": "La dashboard Energia conta **{energy_entity}** in kWh, ma SEM non ha trovato alcun sensore di potenza (W) per esso. SEM somma solo le altre voci solari o della batteria, quindi i flussi di energia e il surplus sono sbagliati. Per correggere, aggiungi il sensore di potenza a questa voce nella dashboard Energia. Se non esiste un sensore di potenza, puoi ignorare questo avviso."
+    },
+    "power_sensor_not_found_fixable": {
+      "title": "Nessun sensore di potenza per {energy_entity}",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Sostituisci un sensore della batteria mancante ({position})",
+            "description": "SEM ha bisogno di questi sensori e comandi della batteria, ma mancano o non sono disponibili:\n\n{missing}\n\nScegli un sensore per **{old}**, oppure lascia vuoto per mantenerlo. La batteria mantiene le sue impostazioni SEM (SOC di riserva, modalità e il resto). Se la dashboard Energia indica ancora il vecchio sensore, cambialo anche lì.",
+            "data": {
+              "replacement": "Sostituto"
+            }
+          }
+        },
+        "abort": {
+          "nothing_chosen": "Nessun sostituto scelto, quindi nulla è cambiato."
+        }
+      }
+    },
+    "half_grid_pair": {
+      "title": "SEM non vede la tua esportazione in rete",
+      "description": "È impostato solo il sensore importazione rete **{import_entity}**, quindi SEM legge l'esportazione come 0 W. Ma il tuo contatore di esportazione **{export_entity}** mostra che è uscita energia verso la rete. Per correggere, apri la dashboard SEM, scheda **Sistema**, e scegli **Tutte le impostazioni** in alto. Poi imposta il **Sensore esportazione rete** nella sezione **Cosa legge SEM**. Oppure svuota il **Sensore importazione rete**, e SEM cerca la coppia da solo."
+    },
+    "unseen_power_row": {
+      "title": "SEM non vede tutta la tua potenza solare o della batteria",
+      "description": "La dashboard Energia conta **{energy_entity}** in kWh, e il suo contatore continua a salire. Ma la potenza che SEM legge (**{power_entity}**) non lo include, quindi SEM mostra troppa poca potenza solare o della batteria. SEM non prende un secondo sensore di potenza da un dispositivo che legge già, perché potrebbe contare due volte la stessa potenza. Per correggere, aggiungi un sensore di potenza per questa voce nella dashboard Energia."
     },
     "charger_device_gone": {
       "title": "Caricatore {name}: dispositivo mancante",
@@ -2056,7 +2113,62 @@
     },
     "external_write_seen": {
       "title": "Un terzo scrive su {name}",
-      "description": "Qualcosa di diverso da SEM cambia di continuo **{name}**, e SEM e quel terzo si annullano a vicenda. Nella scheda Configurazione di SEM imposta questo dispositivo su *Sì, SEM cede* e scegli l'entità che mostra quando il terzo ha il controllo."
+      "description": "Qualcosa di diverso da SEM cambia di continuo **{name}**, e SEM e quel terzo si annullano a vicenda. Nella schermata **Sistema** attiva **Tutte le impostazioni**, poi imposta **controllato da terzi** per questo dispositivo (in **Regole batteria** o **Colonnine**) su *Sì, SEM cede* e scegli l'entità che mostra quando il terzo ha il controllo."
+    },
+    "heater_no_rise": {
+      "title": "Il bollitore non si scalda",
+      "description": "{name} ha assorbito corrente per {minutes} minuti ed è rimasto a {temp} °C. Controlla la resistenza e il termostato o la sicurezza del bollitore. Il messaggio sparisce quando il bollitore si scalda di nuovo."
+    },
+    "legionella_below_stop": {
+      "title": "Il ciclo antilegionella non raggiunge l'obiettivo",
+      "description": "{name}: il tuo stop a {stop} °C è sotto l'obiettivo antilegionella {target} °C. SEM non può disinfettare il bollitore e salta il ciclo. Alza lo stop o abbassa l'obiettivo. Sparisce da solo."
+    },
+    "charge_select_stuck": {
+      "title": "La selezione di carica da rete è ancora attiva: {entity}",
+      "description": "La selezione **{entity}** è ancora su **{option}**, e SEM non può rimetterla: l'opzione precedente non è più nell'elenco. Rimettila a mano. Fino ad allora la batteria può continuare a caricarsi dalla rete. Scompare quando la selezione cambia."
+    },
+    "classic_dashboard_kept": {
+      "title": "La vecchia dashboard SEM è ancora presente",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "La vecchia dashboard SEM è ancora presente",
+            "description": "La vecchia dashboard SEM in `/{path}` è stata ritirata. L'hai modificata, quindi SEM ha lasciato com'era la sua disposizione. Le sue schede SEM ora mostrano un link alla nuova dashboard SEM. Conferma per eliminare la vecchia."
+          }
+        }
+      }
+    },
+    "legionella_above_unit_max": {
+      "title": "Il serbatoio non raggiunge l'obiettivo legionella",
+      "description": "{name}: il serbatoio accetta al massimo {max} °C, sotto l'obiettivo legionella di {target} °C. SEM scalda a {max} °C, che potrebbe non disinfettare il serbatoio. Abbassa l'obiettivo o controlla il massimo del serbatoio. Il messaggio scompare da solo."
+    },
+    "phase_switch_refused": {
+      "title": "Cambio fasi rifiutato",
+      "description": "SEM ha provato {tries} volte a passare {charger} a {phases} fasi. Home Assistant ha rifiutato il comando ogni volta. SEM non ci prova più. Controlla che l'entità del cambio fasi sia disponibile e accetti il valore impostato."
+    },
+    "guard_left_off": {
+      "title": "Wallbox lasciata spenta dopo la protezione di fase",
+      "description": "SEM ha fermato {charger} perché una fase superava il limite. Ha provato {tries} volte a riaccenderla, e ogni volta la fase ha superato di nuovo. SEM non riprova più. Riaccendi la wallbox tu, o nell'app che la controlla, quando la casa consuma meno."
+    },
+    "old_found_loads_removed": {
+      "title": "SEM non usa più i vecchi dispositivi trovati automaticamente",
+      "description": "Le versioni precedenti trovavano questi interruttori dal nome e li usavano come carichi: **{names}**. Non potevi vederli né impostarli, e il limite di picco poteva spegnerli. SEM non li usa più. Per far controllare uno di essi a SEM, aggiungilo con **Aggiungi dispositivo** in Dispositivi."
+    },
+    "security_devices_not_used": {
+      "title": "SEM lascia stare i dispositivi di sicurezza",
+      "description": "Questi dispositivi sono di sicurezza (telecamera, allarme, sirena o serratura): **{names}**. SEM non li mostra e non li comanda più. Il loro consumo conta ancora nel totale della casa. Se uno è un elettrodomestico con blocco e non una serratura, aggiungilo con **Aggiungi dispositivo**."
+    },
+    "old_charge_mode_names": {
+      "title": "Automazioni usano vecchi nomi della modalità di carica",
+      "description": "Le modalità di carica di SEM ora sono Sole, Sole + tariffa, Ora e Spento. Home Assistant rifiuta i vecchi nomi in select.select_option, e un trigger su un vecchio nome non scatta più. Modifica questi: {uses} SEM trova la maggior parte degli usi. Controlla anche i blueprint e le automazioni create fuori dall'interfaccia. SEM legge anche le automazioni, gli script e i pacchetti che Home Assistant non ha caricato. Non vede un nome di opzione costruito con parti in un modello: controllali a mano."
+    },
+    "shared_meter_two_prices": {
+      "title": "Un contatore con due prezzi: {meter}",
+      "description": "I dispositivi {devices} condividono il contatore {meter} ma hanno prezzi diversi. Un contatore ha un solo prezzo, quindi SEM usa il prezzo di {used} per tutti. Date a tutti lo stesso prezzo in Tariffa del dispositivo."
+    },
+    "battery_hold_would_charge": {
+      "title": "SEM non trattiene la batteria: si caricherebbe dalla rete",
+      "description": "SEM trattiene la batteria con {hold_entity}. In quella modalità l’inverter carica la batteria anche dalla rete se la sorgente di carica {entity_id} lo consente; mostra “{state}”. SEM non vi ha trovato un’opzione sicuramente senza rete, quindi non trattiene. Imposta {entity_id} su un’opzione che non carica mai dalla rete, o disattiva Casa come destinazione della batteria."
     }
   },
   "selector": {
@@ -2065,12 +2177,6 @@
         "disabled": "Disattivato",
         "grid_only": "Solo alimentazione di rete",
         "hybrid_load_port": "Rete + uscita Load/EPS dell'inverter ibrido"
-      }
-    },
-    "diagram_style": {
-      "options": {
-        "sem": "SEM (integrato)",
-        "kflow": "K-Flow (HACS)"
       }
     },
     "tariff_mode": {
@@ -2145,6 +2251,13 @@
       "options": {
         "none": "non trovato",
         "why_guessed": "La tua dashboard Energia non ha un sensore di potenza di rete, quindi SEM ne ha indovinato uno."
+      }
+    },
+    "heat_pump_step_down": {
+      "options": {
+        "off": "Disattivato",
+        "setpoint": "Abbassa il setpoint",
+        "block": "Invia il segnale di blocco"
       }
     }
   }

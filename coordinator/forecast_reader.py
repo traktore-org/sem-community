@@ -24,6 +24,7 @@ from homeassistant.const import STATE_UNKNOWN, STATE_UNAVAILABLE
 from homeassistant.util import dt as dt_util
 
 from .units import power_state_to_watts, power_unit_scale
+from .units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -326,6 +327,12 @@ class ForecastReader:
     def source(self) -> Optional[str]:
         return self._source
 
+    @property
+    def platform(self) -> Optional[str]:
+        """(#1321) The integration domain behind the chosen source, or None
+        (a custom entity, or nothing found yet)."""
+        return getattr(self, "_platform", None) if self._source not in (None, "custom") else None
+
     def _clear_no_forecast_repair(self) -> None:
         """Reset detection-failure state + drop the Repair issue when
         a forecast integration appears after a previous absence.
@@ -467,6 +474,7 @@ class ForecastReader:
         primary guarantees the groups and ``_entities`` describe the same
         source — they cannot drift.
         """
+        self._platform = platform
         groups = self._registry_entity_groups(platform)
         primary = groups.get("forecast_today") or []
         if primary and self._entities.get("forecast_today") == primary[0]:
@@ -1101,7 +1109,7 @@ class ForecastReader:
             if not state:
                 continue
             try:
-                value = float(state.state)
+                value = finite_float(state.state)
             except (ValueError, TypeError):
                 continue
             name = (state.attributes or {}).get("friendly_name") or entity_id
@@ -1164,7 +1172,7 @@ class ForecastReader:
             state = self.hass.states.get(entity_id)
             if state and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE, None):
                 try:
-                    total += float(state.state)
+                    total += finite_float(state.state)
                     any_available = True
                 except (ValueError, TypeError):
                     pass
@@ -1195,7 +1203,7 @@ class ForecastReader:
         state = self.hass.states.get(entity_id)
         if state and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE, None):
             try:
-                return float(state.state)
+                return finite_float(state.state)
             except (ValueError, TypeError):
                 pass
         return default

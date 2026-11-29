@@ -84,6 +84,15 @@ DECLARED_AUTHORITIES = {
                      "night persists whole (to_dict/from_dict incl. last_ts) "
                      "and a restart across it prices its outage as a gap, "
                      "which refuses the night rather than mislabeling it"),
+    ("coordinator/battery_adapters/hold_select.py", "hold-select write count day (#1362)"):
+        ("calendar", "survives — the count of SEM's writes to the hold "
+                     "select is saved in the hold record WITH its local "
+                     "date; a restart the same day keeps counting, one across "
+                     "midnight finds yesterday's date and starts again at 0"),
+    ("coordinator/energy_calculator.py", "calculate_costs day (#1437)"):
+        ("calendar", "n/a — the costs read the day calculate_energy booked "
+                     "this cycle under (booking_day); the clock is read only "
+                     "when nothing was booked yet, and nothing is memoised"),
     ("coordinator/coordinator.py", "_tracker_date init"):
         ("calendar", "n/a — the hour arrays it guards start empty anyway; "
                      "the decay that USED to ride on it moved out in #645"),
@@ -92,6 +101,11 @@ DECLARED_AUTHORITIES = {
                      "per-charger buckets; a restart across midnight finds "
                      "yesterday's date and rolls on the first cycle, so "
                      "yesterday's kWh are not carried into today"),
+    ("coordinator/coordinator.py", "home-member rows day (#1302)"):
+        ("calendar", "n/a — names the home row's own day to read the "
+                     "controlled-loads mirror rows of that day, every cycle; "
+                     "the rows are saved with the daily accumulators, so a "
+                     "restart keeps them"),
     ("coordinator/coordinator.py", "tariff diagnostics"):
         ("calendar", "n/a — filters today's price points for a diagnostic "
                      "count, recomputed every cycle"),
@@ -107,6 +121,15 @@ DECLARED_AUTHORITIES = {
     ("coordinator/forecast_tracker.py", "sunrise/sunset day clamp"):
         ("calendar", "n/a — clamps a tomorrow-dated sun event back one day "
                      "within a single call"),
+    ("coordinator/sensor_reader.py", "unseen-row watch day (#1236)"):
+        ("calendar", "no, by design — the watch only counts kWh inside one "
+                     "calendar day; a restart starts a fresh watch, so a "
+                     "lost day delays the Repair, never raises it wrongly"),
+    ("coordinator/sensor_reader.py", "half-pair watch day (#1238)"):
+        ("calendar", "no, by design — the watch only counts export gain "
+                     "inside one calendar day; a restart starts a fresh "
+                     "watch, so a lost day delays the Repair, never raises "
+                     "it wrongly"),
     ("coordinator/surplus_controller.py", "_apply_source_markers"):
         ("calendar", "no, by design — the force markers are a derived view "
                      "recomputed each reconcile and default off on restart, "

@@ -413,6 +413,15 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return "Deye System Work Mode state is not an offered option"
         return ""
 
+    def sale_setpoint_entity(self) -> str:
+        """(#1182) The sale is the System Work Mode select; the sale power
+        number is never written."""
+        return ""
+
+    def sale_surface(self) -> str:
+        """(#1182) The select every sale on this inverter flips."""
+        return str(self._system_work_mode_entity or "")
+
     @staticmethod
     def discharge_rate_caveat() -> str:
         """(#827) Selling First sells at the INVERTER's own rate — SEM's
@@ -1220,6 +1229,14 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return ""
 
     @property
+    def charge_command_configured(self) -> bool:
+        """(#1367) Deye charges through its own program interface: always
+        set up. Its gates are live or the operator's (entities, observer,
+        program control) — ``force_charge_blocked_why`` names them when a
+        charge is refused; the night plan keeps the charge as before."""
+        return True
+
+    @property
     def supports_forced_charge(self) -> bool:
         """True only behind all hardware, transaction and operator gates."""
         capability = self.capability()
@@ -1248,6 +1265,16 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         Any latch/store failure is fail-closed and leaves active control blocked.
         A persisted unsafe latch is never acknowledged or reset automatically.
         """
+        # (#1257) A battery that changed number gets its saved settings
+        # back first, so the latch read below is the moved one.
+        adopt = getattr(self._snapshot_store, "async_adopt_sibling_snapshot", None)
+        if callable(adopt):
+            try:
+                moved = adopt([list(item) for item in self._entity_mapping()])
+                if inspect.isawaitable(moved):
+                    await moved
+            except Exception:  # noqa: BLE001 — recovery goes on without it
+                _LOGGER.debug("Deye: sibling snapshot not adopted", exc_info=True)
         load_latch = getattr(self._snapshot_store, "async_load_latch", None)
         if not callable(load_latch):
             self._unsafe_latched = True
@@ -1312,13 +1339,20 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             self._unsafe_latched = True
             await self._store_unsafe(True)
 
+    #: what ``last_error`` says when SEM is asked to limit discharge
+    NO_LIMIT_ERROR = "Deye discharge limiting is not implemented"
+
+    def discharge_limit_gap(self, watts: float) -> Optional[str]:
+        """(#1427) A Deye caps nothing (see below)."""
+        return self.NO_LIMIT_ERROR
+
     async def command_limit_discharge(self, watts: float) -> None:
         # Deye discharge limiting is intentionally outside this first
         # contract. The intent still records what the coordinator asked
         # for — last_intent tracks the accepted command stream, last_error
         # carries the honesty (sibling adapters' convention).
         self._last_intent = BatteryIntent.LIMIT_DISCHARGE
-        self._last_error = "Deye discharge limiting is not implemented"
+        self._last_error = self.NO_LIMIT_ERROR
 
     async def command_force_charge(
         self, target_soc: float, charge_power_w: float, duration_min: int,

@@ -153,6 +153,14 @@ export class SEMLitBase extends LitElement {
             : key;
     }
 
+    /** (#1321) The text for a code SEM sends (a status, a health level). A
+     *  code with no text shows a plain word, never the code itself. */
+    _tCode(prefix, code, generic = 'next_code_unknown') {
+        const key = prefix + String(code ?? '');
+        const v = this._t(key);
+        return v && v !== key ? v : this._t(generic);
+    }
+
     // (#1053) A sensor whose state is a word SEM chose for its code
     // (`manual`, `negated`, `force_on`). Read it here, never with _val():
     // util/state-label.js maps the word to a label in the user's language.
@@ -204,6 +212,12 @@ export class SEMLitBase extends LitElement {
     _unitOf(entityId) {
         const e = this._hass?.states[entityId];
         return (e && e.attributes && e.attributes.unit_of_measurement) || '';
+    }
+
+    // #1242 — the unit a CO2 sensor shows in (a user may pick lb or g); kg
+    // when the sensor has none.
+    _kgUnit(suffix) {
+        return this._unitOf(`${this._prefix}${suffix}`) || 'kg';
     }
 
     // Resolve the primary charger's per-charger entity id for a setting suffix,

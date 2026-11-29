@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import calendar
+import copy
 import inspect
 import logging
 import math
@@ -17,14 +18,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ..const import DEFAULT_ELECTRICITY_IMPORT_RATE, DOMAIN
-from ..consts.core import SENSOR_DARK_READ_GRACE_S
+from ..consts.core import MAX_PLAUSIBLE_DAILY_KWH, SENSOR_DARK_READ_GRACE_S
 
 from .types import (
     PowerReadings, EnergyTotals, CostData, PerformanceMetrics,
     PowerFlows, EnergyFlows, shown_w,
 )
+from .flow_calculator import FlowCalculator
 from ..utils.time_manager import TimeManager
-from .units import energy_state_to_kwh
+from .units import RECORDER_UNITS, energy_state_to_kwh
 from .sensor_reader import EV_ACTIVE_CHARGE_FLOOR_W
 from .repair_issues import UNAVAILABLE_REPAIR_THRESHOLD_S
 from ..ha_energy_reader import ENERGY_COUNTER_CATEGORIES, energy_counters
@@ -36,6 +38,7 @@ from ..utils.log_gate import log_on_change
 from ..utils.helpers import (
     BATTERY_SALE_SENSOR_KEY, battery_export_part, solar_export,
 )
+from .units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,6 +91,10 @@ _EV_CLOSING_KEYS = ("row", "anchor", "base", "last", "drawn_at", "owed",
 # band would leave half the error in place. Below this the integrator keeps the
 # row — the point is to stop drift, not to chase noise.
 METER_RECONCILIATION_THRESHOLD = 0.05
+#: (#1382) The most a correction may hold a daily row above its meter. A row
+#: is held only by the over-booking a correction would have taken back, and
+#: never by more than this; a larger gap comes down to this bound.
+HOLD_MAX_KWH = 0.1
 
 # (#1177) The power inputs the daily rows integrate: the input, the flag that
 # says every read of it was dark this cycle (``SensorReader``, #818), and the
@@ -102,17 +109,19 @@ _INTEGRAL_INPUTS = (
     ("battery", "battery_power_all_unavailable",
      ("battery_charge_power", "battery_discharge_power")),
 )
+#: (#1269) the supply fields, and the input each one is read from
+_SUPPLY_INPUT = {"solar_power": "solar", "grid_import_power": "grid",
+                 "battery_discharge_power": "battery"}
 #: (#1177) the flows the battery's books are split by (charge origin, #770;
 #: the delivered share of a discharge, #776)
 _BATTERY_FLOW_FIELDS = ("solar_to_battery", "grid_to_battery",
                         "battery_to_home", "battery_to_ev", "battery_to_grid")
 
-# Sanity ceiling for one day of a metered category (#628). Solar, battery and
-# EV have physical bounds to check against (kWp × 16 h, 3 × the battery size,
-# chargers × amps × 24 h — see ``_daily_ceiling``); grid does not, so this is a
-# pure unit-error trap — a Wh register read as kWh is 1000× out. No
-# residential install imports or exports 1 MWh in a day.
-MAX_PLAUSIBLE_DAILY_KWH = 1000.0
+
+# (#1295) Before #1295 the store dropped every lifetime total above this at
+# each restart, and the seed rebuilt the home from the raised steps alone. A
+# home that bound hurt is rebuilt once from the balance (``_old_bound_hurt``).
+_OLD_STORE_BOUND_KWH = 100_000.0
 
 # Accumulator category for EV charging energy (#666). A named constant, not a
 # literal, because this string is the join between four otherwise-independent
@@ -192,6 +201,13 @@ COMFORT_SPLIT_OUT = "comfort_out_block"
 # measurement (#755 contract 1 — an estimate may never train anything).
 CONTROLLED_LOADS_CATEGORY = "controlled_loads"
 CONTROLLED_LOADS_EST_CATEGORY = "controlled_loads_est"
+# (#1302) The same mirror, one row per device: ``controlled_loads:{id}_{day}``.
+# The rows sum to the mirror, so a check that names devices against the home
+# row reads the home row's day. The device's own day total rolls at sunrise.
+CONTROLLED_LOADS_DEVICE_PREFIX = "controlled_loads:"
+# (#1302) The part of a device row whose step began before the day: a
+# whole-kWh counter's first step after midnight may be the evening's use.
+CONTROLLED_LOADS_UNSURE_PREFIX = "controlled_loads_unsure:"
 
 # (#773) How many sealed days of baseload history are kept for the drift
 # check. Two weeks spans an occupancy cycle (weekday/weekend) twice.
@@ -366,6 +382,38 @@ def _stat_bucket_year_month(row: Dict[str, Any]) -> Optional[tuple[int, int]]:
     return None
 
 
+def _sale_history_spans(
+    rows: List[Dict[str, Any]], year: int, month: int,
+) -> Optional[Dict[str, float]]:
+    """(#1245) kWh in a sensor's recorded month rows of ``sum``: its whole
+    life, this year and this month. None when no row holds a number.
+
+    A month row's ``sum`` is where the sum stood at the bucket's end, and the
+    recorder's sum starts at 0 at the sensor's first statistic, so a period
+    with no row before it starts from 0. A row after this month is left out.
+    """
+    last: Optional[float] = None
+    before_year = before_month = 0.0
+    for row in rows:
+        try:
+            value = float(row.get("sum"))
+        except (TypeError, ValueError):
+            continue
+        bucket = _stat_bucket_year_month(row)
+        if not math.isfinite(value) or bucket is None or bucket > (year, month):
+            continue
+        if bucket < (year, 1):
+            before_year = value
+        if bucket < (year, month):
+            before_month = value
+        last = value
+    if last is None:
+        return None
+    return {"lifetime": max(0.0, last),
+            "year": max(0.0, last - before_year),
+            "month": max(0.0, last - before_month)}
+
+
 def _sem_stat_entity_id(hass: Optional[HomeAssistant], key: str) -> Optional[str]:
     """(#1216) The entity id of SEM's own sensor ``key``, by its unique id
     (``sem_<key>``) — users rename entities. None when it cannot be found."""
@@ -390,6 +438,9 @@ GRID_EXPORT_BATTERY_CATEGORY = "grid_export_battery"
 #: meter corrects the row, each keeps its share of what was added since the
 #: last correction
 _ROWS_BESIDE = {"grid_export": (GRID_EXPORT_BATTERY_CATEGORY,)}
+#: (#1245) where the read of the sale's whole recorded history starts: before
+#: any SEM sensor existed
+_SALE_HISTORY_START = datetime(2000, 1, 1, tzinfo=dt_util.UTC)
 
 # (#1077) The value layer's cost categories: what solar used at home was
 # worth over exporting it, what exported kWh fetched before the fee, and the
@@ -402,7 +453,34 @@ VALUE_FEED_IN_FEE = "value_feed_in_fee"
 #: own import cost, so the two daily figures roll together.
 DEVICE_TARIFF_KWH = "device_tariff_kwh:"
 DEVICE_TARIFF_COST = "device_tariff_cost:"
+#: (#1230) What this run has watched, stamped on an own meter's reads: the
+#: seconds integrated, the house's kWh, its grid part (the share × the
+#: house), and that grid part at the house rate. A meter step is spread
+#: over the time since the meter last moved with these.
+METER_FLOW_KEYS = ("flow_t", "flow_gh", "flow_home", "flow_cost")
 CO2_KG_PER_TREE_PER_YEAR = 22  # EPA estimate
+
+
+
+#: (#1321) Cost-row categories for the hours' average price: the hours a
+#: price was known, and that price × those hours. Pruned with the cost rows.
+PRICE_HOURS = "price_hours"
+PRICE_X_HOURS = "price_x_hours"
+
+
+def _kept_period_row(row) -> bool:
+    """(#1432) A stored ``[first day, start]`` pair that reads back: an ISO
+    date and an ISO time with its zone. Anything else is dropped, and the
+    start is worked out again."""
+    if not (isinstance(row, (list, tuple)) and len(row) == 2
+            and all(isinstance(x, str) for x in row)):
+        return False
+    try:
+        date.fromisoformat(row[0])
+        start = datetime.fromisoformat(row[1])
+    except ValueError:
+        return False
+    return start.tzinfo is not None
 
 
 class EnergyCalculator:
@@ -441,6 +519,12 @@ class EnergyCalculator:
         # (#1191 review) the battery's part of the export, from the last
         # cycle the grid read live: a held export keeps it (#1177)
         self._grid_live_battery_export_w: float = 0.0
+        #: (#1185) The readings and flows this cycle's books split by: a
+        #: held input's watts in place of the reader's 0 W. Set by
+        #: ``calculate_energy``; the coordinator hands them on to the flow
+        #: rows and the session splits. Steering keeps the cycle's own.
+        self.book_power: Optional[PowerReadings] = None
+        self.book_flows: Optional[PowerFlows] = None
 
         # Cost rates
         self._import_rate = config.get("electricity_import_rate",
@@ -451,8 +535,15 @@ class EnergyCalculator:
         self._rate_history: deque = deque(maxlen=30)
         #: (#812) device id → the stamped baseline of a device's own meter
         #: (entity, date, value, time), kept with the energy state so a
-        #: restart books the first step after it.
+        #: restart books the first step after it. (#1230) ``moved``: when
+        #: the value last moved; ``since``, ``since_rows``, ``since_dev``: the
+        #: read a step is spread from (``_keep_meter_read``).
         self.device_meter_last: Dict[str, Dict[str, Any]] = {}
+        #: (#1417) shared meter id → each member device's kWh used, summed
+        #: since SEM first saw it (what a shared meter's step is split by)
+        self.meter_members_cum: Dict[str, Dict[str, float]] = {}
+        #: (#1417) this cycle's split of each shared meter's step
+        self._split_now: Dict[str, Dict[str, float]] = {}
         #: (#1228) device id → an own meter's step over time no cycle booked
         #: (SEM down, a skipped cycle, the meter dark), waiting for the house
         #: rows over the same time: kWh, start, the rows at the start.
@@ -463,10 +554,31 @@ class EnergyCalculator:
         #: (#1228) the own-meter devices staged this cycle: a held step of
         #: any other device is dropped
         self._meter_staged: Set[str] = set()
-        #: (#1228) seconds this run has integrated, and the run they belong
-        #: to: time SEM did not see is a span's length less what it saw
+        #: (#1228) seconds SEM has integrated: time SEM did not see is a
+        #: span's length less what it saw. (#1293) Kept over a restart, with
+        #: the flows below and their token (``meter_watch`` in the store).
         self._seen_s = 0.0
+        #: (#1228) this run: each restart starts the wait for counters again
         self._run_token = uuid.uuid4().hex
+        #: (#1293) what the sums of seen time and flows belong to: rows
+        #: stamped with another token are not read against them
+        self._watch_token = uuid.uuid4().hex
+        #: (#1293) device id → seconds SEM integrated while the device was
+        #: registered (``set_device_tariff_cycle``'s ``known``), kept with the
+        #: flows: time off its meter is this less its time on it. The first
+        #: cycle after a restart comes before the devices are registered.
+        self._known_s: Dict[str, float] = {}
+        #: (#1293) the registered ids handed over for the next cycle, and
+        #: those of the cycle being booked
+        self._cycle_known: Set[str] = set()
+        self._known_now: Set[str] = set()
+        #: (#1230) the watched flows (``METER_FLOW_KEYS``), added in
+        #: ``_import_cost``
+        self._meter_flow: Dict[str, float] = dict.fromkeys(METER_FLOW_KEYS, 0.0)
+        #: (#1230) device id → [seconds it was staged on its own meter, the
+        #: house's grid kWh then, those kWh at its own price], summed (its
+        #: read's ``dev_t`` and ``since_dev`` are read against them)
+        self._meter_dev_flow: Dict[str, List[float]] = {}
         #: (#812) this cycle's own-tariff devices, staged by the coordinator
         self._device_tariff_cycle: list = []
         #: (#812) the calendar day the last cycle booked under — the day the
@@ -623,6 +735,19 @@ class EnergyCalculator:
         # accumulated state, and a stale membership would let the home balance
         # run on an integrator nobody checked.
         self._counter_backed: Set[str] = set()
+        #: (#1382) today's rows as published before this cycle
+        self._published_rows: Dict[str, float] = {}
+        #: (#1382) the daily flows as last published, kept across a restart
+        self.published_flows: Optional[Dict[str, Any]] = None
+        #: (#1382) the day whose home row was the balance last cycle too
+        self._home_balance_day: Optional[date] = None
+        self._home_was_balance: bool = False
+        #: (#1382) categories whose row was the meter's last cycle
+        self._backed_prev: Set[str] = set()
+        #: (#1382) daily key -> kWh a row is held above its meter right now
+        self._held_above_meter: Dict[str, float] = {}
+        #: (#1382) category -> kWh a row ended its day above its meter
+        self.day_end_held: Dict[str, float] = {}
         self._home_balance_logged: bool = False
         # Baselines for the midnight EV mirror — same delta model as
         # ``_ev_counter_baselines``, keyed on the calendar day instead.
@@ -642,6 +767,14 @@ class EnergyCalculator:
         # day) leaves the sensor on midnight, as it said before.
         self._ev_seen_day: Optional[date] = None
         self._ev_rolled_at: Optional[datetime] = None
+        # (#1432) The first device day this code published. A device period
+        # already running then says no ``last_reset``, as before. Persisted,
+        # or every restart would look like the upgrade.
+        self._device_period_since: Optional[date] = None
+        # (#1432) Each period's start as published: period -> [first day,
+        # start]. Kept while the period runs, so a changed home location (or
+        # a new astral) cannot move a start mid-period. Persisted.
+        self._device_period_kept: Dict[str, List[str]] = {}
         # (#1046) the day key daily_ev was last read from (not persisted:
         # the next cycle sets it before anyone reads it)
         self._daily_ev_day: Optional[date] = None
@@ -654,6 +787,9 @@ class EnergyCalculator:
         # persisted, so a seed taken from a different set (the first tariff
         # only, before #1043) is known and taken again. None = no record.
         self._lifetime_seed_counters: Optional[Dict[str, List[str]]] = None
+        # (#1295) Has a seed checked the lifetime home for the old 100 MWh
+        # store bound? Persisted, so the one-time rebuild runs once.
+        self._lifetime_home_checked: bool = False
         # (#1043) Per counter: when it was first seen without a reading while
         # HA was running. Runtime only — the wait starts again on every start.
         self._lifetime_seed_unready_since: Dict[str, float] = {}
@@ -670,6 +806,15 @@ class EnergyCalculator:
         # when the recorder simply has no cost history to compare against.
         self._yearly_cost_floor_checked: bool = False
         self._yearly_cost_floor_attempts: int = 0
+        # (#1245) The battery sale's recorded history was read into the year,
+        # month and lifetime rows (``read_sale_history``). Persisted: it runs
+        # once per install. The rest is runtime: the year part is done this
+        # start, and a start that cannot read the recorder gives up until the
+        # next start.
+        self._sale_history_read: bool = False
+        self._sale_history_year_done: bool = False
+        self._sale_history_attempts: int = 0
+        self._sale_history_given_up: bool = False
         # Auto-detected from recorder statistics (first solar energy entry)
         self._install_year_decimal: Optional[float] = None
         # (#773) Sealed days of the true-baseload residual, newest last.
@@ -852,6 +997,62 @@ class EnergyCalculator:
         watts["home_consumption_power"] = float(shown or 0.0)
         return watts
 
+    def _book_flows(self, power: PowerReadings,
+                    power_flows: "Optional[PowerFlows]",
+                    held_w: Dict[str, float]):
+        """(#1185) The readings and flows this cycle's books split by.
+
+        The cycle's flows come from the reader's watts, where a dark input
+        is 0 W (#818): right for steering, wrong for the books (class 58).
+        While an input is held (``_integral_held``), the rows book its held
+        watts, so the flows are built again from a copy of the readings
+        with the booked watts in — the held input's and the shown house
+        (#1047). The daily flows, the solar savings and the splits by source
+        then keep a dark input's share for the grace, as the rows do. The
+        copy's held units are in its totals, so it holds none of its own.
+
+        With no input held, the cycle's own readings and flows are used as
+        they are — also while the house alone is shown held (the #1105
+        battery stop): its sources are all live, and a held house beside
+        them would leave live import in no flow.
+        """
+        if power_flows is None or not self._integral_held:
+            return power, power_flows
+        held = {f: w for f, w in held_w.items()
+                if w != float(getattr(power, f, 0.0) or 0.0)}
+        if not held:
+            return power, power_flows
+        held = self._cap_held_supply(power, held, held_w)
+        readings = copy.copy(power)
+        readings.held_w = {}
+        for field, watts in held.items():
+            setattr(readings, field, watts)
+        return readings, FlowCalculator.calculate_power_flows(readings)
+
+    def _cap_held_supply(self, power: PowerReadings, held: Dict[str, float],
+                         held_w: Dict[str, float]) -> Dict[str, float]:
+        """(#1269) A held supply covers only what the live ones leave open.
+
+        The sun drops while the inverter reads dark: the held solar would
+        still cover the house, and the live battery beside it would be paid
+        as a second source. The live reads win; the held supply is cut to
+        the demand they leave, all held supplies by the same share.
+        """
+        held_supply = {f: w for f, w in held.items() if f in _SUPPLY_INPUT}
+        if not held_supply:
+            return held
+        demand = (held_w["home_consumption_power"] + held_w["grid_export_power"]
+                  + held_w["battery_charge_power"]
+                  + float(power.ev_power or 0.0))  # FLEET-READ: whole-house demand the supplies are sized against
+        live = sum(held_w[f] for f, name in _SUPPLY_INPUT.items()
+                   if name not in self._integral_held)
+        room = max(0.0, demand - live)
+        total = sum(held_supply.values())
+        if total <= room:
+            return held
+        share = room / total
+        return {**held, **{f: w * share for f, w in held_supply.items()}}
+
     def _battery_flows(self, power_flows: "Optional[PowerFlows]"):
         """(#1177 review) The battery's flow shares for the books.
 
@@ -877,6 +1078,7 @@ class EnergyCalculator:
         power_flows: "Optional[PowerFlows]" = None,
     ) -> EnergyTotals:
         """Calculate energy totals by integrating power over time."""
+        self.book_power = self.book_flows = None   # (#1185) this cycle's only
         now = dt_util.now()
         today = now.date()  # Midnight-based reset — matches HA Energy Dashboard
         # EV: deadline-based reset (#279 follow-up). The per-charger counter
@@ -889,9 +1091,21 @@ class EnergyCalculator:
         ev_day = self._ev_reset_day(now)
         month_key = f"{today.year}_{today.month}"
         year_key = f"{today.year}"
+        # (#812) the day this cycle's books and totals are under — set before
+        # a skipped cycle returns (#1382): unset after a restart, or still
+        # yesterday across midnight, the device cost books showed nothing,
+        # or yesterday's cost under today's reset.
+        self.booking_day = today
+        # (#1382) Each day's rows as they were published before this cycle
+        # moves them: a counter correction may hold a row, never step it back.
+        self._note_published_rows()
         # (#1177) a dark input books its last live read, not 0 W — read
         # first, so a skipped cycle's live read still counts as one
         held_w = self._integral_watts(power, dt_util.utcnow())
+        # (#1185) …and every split by source below takes the flows built
+        # from the same watts: from here ``power_flows`` is the books' own
+        book_power, power_flows = self._book_flows(power, power_flows, held_w)
+        self.book_power, self.book_flows = book_power, power_flows
         battery_flows = self._battery_flows(power_flows)
         # (#1191 review) the battery's part of a live meter's export, kept for
         # a dark meter's held export — taken here, before a skipped cycle
@@ -923,10 +1137,12 @@ class EnergyCalculator:
 
         self._last_update = now
         self._seen_s += interval_hours * 3600.0   # (#1228)
+        self._known_now, self._cycle_known = self._cycle_known, set()   # (#1293)
+        for did in self._known_now:
+            self._known_s[did] = self._known_s.get(did, 0.0) + interval_hours * 3600.0
 
         # Check for day/month/year rollover and reset accumulators
         self._check_rollover(today, month_key, year_key)
-        self.booking_day = today   # (#812)
 
         # (#628) This cycle's counter-backing starts empty — each reconciler
         # below records its own category only when it actually read a COMPLETE
@@ -1011,6 +1227,17 @@ class EnergyCalculator:
         energy.monthly_ev = self._get_monthly(EV_CATEGORY, month_key)
         energy.yearly_ev = self._get_yearly(EV_CATEGORY, year_key)
 
+        # (#1321) the hours' own price, time-weighted: what a kWh cost on
+        # average this period, bought or not — Insights compares it with
+        # what SEM paid per bought kWh (cost ÷ kWh). Not a cost.
+        try:
+            _rate = float(self._import_rate)
+        except (TypeError, ValueError):
+            _rate = None
+        if _rate is not None and interval_hours > 0:
+            self._accumulate_cost(PRICE_HOURS, today, month_key, year_key, interval_hours)
+            self._accumulate_cost(PRICE_X_HOURS, today, month_key, year_key,
+                                  _rate * interval_hours)
         # Grid import
         if held_w["grid_import_power"] >= MIN_POWER_THRESHOLD:
             import_increment = (held_w["grid_import_power"] * interval_hours) / 1000
@@ -1019,15 +1246,15 @@ class EnergyCalculator:
             # own tariff; with none, exactly ``import_increment × rate``
             self._accumulate_cost("cost_import", today, month_key, year_key,
                                   self._import_cost(import_increment, interval_hours,
-                                                    power, power_flows, today,
+                                                    book_power, power_flows, today,
                                                     month_key, year_key)
                                   if self._device_tariff_cycle else
                                   import_increment * self._import_rate)
         if self._device_tariff_cycle:
             # (#812) no import this cycle: nothing to split, but the meter
             # baselines advance (their steps came from the sun)
-            self._import_cost(0.0, interval_hours, power, power_flows, today,
-                              month_key, year_key)
+            self._import_cost(0.0, interval_hours, book_power, power_flows,
+                              today, month_key, year_key)
         # (#628) utility-meter reconciliation — bidirectional, so it must run
         # before the reads below exactly like its solar and EV siblings.
         self._reconcile_metered_energy(
@@ -1175,7 +1402,7 @@ class EnergyCalculator:
         # Capping after the derivation would let one corrupt BMS counter push a
         # bogus figure into the home row for a cycle before the net caught it.
         # (#1218) A counter's figure never gets here: the corrections refuse
-        # one above the same ceiling, because a cap writes the day alone.
+        # one above the same ceiling, so the cap only sees the integrator.
         battery_capacity = self.config.get("battery_capacity_kwh", 15)
         max_daily_battery = self._daily_ceiling("battery_charge")
         inverter_kwp = self.config.get("system_size_kwp", 10)
@@ -1186,7 +1413,7 @@ class EnergyCalculator:
                 "Battery discharge %.1f kWh exceeds %.0f kWh daily limit (3x %.0f kWh capacity) — capping",
                 energy.daily_battery_discharge, max_daily_battery, battery_capacity,
             )
-            self._daily_accumulators[f"battery_discharge_{today}"] = max_daily_battery
+            self._cap_day("battery_discharge", today, max_daily_battery)
             energy.daily_battery_discharge = max_daily_battery
 
         if energy.daily_battery_charge > max_daily_battery:
@@ -1194,7 +1421,7 @@ class EnergyCalculator:
                 "Battery charge %.1f kWh exceeds %.0f kWh daily limit — capping",
                 energy.daily_battery_charge, max_daily_battery,
             )
-            self._daily_accumulators[f"battery_charge_{today}"] = max_daily_battery
+            self._cap_day("battery_charge", today, max_daily_battery)
             energy.daily_battery_charge = max_daily_battery
 
         if energy.daily_solar > max_daily_solar:
@@ -1202,7 +1429,7 @@ class EnergyCalculator:
                 "Solar %.1f kWh exceeds %.0f kWh daily limit (%d kWp × 16h) — capping",
                 energy.daily_solar, max_daily_solar, inverter_kwp,
             )
-            self._daily_accumulators[f"solar_{today}"] = max_daily_solar
+            self._cap_day("solar", today, max_daily_solar)
             energy.daily_solar = max_daily_solar
 
         # Home consumption — LAST (#628). Home is the residual of every row
@@ -1728,15 +1955,29 @@ class EnergyCalculator:
                 set_changed = any(len(ids) > 1 for ids in counters.values())
             else:
                 set_changed = self._lifetime_seed_counters != seed_set
+            # (#1295) once: the old store bound may have rebuilt this home
+            # from one raised step at every restart. Popped, the raise below
+            # takes it from the balance.
+            heal = not self._lifetime_home_checked and self._old_bound_hurt(totals)
+            old_home = current.pop("lifetime_home", None) if heal else None
             if (
                 raise_needed
                 or set_changed
                 or current.get("lifetime_solar", 0) <= solar * 0.9
+                or not _finite(current.get("lifetime_home"))
             ):
                 self._raise_lifetime_to_counters(
                     totals, self._read_ev_seed(ed_config, _read), seed_set,
                 )
+            if heal:
+                _LOGGER.info(
+                    "Lifetime home set once from the counters' balance "
+                    "(#1295): %.0f kWh (was %s kWh). Before, a restart "
+                    "dropped every lifetime total above 100 MWh.",
+                    current.get("lifetime_home", 0.0), old_home,
+                )
             self._lifetime_seed_counters = seed_set
+            self._lifetime_home_checked = True
             self._lifetime_seeded = True
             return
 
@@ -1749,9 +1990,7 @@ class EnergyCalculator:
                 value = max(value, current.get(key, 0.0))
             self._lifetime_accumulators[key] = value
         acc = self._lifetime_accumulators
-        home = max(0, acc["lifetime_solar"] + acc["lifetime_grid_import"]
-                   + acc["lifetime_battery_discharge"] - acc["lifetime_grid_export"]
-                   - acc["lifetime_battery_charge"])
+        home = self._lifetime_home_balance(self._lifetime_totals())
         self._lifetime_accumulators["lifetime_home"] = home
 
         ev_total = self._read_ev_seed(ed_config, _read)
@@ -1759,6 +1998,7 @@ class EnergyCalculator:
             self._lifetime_accumulators["lifetime_ev"] = ev_total
 
         self._lifetime_seed_counters = seed_set
+        self._lifetime_home_checked = True
         self._lifetime_seeded = True
         _LOGGER.info(
             "Lifetime seeded from hardware: solar=%.0f import=%.0f export=%.0f "
@@ -1777,6 +2017,44 @@ class EnergyCalculator:
                 return read(energy_sensor)
         return 0.0
 
+    @staticmethod
+    def _lifetime_home_balance(totals: Dict[str, float]) -> float:
+        """The lifetime home as the seed takes it from the five totals, keyed
+        by category: solar + import + discharge − export − charge, never
+        below 0."""
+        def _get(category: str) -> float:
+            value = totals.get(category, 0.0)
+            return float(value) if _finite(value) else 0.0
+        return max(0.0, _get("solar") + _get("grid_import")
+                   + _get("battery_discharge") - _get("grid_export")
+                   - _get("battery_charge"))
+
+    def _lifetime_totals(self) -> Dict[str, float]:
+        """The five saved lifetime totals, keyed by category."""
+        return {c: self._lifetime_accumulators.get(f"lifetime_{c}", 0.0)
+                for c in ENERGY_COUNTER_CATEGORIES}
+
+    def _old_bound_hurt(self, totals: Dict[str, float]) -> bool:
+        """(#1295) Did the old store bound hurt this home's lifetime home?
+
+        It dropped every lifetime total above 100 MWh at each restart. A
+        dropped total was raised back to its counter, and the home moved by
+        that whole step, or was rebuilt from it: once any total (saved or on
+        its counter) or the home passes the bound, the home is wrong. A home
+        dropped alone restarted from 0, so it holds less than the balance
+        minus the bound; a home never dropped holds the balance less the
+        car's kWh since the seed, far more than that.
+        """
+        saved = self._lifetime_totals()
+        # what the raise leaves each total at, which the rebuild reads
+        after = {c: max(saved[c] if _finite(saved[c]) else 0.0, totals[c])
+                 for c in ENERGY_COUNTER_CATEGORIES}
+        home = self._lifetime_accumulators.get("lifetime_home")
+        home = float(home) if _finite(home) else 0.0
+        if any(v > _OLD_STORE_BOUND_KWH for v in (*after.values(), home)):
+            return True
+        return home < self._lifetime_home_balance(after) - _OLD_STORE_BOUND_KWH
+
     def _raise_lifetime_to_counters(
         self, totals: Dict[str, float], ev_total: float, seed_set: Dict[str, List[str]],
     ) -> None:
@@ -1786,8 +2064,11 @@ class EnergyCalculator:
         history SEM holds, and that history stays. On a fresh install every
         total is 0, so this is the full seed. ``lifetime_home`` moves by the
         same amounts, with the sign each category has in the energy balance.
+        (#1295) A home with no number holds no history to move: it is taken
+        from the balance of all five totals, not from the raised steps alone.
         """
         acc = self._lifetime_accumulators
+        rebuild_home = not _finite(acc.get("lifetime_home"))
         home_delta = 0.0
         raised = []
         for category in ENERGY_COUNTER_CATEGORIES:
@@ -1801,9 +2082,13 @@ class EnergyCalculator:
         if ev_total > acc.get("lifetime_ev", 0.0):
             raised.append(f"ev +{ev_total - acc.get('lifetime_ev', 0.0):.0f}")
             acc["lifetime_ev"] = ev_total
+        if rebuild_home:
+            acc["lifetime_home"] = self._lifetime_home_balance(self._lifetime_totals())
+            raised.append(f"home = {acc['lifetime_home']:.0f}")
         if not raised:
             return
-        acc["lifetime_home"] = max(0.0, acc.get("lifetime_home", 0.0) + home_delta)
+        if not rebuild_home:
+            acc["lifetime_home"] = max(0.0, acc.get("lifetime_home", 0.0) + home_delta)
         _LOGGER.info(
             "Lifetime seeded from hardware — raised to the Energy Dashboard "
             "counters %s: %s kWh", seed_set, ", ".join(raised),
@@ -1872,14 +2157,6 @@ class EnergyCalculator:
             _LOGGER.debug("Yearly accumulators already have %.1f kWh, skipping seed", current_total)
             return
 
-        try:
-            from homeassistant.components.recorder.statistics import (
-                statistics_during_period,
-            )
-        except ImportError:
-            _LOGGER.debug("Recorder not available for yearly seeding")
-            return
-
         # Category → every Energy Dashboard counter of it (#1043: all tariffs
         # and inverters, not the first one).
         category_counters = {
@@ -1905,12 +2182,13 @@ class EnergyCalculator:
         if sale_id and sale_id not in entity_ids:
             entity_ids.append(sale_id)
 
-        try:
-            stats = await statistics_during_period(
-                hass, start_time, None, entity_ids, "hour", None, {"sum"}
-            )
-        except Exception as e:
-            _LOGGER.warning("Failed to query recorder statistics for yearly seeding: %s", e)
+        # (#1291) the query is sync database work: it runs on the recorder's
+        # own thread, never awaited on the loop
+        stats = await self._recorder_stats(
+            hass, start_time, set(entity_ids), "hour", {"sum"}
+        )
+        if stats is None:
+            _LOGGER.warning("Failed to query recorder statistics for yearly seeding")
             return
 
         if not stats:
@@ -1970,13 +2248,10 @@ class EnergyCalculator:
                     ev_stats = stats.get(energy_sensor, [])
                     if not ev_stats:
                         # Try querying separately
-                        try:
-                            ev_result = await statistics_during_period(
-                                hass, start_time, None, [energy_sensor], "hour", None, {"sum"}
-                            )
-                            ev_stats = ev_result.get(energy_sensor, [])
-                        except Exception:
-                            pass
+                        ev_result = await self._recorder_stats(
+                            hass, start_time, {energy_sensor}, "hour", {"sum"}
+                        )
+                        ev_stats = (ev_result or {}).get(energy_sensor, [])
                     if len(ev_stats) >= 2:
                         last_ev = ev_stats[-1].get("sum") if ev_stats[-1].get("sum") is not None else 0
                         first_ev = ev_stats[0].get("sum") if ev_stats[0].get("sum") is not None else 0
@@ -2001,6 +2276,111 @@ class EnergyCalculator:
             seeded.get("battery_charge", 0), seeded.get("battery_discharge", 0),
             home, ev_total,
         )
+
+    @property
+    def sale_history_pending(self) -> bool:
+        """(#1245) Is the one-time read of the battery sale's history owed?"""
+        return not (self._sale_history_read or self._sale_history_given_up)
+
+    async def read_sale_history(self, hass: HomeAssistant, ed_config) -> None:
+        """(#1245) Read the battery sale's recorded history into the year,
+        month and lifetime rows of ``grid_export_battery`` — once.
+
+        SEM books the sale beside the export since #1191, so on an install
+        already running those rows held only what it booked since then, and
+        every older sale still counted as solar sent out (yearly and lifetime
+        CO2). The yearly seed reads the history (#1216), but it runs once, on
+        a year that holds nothing yet. SEM's own ``flow_battery_to_grid_energy``
+        sensor (#776) holds the sale since SEM published it; a sale before
+        that cannot be known.
+
+        Each row only rises to its history, never above the export beside it
+        (``battery_export_part``): the live row also holds the meter's
+        corrections. It waits for the seeds that set the export: with an
+        Energy Dashboard, the yearly seed before the year and month rows, and
+        this start's lifetime seed before the lifetime row — unless that seed
+        can never run (``_lifetime_seed_never_runs``). While the lifetime row
+        waits, the year is read again at each start (it only rises).
+
+        The lifetime row moves ``accumulated_self_consumed_kwh`` by the same
+        kWh. Those sales were counted as solar's export there too (the day
+        snapshot before #1191), and the ROI takes that total away from the
+        lifetime one to estimate the years before SEM. Moved alone, the
+        lifetime figure would have paid them as pre-SEM avoided imports.
+        """
+        if not self.sale_history_pending:
+            return
+        year_ready = not ed_config or self._yearly_seeded
+        lifetime_ready = (not ed_config or self._lifetime_seeded
+                          or self._lifetime_seed_never_runs(ed_config))
+        if not year_ready or (self._sale_history_year_done and not lifetime_ready):
+            return
+        # Counted before the query, so a failure anywhere ends the tries too
+        if self._sale_history_attempts >= 3:
+            self._sale_history_given_up = True
+            _LOGGER.debug("Battery sale history not read this start")
+            return
+        self._sale_history_attempts += 1
+        sale_id = _sem_stat_entity_id(hass, BATTERY_SALE_SENSOR_KEY)
+        stats = None
+        if sale_id:
+            stats = await self._recorder_stats(
+                hass, _SALE_HISTORY_START, {sale_id}, "month", {"sum"})
+        if stats is None:
+            return
+        now = dt_util.now()
+        spans = _sale_history_spans(stats.get(sale_id) or [], now.year, now.month)
+        if spans is not None:
+            year_key = str(now.year)
+            month_key = self._month_key(now.date())
+            raised = {
+                "year": self._raise_sale_row(
+                    self._yearly_accumulators, year_key, spans["year"]),
+                "month": self._raise_sale_row(
+                    self._monthly_accumulators, month_key, spans["month"]),
+            }
+            if lifetime_ready:
+                raised["lifetime"] = self._raise_sale_row(
+                    self._lifetime_accumulators, None, spans["lifetime"])
+                self._accumulated_self_consumed_kwh += raised["lifetime"]
+            if any(raised.values()):
+                _LOGGER.info(
+                    "Battery sale history read into its rows: %s kWh",
+                    ", ".join(f"{k} +{v:.1f}" for k, v in raised.items()))
+        self._sale_history_year_done = True
+        self._sale_history_attempts = 0    # the lifetime row gets its own tries
+        if lifetime_ready:
+            self._sale_history_read = True
+
+    @staticmethod
+    def _lifetime_seed_never_runs(ed_config) -> bool:
+        """(#1245) Can ``seed_lifetime_from_hardware`` never seed this
+        dashboard? It waits for solar, import and export counters that read,
+        so a dashboard with none of one of them (an external statistic never
+        has a state) keeps every lifetime row as SEM books it."""
+        return not all(
+            any(":" not in e for e in energy_counters(ed_config, category))
+            for category in ("solar", "grid_import", "grid_export"))
+
+    @staticmethod
+    def _raise_sale_row(
+        store: Dict[str, float], period_key: Optional[str], recorded: float,
+    ) -> float:
+        """(#1245) Raise one period's sale row to ``recorded``, never above
+        the export beside it. The kWh it rose by (0.0 when it did not)."""
+        if period_key is None:
+            key = f"lifetime_{GRID_EXPORT_BATTERY_CATEGORY}"
+            export_key = "lifetime_grid_export"
+        else:
+            key = f"{GRID_EXPORT_BATTERY_CATEGORY}_{period_key}"
+            export_key = f"grid_export_{period_key}"
+        current = float(store.get(key, 0.0) or 0.0)
+        target = battery_export_part(
+            float(store.get(export_key, 0.0) or 0.0), recorded)
+        if target <= current:
+            return 0.0
+        store[key] = target
+        return target - current
 
     async def _maybe_seed_yearly_cost(
         self, hass: Optional[HomeAssistant], ed_config, year_key: str
@@ -2385,7 +2765,7 @@ class EnergyCalculator:
             from homeassistant.components.recorder import get_instance
             job = get_instance(hass).async_add_executor_job(
                 statistics_during_period,
-                hass, start, None, entity_ids, period, None, types,
+                hass, start, None, entity_ids, period, RECORDER_UNITS, types,
             )
             if inspect.isawaitable(job):
                 job = await job
@@ -2396,7 +2776,7 @@ class EnergyCalculator:
         if result is None:
             try:
                 direct = statistics_during_period(
-                    hass, start, None, entity_ids, period, None, types
+                    hass, start, None, entity_ids, period, RECORDER_UNITS, types
                 )
                 if inspect.isawaitable(direct):
                     direct = await direct
@@ -3491,7 +3871,7 @@ class EnergyCalculator:
         if state is None or state.state in ("unknown", "unavailable", None, ""):
             return False
         try:
-            return math.isfinite(float(state.state))
+            return math.isfinite(finite_float(state.state))
         except (TypeError, ValueError):
             return False
 
@@ -3602,6 +3982,45 @@ class EnergyCalculator:
         """(#628 visibility) Today's per-category backed/skipped cycle
         counts, for the diagnostics download."""
         return {k: dict(v) for k, v in self._backing_tally.items()}
+
+    def _note_published_rows(self) -> None:
+        """(#1382) Remember the rows as published, before a cycle moves them,
+        and which rows were the meter's in that cycle."""
+        self._published_rows = {
+            k: v for k, v in self._daily_accumulators.items()
+            if isinstance(v, (int, float))
+        }
+        self._backed_prev = set(self._counter_backed)
+
+    def _not_below_published(self, daily_key: str, target: float,
+                             held_ok: bool = True) -> float:
+        """(#1382) A correction never sets a day's row below what was published.
+
+        The integrator books power between two counter steps and can run a
+        little ahead of the meter; the meter then lags and a correction
+        pulled the row back (PROD 23.11 10:27:49, grid import 11.45 → 11.40
+        kWh, the flows with it). A daily total that steps back is read by
+        HA's statistics as a reset. So the row holds — but only by the
+        over-booking the correction would have taken back, at most
+        ``HOLD_MAX_KWH``, and only when ``held_ok`` says the row was the
+        meter's (or the balance) last cycle too: a row that is not, is
+        never held above its own meter. The meter passing it ends the hold;
+        a day that ends held is reported at the day boundary.
+        """
+        floor = self._published_rows.get(daily_key)
+        excess = 0.0 if floor is None else float(floor) - float(target)
+        if not held_ok or excess <= 0.0:
+            self._held_above_meter.pop(daily_key, None)
+            return target
+        held = min(excess, HOLD_MAX_KWH)
+        self._held_above_meter[daily_key] = round(held, 3)
+        return float(target) + held
+
+    def held_above_meter(self, today: date) -> Dict[str, float]:
+        """(#1382) category -> kWh today's rows are held above their meter."""
+        suffix = f"_{today}"
+        return {k[: -len(suffix)]: v for k, v in self._held_above_meter.items()
+                if k.endswith(suffix) and v > 0}
 
     def _reconcile_metered_energy(
         self,
@@ -3746,6 +4165,11 @@ class EnergyCalculator:
         delta = target - integrated
         if abs(delta) <= METER_RECONCILIATION_THRESHOLD:
             return  # Small drift stays with the integrator.
+        # (#1382) a correction holds the row at what was published, never
+        # below — decided after the drift band, which judges the meter itself
+        target = self._not_below_published(
+            daily_key, target, held_ok=category in self._backed_prev)
+        delta = target - integrated
 
         # Corrections run every cycle once adopted, so only a material one is
         # worth an INFO line — the rest would be 10-second log spam.
@@ -3784,6 +4208,10 @@ class EnergyCalculator:
             share = (min(1.0, max(0.0, (part - before) / added))
                      if added > 0 else 0.0)
             moved = max(-part, min(target - part, delta * share))
+            # (#1382) a row booked beside holds too, never steps back
+            moved = self._not_below_published(
+                f"{beside}_{today}", part + moved,
+                held_ok=category in self._backed_prev) - part
             parts[beside] = part + moved
             if not moved:
                 continue
@@ -3886,6 +4314,10 @@ class EnergyCalculator:
           midnight row out of a deadline row is the bug class closed in
           #703/#704.
         """
+        # (#1382) whether last cycle's home row was the balance; reset here,
+        # set again only where this cycle's row becomes the balance
+        self._home_was_balance = self._home_balance_day == today
+        self._home_balance_day = None
         if not self._meter_counter_enabled or not self._hass:
             return
 
@@ -3934,9 +4366,16 @@ class EnergyCalculator:
         self._counter_backed.add("home")
         daily_key = f"home_{today}"
         integrated = self._daily_accumulators.get(daily_key, 0.0)
+        # (#1382) Held only while the row has been the balance all along:
+        # the first adoption of a day, or after a stretch the integrator
+        # ran alone, may still bring an integrator's over-count down (#628).
+        was_balance = self._home_was_balance
+        self._home_balance_day = today
         delta = target - integrated
         if abs(delta) <= METER_RECONCILIATION_THRESHOLD:
             return  # Already there; small drift stays with the integrator.
+        target = self._not_below_published(daily_key, target, held_ok=was_balance)
+        delta = target - integrated
 
         if not self._home_balance_logged:
             self._home_balance_logged = True
@@ -3965,14 +4404,34 @@ class EnergyCalculator:
             # never be dragged below zero by one day's correction.
             accumulators[key] = max(0.0, accumulators.get(key, 0.0) + delta)
 
+    def _cap_day(self, category: str, today: date, ceiling: float) -> None:
+        """(#1243) Cut the day's row to ``ceiling`` and the longer rows with it.
+
+        Day, month, year and lifetime must agree. What the cap removes from
+        the day leaves the other three, floored at 0. Nothing is taken when
+        the day already sits at the ceiling.
+        """
+        day_key = f"{category}_{today}"
+        removed = self._daily_accumulators.get(day_key, 0.0) - ceiling
+        self._daily_accumulators[day_key] = ceiling
+        if removed <= 0:
+            return
+        for accumulators, key in (
+            (self._monthly_accumulators, f"{category}_{self._month_key(today)}"),
+            (self._yearly_accumulators, f"{category}_{today.year}"),
+            (self._lifetime_accumulators, f"lifetime_{category}"),
+        ):
+            accumulators[key] = max(0.0, accumulators.get(key, 0.0) - removed)
+
     def _daily_ceiling(self, category: str) -> float:
         """(#1218) The most one day's row of ``category`` may hold.
 
         One figure for both places that judge it: the cap at the end of
         ``calculate_energy`` and the counter corrections before it. The cap
-        writes the day alone; a correction moves the month, year and lifetime
-        with it. A correction may therefore never adopt what the cap would
-        cut. EV has its own (``_max_daily_ev_kwh``).
+        takes what it cuts from the month, year and lifetime too (#1243). A
+        correction may never adopt what the cap would cut: it would grow the
+        longer rows again each cycle.
+        EV has its own (``_max_daily_ev_kwh``).
         """
         if category in ("battery_charge", "battery_discharge"):
             # 3 full cycles/day is generous limit
@@ -4010,8 +4469,10 @@ class EnergyCalculator:
         """
         costs = CostData()
 
-        now = dt_util.now()
-        today = now.date()
+        # (#1437) the day ``calculate_energy`` booked this cycle under, not a
+        # second clock read: across midnight that read already said today,
+        # so the costs read today's empty rows under yesterday's last_reset
+        today = self.booking_day or dt_util.now().date()
         month_key = f"{today.year}_{today.month}"
         year_key = str(today.year)
 
@@ -4068,6 +4529,26 @@ class EnergyCalculator:
         costs.yearly_total_savings = round(
             costs.yearly_savings + costs.yearly_battery_savings, 2,
         )
+
+        # (#1321) average price paid per bought kWh against the hours'
+        # average price — only where the price moves (a dynamic tariff);
+        # on one fixed rate the two are the same number and say nothing.
+        dynamic = str((self.config or {}).get("tariff_mode") or "") == "dynamic"
+        costs.price_comparison = dynamic
+        for period, key, get, kwh in (
+                ("daily", today, self._daily_cost_accumulators, energy.daily_grid_import),
+                ("monthly", month_key, self._monthly_cost_accumulators, energy.monthly_grid_import),
+                ("yearly", year_key, self._yearly_cost_accumulators, energy.yearly_grid_import)):
+            paid = hours = None
+            if dynamic:
+                cost = get.get(f"cost_import_{key}", 0.0)
+                if kwh and kwh > 0.05:
+                    paid = round(cost / kwh, 4)
+                h = get.get(f"{PRICE_HOURS}_{key}", 0.0)
+                if h > 0:
+                    hours = round(get.get(f"{PRICE_X_HOURS}_{key}", 0.0) / h, 4)
+            setattr(costs, f"{period}_avg_price_paid", paid)
+            setattr(costs, f"{period}_avg_price_hours", hours)
 
         # (#1077) The value layer's books — 0 until a value field is set.
         costs.daily_self_consumption_value = self._get_daily_cost(VALUE_SELF_CONSUMPTION, today)
@@ -4387,12 +4868,89 @@ class EnergyCalculator:
             self._ev_rolled_at = dt_util.now()
         self._ev_seen_day = ev_day
 
+    def device_period_starts(self, meter_day: date) -> Dict[str, Optional[str]]:
+        """(#1432) When the device ledger's day, month and year began, ISO:
+        the ``last_reset`` of the sensors that publish them.
+
+        The device rows roll at sunrise (``accumulate_device_energy``): the
+        day at the sunrise of ``meter_day``, the month at the sunrise of its
+        first day, the year at the sunrise of 1 January. Each start is read
+        from ``meter_day``, so it moves in the cycle the row falls to 0. It
+        is kept while its period runs (``_device_period_kept``, persisted):
+        Home Assistant reads a changed ``last_reset`` as a new period and
+        counts the period so far again, so no restart, location edit or
+        astral update may move it.
+
+        None for a period already running on the first device day this code
+        published (marked here, persisted), for the same reason. Such a row
+        says its start from its next period on. The mark is the calculator's,
+        not one device's: every device row rolls on the same sunrise day.
+        """
+        since = getattr(self, "_device_period_since", None)
+        if since is None:
+            self._device_period_since = since = meter_day
+        firsts = {
+            "day": (meter_day, meter_day > since),
+            "month": (meter_day.replace(day=1),
+                      (meter_day.year, meter_day.month)
+                      > (since.year, since.month)),
+            "year": (date(meter_day.year, 1, 1), meter_day.year > since.year),
+        }
+        kept = self._device_period_kept
+        out: Dict[str, Optional[str]] = {}
+        for period, (first, told) in firsts.items():
+            if not told:
+                out[period] = None
+                continue
+            row = kept.get(period)
+            if not (isinstance(row, list) and len(row) == 2
+                    and row[0] == first.isoformat()):
+                row = kept[period] = [
+                    first.isoformat(),
+                    self._time_manager.sunrise_on(first).isoformat()]
+            out[period] = row[1]
+        return out
+
     def ev_last_reset(self) -> Optional[datetime]:
         """(#1176) When ``daily_ev`` last fell to 0: the car-day sensor's
         ``last_reset``. None until the first rollover this code saw — the
         sensor then keeps midnight, as before. Moving it mid-day on the
         upgrade would make the recorder count the day's kWh again."""
         return getattr(self, "_ev_rolled_at", None)
+
+    def calendar_day_totals(self, day: date) -> Optional[Dict[str, Optional[float]]]:
+        """(#1324) The totals of ``day`` the flow split must add up to, or None.
+
+        (#1382) One base for the whole day, set by the setup and never by
+        this cycle's reads. The split is published as daily counters, so a
+        base that changes mid-day makes them step back. Until #1382 the base
+        followed ``_counter_backed``, which is rebuilt every cycle: one
+        missing read switched it, and every flow moved by the day's whole
+        gap between the bases.
+
+        With grid or battery counters set up, the targets are the day's
+        published rows, read or not; the EV is the midnight mirror (the
+        flows run on calendar days, and a charger counter owns that row,
+        #1049). The house is None: the balance of the rest, as the home row
+        is whenever the meters read. On the mirror's first day the EV is
+        None too (the split's own sum), as the home balance stands down
+        that day. With no meters the split stays as integrated.
+
+        ``day`` is the split's own day (``FlowCalculator.flow_day``).
+        """
+        if not isinstance(day, date) or not self._meter_counter_enabled:
+            return None
+        acc = self._daily_accumulators
+        out: Dict[str, Optional[float]] = {
+            c: acc.get(f"{c}_{day}", 0.0)
+            for c in ("solar", "grid_import", "grid_export",
+                      "battery_charge", "battery_discharge")
+        }
+        out["home"] = None
+        since = self._midnight_ev_since
+        out["ev"] = (acc.get(f"{MIDNIGHT_EV_CATEGORY}_{day}", 0.0)
+                     if since is not None and day > since else None)
+        return out
 
     def _get_daily(self, category: str, today: date) -> float:
         """Get daily accumulated energy."""
@@ -4546,10 +5104,14 @@ class EnergyCalculator:
             "lifetime_kwh": self._get_lifetime(category),
         }
 
-    def set_device_tariff_cycle(self, entries) -> None:
+    def set_device_tariff_cycle(self, entries, known=()) -> None:
         """(#812) The own-tariff devices of THIS cycle (``DeviceCycle``),
-        staged by the coordinator before ``calculate_energy`` books it."""
+        staged by the coordinator before ``calculate_energy`` books it.
+        (#1293) ``known``: the ids of every device registered this cycle,
+        with or without its own tariff."""
         self._device_tariff_cycle = list(entries or ())
+        self._cycle_known = {str(did) for did in known or ()} | {
+            e.device_id for e in self._device_tariff_cycle}
 
     def _import_cost(self, import_kwh: float, interval_hours: float,
                      power, power_flows, today: date,
@@ -4572,23 +5134,55 @@ class EnergyCalculator:
         skipped cycle, a meter dark for minutes. This cycle's import and
         share say nothing of that time, so the step is held and booked
         against the house rows over the same time (``_settle_meter_gaps``).
+
+        (#1230) Nor a step of a meter that moved last before the read
+        before: whole 0.01 or 0.1 kWh ticks, or a value HA shows every few
+        minutes. The step holds what the device used since it last moved,
+        so it is spread over that time when this run watched all of it
+        (``_spread_meter_steps``).
         """
         from .device_tariff import grid_share
         house_rate = float(self._import_rate or 0.0)
         entries, self._device_tariff_cycle = self._device_tariff_cycle, []
+        self._split_now = {}
         left = max(0.0, float(import_kwh or 0.0))
         share = grid_share(getattr(power_flows, "grid_to_home", 0.0),
                            getattr(power, "home_consumption_power", 0.0))
-        wants = []
+        grid_kwh = self._add_meter_flow(share, power, interval_hours, house_rate)
+        wants, spread = [], []
         self._meter_staged = {e.device_id for e in entries if e.meter}
         for e in entries:
-            held = False
+            used = 0.0
+            if e.meter:   # its time on its meter, its price over the flows
+                dev = self._meter_dev_flow.get(e.device_id)
+                if dev is None:   # SEM's load id, not a registry device_id
+                    dev = self._meter_dev_flow[e.device_id] = [0.0] * 3
+                own = house_rate if e.price is None else float(e.price)
+                if grid_kwh is not None and math.isfinite(own):
+                    dev[0] += interval_hours * 3600.0
+                    dev[1] += grid_kwh
+                    dev[2] += grid_kwh * own
+            if e.members:   # (#1417) a shared meter: what each member used
+                self._note_members(e, interval_hours)
             if e.meter and e.baseline is not None:
-                held = self._hold_meter_gap(e)
-                self.device_meter_last[e.device_id] = dict(e.baseline)
-                self._meter_written.add(e.device_id)
-            if e.meter:
-                used = 0.0 if held else max(0.0, e.meter_kwh)
+                last = self.device_meter_last.get(e.device_id)
+                step = max(0.0, float(e.meter_kwh or 0.0))
+                start = self._watched_start(last, e.baseline, dev)
+                if step > 0.0 and start is not None:
+                    spread.append((e, start, dev[1] - float(last["since_dev_gh"]),
+                                   dev[2] - float(last["since_dev"])))
+                elif step > 0.0 and self._off_own_meter(last, dev, e.device_id):
+                    # SEM watched while it was not on its own meter: it was
+                    # booked by its draw then, or was the house's
+                    _LOGGER.info(
+                        "Own meter of %s: %.3f kWh over time it was off its "
+                        "own meter or tariff — not priced (#1230)",
+                        e.device_id, step)
+                elif not self._hold_meter_gap(e):
+                    used = step
+                self._keep_meter_read(e, last, step, start, dev)
+            elif e.meter:
+                used = max(0.0, e.meter_kwh)
             else:
                 used = max(0.0, e.power_w) * interval_hours / 1000.0
             wants.append(used * share)
@@ -4600,13 +5194,187 @@ class EnergyCalculator:
             if kwh <= 0:
                 continue
             price = house_rate if e.price is None else float(e.price)
-            self._accumulate(f"{DEVICE_TARIFF_KWH}{e.device_id}", today,
-                             month_key, year_key, kwh)
-            self._accumulate_cost(f"{DEVICE_TARIFF_COST}{e.device_id}", today,
-                                  month_key, year_key, kwh * price)
+            self._book_own(e.device_id, kwh, kwh * price, today, month_key,
+                           year_key, self._split_now.get(e.device_id))
             cost += kwh * price
             left -= kwh
+        if spread:
+            self._spread_meter_steps(spread, today, month_key, year_key)
         return cost + max(0.0, left) * house_rate
+
+    def _add_meter_flow(self, share: float, power, interval_hours: float,
+                        house_rate: float) -> Optional[float]:
+        """(#1230) Add this cycle to the run's watched flows; returns the
+        house's grid kWh this cycle (the share × what it used). A cycle with
+        no finite number is not added (None): it counts as time not seen."""
+        home_w = _as_float(getattr(power, "home_consumption_power", 0.0))
+        home = max(0.0, home_w) * interval_hours / 1000.0
+        if not all(math.isfinite(v) for v in (share, home, house_rate)):
+            return None
+        flow = self._meter_flow
+        flow["flow_t"] += interval_hours * 3600.0
+        flow["flow_home"] += home
+        flow["flow_gh"] += share * home
+        flow["flow_cost"] += share * home * house_rate
+        return share * home
+
+    def _watched_start(self, last: Any, baseline: Dict[str, Any],
+                       dev: List[float]) -> Optional[Dict[str, Any]]:
+        """(#1230) The rows of the read a step is spread from, when SEM
+        integrated every cycle from it to this read with the device on its
+        own meter (``dev``: its ``_meter_dev_flow``); else None. (#1293) A
+        short restart in between is one long cycle: the flows are kept."""
+        rows = last.get("since_rows") if isinstance(last, dict) else None
+        if (not isinstance(rows, dict) or rows.get("watch") != self._watch_token
+                or not all(_finite(rows.get(k)) for k in METER_FLOW_KEYS)
+                or not all(_finite(last.get(k)) for k in (
+                    "since_dev_t", "since_dev_gh", "since_dev"))):
+            return None
+        try:
+            span_s = (datetime.fromisoformat(str(baseline["at"]))
+                      - datetime.fromisoformat(str(last["since"]))).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            return None
+        seen = min(self._meter_flow["flow_t"] - float(rows["flow_t"]),
+                   dev[0] - float(last["since_dev_t"]))
+        if span_s < 0.0 or span_s - seen > MAX_INTEGRATION_GAP_SECONDS:
+            return None
+        return rows
+
+    def _off_own_meter(self, last: Any, dev: List[float], did: str) -> bool:
+        """(#1230) True when SEM integrated more than
+        ``MAX_INTEGRATION_GAP_SECONDS`` since the device's last read while
+        the device was not staged on its own meter (its meter or tariff was
+        off). Time SEM did not see is the #1228 hold's, not this.
+
+        (#1293) Over a restart too, and only while SEM had the device
+        registered (``_known_s``): before that SEM booked nothing for it."""
+        rows = last.get("rows") if isinstance(last, dict) else None
+        if (not isinstance(rows, dict) or rows.get("watch") != self._watch_token
+                or not _finite(last.get("known_t")) or not _finite(last.get("dev_t"))):
+            return False
+        known = self._known_s.get(did, 0.0) - float(last["known_t"])
+        on = dev[0] - float(last["dev_t"])
+        return known - on > MAX_INTEGRATION_GAP_SECONDS
+
+    def _keep_meter_read(self, entry, last: Any, step: float,
+                         start: Optional[Dict[str, Any]], dev: List[float]
+                         ) -> None:
+        """Write this read back as the meter's baseline (rows stamped at the
+        cycle's end). (#1230) ``moved``: when the value last moved, what
+        ``meter_step`` judges a step by. ``since``: the read a step is spread
+        from — where it moved, while this run still watches from there; else
+        this read. ``dev_t``: the device's time on its meter at this read;
+        ``since_dev_t``, ``since_dev_gh``, ``since_dev``: its
+        ``_meter_dev_flow`` at the read a step is spread from."""
+        read = dict(entry.baseline)
+        same = (step <= 0.0 and isinstance(last, dict)
+                and last.get("entity") == read.get("entity")
+                and last.get("value") == read.get("value"))
+        read["moved"] = (last.get("moved") or last.get("at")) if same else read.get("at")
+        read["dev_t"] = dev[0]
+        read["known_t"] = self._known_s.get(entry.device_id, 0.0)   # (#1293)
+        if same and start is not None:
+            read["since"], read["since_rows"] = last["since"], start
+            for key in ("since_dev_t", "since_dev_gh", "since_dev"):
+                read[key] = last[key]
+        else:
+            read["since"], read["since_rows"] = read.get("at"), None
+            read["since_dev_t"], read["since_dev_gh"], read["since_dev"] = dev
+        if entry.members:   # (#1417) the members' use at this read / at since
+            cum = dict(self.meter_members_cum.get(entry.device_id, {}))
+            read["members_read"] = cum
+            read["since_members"] = (
+                dict(last.get("since_members") or {}) if same and start is not None
+                and isinstance(last.get("since_members"), dict) else cum)
+        self.device_meter_last[entry.device_id] = read
+        self._meter_written.add(entry.device_id)
+
+    def _spread_meter_steps(self, steps, today: date, month_key: str,
+                            year_key: str) -> None:
+        """(#1230) Book meter steps over the time since each meter moved.
+
+        A step × the grid's share of the house over that time (SEM's own
+        flow split, weighted by what the house used) is the device's grid
+        kWh. They are priced at the device's price over that time, and leave
+        the house cost at the rate the house booked them then. A tick may
+        hold use from before that time too, so the steps of one cycle take
+        at most the day's import no device took (in proportion), not the
+        import of their own time.
+        """
+        flow = self._meter_flow
+        plans = []
+        for e, start, d_own, d_own_cost in steps:
+            d_gh = flow["flow_gh"] - float(start["flow_gh"])
+            d_home = flow["flow_home"] - float(start["flow_home"])
+            if d_gh <= 0.0 or d_home <= 0.0:
+                continue
+            house = (flow["flow_cost"] - float(start["flow_cost"])) / d_gh
+            want = max(0.0, float(e.meter_kwh)) * min(1.0, d_gh / d_home)
+            # its own price over the cycles it was staged in
+            own = d_own_cost / d_own if d_own > 0.0 else house
+            plans.append((e, want, house, own))
+        total = sum(p[1] for p in plans)
+        taken, _ = self._device_taken(today)
+        free = self._daily_accumulators.get(f"grid_import_{today}", 0.0) - taken
+        scale = min(1.0, max(0.0, free) / total) if total > 0 else 0.0
+        for e, want, house, price in plans:
+            kwh = want * scale
+            if kwh <= 0.0:
+                continue
+            self._book_own(e.device_id, kwh, kwh * price, today, month_key,
+                           year_key, self._split_now.get(e.device_id))
+            self._accumulate_cost("cost_import", today, month_key, year_key,
+                                  kwh * (price - house))
+
+    def _note_members(self, e, interval_hours: float) -> None:
+        """(#1417) Add this cycle's use of each member of a shared meter,
+        and fix the split of the step booked this cycle: each member's use
+        since the read the step is spread from (the same span the #1230
+        spread prices), else since the last read."""
+        meter_id = str(e.device_id)
+        if meter_id not in self.meter_members_cum:
+            self.meter_members_cum[meter_id] = {}
+        cum = self.meter_members_cum[meter_id]
+        before = dict(cum)
+        for did, watts in e.members:
+            w = _as_float(watts)
+            if math.isfinite(w) and w > 0.0:
+                cum[did] = cum.get(did, 0.0) + w * interval_hours / 1000.0
+            else:
+                cum.setdefault(did, 0.0)
+        last = self.device_meter_last.get(e.device_id)
+        base = last.get("since_members") if isinstance(last, dict) else None
+        self._split_now[e.device_id] = self._member_weights(
+            e.device_id, base if isinstance(base, dict) else before) or {}
+
+    def _member_weights(self, meter_id: str, base: Any) -> Optional[Dict[str, float]]:
+        """(#1417) Each member's use of a shared meter since ``base`` (their
+        sums at the span's start); None when there is no such start."""
+        if not isinstance(base, dict):
+            return None
+        cum = self.meter_members_cum.get(meter_id, {})
+        return {did: max(0.0, v - _as_float(base.get(did, 0.0)))
+                for did, v in cum.items()}
+
+    def _book_own(self, did: str, kwh: float, cost: float, today: date,
+                  month_key: str, year_key: str,
+                  split: Optional[Dict[str, float]] = None) -> None:
+        """Book own-tariff grid kWh and their cost on one device's rows.
+
+        (#1417) A shared meter (``split``: its members' use over the
+        step's span) books them on its members, in proportion. What no
+        member used — every weight 0, or no span known — stays on the
+        meter's own row: that tariff's, shown as such, never the house's."""
+        weights = {m: w for m, w in (split or {}).items() if w > 0.0}
+        total = sum(weights.values())
+        targets = ([(m, w / total) for m, w in sorted(weights.items())]
+                   if total > 0.0 else [(did, 1.0)])
+        for target, part in targets:
+            self._accumulate(f"{DEVICE_TARIFF_KWH}{target}", today,
+                             month_key, year_key, kwh * part)
+            self._accumulate_cost(f"{DEVICE_TARIFF_COST}{target}", today,
+                                  month_key, year_key, cost * part)
 
     def _hold_meter_gap(self, entry) -> bool:
         """(#1228) Hold a meter step that covers more than one cycle.
@@ -4636,7 +5404,9 @@ class EnergyCalculator:
         else:
             self.device_meter_gaps[entry.device_id] = {
                 "kwh": step, "since": str(last["at"]),
-                "rows": last.get("rows"), "price": entry.price}
+                "rows": last.get("rows"), "price": entry.price,
+                # (#1417) a shared meter: its members' use from that read on
+                "members_since": last.get("members_read")}
         return True
 
     def _device_taken(self, today: date) -> Tuple[float, float]:
@@ -4650,11 +5420,49 @@ class EnergyCalculator:
                 if k.startswith(DEVICE_TARIFF_COST) and k.endswith(suffix)),
         )
 
+    def _restore_meter_watch(self, record: Any) -> None:
+        """(#1293) The time SEM saw and the watched flows, from the store.
+
+        A missing or damaged record starts all of them again under a new
+        token: rows stamped before are then not read against them (a step
+        is shared as before), never against sums that went back to 0. Only
+        a device with a meter read keeps its sums. Called after
+        ``device_meter_last`` is restored."""
+        self._watch_token = uuid.uuid4().hex
+        self._seen_s = 0.0
+        self._meter_flow = dict.fromkeys(METER_FLOW_KEYS, 0.0)
+        self._meter_dev_flow, self._known_s = {}, {}
+        if not isinstance(record, dict):
+            return
+        token, seen = record.get("token"), record.get("seen")
+        flow, dev, known = record.get("flow"), record.get("dev"), record.get("known")
+        if (not isinstance(token, str) or not token
+                or not _finite(seen) or seen < 0.0
+                or not isinstance(flow, dict)
+                or not all(_finite(flow.get(k)) for k in METER_FLOW_KEYS)
+                or flow["flow_t"] < 0.0
+                or not isinstance(dev, dict)
+                or not all(isinstance(v, list) and len(v) == 3
+                           and all(_finite(x) for x in v) and v[0] >= 0.0
+                           for v in dev.values())
+                or not isinstance(known, dict)
+                or not all(_finite(v) and v >= 0.0 for v in known.values())):
+            return
+        self._watch_token = token
+        self._seen_s = float(seen)
+        self._meter_flow = {k: float(flow[k]) for k in METER_FLOW_KEYS}
+        self._meter_dev_flow = {
+            str(did): [float(x) for x in v] for did, v in dev.items()
+            if str(did) in self.device_meter_last}
+        self._known_s = {str(did): float(v) for did, v in known.items()
+                         if str(did) in self.device_meter_last}
+
     def _meter_rows(self, today: date) -> Dict[str, Any]:
         """(#1228) The house rows a meter step's span is read against: the
         day's grid import and its cost, what the house, the batteries and
         the car used, and what own-tariff devices already took of the
-        import. With the time this run has integrated."""
+        import. With the time SEM has integrated and the watched flows,
+        stamped with their token (#1293)."""
         suffix = f"_{today}"
         rows = self._daily_accumulators
         taken, taken_cost = self._device_taken(today)
@@ -4665,8 +5473,9 @@ class EnergyCalculator:
             "used": sum(rows.get(f"{c}{suffix}", 0.0) for c in (
                 "home", "battery_charge", MIDNIGHT_EV_CATEGORY)),
             "taken": taken, "taken_cost": taken_cost,
-            "seen": self._seen_s, "run": self._run_token,
+            "seen": self._seen_s, "watch": self._watch_token,   # (#1293)
             "rise": self._dark_rise(),
+            **self._meter_flow,   # (#1230)
         }
 
     def _settle_meter_gaps(self, today: date, month_key: str, year_key: str,
@@ -4688,15 +5497,20 @@ class EnergyCalculator:
         cover the span: no grid import counter (the house lost that import
         too), PV with no solar counter and the sun up, a new day (the day's
         rows start again), no rows at the start (a store from before), the
-        device off its own meter, or the wait is over.
+        device off its own meter, or the wait is over. (#1293) A device not
+        registered yet waits: SEM's first cycle after a restart comes before
+        its devices are registered.
         """
         rows = self._meter_rows(today)
         ready = []
         for did in sorted(self.device_meter_gaps):
             gap = self.device_meter_gaps[did]
-            why = (self._meter_gap_unread(gap, rows, now)
-                   if did in self._meter_staged
-                   else "the device has no own meter now")
+            if did in self._meter_staged:
+                why = self._meter_gap_unread(gap, rows, now)
+            elif did in self._known_now:
+                why = "the device has no own meter now"
+            else:   # (#1293) not registered yet (the first cycle after a restart)
+                why = self._meter_gap_unread(gap, rows, now) or "wait"
             if why == "wait":
                 continue
             del self.device_meter_gaps[did]
@@ -4711,8 +5525,11 @@ class EnergyCalculator:
         if self._meter_written:
             rows = self._meter_rows(today)
             for did in self._meter_written:
-                if isinstance(self.device_meter_last.get(did), dict):
-                    self.device_meter_last[did]["rows"] = dict(rows)
+                read = self.device_meter_last.get(did)
+                if isinstance(read, dict):
+                    read["rows"] = dict(rows)
+                    if read.get("since_rows") is None:   # (#1230) it moved here
+                        read["since_rows"] = dict(rows)
             self._meter_written = set()
 
     def _dark_rise(self) -> Optional[str]:
@@ -4740,7 +5557,7 @@ class EnergyCalculator:
         except (KeyError, TypeError, ValueError):
             return "its start cannot be read"
         seen = (rows["seen"] - float(start["seen"])
-                if start.get("run") == rows["run"] else 0.0)
+                if start.get("watch") == rows["watch"] else 0.0)
         if span_s - seen <= MAX_INTEGRATION_GAP_SECONDS:
             return None   # SEM integrated the whole span
         if not (self._meter_counter_enabled
@@ -4819,10 +5636,8 @@ class EnergyCalculator:
                 price = float(gap["price"])
             else:
                 price = house
-            self._accumulate(f"{DEVICE_TARIFF_KWH}{did}", today, month_key,
-                             year_key, kwh)
-            self._accumulate_cost(f"{DEVICE_TARIFF_COST}{did}", today,
-                                  month_key, year_key, kwh * price)
+            self._book_own(did, kwh, kwh * price, today, month_key, year_key,
+                           self._member_weights(did, gap.get("members_since")))
             self._accumulate_cost("cost_import", today, month_key, year_key,
                                   kwh * (price - house))
             _LOGGER.info("Own meter of %s: %.3f of %.3f kWh over time SEM did "
@@ -4892,7 +5707,8 @@ class EnergyCalculator:
     # ── (#773) the residual: home minus everything SEM can see ──────────
 
     def accumulate_controlled_load(
-        self, increment_kwh: float, calendar_day: date, *, estimated: bool
+        self, increment_kwh: float, calendar_day: date, *, estimated: bool,
+        device_id: str, unsure_kwh: float = 0.0,
     ) -> None:
         """Book one cycle's device kWh into the MIDNIGHT-keyed mirror.
 
@@ -4907,6 +5723,12 @@ class EnergyCalculator:
         the mirror (the subtraction stays displayable); the estimated slice
         is tracked BESIDE it, and any estimated kWh in the day makes the
         day's baseload unmeasured (#755 contract 1).
+
+        (#1302) ``device_id``: the same kWh again on the device's own row of
+        the mirror (``controlled_loads_by_device``), so the rows always sum
+        to the mirror. ``unsure_kwh``: the part that may be from before
+        ``calendar_day`` (a step that began before it, or nobody knows when);
+        it is noted beside the row (``sure_only``).
         """
         if not increment_kwh:
             return
@@ -4914,12 +5736,53 @@ class EnergyCalculator:
         self._daily_accumulators[daily_key] = (
             self._daily_accumulators.get(daily_key, 0.0) + float(increment_kwh)
         )
+        dev_key = f"{CONTROLLED_LOADS_DEVICE_PREFIX}{device_id}_{calendar_day}"
+        self._daily_accumulators[dev_key] = (
+            self._daily_accumulators.get(dev_key, 0.0) + float(increment_kwh)
+        )
+        unsure = min(float(increment_kwh), float(unsure_kwh or 0.0))
+        if unsure > 0:
+            unsure_key = (
+                f"{CONTROLLED_LOADS_UNSURE_PREFIX}{device_id}_{calendar_day}")
+            self._daily_accumulators[unsure_key] = (
+                self._daily_accumulators.get(unsure_key, 0.0) + unsure
+            )
         if estimated:
             est_key = f"{CONTROLLED_LOADS_EST_CATEGORY}_{calendar_day}"
             self._daily_accumulators[est_key] = (
                 self._daily_accumulators.get(est_key, 0.0)
                 + float(increment_kwh)
             )
+
+    def controlled_loads_by_device(
+        self, calendar_day: date, *, sure_only: bool = False,
+    ) -> Dict[str, float]:
+        """(#1302) Each device's kWh in the mirror for ``calendar_day``.
+
+        Since local MIDNIGHT, like the home row. A device's own day total
+        (``daily_energy_kwh``) rolls at SUNRISE (#620): from midnight to
+        sunrise it still holds yesterday's daylight use, against a home row
+        that started again at 0.
+
+        ``sure_only``: less the steps that began before the day, so every
+        kWh left was used inside it — what a check may hold against the
+        home row.
+        """
+        suffix = f"_{calendar_day}"
+
+        def _rows(prefix: str) -> Dict[str, float]:
+            return {
+                k[len(prefix):-len(suffix)]: float(v)
+                for k, v in self._daily_accumulators.items()
+                if k.startswith(prefix) and k.endswith(suffix)
+            }
+
+        rows = _rows(CONTROLLED_LOADS_DEVICE_PREFIX)
+        if sure_only:
+            unsure = _rows(CONTROLLED_LOADS_UNSURE_PREFIX)
+            rows = {did: max(0.0, kwh - unsure.get(did, 0.0))
+                    for did, kwh in rows.items()}
+        return rows
 
     @property
     def baseload_history(self) -> list:
@@ -4970,10 +5833,12 @@ class EnergyCalculator:
 
         The per-device day totals ride along so a later breach can name its
         suspect: the term whose own day-over-day move explains the step.
-        They are the device-ledger (sunrise-keyed) rows for ``day`` — offset
-        from the midnight mirror by the small hours, which is fine for
-        naming a mover and would be wrong for arithmetic; the arithmetic
-        uses the mirror.
+
+        (#1302) They are the mirror's own device rows for ``day`` — the
+        home row's day — when those rows sum to the mirror, and the row says
+        so (``devices_midnight``). Otherwise (a day that began before the
+        rows existed) they are the device-ledger rows, which roll at
+        sunrise: sealed at midnight they lack the day's small hours.
         """
         day_str = str(day)
         if any(r.get("date") == day_str for r in self._baseload_history):
@@ -4985,14 +5850,19 @@ class EnergyCalculator:
             f"{CONTROLLED_LOADS_CATEGORY}_{day}", 0.0)
         estimated = self._daily_accumulators.get(
             f"{CONTROLLED_LOADS_EST_CATEGORY}_{day}", 0.0)
-        prefix = DEVICE_KEY_PREFIX
-        suffix = f"_{day}"
-        devices = {
-            k[len(prefix):-len(suffix)]: round(v, 3)
-            for k, v in self._daily_accumulators.items()
-            if k.startswith(prefix) and k.endswith(suffix)
-            and _SPLIT_SEP not in k
-        }
+        midnight = self.controlled_loads_by_device(day)
+        devices_midnight = abs(sum(midnight.values()) - controlled) <= 0.001
+        if devices_midnight:
+            devices = {did: round(v, 3) for did, v in midnight.items()}
+        else:
+            prefix = DEVICE_KEY_PREFIX
+            suffix = f"_{day}"
+            devices = {
+                k[len(prefix):-len(suffix)]: round(v, 3)
+                for k, v in self._daily_accumulators.items()
+                if k.startswith(prefix) and k.endswith(suffix)
+                and _SPLIT_SEP not in k
+            }
         self._baseload_history.append({
             "date": day_str,
             "baseload_kwh": round(home - controlled, 3),
@@ -5007,6 +5877,7 @@ class EnergyCalculator:
             # — and most houses').
             "estimated_kwh": round(estimated, 3),
             "devices": devices,
+            "devices_midnight": devices_midnight,
             # (#1044) True when the whole day was booked with SEM's own
             # chargers left out of the mirror. The upgrade day is not: its
             # morning may hold a charger booked under the old rule.
@@ -5327,6 +6198,17 @@ class EnergyCalculator:
         """
         yesterday = today - timedelta(days=1)
         yesterday_str = str(yesterday)
+        # (#1382) a row that ended its day held above its meter, said once
+        _ended = self.held_above_meter(yesterday)
+        if _ended:
+            self.day_end_held = dict(_ended)
+            _LOGGER.info(
+                "Day %s ended with rows held above their meter (kWh): %s — "
+                "a daily counter does not step back, so a meter that reported "
+                "late is not followed down (#1382)",
+                yesterday_str, ", ".join(f"{k} {v:.3f}" for k, v in sorted(_ended.items())))
+        self._held_above_meter = {k: v for k, v in self._held_above_meter.items()
+                                  if not k.endswith(f"_{yesterday_str}")}
         prev_month_key = self._month_key(today.replace(day=1) - timedelta(days=1))
         prev_year_key = str(today.year - 1)
 
@@ -5415,6 +6297,8 @@ class EnergyCalculator:
     def get_state(self) -> Dict[str, Any]:
         """Get calculator state for persistence."""
         return {
+            "published_flows": (dict(self.published_flows)
+                                if isinstance(self.published_flows, dict) else None),
             "daily_accumulators": self._daily_accumulators.copy(),
             "monthly_accumulators": self._monthly_accumulators.copy(),
             "yearly_accumulators": self._yearly_accumulators.copy(),
@@ -5431,10 +6315,24 @@ class EnergyCalculator:
                 if self._lifetime_seed_counters is not None else None
             ),
             "yearly_cost_seeded": self._yearly_cost_seeded,
+            "sale_history_read": self._sale_history_read,   # (#1245)
+            "lifetime_home_checked": self._lifetime_home_checked,   # (#1295)
             "rate_history": list(self._rate_history),
             "device_meter_last": dict(self.device_meter_last),   # (#812)
+            # (#1417) what each member of a shared meter used (its split)
+            "meter_members": {k: dict(v) for k, v in self.meter_members_cum.items()},
             # (#1228) a step over an outage still waiting for its rows
             "device_meter_gaps": dict(self.device_meter_gaps),
+            # (#1293) the time SEM saw and the flows a meter step is spread
+            # over: lost, the first step after a short restart was shared
+            # against one cycle's import
+            "meter_watch": {
+                "token": self._watch_token, "seen": self._seen_s,
+                "flow": dict(self._meter_flow),
+                "dev": {did: list(v) for did, v in self._meter_dev_flow.items()},
+                "known": {did: v for did, v in self._known_s.items()
+                          if did in self.device_meter_last},
+            },
             "accumulated_savings": self._accumulated_savings,
             "accumulated_battery_savings": self._accumulated_battery_savings,
             "accumulated_cost": self._accumulated_cost,
@@ -5502,6 +6400,15 @@ class EnergyCalculator:
                 self._ev_rolled_at.isoformat()
                 if getattr(self, "_ev_rolled_at", None) else None
             ),
+            # (#1432) the first device day this code published, and each
+            # device period's start as published
+            "device_period_since": (
+                self._device_period_since.isoformat()
+                if getattr(self, "_device_period_since", None) else None
+            ),
+            "device_period_kept": {
+                k: list(v) for k, v in getattr(
+                    self, "_device_period_kept", {}).items()},
             "ev_day_offset": self._ev_day_offset,
             "ev_day_key": (
                 self._ev_day_key.isoformat() if self._ev_day_key else None
@@ -5570,6 +6477,8 @@ class EnergyCalculator:
     def restore_state(self, state: Dict[str, Any]) -> None:
         """Restore calculator state from persistence."""
         if state:
+            _flows = state.get("published_flows")
+            self.published_flows = _flows if isinstance(_flows, dict) else None
             self._daily_accumulators = self._migrate_ev_keys(
                 state.get("daily_accumulators", {}))
             self._monthly_accumulators = self._migrate_ev_keys(
@@ -5583,6 +6492,9 @@ class EnergyCalculator:
             self._yearly_cost_accumulators = state.get("yearly_cost_accumulators", {})
             self._yearly_seeded = state.get("yearly_seeded", False)
             self._yearly_cost_seeded = state.get("yearly_cost_seeded", False)
+            self._sale_history_read = state.get("sale_history_read") is True
+            self._lifetime_home_checked = (
+                state.get("lifetime_home_checked") is True)   # (#1295)
             self._lifetime_seed_counters = _as_seed_counters(
                 state.get("lifetime_seed_counters"))
             # (#812) a corrupt entry is dropped, never a reason to fail restore
@@ -5600,6 +6512,12 @@ class EnergyCalculator:
                 str(k): dict(v) for k, v in (_mg.items() if isinstance(_mg, dict) else ())
                 if isinstance(v, dict) and _finite(v.get("kwh"))
                 and isinstance(v.get("since"), str)}
+            self._restore_meter_watch(state.get("meter_watch"))   # (#1293)
+            _mm = state.get("meter_members")
+            self.meter_members_cum = {
+                str(k): {str(d): float(x) for d, x in v.items() if _finite(x)}
+                for k, v in (_mm.items() if isinstance(_mm, dict) else ())
+                if isinstance(v, dict)}
             rate_history = state.get("rate_history", [])
             self._rate_history = deque(
                 rate_history if isinstance(rate_history, list) else [], maxlen=30
@@ -5697,6 +6615,19 @@ class EnergyCalculator:
             except ValueError:
                 self._ev_seen_day = None
                 self._ev_rolled_at = None
+            # (#1432) a store without it is the upgrade: the day the first
+            # publish marks. A mark set before this restore is kept.
+            try:
+                since = state.get("device_period_since")
+                if since:
+                    self._device_period_since = date.fromisoformat(str(since))
+            except ValueError:
+                pass
+            kept = state.get("device_period_kept")
+            if isinstance(kept, dict):
+                self._device_period_kept = {
+                    str(k): [v[0], v[1]] for k, v in kept.items()
+                    if _kept_period_row(v)}
             ev_day_offset = state.get("ev_day_offset")
             ev_day_key = state.get("ev_day_key")
             if _valid_hhmm(ev_day_offset) and ev_day_key:

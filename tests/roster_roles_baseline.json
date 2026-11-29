@@ -129,6 +129,9 @@
       ],
       "grid_power": [
         "grid_power"
+      ],
+      "solar_power": [
+        "pv_total_power"
       ]
     },
     "enphase_ev": {
@@ -137,6 +140,11 @@
       ],
       "grid_power": [
         "site_grid_power"
+      ]
+    },
+    "entsoe": {
+      "import_price": [
+        "current_price"
       ]
     },
     "ev_charger_modbus": {
@@ -204,6 +212,9 @@
       ],
       "grid_power": [
         "grid_power"
+      ],
+      "solar_power": [
+        "pv_total_power"
       ]
     },
     "growatt_server": {
@@ -239,6 +250,9 @@
       ],
       "battery_charge_limit": [
         "storage_maximum_charging_power"
+      ],
+      "battery_discharge_end_soc": [
+        "storage_discharging_cutoff_capacity"
       ],
       "battery_discharge_limit": [
         "storage_maximum_discharging_power"
@@ -297,6 +311,9 @@
       "battery_charge_limit": [
         "max_charge_power",
         "system_max_charge_power"
+      ],
+      "battery_discharge_end_soc": [
+        "discharging_cutoff_capacity"
       ],
       "battery_discharge_limit": [
         "max_discharge_power",
@@ -416,6 +433,9 @@
       "battery_charge_limit": [
         "dc_charger_max_charging_power_limit"
       ],
+      "battery_discharge_end_soc": [
+        "plant_discharge_cut_off_soc"
+      ],
       "battery_discharge_limit": [
         "dc_charger_max_discharging_power_limit"
       ],
@@ -465,6 +485,22 @@
         "pv_power"
       ]
     },
+    "solarman": {
+      "battery_discharge_limit": [
+        "battery_discharging_power"
+      ],
+      "battery_force_charge": [
+        "battery_grid_charging"
+      ],
+      "battery_strategy": [
+        "battery_operation_mode",
+        "energy_pattern",
+        "work_mode"
+      ],
+      "battery_target_soc": [
+        "battery_grid_max_charge"
+      ]
+    },
     "solis_cloud_control": {
       "battery_charge_end_soc": [
         "battery_max_charge_soc"
@@ -496,6 +532,9 @@
     "sungrow": {
       "battery_charge_end_soc": [
         "soc_upper_limit"
+      ],
+      "battery_discharge_end_soc": [
+        "soc_lower_limit"
       ],
       "battery_target_soc": [
         "forced_charging_target_soc_1",
@@ -571,8 +610,16 @@
       "grid_power": [
         "power_flow_grid"
       ],
+      "import_price": [
+        "electricity_price"
+      ],
       "system_size_spec": [
         "storage_rated_power"
+      ]
+    },
+    "tibber_prices": {
+      "import_price": [
+        "current_interval_price"
       ]
     },
     "toyota": {

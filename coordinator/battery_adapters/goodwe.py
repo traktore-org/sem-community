@@ -16,6 +16,8 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class GoodWeBatteryAdapter(BatteryControlAdapter):
+    #: (#1427) the limit is written in watts only (no percent base)
+    PERCENT_LIMIT_OK = False
     def __init__(self, hass, config: dict) -> None:
         super().__init__(hass, config)
         self._discharge_control_entity = config.get(
@@ -41,10 +43,15 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
         return True
 
     async def command_normal(self) -> None:
+        # (#1181) Off and the unload hand-back come here: only the stop sets
+        # the work mode back, so a forced charge SEM started is stopped
+        # first. A failed stop records no NORMAL; the rest still goes out.
+        stopped = await self._stop_own_charge()
         await self._zero_setpoint()  # #523 mutual exclusion (#1005)
         await self._apply_discharge_limit(self._max_discharge_w)
         self._clear_no_limit_error()                    # (#1066)
-        self._last_intent = BatteryIntent.NORMAL
+        if stopped:
+            self._last_intent = BatteryIntent.NORMAL
 
     async def command_limit_discharge(self, watts: float) -> None:
         await self._zero_setpoint()  # #523 mutual exclusion (#1005)
@@ -101,6 +108,8 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
             return
         if not self._discharge_control_entity:
             self._last_discharge_limit_w = watts
+            return
+        if self._percent_limit_unwritable():            # (#1158, #1427)
             return
         if await async_write_power_setpoint(
             self._hass,

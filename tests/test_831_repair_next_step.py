@@ -29,6 +29,9 @@ REPAIR_ISSUES_PY = (
 TROUBLESHOOTING = Path(__file__).resolve().parent.parent / "docs" / "TROUBLESHOOTING.md"
 
 DOCS_SIDE = {
+    "legionella_below_stop",   # (#1369) your stop is below the Legionella target
+    "legionella_above_unit_max",  # (#1396) the tank accepts less than the target
+    "heater_no_rise",          # (#1369) the tank draws power but does not warm
     "split_grid_guessed",   # (#911) set the two grid power entities
     # (#947) the guess was checked against the energy counters and failed —
     # the next step is naming the real meters, which is the user's config
@@ -41,6 +44,13 @@ DOCS_SIDE = {
     "power_sensor_not_found",
     # (#1226) …for one inverter or battery while the others read
     "power_sensor_not_found_unit",
+    "power_sensor_not_found_fixable",   # (#1256) the flow picks the replacements
+    # (#1238) only the grid import sensor is set; the export counter moved —
+    # the next step is the user's own config
+    "half_grid_pair",
+    # (#1236) a second row's kWh is not inside the power SEM reads — the next
+    # step is a power sensor for it in the user's own Energy Dashboard
+    "unseen_power_row",
     # (#935) files from an older SEM install were found and SEM's own were
     # cleaned. The next step is a CHOICE about the user's own history, and
     # the docs are where the two options and their consequences live.
@@ -48,6 +58,8 @@ DOCS_SIDE = {
     # (#870) the three SOC zones are out of ascending order — the docs say
     # what each zone means and that any values are fine as long as they rise
     "soc_zones_out_of_order",
+    "shared_meter_two_prices",           # (#1417) devices on one meter, two prices
+    "battery_hold_would_charge",         # (#1362) a hold that would grid-charge
     "battery_platform_pinned_generic",   # (#900) the wizard pinned it — docs say how to unpin
     "battery_operating_mode_unexpected",
     "sensor_unavailable", "sensor_stale", "no_forecast_integration",
@@ -60,6 +72,8 @@ DOCS_SIDE = {
     "charger_control_entity_broken", "keba_failsafe_active",
     # (#915) the write landed nowhere — the register, not SEM, is the next step
     "battery_control_write_not_taken",
+    # (#1346) the select is the user's to set back; the docs say how
+    "charge_select_stuck",
     "charger_failsafe_suspected", "battery_force_discharge_unsupported",
     # (#872) The same raiser files a second, different story when the
     # evidence says the ENTITY is flaky rather than the device unable.
@@ -84,6 +98,8 @@ DOCS_SIDE = {
     # (#896) the peak is somebody else's load — the next step is giving
     # SEM that load or raising the target, both settings, not a SEM bug.
     "load_shed_futile",
+    "old_found_loads_removed",   # (#1419) a decision for the user, not a bug
+    "security_devices_not_used",  # (#1419) a rule, explained in the docs
 }
 REPORT_SIDE = {
     "charger_actuation_failed", "charger_stop_unenforceable",

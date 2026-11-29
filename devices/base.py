@@ -118,6 +118,7 @@ from ..consts.core import (
 )
 from ..coordinator.units import energy_state_to_kwh, power_state_to_watts
 from .held_power import HeldPower
+from .setpoint_memo import SetpointMemoMixin
 
 from homeassistant.core import HomeAssistant, callback
 
@@ -210,7 +211,25 @@ class DeviceStatus:
     activation_count: int = 0
 
 
-class ControllableDevice(ABC):
+def _names_security_entity(hass: Any, payload: dict) -> bool:
+    """(#1443) Does this service payload name an entity of a camera, alarm
+    panel or siren device? Never raises: an unreadable registry decides
+    nothing here (the load manager's own seam judges loads separately)."""
+    if hass is None:
+        return False
+    raw = payload.get("entity_id")
+    entities = raw if isinstance(raw, (list, tuple)) else [raw]
+    try:
+        from ..features.load_device_discovery import is_security_entity
+        return any(
+            isinstance(e, str) and "." in e
+            and is_security_entity(hass, e, chosen=True)
+            for e in entities)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class ControllableDevice(SetpointMemoMixin, ABC):
     """Base class for all controllable devices in the surplus management system.
 
     Each device has a priority (1=highest, 10=lowest) and a minimum power
@@ -225,6 +244,10 @@ class ControllableDevice(ABC):
     # device goal); ``_tariff_level`` / ``tariff_inputs`` are stamped each
     # cycle by ``DeviceTariffs.stamp``.
     tariff_rate: float = 0.0
+    # (#1380) the device's own climate / water_heater entity whose
+    # ``current_temperature`` is its thermometer of last resort; see
+    # ``devices/temperature.py``, the one reader. None = it has none.
+    own_temperature_entity_id: Optional[str] = None
     tariff_entity: str = ""
     tariff_meter: str = ""
     _tariff_level: Optional[str] = None
@@ -375,6 +398,14 @@ class ControllableDevice(ABC):
         # "how much today"; the ledger needs "how much just now" to file it
         # under a period and a mode. Never persisted — it describes one cycle.
         self._last_cycle_energy_kwh: float = 0.0
+        # (#1302) How far back this cycle's kWh can reach, in seconds: the
+        # cycle for a power or rated booking, the counter's own step for a
+        # counter. None: not known (no move of the counter on record).
+        self._last_cycle_energy_window_s: Optional[float] = None
+        # (#1302) Has this run read the counter yet, and when SEM last saw
+        # its value move up (stored with the baseline).
+        self._energy_counter_read_in_run: bool = False
+        self._energy_counter_moved_at: Optional[datetime] = None
 
         # (#620) Battery use, two tiers gated by the existing Buffer + Reserve
         # SoC. Tier 1 (``battery_assist_enabled``) = the "Solar + battery" mode:
@@ -457,6 +488,14 @@ class ControllableDevice(ABC):
         # (#1079) Set each cycle by the coordinator from the user's
         # external-control mode; True = another party steers, SEM yields.
         self.external_yield: bool = False
+        self.phase_guard_override: bool = False  # (#1381)
+        # (#1381, charger owner S4/S5) who asked for this cycle's writes, and
+        # the ledger of what SEM wrote with the state just before. (The
+        # hand-back of SEM's own guard stop passes the yield gate by the
+        # ``undo`` argument of ``send`` — per call, never a shared flag.)
+        self.command_source: str = ""
+        self.command_klass: int = 0
+        self.command_ledger: list = []
         self.yielded_commands: list = []
         self._commanded_claim: bool = False  # backing field, see _sem_commanded
         # Monotonic anchor for the "belief says on but the entity reads off"
@@ -582,7 +621,8 @@ class ControllableDevice(ABC):
         # Don't accumulate the daily solar budget when SEM isn't managing the
         # device (Off): a device switched to Off while running would otherwise
         # keep counting minutes it no longer owns (#559 alex "Issue 6").
-        _managed = self.control_mode != DeviceControlMode.OFF
+        from ..features.device_axes import device_mode_permits
+        _managed = device_mode_permits(self)
         # (arc Phase 4) Credit runtime on OBSERVED reality, not just belief: a
         # load whose entity reads OFF isn't running, even while the reconciler's
         # 45s drift grace hasn't corrected the belief yet. Unobservable (None —
@@ -637,9 +677,16 @@ class ControllableDevice(ABC):
         # this at 0.0 — and a nothing is not a zero measurement, which is why
         # the blind seconds are counted separately.
         self._last_cycle_energy_kwh = 0.0
+        self._last_cycle_energy_window_s = elapsed_s
 
         if self.hass and self.energy_entity_id:
+            read_before = self._energy_counter_read_in_run
             self._accrue_from_counter(elapsed_s)
+            if self._last_cycle_energy_kwh > 0:
+                # (#1302) The counter moved up now. At a first read it moved
+                # at some time SEM did not see.
+                self._energy_counter_moved_at = (
+                    datetime.now() if read_before else None)
             return
         if self.hass and self.power_entity_id:
             self._accrue_from_power(elapsed_s)
@@ -690,6 +737,21 @@ class ControllableDevice(ABC):
         if self._energy_counter_last_at is not None:
             _w = (now - self._energy_counter_last_at).total_seconds()
             window_s = _w if _w > 0 else None
+        # (#1302) How far back THIS step reaches: to the counter's last move
+        # UP that SEM saw — a whole-kWh counter's first step after midnight is
+        # partly the evening before. The time is stored with the baseline, so
+        # a restart keeps it. With no move on record, a step at the first
+        # read of a run is the cycle's (booked now: a lifetime counter read as
+        # a day shows there), and a later one reaches back to a move nobody
+        # saw: unknown. A move is a step that booked energy (a drop and its
+        # recovery are none) — see ``_accrue_daily_energy``.
+        moved = self._energy_counter_moved_at
+        if moved is not None:
+            _m = (now - moved).total_seconds()
+            self._last_cycle_energy_window_s = _m if _m > 0 else None
+        elif self._energy_counter_read_in_run:
+            self._last_cycle_energy_window_s = None
+        self._energy_counter_read_in_run = True
         if last is None or kwh != last:
             self._energy_counter_last_at = now
         if last is None:
@@ -745,6 +807,16 @@ class ControllableDevice(ABC):
             # change while it read zero, so the window start is still the drop.
             recovered = kwh - pre_reset
             self._energy_counter_pre_reset_kwh = None
+            if recovered <= 0.0005:
+                # back at the value it fell from: nothing was booked, and
+                # nothing was reset. Said at debug, not as a warning.
+                _LOGGER.debug(
+                    "%s: energy counter %s recovered to %.3f kWh after an "
+                    "outage of %.0f s — same value, nothing booked",
+                    self.name, self.energy_entity_id, kwh, window_s,
+                )
+                self._book_energy(recovered)
+                return
             if recovered <= _MAX_PLAUSIBLE_LOAD_W * window_s / 3_600_000.0:
                 _LOGGER.warning(
                     "%s: energy counter %s recovered to %.3f kWh after a reset "
@@ -818,6 +890,11 @@ class ControllableDevice(ABC):
         the device names one — an attribution bucket.
         """
         return self._last_cycle_energy_kwh
+
+    @property
+    def last_cycle_energy_window_s(self) -> Optional[float]:
+        """(#1302) Seconds back THIS cycle's kWh can reach; None: unknown."""
+        return self._last_cycle_energy_window_s
 
     @property
     def energy_split_label(self) -> Optional[str]:
@@ -986,7 +1063,7 @@ class ControllableDevice(ABC):
         if not state or state.state in ("unknown", "unavailable", None):
             return False
         try:
-            return float(state.state) >= self.stop_at
+            return finite_float(state.state) >= self.stop_at
         except (ValueError, TypeError):
             return False
 
@@ -999,7 +1076,8 @@ class ControllableDevice(ABC):
         self._enabled = False
 
     async def send(self, domain: str, service: str,
-                   data: dict | None = None, *, why: str = "") -> bool:
+                   data: dict | None = None, *, why: str = "",
+                   undo: bool = False) -> bool:
         """(#855) THE SINGLE HARDWARE SEAM for a charger.
 
         Every command SEM sends to a charger goes through here — the stop,
@@ -1035,6 +1113,17 @@ class ControllableDevice(ABC):
         withheld. Returns True when the command actually went to hardware.
         """
         payload = dict(data or {})
+        # (#1443) A camera, an alarm panel or a siren is never written by SEM,
+        # whoever configured the entity (a heat-pump relay field saved before
+        # the options flow checked it). Judged by the device's own domains —
+        # a lock is not refused here: a charger's cable lock is a charger's.
+        if _names_security_entity(getattr(self, "hass", None), payload):
+            log_on_change(
+                _LOGGER, f"security:send:{getattr(self, 'device_id', '')}:{domain}.{service}",
+                logging.WARNING,
+                "SEM will not send %s.%s to a security device (#1443)",
+                domain, service)
+            return False
         # (#1039) A select takes the option it LISTS, never the label HA
         # shows for it (``max_charge``, not "Max charge"). Mapped here, before
         # the observer record, so what SEM WOULD send is what it would send.
@@ -1045,10 +1134,15 @@ class ControllableDevice(ABC):
                 payload["option"])
         # (#1079) Another party steers this device and the user said SEM
         # yields: nothing goes out. The failsafe arming is the one
-        # exception — it does not steer, it keeps the box's own safety net
+        # exception (2.3.0 review: confirmed deliberate, pinned by
+        # tests/test_1079_external_control.py — do not close it) — it does not steer, it keeps the box's own safety net
         # set, and withholding it would let that net lapse. A device nobody
         # told is a device that acts (same default as observer_mode).
+        # (#1381) The phase guard's own stop is the one write that goes
+        # out anyway: the fuse comes first. Stamped per cycle by actuate.
         if (getattr(self, "external_yield", False) is True
+                and getattr(self, "phase_guard_override", False) is not True
+                and not undo
                 and service != "set_failsafe"):
             if not hasattr(self, "yielded_commands"):
                 self.yielded_commands = []
@@ -1084,10 +1178,32 @@ class ControllableDevice(ABC):
                 f" — {why}" if why else "",
             )
             return False
+        # (#1381, charger owner S4) The ledger: what SEM wrote, who asked,
+        # and the entity's state just before — so a write SEM must hand back
+        # (its guard stop of a charger another party steers) can be undone
+        # exactly, and nothing else is ever guessed.
+        # Prepared before (the prior state is read before the write) and
+        # committed only after the write returned: a write that raised was
+        # not made, so it is never owed.
+        entry = prepare_command(self, domain, service, payload, undo=undo)
         # The one place in the charger path that really talks to HA.
         await self.hass.services.async_call(
             domain, service, payload, blocking=True)
+        commit_command(self, entry)
         return True
+
+    #: (#1381) entries kept in the in-memory ledger per device
+    LEDGER_KEEP = 40
+
+    def take_owed(self) -> list:
+        """(#1381) The ledger entries SEM owes back, removed from the owed
+        set (they stay in the ledger as history)."""
+        out = []
+        for entry in getattr(self, "command_ledger", None) or []:
+            if isinstance(entry, dict) and entry.get("owed"):
+                out.append(dict(entry))
+                entry["owed"] = False
+        return out
 
     @abstractmethod
     async def activate(self, available_watts: float) -> float:
@@ -1370,7 +1486,8 @@ class ControllableDevice(ABC):
         Formalizes the OFF / IDLE / ON trichotomy the EV reconciler uses, for
         the card and diagnostics — so "why is this load on?" is answerable.
         """
-        if self.control_mode == DeviceControlMode.OFF:
+        from ..features.device_axes import device_mode_permits
+        if not device_mode_permits(self):
             return "off"
         return "on" if (self.is_active and self._sem_owned) else "idle"
 
@@ -1446,12 +1563,24 @@ class ComfortBandMixin:
       ``current_temperature``.
     """
 
+    # (#594/#1344) The house is away. Stamped every cycle by the coordinator
+    # on every device that carries the band — one place reads the switch.
+    vacation: bool = False
+    # A load SEM found is a heater only once its band is set up (Keep at and
+    # Run now past), so away leaves it alone without one. The hot-water and heat-pump controllers
+    # heat for comfort by nature: away pauses them band or not.
+    away_needs_band: bool = True
+
     # Class-level defaults: a device that never received comfort goals
     # carries a disengaged band instead of AttributeErrors.
     comfort_entity: str = ""
     comfort_target: float = 0.0
     comfort_offset: float = 0.0
     comfort_limit: float = 0.0
+    # (#1081) "Also in the cheapest-heat hours": a planned cheap block heats on
+    # to the top (Keep at + Extra) instead of stopping at Keep at. Off unless
+    # the user ticks it; it only counts where ``comfort_preheat_on`` says so.
+    preheat: bool = False
     # (#688) extra watts a fresh START needs on top of the threshold.
     start_reserve_w: float = 0.0
 
@@ -1550,7 +1679,51 @@ class ComfortBandMixin:
 
     @property
     def comfort_state(self) -> str:
-        """forced / willing / banked / disengaged.
+        """forced / willing / banked / disengaged — and disengaged while the
+        house is away (#594/#1344): no planned run, no banking, no banked
+        stop. The too-cold limit is asked through ``comfort_away_heats``."""
+        if getattr(self, "vacation", False) is True:
+            return "disengaged"
+        return self._comfort_band_state()
+
+    def away_pauses(self) -> bool:
+        """(#1344) Is this device paused because the house is away? A heater
+        with its band set up, and a controller that only heats for comfort."""
+        if getattr(self, "vacation", False) is not True:
+            return False
+        # set up, not "reading right now": a heater whose thermometer went
+        # silent on holiday stays paused, it does not ride the sun blind
+        return (self.away_needs_band is not True
+                or bool(self.comfort_target and self.comfort_limit))
+
+    def comfort_away_floor_open(self) -> bool:
+        """(#1344) While away a too-cold run heats only back above the limit
+        (limit + the start gap), not on to Keep at."""
+        temp = self._comfort_reading()
+        if temp is None:
+            return False
+        try:
+            limit_c = float(self._comfort_thresholds_c()[2])
+        except Exception:  # noqa: BLE001 — an unreadable band heats nothing
+            return False
+        gap = self.comfort_goal_start_gap_c()
+        if self._comfort_direction() == "cool":
+            return float(temp) > limit_c - gap
+        return float(temp) < limit_c + gap
+
+    def comfort_away_heats(self, running: bool = False, *, peek: bool = False) -> bool:
+        """(#1344) While away: does the too-cold limit heat now? At or past
+        the limit it starts; a run it started goes on until the reading is
+        back above the limit by the start gap. (#1369) ``peek``: no write."""
+        state = self._comfort_band_peek()[0] if peek else self._comfort_band_state()
+        if state == "forced":
+            return True
+        return bool(running and state == "willing"
+                    and getattr(self, "_comfort_floor_run", False) is True
+                    and self.comfort_away_floor_open())
+
+    def _comfort_band_state(self) -> str:
+        """forced / willing / banked / disengaged, whatever away says.
 
         Direction from ``_comfort_direction()``: cool forces ABOVE the
         limit and banks down to target − offset; heat is the mirror.
@@ -1559,36 +1732,50 @@ class ComfortBandMixin:
         behaves byte-for-byte like a device without a band: a dead
         sensor never forces a run and never parks the device.
         """
+        state, misconfigured = self._comfort_band_peek()
+        if misconfigured and not getattr(self, "_comfort_misconfig_warned", False):
+            self._comfort_misconfig_warned = True
+            _LOGGER.warning(
+                "%s: comfort band misconfigured (direction=%s target=%.1f "
+                "limit=%.1f) — cool needs limit > target, heat needs "
+                "limit < target; band disengaged",
+                self.name,
+                "cool" if self._comfort_direction() == "cool" else "heat",
+                self.comfort_target, self.comfort_limit,
+            )
+        return state
+
+    def _comfort_band_peek(self):
+        """(#1369) ``(state, misconfigured)`` — the band state with NO write
+        and no log: the shadow goal comparison reads it, the one-time warning
+        stays in ``_comfort_band_state``."""
         if not (self.comfort_target and self.comfort_limit):
-            return "disengaged"
+            return "disengaged", False
         cooling = self._comfort_direction() == "cool"
         if ((cooling and self.comfort_limit <= self.comfort_target)
                 or (not cooling and self.comfort_limit >= self.comfort_target)):
-            if not getattr(self, "_comfort_misconfig_warned", False):
-                self._comfort_misconfig_warned = True
-                _LOGGER.warning(
-                    "%s: comfort band misconfigured (direction=%s target=%.1f "
-                    "limit=%.1f) — cool needs limit > target, heat needs "
-                    "limit < target; band disengaged",
-                    self.name, "cool" if cooling else "heat",
-                    self.comfort_target, self.comfort_limit,
-                )
-            return "disengaged"
+            return "disengaged", True
         temp = self._comfort_reading()
         if temp is None:
-            return "disengaged"
+            return "disengaged", False
         target_c, offset_c, limit_c = self._comfort_thresholds_c()
         if cooling:
             if temp >= limit_c:
-                return "forced"
+                return "forced", False
             if temp <= target_c - offset_c:
-                return "banked"
+                return "banked", False
         else:
             if temp <= limit_c:
-                return "forced"
+                return "forced", False
             if temp >= target_c + offset_c:
-                return "banked"
-        return "willing"
+                return "banked", False
+        return "willing", False
+
+    def _peek_comfort_state(self) -> str:
+        """(#1369) ``comfort_state`` without the warning flag's write."""
+        if getattr(self, "vacation", False) is True:
+            return "disengaged"
+        return self._comfort_band_peek()[0]
 
     # ── (#638 Phase 3) the band becomes PLANNABLE ──────────────────────
     # The drift learners eat one reading per cycle, split by whether the
@@ -1624,8 +1811,163 @@ class ComfortBandMixin:
             while b and b[0][0] < cutoff:
                 b.popleft()
 
-    def comfort_plan_demand(self, now):
+    def drift_fold(self, now, outdoor_fn=None) -> None:
+        """(#1081) Once per clock hour: every finished hour in which this
+        device never ran becomes one stored row (slope, mean, outdoor). RECORD
+        ONLY: nothing in the plan reads these rows (see ``drift_store``)."""
+        from ..coordinator import drift_store as ds
+        from ..coordinator.comfort_drift import learn_drift
+        hour = int(now.timestamp() // 3600)
+        if getattr(self, "_drift_seen_hour", None) == hour:
+            return
+        self._drift_seen_hour = hour
+        rows = list(getattr(self, "_drift_rows", None) or [])
+        last = rows[-1][0] if rows else hour - ds.KEEP_HOURS
+        by_hour = {}
+        for key, buf in (("on", getattr(self, "_comfort_on_samples", None)),
+                         ("off", getattr(self, "_comfort_off_samples", None))):
+            for ts, temp in (buf or ()):
+                h = int(ts.timestamp() // 3600)
+                if last < h < hour:
+                    by_hour.setdefault(h, {"on": [], "off": []})[key].append(
+                        (ts, temp))
+        outdoor = None
+        for h in sorted(by_hour):
+            off = by_hour[h]["off"]
+            est = None if by_hour[h]["on"] else learn_drift(off)
+            if est is None:
+                continue
+            if outdoor is None and callable(outdoor_fn):
+                outdoor = outdoor_fn()
+            rows.append(ds.make_row(
+                h, est.rate_c_per_h, sum(v for _, v in off) / len(off),
+                outdoor, len(off)))
+        self._drift_rows = ds.prune(rows, hour)
+
+    def drift_restore(self, stored, now) -> None:
+        """(#1081) Load the stored rows once per device; a damaged store is
+        a fresh start."""
+        from ..coordinator import drift_store as ds
+        self._drift_restored = True
+        hour = int(now.timestamp() // 3600)
+        mine = list(getattr(self, "_drift_rows", None) or [])
+        merged = {r[0]: r for r in ds.sanitize(stored, hour)}
+        merged.update({r[0]: r for r in mine})
+        self._drift_rows = [merged[h] for h in sorted(merged)]
+
+    def drift_memo(self):
+        """(#1081) The rows for the store; None when there are none."""
+        rows = getattr(self, "_drift_rows", None)
+        return {"hours": [list(r) for r in rows]} if rows else None
+
+    def drift_summary(self):
+        """(#1081) The Diagnose summary of the stored rows, or None."""
+        from ..coordinator import drift_store as ds
+        return ds.summarize(getattr(self, "_drift_rows", None) or [])
+
+    #: (#1102) One hour at the rating when no heating rate is learned yet —
+    #: the run stops at Keep at by itself, so too much is never bought.
+    COMFORT_GOAL_FALLBACK_H = 1.0
+
+    #: (#1102) How far below Keep at a planned run STARTS. A run already
+    #: going heats on to Keep at. Without the gap a tank 0.1 °C under Keep
+    #: at was started in its block, reached Keep at a minute later and then
+    #: ran its minimum time on bought power (.175, 11.11: 49.86 °C, 0.5 kWh).
+    COMFORT_GOAL_START_GAP_C = 1.0
+
+    def comfort_goal_start_gap_c(self) -> float:
+        """(#1102) The start gap in °C: 1 °C, or half the band between Keep
+        at and the too-cold limit when the band is narrower than 2 °C."""
+        try:
+            target_c, _offset_c, limit_c = self._comfort_thresholds_c()
+            band = abs(float(target_c) - float(limit_c))
+        except Exception:  # noqa: BLE001 — an unreadable band has no gap
+            return 0.0
+        return min(self.COMFORT_GOAL_START_GAP_C, band / 2.0)
+
+    def comfort_run_power_w(self) -> float:
+        """(#1344) What a Keep at run draws, for the plan: a load driven by
+        amperes names its full power (it has no rating of its own), every
+        other load its rating. Without this an ampere heater asked the plan
+        for nothing, so its Keep at hour was never planned."""
+        full = getattr(self, "heater_full_w", None)
+        if callable(full):
+            try:
+                value = float(full())
+            except Exception:  # noqa: BLE001 — fall back to the rating
+                value = 0.0
+            if value > 0:
+                return value
+        return float(getattr(self, "rated_power", 0.0) or 0.0)
+
+    def comfort_goal_may_buy(self) -> bool:
+        """(#1102) May Keep at be reached with BOUGHT power? Only when the
+        user allows the grid for this load ("Finish overnight via: Grid").
+        Solar only is solar only, as for a car: the sun keeps the tank, a
+        planned cheap hour is not bought. The too-cold limit is the user's
+        own emergency line and is not asked here."""
+        return getattr(self, "top_up_policy", "solar_only") == "cheap_hours"
+
+    def comfort_goal_may_use_battery(self) -> bool:
+        """(#1349) May Keep at be reached at night from the house battery?
+        Only with "Finish overnight from: Battery". That is not buying: the
+        grid rule (``comfort_goal_may_buy``) stays its own question."""
+        return getattr(self, "battery_eligible_overnight", False) is True
+
+    def comfort_preheat_supported(self) -> bool:
+        """(#1081) Can this load pre-heat? A heating band on a load switched by
+        a contact, a switch or a boost, or a heat pump whose boost raises its
+        setpoint (the setpoint the unit had is put back at the end of a run).
+        A band that rides the unit's own live setpoint is out."""
+        try:
+            return (self._comfort_direction() == "heat"
+                    and self._comfort_anchor_c() is None)
+        except Exception:  # noqa: BLE001 — an unreadable band offers nothing
+            return False
+
+    def comfort_preheat_on(self) -> bool:
+        """(#1081) Does the tick count? Ticked, supported, and the load may
+        buy from the grid: the pre-heat hours are bought hours."""
+        return (self.preheat is True and self.comfort_preheat_supported()
+                and self.comfort_goal_may_buy())
+
+    def comfort_preheat_top_c(self):
+        """(#1081) The top a pre-heat run heats to, in °C: Keep at + Extra, or
+        the device's own top (a tank's, capped at its Legionella target)."""
+        own = getattr(self, "band_top_c", None)
+        if callable(own):
+            return own()
+        target_c, offset_c, _limit_c = self._comfort_thresholds_c()
+        return float(target_c) + max(0.0, float(offset_c or 0.0))
+
+    def comfort_preheat_open(self) -> bool:
+        """(#1081) Is a pre-heat run still short of its top? The one question
+        layer 1 asks to run on past Keep at."""
+        if not self.comfort_preheat_on():
+            return False
+        temp = self._comfort_reading()
+        top = self.comfort_preheat_top_c()
+        return temp is not None and top is not None and float(temp) < float(top)
+
+    def comfort_goal_wants_start(self) -> bool:
+        """(#1102) Is the reading far enough from Keep at to START a planned
+        run? The one rule for the plan's ask and for layer 1's start."""
+        temp = self._comfort_reading()
+        if temp is None:
+            return False
+        target_c = float(self._comfort_thresholds_c()[0])
+        gap = self.comfort_goal_start_gap_c()
+        if self._comfort_direction() == "cool":
+            return float(temp) >= target_c + gap
+        return float(temp) <= target_c - gap
+
+    def comfort_plan_demand(self, now, goal: bool = False):
         """The band's plannable ask: ``{"energy_kwh", "deadline"}`` or None.
+
+        (#1102) ``goal=True`` (the heater ladder leads): Keep at is a goal.
+        Below it the band asks for the energy to reach it — by the plan's
+        own deadline (the night's end) — whatever the drift model says;
+        the run stops at Keep at, so Extra stays for the sun.
 
         'The room hits the limit at T (free-running drift), banking back
         to target costs E kWh (learned active rate)' — the deadline-shaped
@@ -1634,11 +1976,16 @@ class ComfortBandMixin:
         rooms have nothing to bank, a missing model must never invent a
         demand.
         """
+        # (#1344) away: the plan is asked nothing — comfort_state is
+        # disengaged then, so this also returns None
         if self.comfort_state != "willing":
             return None
         from ..coordinator.comfort_drift import (
             banking_energy_kwh, learn_drift, time_to_limit,
         )
+        if goal:
+            return self._comfort_goal_demand(banking_energy_kwh, learn_drift,
+                                             now=now, time_to_limit=time_to_limit)
         off = learn_drift(list(getattr(self, "_comfort_off_samples", None)
                                or ()))
         if off is None:
@@ -1666,6 +2013,104 @@ class ComfortBandMixin:
         if not kwh:
             return None
         return {"energy_kwh": kwh, "deadline": deadline}
+
+
+    def _comfort_goal_demand(self, banking_energy_kwh, learn_drift, now=None,
+                             time_to_limit=None):
+        """(#1102) Energy to reach Keep at, or None when already there.
+        (#1081) With the pre-heat tick in effect and a learned heating rate,
+        the ask reaches the top (Keep at + Extra) instead."""
+        temp = self._comfort_reading()
+        if temp is None:
+            return None
+        direction = self._comfort_direction()
+        target_c, _offset_c, limit_c = self._comfort_thresholds_c()
+        on = learn_drift(list(getattr(self, "_comfort_on_samples", None) or ()))
+        keep_c = target_c
+        if on is not None and self.comfort_preheat_on():
+            # without a rate the ask stays as it is: one hour to Keep at
+            # never below Keep at: a cap under it must not shrink the ask
+            target_c = max(target_c, self.comfort_preheat_top_c() or target_c)
+        below = temp > target_c if direction == "cool" else temp < target_c
+        if not below:
+            return None
+        # Without the grid allowed there is nothing to plan: the sun keeps it.
+        if not self.comfort_goal_may_buy():
+            return None
+        # A tank inside the start gap asks for nothing — unless it is
+        # already heating: that run goes on to Keep at, so its block stays.
+        if not self.is_active and not self.comfort_goal_wants_start():
+            return None
+        rated = self.comfort_run_power_w()
+        if rated <= 0:
+            return None
+        kwh = None
+        if on is not None:
+            kwh = banking_energy_kwh(
+                current_c=temp, target_c=target_c, direction=direction,
+                offset_c=0.0, active_rate_c_per_h=on.rate_c_per_h,
+                rated_power_w=rated)
+        if kwh is None:
+            kwh = rated / 1000.0 * self.COMFORT_GOAL_FALLBACK_H
+        if not kwh:
+            return None
+        ask = {"energy_kwh": kwh, "deadline": None}
+        # (#1395) When the room will reach its too-cold limit, from the learned
+        # cooling rate: the plan must place the run before that, not in the
+        # night's cheapest hours. Past the limit SEM heats at any price — the
+        # very cost the cheap hours were meant to avoid. No learned rate, no
+        # time: the plan keeps the night's end, as before.
+        if now is not None and callable(time_to_limit):
+            off = learn_drift(list(getattr(self, "_comfort_off_samples", None)
+                                   or ()))
+            if off is not None:
+                limit_at = time_to_limit(off, current_c=temp, limit_c=limit_c,
+                                         direction=direction, now=now)
+                if limit_at is not None:
+                    ask["limit_at"] = limit_at
+        if target_c != keep_c:
+            # (#1081) the part above Keep at is bought in cheap hours only
+            ask["cheap_only_kwh"] = self._preheat_extra_kwh(
+                banking_energy_kwh, on, temp, keep_c, direction, rated, kwh)
+        return ask
+
+    def _preheat_extra_kwh(self, banking_energy_kwh, on, temp, keep_c,
+                           direction, rated, total_kwh) -> float:
+        """(#1081) The kWh of a pre-heat ask above Keep at: the whole ask less
+        what Keep at alone would take (nothing, once at or past Keep at)."""
+        below = temp > keep_c if direction == "cool" else temp < keep_c
+        base = (banking_energy_kwh(
+            current_c=temp, target_c=keep_c, direction=direction,
+            offset_c=0.0, active_rate_c_per_h=on.rate_c_per_h,
+            rated_power_w=rated) or 0.0) if below else 0.0
+        return max(0.0, float(total_kwh) - float(base))
+    def comfort_plan_blocker(self) -> Optional[str]:
+        """(#1081) Why the plan got NO comfort ask from this device, as a
+        reason code (``reason_codes.LOAD_NOASK_*``), or None when it asks.
+        Same order as ``_comfort_goal_demand``; read-only."""
+        from ..coordinator import reason_codes as RC
+        # the plan builder looks at the mode first
+        if getattr(self, "control_mode",
+                   DeviceControlMode.SURPLUS) != DeviceControlMode.SURPLUS:
+            return RC.LOAD_NOASK_MODE
+        if getattr(self, "vacation", False) is True:
+            return RC.LOAD_NOASK_AWAY
+        if not (self.comfort_target and self.comfort_limit):
+            return RC.LOAD_NOASK_NO_BAND
+        state, bad = self._comfort_band_peek()
+        if bad:
+            return RC.LOAD_NOASK_BAND_WRONG
+        if self._comfort_reading() is None:
+            return RC.LOAD_NOASK_NO_READING
+        if state == "forced":
+            return RC.LOAD_NOASK_TOO_COLD
+        if state != "willing":
+            return RC.LOAD_NOASK_WARM
+        if not self.comfort_goal_may_buy():
+            return RC.LOAD_NOASK_SOLAR_ONLY
+        if not self.is_active and not self.comfort_goal_wants_start():
+            return RC.LOAD_NOASK_NOT_FAR
+        return None
 
     # The band speaks through the three generic properties every surplus
     # pass already reads — no new controller clauses; peak shed,
@@ -1907,7 +2352,9 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
                 return 0.0
 
         try:
-            await self.send("homeassistant", "turn_on", {"entity_id": self.entity_id})
+            if not await self.send("homeassistant", "turn_on",
+                                   {"entity_id": self.entity_id}):
+                return 0.0   # (#1409) withheld: nothing moved, nothing claimed
             self._status.state = DeviceState.ACTIVE
             self._status.current_consumption_w = self.rated_power
             self._status.allocated_power_w = self.rated_power
@@ -1933,7 +2380,9 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
                 return
 
         try:
-            await self.send("homeassistant", "turn_off", {"entity_id": self.entity_id})
+            if not await self.send("homeassistant", "turn_off",
+                                   {"entity_id": self.entity_id}):
+                return   # (#1409) withheld: still on, so still believed on
             self._status.state = DeviceState.IDLE
             self._status.current_consumption_w = 0.0
             self._status.allocated_power_w = 0.0
@@ -1948,8 +2397,16 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
     async def adjust_power(self, available_watts: float) -> float:
         # Switch devices are on/off only - no adjustment possible
         if self.is_active:
-            return self.rated_power
+            return self.get_current_consumption()
         return 0.0
+
+
+#: (#1323) ``hvac_mode`` value: SEM picks heat or cool from the outdoor
+#: outlook. Not an HA climate mode — HA's own ``auto`` stays the unit's.
+HVAC_BY_FORECAST = "by_forecast"
+#: Every mode a climate unit may be given (the service's list, in one place).
+CLIMATE_HVAC_MODES = ("cool", "heat", "heat_cool", "dry", "fan_only", "auto",
+                      HVAC_BY_FORECAST)
 
 
 class ClimateDevice(ComfortBandMixin, ControllableDevice):
@@ -2003,6 +2460,13 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
             energy_entity_id=energy_entity_id,
         )
         self.rated_power = rated_power
+        # (#1323) ``by_forecast``: SEM picks heat or cool itself, from the
+        # outdoor outlook the coordinator stamps each cycle. ``hvac_mode``
+        # (the property below) is then the mode in force; every other
+        # value is the user's fixed mode, exactly as before.
+        self._season_mode: Optional[str] = None
+        self._season_since: Optional[datetime] = None
+        self.outdoor_outlook_c: Optional[float] = None
         self.hvac_mode = hvac_mode or "cool"
         self.target_temperature = target_temperature
         # (#644) unified anti-cycle knobs (see SwitchDevice)
@@ -2046,7 +2510,143 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
     def min_off_seconds(self, value) -> None:
         self._min_off_configured = int(value)
 
+    # ── (#1323) heat or cool by the outdoor outlook ────────────────────
+    #: Outlook (°C, the mean of the next day) under which the unit heats and
+    #: over which it cools. Between the two nothing changes: the dead band.
+    SEASON_HEAT_BELOW_C = 15.0
+    SEASON_COOL_ABOVE_C = 22.0
+    #: A change of season waits a day — unless the outlook is past the
+    #: other threshold by this much, which is a clear flip.
+    SEASON_MIN_DWELL_S = 86400.0
+    SEASON_CLEAR_MARGIN_C = 3.0
+
+    @property
+    def hvac_mode(self) -> str:
+        """The mode SEM sets when it turns the unit on. With ``by_forecast``
+        it is the season in force, or ``by_forecast`` itself while no
+        season is known (the unit then waits, unless it is too cold)."""
+        if self._hvac_setting == HVAC_BY_FORECAST:
+            if self._season_mode is not None:
+                return self._season_mode
+            # No season known and no outlook to pick one from. A house that
+            # is too cold is heated all the same; anything else waits.
+            return "heat" if self.comfort_state == "forced" else HVAC_BY_FORECAST
+        return self._hvac_setting
+
+    @hvac_mode.setter
+    def hvac_mode(self, value) -> None:
+        self._hvac_setting = str(value or "cool")
+
+    @property
+    def hvac_setting(self) -> str:
+        """What the user picked: a fixed mode, or ``by_forecast``."""
+        return self._hvac_setting
+
+    def update_season(self, outlook_c: Optional[float],
+                      now: Optional[datetime] = None) -> Optional[str]:
+        """Pick heat or cool from the outdoor outlook. Returns the season
+        in force (None: none decided yet). Pure of any write — the device
+        only reports its mode; layer 3 sends it with the next start.
+
+        Not ``by_forecast``: nothing happens. No outlook: the season in
+        force stays. The first reading decides by the middle of the dead
+        band. After that the season changes only past the other threshold,
+        only while the unit is off, and only after a day in the present
+        one — or at once when the outlook is clearly past it.
+        """
+        self.outdoor_outlook_c = outlook_c
+        if self._hvac_setting != HVAC_BY_FORECAST:
+            return None
+        if outlook_c is None:
+            return self._season_mode
+        now = now or datetime.now()
+        if self._season_mode is None:
+            middle = (self.SEASON_HEAT_BELOW_C + self.SEASON_COOL_ABOVE_C) / 2.0
+            # a unit already heating a too-cold house stays in that mode
+            self._season_mode = ("heat" if outlook_c < middle or self.is_active
+                                 else "cool")
+            self._season_since = now
+            return self._season_mode
+        if self._season_mode == "heat":
+            want, past = "cool", outlook_c - self.SEASON_COOL_ABOVE_C
+        else:
+            want, past = "heat", self.SEASON_HEAT_BELOW_C - outlook_c
+        if past <= 0.0 or self.is_active:
+            return self._season_mode
+        dwelt = (self._season_since is None
+                 or (now - self._season_since).total_seconds()
+                 >= self.SEASON_MIN_DWELL_S)
+        if dwelt or past >= self.SEASON_CLEAR_MARGIN_C:
+            _LOGGER.info("%s: outdoor outlook %.1f °C — now %s",
+                         self.name, outlook_c, want)
+            self._season_mode = want
+            self._season_since = now
+        return self._season_mode
+
+    @property
+    def start_refusal(self) -> Optional[str]:
+        """(#1323) ``by_forecast`` with no outlook ever read: SEM does not
+        guess a season, so layer 1 does not start the unit."""
+        if (self._hvac_setting == HVAC_BY_FORECAST and self._season_mode is None
+                and self.comfort_state != "forced"):
+            # its own reason: no thermometer is broken, the season is not
+            # known yet. Too cold is never refused — the floor heats.
+            return "season"
+        return None
+
+    def season_memo(self) -> Optional[Dict[str, Any]]:
+        """(#1323) The season in force and when it began, to store — or None."""
+        if self._hvac_setting != HVAC_BY_FORECAST or self._season_mode is None:
+            return None
+        return {"mode": self._season_mode,
+                "since": self._season_since.isoformat()
+                if self._season_since is not None else None}
+
+    def restore_season(self, memo) -> bool:
+        """(#1323) Take up the stored season after a restart or a rebuild,
+        so the dead band and the day's dwell go on where they were. Only
+        while no season is in force; a bad memo is no memo."""
+        if (self._hvac_setting != HVAC_BY_FORECAST or self._season_mode is not None
+                or not isinstance(memo, dict)
+                or memo.get("mode") not in ("heat", "cool")):
+            return False
+        self._season_mode = memo["mode"]
+        try:
+            self._season_since = datetime.fromisoformat(str(memo.get("since")))
+        except (TypeError, ValueError):
+            self._season_since = None
+        return True
+
+    @property
+    def comfort_limit(self) -> float:
+        """The band's limit. (#1323) With ``by_forecast`` the typed limit
+        is mirrored to the side the season in force defends (below the
+        target when heating, above it when cooling), so one band serves
+        the whole year."""
+        raw = float(getattr(self, "_comfort_limit_set", 0.0) or 0.0)
+        target = float(getattr(self, "comfort_target", 0.0) or 0.0)
+        if raw and target and self._hvac_setting == HVAC_BY_FORECAST:
+            # no season yet reads as heating: "too cold" must still be seen
+            gap = abs(raw - target)
+            return target + gap if self._season_mode == "cool" else target - gap
+        return raw
+
+    @comfort_limit.setter
+    def comfort_limit(self, value) -> None:
+        self._comfort_limit_set = float(value or 0.0)
+
+    def comfort_preheat_supported(self) -> bool:
+        """(#1081) Not offered. The setpoint write-back is fixed (the unit's
+        own setpoint is remembered and put back), but a pre-heat run heats to
+        Keep at + Extra and this unit's band IS its own setpoint: the unit
+        holds the setpoint SEM writes (the configured one, or its own), never
+        the top. Offering it needs SEM to write the top as the setpoint."""
+        return False
+
     def _comfort_direction(self) -> str:
+        if self._hvac_setting == HVAC_BY_FORECAST:
+            # the season itself, not ``hvac_mode``: that one asks the band
+            return "cool" if self._season_mode == "cool" else "heat"
         return "cool" if self.hvac_mode == "cool" else "heat"
 
     def _comfort_anchor_c(self):
@@ -2071,18 +2671,15 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
                             else "target_temp_low")
         return self._attribute_temp_c(raw)
 
+    @property
+    def own_temperature_entity_id(self):
+        return self.entity_id or None
+
     def _comfort_fallback_reading(self):
-        """Zero-config thermometer: the climate entity's own
-        ``current_temperature``. The attribute carries no unit — it is in
-        the install's display unit, so conversion follows
-        ``hass.config.units``; anything unrecognised is assumed °C."""
-        if not self.entity_id:
-            return None
-        state = self.hass.states.get(self.entity_id)
-        if state is None:
-            return None
-        raw = (state.attributes or {}).get("current_temperature")
-        return self._attribute_temp_c(raw)
+        """Zero-config thermometer: the climate entity's own reading, via the
+        one device-temperature owner (#1380)."""
+        from .temperature import read_device_temperature
+        return read_device_temperature(self.hass, self)
 
     def adopt_if_running(self) -> bool:
         """(#559) Re-own a climate unit that SEM is running at (re-)registration.
@@ -2140,15 +2737,28 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
             if elapsed < self.min_off_seconds:
                 return 0.0
 
+        if self.hvac_mode == HVAC_BY_FORECAST:
+            # (#1323) no season decided yet: nothing to send
+            return 0.0
+
+        # (#1081) the setpoint the unit shows NOW, before the mode switch can
+        # move it; remembered once the setpoint write below goes out
+        if self.target_temperature is not None:
+            self._sp_begin(self.entity_id, self.target_temperature)
+
         # Set the mode first. If THIS fails the unit never turned on — report
         # ERROR and bail.
         try:
-            await self.send("climate", "set_hvac_mode", {"entity_id": self.entity_id, "hvac_mode": self.hvac_mode})
+            sent = await self.send("climate", "set_hvac_mode", {"entity_id": self.entity_id, "hvac_mode": self.hvac_mode})
         except Exception as e:
+            self._sp_pending = None
             _LOGGER.error("Failed to activate %s: %s", self.name, e)
             self._status.state = DeviceState.ERROR
             self._status.error_message = str(e)
             return 0.0
+        if not sent:
+            self._sp_pending = None
+            return 0.0   # (#1409) withheld: the unit did not turn on
 
         # The mode is committed — the unit is now ON. Mark ACTIVE *before* the
         # optional setpoint write so a set_temperature failure can't leave us
@@ -2163,9 +2773,14 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
 
         if self.target_temperature is not None:
             try:
-                await self.send("climate", "set_temperature", {"entity_id": self.entity_id,
-                     "temperature": self.target_temperature})
+                # (#1396) capped at the unit's range, sent directly
+                sent = await self.sp_send_capped(
+                    "climate", self.entity_id, self.target_temperature)
+                self._sp_commit("climate", self.entity_id,
+                                self._sp_capped(self.entity_id, self.target_temperature),
+                                bool(sent))
             except Exception as e:
+                self._sp_pending = None
                 # Non-fatal: the unit is running in the right mode, only the
                 # comfort setpoint didn't take. Stay ACTIVE.
                 _LOGGER.warning(
@@ -2196,8 +2811,14 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
             if elapsed < self.min_on_seconds:
                 return
 
+        # (#1081) the setpoint the unit had goes back BEFORE it is turned off:
+        # while it runs its setpoint can be read and written. A failed or
+        # withheld write keeps the memo; the coordinator's sweep tries again.
+        await self.sp_restore("setpoint restored")
         try:
-            await self.send("climate", "set_hvac_mode", {"entity_id": self.entity_id, "hvac_mode": "off"})
+            if not await self.send("climate", "set_hvac_mode",
+                                   {"entity_id": self.entity_id, "hvac_mode": "off"}):
+                return   # (#1409) withheld: still on, so still believed on
             self._status.state = DeviceState.IDLE
             self._status.current_consumption_w = 0.0
             self._status.allocated_power_w = 0.0
@@ -2212,13 +2833,16 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
     async def adjust_power(self, available_watts: float) -> float:
         # Climate devices are on/off only — no proportional adjustment.
         if self.is_active:
-            return self.rated_power
+            return self.get_current_consumption()
         return 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         d = super().to_dict()
         d.update({
             "hvac_mode": self.hvac_mode,
+            # (#1323) what the user picked, and the outlook the season reads
+            "hvac_setting": self.hvac_setting,
+            "outdoor_outlook_c": self.outdoor_outlook_c,
             "target_temperature": self.target_temperature,
         })
         return d
@@ -2331,10 +2955,27 @@ class CurrentControlDevice(ControllableDevice):
         self.charging_status_entity: str = ""
         self.service_param_name: str = "current"  # Overridden per integration (#82)
         self.service_device_id: Optional[str] = None  # For Easee/Zaptec device_id
+        # (#1376) True once SEM could tell whether ``charger_service`` sets a
+        # whole site's current (``_settle_charger_service``)
+        self._charger_service_settled: bool = False
         # (#1054) static fields the current service needs beside the amps —
         # e.g. a service that takes the box's own name in a name field.
         # Set from the ``ev_charger_service_data`` the crawler offered.
         self.service_extra_data: Dict[str, Any] = {}
+        # (#1015) Phases set by one current per phase. Wired by the builder
+        # (``wire_phase_service``) when the charger's integration offers such
+        # a service; ``phase_target`` is the phase choice the sequencer made
+        # (None = never asked, so the plain current service is used and
+        # nothing changes for this charger).
+        self.phase_service: Optional[str] = None
+        self.phase_fields: tuple = ()
+        self.phase_readback_entity: Optional[str] = None
+        self.phase_target: Optional[int] = None
+        self._phase_written: Optional[int] = None
+        # The charger's OWN limit caps the per-phase one. True only while SEM
+        # knows it stands at the maximum; any stop or plain write clears it,
+        # and the next per-phase write restores it.
+        self._own_limit_lifted: bool = False
         self.needs_pilot_cycle: bool = False  # True = disable/enable cycle for session start
         self.global_services: bool = True  # True = services don't need entity_id (KEBA-style)
         # Start/stop control — per-integration (#82)
@@ -2610,7 +3251,18 @@ class CurrentControlDevice(ControllableDevice):
     def _zero_amps_would_lock(self) -> bool:
         """(#976) A 0 A write here parks a limit the charge point keeps —
         it is not a pause. Unset means unknown → treated as a pause."""
-        return bool(getattr(self, "zero_amps_parks_a_limit", False))
+        if bool(getattr(self, "zero_amps_parks_a_limit", False)):
+            return True
+        # (#1015) Phases set by one current per phase: the charger's own
+        # limit caps the per-phase one, so 0 A parked there outlives the
+        # stop — the next start sets only the per-phase limit and the car
+        # gets nothing. The stop is the charger's own stop.
+        return self._phases_by_current()
+
+    def _phases_by_current(self) -> bool:
+        """The per-phase service is this charger's current control now."""
+        return (isinstance(getattr(self, "phase_service", None), str)
+                and getattr(self, "phase_target", None) in (1, 3))
 
     def can_stop_charging(self) -> bool:
         """Whether SEM has ANY mechanism that can actually open the contactor.
@@ -2711,6 +3363,8 @@ class CurrentControlDevice(ControllableDevice):
         self._status.allocated_power_w = 0.0
         self._current_setpoint = 0.0
         self._last_write_at = 0.0  # #392: reset heartbeat tracker on full stop
+        # (#1015) after any stop the next start restores the charger's limit
+        self._own_limit_lifted = False
 
     async def adjust_power(self, available_watts: float) -> float:
         if not self.is_active:
@@ -2792,9 +3446,207 @@ class CurrentControlDevice(ControllableDevice):
                     pass
         return eff
 
+    # ── (#1015) phases set by one current per phase ─────────────────────
+
+    def _phase_shape_pending(self) -> bool:
+        """A phase choice was made that the wire has not seen yet."""
+        return (bool(self.phase_service) and self.phase_target in (1, 3)
+                and self._phase_written != self.phase_target)
+
+    def _phase_command(self, current: float):
+        """(domain, service, data) for ``current`` on the chosen phases, or
+        None when this charger does not set phases by current, no choice was
+        made yet, or ``current`` is a stop (a stop is never three zeros —
+        a limit a box keeps would lock it, #976)."""
+        if not self.phase_service or self.phase_target not in (1, 3):
+            return None
+        from ..coordinator.ev_phases import phase_currents
+        amps = phase_currents(current, self.phase_target)
+        if amps is None or len(self.phase_fields) != 3:
+            return None
+        domain, service = str(self.phase_service).split(".", 1)
+        data = dict(zip(self.phase_fields, amps, strict=True))
+        if self.service_device_id:
+            data["device_id"] = self.service_device_id
+        return domain, service, data
+
+    async def _send_phase_shape(self, current: float) -> bool:
+        """Send the per-phase currents through the one seam."""
+        cmd = self._phase_command(current)
+        if cmd is None:
+            return False
+        # The shape FIRST: it is the tighter limit. Only once it stands is
+        # the charger's own limit raised to the maximum — never the other
+        # way round, and never alone: a shape that was withheld or failed
+        # leaves the charger's own limit exactly as it was.
+        sent = await self.send(*cmd, why=f"{self.phase_target}-phase by current")
+        if not sent:
+            return False
+        self._phase_written = self.phase_target
+        self._settle_charger_service()
+        if not self._own_limit_lifted and self.charger_service:
+            # The charger's own limit was SEM's control before, and a stop
+            # or anything else may have lowered it since. It caps the
+            # per-phase limit, so it is restored whenever SEM cannot be sure.
+            domain, service = self.charger_service.split(".", 1)
+            lift = {**(self.service_extra_data or {}),
+                    self.service_param_name: float(round(self.max_current))}
+            if self.service_device_id:
+                lift["device_id"] = self.service_device_id
+            self._own_limit_lifted = bool(await self.send(
+                domain, service, lift,
+                why="restore the charger limit — phases by current"))
+        return True
+
+    async def switch_phases(self, phases: int) -> bool:
+        """(#1015) Put the charger on ``phases`` (1 or 3) by per-phase
+        currents. True when the command went to hardware; False when it was
+        withheld (observer mode) or this charger cannot do it. The amps are
+        the minimum: the sequencer switches with the charge stopped, and the
+        next current command carries the same shape at its own value."""
+        if not self.phase_service or phases not in (1, 3):
+            return False
+        self.phase_target = int(phases)
+        amps = float(round(self.min_current))
+        sent = await self._send_phase_shape(amps)
+        if sent:
+            # a real current write: the next command is compared with it
+            self._current_setpoint = amps
+            self._last_write_at = time.monotonic()
+        return sent
+
+    def phase_readback(self) -> Optional[int]:
+        """Phases the box reports it took (1 or 3), or None when that cannot
+        be read. None is "could not read", never "not switched"."""
+        if not self.phase_readback_entity:
+            return None
+        st = self.hass.states.get(self.phase_readback_entity)
+        if st is None:
+            return None
+        from ..consts.role_lexicon import PHASE_READBACK_ATTR_ENDINGS
+        from ..coordinator.ev_phases import phases_from_readback
+        return phases_from_readback(getattr(st, "attributes", None),
+                                    PHASE_READBACK_ATTR_ENDINGS)
+
+    #: (#1407) How long a found (or not found) set of phase sensors is kept
+    #: before the registry is asked again: an integration that loads late,
+    #: or a sensor the user turns on or off, is seen within this time.
+    PHASE_LEGS_FOUND_S = 600.0
+    PHASE_LEGS_MISSING_S = 60.0
+
+    def _own_device_ids(self, reg) -> List[str]:
+        """(#1407) The registry devices of this charger's own entities: the
+        devices of its control, start/stop, status, power and offer
+        entities, then the box's service device last (on some brands that
+        is a whole site, #1376). Only entities this charger is set up with."""
+        ids: List[str] = []
+        for eid in (self.current_entity_id, self.start_stop_entity,
+                    self.charging_status_entity, self.power_entity_id,
+                    self.current_sensor_entity_id, self.entity_id):
+            ent = reg.async_get(eid) if isinstance(eid, str) and eid else None
+            dev = getattr(ent, "device_id", None)
+            if isinstance(dev, str) and dev and dev not in ids:
+                ids.append(dev)
+        sdid = getattr(self, "service_device_id", None)
+        if isinstance(sdid, str) and sdid and sdid not in ids:
+            ids.append(sdid)
+        return ids
+
+    def _phase_leg_entities(self) -> Optional[tuple]:
+        """(#1407) This charger's own per-phase current sensors (phase 1, 2,
+        3), or None when its device has no such three. Kept for a while,
+        then asked again, so a sensor that comes or goes is followed."""
+        now = time.monotonic()
+        if now < getattr(self, "_phase_legs_until", 0.0):
+            return getattr(self, "_phase_legs", None)
+        found = None
+        try:
+            if self.hass is not None:
+                from homeassistant.helpers import entity_registry as er
+                from ..hardware_detection import phase_current_legs
+                reg = er.async_get(self.hass)
+                for dev_id in self._own_device_ids(reg):
+                    found = phase_current_legs(
+                        er.async_entries_for_device(reg, dev_id))
+                    if found:
+                        break
+        except Exception:  # noqa: BLE001 — not found is "cannot read", asked again
+            _LOGGER.debug("%s: phase current sensors not found", self.name,
+                          exc_info=True)
+            found = None
+        self._phase_legs = found
+        self._phase_legs_until = now + (
+            self.PHASE_LEGS_FOUND_S if found else self.PHASE_LEGS_MISSING_S)
+        return found
+
+    def phase_leg_currents(self, others=()) -> Optional[List[float]]:
+        """(#1407) The current the charger measures on each phase, in A —
+        whoever runs the charge, SEM or another system. None when the box
+        has no such sensors or one of them gives no number: a missing phase
+        may be the one the car uses. None too when one of ``others`` (the
+        other chargers) reads one of the same sensors: a reading two
+        chargers share says nothing about either (class 52)."""
+        legs = self._phase_leg_entities()
+        if not legs or self.hass is None:
+            return None
+        for other in others or ():
+            reader = getattr(other, "_phase_leg_entities", None)
+            theirs = reader() if callable(reader) else None
+            if theirs and set(theirs) & set(legs):
+                return None
+        from ..coordinator.units import current_state_to_amps
+        out: List[float] = []
+        for eid in legs:
+            amps = current_state_to_amps(self.hass.states.get(eid))
+            if amps is None:
+                return None
+            out.append(amps)
+        return out
+
+    def _settle_charger_service(self) -> None:
+        """(#1376) Before a write through ``charger_service``: is it a whole
+        site's current limit (a service whose only current field is the
+        site's, ``available_current``)? Then it is taken
+        off and the charger's own current number is written instead — SEM
+        never writes a site's limit (#804). The builder asks first; a
+        service whose fields Home Assistant cannot tell yet (its
+        services.yaml is read after start) is asked here, at each write,
+        until it can tell — then never again."""
+        if getattr(self, "_charger_service_settled", False) or not self.charger_service:
+            return
+        from ..hardware_detection import refuse_site_limit_service
+        try:
+            known = refuse_site_limit_service(self.hass, self, self.name)
+        except Exception:  # noqa: BLE001 — unknown: asked again next write
+            _LOGGER.debug("%s: charger service check failed", self.name,
+                          exc_info=True)
+            return
+        self._charger_service_settled = known is not None
+
+    def _select_amp_option(self, entity_id: str, amps: float) -> str:
+        """(HA forum, a cloud charger) a current select may offer only some
+        steps (8, 10, 12 … A or "16 A"): the largest offered option at or
+        below ``amps`` — never above what SEM asked for. When the select's
+        options cannot be read, or none is at or below, the plain amp string
+        as before (the write then says whether the charger takes it)."""
+        plain = str(int(amps))
+        state = self.hass.states.get(entity_id) if entity_id else None
+        options = (state.attributes.get("options") if state is not None else None) or []
+        best: tuple[float, str] | None = None
+        for opt in options:
+            digits = "".join(ch for ch in str(opt) if ch.isdigit() or ch == ".")
+            try:
+                value = float(digits)
+            except ValueError:
+                continue
+            if value <= amps + 1e-9 and (best is None or value > best[0]):
+                best = (value, str(opt))
+        return best[1] if best is not None else plain
+
     async def _set_current(self, current: float) -> float:
         """Set charging current via entity or service."""
         current = round(current, 0)
+        self._settle_charger_service()
 
         # (#545, reopened 2026-08-08) Min is a floor, enforced at the ONE
         # emit seam: the start ladder offered 6/8/9 A below a configured
@@ -2823,6 +3675,8 @@ class CurrentControlDevice(ControllableDevice):
             abs(current - self._current_setpoint) < 1.0
             and self.is_active
             and (now - self._last_write_at) < self.watchdog_refresh_interval_s
+            # (#1015) the same amps on another phase count is a new command
+            and not self._phase_shape_pending()
         ):
             return self._status.current_consumption_w
 
@@ -2852,6 +3706,9 @@ class CurrentControlDevice(ControllableDevice):
         # accepted — a lockout, not a pause (a charge point was left that way
         # on 18.09). The builder marks such entities; the stop is the
         # start/stop switch, and a 0 A write never leaves here.
+        if current <= 0 and self._phases_by_current():
+            # (#1015) not a write at all: the charger's own stop ends it
+            return self._status.current_consumption_w
         if current <= 0 and self._zero_amps_would_lock():
             if not getattr(self, "_zero_refused_logged", False):
                 self._zero_refused_logged = True
@@ -2895,7 +3752,12 @@ class CurrentControlDevice(ControllableDevice):
             elif _entity_svc_domain == "select":
                 # Amps exposed as a select: options are amp strings.
                 target = self.current_entity_id or self.charger_service_entity_id
-                await self.send("select", "select_option", {"entity_id": target, "option": str(int(current))})
+                await self.send("select", "select_option",
+                                {"entity_id": target, "option": self._select_amp_option(target, current)})
+            elif self._phase_command(current) is not None:
+                # (#1015) one current per phase: the phase choice and the
+                # amps are ONE write. Never for a stop — see _phase_command.
+                await self._send_phase_shape(current)
             elif self.charger_service:
                 # Service-based control — param name varies per integration (#82)
                 domain, service = self.charger_service.split(".", 1)
@@ -2907,10 +3769,24 @@ class CurrentControlDevice(ControllableDevice):
                 # Pass entity_id only if service requires it (non-global services)
                 elif self.charger_service_entity_id and not self.global_services:
                     service_data["entity_id"] = self.charger_service_entity_id
+                # (#1015) the charger's own limit is no longer known to stand
+                # at the maximum
+                self._own_limit_lifted = False
                 await self.send(domain, service, service_data)
             elif self.current_entity_id:
                 # Number entity control
                 await self.send("number", "set_value", {"entity_id": self.current_entity_id, "value": current})
+            elif getattr(self, "_site_service_refused", False) and not (
+                    self.start_stop_entity or self.start_service
+                    or self.stop_service or getattr(self, "charge_mode_entity", None)):
+                # (#1376) its only control was a whole site's limit, taken
+                # off after the build: nothing here can act. Said as a
+                # failed write (the Repair at three), never claimed as set —
+                # the builder's gate skips such a charger when it can tell.
+                raise RuntimeError(
+                    "its saved current service sets a whole site's limit, which "
+                    "SEM does not write, and it has no current control of its "
+                    "own (#1376)")
 
             self._clear_actuation_failure()
 
@@ -3252,7 +4128,7 @@ class CurrentControlDevice(ControllableDevice):
             return None
         st = self.hass.states.get(sensor)
         try:
-            target = float(st.state)
+            target = finite_float(st.state)
         except (AttributeError, TypeError, ValueError):
             return None
         if target > 0 and target > float(session_kwh):
@@ -3268,7 +4144,7 @@ class CurrentControlDevice(ControllableDevice):
             return None
         st = self.hass.states.get(sensor)
         try:
-            return float(st.state)
+            return finite_float(st.state)
         except (AttributeError, TypeError, ValueError):
             return None
 
@@ -3537,7 +4413,7 @@ class CurrentControlDevice(ControllableDevice):
                     "unknown", "unavailable", None, "",
                 ):
                     try:
-                        armed = float(st.state) > 0
+                        armed = finite_float(st.state) > 0
                     except (ValueError, TypeError):
                         armed = False
         if not armed:
@@ -3903,6 +4779,8 @@ class CurrentControlDevice(ControllableDevice):
         explicit ``keba.disable`` call (v1.6.3 PROD soak regression).
         """
         stop_method = None
+        # (#1015) after any stop the next start restores the charger's limit
+        self._own_limit_lifted = False
         try:
             if self.stop_service:
                 domain, service = self.stop_service.split(".", 1)
@@ -4102,6 +4980,31 @@ class CurrentControlDevice(ControllableDevice):
         return d
 
 
+class BandedCurrentLoad(ComfortBandMixin, CurrentControlDevice):
+    """(#1344) A LOAD (not a car) that SEM drives by amperes, with the
+    comfort band. The load card shows Keep at / Extra from surplus / Run
+    now past for every load, and the registry stores them; an ampere-driven
+    load had no band to read them, so they did nothing. Its own class, so a
+    charger never gains a band: only the registry's load path builds it.
+    A heater rung (too cold, Keep at in its planned hour) asks for its full
+    power: the maximum current on every phase."""
+
+    def heater_full_w(self) -> float:
+        """The watts of its maximum current — what a band run is sent."""
+        return float(self.max_current) * float(self.phases) * float(self.voltage)
+
+    @property
+    def target_stale(self) -> bool:
+        """A band run wants the full current, but the load still holds the
+        smaller one it had while it followed the sun. Layer 3 then writes
+        the run's power once."""
+        if not self.is_active:
+            return False
+        if self.comfort_state not in ("forced", "willing"):
+            return False
+        return float(self._status.allocated_power_w or 0.0) < self.heater_full_w() - 1.0
+
+
 class SetpointDevice(ControllableDevice):
     """Numerical setpoint device (heat pump temperature, battery charge).
 
@@ -4141,6 +5044,8 @@ class SetpointDevice(ControllableDevice):
         self.boost_offset = boost_offset
         self._boosted = False
         self._min_power_change_interval = min_power_change_interval
+        #: (#1409) what the last boost write got: sent / refused / withheld / failed
+        self.boost_answer: Optional[str] = None
 
     @property
     def device_type(self) -> DeviceType:
@@ -4152,7 +5057,23 @@ class SetpointDevice(ControllableDevice):
 
         target = min(self.max_setpoint, self.normal_setpoint + self.boost_offset)
         try:
-            await self.send("climate", "set_temperature", {"entity_id": self.climate_entity_id, "temperature": target})
+            # (#1081) remembers the setpoint the unit shows before SEM moves it
+            self.boost_answer = None
+            sent = await self.sp_write_target("climate", self.climate_entity_id,
+                                              target, purpose="boost")
+            if not sent:
+                if self.sp_refused_for(self.climate_entity_id, "boost"):
+                    # (#1396) the unit refused it: not boosted, and the next
+                    # try waits — no error line every cycle
+                    self.boost_answer = "refused"
+                    self._status.state = DeviceState.ERROR
+                    self._status.error_message = "setpoint refused by the unit"
+                else:
+                    self.boost_answer = "withheld"
+                # (#1409) refused, or withheld (observer): nothing moved, so
+                # nothing is claimed
+                return 0.0
+            self.boost_answer = "sent"
             self._boosted = True
             self._status.state = DeviceState.ACTIVE
             self._status.current_consumption_w = self.rated_power
@@ -4163,24 +5084,34 @@ class SetpointDevice(ControllableDevice):
             _LOGGER.info("Boosted %s setpoint to %.1f", self.name, target)
             return self.rated_power
         except Exception as e:
+            self.boost_answer = "failed"
             _LOGGER.error("Failed to boost %s: %s", self.name, e)
             self._status.state = DeviceState.ERROR
             self._status.error_message = str(e)
             return 0.0
 
     async def deactivate(self) -> None:
-        if not self.climate_entity_id or not self._boosted:
+        # (#1081) a memo outlives a restart that reset ``_boosted``
+        if not self.climate_entity_id or not (self._boosted or self._sp_memo):
             return
 
         try:
-            await self.send("climate", "set_temperature", {"entity_id": self.climate_entity_id, "temperature": self.normal_setpoint})
+            # (#1081) the setpoint the unit had, not the configured one; the
+            # configured one only when nothing was remembered
+            outcome = await self.sp_restore("setpoint restored")
+            if outcome == "none":
+                if not await self.sp_send_capped(  # (#1396) capped, direct
+                        "climate", self.climate_entity_id, self.normal_setpoint):
+                    return   # (#1409) withheld: the boost still stands
+            elif outcome in ("unreadable", "withheld", "failed"):
+                return   # the memo stays; the coordinator's sweep tries again
             self._boosted = False
             self._status.state = DeviceState.IDLE
             self._status.current_consumption_w = 0.0
             self._status.allocated_power_w = 0.0
             self._status.last_deactivated = datetime.now()
             self._last_deactivated = self._status.last_deactivated  # (#644) unified clock
-            _LOGGER.info("Restored %s setpoint to %.1f", self.name, self.normal_setpoint)
+            _LOGGER.info("Restored %s setpoint (%s)", self.name, outcome)
         except Exception as e:
             _LOGGER.error("Failed to restore %s setpoint: %s", self.name, e)
             self._status.state = DeviceState.ERROR
@@ -4191,7 +5122,7 @@ class SetpointDevice(ControllableDevice):
         if not self._is_power_change_allowed():
             return self._status.current_consumption_w
         if self.is_active:
-            return self.rated_power
+            return self.get_current_consumption()
         return 0.0
 
     def to_dict(self) -> Dict[str, Any]:
@@ -4280,7 +5211,9 @@ class ScheduleDevice(ControllableDevice):
             return 0.0
 
         try:
-            await self.send("homeassistant", "turn_on", {"entity_id": self.entity_id})
+            if not await self.send("homeassistant", "turn_on",
+                                   {"entity_id": self.entity_id}):
+                return 0.0   # (#1409) withheld: the run did not start
             self._started = True
             self._start_time = datetime.now()
             self._status.state = DeviceState.ACTIVE
@@ -4297,6 +5230,15 @@ class ScheduleDevice(ControllableDevice):
             self._status.error_message = str(e)
             return 0.0
 
+    def can_deactivate(self) -> bool:
+        """(#1335) A started appliance run is not interrupted — ``deactivate``
+        ignores it. Say so here, where the load walk asks, so the deficit
+        stop frees the power from the next load up instead of counting on a
+        stop that will not happen."""
+        if self._started:
+            return False
+        return super().can_deactivate()
+
     async def deactivate(self) -> None:
         # Scheduled devices generally should not be interrupted once started
         # Only deactivate if not yet started
@@ -4310,7 +5252,7 @@ class ScheduleDevice(ControllableDevice):
 
     async def adjust_power(self, available_watts: float) -> float:
         if self._started:
-            return self.rated_power
+            return self.get_current_consumption()
         return 0.0
 
     def clear_schedule(self) -> None:
@@ -4422,3 +5364,57 @@ def surplus_device_from_spec(
 from .power_setpoint import (  # noqa: E402,F401
     PowerSetpointDevice, device_class_for_control,
 )
+from ..coordinator.units import finite_float
+
+
+#: (#1381, charger owner S4) entries kept in a device's command ledger
+LEDGER_KEEP = 40
+
+
+def prepare_command(self: Any, domain: str, service: str, payload: dict,
+                    *, undo: bool = False) -> Optional[dict]:
+    """(#1381) The ledger entry for a write about to go out: the entity's
+    state now, who asked, and whether SEM owes it back. Never raises."""
+    try:
+        prior = None
+        entity = payload.get("entity_id")
+        if isinstance(entity, str):
+            try:
+                st = self.hass.states.get(entity)
+                prior = getattr(st, "state", None)
+            except Exception:  # noqa: BLE001 — a missing state is no prior
+                prior = None
+            if not isinstance(prior, (str, int, float)) or isinstance(prior, bool):
+                prior = None
+        yielded = getattr(self, "external_yield", False) is True
+        return {
+            "domain": domain, "service": service, "data": dict(payload),
+            "prior": prior, "at": time.time(),
+            "source": "hand_back" if undo else str(
+                getattr(self, "command_source", "") or ""),
+            "klass": 1 if undo else int(getattr(self, "command_klass", 0) or 0),
+            # SEM wrote to a charger it does not steer: the write is owed
+            # back. Only the guard's stop reaches hardware that way (the
+            # hand-back itself and the failsafe are not owed).
+            "owed": bool(yielded and not undo
+                         and getattr(self, "phase_guard_override", False) is True
+                         and service != "set_failsafe"),
+        }
+    except Exception:  # noqa: BLE001 — recording never blocks a write
+        _LOGGER.debug("command ledger prepare failed", exc_info=True)
+        return None
+
+
+def commit_command(self: Any, entry: Optional[dict]) -> None:
+    """Append a write that returned to the device's ledger. Never raises."""
+    if entry is None:
+        return
+    try:
+        book = getattr(self, "command_ledger", None)
+        if not isinstance(book, list):
+            book = []
+            self.command_ledger = book
+        book.append(entry)
+        del book[:-LEDGER_KEEP]
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("command ledger record failed", exc_info=True)

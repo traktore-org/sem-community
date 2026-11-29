@@ -19,7 +19,9 @@ from .charger_types import (
     FleetContext,
     FleetCycleState,
 )
-from .ev_availability import charger_state, has_plug_sensor
+from .ev_availability import (
+    charger_power_known, charger_power_raw_w, charger_state, has_plug_sensor,
+)
 from .plan_verdict import NO_OPINION, PlanVerdict
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
@@ -28,39 +30,43 @@ if TYPE_CHECKING:  # pragma: no cover — type-only
 
 
 def _battery_may_assist_ev(config, charger_cfg=None) -> bool:
-    """(#778/#885) Resolve the EV-assist permission for ONE charger.
+    """(#778/#885/#1381/#1440) May the house battery help THIS charger's car?
 
-    Two levels, ANDed, because they answer different questions:
-
-    * **install** (#778) — may the battery be spent on cars at all?
-      ``battery_mode: off`` means SEM is hands-off that battery entirely.
-      UNSET resolves to True: the battery already assists the car when the
-      #537 surplus gate passes, and defaulting it off would silently remove
-      a working feature.
-    * **per charger** (#885) — may it be spent on *this* one? Rule, 31.08:
-      *"on every individual device there is a setting whether it will charge
-      with battery or not, and the same on the charger — therefore not every
-      charger has to be activated."* Loads have had a per-device opt-in since
-      #620 (``battery_assist_enabled`` / ``battery_eligible_overnight``);
-      chargers had a single fleet-wide switch, so a two-charger install could
-      not say "the garage may, the guest charger may not".
-
-    The per-charger key can only RESTRICT — it never overrides an install
-    that said no. Fail-closed, and it keeps one rule ("both must agree")
-    instead of a precedence table nobody can predict. UNSET inherits the
-    install answer, so nothing changes for anyone who has not asked.
+    ONE reader: the charger's own battery switch (``battery_help_of`` — the
+    stored strategy for the four sun modes, the remembered switch for Now
+    and Off, and a per-charger "never" ``ev_battery_may_assist: False``
+    always off). Until #1440 this read only the legacy key, which reads
+    yes when unset, so the switch on the card was not part of the answer:
+    the thin-sun rule always concluded "the battery pays" and waited.
+    ``battery_mode: off`` still means SEM is hands-off the battery
+    entirely, so no car gets it then.
     """
-    from ..consts.battery_permissions import effective_permissions, may_assist_ev
+    from ..consts.ev_charge_modes import battery_help_of
+    mode = str(config.get("battery_mode") or "auto").lower()
+    if mode == "off":
+        return False
+    if isinstance(charger_cfg, Mapping):
+        return bool(battery_help_of(charger_cfg))
+    return True
 
-    mode = (config.get("battery_mode") or "auto")
-    stored = config.get("battery_permissions") or {}
-    if not may_assist_ev(mode, effective_permissions(mode, stored)):
+
+def _battery_boost_allowed(config, charger_cfg=None) -> bool:
+    """(#1025/#1440) May the user's one-off battery boost feed this car?
+
+    A boost is an explicit command ("into the car down to N %"), so it is
+    refused only by the per-charger "never" (``ev_battery_may_assist:
+    False``) and by ``battery_mode: off`` — not by the battery switch,
+    which governs what SEM does on its own.
+    """
+    mode = str(config.get("battery_mode") or "auto").lower()
+    if mode == "off":
         return False
     if isinstance(charger_cfg, Mapping):
         per_charger = charger_cfg.get("ev_battery_may_assist")
         if per_charger is not None:
             return bool(per_charger)
     return True
+
 
 def build_charger_view(
     fleet_state: FleetCycleState,
@@ -73,6 +79,7 @@ def build_charger_view(
     target_soc: Optional[float] = None,
     deadline_amps: int = 0,
     top_up_amps: int = 0,
+    departure_floor: bool = False,
     plan: PlanVerdict = NO_OPINION,
     solar_committed_w: float = 0.0,
     assist_committed_w: float = 0.0,
@@ -83,6 +90,8 @@ def build_charger_view(
     hardware_max_a: Optional[float] = None,
     wpa_table: Optional[Mapping[int, float]] = None,
     redirect_allowed: bool = True,
+    active_phases: Optional[int] = None,
+    thin_sun: Any = None,
 ) -> ChargerView:
     """Construct a ChargerView from a per-cycle FleetCycleState +
     per-charger overrides.
@@ -171,6 +180,11 @@ def build_charger_view(
         connected=connected,
         charging=charging,
         plug_known=plug_known,
+        # (#1422) a dark sensor's 0 W is no reading: the reconciler must
+        # not take it for a stopped charger
+        power_known=charger_power_known(charger_id, power_reading),
+        # (#1425) the read the median has not followed yet
+        power_raw_w=charger_power_raw_w(charger_id, power_reading),
     )
 
     ce = ChargerEnergy(charger_id=charger_id, day_kwh=daily_ev_kwh)
@@ -221,7 +235,9 @@ def build_charger_view(
         grid_import_known=not bool(
             getattr(power_reading, "grid_power_unavailable", False)),
         is_night=fleet_state.is_night,
-        tariff_level=fleet_state.tariff_level,
+        # (#1417) a charger on its own tariff reads its own level
+        tariff_level=(getattr(fleet_state, "charger_tariff_levels", None) or {}).get(
+            str(charger_id), fleet_state.tariff_level),
         # (#747) the peak posture rides the one-place thread.
         peak_state=getattr(fleet_state, "peak_state", "normal"),
         # (#864) so does the slot-budget allowance.
@@ -329,6 +345,15 @@ def build_charger_view(
             if _fleet_val is not None:
                 cfg_resolved[_key] = _fleet_val
 
+    # (#1412) A charger that changes phases has no fixed phase count: the
+    # count SEM set, or measured, is the one this cycle's amps run on.
+    # ``decide()`` priced the minimum current at the configured count, so
+    # after a switch to one phase it still asked the sun for 4140 W to
+    # start a 1380 W charge. Unknown (None) keeps the configured count.
+    if (active_phases in (1, 3)
+            and cfg_resolved.get("ev_phase_switching_enabled", False)):
+        cfg_resolved["ev_phases"] = int(active_phases)
+
     # ``hardware_max_a`` is the adapter's ``max_current_a`` — the SAME
     # value the adapter clamps every command to, and the only ceiling
     # that is true regardless of whether anyone filled in a config key.
@@ -349,6 +374,12 @@ def build_charger_view(
         if _hw is not None and _hw > 0:
             _cfg_max = cfg_resolved.get("ev_max_current")
             try:
+                if _cfg_max is not None and float(_cfg_max) > _hw:
+                    # (#1376) The charger's own limit is lower than what
+                    # was asked of it: keep the asked number, so the
+                    # reason can say who holds the line (the entity's max
+                    # may be a placeholder: the text only asks to check).
+                    cfg_resolved["hardware_limited_from_a"] = int(float(_cfg_max))
                 _hw = min(_hw, float(_cfg_max)) if _cfg_max is not None else _hw
             except (TypeError, ValueError):
                 pass
@@ -365,9 +396,12 @@ def build_charger_view(
         target_soc=target_soc,
         deadline_amps=deadline_amps,
         top_up_amps=top_up_amps,
+        departure_floor=bool(departure_floor),
         night_deliverable_kwh=night_deliverable_kwh,
         soc_ceiling_reached=soc_ceiling_reached,
         ev_priority=ev_priority,
         wpa_table=dict(wpa_table or {}),
         redirect_allowed=bool(redirect_allowed),
+        # (#1411) None = not evaluated: the view's own default says no
+        **({} if thin_sun is None else {"thin_sun": thin_sun}),
     )

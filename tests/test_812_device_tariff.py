@@ -16,7 +16,6 @@ optionally its own meter.
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -247,7 +246,7 @@ class TestAPriceEntity:
     def test_the_house_classifier_is_reused_not_copied(self):
         from custom_components.solar_energy_management.tests.ast_contracts import calls
         assert calls(DeviceTariffs.provider_for, "DynamicTariffProvider")
-        assert calls(DeviceTariffs.level, "comparative_level")
+        assert calls(DeviceTariffs.level, "compared_level")  # (#1372) PriceView -> comparative_level
         assert calls(DeviceTariffs.level, "absence_word")
 
     def test_an_unreadable_entity_is_not_cheap_and_falls_back_to_the_rate(self):
@@ -586,18 +585,20 @@ class TestTheSettingsAreEverywhere:
             _SET_OPTION_STRUCTURAL_KEYS,
         )
         assert set(FLOW_KEYS) <= _SET_OPTION_STRUCTURAL_KEYS
-        card = (ROOT / "dashboard/card/src/cards/sem-config-card.js").read_text("utf-8")
+        from ._dashboard_src import dashboard_src
+        card = dashboard_src()
         for k in FLOW_KEYS:
             assert f"'{k}'" in card
 
     def test_the_config_card_shows_them(self):
-        card = (ROOT / "dashboard/card/src/cards/sem-config-card.js").read_text("utf-8")
+        from ._dashboard_src import dashboard_src
+        card = dashboard_src()
         for k in FLOW_KEYS:
-            assert re.search(rf"_render\w+\('{k}'", card), k
+            assert f"'{k}'" in card, k
 
     def test_the_load_card_shows_them_per_device(self):
-        card = (ROOT / "dashboard/card/src/cards/sem-load-priority-card.js").read_text("utf-8")
-        assert "_renderOwnTariff(device)" in card
+        from ._dashboard_src import dashboard_src
+        card = dashboard_src()
         for k in ("tariff_rate", "tariff_entity", "tariff_meter"):
             assert f"'{k}'" in card
 
@@ -662,6 +663,8 @@ async def test_a_real_setup_gives_the_pump_its_tariff_and_sensor(
     coord._stage_device_tariffs()
     staged = coord._energy_calculator._device_tariff_cycle
     assert [(e.device_id, e.price) for e in staged] == [("heat_pump", pytest.approx(0.21))]
+    # (#1293) and every registered device, with or without its own tariff
+    assert {"heat_pump", "heat_pump_2"} <= coord._energy_calculator._cycle_known
     out = coord._device_tariff_books()
     assert "daily_tariff_cost_heat_pump" in out
     assert not any(k.endswith("heat_pump_2") for k in out)

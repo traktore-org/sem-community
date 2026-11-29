@@ -43,21 +43,19 @@
       },
       "hardware": {
         "title": "Sprzęt",
-        "description": "Ostatni krok! SEM automatycznie wykrył encję sterowania rozładowaniem Twojego falownika: {discharge_entity}\n\nZostaw opcję pulpitu WŁĄCZONĄ, a SEM zbuduje dla Ciebie swój pulpit Lovelace. **Uwaga: około 5 sekund po zakończeniu instalacji Home Assistant uruchomi się ponownie.**\n\nWszystko inne — w tym Twój limit szczytowy sieci — używa bezpiecznych wartości domyślnych, które możesz zmienić zaraz po konfiguracji: limit szczytowy suwakiem na karcie **Sterowanie**, wszystko inne na karcie **Konfiguracja** pulpitu SEM — w tym ładowarki EV, pompę ciepła, taryfę i strefy baterii.",
+        "description": "Ostatni krok! SEM automatycznie wykrył encję sterowania rozładowaniem Twojego falownika: {discharge_entity}\n\nZostaw opcję pulpitu WŁĄCZONĄ, a SEM zbuduje dla Ciebie swój pulpit Lovelace. **Uwaga: około 5 sekund po zakończeniu instalacji Home Assistant uruchomi się ponownie.**\n\nWszystko inne — w tym Twój limit szczytowy sieci — używa bezpiecznych wartości domyślnych, które możesz zmienić zaraz po konfiguracji: limit szczytowy na ekranie **Urządzenia**, wszystko inne na ekranie **System** pulpitu SEM — w tym ładowarki EV, pompę ciepła, taryfę i strefy baterii.",
         "data": {
           "battery_capacity_kwh": "Pojemność baterii domowej (kWh)",
-          "generate_dashboard_on_install": "Wygeneruj teraz pulpit SEM (restartuje HA)",
-          "diagram_style": "Styl diagramu systemowego"
+          "generate_dashboard_on_install": "Wygeneruj teraz pulpit SEM (restartuje HA)"
         },
         "data_description": {
           "battery_capacity_kwh": "Całkowita użyteczna pojemność baterii domowej (NIE pojazdu EV) w kWh. Używana przez strategię ładowania opartą na prognozie do oszacowania, jak duży deficyt słoneczny bateria może zmostkować. Sprawdź specyfikację falownika.",
-          "generate_dashboard_on_install": "Gdy opcja jest włączona, SEM tworzy pulpit Lovelace natychmiast po zakończeniu tego kroku, a następnie ok. 5 s później restartuje Home Assistant, aby nowy pulpit stał się widoczny. Zawsze możesz uruchomić to ponownie ręcznie usługą solar_energy_management.generate_dashboard.",
-          "diagram_style": "Wybierz styl diagramu systemowego na karcie Strona główna. 'SEM' używa wbudowanego animowanego diagramu. 'K-Flow' używa karty K-Flow HACS (wymaga osobnej instalacji)."
+          "generate_dashboard_on_install": "Gdy opcja jest włączona, SEM tworzy pulpit Lovelace natychmiast po zakończeniu tego kroku, a następnie ok. 5 s później restartuje Home Assistant, aby nowy pulpit stał się widoczny. Zawsze możesz uruchomić to ponownie ręcznie usługą solar_energy_management.generate_dashboard."
         }
       },
       "reconfigure": {
         "title": "Rekonfiguracja Solar Energy Management",
-        "description": "Zaktualizuj ustawienia ładowarki EV i powiadomień",
+        "description": "Zaktualizuj ustawienia ładowarki EV i powiadomień{charger_note}",
         "data": {
           "ev_connected_sensor": "Status podłączenia EV",
           "ev_charging_sensor": "Status ładowania EV",
@@ -133,7 +131,7 @@
       },
       "pick_grid": {
         "title": "Wybierz licznik sieci",
-        "description": "SEM nie znalazł czujnika mocy sieci. Bez niego SEM nie wie, co kupujesz lub oddajesz.\n\nWybierz go poniżej albo naciśnij **Zatwierdź**, aby pominąć. Możesz ustawić go później w zakładce Konfiguracja.\n\nSłońce: {solar}. Bateria: {battery}.",
+        "description": "SEM nie znalazł czujnika mocy sieci. Bez niego SEM nie wie, co kupujesz lub oddajesz.\n\nWybierz go poniżej albo naciśnij **Zatwierdź**, aby pominąć. Możesz ustawić go później na ekranie System.\n\nSłońce: {solar}. Bateria: {battery}.",
         "data": {
           "grid_power_sensor": "Moc sieci"
         },
@@ -168,7 +166,7 @@
     "step": {
       "ev_charger": {
         "title": "Ładowarka EV",
-        "description": "Wskazówka: większość ustawień znajduje się teraz na pulpicie SEM → karta Konfiguracja (kolorowo, na żywo). Ten przepływ pozostaje dla instalacji bez pulpitu.\n\nSprawdź i zaktualizuj przypisania encji ładowarki EV. Pola SOC pojazdu są używane tylko wtedy, gdy podasz czujnik SOC akumulatora pojazdu.",
+        "description": "Wskazówka: większość ustawień znajduje się na pulpicie SEM: na ekranach Urządzenia i System. Ten przepływ pozostaje dla instalacji bez pulpitu.\n\nSprawdź i zaktualizuj przypisania encji ładowarki EV. Pola SOC pojazdu są używane tylko wtedy, gdy podasz czujnik SOC akumulatora pojazdu.",
         "data": {
           "ev_connected_sensor": "Status podłączenia EV",
           "ev_charging_sensor": "Status ładowania EV",
@@ -219,7 +217,6 @@
           "electricity_export_rate": "Stawka eksportu energii (za kWh)",
           "demand_charge_rate": "Stawka opłaty mocowej (CHF/kW/miesiąc)",
           "observer_mode": "Tryb obserwatora (tylko odczyt)",
-          "smart_night_charging": "Inteligentne ładowanie nocne",
           "vehicle_soc_entity": "SOC akumulatora pojazdu",
           "ev_battery_capacity_kwh": "Pojemność akumulatora EV (kWh)",
           "ev_target_soc": "Uznaj za pełny przy (%)",
@@ -229,17 +226,17 @@
           "hot_water_solar_target": "Cel solarnego podgrzewania ciepłej wody (°C)",
           "legionella_target_temp": "Cel dezynfekcji legionelli (°C)",
           "legionella_interval_hours": "Maks. liczba godzin między cyklami dezynfekcji",
-          "diagram_style": "Styl diagramu systemowego",
           "battery_assist_min_surplus": "Wsparcie baterii – min. nadwyżka solarna (W)",
           "grid_sign_invert": "Odwróć znak mocy sieci",
           "battery_operating_mode_entity": "Encja trybu pracy baterii (obserwowana)",
-          "battery_charge_end_soc_entity": "Poziom końca ładowania baterii (opcjonalnie)"
+          "battery_charge_end_soc_entity": "Poziom końca ładowania baterii (opcjonalnie)",
+          "battery_discharge_end_soc_entity": "Poziom końca rozładowania baterii (opcjonalnie)"
         },
         "data_description": {
           "update_interval": "Jak często koordynator odczytuje czujniki i reguluje sprzęt. 10 s daje najdokładniejsze całkowanie energii; wartości powyżej 30 s zaniżą liczoną energię. Zakres 10–60 s.",
           "battery_priority_soc": "Granica strefy 1 → strefy 2. Poniżej tego SOC cała energia słoneczna trafia do baterii, a ładowanie EV jest zablokowane. Domyślnie 30 %. Strategia czterostrefowa (dokumentacja architektury) wymaga NISKIEJ wartości (5–60 %) — NIE myl tego ze starym znaczeniem 3-strefowym, gdzie była to wysoka wartość docelowa.",
           "battery_buffer_soc": "Granica strefy 2 → strefy 3. Powyżej tego SOC bateria może się rozładowywać, aby mostkować deficyty słoneczne podczas ładowania EV. Domyślnie 70 %.",
-          "battery_auto_start_soc": "Granica strefy 3 → strefy 4. Powyżej tego SOC pojazd EV może zacząć ładowanie nawet bez nadwyżki słonecznej, pobierając energię z baterii. Domyślnie 90 %.",
+          "battery_auto_start_soc": "Granica strefy 3 → strefy 4. Od tego SOC akumulator może w pełni pomagać autu, nadal tylko przy nadwyżce słonecznej. Domyślnie 90 %.",
           "min_solar_power": "Dolny próg surowej produkcji PV — moc paneli, poniżej której „słońce jest aktywne” jest fałszem: solar_only nie startuje, a zabezpieczenie przed głębokim deficytem traktuje to jak ciemność (ładowanie szybko się zatrzymuje zamiast mostkować z sieci). To jest SUROWA produkcja, NIE nadwyżka — w przeciwieństwie do „Wsparcie baterii – min. nadwyżka solarna” (słońce − dom), która decyduje, kiedy bateria domowa może pomóc. Domyślnie 1000 W; utrzymuj poniżej minimum sprzętowego ładowarki EV (~4140 W przy 3 fazach, ~1380 W przy 1 fazie).",
           "daily_ev_target": "SEM doładowuje z sieci w nocy, aby rano samochód miał co najmniej tyle. To dolna granica, nie limit — słońce może dodać więcej. 0 = nigdy nie używaj sieci.",
           "battery_assist_max_power": "Maksymalna moc, jaką bateria domowa może oddać, wspierając ładowanie EV w strefie 3/4. Domyślnie 4500 W.",
@@ -251,16 +248,15 @@
           "electricity_export_rate": "Stawka za oddanie energii do sieci wypłacana przez operatora (CHF/kWh).",
           "demand_charge_rate": "Miesięczna opłata mocowa za kW szczytu (CHF/kW/miesiąc). Ustaw 0, jeśli Twoja umowa nie przewiduje opłaty mocowej.",
           "observer_mode": "Gdy WŁĄCZONE, SEM wszystko monitoruje i wylicza, ale nigdy nie wysyła wywołania usługi do sprzętu. Stosuj na testowej/stagingowej instancji HA odzwierciedlającej instalację produkcyjną.",
-          "smart_night_charging": "Gdy WŁĄCZONE, SEM inteligentnie pomija lub ogranicza ładowanie nocne na podstawie szacowanego SOC pojazdu, prognozy słonecznej, przewidywanego zużycia skorygowanego o temperaturę oraz wyuczonych wzorców jazdy.",
           "battery_discharge_control_entity": "Encja Number sterująca limitem mocy rozładowania falownika (np. number.batteries_maximale_entladeleistung w Huawei). Wykrywana automatycznie przy instalacji; w razie potrzeby nadpisz tutaj.",
-          "diagram_style": "Wybierz styl diagramu systemowego na karcie Strona główna. 'SEM' używa wbudowanego animowanego diagramu. 'K-Flow' używa karty K-Flow HACS (wymaga osobnej instalacji).",
           "hot_water_solar_target": "Docelowa temperatura (°C) dla podgrzewania ciepłej wody wspieranego słońcem. SEM podbija bojler, gdy dostępna jest nadwyżka.",
           "legionella_target_temp": "Temperatura (°C), jaką musi osiągnąć instalacja ciepłej wody podczas cyklu dezynfekcji przeciw legionelli.",
           "legionella_interval_hours": "Maksymalna liczba godzin między cyklami dezynfekcji przeciw legionelli, zanim SEM wymusi podgrzanie.",
           "battery_assist_min_surplus": "Minimalna rzeczywista nadwyżka solarna, zanim bateria domowa będzie mogła pomóc w ładowaniu EV — w każdym trybie ładowania. Poniżej tej wartości bateria jest zarezerwowana dla domu (samochód pobiera z sieci + słońca). Domyślnie 1200 W. Ustaw 0, aby bateria wspierała EV zawsze, także nocą.",
           "grid_sign_invert": "Włącz tylko, jeśli pobór z sieci pokazywany jest jako wartość dodatnia (np. Enphase). Konwencja SEM to ujemny = pobór; neguje surowy odczyt i pomija automatyczne wykrywanie znaku.",
           "battery_operating_mode_entity": "Selektor zasady pracy falownika (np. „Working mode” Huawei). SEM go tylko ODCZYTUJE: tryb jest pokazywany obok dowodów dotyczących baterii, a jednorazowa naprawa ostrzega, gdy nie jest to tryb autokonsumpcji, który zakłada planowanie SEM. SEM nigdy go nie zmienia. Zostaw puste, aby wyłączyć obserwację.",
-          "battery_charge_end_soc_entity": "Gdzie falownik sam kończy ładowanie baterii, w %. SEM tylko go odczytuje, nigdy nie zapisuje. Wymuszone ładowanie kończy się wtedy także tam, gdy jest poniżej 90 %."
+          "battery_charge_end_soc_entity": "Gdzie falownik sam kończy ładowanie baterii, w %. SEM tylko go odczytuje, nigdy nie zapisuje. Wymuszone ładowanie kończy się wtedy także tam, gdy jest poniżej 90 %.",
+          "battery_discharge_end_soc_entity": "Poziom, przy którym falownik sam kończy rozładowanie, w %. SEM tylko go odczytuje. Plan nocny nigdy nie liczy baterii poniżej niego ani poniżej rezerwy."
         }
       },
       "settings_battery_limit": {
@@ -280,7 +276,6 @@
         "data": {
           "daily_ev_target": "Zagwarantuj co najmniej (kWh)",
           "observer_mode": "Tryb obserwatora (tylko odczyt, bez sterowania sprzętem)",
-          "smart_night_charging": "Zmniejsz cel nocny na podstawie prognozy na jutro",
           "minimum_solar_power": "Minimalna moc solarna do startu ładowania EV (W)",
           "curtailment_probe_enabled": "Sonda ograniczenia (wykorzystaj ograniczone słońce)",
           "export_limit_entity": "Encja limitu eksportu (opcjonalnie)"
@@ -288,7 +283,6 @@
         "data_description": {
           "daily_ev_target": "SEM doładowuje z sieci w nocy, aby rano samochód miał co najmniej tyle. To dolna granica, nie limit — słońce może dodać więcej. 0 = nigdy nie używaj sieci.",
           "observer_mode": "Gdy WŁĄCZONE, SEM wszystko monitoruje, ale nigdy nie wysyła poleceń do sprzętu.",
-          "smart_night_charging": "Gdy WŁĄCZONE, SEM zmniejsza cel ładowania nocnego, jeśli jutrzejsza prognoza słoneczna jest wystarczająca.",
           "minimum_solar_power": "Minimalna nadwyżka mocy solarnej (W) wymagana, zanim SEM rozpocznie ładowanie EV ze słońca.",
           "curtailment_probe_enabled": "Gdy falownik ogranicza eksport do sieci (np. przy cenach ujemnych), produkcja zatrzymuje się na poziomie zużycia, a realna energia słoneczna pozostaje niewidoczna. Opt-in: SEM na chwilę uruchamia ładowanie EV minimalnym prądem i kontynuuje tylko, gdy produkcja rośnie.",
           "export_limit_entity": "Encja limitu eksportu falownika (wykrywana automatycznie dla Huawei, GoodWe, SolaX, Victron i innych, gdy pusta). Zaostrza detekcję i zapobiega zbędnym sondom."
@@ -454,6 +448,7 @@
           "vehicle_soc_entity": "Czujnik SOC akumulatora pojazdu (opcjonalny)",
           "vehicle_range_entity": "Czujnik zasięgu pojazdu",
           "ev_kwh_per_100km": "Zużycie pojazdu (kWh/100km)",
+          "departure_calendar_entity": "Kalendarz wyjazdu",
           "ev_target_soc": "Uznaj za pełny przy (%)",
           "ev_battery_capacity_kwh": "Pojemność akumulatora EV (kWh)",
           "initial_current": "Prąd początkowy (A)",
@@ -462,7 +457,8 @@
           "ev_phase_switch_entity": "Encja przełączania faz (opcjonalnie)",
           "ev_phase_switch_value_1p": "Przełączanie faz: wartość dla 1 fazy (opcjonalnie)",
           "ev_phase_switch_value_3p": "Przełączanie faz: wartość dla 3 faz (opcjonalnie)",
-          "ev_phase_switching_enabled": "Przełączanie faz"
+          "ev_phase_switching_enabled": "Przełączanie faz",
+          "finish_by_departure": "Dokończ przed odjazdem"
         },
         "data_description": {
           "charger_name": "Przyjazna nazwa tej ładowarki wyświetlana na pulpicie.",
@@ -493,7 +489,8 @@
           "ev_phase_switch_entity": "Select/number/switch przełączający ładowarkę między ładowaniem 1- i 3-fazowym (go-e 'psm', KEBA serii X, openWB). Na razie SEM tylko obserwuje i weryfikuje — automatyczne przełączanie pojawi się w późniejszej wersji.",
           "ev_phase_switch_value_1p": "Co zapisać do encji przełączania dla ładowania 1-fazowego — nazwa opcji selecta, wartość number lub on/off. Wymagane dla encji select; domyślnie number 1, switch off.",
           "ev_phase_switch_value_3p": "Co zapisać do encji przełączania dla ładowania 3-fazowego — nazwa opcji selecta, wartość number lub on/off. Wymagane dla encji select; domyślnie number 3, switch on.",
-          "ev_phase_switching_enabled": "Domyślnie wyłączone, dopóki trwa przebudowa modelu 1/3 faz (u niektórych marek pauzowało ładowarki, które już się nie wznawiały). Włącz, aby przetestować na swojej ładowarce."
+          "ev_phase_switching_enabled": "Domyślnie wyłączone, dopóki trwa przebudowa modelu 1/3 faz (u niektórych marek pauzowało ładowarki, które już się nie wznawiały). Włącz, aby przetestować na swojej ładowarce.",
+          "finish_by_departure": "Domyślnie wyłączone. Włączone: SEM ładuje dalej po końcu nocy do godziny „Naładuj do”, z sieci po cenie dziennej. Gdy jest zapas czasu i brak limitu szczytu, czeka na najtańsze godziny planu; w przeciwnym razie ładuje prądem, który akurat wystarcza."
         }
       },
       "ev_charger_add": {
@@ -520,6 +517,7 @@
           "vehicle_soc_entity": "Czujnik SOC akumulatora pojazdu (opcjonalny)",
           "vehicle_range_entity": "Czujnik zasięgu pojazdu",
           "ev_kwh_per_100km": "Zużycie pojazdu (kWh/100km)",
+          "departure_calendar_entity": "Kalendarz wyjazdu",
           "ev_target_soc": "Uznaj za pełny przy (%)",
           "ev_battery_capacity_kwh": "Pojemność akumulatora EV (kWh)",
           "initial_current": "Prąd początkowy (A)",
@@ -527,7 +525,8 @@
           "ev_phase_switch_entity": "Encja przełączania faz (opcjonalnie)",
           "ev_phase_switch_value_1p": "Przełączanie faz: wartość dla 1 fazy (opcjonalnie)",
           "ev_phase_switch_value_3p": "Przełączanie faz: wartość dla 3 faz (opcjonalnie)",
-          "ev_phase_switching_enabled": "Przełączanie faz"
+          "ev_phase_switching_enabled": "Przełączanie faz",
+          "finish_by_departure": "Dokończ przed odjazdem"
         },
         "data_description": {
           "charger_name": "Przyjazna nazwa tej ładowarki wyświetlana na pulpicie.",
@@ -557,7 +556,8 @@
           "ev_phase_switch_entity": "Select/number/switch przełączający ładowarkę między ładowaniem 1- i 3-fazowym (go-e 'psm', KEBA serii X, openWB). Na razie SEM tylko obserwuje i weryfikuje — automatyczne przełączanie pojawi się w późniejszej wersji.",
           "ev_phase_switch_value_1p": "Co zapisać do encji przełączania dla ładowania 1-fazowego — nazwa opcji selecta, wartość number lub on/off. Wymagane dla encji select; domyślnie number 1, switch off.",
           "ev_phase_switch_value_3p": "Co zapisać do encji przełączania dla ładowania 3-fazowego — nazwa opcji selecta, wartość number lub on/off. Wymagane dla encji select; domyślnie number 3, switch on.",
-          "ev_phase_switching_enabled": "Domyślnie wyłączone, dopóki trwa przebudowa modelu 1/3 faz (u niektórych marek pauzowało ładowarki, które już się nie wznawiały). Włącz, aby przetestować na swojej ładowarce."
+          "ev_phase_switching_enabled": "Domyślnie wyłączone, dopóki trwa przebudowa modelu 1/3 faz (u niektórych marek pauzowało ładowarki, które już się nie wznawiały). Włącz, aby przetestować na swojej ładowarce.",
+          "finish_by_departure": "Domyślnie wyłączone. Włączone: SEM ładuje dalej po końcu nocy do godziny „Naładuj do”, z sieci po cenie dziennej. Gdy jest zapas czasu i brak limitu szczytu, czeka na najtańsze godziny planu; w przeciwnym razie ładuje prądem, który akurat wystarcza."
         }
       },
       "pv_naming": {
@@ -579,8 +579,10 @@
           "heat_pump_relay1_entity": "Przekaźnik SG-Ready 1 (opcjonalna encja switch)",
           "heat_pump_relay2_entity": "Przekaźnik SG-Ready 2 (opcjonalna encja switch)",
           "heat_pump_invert_sg_ready": "Odwróć styki SG-Ready (dla okablowania NC)",
+          "heat_pump_step_down": "Ogranicz, gdy brakuje energii",
           "heat_pump_climate_entity": "Encja climate do podbicia nastawy (opcjonalna)",
           "heat_pump_power_sensor": "Czujnik mocy (opcjonalny)",
+          "heat_pump_heat_energy_sensor": "Licznik ciepła (opcjonalnie)",
           "heat_pump_boost_offset": "Podbicie temperatury (°C)",
           "heat_pump_max_setpoint": "Maksymalna nastawa temperatury (°C)",
           "heat_pump_priority": "Priorytet nadwyżki (1=najwyższy)",
@@ -599,8 +601,10 @@
           "heat_pump_relay1_entity": "Encja switch przekaźnika SG-Ready 1 (sygnał normalnej pracy). Ustaw razem z przekaźnikiem 2, aby używać protokołu SG-Ready.",
           "heat_pump_relay2_entity": "Encja switch przekaźnika SG-Ready 2 (sygnał podbicia nadwyżką). Ustaw razem z przekaźnikiem 1, aby używać protokołu SG-Ready.",
           "heat_pump_invert_sg_ready": "Włącz tylko wtedy, gdy styki SG-Ready Twojej pompy ciepła są okablowane jako normalnie zwarte (NC). SEM steruje standardową tabelą prawdy SG-Ready; jeśli podbicie blokuje pompę (i odwrotnie), włącz tę opcję, aby odwrócić oba przekaźniki.",
+          "heat_pump_step_down": "Gdy dom kupuje energię z sieci w drogiej godzinie albo zbliża się do limitu mocy, SEM obniża nastawę lub wysyła sygnał blokady SG-Ready. Potrzebny jest zakres komfortu (Utrzymuj na i Uruchom natychmiast powyżej); SEM nigdy nie schodzi poniżej niego.",
           "heat_pump_climate_entity": "Encja climate używana do podniesienia nastawy podczas nadwyżki słonecznej. Wystarcza samodzielnie w trybie tylko climate (przekaźniki nie są potrzebne).",
           "heat_pump_power_sensor": "Opcjonalny czujnik (W) raportujący bieżące zużycie mocy pompy ciepła.",
+          "heat_pump_heat_energy_sensor": "Dostarczone ciepło, suma w kWh (nie dzienna). SEM uczy się z niego rzeczywistego COP pompy.",
           "heat_pump_boost_offset": "Stopnie Celsjusza dodawane do normalnej nastawy podczas podbicia nadwyżką słoneczną.",
           "heat_pump_max_setpoint": "Górny limit temperatury (°C), jaki SEM ustawi podczas cyklu podbicia.",
           "heat_pump_priority": "Priorytet podziału nadwyżki względem innych urządzeń. Niższe numery są obsługiwane jako pierwsze.",
@@ -692,7 +696,7 @@
       },
       "deye": {
         "title": "Deye wymuszone ładowanie z sieci",
-        "description": "Podłącz hybrydowy falownik Deye do zaplanowanego ładowania z sieci. Tryb obserwatora jest domyślnie włączony, a sterowanie wyłączone, więc nic nie zostanie zapisane do falownika, dopóki wyraźnie tego nie włączysz.",
+        "description": "Podłącz hybrydowy falownik Deye do zaplanowanego ładowania z sieci. Próba jest domyślnie włączona, a sterowanie wyłączone, więc nic nie zostanie zapisane do falownika, dopóki wyraźnie tego nie włączysz.",
         "data": {
           "deye_grid_charge_switch": "Przełącznik ładowania z sieci (encja)",
           "deye_charge_current_entity": "Encja number prądu ładowania (A)",
@@ -702,7 +706,7 @@
           "deye_bms_max_charge_current_a": "Maks. prąd ładowania BMS (A)",
           "deye_max_discharge_power": "Maks. moc rozładowania (W)",
           "deye_program_control": "Steruj przedziałami czasowymi programu",
-          "deye_observer_mode": "Tryb obserwatora (tylko odczyt)",
+          "deye_observer_mode": "Próba Deye (tylko log)",
           "deye_actuation_enabled": "Włącz sterowanie (zapis do falownika)",
           "deye_work_mode_control": "Steruj trybem pracy",
           "deye_work_mode_entity": "Encja select trybu pracy",
@@ -736,7 +740,7 @@
         "data_description": {
           "deye_bms_max_charge_current_a": "Opcjonalny limit narzucony przez BMS. 0 oznacza brak limitu BMS — obowiązuje maksimum falownika.",
           "deye_observer_mode": "Gdy włączony, SEM oblicza i rejestruje swoje akcje Deye, ale nigdy nie zapisuje do falownika.",
-          "deye_actuation_enabled": "Gdy wyłączone, SEM nigdy nie zapisuje do falownika, nawet jeśli tryb obserwatora też jest wyłączony. Zanim polecenie zostanie wysłane, obie bramki muszą zezwolić.",
+          "deye_actuation_enabled": "Gdy wyłączone, SEM nigdy nie zapisuje do falownika, nawet jeśli próba też jest wyłączona. Zanim polecenie zostanie wysłane, obie bramki muszą zezwolić.",
           "deye_max_charge_current_a": "Bezpieczny górny limit, jaki SEM ustawi na encji prądu ładowania."
         }
       },
@@ -755,9 +759,11 @@
           "heat_pump_relay1_entity": "Przekaźnik 1 SG-Ready",
           "heat_pump_relay2_entity": "Przekaźnik 2 SG-Ready",
           "heat_pump_invert_sg_ready": "Odwróć przekaźniki SG-Ready (okablowanie NC)",
+          "heat_pump_step_down": "Ogranicz, gdy brakuje energii",
           "heat_pump_climate_entity": "Encja Climate",
           "heat_pump_power_sensor": "Czujnik mocy",
           "heat_pump_energy_sensor": "Czujnik energii",
+          "heat_pump_heat_energy_sensor": "Licznik ciepła",
           "heat_pump_temperature_sensor": "Czujnik temperatury",
           "heat_pump_rated_power": "Moc znamionowa",
           "heat_pump_boost_offset": "Offset boost",
@@ -782,6 +788,7 @@
       "peak_warning_not_below_target": "Poziom ostrzeżenia musi być niższy niż docelowy limit szczytu — to wczesne ostrzeżenie, że cel jest osiągany.",
       "peak_emergency_not_above_target": "Poziom awaryjny musi być wyższy niż docelowy limit szczytu — w przeciwnym razie SEM odłączy odbiorniki, zanim chroniony limit zostanie w ogóle osiągnięty.",
       "heat_pump_partial_relays": "SG-Ready wymaga OBU encji przekaźników. Ustaw oba przekaźniki — albo pozostaw oba puste i skonfiguruj tylko encję climate, aby korzystać z podbicia nastawy w trybie climate-only.",
+      "heat_pump_security_device": "SEM nigdy nie przełącza kamery, alarmu, syreny ani zamka. Wybierz inną encję lub usługę.",
       "deye_program_groups_incomplete": "Wszystkie sześć grup programów Deye musi definiować encje czasu, SOC i ładowania z sieci.",
       "deye_work_mode_mapping_not_distinct": "Sterowanie Work Mode wymaga dwóch różnych opcji — jednej dla Load First i jednej dla Battery First. Wybierz obie i nie dwa razy tej samej.",
       "deye_force_charge_work_mode_invalid": "Wybierz, którego trybu Work Mode SEM ma używać do wymuszonego ładowania akumulatora: Load First czy Battery First.",
@@ -791,7 +798,8 @@
       "heat_pump_service_data_invalid": "Dane usługi SG-Ready muszą być obiektem JSON.",
       "heat_pump_contact_values_missing": "Ten styk SG-Ready to encja text/number/select, więc SEM potrzebuje zapisać zarówno wartość ZAŁ, jak i WYŁ. Wypełnij obie albo wybierz encję typu switch.",
       "calendar_needs_schedule": "Tryb Kalendarz wymaga harmonogramu szczytu. Wybierz pomocnika Harmonogram lub inny tryb taryfy.",
-      "value_needs_spot_basis": "Marża, podatek energetyczny lub VAT dotyczą tylko ceny spot. Wybierz podstawę spot albo ustaw je na 0."
+      "value_needs_spot_basis": "Marża, podatek energetyczny lub VAT dotyczą tylko ceny spot. Wybierz podstawę spot albo ustaw je na 0.",
+      "phase_switch_value_out_of_range": "Wartość dla 1 fazy lub 3 faz jest poza zakresem encji przełączania faz. Wpisz wartości, które encja przyjmuje."
     }
   },
   "entity": {
@@ -1216,6 +1224,9 @@
       "heat_pump_mode": {
         "name": "Tryb pompy ciepła"
       },
+      "heat_pump_cost_of_heat": {
+        "name": "Koszt ciepła pompy ciepła"
+      },
       "heat_pump_registration_status": {
         "name": "Status rejestracji pompy ciepła"
       },
@@ -1607,9 +1618,6 @@
       "battery_may_export": {
         "name": "Akumulator może sprzedawać do sieci"
       },
-      "battery_may_assist_ev": {
-        "name": "Akumulator może ładować samochód"
-      },
       "forecast_spending_enabled": {
         "name": "Wydatkowanie oparte na prognozie"
       },
@@ -1619,11 +1627,17 @@
       "export_guard_enabled": {
         "name": "Strażnik eksportu"
       },
+      "assist_write_intents_enabled": {
+        "name": "Komendy głosowe"
+      },
       "export_guard_override_external": {
         "name": "Strażnik eksportu: pomiń sterowanie zewnętrzne"
       },
       "battery_house_sink_enabled": {
         "name": "Dom jako odbiorca baterii"
+      },
+      "battery_peak_hold_enabled": {
+        "name": "Zachowaj baterię na limit mocy"
       },
       "ev_morning_window_enabled": {
         "name": "Poranne okno EV"
@@ -1681,6 +1695,9 @@
       "heat_pump_boost_offset": {
         "name": "Podbicie temperatury pompy ciepła"
       },
+      "heat_pump_cop": {
+        "name": "COP pompy ciepła"
+      },
       "system_size_kwp": {
         "name": "Moc instalacji PV"
       },
@@ -1708,8 +1725,8 @@
       "electricity_export_rate": {
         "name": "Stawka eksportu energii"
       },
-      "night_earliest_start": {
-        "name": "Najwcześniejszy start nocy"
+      "night_start_offset_min": {
+        "name": "Przesunięcie początku nocy"
       },
       "night_latest_end": {
         "name": "Najpóźniejszy koniec nocy"
@@ -1730,7 +1747,7 @@
         "name": "Próg zdarzenia nadwyżki"
       },
       "daily_ev_target": {
-        "name": "{charger} Cel nocny"
+        "name": "{charger} Zagwarantuj co najmniej (kWh)"
       },
       "ev_min_current": {
         "name": "{charger} Min. amperaż"
@@ -1742,13 +1759,13 @@
         "name": "{charger} Min. amperaż pojazdu"
       },
       "ev_target_soc": {
-        "name": "{charger} Docelowy SOC"
+        "name": "{charger} Uznaj za pełny przy (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Maksimum słoneczne"
+        "name": "{charger} Nigdy nie ładuj powyżej (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Maks. SOC słoneczny"
+        "name": "{charger} Nigdy nie ładuj powyżej (%)"
       },
       "ev_battery_capacity_kwh": {
         "name": "{charger} Pojemność akumulatora"
@@ -1758,6 +1775,9 @@
       },
       "ev_phases": {
         "name": "{charger} Fazy"
+      },
+      "battery_unit_capacity": {
+        "name": "Pojemność baterii"
       }
     },
     "select": {
@@ -1773,10 +1793,13 @@
         "state": {
           "solar_only": "Tylko słońce",
           "solar_plus_battery": "Słońce + akumulator",
-          "solar_plus_cheap": "Słońce + najtańsze godziny",
+          "solar_plus_cheap": "Słońce + taryfa",
           "min_plus_solar": "Min + Słońce",
           "always_max": "Zawsze (max)",
-          "off": "Wył"
+          "off": "Wył",
+          "sun": "Słońce",
+          "sun_tariff": "Słońce + taryfa",
+          "now": "Teraz"
         }
       },
       "phase_mode": {
@@ -1840,6 +1863,9 @@
     "invalid_device_property": {
       "message": "Nieprawidłowa właściwość urządzenia: „{property}”."
     },
+    "device_named_elsewhere": {
+      "message": "„{device_id}” nie można tu nazwać. Ładowarkę nazywa się w jej własnej konfiguracji; bateria nie ma nazwy."
+    },
     "invalid_deadline_format": {
       "message": "Nieprawidłowy format terminu: „{deadline}”. Użyj formatu ISO 8601, na przykład 2026-05-27T07:00:00."
     },
@@ -1856,7 +1882,7 @@
       "message": "Nie znaleziono harmonogramu urządzenia dla {device_id}. Sprawdź identyfikator urządzenia użyty w usłudze schedule_appliance."
     },
     "load_management_disabled": {
-      "message": "Zarządzanie obciążeniem jest wyłączone, więc nie ma listy zrzutu do aktualizacji. Włącz je w Konfiguracja → Zarządzanie obciążeniem na pulpicie SEM i spróbuj ponownie."
+      "message": "Zarządzanie obciążeniem jest wyłączone, więc nie ma listy zrzutu do aktualizacji. Włącz je w System → Zarządzanie obciążeniem na pulpicie SEM i spróbuj ponownie."
     },
     "load_management_failed_to_start": {
       "message": "Zarządzanie obciążeniem jest włączone, ale nie udało się go uruchomić, więc SEM nie może użyć swojej listy urządzeń. Sprawdź dziennik Home Assistant pod kątem \"Failed to initialize load management\" i przeładuj integrację."
@@ -1878,6 +1904,12 @@
     },
     "value_needs_spot_basis": {
       "message": "Marża, podatek energetyczny lub VAT dotyczą tylko ceny spot. Wybierz podstawę spot albo ustaw je na 0."
+    },
+    "phase_switch_value_out_of_range": {
+      "message": "Wartość przełączania faz nie została zapisana: {reason}. Wpisz wartość, którą encja przyjmuje."
+    },
+    "security_device_not_a_load": {
+      "message": "{entity} należy do urządzenia zabezpieczającego (kamera, alarm, zamek lub syrena). SEM nigdy nie przełącza urządzeń zabezpieczających."
     }
   },
   "issues": {
@@ -1945,14 +1977,14 @@
         "step": {
           "confirm": {
             "title": "Zgłoś to do SEM",
-            "description": "**{name}** ma ustawiony procentowy cel ładowania, ale pojazd w tej chwili nie raportuje stanu naładowania, więc SEM nie może zatrzymać się *dokładnie* przy **{target}%**.\n\nNie ładuje jednak na ślepo: od ostatniego rzeczywistego odczytu w tej sesji zlicza faktycznie dostarczoną energię i zatrzymuje ładowanie, gdy ta zmierzona suma osiągnie cel — przekroczenie to tylko to, co auto pobrało od tamtego odczytu. Jeśli w tej sesji nie dotarł żaden rzeczywisty odczyt (albo SEM uruchomił się ponownie w trakcie ładowania), nie ma punktu odniesienia i ładowanie trwa, aż samo auto zredukuje moc tuż przed pełnym.\n\nAby limit trafiał w punkt, podłącz **rzeczywisty czujnik SOC pojazdu** dla tej ładowarki (Konfiguracja → EV → Encja SOC pojazdu). Procent baterii na pulpicie to *szacowany* SOC SEM, celowo pomijany przy twardym limicie (może się rozjeżdżać). Ta naprawa znika automatycznie, gdy tylko znów pojawi się rzeczywisty odczyt SOC.\n\nSEM uważa, że to jego własny błąd. Jeśli możesz, zgłoś błąd przyciskiem w powiadomieniu — formularz będzie już wypełniony. Jeśli wolisz, skopiuj poniższy kontekst do e-maila lub wpisu na forum. To okno niczego nigdzie nie wysyła.\n\n```\n{context}\n```\n\nPotwierdź, aby zamknąć powiadomienie."
+            "description": "**{name}** ma ustawiony procentowy cel ładowania, ale pojazd w tej chwili nie raportuje stanu naładowania, więc SEM nie może zatrzymać się *dokładnie* przy **{target}%**.\n\nNie ładuje jednak na ślepo: od ostatniego rzeczywistego odczytu w tej sesji zlicza faktycznie dostarczoną energię i zatrzymuje ładowanie, gdy ta zmierzona suma osiągnie cel — przekroczenie to tylko to, co auto pobrało od tamtego odczytu. Jeśli w tej sesji nie dotarł żaden rzeczywisty odczyt (albo SEM uruchomił się ponownie w trakcie ładowania), nie ma punktu odniesienia i ładowanie trwa, aż samo auto zredukuje moc tuż przed pełnym.\n\nAby limit trafiał w punkt, podłącz **rzeczywisty czujnik SOC pojazdu** dla tej ładowarki (System → Ładowarki). Procent baterii na pulpicie to *szacowany* SOC SEM, celowo pomijany przy twardym limicie (może się rozjeżdżać). Ta naprawa znika automatycznie, gdy tylko znów pojawi się rzeczywisty odczyt SOC.\n\nSEM uważa, że to jego własny błąd. Jeśli możesz, zgłoś błąd przyciskiem w powiadomieniu — formularz będzie już wypełniony. Jeśli wolisz, skopiuj poniższy kontekst do e-maila lub wpisu na forum. To okno niczego nigdzie nie wysyła.\n\n```\n{context}\n```\n\nPotwierdź, aby zamknąć powiadomienie."
           }
         }
       }
     },
     "unmanaged_charger_found": {
       "title": "SEM znalazł ładowarkę, którą nie zarządza",
-      "description": "Urządzenie **{name}** wygląda na ładowarkę EV, ale w SEM nie skonfigurowano żadnej — SEM jej nie dotyka ({count} kandydat(ów)).\n\nAby SEM optymalizował ładowanie energią słoneczną i tanimi taryfami, dodaj ją w Ustawienia → Urządzenia i usługi → SEM → Konfiguruj. Pojawi się też zakładka EV z trybami ładowania.\n\nJeśli to nie ładowarka, zignoruj tę informację — SEM i tak nie będzie nią sterować."
+      "description": "Urządzenie **{name}** wygląda na ładowarkę EV, ale w SEM nie skonfigurowano żadnej — SEM jej nie dotyka ({count} kandydat(ów)).\n\nAby SEM optymalizował ładowanie energią słoneczną i tanimi taryfami, dodaj ją w Ustawienia → Urządzenia i usługi → SEM → Konfiguruj. Pojawi się też na ekranie Devices z trybami ładowania.\n\nJeśli to nie ładowarka, zignoruj tę informację — SEM i tak nie będzie nią sterować."
     },
     "lovelace_yaml_mode": {
       "title": "Lovelace w trybie YAML — dodaj zasoby kart SEM",
@@ -1960,7 +1992,7 @@
     },
     "charger_control_entity_broken": {
       "title": "Encja sterująca ładowarki nie działa: {name}",
-      "description": "SEM używa **`{entity_id}`**, aby {capability} na **{name}**, ale ta encja jest `{reason}` — każde polecenie przepada. Sprawdź encję w **Narzędziach dewelopera → Stany** i napraw ją u źródła lub wskaż SEM inną w **Ustawienia → Urządzenia i usługi → SEM → Konfiguruj → Ładowarka → Edytuj**."
+      "description": "SEM używa **`{entity_id}`**, aby {capability} na **{name}**, ale ta encja jest `{reason}` — każde polecenie przepada. Sprawdź encję w **Narzędziach dewelopera → Stany** i napraw ją u źródła lub wskaż SEM inną w **System → Ładowarki**."
     },
     "battery_force_discharge_unsupported": {
       "title": "Nie można zapisać nastawy mocy baterii: {entity_id}",
@@ -1980,7 +2012,7 @@
     },
     "deye_system_work_mode_invalid": {
       "title": "Nie można użyć sterowania eksportem Deye: {entity_id}",
-      "description": "SEM nie może użyć {entity_id} do sterowania eksportem: {reason}. Sprawdź encję select i trzy etykiety opcji w Konfiguracja → Inteligencja baterii."
+      "description": "SEM nie może użyć {entity_id} do sterowania eksportem: {reason}. Sprawdź encję select i trzy etykiety opcji w System → Zasady baterii."
     },
     "battery_operating_mode_unexpected": {
       "title": "Bateria jest w trybie „{mode}” — SEM planuje tak, jakby był to „{expected}”",
@@ -1992,7 +2024,7 @@
     },
     "battery_night_backfill_blocked": {
       "title": "Nie można odtworzyć historii nocnej baterii",
-      "description": "SEM nie mógł odtworzyć historii nocnej, ponieważ ta instalacja nie ma czujnika **{missing}**.\n\nSEM uczy się, ile z baterii można bezpiecznie wydać, obserwując, ile dom pobiera z niej nocą, i chce pięciu dobrych nocy, zanim poda liczbę. Odtwarzanie czyta *własną* zapisaną historię licznika, żebyś nie musiał czekać — ale ten licznik musi istnieć.\n\n**Co zrobić:** dodaj czujnik energii skumulowanej (kWh, nie waty) dla **{missing}** do panelu Energia w Home Assistant, a następnie ponownie naciśnij **Odtwórz z historii** na karcie Bateria. Czekanie nic nie kosztuje — SEM czyta historię licznika, więc później zadziała tak samo dobrze. W międzyczasie rejestracja trwa, jedna noc dziennie."
+      "description": "SEM nie mógł odtworzyć historii nocnej, ponieważ ta instalacja nie ma czujnika **{missing}**.\n\nSEM uczy się, ile z baterii można bezpiecznie wydać, obserwując, ile dom pobiera z niej nocą, i chce pięciu dobrych nocy, zanim poda liczbę. Odtwarzanie czyta *własną* zapisaną historię licznika, żebyś nie musiał czekać — ale ten licznik musi istnieć.\n\n**Co zrobić:** dodaj czujnik energii skumulowanej (kWh, nie waty) dla **{missing}** do panelu Energia w Home Assistant, a następnie ponownie naciśnij **Odtwórz z historii** na ekranie Devices. Czekanie nic nie kosztuje — SEM czyta historię licznika, więc później zadziała tak samo dobrze. W międzyczasie rejestracja trwa, jedna noc dziennie."
     },
     "battery_night_backfill_incomplete": {
       "title": "Odtworzone noce nie widzą udziału sieci",
@@ -2008,19 +2040,19 @@
     },
     "battery_platform_pinned_generic": {
       "title": "Platforma baterii przypięta do Generic w instalacji {brand}",
-      "description": "Platforma baterii SEM jest ustawiona na **Generic / inna**, ale załadowana jest integracja {brand}. Wcześniejsze wersje kreatora opcji oferowały tylko Generic i Deye i domyślnie wybierały Generic, więc jednorazowe przejście przez tę stronę zdegradowało instalację {brand} do ogólnego adaptera — bez wymuszonego ładowania, bez idempotentnych zapisów rejestru. Otwórz **Ustawienia → Integracje → SEM → Konfiguruj → Harmonogram baterii** i ustaw **Platforma ładowania baterii** na **Autodetekcja**. Jeśli Generic jest zamierzonym wyborem (bateria z własnymi encjami sterującymi), ustaw tę encję, a to powiadomienie zniknie."
+      "description": "Platforma baterii SEM jest ustawiona na **Generic / inna**, ale załadowana jest integracja {brand}. Wcześniejsze wersje kreatora opcji oferowały tylko Generic i Deye i domyślnie wybierały Generic, więc jednorazowe przejście przez tę stronę zdegradowało instalację {brand} do ogólnego adaptera — bez wymuszonego ładowania, bez idempotentnych zapisów rejestru. Otwórz **Ustawienia → Urządzenia i usługi → SEM → Konfiguruj → Harmonogram ładowania baterii** i ustaw **Platforma ładowania baterii** na **Autodetekcja**. Jeśli Generic jest zamierzonym wyborem (bateria z własnymi encjami sterującymi), ustaw tę encję, a to powiadomienie zniknie."
     },
     "split_grid_guessed": {
       "title": "SEM sprawdza dwa odgadnięte liczniki sieci",
-      "description": "SEM nie ma czujnika mocy sieci, więc zgadł po nazwie: **{import_entity}** dla poboru z sieci i **{export_entity}** dla oddawania do sieci. SEM nie używa ich, dopóki nie zgadzają się z Twoimi licznikami energii sieci, więc na razie moc sieci wynosi 0. Jak wybrać licznik: otwórz pulpit SEM, kartę ⚙ **Konfiguracja**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw **Moc sieci** w sekcji **Źródła czujników**. Jeśli Twój licznik ma jeden czujnik do poboru i jeden do oddawania, ustaw zamiast tego **Czujnik importu z sieci** i **Czujnik eksportu do sieci** w sekcji **Taryfa i ceny**."
+      "description": "SEM nie ma czujnika mocy sieci, więc zgadł po nazwie: **{import_entity}** dla poboru z sieci i **{export_entity}** dla oddawania do sieci. SEM nie używa ich, dopóki nie zgadzają się z Twoimi licznikami energii sieci, więc na razie moc sieci wynosi 0. Jak wybrać licznik: otwórz pulpit SEM, kartę **System**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw **Moc sieci** w sekcji **Co SEM odczytuje**. Jeśli Twój licznik ma jeden czujnik do poboru i jeden do oddawania, ustaw zamiast tego **Czujnik importu z sieci** i **Czujnik eksportu do sieci** w sekcji **Co SEM odczytuje**."
     },
     "battery_control_write_not_taken": {
       "title": "Zapis sterowania baterią nie został przyjęty: {entity_id}",
-      "description": "SEM ustawił **`{entity_id}`** na **{wanted}**; w kolejnych cyklach nadal odczytywał **{seen}**, {strikes} razy z rzędu. Wywołanie nie zakończyło się błędem — rejestr po prostu nie zachował wartości. **Rozwiązanie:** ustaw encję ręcznie w Narzędzia deweloperskie → Stany. Jeśli wartość nie zostaje, to niewłaściwa encja dla tej roli: wybierz inną w karcie Konfiguracja. Jeśli ręcznie zostaje, a dla SEM nie, podaj nam markę i encję. Znika, gdy zapis zostanie odzwierciedlony."
+      "description": "SEM ustawił **`{entity_id}`** na **{wanted}**; w kolejnych cyklach nadal odczytywał **{seen}**, {strikes} razy z rzędu. Wywołanie nie zakończyło się błędem — rejestr po prostu nie zachował wartości. **Rozwiązanie:** ustaw encję ręcznie w Narzędzia deweloperskie → Stany. Jeśli wartość nie zostaje, to niewłaściwa encja dla tej roli: wybierz inną w **System → Zasady baterii**. Jeśli ręcznie zostaje, a dla SEM nie, podaj nam markę i encję. Znika, gdy zapis zostanie odzwierciedlony."
     },
     "soc_zones_out_of_order": {
       "title": "Strefy SOC baterii są w złej kolejności",
-      "description": "Twoje strefy baterii odczytują **Priorytet {priority}% · Bufor {buffer}% · Autostart {auto_start}%**, ale SEM oczekuje, że będą rosnąć w tej kolejności: Priorytet to rezerwa, której nigdy nie wydajesz, Bufor to miejsce, w którym wsparcie baterii się zatrzymuje, a Autostart to miejsce, w którym pakiet jest wystarczająco pełny, aby oddawać swobodnie.\n\nSEM używa **{used}** jako granic — te same trzy liczby, posortowane — więc żadna strefa nie jest pomijana i nic nie zachowuje się nieprzewidywalnie. Informuje Cię o tym, ponieważ układ, który wpisałeś, niemal na pewno nie jest tym, co miałeś na myśli.\n\nNapraw to w **Ustawienia → Urządzenia i usługi → SEM → Konfiguruj → Bateria** lub na karcie Konfiguracja panelu. Dowolne wartości są dozwolone, o ile rosną; szerokie strefy są w porządku — 20 / 30 / 50 to całkiem dobry układ przy dużym pakiecie."
+      "description": "Twoje strefy baterii odczytują **Priorytet {priority}% · Bufor {buffer}% · Autostart {auto_start}%**, ale SEM oczekuje, że będą rosnąć w tej kolejności: Priorytet to rezerwa, której nigdy nie wydajesz, Bufor to miejsce, w którym wsparcie baterii się zatrzymuje, a Autostart to miejsce, w którym pakiet jest wystarczająco pełny, aby oddawać swobodnie.\n\nSEM używa **{used}** jako granic — te same trzy liczby, posortowane — więc żadna strefa nie jest pomijana i nic nie zachowuje się nieprzewidywalnie. Informuje Cię o tym, ponieważ układ, który wpisałeś, niemal na pewno nie jest tym, co miałeś na myśli.\n\nNapraw to w **System → Zasady baterii**. Dowolne wartości są dozwolone, o ile rosną; szerokie strefy są w porządku — 20 / 30 / 50 to całkiem dobry układ przy dużym pakiecie."
     },
     "previous_install_leftovers": {
       "title": "Znaleziono pliki z poprzedniej instalacji SEM",
@@ -2028,19 +2060,44 @@
     },
     "heat_pump_contact_values_missing": {
       "title": "Styk SG-Ready {contact} nie może być sterowany",
-      "description": "**{entity_id}** jest ustawiona jako SG-Ready {contact}, ale to encja text/number/select, a jej wartość **{missing}** nie jest skonfigurowana — więc SEM nie ma czego zapisać i każde polecenie SG-Ready dla tej pompy ciepła zawodzi. Otwórz **Ustawienia → Integracje → SEM → Konfiguruj → Pompa ciepła** (lub kartę Konfiguracja panelu) i wypełnij zarówno wartość ZAŁ, jak i WYŁ dla tego styku, albo skieruj go na encję typu switch."
+      "description": "**{entity_id}** jest ustawiona jako SG-Ready {contact}, ale to encja text/number/select, a jej wartość **{missing}** nie jest skonfigurowana — więc SEM nie ma czego zapisać i każde polecenie SG-Ready dla tej pompy ciepła zawodzi. Otwórz **System → Pompa ciepła i ciepła woda** i wypełnij zarówno wartość ZAŁ, jak i WYŁ dla tego styku, albo skieruj go na encję typu switch."
     },
     "split_grid_rejected": {
       "title": "SEM nie mógł znaleźć Twoich liczników mocy sieci",
-      "description": "SEM nie ma czujnika mocy sieci, a czujniki zgadnięte po nazwie nie są Twoim licznikiem sieci: **{import_entity}** dla poboru, **{export_entity}** dla oddawania. Nie zgadzają się z Twoimi licznikami energii sieci albo brakuje jednego z nich. SEM woli nie pokazywać mocy sieci niż pokazywać błędną. Jak wybrać licznik: otwórz pulpit SEM, kartę ⚙ **Konfiguracja**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw **Moc sieci** w sekcji **Źródła czujników**. Jeśli Twój licznik ma jeden czujnik do poboru i jeden do oddawania, ustaw zamiast tego **Czujnik importu z sieci** i **Czujnik eksportu do sieci** w sekcji **Taryfa i ceny**."
+      "description": "SEM nie ma czujnika mocy sieci, a czujniki zgadnięte po nazwie nie są Twoim licznikiem sieci: **{import_entity}** dla poboru, **{export_entity}** dla oddawania. Nie zgadzają się z Twoimi licznikami energii sieci albo brakuje jednego z nich. SEM woli nie pokazywać mocy sieci niż pokazywać błędną. Jak wybrać licznik: otwórz pulpit SEM, kartę **System**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw **Moc sieci** w sekcji **Co SEM odczytuje**. Jeśli Twój licznik ma jeden czujnik do poboru i jeden do oddawania, ustaw zamiast tego **Czujnik importu z sieci** i **Czujnik eksportu do sieci** w sekcji **Co SEM odczytuje**."
     },
     "power_sensor_not_found": {
       "title": "Brak czujnika mocy dla {energy_entity}",
-      "description": "Pulpit Energia liczy **{energy_entity}** w kWh, ale SEM nie znalazł dla niego czujnika mocy (W). SEM odczytuje więc tę moc jako 0 W, a przepływy energii i nadwyżka są błędne. Aby to naprawić, dodaj czujnik mocy do tego wpisu w pulpicie Energia. Albo otwórz pulpit SEM, kartę ⚙ **Konfiguracja**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw czujnik w sekcji **Źródła czujników**. Jeśli czujnik mocy nie istnieje, możesz zignorować to powiadomienie."
+      "description": "Pulpit Energia liczy **{energy_entity}** w kWh, ale SEM nie znalazł dla niego czujnika mocy (W). SEM odczytuje więc tę moc jako 0 W, a przepływy energii i nadwyżka są błędne. Aby to naprawić, dodaj czujnik mocy do tego wpisu w pulpicie Energia. Albo otwórz pulpit SEM, kartę **System**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw czujnik w sekcji **Co SEM odczytuje**. Jeśli czujnik mocy nie istnieje, możesz zignorować to powiadomienie."
     },
     "power_sensor_not_found_unit": {
       "title": "Brak czujnika mocy dla {energy_entity}",
       "description": "Pulpit Energia liczy **{energy_entity}** w kWh, ale SEM nie znalazł dla niego czujnika mocy (W). SEM sumuje więc tylko pozostałe wpisy solarne lub baterii, a przepływy energii i nadwyżka są błędne. Aby to naprawić, dodaj czujnik mocy do tego wpisu w pulpicie Energia. Jeśli czujnik mocy nie istnieje, możesz zignorować to powiadomienie."
+    },
+    "power_sensor_not_found_fixable": {
+      "title": "Brak czujnika mocy dla {energy_entity}",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Zastąp brakujący czujnik baterii ({position})",
+            "description": "SEM potrzebuje tych czujników i elementów sterowania baterii, ale ich brakuje lub są niedostępne:\n\n{missing}\n\nWybierz czujnik dla **{old}** albo zostaw puste, aby go zachować. Bateria zachowuje swoje ustawienia SEM (rezerwowy SOC, tryb i resztę). Jeśli panel Energia nadal wskazuje stary czujnik, zmień go także tam.",
+            "data": {
+              "replacement": "Zamiennik"
+            }
+          }
+        },
+        "abort": {
+          "nothing_chosen": "Nie wybrano zamiennika, więc nic się nie zmieniło."
+        }
+      }
+    },
+    "half_grid_pair": {
+      "title": "SEM nie widzi Twojego oddawania do sieci",
+      "description": "Ustawiony jest tylko czujnik importu z sieci **{import_entity}**, więc SEM odczytuje eksport jako 0 W. Ale Twój licznik eksportu **{export_entity}** pokazuje, że energia popłynęła do sieci. Aby to naprawić, otwórz pulpit SEM, kartę **System**, i wybierz u góry **Wszystkie ustawienia**. Następnie ustaw **Czujnik eksportu do sieci** w sekcji **Co SEM odczytuje**. Albo wyczyść **Czujnik importu z sieci**, a SEM sam poszuka pary."
+    },
+    "unseen_power_row": {
+      "title": "SEM nie widzi całej mocy z PV lub baterii",
+      "description": "Pulpit Energia liczy **{energy_entity}** w kWh, a jego licznik stale rośnie. Ale moc, którą czyta SEM (**{power_entity}**), go nie obejmuje, więc SEM pokazuje za mało mocy z PV lub baterii. SEM nie bierze drugiego czujnika mocy z urządzenia, które już czyta, bo mógłby policzyć tę samą moc dwa razy. Aby to naprawić, dodaj czujnik mocy dla tego wpisu w pulpicie Energia."
     },
     "charger_device_gone": {
       "title": "Ładowarka {name}: brak urządzenia",
@@ -2056,7 +2113,62 @@
     },
     "external_write_seen": {
       "title": "Ktoś inny zapisuje do {name}",
-      "description": "Coś innego niż SEM ciągle zmienia **{name}**, a SEM i ta strona wzajemnie cofają swoje zmiany. W zakładce Konfiguracja SEM ustaw to urządzenie na *Tak, SEM ustępuje* i wybierz encję pokazującą, kiedy kontrolę ma druga strona."
+      "description": "Coś innego niż SEM ciągle zmienia **{name}**, a SEM i ta strona wzajemnie cofają swoje zmiany. Na ekranie **System** włącz **Wszystkie ustawienia** i ustaw **sterowane przez kogoś innego** dla tego urządzenia (w **Zasady baterii** lub **Ładowarki**) na *Tak, SEM ustępuje* i wybierz encję pokazującą, kiedy kontrolę ma druga strona."
+    },
+    "heater_no_rise": {
+      "title": "Zasobnik ciepłej wody się nie nagrzewa",
+      "description": "{name} pobierał prąd przez {minutes} minut i pozostał na {temp} °C. Sprawdź grzałkę oraz termostat lub zabezpieczenie zasobnika. Komunikat zniknie, gdy zasobnik znów się nagrzeje."
+    },
+    "legionella_below_stop": {
+      "title": "Cykl antylegionella nie osiąga celu",
+      "description": "{name}: twój stop przy {stop} °C jest poniżej celu antylegionella {target} °C. SEM nie może zdezynfekować zasobnika i pomija cykl. Podnieś stop lub obniż cel. Zniknie samo."
+    },
+    "charge_select_stuck": {
+      "title": "Wybór ładowania z sieci nadal jest włączony: {entity}",
+      "description": "Wybór **{entity}** nadal ma wartość **{option}**, a SEM nie może go cofnąć: poprzedniej opcji nie ma już na liście. Cofnij go ręcznie. Do tego czasu bateria może dalej ładować się z sieci. Znika po zmianie wyboru."
+    },
+    "classic_dashboard_kept": {
+      "title": "Stary panel SEM nadal istnieje",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Stary panel SEM nadal istnieje",
+            "description": "Stary panel SEM pod `/{path}` został wycofany. Zmieniono go, więc SEM zostawił jego układ bez zmian. Jego karty SEM pokazują teraz link do nowego panelu SEM. Potwierdź, aby usunąć stary."
+          }
+        }
+      }
+    },
+    "legionella_above_unit_max": {
+      "title": "Zasobnik nie osiąga celu antylegionella",
+      "description": "{name}: zasobnik przyjmuje najwyżej {max} °C, poniżej celu antylegionella {target} °C. SEM grzeje do {max} °C, co może nie zdezynfekować zasobnika. Obniż cel lub sprawdź maksimum zasobnika. Komunikat zniknie sam."
+    },
+    "phase_switch_refused": {
+      "title": "Przełączenie faz odrzucone",
+      "description": "SEM próbował {tries} razy przełączyć {charger} na {phases} fazy. Home Assistant za każdym razem odrzucił polecenie. SEM już nie próbuje. Sprawdź, czy encja przełączania faz jest dostępna i przyjmuje ustawioną wartość."
+    },
+    "guard_left_off": {
+      "title": "Ładowarka wyłączona po ochronie faz",
+      "description": "SEM zatrzymał {charger}, bo faza przekroczyła limit. Próbował {tries} razy ją włączyć i za każdym razem faza znów przekraczała limit. SEM już nie próbuje. Włącz ładowarkę sam lub w aplikacji, która nią steruje, gdy dom zużywa mniej prądu."
+    },
+    "old_found_loads_removed": {
+      "title": "SEM nie używa już starych automatycznie znalezionych urządzeń",
+      "description": "Starsze wersje znajdowały te przełączniki po nazwie i używały ich jako obciążeń: **{names}**. Nie można było ich zobaczyć ani ustawić, a limit szczytowy mógł je wyłączać. SEM już ich nie używa. Aby SEM sterował jednym z nich, dodaj go przez **Dodaj urządzenie** w Urządzeniach."
+    },
+    "security_devices_not_used": {
+      "title": "SEM nie rusza urządzeń zabezpieczających",
+      "description": "Te urządzenia są urządzeniami zabezpieczającymi (kamera, alarm, syrena lub zamek drzwi): **{names}**. SEM już ich nie pokazuje ani nie przełącza. Ich energia nadal liczy się do zużycia domu. Jeśli któreś to urządzenie z blokadą, a nie zamek drzwi, dodaj je przez **Dodaj urządzenie**."
+    },
+    "old_charge_mode_names": {
+      "title": "Automatyzacje używają starych nazw trybu ładowania",
+      "description": "Tryby ładowania SEM to teraz Słońce, Słońce + taryfa, Teraz i Wył. Home Assistant odrzuca stare nazwy w select.select_option, a wyzwalacz na starej nazwie już nie działa. Zmień te: {uses} SEM znajduje większość miejsc. Sprawdź też blueprinty i automatyzacje utworzone poza interfejsem. SEM czyta też automatyzacje, skrypty i pakiety, których Home Assistant nie wczytał. Nie widzi nazwy opcji złożonej z części w szablonie: sprawdź je ręcznie."
+    },
+    "shared_meter_two_prices": {
+      "title": "Jeden licznik z dwiema cenami: {meter}",
+      "description": "Urządzenia {devices} dzielą licznik {meter}, ale mają różne ceny. Licznik ma jedną cenę, więc SEM używa ceny {used} dla wszystkich. Ustaw wszystkim tę samą cenę w Taryfie urządzenia."
+    },
+    "battery_hold_would_charge": {
+      "title": "SEM nie wstrzymuje baterii: ładowałaby się z sieci",
+      "description": "SEM wstrzymuje baterię przez {hold_entity}. W tym trybie falownik ładuje baterię także z sieci, jeśli źródło ładowania {entity_id} na to pozwala; pokazuje „{state}”. SEM nie znalazł tam opcji na pewno bez sieci, więc nie wstrzymuje. Ustaw {entity_id} na opcję, która nigdy nie ładuje z sieci, albo wyłącz Dom jako odbiorca baterii."
     }
   },
   "selector": {
@@ -2065,12 +2177,6 @@
         "disabled": "Wyłączone",
         "grid_only": "Tylko zasilanie z sieci",
         "hybrid_load_port": "Sieć + wyjście Load/EPS falownika hybrydowego"
-      }
-    },
-    "diagram_style": {
-      "options": {
-        "sem": "SEM (wbudowany)",
-        "kflow": "K-Flow (HACS)"
       }
     },
     "tariff_mode": {
@@ -2145,6 +2251,13 @@
       "options": {
         "none": "nie znaleziono",
         "why_guessed": "Twój panel Energia nie ma czujnika mocy sieci, więc SEM zgadł jeden."
+      }
+    },
+    "heat_pump_step_down": {
+      "options": {
+        "off": "Wyłączone",
+        "setpoint": "Obniż nastawę",
+        "block": "Wyślij sygnał blokady"
       }
     }
   }

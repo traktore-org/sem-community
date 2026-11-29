@@ -192,6 +192,17 @@ class PerChargerContext:
     (e.g. skipped for night, observer mode); ``__exit__`` then omits
     the write."""
 
+    offered_amps: Optional[int] = None
+    """(#1404) THIS charger's decided amps for the current cycle — the
+    final decision its effective state reads, set even when SEM only
+    watches. Persisted with the state to
+    ``coord._offers_per_charger[cid]`` as ``(amps, watts)``, so the
+    charger notice "Solar: {current}A" names this charger's amps, not the
+    fleet budget."""
+
+    offered_w: Optional[float] = None
+    """(#1404) The watts that decision commands (``commanded_power_w``)."""
+
     charger_name: Optional[str] = None
     """Display name for the charger; persisted alongside
     ``effective_state``. Falls back to ``cid`` if the config omits
@@ -199,9 +210,9 @@ class PerChargerContext:
 
     vehicle_soc: Optional[float] = None
     """#589 swap retirement — THIS charger's vehicle SOC for the current
-    cycle. Seeded in ``__enter__`` from the coordinator's global
-    (primary-entity) cycle SOC, then overridden by the loop body when the
-    charger has its own ``vehicle_soc_entity``. The coordinator's
+    cycle. Seeded in ``__enter__`` from the coordinator's
+    ``_own_vehicle_soc(cid)``: its own sensor, else (first charger only)
+    the main-settings one, else None (#1405). The coordinator's
     ``_cycle_vehicle_soc`` property resolves to this field while the
     context is active, so the per-charger override can no longer leak
     into the next charger via a forgotten restore (the old
@@ -312,14 +323,14 @@ class PerChargerContext:
         # write-back to forget.
         self.state = coord._pcc_store.setdefault(self.cid, PerChargerState())
 
-        # Seed this charger's cycle SOC from the global (primary-entity)
-        # value. Must read BEFORE ``_current_pcc`` is bound below: the
-        # coordinator property resolves to the pcc field once the pointer
-        # is set. Chargers without their own ``vehicle_soc_entity`` keep
-        # seeing the global SOC (legacy semantics); the loop body's
-        # per-charger override lands on this context only and dies with
-        # it — nothing to restore.
-        self.vehicle_soc = coord._cycle_vehicle_soc
+        # Seed this charger's cycle SOC: its OWN car's level (#1405). A
+        # charger with its own ``vehicle_soc_entity`` reads only it, dark =
+        # None (#1404); the main-settings sensor is the first charger's car
+        # only; any other charger with no sensor has no level — it used to
+        # read the flat sensor, another car's level. Any write in the loop
+        # body lands on this context only and dies with it — nothing to
+        # restore.
+        self.vehicle_soc = coord._own_vehicle_soc(self.cid)
 
         # Bind the context pointer. From here on the coordinator's
         # ``_ev_device`` property resolves to ``self.ev_dev``, so the
@@ -371,6 +382,14 @@ class PerChargerContext:
                     self.effective_state,
                     self.charger_name or self.cid,
                 )
+                # (#1404) the amps and watts beside the state they belong to
+                offers = getattr(coord, "_offers_per_charger", None)
+                if isinstance(offers, dict):
+                    if self.offered_amps is not None:
+                        offers[self.cid] = (
+                            int(self.offered_amps), float(self.offered_w or 0.0))
+                    else:
+                        offers.pop(self.cid, None)
         finally:
             # Unbind UNCONDITIONALLY (review: the pointer is now the SOLE
             # per-charger dispatch mechanism — a stale binding would make

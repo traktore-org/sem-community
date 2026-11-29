@@ -91,24 +91,40 @@ class TestTheCollectorMergesBothDemands:
         w = _windows(_win_self(gates), [_win_dev()])
         assert "heizband" in w
         assert w["heizband"].in_block is True
+        assert w["heizband"].comfort_in_block is True
 
     def test_either_block_open_is_a_run_verdict(self):
         gates = {
             "load:heizband": PlanGate(covered=True, in_block=False,
-                                      remaining_kwh=5.0),
+                                      remaining_kwh=5.0, remaining_h=5.0),
             "comfort:heizband": PlanGate(covered=True, in_block=True,
                                          block_power_w=1000.0),
         }
         w = _windows(_win_self(gates), [_win_dev()])
         assert w["heizband"].in_block is True
+        assert w["heizband"].comfort_in_block is True
         assert w["heizband"].hold is False
+
+    def test_the_runtime_block_is_not_the_comfort_block(self):
+        """(#1102) Only the comfort block may start a banking run: the
+        runtime block lifts the hold and says which block it is."""
+        gates = {
+            "load:heizband": PlanGate(covered=True, in_block=True,
+                                      block_power_w=1000.0),
+            "comfort:heizband": PlanGate(covered=True, in_block=False,
+                                         remaining_kwh=1.0, remaining_h=1.0),
+        }
+        w = _windows(_win_self(gates), [_win_dev()])
+        assert w["heizband"].in_block is True
+        assert w["heizband"].hold is False
+        assert w["heizband"].comfort_in_block is False
 
     def test_a_hold_needs_every_covered_demand_to_hold(self):
         """The load's verdict fails open (deficit undeliverable) — comfort
         alone must not hold the device's reactive deficit run."""
         gates = {
             "load:heizband": PlanGate(covered=True, in_block=False,
-                                      remaining_kwh=0.1),  # < 1 kWh deficit
+                                      remaining_kwh=0.1, remaining_h=0.1),  # < 1 h deficit
             "comfort:heizband": PlanGate(covered=True, in_block=False,
                                          next_block_start=NOW),
         }
@@ -120,7 +136,7 @@ class TestTheCollectorMergesBothDemands:
         late = datetime(2026, 8, 11, 16, 0)
         gates = {
             "load:heizband": PlanGate(covered=True, in_block=False,
-                                      remaining_kwh=5.0,
+                                      remaining_kwh=5.0, remaining_h=5.0,
                                       next_block_start=late),
             "comfort:heizband": PlanGate(covered=True, in_block=False,
                                          next_block_start=early),
@@ -147,15 +163,22 @@ def _comfort_dev(*, willing=True, active=False):
     dev.is_deadline_approaching = False
     dev.daily_targets_met = False
     dev.battery_eligible_overnight = False
-    dev.top_up_policy = "solar_only"
+    # (#1102) a Keep at run is bought only with the grid allowed
+    dev.top_up_policy = "cheap_hours"
     dev.comfort_state = "willing" if willing else "forced"
+    # (#1102) the ladder reads the band itself: a willing tank below Keep at,
+    # a forced one past its limit
+    dev._comfort_reading = MagicMock(return_value=45.0 if willing else 34.0)
+    dev._comfort_thresholds_c = MagicMock(return_value=(50.0, 5.0, 36.0))
+    dev._comfort_direction = MagicMock(return_value="heat")
     return dev
 
 
 @pytest.mark.unit
 class TestComfortBankingRunsInItsBlock:
     def test_willing_plus_in_block_runs_from_cheap_grid(self):
-        v = PlanVerdict(in_block=True, reason="comfort block open")
+        v = PlanVerdict(in_block=True, comfort_in_block=True,
+                        reason="comfort block open")
         intent = compute_load_intent(
             _comfort_dev(), remaining_surplus_w=0.0, is_night=False, plan=v)
         assert intent.on is True
@@ -167,19 +190,28 @@ class TestComfortBankingRunsInItsBlock:
             plan=NO_OPINION)
         assert intent.on is False
 
-    def test_a_forced_room_stays_reactive(self):
-        """Forced = has_runtime_deficit territory — the existing paths own
-        it; the comfort clause must not double-drive it."""
-        v = PlanVerdict(in_block=True, reason="comfort block open")
+    def test_willing_in_the_runtime_block_does_not_bank(self):
+        """(#1102) The runtime block is not a banking block."""
+        v = PlanVerdict(in_block=True, reason="runtime block open")
+        intent = compute_load_intent(
+            _comfort_dev(), remaining_surplus_w=0.0, is_night=False, plan=v)
+        assert intent.on is False
+
+    def test_a_forced_room_is_the_floor_rung_not_the_banking_clause(self):
+        """(#1102) Forced = too cold. It used to wait for the user's paid
+        deficit sources (and on a solar-only boiler never ran). The heater
+        ladder's floor rung now runs it at once — not as plan banking."""
+        from custom_components.solar_energy_management.coordinator import reason_codes as RC
+        v = PlanVerdict(in_block=True, comfort_in_block=True,
+                        reason="comfort block open")
         dev = _comfort_dev(willing=False)
         intent = compute_load_intent(
             dev, remaining_surplus_w=0.0, is_night=False, plan=v)
-        # no deficit + no surplus + forced (not willing) → the comfort
-        # clause must not fire; nothing else runs it here either.
-        assert intent.on is False
+        assert intent.on is True and intent.code == RC.LOAD_COMFORT_FLOOR
 
     def test_peak_freeze_still_blocks_the_banking_start(self):
-        v = PlanVerdict(in_block=True, reason="comfort block open")
+        v = PlanVerdict(in_block=True, comfort_in_block=True,
+                        reason="comfort block open")
         intent = compute_load_intent(
             _comfort_dev(), remaining_surplus_w=0.0, is_night=False,
             peak_freeze=True, plan=v)
@@ -197,13 +229,14 @@ class TestTheLegacySurfacesAreGone:
         assert "plan_window" not in inspect.signature(
             compute_load_intent).parameters
 
-    def test_the_imperative_twin_has_the_comfort_clause(self):
-        """PROD runs the imperative passes — a run that lives only in the
-        desired-state path is a run that never happens."""
-        import inspect
+    def test_the_one_engine_has_the_comfort_clause(self):
+        """(#1335) Every install runs the three layers: the banking run
+        lives in layer 1, the one place a run reason docks."""
         from custom_components.solar_energy_management.coordinator.surplus_controller import (
-            SurplusController,
+            compute_load_intent,
         )
-        src = inspect.getsource(SurplusController)
-        assert src.count('comfort_state') >= 1
-        assert "in_block" in src
+        from custom_components.solar_energy_management.tests.ast_contracts import (
+            reads_attribute,
+        )
+        assert reads_attribute(compute_load_intent, "plan", "comfort_in_block")
+        assert reads_attribute(compute_load_intent, "RC", "LOAD_COMFORT_GOAL")

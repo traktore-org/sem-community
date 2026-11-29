@@ -10,6 +10,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers import entity_registry as er
+
+from .entity_sweep import report_built_keys
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -75,11 +77,8 @@ SWITCH_TYPES = [
         entity_category=EntityCategory.CONFIG,
         icon="mdi:transmission-tower-export",
     ),
-    SwitchEntityDescription(
-        key="battery_may_assist_ev",
-        entity_category=EntityCategory.CONFIG,
-        icon="mdi:car-electric",
-    ),
+    # (#1381) the install-wide battery_may_assist_ev switch is gone: battery
+    # help is each charger's own switch (one answer, migrated at start).
     # (#1078) Default OFF. For a battery whose discharge limit also caps
     # charging: the car clamp lifts while the car is not drawing and the sun
     # covers the house.
@@ -95,6 +94,13 @@ SWITCH_TYPES = [
         key="ev_absorb_grid_fill",
         entity_category=EntityCategory.CONFIG,
         icon="mdi:car-electric-outline",
+    ),
+    # (#1086 Part A) ships off: Assist's explain-intents always work; this
+    # gates the one write-intent (set a charger's target SOC by voice).
+    SwitchEntityDescription(
+        key="assist_write_intents_enabled",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:microphone-message",
     ),
     # (arc #921) Four switches, all default OFF — the arc ships asleep like
     # the spending arc (#778) and charge pacing (#820), and is woken
@@ -114,6 +120,12 @@ SWITCH_TYPES = [
         entity_category=EntityCategory.CONFIG,
         icon="mdi:home-lightning-bolt-outline",
     ),
+    # (#970) Keep the battery for the peak limit. Default OFF; persisted.
+    SwitchEntityDescription(
+        key="battery_peak_hold_enabled",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:battery-lock",
+    ),
     SwitchEntityDescription(
         key="ev_morning_window_enabled",
         entity_category=EntityCategory.CONFIG,
@@ -129,49 +141,6 @@ SWITCH_TYPES = [
 ]
 
 SIMULATION_TAB = "simulation_tab"
-
-
-def regenerate_dashboard(hass: HomeAssistant) -> None:
-    """(#1083) Rebuild the SEM dashboard through the ``generate_dashboard``
-    service — the one path, not a second generator chain.
-
-    Only when the dashboard is live: the service's first-install branch
-    restarts Home Assistant, and flipping a switch must never do that."""
-    from .const import DOMAIN
-
-    try:
-        ll_data = hass.data.get("lovelace")
-        dashboards = getattr(ll_data, "dashboards", None)
-        if dashboards is None and isinstance(ll_data, dict):
-            dashboards = ll_data.get("dashboards")
-        live = isinstance(dashboards, dict) and "sem-dashboard" in dashboards
-    except Exception:  # noqa: BLE001
-        live = False
-    if not live:
-        _LOGGER.debug("no live SEM dashboard — nothing to regenerate")
-        return
-
-    async def _run() -> None:
-        try:
-            await hass.services.async_call(
-                DOMAIN, "generate_dashboard", {}, blocking=True)
-        except Exception as err:  # noqa: BLE001 — a switch flip never fails on this
-            _LOGGER.warning("Dashboard regeneration failed: %s", err)
-
-    hass.async_create_task(_run(), "sem simulation tab dashboard")
-
-
-def notify_simulation_tab(hass: HomeAssistant, on: bool) -> None:
-    """(#1083) Tell the person to reload — the browser keeps the old views."""
-    from homeassistant.components import persistent_notification
-
-    persistent_notification.async_create(
-        hass,
-        "SEM: reload the page to see the Simulation tab." if on
-        else "SEM: reload the page — the Simulation tab is gone.",
-        title="SEM",
-        notification_id="sem_simulation_tab",
-    )
 
 # (#778 phase 6) Switch key -> its slot in the nested ``battery_permissions``
 # dict. That dict is the ONE representation the resolver reads; persisting a
@@ -200,7 +169,6 @@ def battery_may_export_display(mode, stored, arbitrage_on, spend_on) -> bool:
 
 PERMISSION_SWITCHES = {
     "battery_may_export": "may_export",
-    "battery_may_assist_ev": "may_assist_ev",
 }
 
 # (ev_limit_surplus (#235) was folded into the optional Max ceiling (#245); its
@@ -254,25 +222,9 @@ async def async_setup_entry(
     except Exception as e:
         _LOGGER.debug("Switch entity ID fix skipped: %s", e)
 
-    # Clean up stale switch entities from previous versions
-    try:
-        registry = er.async_get(hass)
-        valid_keys = {d.key for d in static_descriptions} | per_charger_keys
-        for entity_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
-            if entity_entry.domain != "switch":
-                continue
-            # SEM uses two unique_id formats: "sem_{key}" or "{entry_id}_{key}"
-            unique_id = entity_entry.unique_id or ""
-            key = None
-            if unique_id.startswith("sem_"):
-                key = unique_id[4:]
-            elif unique_id.startswith(f"{entry.entry_id}_"):
-                key = unique_id[len(entry.entry_id) + 1:]
-            if key and key not in valid_keys:
-                _LOGGER.info("Removing stale switch entity %s (key '%s' removed)", entity_entry.entity_id, key)
-                registry.async_remove(entity_entry.entity_id)
-    except Exception as e:
-        _LOGGER.debug("Stale switch cleanup skipped: %s", e)
+    # (#1428) report what was built; ONE sweep after setup removes the rest
+    report_built_keys(hass, entry, "switch",
+                      {d.key for d in static_descriptions} | per_charger_keys)
 
 
 class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
@@ -354,9 +306,6 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         """
         key = self.entity_description.key
         if key in PERMISSION_SWITCHES:
-            from .consts.battery_permissions import (
-                effective_permissions, may_assist_ev,
-            )
             cfg = getattr(self.coordinator, "config", None) or {}
             mode = cfg.get("battery_mode") or "auto"
             stored = cfg.get("battery_permissions") or {}
@@ -366,7 +315,6 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
                     or {}).get("battery_permissions") or {})}
             except (AttributeError, TypeError):
                 pass
-            perms = effective_permissions(mode, stored)
             if PERMISSION_SWITCHES[key] == "may_export":
                 # The kill switch is ``battery_grid_arbitrage_enabled`` and it
                 # defaults OFF. Seeding from a misspelled key meant the .get
@@ -396,7 +344,7 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
                     mode, stored,
                     self._flag("battery_grid_arbitrage_enabled", cfg),
                     self._flag("forecast_spending_enabled", cfg))
-            return bool(may_assist_ev(mode, perms))
+            return False   # (#1381) no other permission switch remains
 
         if key in self._PERSISTED_DEFAULTS:
             explicit = self._configured(key)
@@ -532,7 +480,7 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
 
     def _simulation_tab_changed(self, on: bool) -> None:
         """(#1083) On: backfill day tags in the background. Off: stop it.
-        Either way the dashboard is rebuilt and the person told to reload."""
+        The Insights screen shows or hides the tab itself (#1321)."""
         from .coordinator import day_tag_store
         try:
             if on:
@@ -541,8 +489,6 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
                 day_tag_store.cancel_backfill(self.coordinator)
         except Exception:  # noqa: BLE001 — a backfill never fails the flip
             _LOGGER.debug("day-tag backfill not changed", exc_info=True)
-        regenerate_dashboard(self.hass)
-        notify_simulation_tab(self.hass, on)
 
     @property
     def is_on(self) -> bool:
@@ -645,6 +591,26 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         except Exception as e:
             _LOGGER.warning("Failed to refresh coordinator when turning on %s: %s", self.entity_description.key, e)
 
+    async def _arm_plan_execution(self) -> None:
+        """(#1377) Letting SEM take control also turns plan execution on.
+
+        Every way to leave watch-only (the card button, this switch, a
+        service call) ends here. With plan execution left off, SEM controls
+        the hardware but ignores the plan, and the user sees no reason.
+        Turning watch-only ON never comes here.
+        """
+        entity_id = "switch.sem_energy_plan_actuation"
+        state = self.hass.states.get(entity_id) if self.hass else None
+        if state is None or state.state != "off":
+            return
+        _LOGGER.info("SEM takes control: turning on plan execution (%s) "
+                     "so the plan is applied", entity_id)
+        try:
+            await self.hass.services.async_call(
+                "switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+        except Exception as e:  # noqa: BLE001 — control is already handed over
+            _LOGGER.warning("Could not turn on plan execution: %s", e)
+
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
         _LOGGER.info("Turning off %s", self.entity_description.key)
@@ -657,6 +623,8 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
             self.coordinator._energy_plan_actuation = False  # #638 G4 — immediate
         self._persist_flag(False)  # reload-durable (see _persist_flag)
         self.async_write_ha_state()  # reflect immediately (#259)
+        if self.entity_description.key == "observer_mode":
+            await self._arm_plan_execution()
         if self.entity_description.key == SIMULATION_TAB:
             self._simulation_tab_changed(False)
 

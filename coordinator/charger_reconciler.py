@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from ..utils.log_gate import log_on_change
 from .charger_types import ChargerDecision, ChargerIntent, ChargerPower
+from .units import finite_float
 
 if TYPE_CHECKING:
     from .charger_adapters.base import ChargerAdapter
@@ -93,12 +94,33 @@ class ObservedState:
     SEM can start but not stop must keep charging normally while the
     un-stoppability is surfaced. Conflating them would turn a reporting
     gap into a total loss of surplus charging."""
+    resume_pressable: bool = False
+    """(#1399) The start surface is a button that HA would press now (the
+    entity is there and not ``unavailable``) and a car is KNOWN to be
+    plugged in. Defaults False: a charger that cannot say is never pressed
+    outside its session start, as before."""
     contactor_surface: bool = False
     """(#940) True when SEM's own start/stop flips a relay (a start/stop
     switch, a charge-mode select, a brand start/stop or enable/disable
     service) rather than riding the current number — i.e. whether the
     anti-cycle floor applies at all. Defaults False: a charger that cannot
     say keeps today's behaviour, and the floor is opt-in on evidence."""
+    draw_known: bool = True
+    """(#1422) False when nothing says whether the charger draws: its own
+    power sensor gave no number this cycle and the brand's status gives no
+    answer. ``charging`` is then the dark read's 0 W, which is also what a
+    stopped charger reads. Defaults True: a charger that cannot say keeps
+    today's behaviour."""
+
+    @property
+    def blind(self) -> bool:
+        """(#1422) No reading says it draws, and none says it does not. A
+        car known to be gone and a readable switch that reads off are
+        answers: that box cannot draw."""
+        return (not self.draw_known
+                and not (self.charging or self.self_charging)
+                and self.connected
+                and self.enabled is not False)
 
 
 def desired_from_decision(decision: ChargerDecision) -> Tuple[DesiredState, int]:
@@ -202,6 +224,30 @@ STOP_REASSERT_DWELL_S: float = 60.0
 CONTACTOR_MIN_ON_S: float = 120.0
 CONTACTOR_MIN_OFF_S: float = 300.0
 
+# (#1399) THE RESUME PRESS — a charger started by a BUTTON.
+#
+# A charger paused by a "stop charging" command (its app, another
+# controller, a schedule) can hold the pause until someone presses "resume
+# charging". A higher current does not clear it. SEM pressed the button only
+# inside ``start_session``, and only when its own ``_session_active`` flag was
+# False — a flag about SEM's LAST press, read as "the box is running". Once
+# set, a pause nobody told SEM about was never undone: SEM wrote 20 A into a
+# paused box for the rest of the evening (@RVallen78).
+#
+# The box answers the question itself: the reporter's integration makes the
+# resume button AVAILABLE only while the charger is paused, and HA skips a
+# press on an unavailable entity without a word. So while SEM wants the car
+# to charge, the car is plugged in and nothing flows, a pressable button is
+# pressed. The gap covers the cloud's delay before the box reports the
+# resume; the count bounds a button that is always pressable (a brand whose
+# button does not follow the pause) to a few presses per stretch with no
+# draw. A draw, a new car, or a pause from charging of at least
+# ``RESUME_RESET_S`` starts the count again (a decision that flaps between
+# charge and idle does not).
+RESUME_PRESS_GAP_S: float = 120.0
+RESUME_PRESS_MAX: int = 3
+RESUME_RESET_S: float = 900.0
+
 
 class ChargerReconciler:
     """Per-charger convergence engine. One instance per charger, cached
@@ -239,6 +285,15 @@ class ChargerReconciler:
         self._enable_retry_interval_s: float = float(enable_retry_interval_s)
         self._enable_attempts: int = 0
         self._enable_gave_up_at: float = 0.0
+        # (#1399) the resume presses in this stretch with no draw, and the
+        # last one (-inf = never). See ``RESUME_PRESS_GAP_S``. The "would"
+        # pair is the same count while nothing leaves (observer mode, a
+        # yield, #1305): a withheld press must not spend a real one.
+        self._resume_presses: int = 0
+        self._resume_pressed_at: float = float("-inf")
+        self._resume_would_presses: int = 0
+        self._resume_would_at: float = float("-inf")
+        self._resume_paused_since: Optional[float] = None
         # #548 actuation observability — record what the reconciler last DID
         # and whether the charger kept drawing against a stop, so the
         # ``diagnose`` service can show "SEM commanded stop N× but the box
@@ -341,6 +396,15 @@ class ChargerReconciler:
         self._failsafe_settled_since_disable: bool = False
         self._last_disable_issued_at: float = 0.0
         self._last_disable_at: float = float("-inf")
+        # (#1305) Whether this cycle's commands LEAVE. Under observer mode
+        # (and an external yield) the device's ``send`` withholds every
+        # write, so a decided stop opened no relay and a decided start
+        # closed none: the belief and the dwell clocks below record SEM's
+        # own commands and must not learn from commands that never left.
+        # The decision table still runs in full, so the observer surface
+        # shows what SEM WOULD do; ``_would_closed`` keeps that answer.
+        self._sending: bool = True
+        self._would_closed: Optional[bool] = None
         # (#940) The contactor's anti-cycle clocks — when SEM last MOVED the
         # relay, closed and open. ``-inf`` = never, so a fresh reconciler
         # holds nothing (and a restart therefore costs one free operation;
@@ -377,6 +441,12 @@ class ChargerReconciler:
         # TRANSITION into Off — a cycle that saw some other desired state
         # first — clears it and earns the one stop.
         self._released_stop_issued = True
+        # (#1422) A stop that must go out (``_stop_is_a_demand``) to a
+        # charger SEM cannot see goes out ONCE per blind spell: a repeat
+        # cannot be checked, and every stop costs (a cloud's rate limit, a
+        # brand's stop count, class 112). See the reset in ``reconcile``.
+        # Set only by a stop SEM sends (not in observer mode or a yield).
+        self._blind_stop_sent: bool = False
 
     def snapshot_war(self, now: float) -> dict:
         """(#763 beta.7) The war state for the diagnostics download.
@@ -400,7 +470,15 @@ class ChargerReconciler:
             "last_actions": list(self._last_actions),
             "anticycle": self.anticycle_snapshot(now),
             "stand_down": self.stand_down_snapshot(now),
+            # (#1422) the one stop to a charger SEM cannot see went out
+            "blind_stop_sent": self._blind_stop_sent,
         }
+
+    def end_blind_spell(self) -> None:
+        """(#1422) The next stop that must go out to a blind charger is
+        owed again. For a cycle that does not run ``reconcile`` (a yielded
+        charger: the other party may start it again)."""
+        self._blind_stop_sent = False
 
     def stand_down_snapshot(self, now: float) -> dict:
         """(#944) SEM holding fire while the box draws, for the EV surface.
@@ -439,6 +517,9 @@ class ChargerReconciler:
 
         A re-assert of a command already in force moved no relay, so it is
         not an event and must not re-arm the floor (bug class 73)."""
+        if not self._sending:
+            self._would_closed = closed           # (#1305) a would, not a fact
+            return
         if self._contactor_closed is closed:
             return
         self._contactor_closed = closed
@@ -478,6 +559,8 @@ class ChargerReconciler:
         return {
             "surface": self._contactor_surface,
             "closed": self._contactor_closed,
+            # (#1305) the last relay move observer mode WOULD have made
+            "would_close": self._would_closed,
             "holding": self._anticycle_hold_kind or None,
             "remaining_s": round(remaining, 1),
             "min_on_s": CONTACTOR_MIN_ON_S,
@@ -496,6 +579,27 @@ class ChargerReconciler:
                 break
         return actions
 
+    def _resume_press_due(self, now: float) -> bool:
+        """(#1399) Take one resume press if the gap and the count allow it.
+        While nothing leaves, the "would" pair is spent instead."""
+        if self._sending:
+            presses, last = self._resume_presses, self._resume_pressed_at
+        else:
+            presses, last = self._resume_would_presses, self._resume_would_at
+        if presses >= RESUME_PRESS_MAX or now - last < RESUME_PRESS_GAP_S:
+            return False
+        if self._sending:
+            self._resume_presses += 1
+            self._resume_pressed_at = now
+        else:
+            self._resume_would_presses += 1
+            self._resume_would_at = now
+        return True
+
+    def _reset_resume_count(self) -> None:
+        self._resume_presses = 0
+        self._resume_would_presses = 0
+
     def _gated_disable(self, now: float, *,
                        bypass_anticycle: bool = False) -> List[Action]:
         """One DISABLE per STOP_REASSERT_DWELL_S (#763 round 3), and never
@@ -509,8 +613,9 @@ class ChargerReconciler:
         if now - self._last_disable_at < STOP_REASSERT_DWELL_S:
             return [Action(ActionKind.NONE)]
         self._clear_anticycle_hold()
-        self._last_disable_at = now
-        self._last_disable_issued_at = now          # (#823) gap anchor
+        if self._sending:                           # (#1305) only a sent stop
+            self._last_disable_at = now
+            self._last_disable_issued_at = now      # (#823) gap anchor
         self._note_contactor(False, now)            # (#940) anti-cycle clock
         return [Action(ActionKind.DISABLE)]
 
@@ -548,6 +653,8 @@ class ChargerReconciler:
         anchor = self._released_stop_at
         if not anchor:
             return []                       # this episode issued no stop: nothing to measure
+        if observed.blind:
+            return []                       # (#1422) no reading: nothing to measure
         if not observed.charging:
             self._failsafe_settled_since_disable = True
             if (self._failsafe_reported and self._failsafe_interval_s
@@ -574,13 +681,41 @@ class ChargerReconciler:
 
     def reconcile(self, desired: DesiredState, amps: int,
                   observed: ObservedState, now: float, *,
-                  safety_stop: bool = False) -> List[Action]:
+                  safety_stop: bool = False,
+                  sending: bool = True) -> List[Action]:
         """Pure decision table (spec rows 1-8, first match wins).
 
         ``safety_stop`` (#940) — this cycle's stop is a SAFETY stop (a peak
         emergency, a VPP export pause), so the contactor's minimum-ON floor
         yields to it. Defaults False: a caller that does not say is asking
-        for an ordinary stop, and an ordinary stop waits."""
+        for an ordinary stop, and an ordinary stop waits.
+
+        ``sending`` (#1305) — False when the device withholds every write
+        (observer mode, external yield): the table still decides, the
+        belief and the dwell clocks learn nothing."""
+        self._sending = bool(sending)
+        # (#1422) The blind spell's one stop is owed again after a draw is
+        # seen, a car is known gone, or a cycle asks for no stop that must
+        # go out (the demand ended; the next one is a new instruction). A
+        # reading that says "stopped" does not end it: a sensor that comes
+        # and goes would get a stop each time it goes.
+        if (observed.charging or observed.self_charging
+                or not observed.connected
+                or not (desired is DesiredState.OFF
+                        or (desired is DesiredState.IDLE and safety_stop))):
+            self._blind_stop_sent = False
+        # (#1399) A pause from charging of RESUME_RESET_S ends a stretch of
+        # resume presses; a decision that flaps between charge and idle does
+        # not. The last press time always stays, so no flap presses twice
+        # inside the gap.
+        if desired is not DesiredState.CHARGE:
+            if self._resume_paused_since is None:
+                self._resume_paused_since = now
+        else:
+            if (self._resume_paused_since is not None
+                    and now - self._resume_paused_since >= RESUME_RESET_S):
+                self._reset_resume_count()
+            self._resume_paused_since = None
         # (#940) The floor applies only to a relay surface; latched per
         # cycle so every row below (and ``_gated_disable``) reads one
         # answer from one place.
@@ -630,16 +765,20 @@ class ChargerReconciler:
             if observed.connected:
                 self._seen_connected = True
                 self._disconnect_run = 0
+            # (#1422) A charger SEM cannot see may be charging: the one
+            # stop the user asked for goes out to it too.
             if not self._released_stop_issued and (
-                    self._charging_intent_active or observed.charging):
+                    self._charging_intent_active or observed.charging
+                    or observed.blind):
                 self._charging_intent_active = False
                 self._released_stop_issued = True
                 self._enable_attempts = 0
                 self._enable_gave_up_at = 0.0
-                self._last_disable_at = now
-                self._last_disable_issued_at = now
-                self._released_stop_at = now                   # (#1009) gap anchor
-                self._failsafe_settled_since_disable = False
+                if self._sending:                   # (#1305) only a sent stop
+                    self._last_disable_at = now
+                    self._last_disable_issued_at = now
+                    self._released_stop_at = now               # (#1009) gap anchor
+                    self._failsafe_settled_since_disable = False
                 self._note_contactor(False, now)     # (#940) anti-cycle clock
                 return [Action(ActionKind.DISABLE)]
             self._released_stop_issued = True
@@ -660,10 +799,13 @@ class ChargerReconciler:
         # quiet for twice the learned interval means the user fixed the box —
         # retire the Repair and re-arm the recogniser, so a later relapse is
         # named again rather than silently absorbed by a spent flag.
-        if not observed.charging and self._last_disable_issued_at:
+        # (#1422) A blind cycle is no settle: a dark read is not "stopped".
+        if (not observed.charging and not observed.blind
+                and self._last_disable_issued_at):
             self._failsafe_settled_since_disable = True
         if (self._failsafe_reported and self._failsafe_interval_s
-                and not observed.charging and self._last_disable_issued_at
+                and not observed.charging and not observed.blind
+                and self._last_disable_issued_at
                 and now - self._last_disable_issued_at
                 > 2.0 * self._failsafe_interval_s):
             self._failsafe_reported = False
@@ -682,6 +824,7 @@ class ChargerReconciler:
             self._parked_off = False
         else:
             self._end_stop_war()
+            self._reset_resume_count()    # (#1399) the next car counts afresh
             self._disconnect_run += 1
             if (self._seen_connected
                     and self._disconnect_run >= PARK_ON_DISCONNECT_CYCLES
@@ -712,6 +855,24 @@ class ChargerReconciler:
             self._enable_attempts = 0
             self._enable_gave_up_at = 0.0
             drawing = observed.charging or observed.self_charging
+            if not drawing and observed.blind:
+                # (#1422) Row 2b — blind: the power sensor is dark and no
+                # status answers, so 0 W here is no reading. A stop that must
+                # go out (the phase guard, a peak emergency, a phase switch,
+                # a VPP pause) goes out once per blind spell; a stop SEM only
+                # prefers is not sent blind. The cycle learns nothing: no
+                # settle, no stop-war edge.
+                # The stop-war stand-down (#763) holds for a blind box too.
+                if (_stop_is_a_demand and not self._blind_stop_sent
+                        and observed.stop_controllable
+                        and observed.enable_controllable
+                        and now >= self._stop_war_backoff_until):
+                    actions = self._gated_disable(now, bypass_anticycle=True)
+                    if (self._sending and any(
+                            a.kind is ActionKind.DISABLE for a in actions)):
+                        self._blind_stop_sent = True
+                    return actions
+                return [Action(ActionKind.NONE)]
             if not drawing:
                 # Row 2 — already converged. THE spam fix: issue nothing.
                 self._consecutive_idle_count = 0
@@ -903,6 +1064,15 @@ class ChargerReconciler:
             # we just raised, flapping it every cycle. Surface only.
             return enable_actions
 
+        # (#1399) A paused box that only a button can resume. See
+        # ``RESUME_PRESS_GAP_S``. Prepended like the #536 ENABLE, so on the
+        # first cycle of a charge the press comes first, ``ensure_enabled``
+        # claims the session, and ``command_current`` does not press again.
+        if observed.charging or observed.self_charging:
+            self._reset_resume_count()
+        elif observed.resume_pressable and self._resume_press_due(now):
+            enable_actions.append(Action(ActionKind.ENABLE))
+
         if not self._charging_intent_active:
             # Row 5 — TRANSITION into charging: open a session, arm the
             # failsafe, write. Gated on the desired transition (not on
@@ -943,6 +1113,7 @@ class ChargerReconciler:
             desired, amps, observed, now,
             # (#940) a peak emergency / VPP pause bypasses the min-ON floor
             safety_stop=bool(decision.safety_stop),
+            sending=commands_leave(adapter),
         )
 
         # #548 actuation observability — record desired + actions + whether a
@@ -964,16 +1135,28 @@ class ChargerReconciler:
         if _stop_intent_held and _drawing:
             self._stop_commanded_while_drawing += 1
             if self._stop_commanded_while_drawing in (3, 12, 60):
-                _LOGGER.warning(
-                    "reconcile(%s): commanded STOP %d× but charger still drawing "
-                    "%.0f W (status/power says charging) — the stop is not taking. "
-                    "Check the charger's stop control (enable switch %s, status %s).",
-                    self.charger_id, self._stop_commanded_while_drawing,
-                    float(getattr(power, "power_w", 0.0) or 0.0),
-                    getattr(getattr(adapter, "_device", None), "start_stop_entity", None),
-                    getattr(getattr(adapter, "_device", None), "charging_status_entity", None),
-                )
-        elif not _drawing:
+                _dev = getattr(adapter, "_device", None)
+                if getattr(_dev, "observer_mode", False) is True:
+                    # observer mode sends nothing: the box defies no stop
+                    _LOGGER.debug(
+                        "reconcile(%s): would have commanded STOP %d× while the "
+                        "charger draws %.0f W (observer mode, nothing sent)",
+                        self.charger_id, self._stop_commanded_while_drawing,
+                        float(getattr(power, "power_w", 0.0) or 0.0),
+                    )
+                else:
+                    _LOGGER.warning(
+                        "reconcile(%s): commanded STOP %d× but charger still drawing "
+                        "%.0f W (status/power says charging) — the stop is not taking. "
+                        "Check the charger's stop control (enable switch %s, status %s).",
+                        self.charger_id, self._stop_commanded_while_drawing,
+                        float(getattr(power, "power_w", 0.0) or 0.0),
+                        getattr(_dev, "start_stop_entity", None),
+                        getattr(_dev, "charging_status_entity", None),
+                    )
+        elif not _drawing and not observed.blind:
+            # (#1422) a blind cycle says nothing: the count and the Repair
+            # wait for a reading
             self._stop_commanded_while_drawing = 0
             # #627 — the contactor is open again (user unplugged, car
             # finished, or a stop entity got configured): retire the repair.
@@ -1006,7 +1189,7 @@ class ChargerReconciler:
                         "unknown", "unavailable", None, "",
                     ):
                         try:
-                            _hw = int(round(float(_st.state)))
+                            _hw = int(round(finite_float(_st.state)))
                         except (ValueError, TypeError):
                             _hw = None
                 _fs = getattr(_dev, "failsafe", getattr(_dev, "failsafe_mode", None))
@@ -1087,9 +1270,20 @@ class ChargerReconciler:
                 self._stop_unenforceable_warned = False
             if action.kind is ActionKind.ENABLE:
                 # #536 — re-assert the start/stop switch (idempotent).
-                await adapter.ensure_enabled()
-                _LOGGER.info("reconcile(%s): ENABLE — enable switch was off, "
-                             "re-asserting — %s", self.charger_id, decision.reason)
+                _left = await adapter.ensure_enabled()
+                _ent = str(getattr(_dev, "start_stop_entity", "") or "")
+                if _ent.startswith("button."):
+                    # (#1399) a button has no "off": this is a resume press
+                    if _left is not False:
+                        _LOGGER.info(
+                            "reconcile(%s): pressed %s — the car is plugged "
+                            "in, nothing flows and the button can be pressed "
+                            "(a paused charger) — %s", self.charger_id, _ent,
+                            decision.reason)
+                else:
+                    _LOGGER.info("reconcile(%s): ENABLE — enable switch was "
+                                 "off, re-asserting — %s", self.charger_id,
+                                 decision.reason)
             elif action.kind is ActionKind.REPORT_ENABLE_BLOCKED:
                 # #536 — switch present but uncontrollable (locked/eco-smart).
                 _LOGGER.warning(
@@ -1366,6 +1560,20 @@ class ChargerReconciler:
 # Task 3 — effectful layer
 # ─────────────────────────────────────────────────────────────────
 
+def commands_leave(adapter) -> bool:
+    """(#1305) False when the device's ``send`` withholds every write —
+    observer mode or an external yield — so nothing the reconciler decides
+    this cycle reaches the box."""
+    dev = getattr(adapter, "_device", None)
+    if getattr(dev, "observer_mode", False) is True:
+        return False
+    # (#1381) the phase guard's stop is the one write a yield lets through, so
+    # the dwell, the ceasefire and the contactor record must run for it
+    if getattr(dev, "phase_guard_override", False) is True:
+        return True
+    return getattr(dev, "external_yield", False) is not True
+
+
 def observe(adapter, power) -> ObservedState:
     """Read the observed state from the adapter (brand-agnostic)."""
     setpoint = int(round(float(getattr(getattr(adapter, "_device", None), "_current_setpoint", 0) or 0)))
@@ -1397,8 +1605,32 @@ def observe(adapter, power) -> ObservedState:
     _surface = getattr(getattr(adapter, "_device", None), "contactor_surface", None)
     if isinstance(_surface, bool):
         surface = _surface
+    # (#1399) A resume button HA would press now, beside a car that is KNOWN
+    # to be plugged in. An unknown plug presses nothing: a press is a start.
+    pressable = False
+    _press = getattr(adapter, "resume_pressable", None)
+    if callable(_press):
+        try:
+            pressable = _press() is True
+        except Exception as exc:  # noqa: BLE001 — never let observe() throw
+            _LOGGER.debug("resume_pressable() failed: %s", exc)
+    car_known = (getattr(power, "connected", False) is True
+                 and getattr(power, "plug_known", True) is not False)
+    # (#1422) A dark power read is no answer; a status that answers is,
+    # and so is the brand's own charging flag when it says "charging".
+    charging = adapter.actual_charging(power)
+    draw_known = getattr(power, "power_known", True) is not False
+    if not draw_known:
+        _status = getattr(adapter, "status_answer", None)
+        if callable(_status):
+            try:
+                draw_known = isinstance(_status(), bool)
+            except Exception as exc:  # noqa: BLE001 — never let observe() throw
+                _LOGGER.debug("status_answer() failed: %s", exc)
+        if not draw_known and getattr(power, "charging", False) is True:
+            charging = draw_known = True
     return ObservedState(
-        charging=adapter.actual_charging(power),
+        charging=charging,
         setpoint_a=setpoint,
         self_charging=adapter.is_self_charging(power),
         power_w=float(getattr(power, "power_w", 0.0) or 0.0),
@@ -1411,5 +1643,38 @@ def observe(adapter, power) -> ObservedState:
         enabled=enabled,
         enable_controllable=controllable,
         stop_controllable=stop_ok,
+        resume_pressable=pressable and car_known,
         contactor_surface=surface,
+        draw_known=draw_known,
     )
+
+
+
+def charger_draws(adapter, power, *,
+                  plug_reading_known: bool = True) -> Optional[bool]:
+    """(#1423) Does THIS charger draw, by the reconciler's own reading?
+
+    True: it draws (a status that says charging, the brand's own flag, or
+    the power). False: a reading says it does not, or it cannot (a car
+    known gone, a readable switch that reads off). None: no reading either
+    way (``ObservedState.blind``). The phase switch asks it, so a dark 0 W
+    is never taken as a charger at rest.
+
+    ``plug_reading_known`` False: the plug sensor gives no answer right
+    now, so its "no car" is no answer either (a whole integration that
+    drops out darkens both sensors). If the adapter cannot be read, a dark
+    power read counts as no reading: a switch that waits is safe, one under
+    load is not."""
+    try:
+        o = observe(adapter, power)
+    except Exception as exc:  # noqa: BLE001 — a reading, never fatal
+        _LOGGER.debug("charger_draws() could not observe: %s", exc)
+        return None if getattr(power, "power_known", True) is False else False
+    if o.charging or o.self_charging:
+        return True
+    if o.blind:
+        return None
+    if (not o.draw_known and not o.connected and not plug_reading_known
+            and o.enabled is not False):
+        return None
+    return False

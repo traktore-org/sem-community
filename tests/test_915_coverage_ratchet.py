@@ -20,8 +20,11 @@ import pathlib
 
 import pytest
 
+from .ratchet_guard import assert_not_loosened
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BASELINE = json.loads((ROOT / "tests" / "roster_coverage_baseline.json").read_text())
+BASELINE_PATH = ROOT / "tests" / "roster_coverage_baseline.json"
+BASELINE = json.loads(BASELINE_PATH.read_text())
 
 
 def _load(name: str, relpath: str):
@@ -48,6 +51,9 @@ class TestTheRatchet:
             len(v) for v in roster.ROLE_VOCAB.values())
 
     def test_the_unnamed_count_matches_the_roster(self):
+        # (#1304) the gap may not have been widened quietly
+        assert_not_loosened(BASELINE_PATH, lambda d: d["unnamed_over_floor"],
+                            "unnamed brands over the floor")
         floor = BASELINE["install_floor"]
         live = sum(1 for row in _gap() if row[2] >= floor)
         assert live == BASELINE["unnamed_over_floor"], (
@@ -258,10 +264,12 @@ class TestTheClosedHardwareIssuesAgree:
         assert not roster.ROLE_VOCAB.get("tesla_wall_connector")
 
     def test_garo_is_named_and_still_manual(self):
-        """#816: GARO proven live, still manual-only."""
+        """#816: GARO proven live. (#915) Its bare ``current_limit`` number
+        is learned now, so the roster derives the control; it offers no
+        solar or grid sensor."""
         row = roster.ROSTER.get("garo_wallbox")
         assert row and row["kind"] == "charger"
-        assert not roster.ROLE_VOCAB.get("garo_wallbox")
+        assert set(roster.ROLE_VOCAB.get("garo_wallbox", {})) == {"ev_current_control"}
 
     def test_a_brands_sub_integrations_are_not_hidden(self):
         """Tesla carries `powerwall`, `tesla_wall_connector` and
@@ -567,10 +575,6 @@ class TestTheMatrixControlClaimsAgreeWithTheRoster:
         "GoodWe": "declares `eco_mode_power` (a % of rated, adapter-specific) "
                   "and `battery_discharge_depth`; not a watt limit",
         "SolaX": "solax_modbus declares no keys (entity names set in code)",
-        "DEYE / Sunsynk": "ha-solarman: entity names come from YAML "
-                          "profiles, nothing declared",
-        "Sofar": "ha-solarman, same",
-        "Solis": "ha-solarman, same",
         "Sessy (battery)": "one declared control (the power strategy); the "
                            "setpoint is a service, not a number",
     }
@@ -585,11 +589,6 @@ class TestTheMatrixControlClaimsAgreeWithTheRoster:
         "Fronius / go-e Wattpilot": "HACS custom repo, not in the store index",
         "go-eCharger (HTTP)": "declares no number keys (names set in code)",
         "ChargePoint": "declares no number keys",
-        "Heidelberg Energy Control": "declares `virtual_current` and "
-                                     "`failsafe_current_command`; SEM's own "
-                                     "discovery uses `requested_current`/"
-                                     "`_amp` — no evidence which is the "
-                                     "live control",
         "OpenWB 2.x": "HACS custom repo, not in the store index",
         "Ohme": "declares only `state_of_charge_input` as a number; current "
                 "is set through its own path",

@@ -43,10 +43,10 @@ This document covers the internal architecture of Solar Energy Management (SEM) 
 > - **Pure battery decision** — `coordinator/decide_battery.py`
 >   (`decide_battery(view) → BatteryDecision`, precedence FORCE_CHARGE →
 >   STOP_FORCE_CHARGE → LIMIT_DISCHARGE → NORMAL). The LIMIT_DISCHARGE clamp now
->   fires on a unified **Solar Gate**: `ev_charging AND max(0, solar−home) <
+>   fires on a unified **spare-sun check** ("Spare sun before the battery helps"): `ev_charging AND max(0, solar−home) <
 >   battery_assist_min_surplus_w` → clamp discharge to `home / battery_count`. This
 >   replaces the old night-only / `hold_solar` triggers (#537).
-> - **Solar Gate budget path** — `decide.battery_assist_budget_w` +
+> - **Spare-sun budget path** — `decide.battery_assist_budget_w` +
 >   `flow_calculator.calculate_canonical_ev_budget` gate battery-assist on real solar
 >   surplus; config key `battery_assist_min_surplus` (default 1200 W) is plumbed via
 >   `FleetContext.battery_assist_min_surplus_w`.
@@ -138,8 +138,10 @@ build_charger_view(charger_id) ──► ChargerView (frozen, pure input)
 ```
 
 - **`decide(view)`** is pure. No `self`, no HA calls, no clock reads.
-  Each of the 5 charge modes (`off`, `solar_only`, `min_plus_solar`,
-  `always_max`, `solar_plus_cheap`) has its own `ModeStrategy` class.
+  Each of the 6 stored strategies (`off`, `solar_only`, `solar_plus_battery`,
+  `min_plus_solar`, `always_max`, `solar_plus_cheap`) has its own
+  `ModeStrategy` class. The user sees four modes over them (see
+  [Charge modes](#charge-modes)).
 - **`ChargerAdapter`** encapsulates every brand-specific quirk.
   `KebaAdapter` knows about the 6 A IEC 61851 minimum, that
   `set_current(0)` is silently rejected (requires `keba.disable`),
@@ -396,6 +398,22 @@ Structurally pinned by `tests/test_921_one_track.py`,
 `tests/test_955_dispatch_reads_the_fleet.py` and `tests/test_955_export_dry_run.py`;
 the shapes they prevent are bug classes 92–96.
 
+### Load permission and security devices (#1419, #1381)
+
+- One permission check: `features/device_axes.py may_actuate`. A load row
+  acts only with a Mode the user turned on (`surplus`, `peak_only`); a row
+  with no Mode is off. Charger rows are governed by the charge mode.
+- The old pattern discovery is gone. Its stored `load_device_*` rows (not a
+  charger's) are not loaded; one Repair (`old_found_loads_removed`) names them.
+- `load_device_discovery.is_security_entity` is the one security rule: an
+  entity whose HA device carries a `camera`, `alarm_control_panel`, `lock` or
+  `siren` entity. The registry skips such devices, control auto-pairing never
+  picks their switches, and `register_surplus_device` /
+  `set_device_control_mapping` refuse them. The card's pickers mirror it.
+- `_shed_plan` holds (`held:too_small`) when everything sheddable covers less
+  than `SHED_MIN_COVER_SHARE` (25 %) of the need, and brings back loads shed
+  for that excess (`restore:too_small`), also while the state stays SHEDDING.
+
 ### Compute intent → reconcile (load side)
 
 Surplus loads (switches, climate, heat pump, hot water) follow the **same
@@ -424,8 +442,23 @@ tests, and the anti-cycle all come for free.
 ```
 
 - **Layers 1 + 2 never touch hardware** — they read the live sensors and emit
-  intents. On HA-TEST (shared real hardware, observer mode) they run *for real*
-  against live data.
+  intents. Every install switches its loads with these three layers (#1335:
+  the seven imperative passes they replaced are gone). On HA-TEST (shared
+  real hardware, observer mode) they run *for real* against live data.
+- **Layer 1 writes no device state.** A release (Mode Off on an adopted load)
+  rides the intent (`release=True`); the force markers and the comfort-floor
+  memory are derived from the intent by layer 3. Layer 2 keeps only the
+  Tier-1 battery bookkeeping (#885).
+- **Layer 2 owns the whole-set rules:** the priority walk (each load books
+  what it is expected to draw — a watt setpoint what it is sent, a running
+  load its measured draw; a paid or own run only the sun that is left), the
+  reclaim hand-back, peak and phase sheds, and the deficit stop — once the
+  walk is more than 100 W short, sun loads stop from the lowest priority up,
+  with what requires them.
+- **A device never switches itself.** The Legionella check only keeps the
+  run's state; layer 1 starts it (`runs_without_surplus`) and stops it
+  (`own_run_ending`). Vacation, a tank at its target and a dead temperature
+  sensor are layer-1 reasons, so `activate()` never refuses in silence.
 - **Layer 3 is the single seam.** `reconcile_load(device, intent, observer=)`
   is the *only* function that flips a load. Observer mode is one branch inside
   it: log the command it would send (`WOULD ACTIVATE …`), actuate nothing. There
@@ -447,6 +480,14 @@ never spread across them:
 | a new whole-set rule (a new shed policy, a fairness split) | **layer 2** — `_desired_intents` walk | mutate device state mid-walk |
 | a new actuation target (a new device kind, a dimmer) | **layer 3** — one new branch in `reconcile_load` | add a second actuation site |
 | observer/dry-run behaviour for the above | nothing — it's already free at the seam | re-add a parallel read-only path |
+
+Two writes sit outside `reconcile_load`, both on purpose and both behind the
+same seam: the teardown (`deactivate_devices` — it must work with no
+controller left, reads the same ownership rule `sem_started`), and the load
+manager's shed/restore of peak-only and unregistered loads (one `_send` that
+withholds for observer mode and a yield, like `ControllableDevice.send()`).
+Every device write — the heat pump's SG-Ready contacts included — goes through
+`send()`, so observer mode holds whatever the caller.
 
 Rule of thumb: **if a change needs to touch both a decision and an `activate()`
 call, it's docking at the wrong layer.** Decisions produce intents; only
@@ -584,7 +625,7 @@ Hot water devices are controlled through one of three HA entity types:
 
 ### Temperature Logic
 
-The `solar_target_temp` (Solar Boost Target) is the cutoff temperature for solar surplus heating. When the water reaches this temperature, SEM stops heating and releases surplus for other devices. There is no separate "max temperature" — the solar boost target is the ceiling for SEM-controlled heating.
+The `solar_target_temp` (Solar Boost Target) is the cutoff temperature for solar surplus heating. When the water reaches this temperature, SEM stops heating and releases surplus for other devices. There is no separate "max temperature" — the solar boost target is the ceiling for SEM-controlled heating, **unless the tank has a comfort band** (#1369): then `normal_target_temp()` is the band's top (Keep at + Extra) and the band decides alone, as on the my-PV and evcc controllers. A band with a silent thermometer is disengaged and the solar boost target applies again. Legionella and the vacation dump keep their own targets.
 
 If the solar boost target is set at or above 60°C, the Legionella requirement is naturally satisfied during sunny days without a forced cycle.
 
@@ -642,9 +683,9 @@ SOC  0%  ───────────────────────�
 
 **Zone 3 — Discharge Assist** (SOC 70-90%): Battery supplements solar for EV. The assist **potential** ramps from 50% at SOC 70% to 100% at SOC 90%.
 
-**Zone 4 — Full Assist** (SOC >= 90%): Full battery assist (default 4500W). EV starts even without surplus.
+**Zone 4 — Full Assist** (SOC >= 90%): Full battery assist (default 4500W), still only with spare sun past "Spare sun before the battery helps" (`battery_assist_min_surplus`).
 
-**Assist offered (#545 — "max out till self-consumption"):** in the assist band (Zone 3/4, with real surplus past the Solar Gate) SEM offers the **full** potential — it raises the offered amps so the inverter discharges the battery **into the car down to the buffer SoC** (the self-consumption reserve floor), emptying a near-full battery into the car rather than leaving it idle. The potential ramp (above) self-tapers the discharge toward the buffer. This supersedes the older #501 cap that only topped the car up to the charger minimum. SEM commands no battery directly — it's pure offered amps; the inverter's self-consumption does the discharge.
+**Assist offered (#545 — "max out till self-consumption"):** in the assist band (Zone 3/4, with real surplus past "Spare sun before the battery helps") SEM offers the **full** potential — it raises the offered amps so the inverter discharges the battery **into the car down to the buffer SoC** (the self-consumption reserve floor), emptying a near-full battery into the car rather than leaving it idle. The potential ramp (above) self-tapers the discharge toward the buffer. This supersedes the older #501 cap that only topped the car up to the charger minimum. SEM commands no battery directly — it's pure offered amps; the inverter's self-consumption does the discharge.
 
 **Assist floor**: Battery assist is off-limits below `battery_buffer_soc` (default 70%) — the buffer is the single assist floor and the discharge-into-car stops here. (A separate `battery_assist_floor_soc` knob was redundant — assist potential is already 0 below the buffer — and has been removed.)
 
@@ -806,8 +847,30 @@ The `battery_scheduler_state` sensor has a `schedule` attribute containing the f
 
 The coordinator owns all EV control (`ev.managed_externally = True`). The EV is never managed by the SurplusController due to unique requirements (session lifecycle, minimum 4140W cliff, charger-specific service calls).
 
+### Modes the user sees, strategies the engine runs (#1381 S9)
+
+The user picks one of four modes and one switch; the pair maps onto exactly
+one of six stored strategies (`consts/ev_charge_modes.py`), so the stored
+value never changed and every replayed day runs the same strategy:
+
+| Mode | Battery help | Stored strategy |
+|---|---|---|
+| Sun | off | `solar_only` |
+| Sun | on | `solar_plus_battery` |
+| Sun + tariff | off | `solar_plus_cheap` |
+| Sun + tariff | on | `min_plus_solar` |
+| Now (until full) | — | `always_max` |
+| Now (until a time or the plan's next block) | — | the plan override `force` (a timed claim, S8) over the stored strategy |
+| Off | — | `off` |
+
+Both config writers (the per-charger entity path and `set_option`'s merge)
+call `apply_user_mode_write`, which reads the charger's state before the
+write. The old names stay valid input. Now and Off remember the switch
+(`ev_battery_help`). The select shows the user mode, and its attributes carry
+`strategy` (the card's hints speak it), `battery_help` and `now_until`.
+
 ### Night Charging
-- Starts at 10A when night mode activates (after sunset+10min / 20:30)
+- Starts at 10A when night mode activates (sunset + the user's night start offset, default 30 min; #1318)
 - Dynamic peak-managed current each cycle (+-2A ramp, min 8A floor)
 - W/A ratio calculated from actual readings (fallback 475 W/A)
 - Stall detection with 120s cooldown re-enables charger
@@ -819,8 +882,23 @@ The coordinator owns all EV control (`ev.managed_externally = True`). The EV is 
 - Budget from `FlowCalculator.calculate_ev_budget()` + optional battery assist
 
 ### Min+PV Mode
-- Budget floored to `ev.min_power_threshold`
-- Enable delay = 0 (guaranteed minimum from grid)
+- By day: solar only, unless the remaining Min exceeds what tonight's
+  window can deliver (#501); only then is the budget floored to
+  `ev.min_power_threshold` and the grid backfills
+- At night: the grid tops up to Min
+
+### Solar + tariff Mode (`solar_plus_cheap`)
+- By day: solar only; a cheap-level hour tops the Min up from the grid
+  (#856); an expensive hour pauses every grid top-up
+- By day, thin sun (#1411): surplus below the charger's minimum plus the
+  grid for the rest, for the Min only, when
+  `thin_sun.thin_sun_pays` says the blended price is 10 % below the
+  cheapest dark hour before the deadline. `ChargerView.thin_sun` carries
+  the live prices, the stamped plan's reference hours (`ThinSunRefs`),
+  whether a thin-sun block of the plan is open, and the session's age; the
+  planner's `_sun_grid` asks the same functions, and the charger acts only
+  inside the plan's block
+- At night: the plan's blocks, as every night-capable mode
 
 ### Pause States
 - Zero current, keep session alive (no stop/start cycling)
@@ -835,6 +913,52 @@ SEM abstracts charger-specific differences through per-integration service profi
 - **Manual config:** Any charger exposing power/connected/charging sensors in HA can be configured manually via the integration options.
 
 ---
+
+## Charger command owner (#1381)
+
+Every command to a charger goes out through ONE seam,
+`ControllableDevice.send` (#855). The owner adds what the seam did not
+have: one order of precedence and one record of what SEM changed.
+
+- **Provenance.** Each rewrite of a charger decision names its `source`
+  and its precedence `klass` (`coordinator/charger_owner.py`,
+  `CommandClass`). The phase guard's yield override keys on the source,
+  not on a reason text.
+- **One chain.** `charger_owner.resolve` runs decide → VPP pause → plan
+  override → stability/yield → phase guard → phase sequencer in that order
+  and keeps a trail of which step changed the decision.
+- **Ledger.** `send` records every write that reaches hardware with the
+  entity's state just before and who asked. The phase guard's stop of a
+  charger another party steers is marked *owed*.
+- **Undo.** `charger_owner.after_charger_cycle` turns owed writes into a
+  record per charger; `fleet_step` hands one charger back per cycle once
+  the guard is armed and the phase has room (`guard_hand_back`: back-off
+  10/20/40 min, a Repair after 3 failed tries). The record survives a
+  restart (EV session state, `guard_stops`).
+- **Guard.** `tests/test_charger_writer_inventory.py` counts every call
+  site that can command a charger; a new one fails until it goes behind
+  the owner or is declared. `tests/test_charger_owner_s13_bypass_lint.py`
+  requires every `resolve` step to name an owner `SRC_*` source and a
+  `CommandClass`, lets nothing that can strengthen a charge run after the
+  safety gate, and keeps relabelling inside the owner. The load manager
+  refuses any write to an entity or service a charger owns (S7).
+- **Phase switch.** Goes through `device.send` (S6), so observer mode,
+  the yield gate and the ledger cover it like any other write.
+- **Timed claims.** Pause, plan override (Skip / Now), battery boost and
+  hand-back records are one read-only view (`charger_owner.timed_claims`,
+  in diagnostics); each keeps its own persisted store.
+- **Modes.** The user's four modes feed the decision as one stored
+  strategy; see *Modes the user sees, strategies the engine runs*.
+
+| Class | Name | Examples | Wins over |
+|---|---|---|---|
+| 1 | Safety | phase guard stop, peak emergency, VPP grid event | all; passes a yield, leaves an undo |
+| 2 | Hard limit | peak-slot clamp, max-SOC ceiling, phase-sequencer hold | 3–7 |
+| 3 | User | mode Off, pause, Skip tonight, Now (Charge now) | 4–7 |
+| 4 | External | another party steers ("SEM yields") | 5–7 |
+| 5 | Plan | night At-least, deadline, departure, tariff block | 6, 7 |
+| 6 | Sun | surplus charging, battery help | 7 |
+| 7 | Maintenance | resume press, phase start / return, heartbeat | — |
 
 ## EV Budget Calculation
 
@@ -1220,6 +1344,7 @@ Each charger has independent:
 
 ```
 tariff/tariff_provider.py       — StaticTariffProvider, DynamicTariffProvider
+coordinator/price_view.py       — the one place that decides what a cheap hour is (cheap / dear / one price / unknown); two questions: the hour, and now (#1372)
 analytics/pv_performance.py     — PVPerformanceAnalyzer
 analytics/energy_assistant.py   — EnergyAssistant (tips, optimization score)
 utils/time_manager.py           — TimeManager (sunrise, night mode/end, meter day)
@@ -1260,8 +1385,7 @@ imports `analytics/`, never the reverse. User limits:
 four hardware modules gained five **capabilities**: `DYNAMIC_TARIFF`,
 `EXPORT_LIMIT`, `SOLAR_FORECAST`, `PV_SIZE`, `INVESTMENT`. Same three states
 (present / absent / unknown), same consumers: `kept_descriptions` skips the
-entities, `absent_entity_ids` lets the dashboard generator prune their
-references, the config card renders nothing for a missing entity.
+entities, `absent_entity_ids` names the missing ones.
 
 - Tariff, plant size and investment are read from SEM's own options and are
   never unknown.
@@ -1347,6 +1471,13 @@ and `charge_pacing.py`'s writer both check it too, found missing in
 review the same day the feature shipped. A restart never reads as
 "steered" (an unreadable indicator changes nothing), and a flickering
 indicator holds active for `HOLD_S` (300 s) past its last true reading.
+In `yield` mode an empty indicator field means "steered all the time"
+(#1391). A yielded charger skips the stability layer and gets
+`yielded_charger_decision` (IDLE, 0 A, reason code `charger_yielded`), so
+the card and the start ladder do not describe an act SEM never makes; the
+phase guard can still turn that IDLE into its stop (#1381). Off keeps its
+RELEASE. The fleet loop counts the yielded charger's measured draw in the
+sun and night budgets of the next charger, and skips its phase-switch tick.
 
 ### Charge pacing writer (#820)
 
@@ -1363,108 +1494,113 @@ mode still hands the register back.
 
 ---
 
+## Dashboard and cards
+
+The SEM dashboard has five screens: Now, Plan, Devices, Insights and System.
+
+| Part | Where |
+|---|---|
+| Template (screens and cards) | `dashboard/sem_next_template.yaml` |
+| Generator | `features/dashboard_generator.py`, `DashboardGenerator.generate_dashboard()`, called by the `generate_dashboard` service |
+| Card sources | `dashboard/card/src/cards/sem-next-*.js`, `sem-setup-checklist-card.js`, `sem-simulation-card.js`, `sem-retired-card.js` |
+| Bundle | `dashboard/card/dist/sem-cards.js`, built by Rollup |
+
+- The generator has one template. Passing `classic` logs a warning and builds the same dashboard.
+- The cards are LitElement. After any change in `src/`, run `cd dashboard/card && npm run build`. A deploy only copies files.
+- The bundle loads as a Lovelace module on every start. Its URL carries the version, so a restart loads a new bundle.
+- A hand-placed card of a removed type shows `sem-retired-card.js`, a short note with a link.
+- Guide for users: `docs/DASHBOARD_GUIDE.md`.
+
 ## Translation / i18n Architecture
 
-SEM uses a **hybrid two-layer translation system** because Home Assistant has two different language settings that affect different parts of the UI.
+SEM has two language settings. Each one covers different text.
 
 ### The Two Language Settings
 
 | Setting | Where configured | Scope | Affects |
 |---------|-----------------|-------|---------|
-| **System language** | Settings → General → Language | One per HA instance | Config flow, entity names, mushroom card labels, dashboard template strings |
-| **User language** | User profile → Language | Per user | SEM custom cards (sem-flow-card, sem-chart-card, etc.) |
+| **System language** | Settings → General → Language | One per HA instance | Config flow, entity names, dashboard screen text |
+| **User language** | User profile → Language | Per user | SEM card text |
 
-A household may have the system set to German, but one user's profile set to English. In that case, mushroom card titles appear in German (system), while SEM custom cards appear in English (user profile).
+A household may set the system to German and one user's profile to English. Then the screen titles are German, and the SEM cards are English for that user.
 
 ### Layer 1: Server-Side Translation (System Language)
 
 **When:** Dashboard generation (`generate_dashboard` service call)
 **Source:** `hass.config.language` (system language)
 **File:** `features/dashboard_generator.py` → `_translate_dashboard()`
-**Translates:** All YAML-based card content — mushroom titles, labels, tab names, template strings
+**Translates:** Plain text in the template: `title`, `subtitle`, `primary`, `secondary`, `name`, `label`, `content`
 
 **How it works:**
-1. Loads `dashboard/translations.json` (single source of truth, 1341 keys × 16 languages)
+1. Loads `dashboard/translations.json` (16 languages)
 2. Builds a reverse lookup: English text → translated text
-3. Walks the entire dashboard YAML tree
-4. Replaces exact-match English strings in translatable fields: `title`, `subtitle`, `primary`, `secondary`, `name`, `label`, `content`
-5. For Jinja-templated fields (containing `{{ }}` or `{% %}`): splits on Jinja blocks using regex, translates only the literal text between them
+3. Walks the dashboard YAML tree
+4. Replaces exact-match English strings in the fields above
+5. For Jinja-templated fields (containing `{{ }}` or `{% %}`): translates only the literal text between the Jinja blocks
 6. Writes the translated dashboard to Lovelace storage
 
 **What this means for users:**
-- Mushroom cards, section headers, and static labels are translated **once** at generation time
-- All users see the **same language** for these elements (the system language)
-- To change: update system language → re-run `generate_dashboard` service
-- Third-party cards (mushroom, apexcharts, sankey) cannot use runtime translation — they only read stored YAML
+- Template text is translated **once**, at generation time
+- All users see the same language for it (the system language)
+- To change it: update the system language, then call `generate_dashboard`
 
 ### Layer 2: Runtime Per-User Translation (User Language)
 
-**When:** Every render cycle in the browser
-**Source:** `hass.language` (current user's profile language)
-**File:** `dashboard/card/sem-localize.js` → `semLocalize(key, lang)`
-**Translates:** All SEM custom card content (labels, status text, error messages)
+**When:** Every render in the browser
+**Source:** `hass.language` (user profile language)
+**File:** `dashboard/card/sem-localize.js` → `window.semLocalize(key, lang)`
+**Translates:** All SEM card text
 
 **How it works:**
-1. `sem-localize.js` is auto-generated from `translations.json`. Since the #738 split it carries English inline as the fallback floor and lazily injects the viewer's own language as a sibling `sem-localize.<lang>.js`
-2. Loaded as a Lovelace resource, exposes `window.semLocalize(key, lang)`. **Only the loader is a resource** — the per-language siblings are assets it fetches over `/local`, and registering them as resources is a bug (#901): the table then arrives from two URLs with different cache keys, and every language loads on every page
-3. Fires `sem-localize-ready` CustomEvent when loaded (and again after a language table is injected, so cards re-render)
-4. SEM cards extend `SEMLitBase` (in `src/base/sem-lit-base.js`) which provides `_t(key)` → calls `semLocalize(key, hass.language)`
-5. Cards re-render when the user's language changes (detected in `_checkLocaleChange()`)
-
-**Placeholder pattern:** When Python sensor values contain translatable words (e.g. "tomorrow" in surplus window), the coordinator outputs `{tomorrow}` as a placeholder. Cards replace it with `this._t('tomorrow')` before display. This bridges the server→client translation gap without duplicating translation logic in Python.
+1. `sem-localize.js` is generated from `translations.json`. It holds English inline as the fallback. It loads the viewer's language file, `sem-localize.<lang>.js`, from the same folder.
+2. Only the loader is a Lovelace resource. The per-language files are fetched by the loader. Do not register them as resources, or every language loads on every page.
+3. Fires `sem-localize-ready` when loaded, and again when a language table arrives, so cards re-render.
+4. SEM cards extend `SEMLitBase` (`src/base/sem-lit-base.js`). Its `_t(key)` calls `semLocalize(key, hass.language)`.
 
 **Fallback chain:** user language → English → raw key
 
 **What this means for users:**
-- Each user sees SEM custom cards in **their own profile language**
-- Two users viewing the same dashboard can see different languages for SEM cards
-- Language changes take effect immediately (no dashboard regeneration needed)
+- Each user sees SEM card text in their own profile language
+- A language change takes effect at once. No regeneration needed.
 
-### Which Cards Use Which Layer?
+### Which Layer Shows What
 
-| Card Type | Translation Layer | Language Source | Example |
-|-----------|------------------|----------------|---------|
-| Mushroom chips/entities | Server-side | System language | "Solar Power", "Battery SOC" |
-| Mushroom template cards | Server-side | System language | "Peak Management", "Optimization Score" |
-| Section titles (sem-title-card) | Runtime per-user | User profile | Tab headers with live Jinja subtitles |
-| sem-flow-card | Runtime per-user | User profile | Node labels, status text |
-| sem-chart-card | Runtime per-user | User profile | Chart titles, axis labels, legends |
-| sem-battery-card | Runtime per-user | User profile | "Charging", "Discharging", "Idle" |
-| sem-ev-status-card | Runtime per-user | User profile | Mode labels, session stats |
-| sem-charger-status-card | Runtime per-user | User profile | Charger status, power labels |
-| sem-period-selector-card | Runtime per-user | User profile | "Today", "This Week", "This Month" |
-| sem-solar-summary-card | Runtime per-user | User profile | Production stats, forecast |
-| sem-weather-card | Runtime per-user | User profile | Weather labels |
-| Sankey chart (3rd party) | Server-side | System language | Node names in energy flow |
-| ApexCharts (3rd party) | Server-side | System language | Chart titles, series names |
+| Text | Layer | Language source |
+|------|-------|----------------|
+| Screen titles and template labels (Now, Plan, Devices, Insights, System) | 1 | System language |
+| Text inside the screen cards, setup check and simulation | 2 | User profile |
 
 ### Single Source of Truth
 
-Both layers read from the same file: **`dashboard/translations.json`**
+Both layers read the same file: **`dashboard/translations.json`**
 
 ```
-dashboard/translations.json          ← single source (1341 keys × 16 languages)
+dashboard/translations.json          ← single source (16 languages)
     │
     ├──→ dashboard_generator.py      reads at generation time (server-side)
     │
-    └──→ sem-localize.js             auto-generated copy for browser (runtime)
+    └──→ dashboard/card/sem-localize*.js   generated for the browser (runtime)
 ```
 
-**Important:** `sem-localize.js` must be regenerated whenever `translations.json` changes. It is a generated artifact — never edit it directly.
+**Important:** Run `python3 scripts/regenerate_localize.py` after every change to `translations.json`. The generator is `dashboard/card/build_localize.py`. Never edit the generated files.
 
 ### Supported Languages
 
-Czech (cs), Danish (da), German (de), English (en), Spanish (es), Finnish (fi), French (fr), Hungarian (hu), Italian (it), Dutch (nl), Norwegian (no), Polish (pl), Portuguese (pt), Romanian (ro), Swedish (sv)
+Czech (cs), Danish (da), German (de), English (en), Spanish (es), Finnish (fi), French (fr), Hungarian (hu), Italian (it), Dutch (nl), Norwegian (no), Polish (pl), Portuguese (pt), Romanian (ro), Swedish (sv), Chinese (zh)
 
 ### Adding a New Language
 
-1. Add the language code and all 1341 keys to `dashboard/translations.json`
+1. Add the language code and all keys to `dashboard/translations.json`
 2. Create `translations/{lang}.json` with config flow and entity translations (mirror `strings.json` structure)
-3. Regenerate `sem-localize.js` from `translations.json`
-4. Deploy and call `generate_dashboard` to apply server-side translations
+3. Run `python3 scripts/regenerate_localize.py`
+4. Deploy, then call `generate_dashboard`
 
 ### Adding a New Translation Key
 
 1. Add the key to **all 16 languages** in `translations.json`
-2. Regenerate `sem-localize.js`
-3. Use `_t('key_name')` in custom card JS, or use the English text directly in dashboard template YAML (server-side translation handles the lookup)
+2. Run `python3 scripts/regenerate_localize.py`
+3. Use `_t('key_name')` in card JS, or the English text in the template YAML (server-side translation handles the lookup)
+
+## AI assistant tools (#1086)
+
+`llm.py` is a Home Assistant LLM platform: `async_get_tools(hass, llm_context, api_id)` returns SEM's tools for the Assist tool set, so any AI agent allowed to control Home Assistant — and HA's MCP Server — sees them. It wraps the intent handlers in `assist_intents.py` (four explain, four write) and adds two read-only tools: `SemSetupStatus` and `SemDraftIssue` (`issue_draft.py`, a redacted bug-report draft that the user posts). Every tool name starts with `solar_energy_management__`, carries `integration`, and returns a `ToolResult` where HA has one (#1389). Write tools exist only while the Voice commands switch is on; `write_intents_enabled()` is the one check, read again at call time.

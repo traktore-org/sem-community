@@ -15,6 +15,7 @@ from ..utils.device_names import charger_display_name  # (#1053)
 
 import logging
 import math
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from homeassistant.util import dt as dt_util
@@ -33,9 +34,51 @@ from . import reason_codes as RC  # (#1174)
 from .types import PowerReadings, PowerFlows, SessionData
 from .departure import departure_for, departure_hhmm
 from .ev_tariff_planner import NightChargePlan, plan_night_charge
+from .price_view import PriceView  # (#1372)
 from .units import power_state_to_watts
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _calendar_next_for(host: Any, cid: str) -> Optional[datetime]:
+    """(#1087) ``host._calendar_departure_for(cid)``, or ``None`` when
+    ``host`` is a bare test double without it — same defensive shape as
+    the ``_tariff_provider`` lookups nearby; a unit test building
+    ``EVControlMixin`` on a plain ``SimpleNamespace`` must read as "no
+    calendar", not crash. A ``MagicMock`` host answers ANY attribute,
+    including this one, with another MagicMock — real, callable, but
+    not a ``datetime`` — so the result is checked too."""
+    fn = getattr(host, "_calendar_departure_for", None)
+    result = fn(cid) if callable(fn) else None
+    return result if isinstance(result, datetime) else None
+
+
+def _wpa_table_or_none(host: Any, cfg: dict, phases: int) -> Optional[dict]:
+    """(#1415) ``host._wpa_table_for(cid)``, the charger's measured
+    ``{amps: W/A}`` table, or ``None`` for a test double without it. Same
+    defensive shape as :func:`_calendar_next_for`: only a real dict
+    counts. The primary charger without an id is ``ev_charger``, as at
+    the overlay site.
+
+    (review 3) Only a table measured on ``phases``, the count the plan
+    runs on: the learner files it under its own phase belief, and with
+    phase switching that can differ (SEM set one phase for thin sun; the
+    grid charge runs on three). A one-phase table read against a
+    three-phase nameplate sizes the floor about three times too high.
+    Another count, or a belief in dispute: ``None``, the nameplate."""
+    cid = str((cfg or {}).get("id") or "ev_charger")
+    fn = getattr(host, "_wpa_table_for", None)
+    belief = getattr(host, "_wpa_phases_for", None)
+    if not callable(fn) or not callable(belief):
+        return None
+    try:
+        learned, ok = belief(cid, cfg)
+        if not ok or learned is None or int(learned) != int(phases):
+            return None
+        table = fn(cid)
+    except (AttributeError, TypeError, ValueError, KeyError):
+        return None
+    return table if isinstance(table, dict) and table else None
 
 
 def amps_from_headroom(
@@ -69,6 +112,208 @@ def amps_from_headroom(
 # target is declared not-taking and left alone (until it changes or the car
 # is replugged). Bounds a stop/start cycle a non-switching box would cause.
 PHASE_NOT_TAKING_AFTER = 2
+
+# (#1381 D29) A phase switch that did not go out is not re-sent every cycle.
+# Withheld (observer mode, or a charger SEM yields to): listed once, then
+# left until the target changes or the hold ends. Refused (the write raised):
+# tried again after these waits, each try counted toward the daily bound of
+# writes; after the last wait SEM gives up and raises a Repair.
+PHASE_SWITCH_RETRY_S = (600.0, 1200.0, 2400.0)
+
+
+def _raise_phase_switch_repair(host, cid: str, target: int, tries: int) -> None:
+    """(#1381 D29) One Repair when a phase switch was refused every time."""
+    hass = getattr(host, "hass", None)
+    if hass is None:
+        return
+    try:
+        from homeassistant.helpers import issue_registry as ir
+        from ..const import DOMAIN
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=f"phase_switch_refused_{cid}",
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="phase_switch_refused",
+            translation_placeholders={
+                "charger": str(cid), "phases": str(target),
+                "tries": str(tries)},
+        )
+    except Exception as e:  # noqa: BLE001 — a Repair is never fatal
+        _LOGGER.debug("issue_registry.create (phase_switch_refused): %s", e)
+
+
+def _clear_phase_switch_repair(host, cid: str) -> None:
+    hass = getattr(host, "hass", None)
+    if hass is None:
+        return
+    try:
+        from homeassistant.helpers import issue_registry as ir
+        from ..const import DOMAIN
+        ir.async_delete_issue(hass, DOMAIN, f"phase_switch_refused_{cid}")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _phase_state(host, name: str) -> dict:
+    """One of the tick's per-charger dicts on ``host``, made on first use."""
+    state = getattr(host, name, None)
+    if state is None:
+        state = {}
+        setattr(host, name, state)
+    return state
+
+
+def _phases_now(host, charger_cfg: dict, default: int) -> int:
+    """(#1412) The phases a charger's GRID charge will run on, for the
+    night's arithmetic (the plan's watts per amp, what the night can
+    deliver, the packer's block size). ``default`` — the configured count,
+    as the caller read it — for a charger that cannot switch and while
+    nothing is known.
+
+    Not always the phases it runs on this minute. A charger SEM itself set
+    to one phase for thin sun goes back to its configured count when the
+    night starts (the tick's rule), so tonight is sized on that count; only
+    a grid charge that is running on one phase right now is sized on one.
+    The tick writes the answer each cycle (``_phase_grid_phases``); without
+    one, the belief (``ev_phases.active_phases``). Read off the host with
+    defaults, so a test double without the phase model answers ``default``.
+    """
+    from .ev_phases import active_phases
+    cfg = charger_cfg if isinstance(charger_cfg, dict) else {}
+    cid = cfg.get("id")
+    capable = bool((getattr(host, "_phase_capable", None) or {}).get(cid, False))
+    if not capable or not cfg.get("ev_phase_switching_enabled", False):
+        return int(default)
+    planned = (getattr(host, "_phase_grid_phases", None) or {}).get(cid)
+    if planned in (1, 3):
+        return int(planned)
+    believed = (getattr(host, "_phase_believed", None) or {}).get(cid)
+    return int(active_phases(cfg, believed, capable) or default)
+
+
+def _grid_pays(decision, source_code=None) -> bool:
+    """(#1412) True for a charge the grid pays for: SEM commands amps, and
+    the decision came from the night top-up or the deadline floor.
+
+    Read from the decision's own SOURCE — the reason code ``decide`` gave
+    it, before the stability layer, the peak clamp or the phase guard
+    re-stamped it (``source_code``; the decision's own code when the caller
+    has none). Never from a watt number: the stability layer bridges a
+    cloud by holding the lowest current on the IDLE decision it was given,
+    and that decision's budget is the thin sun — read as "the grid pays",
+    a one-phase sun charge went up to three phases, 4.1 kW mostly bought.
+    ``Always (max)`` is not here: it keeps the planner, whose offer is
+    priced at three phases (#1008). The day's Min floor is the sun's charge
+    with the grid's help, and stays on the phases the sun chose.
+    """
+    from .charger_types import ChargerIntent
+    if decision.intent is not ChargerIntent.CHARGE_AT_AMPS:
+        return False
+    code = source_code if source_code is not None else decision.reason_code
+    return code in (RC.CHARGER_TOP_UP, RC.CHARGER_DEADLINE)
+
+
+def _plug_reading_known(host, charger_cfg: dict) -> bool:
+    """(#1412) True when this charger's plug sensor gives an answer right
+    now. A sensor that is unavailable or unknown says nothing about the
+    car, and a charger without one is asked through ``plug_known``. Where
+    the sensor is comes from the one reader (``plug_sensor_entity``): the
+    charger's own key, or the flat key of a single-charger install."""
+    from .ev_availability import plug_sensor_entity
+    cfg = charger_cfg if isinstance(charger_cfg, dict) else {}
+    sensor = plug_sensor_entity(cfg, getattr(host, "config", None) or {})
+    if not sensor:
+        return True
+    try:
+        state = host.hass.states.get(sensor)
+    except Exception:  # noqa: BLE001 — no state machine, no answer
+        return False
+    if state is None:
+        return False
+    return str(getattr(state, "state", "")).strip().lower() not in (
+        "", "unavailable", "unknown", "none")
+
+
+def _switch_reads_three(host, entity, value_3p) -> bool:
+    """(#1412) True when the phase switch entity's own state is its 3-phase
+    value: the charger is SET to three phases, whoever set it."""
+    if not entity or value_3p in (None, ""):
+        return False
+    try:
+        state = host.hass.states.get(entity)
+    except Exception:  # noqa: BLE001
+        return False
+    raw = getattr(state, "state", None)
+    if raw is None:
+        return False
+    try:
+        return float(raw) == float(value_3p)
+    except (TypeError, ValueError):
+        return str(raw).strip().lower() == str(value_3p).strip().lower()
+
+
+def _grid_energy_owed(host, cid: str) -> bool:
+    """(#1412) True when tonight owes this charger grid energy: the night
+    plan the loop made this cycle has more than 0.1 kWh to deliver. The loop
+    makes a plan only for a charger whose mode charges at night and whose
+    target is not met, so no plan is "nothing to buy". The night return to
+    the configured phases waits for a reason: a car plugged in for days was
+    written twice a day on its installation with nothing to charge."""
+    plan = (getattr(host, "_night_plan_per_charger", None) or {}).get(cid)
+    if plan is None:
+        return False
+    try:
+        return float(getattr(plan, "remaining_kwh", 0.0) or 0.0) > 0.1
+    except (TypeError, ValueError):
+        return False
+
+
+def _forget_phases(host, cid: str) -> None:
+    """(#1412) Drop what SEM believes about this charger's phases: the
+    count, whether SEM set it, and the night's count. The configured count
+    is the answer again, as before any measurement."""
+    for name in ("_phase_believed", "_phase_set_by_sem", "_phase_grid_phases",
+                 "_phase_car_one_phase", "_phase_one_leg_cycles"):
+        (getattr(host, name, None) or {}).pop(cid, None)
+
+
+def _one_phase_falls_short(host, cid: str, charger_cfg: dict,
+                           voltage: float) -> bool:
+    """(#1412) True when a running grid charge must leave SEM's own one
+    phase: it cannot reach its need by the deadline there, even at the
+    highest current — or there is no deadline to judge by.
+
+    From this cycle's night plan (``remaining_kwh``, ``hours_to_deadline``).
+    No plan, no deadline hours, or a deadline that has passed: a grid charge
+    has no reason to run at a third of the power, so it runs on the
+    configured phases (True). Only a plan that says nothing is owed answers
+    False — then nothing should be charging for it.
+    """
+    from ..devices.base import resolve_max_current
+    plan = (getattr(host, "_night_plan_per_charger", None) or {}).get(cid)
+    if plan is None:
+        return True
+    try:
+        need_kwh = float(getattr(plan, "remaining_kwh", 0.0) or 0.0)
+        hours = getattr(plan, "hours_to_deadline", None)
+        hours = None if hours is None else float(hours)
+    except (TypeError, ValueError):
+        return True
+    if need_kwh <= 0.1:
+        return False
+    if hours is None or hours <= 0:
+        return True
+    config = getattr(host, "config", None) or {}
+
+    def _get(key, default=None):
+        for src in (charger_cfg, config):
+            val = (src or {}).get(key)
+            if val is not None:
+                return val
+        return default
+
+    one_phase_kwh = float(resolve_max_current(_get)) * float(voltage) * hours / 1000.0
+    return need_kwh > one_phase_kwh * 0.95
 
 
 def _power_on_offer_w(decision, charger_cfg: dict, config: dict,
@@ -195,6 +440,69 @@ def _finished_session_record(host: Any) -> dict:
     }
 
 
+def _phase_by_current_ready(host, cid: str, device, now: float) -> bool:
+    """(#1015) Can this charger's phases be set by one current per phase?
+
+    The builder wires it when the service is there at start-up; an
+    integration that loads after SEM is asked again here, at most once a
+    minute, through the same one producer. Never true for a device that
+    was not wired: no capability, no switching.
+    """
+    if device is None:
+        return False
+    if isinstance(getattr(device, "phase_service", None), str):
+        return not _phase_circuit_shared(host, cid, device, now)
+    asked = getattr(host, "_phase_wire_asked", None)
+    if asked is None:
+        asked = host._phase_wire_asked = {}
+    last = asked.get(cid)
+    if last is not None and now - last < 60.0:
+        return False
+    asked[cid] = now
+    from ..hardware_detection import wire_phase_service
+    try:
+        wired = bool(wire_phase_service(host.hass, device, cid)) and \
+            isinstance(getattr(device, "phase_service", None), str)
+    except Exception:  # noqa: BLE001 — unknown is not a capability
+        return False
+    return wired and not _phase_circuit_shared(host, cid, device, now)
+
+
+#: (#1015) the status a charger shows when its per-phase limit is shared
+PHASE_STATE_SHARED_CIRCUIT = "shared_circuit"
+
+
+def _phase_circuit_shared(host, cid: str, device, now: float) -> bool:
+    """(#1015) Is this charger's per-phase limit shared with another SEM
+    charger? Then it does not switch phases by current, and its status says
+    so (``shared_circuit``). Asked once a minute; the answer is kept."""
+    memo = getattr(host, "_phase_circuit_memo", None)
+    if memo is None:
+        memo = host._phase_circuit_memo = {}
+    at, reason = memo.get(cid, (None, None))
+    if at is None or now - at >= 60.0:
+        from .. import hardware_detection as hd
+        others = list((getattr(host, "_ev_devices", None) or {}).values())
+        try:
+            reason = hd.shared_phase_circuit(host.hass, device, others)
+        except Exception:  # noqa: BLE001 — cannot tell: do not switch
+            # CAUSE: this except — the registry/state read of the circuit raised
+            reason = "the circuit could not be read"
+        if reason and memo.get(cid, (None, None))[1] != reason:
+            _LOGGER.warning(
+                "#1015 %s: phase switching by current is off — %s", cid, reason)
+        memo[cid] = (now, reason)
+    states = getattr(host, "_phase_switch_states", None)
+    if states is None:
+        states = host._phase_switch_states = {}
+    if reason:
+        states[cid] = PHASE_STATE_SHARED_CIRCUIT
+        return True
+    if states.get(cid) == PHASE_STATE_SHARED_CIRCUIT:
+        states.pop(cid, None)
+    return False
+
+
 class EVControlMixin:
     """EV control methods for SEMCoordinator.
 
@@ -256,8 +564,40 @@ class EVControlMixin:
         — the one resolver's answer (#1023)."""
         return departure_hhmm(charger_cfg, self.config)
 
+    def _departure_gap_for(self, charger_cfg: dict, now: Optional[datetime] = None) -> bool:
+        """(#1308) In the hours after the night end and before this charger's
+        departure, with *Finish by departure* on: the one time a plan is made
+        by day. Shut at night (the night path owns it), for a mode that never
+        grids, and when another night opens before the car leaves."""
+        cfg = charger_cfg or {}
+        if not cfg.get("finish_by_departure"):
+            return False
+        try:
+            if self.time_manager.is_night_mode():
+                return False
+        except (AttributeError, ValueError, TypeError):
+            return False
+        if not self._mode_allows_night_charging(cfg):
+            return False
+        now = now or dt_util.now()
+        departure = departure_for(
+            cfg, now, self.config,
+            calendar_next=_calendar_next_for(self, str(cfg.get("id") or "")))
+        if departure is None or departure <= now:
+            return False
+        try:
+            night_start = self.time_manager.get_night_window()[0]
+        except (ValueError, AttributeError, TypeError, IndexError):
+            night_start = None
+        from .ev_tariff_planner import resolve_deadline
+        next_open = resolve_deadline(now, night_start) if night_start else None
+        # No window to compare with: shut. A grid charge at day price needs
+        # the proof that no night comes first.
+        return next_open is not None and departure <= next_open
+
     def _compute_night_plan(
         self, charger_cfg: dict, remaining_to_min_kwh: float, energy: Any = None,
+        *, night_over: bool = False,
     ) -> NightChargePlan:
         """Build the per-charger night charge plan (deadline + tariff) (#246/#247).
 
@@ -289,7 +629,7 @@ class EVControlMixin:
         ev = getattr(self, "_ev_device", None)
         if ev is not None:
             max_amps = int(getattr(ev, "max_current", max_amps))
-        phases = int(_pc("ev_phases", 3))
+        phases = _phases_now(self, cfg, int(_pc("ev_phases", 3)))   # (#1412)
         # ``ev_voltage`` is read by every other watts-per-amp conversion in
         # the codebase — decide.py, the energy calculator, and
         # ``_night_deliverable_kwh`` in this very file. This one alone
@@ -316,6 +656,12 @@ class EVControlMixin:
             night_end = self.time_manager.get_night_end_time()
         except (ValueError, AttributeError):
             night_end = DEFAULT_EV_TARGET_TIME
+        # (#1308) Where the next night opens: a departure before it is
+        # charged for until tonight's end only.
+        try:
+            night_start = self.time_manager.get_night_window()[0]
+        except (ValueError, AttributeError, TypeError, IndexError):
+            night_start = None
         try:
             window_h = self.time_manager.get_night_window_hours()
         except (ValueError, AttributeError):
@@ -366,17 +712,27 @@ class EVControlMixin:
             watts_per_amp=watts_per_amp,
             target_time=target_time,
             night_end=night_end,
+            night_start=night_start,
             tariff_optimized=tariff_optimized,
             peak_managed_amps=peak_managed_amps,
             # (#967) the tariff's own classification, so an UNCOVERED night in
             # a cheap-hours mode holds through an expensive hour instead of
             # starting at the window open. The overlay still wins when the
             # joint plan covers the car.
-            level_at=getattr(getattr(self, "_tariff_provider", None),
-                             "get_price_level_at", None),
+            level_at=PriceView(
+                getattr(self, "_tariff_provider", None)).hold_level_at_fn(),  # (#1372, #1387)
             # (#1023) The next departure as a moment: a weekday's time may
             # be more than a day away.
-            deadline_at=departure_for(cfg, now, self.config),
+            deadline_at=departure_for(
+                cfg, now, self.config,
+                calendar_next=_calendar_next_for(self, str(cfg.get("id") or ""))),
+            # (#1308) the charger's own switch; ``night_over`` says the
+            # caller is in the gap after the night end.
+            finish_by_departure=bool(cfg.get("finish_by_departure", False)),
+            night_over=bool(night_over),
+            # (#1415) the departure floor's amps by this charger's measured
+            # draw, not the nameplate.
+            wpa_table=_wpa_table_or_none(self, cfg, phases),
         )
         return plan
 
@@ -403,8 +759,20 @@ class EVControlMixin:
             # (#1023) The departure the card shows, not the window's end —
             # the next one, so tonight's window ends at tomorrow's weekday
             # time.
-            deadline = departure_for(cfg, dt_util.now(), self.config).strftime(
-                "%H:%M")
+            _now_ndk = dt_util.now()
+            _cal_ndk = _calendar_next_for(self, str(cfg.get("id") or ""))
+            # (#1087) this call degrades the deadline to "%H:%M" + mod-24h
+            # arithmetic below — correct for "today or tomorrow" (the
+            # weekday table's own shape) but wrong for a calendar event
+            # days out, which would wrap back to looking like tomorrow.
+            # A deadline that far away carries no urgency for THIS
+            # window's hours anyway, so it is left out here only; the
+            # other 4 call sites still get the real calendar datetime.
+            if _cal_ndk is not None and (_cal_ndk - _now_ndk) > timedelta(hours=36):
+                _cal_ndk = None
+            deadline = departure_for(
+                cfg, _now_ndk, self.config, calendar_next=_cal_ndk,
+            ).strftime("%H:%M")
             sh, sm = night_start.split(":")[:2]
             dh, dm = deadline.split(":")[:2]
             start_min = int(sh) * 60 + int(sm)
@@ -423,9 +791,9 @@ class EVControlMixin:
                 cfg.get("ev_max_current")
                 or self.config.get("ev_max_current", DEFAULT_MAX_CHARGING_CURRENT)
             )
-            phases = int(
+            phases = _phases_now(self, cfg, int(      # (#1412)
                 cfg.get("ev_phases") or self.config.get("ev_phases", DEFAULT_PHASES)
-            )
+            ))
             voltage = float(
                 cfg.get("ev_voltage")
                 or self.config.get("ev_voltage", DEFAULT_VOLTAGE_PER_PHASE)
@@ -440,8 +808,7 @@ class EVControlMixin:
         Reuses the learned hourly consumption pattern (ConsumptionPredictor) when
         it's trained — averaging the first ``window_hours`` of its 24h forecast,
         which are the night hours — then falls back to the rolling monthly-average
-        daily home / 24h, then the config estimate. Same sources
-        ``_calculate_forecast_night_target`` already uses; pulled out so the
+        daily home / 24h, then the config estimate. Pulled out so the
         peak-aware night plan (#274/C1) sizes the charge rate from real data.
         """
         now = dt_util.now()
@@ -483,7 +850,8 @@ class EVControlMixin:
             await nm.notify_ev_deadline_unreachable(
                 remaining_kwh=plan.remaining_kwh,
                 hours_left=plan.hours_to_deadline or 0.0,
-                deadline=plan.deadline_dt.strftime("%H:%M"),
+                # (#1308) when charging stops, the moment the hours count to
+                deadline=(plan.charge_end_dt or plan.deadline_dt).strftime("%H:%M"),
                 charger_name=name,
                 flag_key=flag_key,
             )
@@ -493,6 +861,7 @@ class EVControlMixin:
     SOLAR_CHARGING_STATES = {
         ChargingState.SOLAR_CHARGING_ACTIVE,
         ChargingState.SOLAR_SUPER_CHARGING,
+        ChargingState.SOLAR_FULL_POWER,     # (#1403)
         ChargingState.SOLAR_CHARGING_ALLOWED,
         ChargingState.SOLAR_MIN_PV,
     }
@@ -631,6 +1000,35 @@ class EVControlMixin:
         return bool(
             self.config.get("peak_limit_unlimited", DEFAULT_PEAK_LIMIT_UNLIMITED)
         )
+
+    def _ev_rate_capped(self) -> bool:
+        """(#1415 review 4) Can something besides the car cap a charger's
+        rate, hour by hour? A peak limit (the user's or the grid
+        operator's) or a phase guard that enforces. Both leave the car
+        what the house leaves free, and that changes by the hour.
+
+        The *Finish by departure* wait counts the hours from the next
+        block to the departure at the car's measured draw. With a cap, a
+        busy hour gives less, so the wait is not proven: the floor
+        charges at once, as before. Unknown counts as capped.
+
+        (review 5) Two more: a grid operator's relay that is set up, even
+        while it is off (it can switch on during the blocks), and a
+        second charger (two cars may share a site limit SEM cannot see,
+        and the plan puts both in the same cheapest hours)."""
+        from ..consts.core import CONF_SHED_SIGNAL_ENTITY
+        try:
+            if math.isfinite(float(self._get_peak_limit_w())):
+                return True
+        except Exception:  # noqa: BLE001 — an unreadable limit still caps
+            return True
+        cfg = getattr(self, "config", None) or {}
+        if cfg.get(CONF_SHED_SIGNAL_ENTITY):
+            return True
+        if len(cfg.get("ev_chargers") or []) > 1:
+            return True
+        return bool(cfg.get("phase_guard_enabled", False)
+                    and cfg.get("phase_guard_enforcement_enabled", False))
 
     def _get_peak_15min_w(self) -> Optional[float]:
         """Read the rolling 15-min consecutive peak (#288), in watts.
@@ -809,34 +1207,6 @@ class EVControlMixin:
             self._ev_charge_refused = False
         return False
 
-    def _calculate_forecast_night_target(
-        self, remaining_kwh: float, energy: Any, charger_cfg: dict | None = None,
-    ) -> float:
-        """Night-charge target = the user's Min slider minus what's already
-        been delivered today. No EV-intelligence override, no solar-forecast
-        reduction (#440).
-
-        Per the v1.7.1-beta.4 truth model, only the user's sliders (Min/Max),
-        the charge mode, and — for ``%`` target type — the real vehicle SOC
-        determine charging. Estimated SOC, predicted daily consumption,
-        consecutive-skip counters and tomorrow's forecast are diagnostic
-        signals only; they do not override the user's stated mode.
-
-        The function is kept as a thin method for call-site stability — the
-        previous body shipped two override paths (SOC-based skip at lines
-        847-885 of the pre-#440 file, solar-forecast-based reduction at
-        lines 887-929) that violated the principle. Both are gone.
-
-        Args:
-            remaining_kwh: User's Min target minus today's delivered kWh.
-            energy: unused — kept for call-site signature stability.
-            charger_cfg: unused — kept for call-site signature stability.
-
-        Returns:
-            ``max(0, remaining_kwh)``.
-        """
-        return max(0.0, float(remaining_kwh))
-
     async def _police_opted_out_charger(
         self, cid: str, ev_dev, charger_cfg: dict, power,
     ) -> None:
@@ -923,7 +1293,9 @@ class EVControlMixin:
         # charger with no sensor of its own never takes the fleet OR.
         # (#1153) …and an unknown plug is not a departure the reconciler
         # parks on.
-        from .ev_availability import charger_state, has_plug_sensor
+        from .ev_availability import (
+            charger_power_known, charger_state, has_plug_sensor,
+        )
         _config = getattr(self, "config", {}) or {}
         _connected = charger_state(cid, power, _config, "connected")
         cp = ChargerPower(
@@ -932,6 +1304,7 @@ class EVControlMixin:
             connected=_connected,
             charging=charger_state(cid, power, _config, "charging"),
             plug_known=_connected or has_plug_sensor(charger_cfg, _config),
+            power_known=charger_power_known(cid, power),     # (#1422)
         )
         await actuate(
             decision, adapter, cp, reconciler,
@@ -942,8 +1315,18 @@ class EVControlMixin:
     async def _phase_switch_tick(self, cid: str, charger_cfg: dict,
                                  decision, cp, now: float,
                                  setpoint_a: int = 0,
-                                 peak_allowed_w=None):
+                                 peak_allowed_w=None,
+                                 device=None,
+                                 is_night: bool = False,
+                                 source_code=None,
+                                 leg_phases=None,
+                                 adapter=None):
         """(#804 Phase B/C) One cycle of the phase model for this charger.
+
+        ``adapter`` (#1423): this charger's adapter, asked whether it draws
+        by the reconciler's own reading (``charger_draws``). A dark power
+        sensor with no status answer is no reading: its 0 W is never taken
+        as at rest. Without an adapter, the power and the flag decide.
 
         Returns the decision, replaced with IDLE while the sequencer holds
         (stop→switch→settle — never switch under load). The capability is
@@ -953,8 +1336,16 @@ class EVControlMixin:
         actuation: observer mode logs the WOULD and touches nothing.
         """
         entity = charger_cfg.get("ev_phase_switch_entity")
+        # (#1015) No entity to name, but the charger takes one current per
+        # phase through a service: the same verb, written by the device.
+        # Asked only once the switch below is on — off means untouched.
+        by_current = False
         if not entity:
-            return decision
+            if not charger_cfg.get("ev_phase_switching_enabled", False):
+                return decision
+            by_current = _phase_by_current_ready(self, cid, device, now)
+            if not by_current:
+                return decision
         # (#804, 25.08) DORMANT in 2.0 unless explicitly woken. Real testing
         # found the shipped model harmful on two of the three brands that
         # tried it: a Wattpilot latches into a paused force-state that a
@@ -975,17 +1366,50 @@ class EVControlMixin:
 
         from .charger_types import ChargerIntent, rewrite
         from .ev_phase_sequencer import (
-            STOP_WAIT_S, PhaseAutoPlanner, PhaseSwitchSequencer,
+            BLIND_DROPS_MAX, BLIND_RETRY_S, SETTLE_S, STOP_WAIT_S,
+            PhaseAutoPlanner, PhaseSwitchSequencer,
         )
         from .ev_phases import (
-            estimate_active_phases, phase_switch_command,
-            resolve_switch_values, validate_phase_switch_entity,
+            ONE_PHASE_CAR_CYCLES, ONE_PHASE_DRAW_TOLERANCE,
+            PHASE_BELIEF_ABSENCE_S, PHASE_REST_SWITCHES_PER_DAY,
+            PHASE_BELIEF_UNPLUG_S, PHASE_LEG_FLOW_W, PHASE_VALUES_STRIKES,
+            active_phases, entity_bounds, estimate_active_phases,
+            phase_switch_command, resolve_switch_values,
+            switch_values_problem, validate_phase_switch_entity,
         )
 
         _, valid = validate_phase_switch_entity(
             entity, lambda e: self.hass.states.get(e) is not None)
         v1, v3, values_ready = resolve_switch_values(entity, charger_cfg)
-        ready = bool(valid) and values_ready
+        # (#1412) A value the entity cannot take is no capability: the write
+        # would be refused, and the stop before it would be for nothing.
+        # Said only for a REAL range (``entity_bounds``) and a misfit that
+        # stands for several cycles: an entity answers a placeholder range
+        # until its first poll, and one such cycle must neither raise a
+        # Repair nor drop a switch that is settling. Not for a charger that
+        # sets its phases by current: SEM writes no value to an entity there.
+        _bounds = (entity_bounds(self.hass.states.get(entity))
+                   if entity and not by_current else None)
+        _misfit = (switch_values_problem(entity, v1, v3, _bounds)
+                   if _bounds else None)
+        _strikes = _phase_state(self, "_phase_values_strikes")
+        _strikes[cid] = (_strikes.get(cid, 0) + 1) if _misfit else 0
+        values_problem = (
+            _misfit if _strikes[cid] >= PHASE_VALUES_STRIKES else None)
+        _phase_state(self, "_phase_values_problem")[cid] = values_problem
+        # True: a real range and both values fit; False: a steady misfit;
+        # None: could not ask, or not steady yet.
+        _phase_state(self, "_phase_values_ok")[cid] = (
+            False if values_problem
+            else True if (_bounds and not _misfit) else None)
+        ready = by_current or (
+            bool(valid) and values_ready and not values_problem)
+        # (#1412) What the view was built on this cycle, then this cycle's
+        # answer for the next: a charger whose switch is not there cannot
+        # switch, and reads its configured phases.
+        _capable = _phase_state(self, "_phase_capable")
+        capable_before = bool(_capable.get(cid, False))
+        _capable[cid] = bool(ready)
 
         if getattr(self, "_phase_sequencers", None) is None:
             self._phase_sequencers = {}
@@ -993,6 +1417,59 @@ class EVControlMixin:
             self._phase_believed = {}
             self._phase_conn_memo = {}
             self._phase_switch_states = {}
+        set_by_sem = _phase_state(self, "_phase_set_by_sem")
+        grid_phases = _phase_state(self, "_phase_grid_phases")
+
+        # (#1412) The belief belongs to one plug-in and to a tick that looks
+        # every cycle. It was never cleared: a one-phase car left, a
+        # three-phase car came, and the first start was sized for one phase
+        # — 6 A, 4.1 kW. Unplugged for half a minute (a blink of the plug
+        # sensor is shorter), or not looked at for an hour (the charger was
+        # away, another system drove it): forgotten, the configured count
+        # is the answer again.
+        _seen = _phase_state(self, "_phase_seen_at")
+        _last_seen = _seen.get(cid)
+        _seen[cid] = now
+        if _last_seen is not None and now - _last_seen > PHASE_BELIEF_ABSENCE_S:
+            _forget_phases(self, cid)
+        # (#1412) A draw the charging flag misses is still a draw: a cloud
+        # charger's flag can lag its meter. EVERY switch waits for both.
+        drawing = bool(cp.charging) or (
+            abs(float(cp.power_w or 0.0)) > PHASE_LEG_FLOW_W)
+        # (#1425) The median needs two reads to follow a car that starts by
+        # itself: its first cycle reads 0 W while the raw read already shows
+        # the draw. At rest means BOTH say nothing flows.
+        _raw_w = getattr(cp, "power_raw_w", None)
+        if _raw_w is not None and abs(float(_raw_w)) > PHASE_LEG_FLOW_W:
+            drawing = True
+        # (#1423) A dark power sensor reads 0 W, and a charger with no
+        # status sensor then looked at rest: the switch went out with no
+        # stop first, maybe under load. The reconciler's own reading says
+        # whether it draws, and no reading is ``blind``. While the power is
+        # dark, a status that says charging is a draw (the reader's 500 W
+        # floor turned the flag off on the dark 0 W); a live power reading
+        # keeps deciding as before. ``at_rest`` is a reading that says
+        # nothing flows; a draw seen wins over ``blind``.
+        draws = False
+        if adapter is not None:
+            from .charger_reconciler import charger_draws
+            draws = charger_draws(
+                adapter, cp,
+                plug_reading_known=_plug_reading_known(self, charger_cfg))
+        if draws is True and getattr(cp, "power_known", True) is False:
+            drawing = True
+        blind = draws is None and not drawing
+        # (#1425) For the PHASE SWITCH a dark power sensor is no answer, even
+        # when the start/stop switch reads off: a box whose switch does not
+        # open its contactor still draws. It waits until a reading returns
+        # (the sequencer's blind wait). Only a car KNOWN gone is at rest. The
+        # phase guard's stop keeps ``charger_draws`` as it is: stopping is
+        # safe without a reading, switching phases is not.
+        if (getattr(cp, "power_known", True) is False and not drawing
+                and not (not cp.connected and getattr(cp, "plug_known", True)
+                         and _plug_reading_known(self, charger_cfg))):
+            blind = True
+        at_rest = not drawing and not blind
 
         voltage = float(charger_cfg.get("ev_voltage")
                         or getattr(self, "config", {}).get("ev_voltage")
@@ -1004,13 +1481,73 @@ class EVControlMixin:
                 voltage=voltage,
             ))
 
+        # (#1412) Forgotten only on a KNOWN unplug: the charger has a plug
+        # sensor, that sensor answers now, and it says no car — for half a
+        # minute, with nothing drawing. ``connected`` False alone is no
+        # answer: a charger without a plug sensor reads it whenever it is not
+        # drawing (also during the stop SEM sends for a switch), and a plug
+        # sensor that dropped out reads it too. A one-phase charge at 1.5 kW
+        # lost its belief that way, was sized at 4140 W, went idle, and
+        # nothing measured it again. Never while SEM's own switch is in
+        # flight: the stop is SEM's, and the settle sets the belief.
+        _unplugged = _phase_state(self, "_phase_unplugged_at")
+        if (not cp.connected and getattr(cp, "plug_known", True)
+                and not drawing and not seq.in_flight
+                and _plug_reading_known(self, charger_cfg)):
+            if now - _unplugged.setdefault(cid, now) >= PHASE_BELIEF_UNPLUG_S:
+                _forget_phases(self, cid)
+                seq.forgive_blind()         # (#1423) a new car: count again
+        else:
+            _unplugged.pop(cid, None)
+
         # A replug is a new car (or a new mood) — fresh auto-switch budget,
         # and a fresh chance for a target the box did not take.
         if cp.connected and not self._phase_conn_memo.get(cid, False):
             planner.new_session()
+            _phase_state(self, "_phase_car_one_phase").pop(cid, None)
+            _phase_state(self, "_phase_one_leg_cycles").pop(cid, None)
             if getattr(self, "_phase_contradictions", None):
                 self._phase_contradictions.pop(cid, None)
         self._phase_conn_memo[cid] = cp.connected
+
+        # (#1407) Off sends nothing (#898), and a phase switch is a command
+        # too: in Auto the 0 W an Off charger is offered asked for one phase,
+        # and the switch went out while another system ran the box. With no
+        # target the sequencer cannot fire: a switch still waiting for the
+        # car to stop is dropped, and one already sent settles and keeps its
+        # belief (dropped, the old count stayed and a second switch followed
+        # Off). The planner's clocks start again when SEM drives the charger
+        # again — a window from before Off says nothing about the time after.
+        if decision.intent is ChargerIntent.RELEASE:
+            r = seq.tick(now=now, desired_phases=None,
+                         believed_phases=self._phase_believed.get(cid),
+                         charging=drawing, capability_ready=ready,
+                         blind=blind)
+            self._phase_switch_states[cid] = r.state
+            if r.believed_phases is not None:
+                self._phase_believed[cid] = r.believed_phases
+                set_by_sem[cid] = r.believed_phases
+                if getattr(self, "_phase_contradictions", None) is None:
+                    self._phase_contradictions = {}
+                held = self._phase_contradictions.setdefault(
+                    cid, {"target": None, "count": 0, "last_asserted": None})
+                held["last_asserted"] = r.believed_phases
+                held["asserted_at"] = now
+            planner.desired(now, None, 0.0)
+            grid_phases.pop(cid, None)
+            return decision
+
+        # (#1412) The phases this cycle's decision was priced on — the belief
+        # as the cycle began (``_active_phases_for``), read before the draw
+        # or a settled switch changes it below.
+        _cfg_phases = int(charger_cfg.get("ev_phases")
+                          or (getattr(self, "config", {}) or {}).get("ev_phases")
+                          or 3)
+        priced_on = (active_phases(charger_cfg, self._phase_believed.get(cid),
+                                   capable_before)
+                     or _cfg_phases)
+        # …and what SEM itself had set, before this cycle's draw is read
+        set_at_start = set_by_sem.get(cid)
 
         # Belief: the #716 W/A estimate. Under an amps command the decision
         # carries the offer; under CHARGE_MAX the adapter's actual setpoint
@@ -1027,11 +1564,25 @@ class EVControlMixin:
         # readings — live on PROD the belief drifted to 2 during the stop
         # ramp. The plan's settle-window rule applies to stopping too.
         seq_idle = getattr(self._phase_sequencers.get(cid), "_state", "idle") == "idle"
+        est = None
         if amps_for_estimate and seq_idle:
             est = estimate_active_phases(
                 cp.power_w, int(amps_for_estimate), voltage)
+            # (#1412) The belief now sizes the amps, so an ambiguous 2 costs
+            # a charge: it reads from 5 % over nameplate, and one phase on a
+            # 245 V grid draws more than that. A charge SEM believes on one
+            # phase stays there while its draw fits one phase with tolerance.
+            if (est == 2 and self._phase_believed.get(cid) == 1
+                    and float(cp.power_w or 0.0) <= (
+                        ONE_PHASE_DRAW_TOLERANCE
+                        * int(amps_for_estimate) * voltage)):
+                est = 1
             if est is not None:
                 self._phase_believed[cid] = est
+                # The draw says another count than SEM set: the count is the
+                # car's (or the charger's own), no longer SEM's choice.
+                if set_by_sem.get(cid) not in (None, est):
+                    set_by_sem.pop(cid, None)
         believed = self._phase_believed.get(cid)
 
         # (#804) Contradiction cap — live on PROD a manual "1" on a box whose
@@ -1045,12 +1596,81 @@ class EVControlMixin:
             self._phase_contradictions = {}
         contra = self._phase_contradictions.setdefault(
             cid, {"target": None, "count": 0, "last_asserted": None})
+        # (#1015) The box's own answer, where it has one: 1 or 3 it took,
+        # None when that cannot be read (then the measured draw decides).
+        readback = device.phase_readback() if by_current else None
         if contra["last_asserted"] is not None and believed is not None \
                 and seq_idle and believed != contra["last_asserted"]:
             # a switch completed asserting X, measurement now says != X
             contra["count"] += 1
             contra["last_asserted"] = None
+        elif contra["last_asserted"] is not None and readback is not None \
+                and seq_idle and readback != contra["last_asserted"]:
+            # (#1015) The box reports another phase count than SEM set. Its
+            # report comes through a cloud and lags the command, so it gets
+            # the sequencer's settle time once more before it may say "not
+            # switched" — until then an unchanged reading is "could not read
+            # yet". And the measured draw overrules it: a car drawing on the
+            # phases SEM set proves the switch, whatever a stale sensor shows.
+            waited = now - float(contra.get("asserted_at") or now)
+            if est == contra["last_asserted"] or waited < SETTLE_S:
+                pass
+            else:
+                _LOGGER.info(
+                    "#1015 %s: set to %sp, the charger still reports %sp "
+                    "%.0f s later — not switched",
+                    cid, contra["last_asserted"], readback, waited)
+                contra["count"] += 1
+                contra["last_asserted"] = None
+                if est is None:
+                    self._phase_believed[cid] = readback
+                    believed = readback
+                    set_by_sem.pop(cid, None)
         mode_val = str(charger_cfg.get("phase_mode") or "auto")
+        # (#1412) One phase by SEM's own choice: set by SEM in auto on a
+        # charger configured for three, and not contradicted by the draw.
+        own_one_phase = (
+            mode_val not in ("1", "3") and _cfg_phases == 3
+            and believed == 1 and set_by_sem.get(cid) == 1)
+        grid_pays = _grid_pays(decision, source_code)
+        # (#1412) A car that charges on one phase only. SEM switched up, the
+        # draw said one, and it tried once more — two writes for nothing,
+        # every plug-in. The charger's own current on each phase (#1407)
+        # says it: one phase carries the charge while the charger is SET to
+        # three (its switch reads the 3-phase value, or SEM set three this
+        # plug-in) — for ``ONE_PHASE_CAR_CYCLES`` drawing cycles in a row,
+        # each with a reading. One cycle is one stale leg sensor, and a
+        # three-phase car so flagged lost its scale-down and its idle start
+        # until the unplug. Remembered until the unplug; auto then leaves
+        # the phases alone. Three live legs later take the word back. One
+        # phase at the 1-phase setting says nothing about the car.
+        car_one_phase = _phase_state(self, "_phase_car_one_phase")
+        one_leg_cycles = _phase_state(self, "_phase_one_leg_cycles")
+        _set_to_three = set_at_start == 3 or (
+            not by_current and _switch_reads_three(self, entity, v3))
+        if drawing and seq_idle and leg_phases == 3:
+            one_leg_cycles[cid] = 0
+            if car_one_phase.pop(cid, None):
+                _LOGGER.info(
+                    "#1412 %s: three phases carry the charge after all — "
+                    "phase switching is back for this plug-in", cid)
+        elif (leg_phases == 1 and drawing and seq_idle and _cfg_phases == 3
+              and (_set_to_three or one_leg_cycles.get(cid))):
+            # the count started at the three-phase setting; the draw itself
+            # then moves SEM's belief to one, which is no new setting
+            one_leg_cycles[cid] = one_leg_cycles.get(cid, 0) + 1
+        elif not car_one_phase.get(cid):
+            one_leg_cycles[cid] = 0
+        if (one_leg_cycles.get(cid, 0) >= ONE_PHASE_CAR_CYCLES
+                and not car_one_phase.get(cid)):
+            _LOGGER.info(
+                "#1412 %s: the car draws on one phase while the charger "
+                "is set to three — no phase switching for this plug-in",
+                cid)
+            car_one_phase[cid] = True
+        if car_one_phase.get(cid):
+            set_by_sem.pop(cid, None)
+            own_one_phase = False
         if mode_val in ("1", "3"):
             desired = int(mode_val)
             if contra["target"] != desired:
@@ -1064,15 +1684,71 @@ class EVControlMixin:
             # ten minutes after every unplug, and the next session started
             # on one phase and had to earn its way back up.
             desired = None
+        elif car_one_phase.get(cid):
+            # (#1412) the car's own one phase: nothing to switch for
+            planner.rest()
+            desired = None
+        elif ((is_night and decision.intent is not ChargerIntent.CHARGE_MAX)
+              or grid_pays):
+            # (#1412) No sun to judge by: the night, or a charge the grid
+            # pays for (the night top-up, the deadline floor — by the
+            # decision's source, never by a watt number). The
+            # planner steers on spare sun, and its clocks read "none" as
+            # starvation: a three-phase night charge was set to one phase
+            # ten minutes in, and a charger SEM had set to one phase for
+            # thin sun stayed there all night at a third of the power. So
+            # the clocks rest, and the one question here is whether SEM's
+            # OWN one phase must go:
+            #  * the night has begun, or a grid charge is commanded, and the
+            #    charger is at rest — back to the configured count, before
+            #    the block draws;
+            #  * a grid charge runs on one phase and cannot reach its need
+            #    by the deadline there, or has no deadline to judge by — up,
+            #    through stop → switch → settle, once.
+            # A one-phase CAR is not SEM's choice (the draw said so) and is
+            # left alone. ``CHARGE_MAX`` keeps the planner: its offer is
+            # priced at three phases (#1008).
+            planner.rest()
+            desired = None
+            if own_one_phase:
+                if at_rest and seq_idle and (
+                        grid_pays or _grid_energy_owed(self, cid)):
+                    # back before the block draws — but only when there IS
+                    # a block: a charge commanded for the grid, or energy
+                    # owed tonight. Otherwise stay: the return was written
+                    # every evening, nothing to buy
+                    desired = _cfg_phases
+                elif (drawing
+                      and decision.intent is ChargerIntent.CHARGE_AT_AMPS
+                      and _one_phase_falls_short(
+                          self, cid, charger_cfg, voltage)):
+                    desired = _cfg_phases
+                elif seq.pending == _cfg_phases:
+                    # the car is stopping for this very switch: keep asking,
+                    # or the sequencer drops it the moment the draw ends
+                    desired = _cfg_phases
+            if desired is not None:
+                if contra["target"] != desired:
+                    contra["target"], contra["count"] = desired, 0
+                if contra["count"] >= PHASE_NOT_TAKING_AFTER:
+                    desired = None
         else:
             # auto (Phase C): the planner answers from the power THIS
             # charger may draw — sustained starvation scales down,
             # sustained headroom scales up, caps protect the contactor.
+            # (#1412) ``idle``: SEM itself asks for no charge (the sun is
+            # below the minimum) and the car draws nothing — by the charger's
+            # own word AND by its power, so a draw the charging flag misses
+            # is still a draw. Only then may the planner answer without a
+            # belief: a charge SEM has asked for, or one that runs, gives the
+            # belief by its draw.
             desired = planner.desired(
                 now, believed, _power_on_offer_w(
                     decision, charger_cfg,
                     getattr(self, "config", {}) or {}, voltage,
                     peak_allowed_w=peak_allowed_w),
+                idle=(decision.intent is ChargerIntent.IDLE
+                      and at_rest and seq_idle),
             )
             # (#1008) …and the same give-up the manual target gets. Under
             # CHARGE_MAX the offer is a constant that always clears the
@@ -1084,10 +1760,75 @@ class EVControlMixin:
                 if contra["count"] >= PHASE_NOT_TAKING_AFTER:
                     desired = None
 
+        # (#1412) The daily bound on writes at rest. Those do not count
+        # toward the session cap (they open no contactor under load), so a
+        # charger that takes the write and does not switch, or a plan that
+        # flips, is stopped here. Auto only: a manual phase is the owner's.
+        _rest_times = _phase_state(self, "_phase_rest_switch_times")
+        _recent = [x for x in _rest_times.get(cid, []) if now - x < 86400.0]
+        _rest_times[cid] = _recent
+        if (desired is not None and mode_val not in ("1", "3")
+                and at_rest and seq_idle
+                and len(_recent) >= PHASE_REST_SWITCHES_PER_DAY):
+            desired = None
+        # (#1412) No switch is ASKED FOR with a value the entity's range
+        # refuses this cycle — the steady verdict above only decides what is
+        # said, and whether a switch already sent may finish settling.
+        if _misfit:
+            desired = None
+        # (#1381 D29) a switch that did not go out waits: withheld until the
+        # hold ends or the target changes, refused until its back-off is over
+        _tries = _phase_state(self, "_phase_switch_tries")
+        _try = _tries.get(cid)
+        if _try is not None:
+            _held = bool(self._observer_mode) or bool(
+                getattr(device, "external_yield", False))
+            if _try.get("withheld") and not _held:
+                _tries.pop(cid, None)
+                _try = None
+            elif desired is not None and _try.get("target") != desired:
+                _tries.pop(cid, None)
+                _try = None
+        if desired is not None and _try is not None:
+            if (_try.get("withheld") or _try.get("gave_up")
+                    or now < float(_try.get("next_try") or 0.0)):
+                desired = None
+        # (#1381 D36) ``withheld_commands`` is a roster swept every cycle:
+        # a switch still held is put back on it every cycle, silently (the
+        # seam logged it once when it was first withheld)
+        if (_try is not None and _try.get("withheld")
+                and isinstance(_try.get("entry"), dict) and device is not None):
+            _roster = getattr(device, "withheld_commands", None)
+            if isinstance(_roster, list) and _try["entry"] not in _roster:
+                _roster.append(dict(_try["entry"]))
         r = seq.tick(now=now, desired_phases=desired,
-                     believed_phases=believed, charging=cp.charging,
-                     capability_ready=ready)
+                     believed_phases=believed, charging=drawing,
+                     capability_ready=ready, blind=blind)
         self._phase_switch_states[cid] = r.state
+        if r.blind_drop and self._observer_mode:
+            # (#1423) Observer mode sends no stop: the wait proved nothing
+            # about the sensor, so the drop does not count toward the cap.
+            seq.forgive_blind()
+            _LOGGER.info(
+                "OBSERVER · #1423 %s: WOULD-switch to %sp dropped — the "
+                "charger's power could not be read", cid, desired)
+        elif r.blind_drop:
+            # (#1423) Not "gave up": no reading said the box drew, so the
+            # target is not marked as one the charger does not take.
+            if seq.blind_capped:
+                _LOGGER.warning(
+                    "#1423 %s: phase switching waits — the charger's power "
+                    "could not be read while it was to stop, %d times in a "
+                    "row. Check its power sensor. A switch that needs a stop "
+                    "is asked for again on a new target or a new car.",
+                    cid, BLIND_DROPS_MAX)
+            else:
+                _LOGGER.info(
+                    "#1423 %s: switch to %sp dropped — the charger's power "
+                    "could not be read for %.0f s while it was to stop, so "
+                    "SEM cannot tell whether it stopped. A switch that needs "
+                    "a stop waits %.0f min.", cid, desired, STOP_WAIT_S,
+                    BLIND_RETRY_S / 60.0)
 
         # (#804) The box kept drawing through the stop. That is not a slow
         # cycle, it is a charger SEM cannot open, and asking again every few
@@ -1098,20 +1839,61 @@ class EVControlMixin:
         if r.gave_up and desired is not None and not self._observer_mode:
             _LOGGER.warning(
                 "#804 %s: gave up switching to %sp — the charger still drew "
-                "%.0f W %.0f s after SEM stopped it. Phase switching needs a "
+                "(%s) %.0f s after SEM stopped it. Phase switching needs a "
                 "stop SEM can actually make (start/stop switch, charge-mode "
                 "stop option, or a current entity that accepts 0 A).",
-                cid, desired, cp.power_w, STOP_WAIT_S)
+                cid, desired,
+                (f"{float(cp.power_w or 0.0):.0f} W"
+                 if abs(float(cp.power_w or 0.0)) > PHASE_LEG_FLOW_W
+                 else "its status says charging"),
+                STOP_WAIT_S)
             contra["target"] = desired
             contra["count"] = PHASE_NOT_TAKING_AFTER
 
-        if r.issue_switch is not None:
+        _sent = False
+        _refused = None
+        if r.issue_switch is not None and r.at_rest:
+            _rest_times[cid] = _recent + [now]
+        if r.issue_switch is not None and by_current:
+            # (#1015) The device's own write: its one seam withholds and
+            # records in observer mode, so nothing is called from here.
+            try:
+                sent = await device.switch_phases(r.issue_switch)
+            except Exception as e:  # noqa: BLE001 — surfaced, never fatal
+                sent, _refused = False, str(e) or type(e).__name__
+            # (#1381 D25) booked only when it really went out: a withheld
+            # (observer) or refused switch is no switch
+            if sent:
+                planner.note_switched(now, at_rest=r.at_rest)
+            _sent = bool(sent)
+            _LOGGER.info(
+                "#1015 %s: %s to %sp by one current per phase via %s",
+                cid, "switching" if sent else "WOULD switch (withheld)",
+                r.issue_switch, device.phase_service)
+        elif r.issue_switch is not None:
             value = v1 if r.issue_switch == 1 else v3
             cmd = phase_switch_command(entity, value, self.hass)
             if cmd is not None:
                 domain, service, data = cmd
-                planner.note_switched(now)
-                if self._observer_mode:
+                _seam = getattr(device, "send", None)
+                if callable(_seam):
+                    # (#1381, charger owner S6) the one hardware seam: it
+                    # withholds under observer mode (and lists it), holds
+                    # back a yielded charger's write, and books it in the
+                    # command ledger
+                    _LOGGER.info(
+                        "#804 %s: switching to %sp via %s.%s %s",
+                        cid, r.issue_switch, domain, service, data)
+                    try:
+                        sent = await _seam(domain, service, data,
+                                           why=f"#804 phase switch to {r.issue_switch}p")
+                        # (#1381 D25) booked only when it really went out
+                        if sent:
+                            planner.note_switched(now, at_rest=r.at_rest)
+                        _sent = bool(sent)
+                    except Exception as e:  # noqa: BLE001 — surfaced, never fatal
+                        _refused = str(e) or type(e).__name__
+                elif self._observer_mode:
                     _LOGGER.info(
                         "OBSERVER · WOULD switch %s to %sp via %s.%s %s "
                         "(#804)", cid, r.issue_switch, domain, service, data)
@@ -1128,17 +1910,104 @@ class EVControlMixin:
                         # un-gated hardware call beside it.
                         await self.hass.services.async_call(
                             domain, service, data, blocking=False)
-                    except Exception:  # noqa: BLE001 — surfaced, never fatal
-                        _LOGGER.warning(
-                            "#804 %s: phase switch call failed",
-                            cid, exc_info=True)
+                        sent = True
+                        # (#1381 D25) booked only when it really went out
+                        if sent:
+                            planner.note_switched(now, at_rest=r.at_rest)
+                        _sent = True
+                    except Exception as e:  # noqa: BLE001 — surfaced, never fatal
+                        _refused = str(e) or type(e).__name__
 
-        if r.believed_phases is not None:
+        if (r.issue_switch is not None and not _sent and _refused is None
+                and not (bool(self._observer_mode)
+                         or bool(getattr(device, "external_yield", False)))):
+            # (#1381 D36) the seam said "not sent" with neither observer
+            # mode nor a yield behind it: a refusal like any other
+            _refused = "not sent"
+        if r.issue_switch is not None:
+            if _sent:
+                # the first switch that goes out in each lifetime clears
+                # once too: a Repair an older lifetime raised (an options
+                # reload keeps it) is not left behind (#933)
+                _once = _phase_state(self, "_phase_refused_cleared_once")
+                if cid in _tries or not _once.get(cid):
+                    _tries.pop(cid, None)
+                    _clear_phase_switch_repair(self, cid)
+                    _once[cid] = True
+            elif _refused is not None:
+                prev = _tries.get(cid) or {}
+                fails = int(prev.get("fails") or 0) + 1
+                if not r.at_rest:
+                    # a refused try is a write attempt: it counts
+                    _rest_times[cid] = _rest_times.get(cid, []) + [now]
+                rec = {"target": r.issue_switch, "fails": fails}
+                if fails > len(PHASE_SWITCH_RETRY_S):
+                    rec["gave_up"] = True
+                    _LOGGER.warning(
+                        "#804 %s: gave up switching to %sp — the write was "
+                        "refused %d times (%s). SEM leaves the phases as "
+                        "they are; see Repairs.", cid, r.issue_switch,
+                        fails, _refused)
+                    _raise_phase_switch_repair(
+                        self, cid, r.issue_switch, fails)
+                else:
+                    rec["next_try"] = now + PHASE_SWITCH_RETRY_S[fails - 1]
+                    _LOGGER.info(
+                        "#804 %s: switch to %sp refused (%s) — next try in "
+                        "%d min", cid, r.issue_switch, _refused,
+                        int(PHASE_SWITCH_RETRY_S[fails - 1] // 60))
+                _tries[cid] = rec
+            else:
+                # withheld: observer mode or a charger SEM yields to —
+                # listed by the seam; kept on the roster every cycle while
+                # it holds (D36), never re-issued
+                _roster = (getattr(device, "withheld_commands", None)
+                           if self._observer_mode
+                           else getattr(device, "yielded_commands", None))
+                _entry = (dict(_roster[-1]) if isinstance(_roster, list)
+                          and _roster else None)
+                _tries[cid] = {"target": r.issue_switch, "withheld": True,
+                               "entry": _entry if self._observer_mode else None}
+            if not _sent:
+                # nothing changed on the charger: no settle, no belief
+                seq.cancel()
+                self._phase_switch_states[cid] = "idle"
+        if (r.believed_phases is not None and r.issue_switch is not None
+                and r.believed_phases == r.issue_switch and not _sent):
+            pass    # (#1381 D25) a withheld switch changes no belief
+        elif r.believed_phases is not None:
             self._phase_believed[cid] = r.believed_phases
+            set_by_sem[cid] = r.believed_phases
             contra["last_asserted"] = r.believed_phases
+            contra["asserted_at"] = now
+        # (#1412) The phases tonight's grid charge will run on, for the plan
+        # (``_phases_now``): SEM's own one phase goes back to the configured
+        # count when the night starts, so the night is sized on that — unless
+        # a grid charge is running on one phase right now, which is sized on
+        # what it has.
+        _b = self._phase_believed.get(cid)
+        _own_now = (mode_val not in ("1", "3") and _cfg_phases == 3
+                    and _b == 1 and set_by_sem.get(cid) == 1)
+        _grid_charge_now = (
+            drawing and decision.intent is ChargerIntent.CHARGE_AT_AMPS
+            and (is_night or grid_pays))
+        if _own_now and not _grid_charge_now and _grid_energy_owed(self, cid):
+            grid_phases[cid] = _cfg_phases
+        else:
+            grid_phases.pop(cid, None)
+        if car_one_phase.get(cid) and mode_val not in ("1", "3"):
+            self._phase_switch_states[cid] = "one_phase_car"
+        if (seq.blind_capped and desired is not None
+                and self._phase_switch_states.get(cid) == "idle"):
+            # (#1423) a switch is wanted, and waits for a power reading
+            self._phase_switch_states[cid] = "no_reading"
         if (contra["count"] >= PHASE_NOT_TAKING_AFTER
                 and contra["target"] is not None):
             self._phase_switch_states[cid] = "not_taking"
+        if values_problem:
+            # (#1412) said on the charger's phase state; the Repair is the
+            # coordinator's (``_check_phase_switch_values``)
+            self._phase_switch_states[cid] = "bad_values"
 
         # Only ever WEAKEN a charge into IDLE — an emergency stop from the
         # safety gate (DISABLE) must pass through untouched, which is also
@@ -1152,6 +2021,24 @@ class EVControlMixin:
             return rewrite(
                 decision, intent=ChargerIntent.DISABLE, commanded_amps=0,
                 reason=f"phase switch: {r.state} (#804)", bridgeable=False,
+                reason_code=RC.CHARGER_PHASE_SWITCH, reason_params={})
+        # (#1412) The decision's amps follow the phases SEM believes. When
+        # the belief rose during this tick — a switch up settled, or the
+        # draw shows more phases than SEM set — these amps were priced for
+        # fewer phases than carry them: 8 A for one phase is 5.5 kW on
+        # three. Stop this one cycle; the next decision is priced on what
+        # is known now. A belief that fell needs no stop: those amps draw
+        # less than they were sized for. ``CHARGE_MAX`` is not priced.
+        runs_on = (active_phases(charger_cfg, self._phase_believed.get(cid),
+                                 bool(ready))
+                   or _cfg_phases)
+        if (decision.intent is ChargerIntent.CHARGE_AT_AMPS
+                and runs_on > priced_on):
+            return rewrite(
+                decision, intent=ChargerIntent.DISABLE, commanded_amps=0,
+                reason=(f"phase switch: amps sized for {priced_on} phase(s), "
+                        f"the charger runs on {runs_on} (#1412)"),
+                bridgeable=False,
                 reason_code=RC.CHARGER_PHASE_SWITCH, reason_params={})
         return decision
 

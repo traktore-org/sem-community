@@ -21,7 +21,8 @@ import logging
 import time
 
 from .charger_adapters.base import ChargerAdapter
-from .charger_types import ChargerDecision, ChargerPower, commanded_power_w
+from . import reason_codes as RC
+from .charger_types import ChargerDecision, ChargerPower, commanded_power_w, rewrite
 from .decision_log import log_of
 from ..utils.log_gate import log_on_change
 
@@ -71,6 +72,15 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
     )
 
 
+def _owed_ids(dev) -> set:
+    """(#1420) The ledger entries the guard's stop left owed, by identity
+    (read only: ``take_owed`` is the hand-back's)."""
+    book = getattr(dev, "command_ledger", None)
+    if not isinstance(book, list):
+        return set()
+    return {id(e) for e in book if isinstance(e, dict) and e.get("owed")}
+
+
 async def actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
@@ -80,6 +90,35 @@ async def actuate(
     observer: bool = False,
     controller=None,
     yielded: bool = False,
+    phase_override: str = "",
+) -> None:
+    """See ``_actuate``. (#1381, charger owner) The device's "who asked"
+    label holds for this call only: a write sent outside it (a failsafe
+    read-back, a release) is never booked under this cycle's decision."""
+    try:
+        await _actuate(decision, adapter, power, reconciler,
+                       observer=observer, controller=controller,
+                       yielded=yielded, phase_override=phase_override)
+    finally:
+        _dev = getattr(adapter, "_device", None)
+        if _dev is not None:
+            try:
+                _dev.command_source = ""
+                _dev.command_klass = 0
+            except AttributeError:  # a frozen test double
+                pass
+
+
+async def _actuate(
+    decision: ChargerDecision,
+    adapter: ChargerAdapter,
+    power: ChargerPower,
+    reconciler,
+    *,
+    observer: bool = False,
+    controller=None,
+    yielded: bool = False,
+    phase_override: str = "",
 ) -> None:
     """Apply a per-charger decision through the reconciler.
 
@@ -127,12 +166,57 @@ async def actuate(
     # mode, when on, still takes its own path below. Nothing is stopped or
     # started here, and the box's failsafe is left as it is.
     _ydev = getattr(adapter, "_device", None)
-    if _ydev is not None:
-        try:
-            _ydev.external_yield = bool(yielded) and not observer
-        except AttributeError:  # a frozen test double
-            pass
+    _override = bool(phase_override) and yielded and not observer
+    if _override:
+        # (#1381) The fuse comes first: the guard's stop goes out even though
+        # SEM yields. A safety stop, so the contactor's minimum ON time does
+        # not hold it. The send seam lets only this cycle's stop through; the
+        # failsafe stays unarmed, so the other party's session is not ended.
+        decision = rewrite(decision, reason_code=RC.CHARGER_PHASE_STOP,
+                           safety_stop=True, source="phase_guard", klass=1)
+    try:
+        if _ydev is not None:
+            try:
+                _ydev.external_yield = bool(yielded) and not observer
+                _ydev.phase_guard_override = _override
+                # (#1381, owner S4) who asked for this cycle's writes, for
+                # the device's command ledger
+                _ydev.command_source = str(
+                    getattr(decision, "source", "") or "decide")
+                _ydev.command_klass = int(getattr(decision, "klass", 0) or 0)
+            except AttributeError:  # a frozen test double
+                pass
+        if _override:
+            _before = _owed_ids(_ydev)
+            await reconciler.reconcile_and_apply(
+                decision, adapter, power, time.monotonic())
+            # (#1420) Say what went out, not what was meant: the reconciler
+            # may send nothing (a box already stopped, a re-send dwell, a
+            # locked box). A stop that went out is also logged by the
+            # hand-back record (it says SEM switches it back on).
+            _sent = len(_owed_ids(_ydev) - _before)
+            log_on_change(
+                _LOGGER, f"yield-override:ev:{decision.charger_id}",
+                logging.WARNING if _sent else logging.INFO,
+                "phase guard overrides yield: %s — %s",
+                phase_override,
+                (f"sent {decision.charger_id} its stop"
+                 if _sent else
+                 f"nothing sent to {decision.charger_id} this cycle"),
+            )
+            return
+    finally:
+        if _override and _ydev is not None:
+            try:
+                _ydev.phase_guard_override = False
+            except AttributeError:
+                pass
     if yielded and not observer:
+        # (#1422) the other party may start it again: the guard's next
+        # stop to it while its power sensor is dark is owed again
+        _end = getattr(reconciler, "end_blind_spell", None)
+        if callable(_end):
+            _end()
         log_on_change(
             _LOGGER, f"yield:ev:{decision.charger_id}", logging.INFO,
             "YIELD · %s is steered by another party, SEM sends nothing "

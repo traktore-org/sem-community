@@ -25,7 +25,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from .price_signal import is_expensive_name
+from .price_view import LEVEL_RANK, answer_for_level  # (#1372)
 
 
 @dataclass
@@ -43,7 +43,9 @@ class NightChargePlan:
             current — caller should warn the user.
         next_cheap_start: Start of the next cheap window (for the card / status).
         deadline_dt: Resolved deadline as an absolute datetime.
-        hours_to_deadline: Hours from ``now`` to the deadline (>= 0).
+        charge_end_dt: The last moment tonight can charge toward it
+            (:func:`night_charge_end`).
+        hours_to_deadline: Hours from ``now`` to ``charge_end_dt`` (>= 0).
         reason: Short human-readable explanation (logging / status).
     """
 
@@ -59,6 +61,25 @@ class NightChargePlan:
     should_warn_unreachable: bool = False
     next_cheap_start: Optional[datetime] = None
     deadline_dt: Optional[datetime] = None
+    # (#1308) When this night's charging toward ``deadline_dt`` stops: the
+    # departure, or the night window's end when the car leaves in the day
+    # after it. ``hours_to_deadline`` counts to this moment.
+    charge_end_dt: Optional[datetime] = None
+    # (#1308) *Finish by departure*, after the night end: the floor keeps
+    # charging to the departure, at day price, and nothing faster.
+    # (#1415) It is the fallback: when the joint plan covers the car, its
+    # cheapest blocks before the departure lead (``ev_overlay``).
+    to_departure: bool = False
+    # (#1415) The charger max this plan used: the config's, or the device's
+    # own when lower. The departure wait counts only setpoints up to it.
+    max_amps: int = 0
+    # (#1415 review 3) The power model the floor was sized by: the measured
+    # ``{amps: W/A}`` table on the phases this plan runs on (None: none
+    # measured, or measured on another phase count) and the nameplate W/A.
+    # The departure wait proves itself with this same model, because the
+    # floor is what charges when a wait fails.
+    wpa_table: Optional[dict] = None
+    watts_per_amp: float = 0.0
     hours_to_deadline: Optional[float] = None
     remaining_kwh: float = 0.0
     reason: str = ""
@@ -93,6 +114,67 @@ def resolve_deadline(now: datetime, target_time: Optional[str]) -> Optional[date
     return candidate
 
 
+def night_charge_end(departure: Optional[datetime],
+                     window_end: Optional[datetime],
+                     next_window_start: Optional[datetime],
+                     finish_by_departure: bool = False) -> Optional[datetime]:
+    """(#1308) The last moment a night can charge toward ``departure``.
+
+    With *Finish by departure* on, that is the departure itself: charging
+    goes on after the window's end at the deadline floor.
+
+    Night charging stops at the window's end — sunrise or *Night latest
+    end*, whichever comes first. After it the day rules apply: spare sun,
+    and in Solar + cheapest hours a cheap hour at the minimum current. The
+    night plan does not count on those, so a car that leaves in that day
+    is planned for what the night gives by the window's end. Sizing the
+    current, judging "reachable" or picking a cheap start against the
+    departure itself counted hours with no night charge: @Elmardus's 80 %
+    by 08:15 read as on track all night, and charging stopped at 07:00 with
+    15.7 kWh still owed. The joint plan (``min(deadline, night_end)``) and
+    ``_night_deliverable_kwh`` already stop at the window's end.
+
+    A departure after the NEXT window opens is planned the same way (#1309):
+    only tonight's hours count, so the end is ``min(departure, window_end)``
+    — the rule of the joint plan. Future nights are not known (sunrise moves
+    them), and the day hours before them are no charge time.
+    ``next_window_start`` is kept for callers and no longer read.
+    """
+    if departure is None or window_end is None or departure <= window_end:
+        return departure or window_end
+    if finish_by_departure:
+        return departure
+    return window_end
+
+
+def window_charge_end(departure: Optional[datetime],
+                      window_start: Optional[datetime],
+                      window_end: Optional[datetime],
+                      finish_by_departure: bool = False) -> Optional[datetime]:
+    """(#1308) :func:`night_charge_end` for the window that opens at
+    ``window_start`` — the day preview's night. ``window_end`` may be the
+    end of the night before (a preview made at night); the end that follows
+    the start is used, and the next window opens a day after this one."""
+    if window_start is None or window_end is None:
+        return night_charge_end(departure, window_end, None, finish_by_departure)
+    while window_end <= window_start:
+        window_end = window_end + timedelta(days=1)
+    return night_charge_end(departure, window_end,
+                            window_start + timedelta(days=1), finish_by_departure)
+
+
+def _measured_amps(wpa_table, watts: float, watts_per_amp: float,
+                   max_amps: int) -> int:
+    """(#1415) The smallest setpoint whose measured draw reaches ``watts``;
+    ``max_amps`` when none does. Above the measured range the nameplate
+    stands, as everywhere (``predict_watts``)."""
+    from .watts_per_amp import predict_watts
+    for amps in range(1, int(max_amps) + 1):
+        if predict_watts(wpa_table, amps, watts_per_amp) >= watts:
+            return amps
+    return int(max_amps)
+
+
 def _hours_between(start: datetime, end: datetime) -> float:
     """Elapsed hours from ``start`` to ``end``, DST-correct (#274/M2).
 
@@ -115,11 +197,10 @@ def _is_expensive(level) -> bool:
     ``very_expensive`` cannot fall out of a tuple the way it did in
     ``surplus_controller``.
     """
-    return is_expensive_name(level)
+    return answer_for_level(level).peak
 
 
-_LEVEL_RANK = {"negative": 0, "very_cheap": 1, "cheap": 2, "normal": 3,
-               "expensive": 4, "very_expensive": 5}
+_LEVEL_RANK = LEVEL_RANK      # (#1372) the price view's order of the words
 
 #: (#994) An hour nobody priced is not a mid-priced hour. ``.get(..., 3)``
 #: scored silence as NORMAL, so ``affordable_start`` would pick an unpriced
@@ -205,6 +286,10 @@ def plan_night_charge(
     peak_managed_amps: Optional[int] = None,
     level_at=None,
     deadline_at: Optional[datetime] = None,
+    night_start: Optional[str] = None,
+    finish_by_departure: bool = False,
+    night_over: bool = False,
+    wpa_table=None,
 ) -> NightChargePlan:
     """Decide this cycle's night-charging action for one charger.
 
@@ -219,10 +304,27 @@ def plan_night_charge(
             day away, which an ``HH:MM`` resolved from now cannot say.
         night_end: ``HH:MM`` night-window end, used as the deadline when no
             explicit ``target_time`` is set.
+        night_start: ``HH:MM`` night-window start (#1308): tells a departure
+            in the day after tonight (charging ends at ``night_end``) from
+            one after the next night opens.
+        finish_by_departure: (#1308) the charger's *Finish by departure*
+            switch. On, the hours count to the departure itself, not to the
+            night's end: charging goes on after it.
+        night_over: (#1308) the caller is in the hours after the night end
+            and before the departure. With the switch on, the deadline then
+            FORCES the floor that just makes the departure, and there is no
+            faster top-up rate: every amp is bought at day price.
         tariff_optimized: Whether the user opted into tariff-timed
             charging. Post-retirement (#638 one-gate C3) it gates ONLY the
             unreachable warning: the WHEN comes from the joint plan's
             blocks via the overlay, never from this pure function.
+        wpa_table: (#1415) the charger's measured ``{amps: W/A}`` table.
+            After the night end (``to_departure``) the floor's current is
+            the smallest setpoint whose MEASURED draw gives the watts
+            needed: at 690 W/A a 12 A floor bought 7.5 kW, and the current
+            had to rise in the last half hour. The night is unchanged. The
+            caller passes it only when it was measured on the phases
+            ``watts_per_amp`` counts; the plan keeps both (review 3).
         peak_managed_amps: Realistic current (A) the charger can sustain under
             the peak limit given expected (average) home consumption, clamped to
             [min, max]. This is the rate non-forcing night charging actually runs
@@ -234,14 +336,25 @@ def plan_night_charge(
     Returns:
         A populated :class:`NightChargePlan`.
     """
-    plan = NightChargePlan()
+    plan = NightChargePlan(max_amps=int(max_amps))
     plan.remaining_kwh = max(0.0, remaining_to_min_kwh)
     watts_per_amp = max(1.0, watts_per_amp)
+    plan.watts_per_amp = watts_per_amp
+    plan.wpa_table = dict(wpa_table) if wpa_table else None
 
     explicit_deadline = deadline_at or resolve_deadline(now, target_time)
     night_end_dt = resolve_deadline(now, night_end)
     deadline = explicit_deadline or night_end_dt
     plan.deadline_dt = deadline
+    # (#1308) Every hour below is an hour this night can charge in. The
+    # next window opens after THIS window's end, wherever ``now`` is.
+    charge_end = night_charge_end(
+        deadline, night_end_dt,
+        resolve_deadline(night_end_dt or now, night_start),
+        finish_by_departure)
+    plan.charge_end_dt = charge_end
+    plan.to_departure = bool(
+        finish_by_departure and night_over and explicit_deadline is not None)
 
     # A deadline only *forces* current (overriding the gentle ramp / peak limit)
     # and warns when the user set one TIGHTER than the night-window end. A
@@ -253,7 +366,7 @@ def plan_night_charge(
         explicit_deadline is not None
         and night_end_dt is not None
         and explicit_deadline < night_end_dt - timedelta(minutes=5)
-    )
+    ) or plan.to_departure
 
     # Nothing owed → no deadline pressure, no tariff wait.
     if remaining_to_min_kwh <= 0.1:
@@ -261,8 +374,8 @@ def plan_night_charge(
         return plan
 
     hours_left = None
-    if deadline is not None:
-        hours_left = max(0.0, _hours_between(now, deadline))
+    if charge_end is not None:
+        hours_left = max(0.0, _hours_between(now, charge_end))
         plan.hours_to_deadline = round(hours_left, 2)
 
     # Effective charge rate (#274/C1). A forcing deadline overrides the peak
@@ -278,14 +391,20 @@ def plan_night_charge(
     # (#630) the plain top-up charges at the peak-managed headroom rate when
     # known; without peak info keep the legacy Min-floor creep (0 = unset).
     plan.top_up_amps = pm_amps if peak_managed_amps is not None else 0
+    if plan.to_departure:
+        plan.top_up_amps = 0
     effective_rate_kw = max_rate_kw if is_forcing else peak_rate_kw
 
     # --- Deadline scaling (#246) ---------------------------------------------
     if hours_left is not None and hours_left > 0:
         required_w = remaining_to_min_kwh * 1000.0 / hours_left
         required_amps = math.ceil(required_w / watts_per_amp)
+        if plan.to_departure and wpa_table:
+            required_amps = max(required_amps, _measured_amps(
+                wpa_table, required_w, watts_per_amp, max_amps))
         plan.deadline_amps = max(min_amps, min(max_amps, required_amps))
-        plan.deadline_active = is_forcing and required_amps > min_amps
+        plan.deadline_active = (
+            (is_forcing and required_amps > min_amps) or plan.to_departure)
         # Reachable at the rate we'll ACTUALLY charge: max when forcing (peak
         # overridden), peak-managed otherwise. Computed on both paths now so a
         # peak-limited window that can't deliver Min surfaces a warning instead
@@ -325,18 +444,20 @@ def plan_night_charge(
     # hours before the deadline can still deliver the floor at the rate the
     # charge will actually run. Seniority mirrors ``ev_overlay``: a forcing
     # deadline or an unreachable floor is never held back, and the overlay
-    # still wins whenever the gate covers the car.
-    if (tariff_optimized and level_at is not None and deadline is not None
+    # still wins whenever the gate covers the car. (#1415) Only the overlay
+    # may hold the departure floor after the night end: it has the plan's
+    # blocks and checks the even floor can still land after the wait.
+    if (tariff_optimized and level_at is not None and charge_end is not None
             and plan.reachable and not plan.deadline_active):
         start = affordable_start(
-            now, deadline, remaining_to_min_kwh, effective_rate_kw, level_at)
+            now, charge_end, remaining_to_min_kwh, effective_rate_kw, level_at)
         if start is not None and start > now and _is_expensive(level_at(now)):
             plan.should_wait_for_cheap = True
             plan.next_cheap_start = start
             plan.reason = (
                 "cheap-hours mode: holding through an expensive hour — "
                 f"{remaining_to_min_kwh:.1f} kWh still lands by "
-                f"{deadline:%H:%M} from {start:%H:%M}")
+                f"{charge_end:%H:%M} from {start:%H:%M}")
 
     # Only warn the user when they opted into deadline/tariff behaviour (#274/C1):
     # a plain default-deadline night charge that simply can't finish within the
@@ -344,5 +465,6 @@ def plan_night_charge(
     plan.should_warn_unreachable = (not plan.reachable) and (is_forcing or tariff_optimized)
 
     if not plan.reason:
-        plan.reason = "night charging"
+        plan.reason = ("finishing by departure after the night end"
+                       if plan.to_departure else "night charging")
     return plan

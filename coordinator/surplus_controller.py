@@ -15,20 +15,21 @@ surplus distribution system.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from ..features.device_axes import device_mode_permits
 from ..devices.base import ControllableDevice, DeviceState, DeviceControlMode
+from ..devices.tank_goal import RECOMPUTE
 from . import reason_codes as RC  # (#1174)
 from .plan_verdict import NO_OPINION, PlanVerdict
 
 from ..utils.log_gate import log_on_change
-from .device_tariff import device_price_level  # (#812)
-from .price_signal import is_cheap_name, is_expensive_name
+from .price_view import answer_for_device, answer_for_level  # (#812, #1372)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +39,9 @@ DEFAULT_MIN_SURPLUS_CHANGE = 100  # Watts - suppress adjustments below this
 # (#1102) Import the loads' pool ignores — a zero-export inverter's own grid
 # setpoint (Victron ESS +50 W) plus meter noise. See solar_bounded_surplus.
 IMPORT_DEADBAND_W = 100.0
+# (#1335) Solar production at or under this is no sun: night, or an inverter
+# in standby. Read from the solar power reading itself, never from the pool.
+NO_SUN_W = 50.0
 
 
 @dataclass(frozen=True)
@@ -65,8 +69,175 @@ class BatteryTierContext:
     assist_budget_above_battery_w: Optional[float] = None
 
 
+class PoolFilter:
+    """(#1435) The load pass's sun filter: the median of the last three
+    samples (one bad sample never counts), then an average that moves 30 %
+    of the way to each new one. One class, so the walk for the chargers
+    reads the sun the way the load pass it speaks for does. The first two
+    samples pass unfiltered (the median needs three)."""
+
+    __slots__ = ("samples", "value")
+
+    def __init__(self) -> None:
+        self.samples: List[float] = []
+        self.value: Optional[float] = None
+
+    def update(self, sample: float) -> float:
+        self.samples.append(float(sample))
+        del self.samples[:-3]
+        filtered = (sorted(self.samples)[1] if len(self.samples) == 3
+                    else float(sample))
+        self.value = (filtered if self.value is None
+                      else 0.3 * filtered + 0.7 * self.value)
+        return self.value
+
+
+@dataclass(frozen=True)
+class SeniorView:
+    """(#1435) The sun and pack an idle load ranked above a charger gets in
+    the load pass, as the reservation walk must judge it.
+
+    The walk's own figure is ``solar − home``. Three things in it never
+    reach the load:
+
+    * the pack's charge power. The load pass hands it out (#576) only to a
+      load ranked above the pack, only while the pack yields it
+      (``pack_yields_charge``: SOC at or above the reserve floor, not
+      commanded), and only the part the sun pays for (#938: charge less the
+      import). So ``sun_w`` keeps it out and ``sun_for`` adds ``reclaim_w``
+      back for a load above the pack. Five kW of sun with the pack at 20 %
+      charging 3 kW: a 2.5 kW heat pump held 2.5 kW from the car, saw
+      1.5 kW and stayed off, and 1.5 kW went to the grid.
+    * the load pass's filter, regulation offset and price damping. ``sun_w``
+      comes from the same steps (``SurplusController.senior_sun_w``), so the
+      walk does not hold and let go on each cycle's noise while the load
+      pass sees a steady figure.
+    * what a charger ranked at or above the load took earlier in this
+      cycle's charger loop (``taken``: rank, sun, pack). Its walk held
+      nothing for the load, so that power is gone before the load pass.
+
+    ``sun_w`` is net of every running load's draw, like ``solar − home``:
+    the walk adds back only the juniors the load pass can stop
+    (``_displaced_draw_w``). So it may be below zero.
+
+    ``pack_w`` / ``pack_above_w``: the pack a "Solar + battery" load may add
+    to its start, below and above the pack (the load pass's two Tier-1
+    budgets, #1114). ``None`` = not known.
+    """
+
+    sun_w: float = 0.0
+    reclaim_w: float = 0.0
+    battery_priority: Optional[int] = None
+    pack_w: Optional[float] = None
+    pack_above_w: Optional[float] = None
+    taken: tuple = ()
+
+    def _above_pack(self, device) -> bool:
+        if self.battery_priority is None:
+            return False
+        try:
+            return int(getattr(device, "priority", 99)) < int(self.battery_priority)
+        except (TypeError, ValueError):
+            return False
+
+    def _taken(self, device, index: int) -> float:
+        try:
+            rank = int(getattr(device, "priority", 99))
+        except (TypeError, ValueError):
+            return 0.0
+        total = 0.0
+        for row in self.taken:
+            try:
+                if int(row[0]) <= rank:
+                    total += max(0.0, float(row[index] or 0.0))
+            except (TypeError, ValueError, IndexError):
+                continue
+        return total
+
+    def sun_for(self, device) -> float:
+        """The sun this load could start on, before the seniors above it
+        and before the juniors it may stop. May be below zero."""
+        sun = _num(self.sun_w)
+        if self._above_pack(device):
+            sun += max(0.0, _num(self.reclaim_w))
+        return sun - self._taken(device, 1)
+
+    def pack_for(self, device) -> "Optional[float]":
+        """The pack this load's start may add, before the seniors above it.
+        ``None`` = not known."""
+        pack = self.pack_w
+        if self.pack_above_w is not None and self._above_pack(device):
+            pack = self.pack_above_w
+        if pack is None:
+            return None
+        return max(0.0, _num(pack) - self._taken(device, 2))
+
+
+def build_senior_view(config, *, solar_w, home_w, charge_w, soc,
+                      soc_known=True, battery_priority=None,
+                      battery_commanded=False, dynamic_floor_pct=None,
+                      grid_closed=False, price_level=None,
+                      controller=None) -> SeniorView:
+    """(#1435) This cycle's ``SeniorView``, built once before the charger
+    loop from the same readings the load pass reads later in the cycle.
+
+    The load pass's pool is the export side plus the draw of its own running
+    loads (``solar_bounded_surplus``), filtered; the pack's charge comes on
+    top for a load above the pack. Here the export side is
+    ``solar − home − charge`` and the loads' draw is
+    ``controller.active_surplus_draw_w()``. Adding it back before the filter
+    keeps a load that switches on or off from moving the filtered figure;
+    it comes off again after.
+
+    ``controller`` — the ``SurplusController``; ``None`` = no loads' draw
+    and no filter (the raw figure)."""
+    from .energy_reclaim import pack_yields_charge
+    charge = max(0.0, _num(charge_w))
+    draw = 0.0
+    read_draw = getattr(controller, "active_surplus_draw_w", None)
+    if callable(read_draw):
+        value = read_draw()
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            draw = max(0.0, float(value))
+    export_side = _num(solar_w) - _num(home_w) - charge
+    # never more than the sun (#620), as ``solar_bounded_surplus``
+    pool = max(0.0, min(export_side + draw, _num(solar_w)))
+    try:    # the reclaim's own read (``reclaimable_battery_w``)
+        priority_soc = float(config.get("battery_priority_soc", 30))
+    except (TypeError, ValueError):
+        priority_soc = 30.0
+    yields = pack_yields_charge(
+        soc=(_num(soc) if (soc_known and soc is not None) else None),
+        priority_soc=priority_soc,
+        battery_priority=battery_priority,
+        battery_commanded=bool(battery_commanded),
+    )
+    # (#938) only the part of the charge the sun pays for: an import the
+    # pool could not take off comes off the charge
+    reclaim = (max(0.0, charge + min(0.0, export_side + draw))
+               if yields else 0.0)
+    # The loads' own Tier-1 gates, before any charger took a share: the
+    # gate on the pool, and on the pool plus the reclaim for a load above
+    # the pack (#1114).
+    btc = build_battery_tier_context(
+        config, soc, pool, dynamic_floor_pct=dynamic_floor_pct,
+        reclaim_w=reclaim)
+    sun = pool
+    filt = getattr(controller, "senior_sun_w", None)
+    if callable(filt):
+        value = filt(pool, grid_closed=bool(grid_closed),
+                     price_level=price_level)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            sun = float(value)
+    return SeniorView(
+        sun_w=sun - draw, reclaim_w=reclaim,
+        battery_priority=battery_priority, pack_w=btc.assist_budget_w,
+        pack_above_w=btc.assist_budget_above_battery_w)
+
+
 def tier1_battery_reserved_w(devices, *, below_priority, allowance_w,
-                             exclude_ids=()) -> float:
+                             exclude_ids=(), sun_w=None, pack_w=None,
+                             senior=None) -> float:
     """(#885) Pack watts claimed by Tier-1 loads that OUTRANK a charger.
 
     Rule, 31.08: *"The order tells who is first and gets power from the
@@ -88,8 +259,8 @@ def tier1_battery_reserved_w(devices, *, below_priority, allowance_w,
       battery" load (``battery_eligible_overnight``) reserves NOTHING here.
 
       Two things make that safe, and neither is the one first written down.
-      It is NOT that the SOC bands cannot overlap: ``_tier2_overnight_eligible``
-      gates only on the opt-in and ``soc > reserve``, with no upper bound tying
+      It is NOT that the SOC bands cannot overlap: the Tier-2 clause of
+      ``compute_load_intent`` gates only on the opt-in, night and ``soc > reserve``, with no upper bound tying
       it below the buffer. What actually separates them is
       (a) **time** — Tier 2 runs in the overnight pass while the charger's
       Zone 3/4 assist exists only in ``_decide_day``, and ``decide`` dispatches
@@ -132,17 +303,28 @@ def tier1_battery_reserved_w(devices, *, below_priority, allowance_w,
         allowance_w: The pack's assist cap — the reservation can never
             exceed the whole allowance.
 
+        sun_w: (#1434) The sun a senior could start on this cycle. With it,
+            an idle senior that cannot start on this sun plus the pack left
+            holds nothing back. ``None`` = not known: no start check.
+        pack_w: (#1434) The pack a "Solar + battery" load could take this
+            cycle (its Tier-1 gates). ``0`` = the pack helps no load now, so
+            an idle senior takes nothing from it. ``None`` = not known.
+        senior: (#1435) A ``SeniorView``: the sun and pack each senior gets
+            in the load pass. When given it replaces ``sun_w`` and
+            ``pack_w`` for the start check.
+
     Returns:
         Watts to withhold from this charger, ``0.0`` if nothing outranks it.
     """
     return _reserved_for_seniors(
         devices, below_priority=below_priority, cap_w=allowance_w,
-        axis="battery", exclude_ids=exclude_ids,
+        axis="battery", exclude_ids=exclude_ids, sun_w=sun_w, pack_w=pack_w,
+        senior=senior,
     )
 
 
 def surplus_reserved_w(devices, *, below_priority, available_w,
-                       exclude_ids=()) -> float:
+                       exclude_ids=(), pack_w=None, senior=None) -> float:
     """(#885) SOLAR watts claimed by loads that OUTRANK a charger.
 
     The battery axis was only half the problem. ``solar_committed_w`` cascades
@@ -164,15 +346,22 @@ def surplus_reserved_w(devices, *, below_priority, available_w,
     there an active load must keep reserving. One walk, two axes, opposite
     rules — stated here because the asymmetry looks like a bug until you know
     which ledger each one is protecting.
+
+    (#1434) ``pack_w`` — the pack a "Solar + battery" senior could add to
+    its start this cycle (see ``tier1_battery_reserved_w``). ``None`` = none.
+
+    (#1435) ``senior`` — a ``SeniorView``: each senior is judged on the sun
+    the load pass gives it, not on ``available_w``, which stays the cap.
     """
     return _reserved_for_seniors(
         devices, below_priority=below_priority, cap_w=available_w,
-        axis="solar", exclude_ids=exclude_ids,
+        axis="solar", exclude_ids=exclude_ids, pack_w=pack_w, senior=senior,
     )
 
 
 def _reserved_for_seniors(devices, *, below_priority, cap_w, axis,
-                          exclude_ids=()) -> float:
+                          exclude_ids=(), sun_w=None, pack_w=None,
+                          senior=None) -> float:
     """The shared priority walk behind both reservations.
 
     ONE implementation on purpose: two copies of "who outranks this charger"
@@ -205,8 +394,9 @@ def _reserved_for_seniors(devices, *, below_priority, cap_w, axis,
     if cap <= 0.0:
         return 0.0
 
+    devices = list(devices or ())
     reserved = 0.0
-    for device in devices or ():
+    for device in devices:
         if getattr(device, "device_id", None) in excluded:
             continue
         try:
@@ -215,33 +405,65 @@ def _reserved_for_seniors(devices, *, below_priority, cap_w, axis,
         except (TypeError, ValueError):
             continue
         active = bool(getattr(device, "is_active", False))
+        if axis == "battery" and not getattr(device, "battery_assist_enabled", False):
+            continue
 
-        if axis == "battery":
-            if not getattr(device, "battery_assist_enabled", False):
+        if active:
+            if axis != "battery":
+                # Solar. An active device is already inside ``home_w`` and
+                # has therefore already shrunk every charger's surplus —
+                # reserving again would double-count it.
                 continue
-            if active:
-                # Running: reserve the MEASURED pack draw, not a rated guess.
-                # 0.0 means the walk funded it from solar — it needs nothing
-                # from the battery and must not hold any back.
-                claim = float(getattr(device, "_tier1_batt_w", 0.0) or 0.0)
-            else:
-                claim = _rated_claim(device)
+            # Running: reserve the MEASURED pack draw, not a rated guess.
+            # 0.0 means the walk funded it from solar — it needs nothing
+            # from the battery and must not hold any back.
+            claim = float(getattr(device, "_tier1_batt_w", 0.0) or 0.0)
         else:
-            # Solar. An active device is already inside ``home_w`` and has
-            # therefore already shrunk every charger's surplus — reserving
-            # again would double-count it.
-            if active:
-                continue
-            # Only a device the allocator would actually switch on competes:
-            # ``peak_only`` never proactively starts, and one that cannot
-            # activate (cap reached, anti-cycle, unmet dependency) is not
-            # about to take anything.
+            # Only a device the allocator would actually switch on competes,
+            # on either axis: ``peak_only`` never proactively starts, and one
+            # that cannot activate (cap reached, paused while away) is not
+            # about to take anything. (#1434: the battery axis skipped this,
+            # so an idle Off load with "Solar + battery" held the pack.)
             mode = getattr(device, "control_mode", None)
             if getattr(mode, "value", mode) != "surplus":
                 continue
             if not _would_start(device):
                 continue
-            claim = _rated_claim(device)
+            # (#1434) What it holds back reaches its own start bar: holding
+            # less let a junior take the rest, and the load never started.
+            claim = max(_rated_claim(device), _start_bar(device))
+            # (#1434) Power it cannot start with is not power it is about to
+            # take. An idle heat pump that needs 2000 W reserved all 900 W
+            # of spare sun, stayed off, and every junior saw 0 W while the
+            # sun went to the grid. Judge the senior the way the load pass
+            # will: on the sun left after the seniors above it, plus what the
+            # running loads below it draw (the load pass adds that back and
+            # sheds them for it), plus the pack it may add, against its start
+            # threshold plus start reserve.
+            freed = _displaced_draw_w(devices, device, excluded)
+            # (#1435) With a ``SeniorView`` the senior is judged on what the
+            # load pass gives it: the pack's charge only when it ranks above
+            # a pack that yields it, the load pass's filter and offset, and
+            # nothing a charger ranked above it already took.
+            own_sun = senior.sun_for(device) if senior is not None else None
+            help_w = _pack_help_w(
+                device, senior.pack_for(device) if senior is not None else pack_w)
+            if axis == "battery":
+                if help_w is not None and help_w <= 0.0:
+                    continue    # it would take nothing from the pack
+                start_sun = (own_sun if own_sun is not None
+                             else None if sun_w is None
+                             else max(0.0, float(sun_w)))
+                if start_sun is not None:
+                    pack_left = cap - reserved
+                    if help_w is not None:
+                        pack_left = min(pack_left, help_w)
+                    if not _could_start(device, start_sun + freed + pack_left):
+                        continue
+            else:
+                sun_left = (cap if own_sun is None else own_sun) - reserved
+                if not _could_start(device, sun_left + freed + (help_w or 0.0)):
+                    continue
 
         reserved += max(0.0, claim)
         if reserved >= cap:
@@ -270,9 +492,9 @@ def _would_start(device) -> bool:
     about the device rather than when real surplus appeared — letting loads
     activate ahead of their own debounce, several times per cycle.
 
-    So: only the two conditions that are genuinely read-only and genuinely
-    mean "not today". Everything else (dependencies, anti-cycle, dwell) is
-    left to the load pass, which is the only place allowed to evaluate them.
+    So: only conditions that are read-only and mean "not now". (#1434) A
+    blocking dependency is one of them; anti-cycle and dwell are short and
+    stay with the load pass, which is the only place allowed to start them.
     Erring toward reserving is the safe direction here — it protects the
     senior device, which is the whole point of the walk.
     """
@@ -280,6 +502,32 @@ def _would_start(device) -> bool:
         return False
     # (#1048) held for a phase over its limit
     if _phase_held(device):
+        return False
+    # (#1434) off for SEM, or behind the operator's relay while it is on
+    if (getattr(device, "is_enabled", True) is False
+            or getattr(device, "locked_by_operator", False) is True):
+        return False
+    # (#1434) at its stop (a tank or room already there), or its own start
+    # would refuse (``start_refusal``: at target, no reading, no season).
+    # The load pass reads the same two each cycle; the hot-water margin
+    # latch they touch gives the same answer when read twice.
+    if getattr(device, "stop_condition_met", False) is True:
+        return False
+    if isinstance(getattr(device, "start_refusal", None), str):
+        return False
+    # (#1434) a dependency that blocks it (``must_inactive`` while the other
+    # load runs) can last all day; counted, it held the sun with no end
+    deps = getattr(device, "_check_dependencies", None)
+    try:
+        if callable(deps) and deps() is False:
+            return False
+    except Exception:  # noqa: BLE001 — unknown is not refused
+        pass
+    # (#1434) paused while the house is away: no run on the sun, unless the
+    # hot-water dump may take it or the too-cold limit heats now
+    if (_away_pauses(device)
+            and getattr(device, "vacation_dhw_surplus", False) is not True
+            and not _away_heats_peek(device)):
         return False
     until = getattr(device, "_external_off_until", None)
     if until is not None:
@@ -290,6 +538,93 @@ def _would_start(device) -> bool:
         except (TypeError, ValueError):
             pass
     return True
+
+
+def _start_threshold(device) -> float:
+    """(#1434) The power a device needs to switch on at all: its start
+    threshold, else its rating."""
+    threshold = float(getattr(device, "min_power_threshold", 0.0) or 0.0)
+    if threshold <= 0.0:
+        threshold = float(getattr(device, "rated_power", 0.0) or 0.0)
+    return threshold
+
+
+def _start_bar(device) -> float:
+    """(#1434) The load pass's bar for a fresh start: the start threshold
+    plus the start reserve (#688)."""
+    return _start_threshold(device) + max(
+        0.0, _num(getattr(device, "start_reserve_w", 0.0)))
+
+
+def _could_start(device, power_w: float) -> bool:
+    """(#1434) Could this idle device start on ``power_w``? A device whose
+    start delay already runs (``_surplus_since``) passed the bar in the load
+    pass and is about to start: yes."""
+    if getattr(device, "_surplus_since", None) is not None:
+        return True
+    return float(power_w) >= _start_bar(device)
+
+
+def _displaced_draw_w(devices, senior, excluded=frozenset()) -> float:
+    """(#1434) What the running loads ranked below ``senior`` draw. The load
+    pass adds their draw back to its pool and stops them for the senior, so
+    the senior may start on it. Without
+    it a running pool pump below the car hid the sun from a heat pump above
+    the car: the car took it, and the heat pump never started."""
+    try:
+        rank = int(getattr(senior, "priority", 99))
+    except (TypeError, ValueError):
+        return 0.0
+    total = 0.0
+    for d in devices:
+        if d is senior or getattr(d, "device_id", None) in excluded:
+            continue
+        if not getattr(d, "is_active", False):
+            continue
+        try:
+            if int(getattr(d, "priority", 99)) <= rank:
+                continue
+        except (TypeError, ValueError):
+            continue
+        # Only a load the load pass can stop for the senior: a sun run in
+        # Surplus mode, not its own run (Legionella), not held on by its
+        # minimum run. A Peak-only or held one keeps running, and counting
+        # it held the sun for a senior that then could not start.
+        mode = getattr(d, "control_mode", None)
+        if getattr(mode, "value", mode) != "surplus":
+            continue
+        if (getattr(d, "locked_by_operator", False) is True
+                or getattr(d, "runs_without_surplus", False) is True):
+            continue
+        can_stop = getattr(d, "can_deactivate", None)
+        try:
+            if callable(can_stop) and can_stop() is False:
+                continue
+        except Exception:  # noqa: BLE001 — unknown: it may not stop
+            continue
+        draw = getattr(d, "get_current_consumption", None)
+        try:
+            total += max(0.0, float((draw() if callable(draw) else 0.0) or 0.0))
+        except (TypeError, ValueError):
+            continue
+    return total
+
+
+def _pack_help_w(device, pack_w) -> "Optional[float]":
+    """(#1434) The pack this device could add to its start, by the load
+    pass's Tier-1 rules (``_tier1_headroom_w``): "Solar + battery" on, its
+    daily floor not yet met, not on the away sun-only dump. ``None`` = the
+    pack figure is not known. Each senior is judged on the whole figure, so
+    two seniors that share the pack reserve more, never less."""
+    if pack_w is None:
+        return None
+    if not getattr(device, "battery_assist_enabled", False):
+        return 0.0
+    if getattr(device, "daily_targets_met", False) is True:
+        return 0.0
+    if _away_pauses(device):
+        return 0.0
+    return max(0.0, _num(pack_w))
 
 
 def _rated_claim(device) -> float:
@@ -479,13 +814,6 @@ def import_absorbed_by_loads_w(
     return min(deficit, max(0.0, float(grid_export_w) + float(active_draw_w)))
 
 
-def _walk_charge_w(device, consumption_w) -> float:
-    """(#1102) What the walk took from the pool for a running load: its
-    draw less the battery's Tier-1 share (``_tier1_batt_w``, #885)."""
-    return max(0.0, float(consumption_w or 0.0)
-               - max(0.0, float(getattr(device, "_tier1_batt_w", 0.0) or 0.0)))
-
-
 def reclaim_handed_back(remaining_w: float, reclaim_w: float) -> float:
     """(#576, #1102) The walk's pool after it crosses the battery's slot.
 
@@ -586,27 +914,66 @@ def grid_top_up_defers_to_sun(
     *,
     daylight_remaining_s: "Optional[float]",
     is_night: bool,
+    comfort_block_open: bool = False,
 ) -> bool:
     """(#953) Does THIS device's cheap-hours grid top-up wait for the sun?
 
     :func:`sun_can_still_finish` on the device's own runtime deficit, with
-    one exemption: a load whose COMFORT band is speaking is not waiting for
-    anything. ``ComfortBandMixin`` makes a breached band read as a runtime
-    deficit (``forced``) and the #638-C5 joint plan creates banking runs
-    (``willing``) — both carrying ``_offpeak_forced`` — but neither is the
-    daily runtime floor, and neither is something the afternoon sun can
-    "finish": a cold room is about NOW, and a banking block belongs to the
-    plan that placed it. Mirrors ``ComfortBandMixin.daily_targets_met``,
-    which for the same reason refuses to let a met floor stand the paid
-    sources down while the band is forced.
+    two exemptions where the COMFORT band is speaking. ``ComfortBandMixin``
+    makes a breached band read as a runtime deficit (``forced``) — a cold
+    room is about NOW. And the #638-C5 joint plan creates banking runs in
+    a ``willing`` band's comfort block — that block belongs to the plan
+    that placed it. Neither is the daily runtime floor. Mirrors
+    ``ComfortBandMixin.daily_targets_met``, which for the same reason
+    refuses to let a met floor stand the paid sources down while the band
+    is forced.
+
+    (#1102) ``willing`` alone is NOT the banking run. A tank sits in its
+    willing band most of the day, so exempting the state exempted every
+    band device: the daily minimum was bought from the grid in the first
+    cheap hour after sunrise (noon on a midday low tariff, 1.7 kW of sun,
+    four hours of daylight left), then this same wait ended it once the
+    band was full. The banking exemption needs ``comfort_block_open`` —
+    the plan's comfort block, ``PlanVerdict.comfort_in_block``.
     """
-    if getattr(device, "comfort_state", "") in ("willing", "forced"):
+    state = getattr(device, "comfort_state", "")
+    if state == "forced":
+        return False
+    if comfort_block_open and state == "willing":
         return False
     return sun_can_still_finish(
         float(getattr(device, "remaining_daily_runtime_sec", 0.0) or 0.0),
         daylight_remaining_s=daylight_remaining_s,
         is_night=is_night,
     )
+
+
+def grid_top_up_waits_until(
+    device: "ControllableDevice",
+    *,
+    sunrise: "Optional[datetime]",
+    sunset: datetime,
+) -> "Optional[datetime]":
+    """(#1330) Until when does this device's grid top-up wait for the sun?
+
+    The planner's copy of :func:`grid_top_up_defers_to_sun`, asked of a
+    later hour. A day hour ``t`` waits while ``sunset - max(t, sunrise)``
+    still covers the deficit, so every start up to ``sunset - deficit``
+    waits. ``None``: nothing waits (no deficit, a forced band, or a day
+    shorter than the deficit). ``sunset`` is the same sunset + 10 min the
+    live wait reads. A start AT the returned time waits one more cycle; the
+    plan counts that hour as usable. Not for a comfort block: that run does
+    not wait.
+    """
+    if getattr(device, "comfort_state", "") == "forced":
+        return None
+    deficit_s = float(getattr(device, "remaining_daily_runtime_sec", 0.0) or 0.0)
+    if deficit_s <= 0.0:
+        return None
+    cutoff = sunset - timedelta(seconds=deficit_s)
+    if sunrise is not None and sunrise > cutoff:
+        return None
+    return cutoff
 
 
 def price_damped_pool(distributable: float, price_level: str) -> float:
@@ -637,7 +1004,7 @@ def price_damped_pool(distributable: float, price_level: str) -> float:
     damped = distributable
     # (#994) was ``== "expensive"`` — very_expensive silently did not damp
     # the pool, the one drift the six hand-typed copies had already produced.
-    if is_expensive_name(price_level):
+    if answer_for_level(price_level).peak:
         damped = max(0.0, distributable - 500)
     return min(damped, distributable)
 
@@ -652,11 +1019,341 @@ class LoadIntent:
     them (``_batt_overnight_forced == source == 'tier2_battery'`` etc.)."""
     on: bool
     power_w: float
-    source: Optional[str]   # 'solar'|'tier1_battery'|'tier2_battery'|'cheap_grid'|None
+    source: Optional[str]   # 'solar'|'tier1_battery'|'tier2_battery'|'cheap_grid'|'comfort_floor'|None
     reason: str
     #: (#1174) the reason as a stable code (``reason_codes``); empty = the
     #: source names it. Recorded only, left out of equality.
     code: str = field(default="", compare=False)
+    #: (#1335) The watts layer 3 sends with the start or re-tune, when they
+    #: differ from ``power_w`` (what the load is expected to draw, which the
+    #: walk books). A switch ignores it; a watt setpoint follows it. None =
+    #: send ``power_w``.
+    command_w: Optional[float] = field(default=None, compare=False)
+    #: (#1335) Layer 3 lets go of an ADOPTED claim (mode Off): ownership and
+    #: force markers are cleared with no write. Layer 1 only says so.
+    release: bool = field(default=False, compare=False)
+    #: (#1323) The load is to be stepped DOWN — below its normal state, not
+    #: merely off: a lower setpoint or the "blocked" signal. Layer 1 only
+    #: says so; layer 3 sends it and takes it back when no intent asks.
+    step_down: bool = False
+
+
+def intent_record(intent: "LoadIntent") -> Dict[str, Any]:
+    """(#1321) A load's intent as the cards read it: on or off, the source
+    and the reason CODE — never prose (the card translates the code). An
+    intent without a code is named by its source ("solar", "cheap_grid")."""
+    return {
+        "on": bool(intent.on),
+        "source": intent.source or None,
+        "code": str(intent.code or intent.source or ""),
+        **({"step_down": True} if intent.step_down else {}),
+    }
+
+
+#: (#1335) Sources that buy the run (grid, battery) or need no sun (the
+#: comfort floor): a run on them holds its power and is never re-tuned to
+#: the sun's pool, and the walk lets it take only the sun that is left.
+PAID_SOURCES = ("cheap_grid", "tier2_battery", "comfort_floor")
+
+#: (#1323) The decision log's verb for a load held below its normal state.
+STEP_DOWN_VERB = "step_down"
+
+
+def _expected_draw(device, command_w: float, *, fallback: float) -> float:
+    """(#1335) What the load will draw when sent ``command_w``. A watt
+    setpoint says so itself (``expected_draw_w``: the value its entity will
+    take); anything else draws ``fallback`` — its rating on a start, its
+    measured draw while it runs."""
+    fn = getattr(device, "expected_draw_w", None)
+    if callable(fn):
+        try:
+            value = fn(command_w)
+        except Exception:  # noqa: BLE001 — an unreadable entity is no answer
+            value = None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return max(0.0, float(value))
+    return float(fallback)
+
+
+def _num(value, default: float = 0.0) -> float:
+    """A device's watt figure as a float — only a real number counts (a
+    test double or a broken attribute is not a rating)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return float(default)
+
+
+def _start_refused(device, now: Optional[datetime] = None) -> bool:
+    """(#1335) Would ``can_activate`` refuse a start right now? Its
+    read-only twin — ``can_activate`` starts the activation-delay clock, and
+    the walk only asks. A load that cannot start this cycle takes nothing
+    from the pool, so the sun goes to the next load (the old passes did the
+    same: they debited only a start that happened)."""
+    now = now or datetime.now()
+    try:
+        if _phase_held(device):
+            return True
+        if getattr(device, "daily_max_runtime_reached", False) is True:
+            return True
+        deps = getattr(device, "_check_dependencies", None)
+        if callable(deps) and deps() is False:
+            return True
+        until = getattr(device, "_external_off_until", None)
+        if isinstance(until, datetime) and now < until:
+            return True
+        min_off = getattr(device, "min_off_seconds", 0)
+        last_off = getattr(device, "_last_deactivated", None)
+        if (isinstance(min_off, (int, float)) and min_off > 0
+                and isinstance(last_off, datetime)
+                and (now - last_off).total_seconds() < min_off):
+            return True
+        delay = getattr(device, "activation_delay_seconds", 0)
+        if isinstance(delay, (int, float)) and delay > 0:
+            since = getattr(device, "_surplus_since", None)
+            if not isinstance(since, datetime) or (now - since).total_seconds() < delay:
+                return True
+    except Exception:  # noqa: BLE001 — unknown is not refused
+        return False
+    return False
+
+
+def sem_started(device) -> bool:
+    """(#847/#908/#1335) THE ownership rule of every stop that undoes SEM's
+    own action — layer 1's Mode-Off release and the teardown: SEM issued the
+    ON itself. An adopted load (seen running, claimed so goal gates could
+    stop it) and the user's own load never qualify."""
+    # commanded ⊆ owned, as the device property states it (#847)
+    return (bool(getattr(device, "_sem_owned", False))
+            and bool(getattr(device, "_sem_commanded", False)))
+
+
+def _heater_band(device: "ControllableDevice"):
+    """(#1102) A load's thermometer band as ``(state, below_keep_at)``, or
+    None for a load without an engaged band (no fields, no reading, a
+    misconfigured band). ``below_keep_at`` is in the band's own direction:
+    a heater below its target, a cooler above it."""
+    state = getattr(device, "comfort_state", None)
+    if state not in ("forced", "willing", "banked"):
+        return None
+    read = getattr(device, "_comfort_reading", None)
+    thresholds = getattr(device, "_comfort_thresholds_c", None)
+    direction = getattr(device, "_comfort_direction", None)
+    if not (callable(read) and callable(thresholds) and callable(direction)):
+        return None
+    try:
+        temp = read()
+        target = float(thresholds()[0])
+        cooling = direction() == "cool"
+    except Exception:  # noqa: BLE001 — an unreadable band is no band
+        return None
+    if not isinstance(temp, (int, float)):
+        return None
+    below = float(temp) > target if cooling else float(temp) < target
+    return state, below
+
+
+def _preheat_open(device: "ControllableDevice") -> bool:
+    """(#1081) Does a pre-heat run still have room? The pre-heat tick counts
+    for this load and the reading is short of the top (Keep at + Extra). A
+    load without the rule, or with the tick off, is never open: every
+    decision below is then what it was before."""
+    rule = getattr(device, "comfort_preheat_open", None)
+    if not callable(rule):
+        return False
+    try:
+        return rule() is True
+    except Exception:  # noqa: BLE001 — an unreadable rule stops at Keep at
+        return False
+
+
+def _preheat_on(device: "ControllableDevice") -> bool:
+    """(#1081) Does the pre-heat tick count for this load (ticked, supported,
+    may buy)? Only used to word the stop at the top."""
+    rule = getattr(device, "comfort_preheat_on", None)
+    try:
+        return callable(rule) and rule() is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _preheat_goes_on(device: "ControllableDevice", active: bool,
+                     price_is_cheap: bool, plan: "PlanVerdict") -> bool:
+    """(#1081) A running PLANNED run (not the sun's, not the floor's) goes on
+    past Keep at to the top, only while ITS planned block is open and the
+    hour is cheap for this device. Outside its block the cheap hours belong
+    to what the plan gave them to (the car, the battery); on a day with one
+    price nothing above Keep at is bought. A fresh start still needs the
+    reading below Keep at."""
+    return (active and getattr(device, "_comfort_goal_run", False) is True
+            and price_is_cheap is True and plan.comfort_in_block is True
+            and _preheat_open(device))
+
+
+def _at_target_text(device) -> str:
+    """(#1081) Why a goal run stopped at its target: the top, the end of its
+    pre-heat block above Keep at, or Keep at itself."""
+    if getattr(device, "_comfort_goal_run", False) is not True or not _preheat_on(device):
+        return "reached its keep-at temperature"
+    if _preheat_open(device):
+        return "pre-heat block over — held at its keep-at temperature"
+    return "reached its top temperature"
+
+
+def _away_pauses(device: "ControllableDevice") -> bool:
+    """(#594/#1344) Is this device paused because the house is away? The
+    device's own rule (a heater with its band set up, or a comfort
+    controller); a device without the rule follows its ``vacation`` flag."""
+    if getattr(device, "vacation", False) is not True:
+        return False
+    rule = getattr(device, "away_pauses", None)
+    if callable(rule):
+        try:
+            said = rule()
+        except Exception:  # noqa: BLE001 — an unreadable band stays paused
+            return True
+        if isinstance(said, bool):
+            return said
+    return True
+
+
+def _away_heats(device: "ControllableDevice", active: bool) -> bool:
+    """(#1344) While away: does the device's too-cold limit heat now?"""
+    rule = getattr(device, "comfort_away_heats", None)
+    if not callable(rule):
+        return False
+    try:
+        return rule(active) is True
+    except Exception:  # noqa: BLE001 — an unreadable band heats nothing
+        return False
+
+
+def _away_heats_peek(device: "ControllableDevice") -> bool:
+    """(#1434) ``_away_heats`` for an idle device, read-only (``peek``):
+    the reservation walk only asks."""
+    rule = getattr(device, "comfort_away_heats", None)
+    if not callable(rule):
+        return False
+    try:
+        return rule(False, peek=True) is True
+    except Exception:  # noqa: BLE001 — as the load pass: unreadable heats nothing
+        return False
+
+
+def _goal_hour_holds(device, price_is_cheap: bool) -> bool:
+    """(#1369) May a Keep at run go on this hour? In a cheap hour, or while
+    the PRICE is no higher than the one it started on (a day with one
+    price). Never into a dearer hour: a level word is not enough — two
+    "normal" hours can differ, and a flat Sunday and Monday's high tariff
+    both read "normal". No price known = no."""
+    if price_is_cheap:
+        return True
+    if answer_for_level(getattr(device, "_cycle_price_tag", None)).peak:
+        return False
+    now = getattr(device, "_cycle_price", None)
+    started = getattr(device, "_comfort_goal_price", None)
+    real = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+    return real(now) and real(started) and now <= started + 1e-6
+
+
+def _goal_may_buy(device: "ControllableDevice") -> bool:
+    """(#1102) May this load's Keep at run be bought from the grid? The
+    device's own rule; a device without it follows its top-up policy."""
+    may = getattr(device, "comfort_goal_may_buy", None)
+    if callable(may):
+        try:
+            said = may()
+        except Exception:  # noqa: BLE001 — an unreadable rule buys nothing
+            return False
+        if isinstance(said, bool):
+            return said
+    return getattr(device, "top_up_policy", "solar_only") == "cheap_hours"
+
+
+def _goal_may_use_battery(device: "ControllableDevice") -> bool:
+    """(#1349) May this load's Keep at run take the house battery at night?
+    The device's own rule; a device without it follows its battery flag."""
+    may = getattr(device, "comfort_goal_may_use_battery", None)
+    if callable(may):
+        try:
+            said = may()
+        except Exception:  # noqa: BLE001 — an unreadable rule takes nothing
+            return False
+        if isinstance(said, bool):
+            return said
+    return getattr(device, "battery_eligible_overnight", False) is True
+
+
+def _goal_wants_start(device: "ControllableDevice") -> bool:
+    """(#1102) The device's own start gap below Keep at. A device without
+    the rule (a test double, an older device class) starts as before."""
+    wants = getattr(device, "comfort_goal_wants_start", None)
+    if not callable(wants):
+        return True
+    try:
+        return wants() is not False
+    except Exception:  # noqa: BLE001 — an unreadable band starts as before
+        return True
+
+
+#: (#1102) A device's own run (Legionella): SEM-driven, never re-tuned.
+OWN_RUN_SOURCE = "legionella"
+
+#: (#1321) The user's one-off "run now" (``plan_override`` force). SEM-driven:
+#: SEM started it, so SEM stops it once the override ends.
+OVERRIDE_SOURCE = "override"
+
+#: (#1321) The one-off actions a load acts on; ``cap``/``move`` stay inert.
+LOAD_OVERRIDE_ACTIONS = ("skip", "force")
+
+
+def override_may_force(device: "ControllableDevice") -> bool:
+    """(#1321) May a ``force`` override run this load at all? Not while the
+    device is on vacation (a heat pump or a tank SEM must not encourage),
+    not past its daily cap, not once its own stop condition is met."""
+    if getattr(device, "vacation", False) is True:
+        return False
+    if getattr(device, "daily_max_runtime_reached", False) is True:
+        return False
+    if getattr(device, "stop_condition_met", False) is True:
+        return False
+    return True
+
+
+def _heater_claim(device: "ControllableDevice", active: bool, held: float) -> float:
+    """(#1102) What a heater rung expects to draw: the measured draw while it
+    runs and a power reading exists, else its rating. A tank without a power
+    sensor of its own reports a stored figure, not a measurement — the floor
+    rung claimed 1000 W for a 3000 W boiler on .175."""
+    rated = _num(getattr(device, "rated_power", 0.0))
+    full = _heater_full_w(device)
+    if full is not None:
+        # (#1344) a watt setpoint is SENT its full power by a heater rung,
+        # so that is what it will draw — not the smaller figure it held
+        # while it followed the sun
+        return full
+    if active and getattr(device, "power_entity_id", None) and held > 0:
+        return float(held)
+    return rated
+
+
+def _heater_full_w(device: "ControllableDevice") -> "Optional[float]":
+    """(#1344) The full power a heater rung sends a load SEM drives by a
+    setpoint: what its entity takes for its rating. None for a load that is
+    only switched (a relay draws what it draws)."""
+    own = getattr(device, "heater_full_w", None)
+    fn = getattr(device, "expected_draw_w", None)
+    if not callable(own) and not callable(fn):
+        return None
+    try:
+        # an ampere load names its own full power; a watt setpoint is asked
+        # what its entity takes for its rating
+        value = own() if callable(own) else fn(
+            _num(getattr(device, "rated_power", 0.0)))
+    except Exception:  # noqa: BLE001 — an unreadable entity is no setpoint
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return float(value)
+    return None
 
 
 def compute_load_intent(
@@ -671,14 +1368,23 @@ def compute_load_intent(
     is_night: bool = True,
     daylight_remaining_s: "Optional[float]" = None,
     plan: "PlanVerdict" = NO_OPINION,
+    override: Optional[str] = None,
+    grid_start_fits: bool = True,
+    shed_code: str = RC.LOAD_PEAK_SHED,
+    price_is_expensive: bool = False,
+    buying_w: float = 0.0,
 ) -> LoadIntent:
     """(desired-state, phase 1) Pure precedence walk → the load's desired state.
 
-    Faithful to ``SurplusController.update()``'s 7 passes, collapsed into one
-    ordered decision (first match wins). ``remaining_surplus_w`` is the solar
+    Layer 1: one ordered decision (first match wins) — every reason a load
+    turns on or off docks here (#1335: the 7 imperative passes it replaced
+    are gone). It writes no control state (ownership, markers, timers);
+    the device getters it reads keep their own diagnostic caches. ``remaining_surplus_w`` is the solar
     surplus left for THIS device after higher-priority loads (the caller's
     priority walk fills it); the battery/grid clauses don't consume it.
     Everything else is read off ``device`` so it works on a real device or a mock.
+    ``override`` (#1321) is the load's active one-off action (``skip`` /
+    ``force``), or None.
     """
     mode = getattr(device, "control_mode", DeviceControlMode.SURPLUS)
     active = bool(getattr(device, "is_active", False))
@@ -693,21 +1399,32 @@ def compute_load_intent(
     # rebuilt from scratch every cycle and ``_apply_source_markers`` derives
     # ``_offpeak_forced`` from the source, so a load whose gate has closed
     # simply falls through to the solar clause (kept, marker cleared) or to
-    # "no source available" (stopped). The imperative passes, which PROD
-    # runs, carry a sticky marker and need the twin in the force-expiry
-    # pass — class 17.
+    # "no source available" (stopped). The old imperative passes carried a
+    # sticky marker and needed a twin in their force-expiry pass — class 17.
     sun_still_has_time = grid_top_up_defers_to_sun(
-        device, daylight_remaining_s=daylight_remaining_s, is_night=is_night)
+        device, daylight_remaining_s=daylight_remaining_s, is_night=is_night,
+        comfort_block_open=plan.comfort_in_block)
+
+    # 0. (#1335) Disabled: SEM no longer manages it. A run SEM started is
+    #    ended once — nothing else would ever stop it; any other is left
+    #    exactly as it is.
+    if getattr(device, "is_enabled", True) is False:
+        if active and sem_started(device):
+            return LoadIntent(False, 0.0, None,
+                              "disabled — ending SEM-started run",
+                              RC.LOAD_DISABLED)
+        # AS-OBSERVED: disabled and not SEM's run — left exactly as it is
+        return LoadIntent(active, held, None, "disabled — not managed")
 
     # 1. Not SEM-driven. Off = monitor only; Peak-only = user-managed, but SEM
     #    still SHEDS it under peak risk.
-    if mode == DeviceControlMode.OFF:
+    if not device_mode_permits(device):
         # Switching the mode to Off while SEM is DRIVING the load must release
         # it (stop once, clear ownership), not strand it running forever —
         # class-17 sibling caught live (PROD 2026-07-23: mode→off, load stayed
         # on and SEM never touched it again). A load the USER turned on
         # (not _sem_owned) is left exactly as-is.
-        if active and getattr(device, "_sem_commanded", False):
+        if active and sem_started(device):
             # SEM issued the ON - opt-out undoes SEM's own action.
             return LoadIntent(False, 0.0, None, "mode off — ending SEM-started run",
                               RC.LOAD_MODE_OFF)
@@ -715,25 +1432,31 @@ def compute_load_intent(
             # (#847) ADOPTED only (user/externally started, claimed
             # under Surplus so goal gates could stop it). Opt-out
             # releases the claim with ZERO writes - the load stays
-            # exactly as it is (hoyte).
-            device._sem_owned = False
-            device._offpeak_forced = False
-            device._batt_overnight_forced = False
+            # exactly as it is (hoyte). (#1335) Layer 3 releases it.
+            # AS-OBSERVED: adopted load under Off — released, never switched
+            return LoadIntent(active, held, None, "off — monitor only",
+                              release=True)
+        # AS-OBSERVED: mode Off is monitoring — the user's load as it is
         return LoadIntent(active, held, None, "off — monitor only")
     # 1b. (#1021) Behind the grid operator's relay and the relay is on: the
     #     relay cuts the power, so SEM keeps its hands off — no write in
     #     either direction, nothing counted, and the reason says who holds it.
     if getattr(device, "locked_by_operator", False) is True:
+        # AS-OBSERVED: the operator's relay holds it — no write either way
         return LoadIntent(active, 0.0, None, "locked by the grid operator")
     if mode == DeviceControlMode.PEAK_ONLY:
         # This controller never proactively sheds peak_only loads — the load
         # manager owns their peak shedding via shed_priority. Matches the old
         # peak-shed pass, which skipped non-SURPLUS devices (ruflo M1).
+        # AS-OBSERVED: peak-only is the user's; the load manager sheds it
         return LoadIntent(active, held, None, "peak_only — user-managed")
 
     # --- SURPLUS mode below ---
     # 2. Peak shed wins over any run reason.
     if is_shed_target:
+        if shed_code == RC.LOAD_PHASE_GUARD:
+            return LoadIntent(False, 0.0, None, "phase over its limit",
+                              RC.LOAD_PHASE_GUARD)
         return LoadIntent(False, 0.0, None, "peak shed", RC.LOAD_PEAK_SHED)
 
     # 2b. (#638 Stage 3) The plan may STOP a paid run whose window closed —
@@ -742,12 +1465,28 @@ def compute_load_intent(
     #     energy for the planned block instead of letting the run bleed on.
     #     ONLY paid, plan-owned runs: solar runs are never plan-gated (the
     #     sun is spending itself), and user-started runs are not SEM's to cut.
-    if (active and plan_hold
+    # (#1369) …except a Keep at run its block started, still below Keep at
+    # in a cheap hour: the block was an estimate, the goal is the tank's
+    # temperature — it heats on (clause below), never into a dearer hour.
+    _goal_band = _heater_band(device)
+    _goal_goes_on = (active and getattr(device, "_comfort_goal_run", False) is True
+                     and _goal_band is not None and _goal_band[0] == "willing"
+                     and _goal_band[1]
+                     and _goal_hour_holds(device, price_is_cheap)
+                     and _goal_may_buy(device))
+    if (active and plan_hold and not _goal_goes_on
             and (getattr(device, "_batt_overnight_forced", False)
                  or getattr(device, "_offpeak_forced", False))):
         return LoadIntent(False, 0.0, None,
                           plan.reason or "joint energy plan: window closed",
                           RC.LOAD_PLAN_CLOSED)
+
+    # 2c. (#1335) The device's own run (Legionella) is over: the stop says
+    #     so. Ahead of the done gates — a tank just disinfected is above its
+    #     normal target too, and "stop condition met" is not why it stops.
+    if active and getattr(device, "own_run_ending", False) is True:
+        return LoadIntent(False, 0.0, None,
+                          "Legionella run over", RC.LOAD_LEGIONELLA_END)
 
     # 3. Done for the day — the hard stops (cap overrides the deficit).
     #    (#688) The daily MINIMUM is deliberately NOT one of them. It is a
@@ -759,26 +1498,178 @@ def compute_load_intent(
         return LoadIntent(False, 0.0, None, "daily max cap reached",
                           RC.LOAD_DAILY_MAX)
     if getattr(device, "stop_condition_met", False):
+        if not active and _is_heater(device):
+            # (#1369) an idle tank at its stop simply does not start: one
+            # code with the start margin's, no flip on sensor noise
+            return LoadIntent(False, 0.0, None, "at its target temperature",
+                              RC.LOAD_AT_TARGET)
         return LoadIntent(False, 0.0, None, "stop condition met",
                           RC.LOAD_STOP_CONDITION)
+    # 3c. (#1335) What the device's own start would refuse is decided here,
+    #     where it can say so: a tank at its target, or a temperature sensor
+    #     that is set up but reads nothing (SEM does not heat blind). Starts
+    #     only — a run already going is left to its thermostat, as before.
+    refusal = getattr(device, "start_refusal", None)
+    if isinstance(refusal, str) and not active:
+        if refusal == "sensor":
+            return LoadIntent(False, 0.0, None,
+                              "temperature sensor reads nothing — not started",
+                              RC.LOAD_NO_READING)
+        if refusal == "season":
+            # (#1323) heat or cool by the forecast, and no outdoor reading
+            # yet. A unit that is too cold never says this: it heats.
+            return LoadIntent(False, 0.0, None,
+                              "no outdoor reading yet — heat or cool not picked",
+                              RC.LOAD_NO_SEASON)
+        return LoadIntent(False, 0.0, None, "at its target temperature",
+                          RC.LOAD_AT_TARGET)
+    # 3d. (#594/#1335) Away: no comfort heating. A run stops; the optional
+    #     hot-water dump may still take free sun (capped at the minimum
+    #     temperature by the device's own target), nothing paid.
+    #     (#1344) ONE rule for every heater: a load with its band set up is
+    #     paused like the two controllers — no Keep at run, no banking — and
+    #     only the too-cold limit still heats, back above the limit and no
+    #     further. Peak shed (clause 2) and the operator's lock still outrank it.
+    sun_only = False
+    if _away_pauses(device):
+        if (active or not peak_freeze) and _away_heats(device, active):
+            _thr = (_num(getattr(device, "min_power_threshold", 0.0))
+                    or _num(getattr(device, "rated_power", 0.0)))
+            src = ("solar" if float(remaining_surplus_w) >= _thr > 0
+                   else "comfort_floor")
+            return LoadIntent(True, _heater_claim(device, active, held), src,
+                              "too cold while away — heats back above its limit",
+                              RC.LOAD_COMFORT_FLOOR_AWAY)
+        if getattr(device, "vacation_dhw_surplus", False) is not True:
+            return LoadIntent(False, 0.0, None,
+                              "comfort heating paused while away",
+                              RC.LOAD_VACATION)
+        sun_only = True
+
     # 3a. (#1121) The device's own run (Legionella) needs no sun: kept as
     #     it is, never re-tuned. Only a shed (clause 2) or its own end stops it.
-    if active and getattr(device, "runs_without_surplus", False) is True:
-        return LoadIntent(True, held, None, "own run — ends at its own target")
+    #     (#1102/#1335) It STARTS here too (and ends at 2c): the hot-water
+    #     device only says the run is due or over and never switches itself,
+    #     so the run is SEM's own command (Mode Off and teardown stop it).
+    if getattr(device, "runs_without_surplus", False) is True:
+        if active:
+            if (getattr(device, "_legionella_early", False) is True
+                    and getattr(device, "legionella_overdue", False) is not True):
+                return LoadIntent(True, _heater_claim(device, True, held), OWN_RUN_SOURCE,
+                                  "Legionella run, started early — ends at its own target",
+                                  RC.LOAD_LEGIONELLA_EARLY)
+            return LoadIntent(True, _heater_claim(device, True, held), OWN_RUN_SOURCE,
+                              "Legionella run — ends at its own target",
+                              RC.LOAD_LEGIONELLA)
+        # (#1344) A due run does not START into a peak: the shed (clause 2)
+        # ended it the next cycle and it started again, on and off for as
+        # long as the peak lasted. It waits — the rungs below decide as if
+        # it were not due, and none of them starts a load into a peak. A run
+        # already going is kept, as above.
+        # (#1369) a tank holding its Legionella temperature needs no heat:
+        # no restart for the hold
+        if not peak_freeze and getattr(device, "own_run_needs_heat", True) is not False:
+            if getattr(device, "_legionella_early", False) is True:
+                # (#1369) started early: a sunny hour before it is due
+                return LoadIntent(True, _heater_claim(device, False, held), OWN_RUN_SOURCE,
+                                  "Legionella run, early in a sunny or cheap hour",
+                                  RC.LOAD_LEGIONELLA_EARLY)
+            return LoadIntent(True, _heater_claim(device, False, held), OWN_RUN_SOURCE,
+                              "Legionella run due", RC.LOAD_LEGIONELLA)
+
+    # 3e. (#1321) The user's one-off, for the minutes they chose: ``skip``
+    #     keeps it off, ``force`` runs it with or without sun. Only in
+    #     Smart (surplus) mode — Off and Peak-only returned above, so a
+    #     standing opt-out outranks a one-off, as for chargers and batteries.
+    #     Everything above still wins: the operator's lock (1b), the peak
+    #     shed (2 — a forced load CAN be shed by a peak), the daily cap and
+    #     the device's own stop (3) and its own run (3a). A force does not
+    #     START under a peak warning (``peak_freeze``), nor on vacation.
+    #     A tank at its target or with a dead sensor is not started (3c).
+    #     ``skip`` is an ordinary stop: the minimum run still holds (only
+    #     Mode Off beats it). ``force`` has its own source, so the whole-set
+    #     rules for sun runs — the deficit stop and "no sun" — pass it by,
+    #     and the walk books it only the sun that is left (#1335).
+    #     When the override ends this clause is simply not taken: the walk
+    #     below decides again, and with no sun it stops the run SEM started.
+    # (#1323) The peak limit near, on a load that can step down (clause 3f).
+    peak_step_down = (not active and peak_freeze
+                      and getattr(device, "step_down_ready", False) is True)
+    if override == "skip":
+        if peak_step_down:
+            # (#1321/#1323) A pause must not undo a PEAK step-down: a plain
+            # off intent let layer 3 release it after its hold while the
+            # peak was still near. The peak's intent wins — the load is off
+            # either way, and the step-down is the peak's, so it says so.
+            # A PRICE step-down is not kept: a pause means SEM does nothing.
+            return LoadIntent(False, 0.0, None,
+                              "peak limit near — stepped down",
+                              RC.LOAD_STEP_DOWN_PEAK, step_down=True)
+        return LoadIntent(False, 0.0, None, "paused by you for now",
+                          RC.LOAD_OVERRIDE_STOP)
+    if (override == "force" and override_may_force(device)
+            and (active or not peak_freeze)):
+        return LoadIntent(True, _heater_claim(device, active, held), OVERRIDE_SOURCE,
+                          "run now — set by you", RC.LOAD_OVERRIDE_RUN)
 
     # 3b. A ScheduleDevice past its deadline is a hard commitment — force it on
     #     regardless of surplus or peak posture (matches the old deadline pass,
-    #     which was deliberately not peak-gated). ruflo B1.
-    if getattr(device, "is_deadline_approaching", False) and not active:
-        return LoadIntent(True, float(getattr(device, "rated_power", 0.0) or 0.0),
-                          "solar", "deadline force", RC.LOAD_DEADLINE)
+    #     which was deliberately not peak-gated). ruflo B1. (#1048/#1335) A
+    #     phase over its limit outranks it: a deadline beats the peak, not a fuse.
+    if (getattr(device, "is_deadline_approaching", False) is True and not active
+            and not _phase_held(device)):
+        _rated = _num(getattr(device, "rated_power", 0.0))
+        return LoadIntent(True, _rated, "solar", "deadline force", RC.LOAD_DEADLINE)
+
+    # 3f. (#1323) A shortfall: the load steps DOWN. Only a load that can
+    #     (``step_down_ready`` — the user switched it on, and its comfort
+    #     band reads inside its range, so "too cold" below still leads), and
+    #     only one that is not running: a run is ended by its own reasons
+    #     above and in layer 2, never by this. Two causes, both already known
+    #     to the walk: the peak limit is near (``peak_freeze``, the load
+    #     manager's own state), or the house buys grid power in an expensive
+    #     hour. Stepping down lowers that import, so a load already stepped
+    #     down stays so while the hour is expensive and no sun is left over —
+    #     the cause is the expensive hour without sun, not the meter reading
+    #     its own effect.
+    if not active and getattr(device, "step_down_ready", False) is True:
+        if peak_step_down:
+            return LoadIntent(False, 0.0, None,
+                              "peak limit near — stepped down",
+                              RC.LOAD_STEP_DOWN_PEAK, step_down=True)
+        stepped = getattr(device, "is_stepped_down", False) is True
+        if price_is_expensive and (
+                float(buying_w) > DEFAULT_MIN_SURPLUS_CHANGE
+                or (stepped and float(remaining_surplus_w) <= 0.0)):
+            return LoadIntent(False, 0.0, None,
+                              "expensive grid power — stepped down",
+                              RC.LOAD_STEP_DOWN_PRICE, step_down=True)
 
     # 4. A source can power it. peak_freeze blocks *new* starts but keeps a
     #    running load on (only an explicit shed removes it, clause 2).
-    rated = float(getattr(device, "rated_power", 0.0) or 0.0)
-    threshold = float(getattr(device, "min_power_threshold", rated) or rated)
+    rated = _num(getattr(device, "rated_power", 0.0))
+    threshold = _num(getattr(device, "min_power_threshold", rated), rated) or rated
+    if rated <= 0.0:
+        # no rating learned yet: it claims what it needs to switch on at all
+        # (the same fallback as ``_rated_claim``)
+        rated = threshold
     can_start = active or not peak_freeze
-    deficit = bool(getattr(device, "has_runtime_deficit", False))
+    band = _heater_band(device)
+    # (#1102) With a thermometer band the band leads: the daily run time
+    # asks nothing (a hot tank was heated again for its minutes), and the
+    # band's own "too cold" is the floor rung below — not a deficit that
+    # waits for the user's paid sources.
+    deficit = (band is None
+               and bool(getattr(device, "has_runtime_deficit", False)))
+    if sun_only:
+        # (#594) the vacation dump: free sun only — no band, no paid source
+        band, deficit, tier1_headroom_w = None, False, 0.0
+    # (#1335) A run on a paid source (the markers layer 3 derived from the
+    # source it was started on) keeps its source while that source's own
+    # terms hold; the sun does not relabel it.
+    paid_marked = active and (
+        getattr(device, "_offpeak_forced", False) is True
+        or getattr(device, "_batt_overnight_forced", False) is True)
 
     # (#688) Past the floor, only FREE surplus may extend the run — the
     # battery has nothing left to guarantee, so the Tier-1 assist stands down.
@@ -795,21 +1686,108 @@ def compute_load_intent(
     start_bar = threshold
     if not active:
         start_bar = threshold + max(
-            0.0, float(getattr(device, "start_reserve_w", 0.0) or 0.0))
-    if effective >= start_bar and can_start:
-        battery_assisted = tier1_headroom_w > 0 and remaining_surplus_w < threshold
-        src = "tier1_battery" if battery_assisted else "solar"
-        return LoadIntent(True, rated, src, f"{src}: {effective:.0f}W ≥ {threshold:.0f}W")
+            0.0, _num(getattr(device, "start_reserve_w", 0.0)))
+    # (#1335) What the sun's run is sent: a fresh start the free power, a
+    # running load the free power plus its Tier-1 share — a watt setpoint
+    # follows it, a switch ignores it. What it is expected to draw is what
+    # the walk books (#1156: a running load its measured draw).
+    sun_command = max(0.0, float(remaining_surplus_w)
+                      + (float(tier1_headroom_w) if active else 0.0))
+    sun_claim = _expected_draw(device, sun_command,
+                               fallback=held if active else rated)
+    # A paid start is sent its threshold; a paid run holds what it draws.
+    paid_claim = (held if active
+                  else _expected_draw(device, threshold, fallback=rated))
+    paid_command = None if active else threshold
+    sun_src = ("tier1_battery"
+               if tier1_headroom_w > 0 and remaining_surplus_w < threshold
+               else "solar")
+
+    # (#1369) A run SEM started FOR Keep at (too cold, or the plan's block)
+    # that has reached it ends there, and says so — not "no spare sun".
+    # (#1081) a pre-heat run goes on to the top; at the top it ends here.
+    if (active and band is not None and band[1] is False
+            and (getattr(device, "_comfort_floor_run", False) is True
+                 or getattr(device, "_comfort_goal_run", False) is True)
+            and not _preheat_goes_on(device, active, price_is_cheap, plan)):
+        return LoadIntent(False, 0.0, None,
+                          _at_target_text(device),
+                          RC.LOAD_AT_TARGET)
+
+    # (#1102) Too cold: at or past the limit it heats NOW on any tariff, and
+    # a run the floor started goes on to Keep at, not just past the limit.
+    # Peak shed (clause 2) and the operator's lock (1b) still outrank it.
+    if band is not None and can_start and (
+            band[0] == "forced"
+            or (active and band[1]
+                and getattr(device, "_comfort_floor_run", False) is True)):
+        src = "solar" if effective >= threshold else "comfort_floor"
+        return LoadIntent(True, _heater_claim(device, active, held), src,
+                          "too cold — heats to its keep-at temperature",
+                          RC.LOAD_COMFORT_FLOOR)
+
+    if effective >= start_bar and can_start and not paid_marked:
+        return LoadIntent(True, sun_claim, sun_src,
+                          f"{sun_src}: {effective:.0f}W ≥ {threshold:.0f}W",
+                          command_w=sun_command)
 
     # (#638 C5) Comfort banking: a WILLING band inside its planned block.
     # The ONE sanctioned place the plan CREATES a run — banking has no
     # reactive run reason at all (a willing room otherwise only rides
     # free surplus). Forced rooms never land here: forcing lives on the
     # deficit paths, and a forced room's comfort_state is not "willing".
-    if (plan.in_block and can_start
-            and getattr(device, "comfort_state", "") == "willing"):
-        return LoadIntent(True, rated, "cheap_grid",
-                          plan.reason or "joint plan: comfort banking block open")
+    # (#1102) Its COMFORT block — the runtime block is the deficit
+    # clauses' to serve, under their own source, price and daylight terms —
+    # and Keep at is the goal there: it heats up to Keep at; Extra above it
+    # is for the sun only. (#864/#1335) A start from the grid must fit the
+    # billing slot, as the cheap-hours start does.
+    # (#1102) A START also needs the reading clearly below Keep at (the
+    # device's start gap); a run already going heats on to Keep at.
+    # Bought power needs the user's word for the grid on this load: solar
+    # only is solar only, as for a car.
+    if (plan.comfort_in_block and can_start and band is not None
+            and band[0] == "willing"
+            and (band[1] or _preheat_goes_on(
+                device, active, price_is_cheap, plan))
+            and _goal_may_buy(device)
+            and (active or (grid_start_fits and _goal_wants_start(device)))):
+        # (#1344) a watt setpoint is sent its full power for this run
+        _full = _heater_full_w(device)
+        return LoadIntent(True, _heater_claim(device, active, held), "cheap_grid",
+                          plan.reason or "joint plan: heats to its keep-at temperature",
+                          RC.LOAD_COMFORT_GOAL,
+                          command_w=paid_command if _full is None else _full)
+
+    # (#1369) A goal run its block started goes on to Keep at while the hour
+    # is still cheap. The block is an ESTIMATE made at plan time (a learned
+    # rate or one hour, times the configured rating): when it was too short
+    # the run ended a few degrees under Keep at — the reporter's 50 °C for
+    # Keep at 52 (#1102). Never into an hour that is not cheap.
+    if (active and band is not None and band[0] == "willing"
+            and band[1]
+            and getattr(device, "_comfort_goal_run", False) is True
+            and _goal_hour_holds(device, price_is_cheap) and _goal_may_buy(device)):
+        return LoadIntent(True, _heater_claim(device, True, held), "cheap_grid",
+                          "heats on to its keep-at temperature in the cheap hour",
+                          RC.LOAD_COMFORT_GOAL)
+
+    # (#1349) Keep at from the house battery: "Finish overnight from:
+    # Battery" on a heater whose thermometer leads. The run-time clause
+    # below is closed to it (the band leads, so it has no deficit), so the
+    # choice did nothing. Same terms as that clause — night, no plan hold,
+    # the battery above its reserve — and the band's own: a start only
+    # below the start gap, a run going heats on to Keep at. At the reserve
+    # the terms end and the run ends with them; it waits for the sun and is
+    # never turned into a bought run.
+    if (band is not None and band[0] == "willing" and band[1]
+            and can_start and is_night and not plan_hold
+            and soc_above_reserve and _goal_may_use_battery(device)
+            and (active or _goal_wants_start(device))):
+        _full = _heater_full_w(device)
+        return LoadIntent(True, _heater_claim(device, active, held), "tier2_battery",
+                          "heats to its keep-at temperature from the house battery",
+                          RC.LOAD_COMFORT_GOAL_BATTERY,
+                          command_w=paid_command if _full is None else _full)
 
     # Overnight battery (Tier-2): finish a runtime deficit off the battery.
     # (#633) gated on night — "Finish overnight from: Battery" must not fire
@@ -821,20 +1799,60 @@ def compute_load_intent(
             and not plan_hold
             and getattr(device, "battery_eligible_overnight", False)
             and soc_above_reserve):
-        return LoadIntent(True, rated, "tier2_battery", "overnight battery — runtime deficit")
+        return LoadIntent(True, paid_claim, "tier2_battery",
+                          "overnight battery — runtime deficit",
+                          command_w=paid_command)
 
     # Cheap-hours grid: finish a runtime deficit off the grid in a cheap window.
     # (#953) ``not sun_still_has_time`` is the window its battery twin has had
     # since #633 — at night it is trivially true, so the overnight promise is
     # unchanged; by day the meter only pays once the sun has run out of time.
+    # (#864/#1335) A START must fit the billing slot (``grid_start_fits``,
+    # layer 2 reads the slot): price says go, the meter's budget says how
+    # much. A run already going is the reactive shed's to judge.
     if (deficit and can_start and price_is_cheap
             and not plan_hold and not sun_still_has_time
+            and (active or grid_start_fits)
             and getattr(device, "top_up_policy", "solar_only") == "cheap_hours"):
-        return LoadIntent(True, rated, "cheap_grid", "cheap-hours grid — runtime deficit")
+        return LoadIntent(True, paid_claim, "cheap_grid",
+                          "cheap-hours grid — runtime deficit",
+                          command_w=paid_command)
+
+    if paid_marked:
+        # (#1335) The paid run's own terms no longer hold. Sun enough to
+        # carry it: it goes on as a sun run. Otherwise it ends, and says why
+        # (the old force-expiry pass and goal gate, in one place).
+        if effective >= threshold:
+            return LoadIntent(True, sun_claim, sun_src,
+                              f"{sun_src}: {effective:.0f}W ≥ {threshold:.0f}W",
+                              command_w=sun_command)
+        if getattr(device, "daily_targets_met", False):
+            return LoadIntent(False, 0.0, None,
+                              "daily target met — ending battery/grid top-up",
+                              RC.LOAD_TARGET_MET)
+        return LoadIntent(False, 0.0, None, "battery/grid top-up ended",
+                          RC.LOAD_OVERNIGHT_END)
+
+    if active:
+        # (#1335, D2) A running sun load stays on here even when its own
+        # share fell short: the whole-set walk (layer 2) stops the LOWEST
+        # priority ones first once the pool runs more than 100 W short, so a
+        # higher-priority load never loses first.
+        return LoadIntent(True, sun_claim, sun_src,
+                          f"{sun_src}: running on {max(0.0, effective):.0f}W",
+                          command_w=sun_command)
 
     # 5. No source → off. When a plan hold is what suppressed the paid
     #    sources, SAY SO — "no source available" with a block twenty
     #    minutes away reads as a bug; the plan's own words read as a plan.
+    # (#1349) It would heat to Keep at from the house battery tonight, but
+    # the battery is at its reserve: say so, it is not "no source".
+    if (band is not None and band[0] == "willing" and band[1] and is_night
+            and not soc_above_reserve and _goal_may_use_battery(device)
+            and _goal_wants_start(device)):
+        return LoadIntent(False, 0.0, None,
+                          "waits — the house battery is at its reserve",
+                          RC.LOAD_BATTERY_RESERVE)
     if plan_hold and deficit:
         detail = f" (until {plan.until:%H:%M})" if plan.until else ""
         return LoadIntent(False, 0.0, None,
@@ -873,6 +1891,18 @@ def _apply_source_markers(device: "ControllableDevice", intent: LoadIntent) -> N
     device._batt_overnight_forced_date = today if is_tier2 else None
     device._offpeak_forced = is_grid
     device._offpeak_forced_date = today if is_grid else None
+    # (#1102/#1335) remember a run the comfort floor started, so it goes on
+    # to Keep at — written here with the other derived markers, not by the
+    # layers that decide
+    device._comfort_floor_run = bool(
+        intent.on and intent.code in (RC.LOAD_COMFORT_FLOOR,
+                                      RC.LOAD_COMFORT_FLOOR_AWAY))
+    # (#1369) …and one the plan's comfort block started
+    _goal = bool(intent.on and intent.code == RC.LOAD_COMFORT_GOAL)
+    if _goal and getattr(device, "_comfort_goal_run", False) is not True:
+        # the price the run started on
+        device._comfort_goal_price = getattr(device, "_cycle_price", None)
+    device._comfort_goal_run = _goal
 
 
 def _clear_source_markers(device: "ControllableDevice") -> None:
@@ -880,6 +1910,8 @@ def _clear_source_markers(device: "ControllableDevice") -> None:
     device._batt_overnight_forced_date = None
     device._offpeak_forced = False
     device._offpeak_forced_date = None
+    device._comfort_floor_run = False
+    device._comfort_goal_run = False
 
 
 def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
@@ -909,7 +1941,7 @@ def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
     # (#1084) The decision log's load seam under observer: the same command
     # the WOULD line below names, flagged as observed. A hold sends nothing.
     _log = getattr(controller, "decision_log", None)
-    if intent.on and (not active or intent.source is not None):
+    if intent.on and (not active or intent.source not in (None, OWN_RUN_SOURCE)):
         from .decision_log import record_load
         record_load(_log, device, on=True, watts=intent.power_w,
                     reason_code=intent.code or intent.source or RC.LOAD_START,
@@ -919,6 +1951,18 @@ def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
         record_load(_log, device, on=False,
                     reason_code=intent.code or RC.LOAD_STOP,
                     text=intent.reason, observer=True)
+    # (#1323) the step-down SEM would send, or take back — the same two
+    # commands layer 3 sends for real, flagged as observed
+    stepped = getattr(device, "is_stepped_down", False) is True
+    if intent.step_down and not stepped and not active:
+        from .decision_log import record_load
+        record_load(_log, device, on=False, reason_code=intent.code,
+                    text=intent.reason, observer=True, verb=STEP_DOWN_VERB)
+    elif stepped and not intent.step_down and not intent.on:
+        from .decision_log import record_load
+        record_load(_log, device, on=False,
+                    reason_code=RC.LOAD_STEP_DOWN_END,
+                    text="step-down released", observer=True)
     observed = device.get_current_consumption() if active else 0.0
     name = getattr(device, "name", None) or getattr(device, "device_id", "?")
     # (#762) transition-gated: a WOULD that has not changed is not news —
@@ -932,17 +1976,23 @@ def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
     elif not intent.on and active:
         log_on_change(_LOGGER, _key, logging.INFO,
                       "OBSERVER · WOULD DEACTIVATE %s — %s", name, intent.reason)
-    elif intent.on and active and intent.source is not None:
+    elif intent.on and active and intent.source not in (None, OWN_RUN_SOURCE):
         log_on_change(_LOGGER, _key, logging.INFO,
                       "OBSERVER · WOULD ADJUST %s → %.0fW [source=%s] — %s",
                       name, intent.power_w, intent.source, intent.reason)
+    elif intent.step_down and not stepped:
+        log_on_change(_LOGGER, _key, logging.INFO,
+                      "OBSERVER · WOULD STEP DOWN %s — %s", name, intent.reason)
+    elif stepped and not intent.step_down:
+        log_on_change(_LOGGER, _key, logging.INFO,
+                      "OBSERVER · WOULD RELEASE STEP-DOWN %s", name)
     # else: idle, or on-but-not-SEM-driven (source is None) → no command to log.
     return observed
 
 
 def _note_load(device, *, on: bool, watts: Optional[float] = None,
                reason_code: str = "", text: str = "",
-               observer: bool = False) -> None:
+               observer: bool = False, verb: Optional[str] = None) -> None:
     """(#1084) Hand a load command to the decision log, if one is wired.
 
     The module-level choke points below take a device, not the controller;
@@ -952,7 +2002,7 @@ def _note_load(device, *, on: bool, watts: Optional[float] = None,
     _log = getattr(getattr(device, "_controller", None), "decision_log", None)
     record_load(_log, device, on=on,
                 watts=watts, reason_code=reason_code, text=text,
-                observer=observer)
+                observer=observer, verb=verb)
 
 
 async def _activate_owned(device: "ControllableDevice", watts: float,
@@ -1005,6 +2055,72 @@ async def _deactivate_owned(device: "ControllableDevice",
     return True
 
 
+def _step_down_must_end(device) -> bool:
+    """(#1323) Is a stepped-down load out of SEM's hands, so its step-down
+    ends whatever the minimum hold says? Mode Off or peak-only, disabled,
+    behind the operator's relay, the house is away, or it is too cold."""
+    return (getattr(device, "control_mode", DeviceControlMode.SURPLUS)
+            != DeviceControlMode.SURPLUS
+            or getattr(device, "is_enabled", True) is False
+            or getattr(device, "locked_by_operator", False) is True
+            or getattr(device, "vacation", False) is True
+            # too cold: the comfort floor leads, whatever the peak says
+            or getattr(device, "comfort_state", "") == "forced")
+
+
+async def _release_step_down(device) -> None:
+    """(#1323) Take a step-down back and note it. Layer 3's own helper."""
+    if await device.release_step_down():
+        _note_load(device, on=False, reason_code=RC.LOAD_STEP_DOWN_END,
+                   text="step-down released")
+
+
+#: (#1369) the verdicts that return BEFORE clause 3 reads the stop rule
+_BEFORE_THE_STOP_RULE = frozenset({
+    RC.LOAD_DISABLED, RC.LOAD_MODE_OFF, RC.LOAD_PEAK_SHED, RC.LOAD_PHASE_GUARD,
+    RC.LOAD_PLAN_CLOSED, RC.LOAD_LEGIONELLA_END, RC.LOAD_DAILY_MAX})
+
+
+def _engine_stop_verdict(device, intent):
+    """(#1369) Did the engine stop this tank by its stop rule THIS cycle?
+    True / False from the intent it just made; None when it returned before
+    clause 3 (shed, lock, plan hold, disabled, off…) and never asked;
+    ``RECOMPUTE`` for an idle tank at its target, where clause 3 and the
+    start refusal give the same code. Reads only, never the stop rule."""
+    if (getattr(device, "is_enabled", True) is False
+            or getattr(device, "control_mode", DeviceControlMode.SURPLUS)
+            != DeviceControlMode.SURPLUS
+            or getattr(device, "locked_by_operator", False) is True
+            or intent.code in _BEFORE_THE_STOP_RULE):
+        return None
+    if intent.code == RC.LOAD_STOP_CONDITION:
+        return True
+    if intent.code == RC.LOAD_AT_TARGET and not device.is_active:
+        return RECOMPUTE
+    return False
+
+
+def _shadow_tank_goal(device, intent) -> None:
+    """(#1369, step 1) A tank's goal object is built beside the decision just
+    made and compared with it; the counts are diagnostics, nothing reads them
+    to decide. Strict class read, like ``_is_heater``."""
+    compare = getattr(type(device), "compare_tank_goal", None)
+    if compare is not None and _is_heater(device):
+        try:
+            compare(device, _engine_stop_verdict(device, intent))
+        except Exception:  # noqa: BLE001 — a diagnostic never costs a cycle
+            _LOGGER.debug("tank goal comparison failed", exc_info=True)
+
+
+def _is_heater(device) -> bool:
+    """(#1369) A hot water tank — read strictly (the class's own method), so
+    a stand-in that answers every attribute is never taken for one. Only a
+    tank: a heat pump's compressor needs its minimum run even at its band's
+    top (round 10)."""
+    return getattr(type(device), "check_legionella_cycle", None) is not None
+
+
+
 async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
                          *, observer: bool = False, controller=None) -> float:
     """(desired-state, phase 2) The EXECUTION layer: make the load's reality match
@@ -1024,20 +2140,70 @@ async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
         return _reconcile_load_observe(device, intent, active,
                                        controller=controller)
 
+    if intent.release:
+        # (#847/#1335) mode Off on an ADOPTED load: let go of the claim with
+        # no write — the load stays exactly as the user has it.
+        device._sem_owned = False
+        _clear_source_markers(device)
+
+    # (#1323) Step-down: sent and taken back here, nowhere else.
+    stepped = getattr(device, "is_stepped_down", False) is True
+    if stepped and not intent.step_down:
+        # No intent asks for it any more. The minimum hold is against a
+        # cause that flickers; anything that wants the load (a run, "too
+        # cold") or takes it out of SEM's hands ends the step-down at once.
+        # A start that can go out this cycle REPLACES the step-down: the
+        # start writes the final state, so the contacts move once, not
+        # twice. If it does not take, the release follows below.
+        starting = intent.on and not active and device.can_activate()
+        if not starting and (intent.on or _step_down_must_end(device)
+                             or device.can_release_step_down()):
+            await _release_step_down(device)
+    elif intent.step_down and not stepped and not active:
+        if device.can_step_down() and await device.step_down():
+            _note_load(device, on=False, reason_code=intent.code,
+                       text=intent.reason, verb=STEP_DOWN_VERB)
+
+    command = intent.power_w if intent.command_w is None else intent.command_w
     if intent.on and not active:
         if not device.can_activate():
             return 0.0
         consumed = await _activate_owned(
-            device, intent.power_w,
+            device, command,
             reason_code=intent.code or intent.source or RC.LOAD_START,
             text=intent.reason)
         if consumed > 0:
             device.reset_surplus_timer()
             _apply_source_markers(device, intent)
+        elif getattr(device, "is_stepped_down", False) is True:
+            # (#1323) the start did not take: the step-down still ends
+            await _release_step_down(device)
         return consumed
 
     if not intent.on and active:
-        if not device.can_deactivate():
+        # (#1369) a heater at its own stop or target is a thermostat
+        # clicking off: it beats the minimum run too (the minimum pause still
+        # holds the next start). Before, a 30 min minimum carried a tank
+        # 2–3 °C past the top the user set.
+        heater_stop = (intent.code in (RC.LOAD_STOP_CONDITION, RC.LOAD_LEGIONELLA_END,
+                                       RC.LOAD_AT_TARGET)
+                       and _is_heater(device))
+        # (#1369) a bought Keep at run that reached Keep at stops there: the
+        # minimum run carried it 2–4 K further on bought power
+        if (not heater_stop and _is_heater(device)
+                and getattr(device, "_comfort_goal_run", False) is True):
+            _b = _heater_band(device)
+            heater_stop = _b is not None and _b[1] is False
+        if intent.code in (RC.LOAD_MODE_OFF, RC.LOAD_DISABLED) or heater_stop:
+            # (class-17 sibling / #644 / #1335) The user's own Off (or
+            # disabling the load) beats the minimum run: a deliberate command beats flicker protection.
+            # The anti-cycle rule lives here, so its one exception does too
+            # (the device's own deactivate gates on the unified clock).
+            device._last_activated = None
+            _st = getattr(device, "_status", None)
+            if _st is not None and hasattr(_st, "last_activated"):
+                _st.last_activated = None
+        elif not device.can_deactivate():
             return device.get_current_consumption()   # anti-flicker holds it on
         if await _deactivate_owned(device,
                                    reason_code=intent.code or RC.LOAD_STOP,
@@ -1051,8 +2217,19 @@ async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
         # never actuate it — SEM only re-tunes loads it is actually driving.
         if intent.source is None:
             return device.get_current_consumption()
+        if (intent.source in (OWN_RUN_SOURCE, OVERRIDE_SOURCE)
+                or intent.source in PAID_SOURCES):
+            # (#1335) never re-tuned: an own run, or a paid run holding the
+            # power its start set (offering it the sun's pool wrote its floor
+            # every other cycle). A tank that holds a setpoint for another
+            # target (a run began while it heated on sun) gets the run's own
+            # target written once.
+            if getattr(device, "target_stale", False) is True:
+                await device.adjust_power(intent.power_w)
+            _apply_source_markers(device, intent)
+            return device.get_current_consumption()
         consumed = await _adjust_owned(
-            device, intent.power_w,
+            device, command,
             reason_code=intent.code or intent.source or RC.LOAD_ADJUST,
             text=intent.reason)
         _apply_source_markers(device, intent)
@@ -1118,7 +2295,11 @@ async def deactivate_devices(devices, reason: str = "teardown") -> int:
 
     Module-level so the teardown path can use it after the registry has been
     detached — at removal time there is no controller left to ask, only the
-    devices themselves.
+    devices themselves. (#1335) This is the one stop outside
+    ``reconcile_load``, on purpose: it must work with no controller, and it
+    must stop a load inside its minimum run. It reads the same ownership rule
+    (``sem_started``), and a device's own ``send()`` still withholds under
+    observer mode.
 
     Deliberately takes the RAW device collection rather than
     ``get_devices_sorted()``: that view hides ``is_enabled=False`` and
@@ -1148,11 +2329,28 @@ async def deactivate_devices(devices, reason: str = "teardown") -> int:
     )
     stopped = 0
     for device in devices:
+        if getattr(device, "is_stepped_down", False) is True:
+            # (#1323) a step-down is SEM's own command: taken back, so a
+            # pump is not left blocked by an integration that is gone
+            try:
+                await device.release_step_down()
+            except Exception:  # noqa: BLE001 — the rest must still be released
+                _LOGGER.warning("Could not release the step-down of %s (%s)",
+                                getattr(device, "name", "?"), reason, exc_info=True)
         if not getattr(device, "is_active", False):
+            # (#1081) a unit's own setpoint SEM moved goes back too
+            release = getattr(device, "sp_release_orphan", None)
+            if callable(release) and getattr(device, "_sp_memo", None):
+                try:
+                    await release(f"setpoint restored ({reason})")
+                except Exception:  # noqa: BLE001 — the rest must still be released
+                    _LOGGER.warning("Could not restore the setpoint of %s (%s)",
+                                    getattr(device, "name", "?"), reason, exc_info=True)
             continue
         # (#908) SEM only releases what SEM commanded. An adopted / external /
-        # observer-mode load stays exactly as the user has it.
-        if not getattr(device, "_sem_commanded", False):
+        # observer-mode load stays exactly as the user has it. (#1335) The
+        # same rule as layer 1's Mode-Off release, from one function.
+        if not sem_started(device):
             continue
         try:
             await _deactivate_owned(device, reason_code=RC.LOAD_TEARDOWN, text=reason)
@@ -1255,8 +2453,13 @@ class SurplusController:
             action = "activate"
         elif not intent.on and active:
             action = "deactivate"
-        elif intent.on and active and intent.source is not None:
+        elif intent.on and active and intent.source not in (None, OWN_RUN_SOURCE):
             action = "adjust"
+        elif (getattr(intent, "step_down", False)
+              and getattr(device, "is_stepped_down", False) is not True):
+            # (#1323) a standing step-down is re-published every cycle:
+            # the roster is swept, so a state SEM would hold must say so
+            action = "step_down"
         else:
             action = "hold"
         did = str(getattr(device, "device_id", "") or "")
@@ -1268,6 +2471,8 @@ class SurplusController:
             source=intent.source,
             reason=intent.reason,
             kind="load",
+            # (#1102) the rung, as a stable code — not only its source
+            reason_code=str(getattr(intent, "code", "") or "") or None,
         )
 
     def __init__(
@@ -1297,9 +2502,16 @@ class SurplusController:
         self.max_export_w: float = 0  # 0 = no limit. E.g., 10000 for 10kW export limit
         self._devices: Dict[str, ControllableDevice] = {}
         self._allocation_data = SurplusAllocationData()
+        #: (#1321) Each load's layer-1 intent of THIS cycle, for the cards:
+        #: ``{device_id: {"on", "source", "code"}}``. A roster — rebuilt
+        #: whole every cycle, never appended to, codes only.
+        self._intent_roster: Dict[str, Dict[str, Any]] = {}
         self._price_responsive_mode = False
         self._last_surplus = 0.0
-        self._smoothed_surplus: Optional[float] = None
+        # (arc Phase 4, #1435) the load pass's sun filter (median of 3, then
+        # the average), and its twin for the chargers' reservation walk
+        self._surplus_filter = PoolFilter()
+        self._senior_filter = PoolFilter()
         # (#620) battery context, refreshed each update(); inert defaults so a
         # helper called before the first update() is a no-op.
         self._batt_soc: Optional[float] = None
@@ -1310,19 +2522,22 @@ class SurplusController:
         self._batt_assist_budget_above_w: Optional[float] = None
         self._batt_priority: Optional[int] = None
         self._tier1_budget_left: float = 0.0
-        # (arc Phase 4) last raw surplus samples for the median-of-3 pre-filter
-        self._surplus_samples: List[float] = []
-        # (desired-state, phase 3) When True, update() delegates to the single
-        # declarative decision + reconcile path instead of the 7 imperative
-        # passes. Default OFF — the passes stay authoritative until a parity
-        # corpus + a real-hardware soak prove the new path identical.
-        self._use_desired_state: bool = False
+        # (#1321) this cycle's one-off overrides on loads, stamped by update():
+        # device_id → {"action", "until"}. Empty = nothing set (the common case).
+        self._load_overrides: Dict[str, Dict[str, Any]] = {}
+        # (#1335) the last three solar production readings (None = no
+        # reading that cycle), for the no-sun stop
+        self._solar_samples: List[Optional[float]] = []
         # (#638 G4) per-cycle window verdicts from the joint energy plan:
         # device_id → True (inside its planned block) / False (planned
         # elsewhere tonight — don't start now). Absent = the plan has no say.
         # Stamped by update() from the coordinator; empty when actuation is
         # off or no trusted plan exists.
         self._plan_windows: dict = {}
+        # (#864) the billing slot, stamped each cycle; None = no ceiling
+        self._peak_slot_allowed_w: Optional[float] = None
+        self._grid_import_w: float = 0.0
+        self._grid_import_known: bool = True
         # (#1021) The grid operator's relay this cycle, stamped by the
         # coordinator. Devices marked "behind the relay" read it through
         # ``locked_by_operator``. INERT = no relay configured.
@@ -1380,6 +2595,7 @@ class SurplusController:
         "_observed_off_since", "_external_off_until",
         "_surplus_since",                          # activation debounce
         "_held_power",           # (#1067) a rating hold spans the rebuild
+        "_sp_memo", "_sp_seeded",  # (#1081) the setpoint the unit had
     )
     # _sem_owned is transplanted separately: only from an ACTIVE old object —
     # a stale False (reconciler cleared it while the entity flickered) must not
@@ -1491,6 +2707,12 @@ class SurplusController:
         """Get a registered device by ID."""
         return self._devices.get(device_id)
 
+    def load_intent(self, device_id: str) -> Optional[Dict[str, Any]]:
+        """(#1321) This cycle's layer-1 intent for one load, or None when the
+        walk has not decided it (no cycle yet, or the load is gone)."""
+        rec = self._intent_roster.get(device_id)
+        return dict(rec) if rec else None
+
     def get_devices_sorted(self) -> List[ControllableDevice]:
         """Get all devices sorted by priority (1=highest).
 
@@ -1502,6 +2724,44 @@ class SurplusController:
              if d.is_enabled and not d.managed_externally],
             key=lambda d: d.priority,
         )
+
+    @property
+    def _smoothed_surplus(self) -> Optional[float]:
+        """The load pass's filtered sun (``PoolFilter``); None before the
+        first update."""
+        return self._surplus_filter.value
+
+    @property
+    def _surplus_samples(self) -> List[float]:
+        """The last raw samples behind the median of three."""
+        return self._surplus_filter.samples
+
+    def _pool_from(self, smoothed: float, *, grid_closed: bool,
+                   price_level: Optional[str]) -> float:
+        """The load pass's pool from its filtered sun: less the regulation
+        offset (none while the meter is closed, #871), plus what passes the
+        export limit, damped by the price (#953). One method, so the
+        chargers' walk (#1435) asks the same."""
+        offset = 0.0 if grid_closed else self.regulation_offset
+        pool = smoothed - offset
+        # Feed-in/export limitation: add virtual surplus when approaching limit
+        if self.max_export_w > 0 and smoothed > self.max_export_w:
+            pool += smoothed - self.max_export_w  # Force-route excess to devices
+        # Price-responsive adjustments
+        if self._price_responsive_mode and price_level:
+            pool = self._apply_price_adjustment(pool, price_level)
+        return pool
+
+    def senior_sun_w(self, pool_w: float, *, grid_closed: bool = False,
+                     price_level: Optional[str] = None) -> float:
+        """(#1435) The load pass's pool for the chargers' reservation walk:
+        ``pool_w`` (the export side plus the loads' own draw, as
+        ``build_senior_view`` reads it) through the load pass's own filter,
+        offset and price damping. Call it once per cycle: each call is one
+        filter sample."""
+        smoothed = self._senior_filter.update(max(0.0, float(pool_w or 0.0)))
+        return self._pool_from(smoothed, grid_closed=grid_closed,
+                               price_level=price_level)
 
     def active_surplus_draw_w(self) -> float:
         """Sum the current draw of the surplus devices this controller
@@ -1526,12 +2786,11 @@ class SurplusController:
         Crediting them put their draw — and, once the pool saw the import,
         the import they cause — back on the table for every Solar-only load.
         """
-        from ..devices.base import DeviceControlMode
         return sum(
             d.get_current_consumption()
             for d in self.get_devices_sorted()
             if d.is_active
-            and d.control_mode != DeviceControlMode.OFF
+            and device_mode_permits(d)
             and getattr(d, "locked_by_operator", False) is not True
         )
 
@@ -1548,6 +2807,23 @@ class SurplusController:
             if d.is_active and getattr(d, "_offpeak_forced", False)
         )
 
+    def _override_action(self, device) -> Optional[str]:
+        """(#1321) This load's active one-off action (``skip``/``force``),
+        or None. Only a Smart-mode (surplus) load acts on one; in any other
+        mode the override is held but read as nothing."""
+        rec = self._load_overrides.get(getattr(device, "device_id", None))
+        action = rec.get("action") if isinstance(rec, dict) else None
+        if action not in LOAD_OVERRIDE_ACTIONS:
+            return None
+        if getattr(device, "control_mode", None) != DeviceControlMode.SURPLUS:
+            return None
+        return action
+
+    def load_override_status(self, device_id: str) -> Optional[Dict[str, Any]]:
+        """(#1321) ``{"action", "until"}`` for the device map, or None."""
+        rec = self._load_overrides.get(device_id)
+        return dict(rec) if isinstance(rec, dict) else None
+
     def _desired_intents(self, devices, *, remaining_surplus, reclaim_w,
                          battery_priority, price_level,
                          peak_freeze, peak_shed, peak_shed_all):
@@ -1555,59 +2831,254 @@ class SurplusController:
         load set: the priority walk → one ``LoadIntent`` per device. Pure of
         actuation (``reconcile_load`` applies them); the shared cycle context
         (``self._batt_*`` / ``self._tier1_budget_left``) is already stamped by
-        ``update()``. This is what REPLACES the 7 imperative passes."""
+        ``update()``. (#1335) Layer 2: it writes no device state but the
+        Tier-1 bookkeeping (what the pack funds per load, #885)."""
         soc_above = (self._batt_soc is not None
                      and self._batt_soc > self._batt_reserve_soc)
 
-        # Peak-shed targets: reverse priority; EMERGENCY sheds all, SHEDDING one.
+        # Peak-shed targets: reverse priority; EMERGENCY sheds all, SHEDDING
+        # one — (#1335) one that can actually stop, as the old pass skipped a
+        # load its minimum run still holds and shed the next one up.
         shed = set()
         if peak_shed:
             for d in reversed(devices):
                 if d.control_mode == DeviceControlMode.SURPLUS and d.is_active:
+                    if not peak_shed_all and d.can_deactivate() is False:
+                        continue
                     shed.add(d.device_id)
                     if not peak_shed_all:
                         break
         # (#1048) …and every load the phase guard took for its phase.
-        for d in devices:
-            if _phase_shed(d) and d.is_active:
-                shed.add(d.device_id)
+        phase = {d.device_id for d in devices if _phase_shed(d) and d.is_active}
 
+        now = datetime.now()
         remaining = float(remaining_surplus)
         reclaim_handed = False
         intents = {}
+        # (#1102) What the walk took from the pool for each load: the deficit
+        # stop below gives back exactly this when it stops one.
+        spend: Dict[str, float] = {}
         for device in devices:
+            did = device.device_id
             # (#576) hand the reclaim back at the battery's slot
             if (not reclaim_handed and battery_priority is not None
                     and reclaim_w > 0 and device.priority >= battery_priority):
                 remaining = reclaim_handed_back(remaining, reclaim_w)
                 reclaim_handed = True
             tier1 = self._tier1_headroom_w(device)
+            # (#1369) this cycle's price level for the device, for the Keep
+            # at run's "never into a dearer hour"
+            _ans = answer_for_device(device, price_level)  # (#1372)
+            device._cycle_price_tag = ("cheap" if _ans.is_cheap else
+                                       "expensive" if _ans.peak else "normal")
+            # the house's price now; a device on its own tariff has no
+            # number here, so its run holds in its cheap hours only
+            device._cycle_price = (None if isinstance(getattr(device, "_tariff_level", None), str)
+                                   else getattr(self, "_import_price", None))
             intent = compute_load_intent(
                 device, remaining_surplus_w=remaining, tier1_headroom_w=tier1,
                 # (#812) the device's own tariff when it has one
-                price_is_cheap=is_cheap_name(
-                    device_price_level(device, price_level)),
+                price_is_cheap=_ans.is_cheap,
                 peak_freeze=peak_freeze,
                 is_night=getattr(self, "_is_night_cycle", True),
                 # (#953) same cycle context as is_night — stamped by update()
                 daylight_remaining_s=getattr(
                     self, "_daylight_remaining_s", None),
-                is_shed_target=device.device_id in shed, soc_above_reserve=soc_above,
+                is_shed_target=did in shed or did in phase,
+                shed_code=(RC.LOAD_PEAK_SHED if did in shed
+                           else RC.LOAD_PHASE_GUARD),
+                soc_above_reserve=soc_above,
                 # (#638 G4) the joint plan's per-device window verdict this
                 # cycle; absent from the dict = the plan has no say.
-                plan=self._plan_windows.get(device.device_id) or NO_OPINION)
-            intents[device.device_id] = intent
-            # solar/tier1-driven loads consume surplus for lower-priority ones
-            if intent.on and intent.source in ("solar", "tier1_battery"):
-                if intent.source == "tier1_battery":
-                    batt = max(0.0, intent.power_w - max(0.0, remaining))
-                    # (#885) Record what the PACK actually funded for this
-                    # device, so the next cycle's charger loop reserves the
-                    # measured number instead of re-deriving it.
-                    device._tier1_batt_w = batt
-                    self._tier1_budget_left = max(0.0, self._tier1_budget_left - batt)
-                remaining = max(0.0, remaining - intent.power_w)
+                plan=self._plan_windows.get(did) or NO_OPINION,
+                # (#864) a grid start must fit the billing slot
+                grid_start_fits=self._grid_start_fits(device),
+                # (#1321) the user's one-off on this load, if any
+                override=self._override_action(device),
+                # (#1323) the step-down's two facts: this load's price level
+                # and what the house buys now (0 when the meter is unread)
+                price_is_expensive=_ans.peak,
+                buying_w=(max(0.0, float(getattr(self, "_grid_import_w", 0.0) or 0.0))
+                          if getattr(self, "_grid_import_known", True) else 0.0))
+            intents[did] = intent
+            _shadow_tank_goal(device, intent)
+            spend[did] = debit = self._walk_debit(
+                device, intent, remaining=remaining, now=now)
+            remaining -= debit
+
+        # (#1335, D2) The deficit stop — the whole-set rule the old passes
+        # ran as their LIFO: once the walk is more than 100 W short, stop sun
+        # loads from the LOWEST priority up until it is not. A paid run, an
+        # own run and the comfort floor need no sun and are not the sun's to
+        # stop; a load its minimum run holds is passed over (the next one up
+        # frees the power instead). Cancelling a start costs nothing.
+        if remaining < -DEFAULT_MIN_SURPLUS_CHANGE:
+            for device in reversed(devices):
+                if remaining >= 0:
+                    break
+                did = device.device_id
+                if not self._sun_run(device, intents[did]):
+                    continue
+                charged = spend.get(did, 0.0)
+                if device.is_active and device.can_deactivate() is False:
+                    if charged > 0.0:
+                        self._say_min_run_holds(device, intents)
+                    continue
+                if charged <= 0.0:
+                    continue
+                remaining += self._stop_short(device, intents, spend)
+
+        # (#1335) No sun at all: SOLAR PRODUCTION itself reads next to
+        # nothing (``_no_sun``: two of the last three readings, and a live
+        # reading now) — not the pool, which is the surplus less the export
+        # margin and reads 0 at noon whenever the house takes the sun or the
+        # inverter does not export. A load SEM started on the sun alone has
+        # no reason left to run and stops, whatever it draws right now. The
+        # 100 W band above is against flapping while there IS sun; alone it
+        # kept a switch whose power sensor reads 0 W on through the night.
+        # Not touched: a load the user switched on (the band rule above is
+        # all it gets, as before), a paid run, the comfort floor, an own
+        # run, the battery's Tier-1 share, a minimum run. With any sun, or
+        # with no solar reading, nothing changes.
+        if self._no_sun():
+            for device in reversed(devices):
+                did = device.device_id
+                intent = intents[did]
+                if (not device.is_active and intent.on
+                        and intent.source == "solar"
+                        and self._sun_run(device, intent)):
+                    # …and nothing starts on a pool that is only the
+                    # smoothing's memory of the day (the pool lags the sun
+                    # by a few cycles; the stop above would be undone).
+                    intents[did] = LoadIntent(
+                        False, 0.0, None, "no sun left", RC.LOAD_NO_SOURCE)
+                    continue
+                if not (device.is_active and sem_started(device)
+                        and intent.source == "solar"
+                        and self._sun_run(device, intent)):
+                    continue
+                if device.can_deactivate() is False:
+                    self._say_min_run_holds(device, intents)
+                    continue
+                self._stop_short(device, intents, spend, reason="no sun left")
         return intents
+
+    @staticmethod
+    def _say_min_run_holds(device, intents) -> None:
+        """(#1335) A stop for a short pool is due, and the load's minimum
+        run time holds it on. The intent stays ON with the same power,
+        source and command — the walk's books do not change — but it says
+        so: "solar: running on 0W" read as running on sun with no sun."""
+        did = device.device_id
+        intents[did] = replace(
+            intents[did],
+            reason="minimum run time holds it — not enough sun",
+            code=RC.LOAD_MIN_RUN_HOLD)
+
+    def _no_sun(self) -> bool:
+        """(#1335) Is solar production itself gone? True when the reading is
+        live this cycle and at least two of the last three cycles read
+        ``NO_SUN_W`` or less (the surplus filter's own two-of-three rule: one
+        dropout is not dusk). No reading, or fewer than three cycles: False —
+        unknown is not night."""
+        samples = getattr(self, "_solar_samples", None) or []
+        if len(samples) < 3 or samples[-1] is None:
+            return False
+        if samples[-1] > NO_SUN_W:
+            # the sun is back this cycle: two dark cycles behind it are a
+            # dropout, not dusk
+            return False
+        return sum(1 for w in samples if w is not None and w <= NO_SUN_W) >= 2
+
+    def _stop_short(self, device, intents, spend, *,
+                    reason: str = "not enough sun") -> float:
+        """(#1335) Turn one sun load's intent off for a short pool, with
+        what requires it (#122, D6). Returns the watts the walk gets back."""
+        did = device.device_id
+        intents[did] = LoadIntent(False, 0.0, None, reason, RC.LOAD_SURPLUS_SHORT)
+        freed = float(spend.get(did, 0.0))
+        name = getattr(device, "name", did)
+        for dep in self.get_dependents(did):
+            dep_intent = intents.get(dep.device_id)
+            if (dep_intent is None or not dep_intent.on
+                    or dep_intent.source is None
+                    or not dep.is_active
+                    or dep.can_deactivate() is False):
+                continue
+            intents[dep.device_id] = LoadIntent(
+                False, 0.0, None, f"{name} stopped", RC.LOAD_DEPENDENCY)
+            freed += float(spend.get(dep.device_id, 0.0))
+        return freed
+
+    @staticmethod
+    def _sun_run(device, intent: "LoadIntent") -> bool:
+        """(#1335) A run the deficit stop may end: SURPLUS mode, on the sun
+        (or the Tier-1 assist), not the comfort floor or a deadline."""
+        return (device.control_mode == DeviceControlMode.SURPLUS
+                and intent.on
+                and intent.source in ("solar", "tier1_battery")
+                and intent.code not in (RC.LOAD_COMFORT_FLOOR,
+                                        RC.LOAD_COMFORT_FLOOR_AWAY,
+                                        RC.LOAD_DEADLINE)
+                and getattr(device, "runs_without_surplus", False) is not True)
+
+    def _walk_debit(self, device, intent: "LoadIntent", *, remaining: float,
+                    now: datetime) -> float:
+        """(#1335) What one load takes from the walk's pool this cycle.
+
+        * a sun run: what it is expected to draw, less the battery's Tier-1
+          share of the shortfall (that share leaves the pack, #885 records
+          it on the device and the cycle's budget);
+        * a paid run, an own run, the comfort floor: the sun that is left,
+          no more — it buys the rest by design, and taking it all would push
+          the walk negative and stop a sun load AHEAD of it (#1102);
+        * a load that stays on without being SEM's to re-tune (peak-only,
+          or a stop its minimum run holds): its measured draw — it sits in
+          the pool's add-back, so skipping it would give its watts away;
+        * a start that cannot happen this cycle: nothing.
+        """
+        active = bool(getattr(device, "is_active", False))
+        if intent.on and not active and _start_refused(device, now):
+            return 0.0
+        left = max(0.0, float(remaining))
+        if intent.on and intent.source in ("solar", "tier1_battery"):
+            draw = max(0.0, float(intent.power_w or 0.0))
+            headroom = self._tier1_headroom_w(device)
+            if headroom > 0:
+                assist = min(headroom, max(0.0, draw - left))
+                # (#885) What the PACK funds for this device, so the next
+                # cycle's charger loop reserves the measured number.
+                device._tier1_batt_w = assist
+                self._tier1_budget_left = max(0.0, self._tier1_budget_left - assist)
+                return draw - assist
+            return draw
+        if intent.on and intent.source is not None:
+            return min(max(0.0, float(intent.power_w or 0.0)), left)
+        if not active:
+            return 0.0
+        if (not device_mode_permits(device)
+                or getattr(device, "locked_by_operator", False) is True):
+            return 0.0
+        if intent.on or device.can_deactivate() is False:
+            held_w = max(0.0, float(device.get_current_consumption() or 0.0))
+            if (getattr(device, "_offpeak_forced", False) is True
+                    or getattr(device, "_batt_overnight_forced", False) is True):
+                return min(held_w, left)
+            return held_w
+        return 0.0
+
+    def _grid_start_fits(self, device) -> bool:
+        """(#864) Does a grid start at this load's threshold fit the live
+        15-min billing slot? No ceiling configured = it fits."""
+        allowed = getattr(self, "_peak_slot_allowed_w", None)
+        if allowed is None:
+            return True
+        from .peak_guard import clamp_import_command
+        need = float(getattr(device, "min_power_threshold", 0.0) or 0.0)
+        fit_w, clamped = clamp_import_command(
+            need, allowed, float(getattr(self, "_grid_import_w", 0.0) or 0.0),
+            grid_import_known=bool(getattr(self, "_grid_import_known", True)))
+        return not (clamped and fit_w < need)
 
     async def _finish_via_desired_state(self, devices, *, remaining_surplus,
             reclaim_w, battery_priority, price_level, peak_state, peak_freeze,
@@ -1615,7 +3086,7 @@ class SurplusController:
             observer=False):
         """(desired-state, phase 3) Compute intents, reconcile every load (the
         single actuator), and assemble the same ``SurplusAllocationData`` the
-        imperative ``update()`` returns.
+        old imperative ``update()`` returned.
 
         ``observer=True`` runs the exact same decision, but the reconcile step
         only logs what it would command — the read-only path for observer mode."""
@@ -1624,19 +3095,40 @@ class SurplusController:
             battery_priority=battery_priority, price_level=price_level,
             peak_freeze=peak_freeze, peak_shed=peak_shed,
             peak_shed_all=peak_shed_all)
+        # (#1321) What each load is to do now and why, for the cards — the
+        # same on a real install and in observer mode (the intent is the
+        # decision; only the write differs).
+        self._intent_roster = {
+            did: intent_record(intent) for did, intent in intents.items()}
         allocations: List[SurplusAllocation] = []
         active_count = 0
         for device in devices:
-            await reconcile_load(device, intents[device.device_id],
-                                 observer=observer, controller=self)
-            active = bool(device.is_active)
-            consumption = device.get_current_consumption() if active else 0.0
+            intent = intents[device.device_id]
+            was_on = bool(device.is_active)
+            consumed = float(await reconcile_load(
+                device, intent, observer=observer, controller=self) or 0.0)
+            # A start that took this cycle counts what ``activate`` returned —
+            # the device's own meter has not seen it yet (the old passes did
+            # the same).
+            started = not observer and intent.on and not was_on and consumed > 0
+            active = bool(device.is_active) or started
+            if started:
+                consumption = allocated = consumed
+            else:
+                consumption = device.get_current_consumption() if active else 0.0
+                allocated = device.status.allocated_power_w if active else 0.0
             if active:
                 active_count += 1
+            # Off is the user's, a relay-locked load the operator's: neither
+            # is SEM's to allocate (the old passes left both out too)
+            if (not device_mode_permits(device)
+                    or getattr(device, "is_enabled", True) is False
+                    or getattr(device, "locked_by_operator", False) is True):
+                continue
             allocations.append(SurplusAllocation(
                 device_id=device.device_id, device_name=device.name,
                 priority=device.priority,
-                allocated_watts=(device.status.allocated_power_w if active else 0.0),
+                allocated_watts=allocated,
                 actual_consumption_watts=consumption,
                 state=DeviceState.ACTIVE.value if active else DeviceState.IDLE.value))
         total_allocated = sum(a.actual_consumption_watts for a in allocations)
@@ -1654,6 +3146,7 @@ class SurplusController:
         self,
         available_power_w: float,
         price_level: Optional[str] = None,
+        import_price: Optional[float] = None,
         peak_state: Optional[str] = None,
         reclaim_w: float = 0.0,
         battery_priority: Optional[int] = None,
@@ -1690,6 +3183,13 @@ class SurplusController:
         # TimeManager. None = no sun data; the cheap-hours grid top-up then
         # keeps its pre-#953 behaviour (unknown is not a claim about the sun).
         daylight_remaining_s: Optional[float] = None,
+        # (#1321) device_id → {"action", "until"}: the active one-off
+        # overrides. None/empty = none set → behaviour unchanged.
+        load_overrides: Optional[dict] = None,
+        # (#1335) Solar production right now, W. None = no live reading
+        # (the default, and a dark solar sensor): the no-sun stop never
+        # fires on it.
+        solar_w: Optional[float] = None,
     ) -> SurplusAllocationData:
         """Run the surplus allocation algorithm.
 
@@ -1749,18 +3249,30 @@ class SurplusController:
             None if battery_assist_budget_above_w is None
             else max(0.0, float(battery_assist_budget_above_w)))
         self._batt_priority = battery_priority
-        # (#633) "Finish overnight from: Battery" is a NIGHT source — the
-        # Tier-2 pass and its force-expiry both gate on this cycle flag.
+        # (#633) "Finish overnight from: Battery" is a NIGHT source — layer
+        # 1's Tier-2 clause gates on this cycle flag.
         self._is_night_cycle = bool(is_night)
         # (#953) the free window's remaining length — the "finish" gate on
-        # the cheap-hours grid top-up, on both the imperative pass and the
-        # intent path. Stamped here so the two read one value per cycle.
+        # the cheap-hours grid top-up, read by layer 1. Stamped here so every
+        # load reads one value per cycle.
         self._daylight_remaining_s = (
             None if daylight_remaining_s is None
             else max(0.0, float(daylight_remaining_s)))
         # (#638 G4) stamp this cycle's joint-plan window verdicts for the
-        # intent path AND the imperative passes below.
+        # intent path.
         self._plan_windows = dict(plan_windows or {})
+        # (#1321) this cycle's one-off overrides, read by layer 1 (clause 3e)
+        self._load_overrides = {
+            str(k): dict(v) for k, v in (load_overrides or {}).items()
+            if isinstance(v, dict)}
+        # (#1369) the house's import price now, for "never into a dearer hour"
+        self._import_price = (float(import_price) if isinstance(import_price, (int, float))
+                              and not isinstance(import_price, bool) and import_price > 0
+                              else None)
+        # (#864/#1335) the billing slot a grid start must fit, for layer 2
+        self._peak_slot_allowed_w = peak_slot_allowed_w
+        self._grid_import_w = float(grid_import_w or 0.0)
+        self._grid_import_known = bool(grid_import_known)
         # (#766) Belief follows the switch, every cycle — the per-cycle twin
         # of adopt_if_running. Without it, a switch turned ON outside SEM's
         # own activate() (an external actuator, a user, a box self-start)
@@ -1795,51 +3307,41 @@ class SurplusController:
         # values seen in ≥2 of the last 3 cycles, so one bad sample never
         # reaches the EMA at all. Real trends (2+ consistent cycles) pass with
         # one cycle of extra latency, which the EMA's own inertia already dwarfs.
-        self._surplus_samples.append(available_power_w)
-        if len(self._surplus_samples) > 3:
-            self._surplus_samples.pop(0)
-        if len(self._surplus_samples) == 3:
-            filtered_w = sorted(self._surplus_samples)[1]
-        else:
-            filtered_w = available_power_w  # warm-up (first 2 cycles): raw
-
-        # EMA smoothing to reduce oscillation from cloud transients
-        if self._smoothed_surplus is None:
-            self._smoothed_surplus = filtered_w
-        else:
-            self._smoothed_surplus = 0.3 * filtered_w + 0.7 * self._smoothed_surplus
+        self._solar_samples.append(
+            float(solar_w) if isinstance(solar_w, (int, float))
+            and not isinstance(solar_w, bool) else None)
+        del self._solar_samples[:-3]
+        # …then the EMA, to reduce oscillation from cloud transients. One
+        # class (``PoolFilter``), so the chargers' walk filters the same way.
+        self._surplus_filter.update(available_power_w)
 
         # Apply regulation offset — none while the meter is closed (#871)
         _offset = 0.0 if grid_closed else self.regulation_offset
-        distributable = self._smoothed_surplus - _offset
         self._grid_closed = bool(grid_closed)
-        self._last_surplus = distributable
-
-        # Feed-in/export limitation: add virtual surplus when approaching limit
-        if self.max_export_w > 0 and self._smoothed_surplus > self.max_export_w:
-            excess_export = self._smoothed_surplus - self.max_export_w
-            distributable += excess_export  # Force-route excess to devices
-
-        # Price-responsive adjustments
-        if self._price_responsive_mode and price_level:
-            distributable = self._apply_price_adjustment(distributable, price_level)
+        self._last_surplus = self._smoothed_surplus - _offset
+        # …then the export limit and the price (#1435: one method, the walk's)
+        distributable = self._pool_from(
+            self._smoothed_surplus, grid_closed=grid_closed,
+            price_level=price_level)
 
         devices = self.get_devices_sorted()
-        allocations: List[SurplusAllocation] = []
+        # (#1335) …plus a load that was disabled while a run SEM started is
+        # still going: layer 1 ends that run once. Without it nothing would
+        # ever visit the load again. Externally managed devices (the EV
+        # chargers) are never added: their whole lifecycle is ev_control's.
+        devices += sorted(
+            (d for d in self._devices.values()
+             if not d.is_enabled and not d.managed_externally
+             and ((d.is_active and sem_started(d))
+                  # (#1323) …or it is stepped down: layer 3 takes that back
+                  or getattr(d, "is_stepped_down", False) is True)),
+            key=lambda d: d.priority)
         # (#576) The home battery sits at ``battery_priority`` in this walk.
         # ``reclaim_w`` (the power that would charge it) is offered at the TOP;
         # when the walk crosses the battery's slot it is handed back to the
         # battery, so loads ABOVE the battery reclaim it and loads BELOW see
-        # only the export surplus. ``max(0, …)`` yields exactly the export
-        # surplus the higher-priority loads left unconsumed (see #576 tests).
+        # only the export surplus.
         remaining_surplus = distributable + max(0.0, reclaim_w)
-        _reclaim_handed_back = False
-        # (#1102) What the walk took from the pool for each load. The
-        # deficit pass gives back exactly this when it stops one: a switch
-        # is debited its rating, and its power sensor can read 0 W while a
-        # thermostat holds it off.
-        _walk_spend: dict = {}
-        active_count = 0
         # (#620) Tier-1 running budget — the battery can only supply its assist
         # budget ONCE, not once per device. Decremented as each battery-assist
         # load draws from it, so N loads can't each claim the full budget.
@@ -1852,761 +3354,19 @@ class SurplusController:
         for _d in self._devices.values():
             _d._tier1_batt_w = 0.0
 
-        # (desired-state) Delegate to the single declarative path when enabled
-        # for actuation (``_use_desired_state``) OR whenever we're observing.
-        # OBSERVER always takes this path: it's the only one with a single
-        # execution seam (``reconcile_load``) that can cut the trigger cleanly —
-        # so observer mode runs the FULL real decision against live sensors and
-        # merely logs what it would command. No separate ``observe_only`` path.
-        if self._use_desired_state or observer:
-            return await self._finish_via_desired_state(
-                devices, remaining_surplus=remaining_surplus, reclaim_w=reclaim_w,
-                battery_priority=battery_priority, price_level=price_level,
-                peak_state=peak_state, peak_freeze=peak_freeze,
-                peak_shed=peak_shed, peak_shed_all=peak_shed_all,
-                distributable=distributable, available_power_w=available_power_w,
-                observer=observer,
-            )
-
-        # (#1021) A load behind the grid operator's relay, relay on: the
-        # relay cuts it, so the imperative passes leave it alone — no
-        # start, no stop, no runtime judged. The intent path above says why.
-        devices = [d for d in devices
-                   if not (getattr(d, "locked_by_operator", False) is True)]
-
-        # Force expiry: a cheap-hours force ends with its reason (#559 review) —
-        # the tariff left the cheap window, OR the day rolled over (the deficit
-        # it served was YESTERDAY's — without the date check a device forced
-        # into a cheap midnight window would re-fill the NEW day's target from
-        # grid all night).
-        from ..devices.base import DeviceControlMode
-        for device in devices:
-            if not device.is_active:
-                continue
-            # (#703) Staleness is judged against the load's OWN meter day —
-            # the sunrise-held boundary its deficit lives on — never the
-            # calendar date, which flips at 00:00 mid-top-up and produced a
-            # spurious stop/restart flap every midnight.
-            device_day = _load_meter_day(device)
-            reason = None
-            # (class-17 sibling, caught live 2026-07-23) Mode switched to Off
-            # while SEM is DRIVING the load: release it — stop once, clear
-            # markers/ownership — instead of stranding it running forever
-            # (the activation pass just skips OFF devices; nothing else stops
-            # them). A user-turned-on load (not _sem_owned) stays untouched:
-            # Off means SEM keeps its hands off the user's own choices.
-            if (device.control_mode == DeviceControlMode.OFF
-                    and getattr(device, "_sem_owned", False)):
-                if getattr(device, "_sem_commanded", False):
-                    reason = "mode off — ending SEM-started run"
-                else:
-                    # (#847) adopted, not SEM-started: release the
-                    # claim without a write - Off means hands off.
-                    device._sem_owned = False
-                    device._offpeak_forced = False
-                    device._offpeak_forced_date = None
-                    device._batt_overnight_forced = False
-                    device._batt_overnight_forced_date = None
-                    _LOGGER.info(
-                        "%s: mode off — released adopted load "
-                        "without actuation (#847)", device.name,
-                    )
-            if reason is None and device._offpeak_forced:
-                stale = (
-                    device._offpeak_forced_date is not None
-                    and device._offpeak_forced_date != device_day
-                )
-                if getattr(device, "top_up_policy", "solar_only") == "solar_only":
-                    # (#620) the "Finish overnight from" picker moved off Grid
-                    # (top_up_policy → solar_only). A load already running on the
-                    # cheap-hours force must STOP, not keep importing until the
-                    # window ends — the grid-path sibling of the battery-toggle
-                    # fix (caught live on the picker's Off test).
-                    reason = "cheap-hours disabled by user"
-                elif stale:
-                    reason = "cheap-hours force expired (day rollover)"
-                elif grid_top_up_defers_to_sun(
-                        device,
-                        daylight_remaining_s=self._daylight_remaining_s,
-                        is_night=self._is_night_cycle):
-                    # (#953) The grid top-up is a FINISH source. A run that
-                    # legitimately started inside the overnight window must
-                    # not ride into a morning that can still deliver the
-                    # deficit for free — the daytime twin of the Tier-2
-                    # expiry below (#633), because the start gate alone
-                    # only blocks re-activation (class 17).
-                    reason = ("cheap-hours top-up ended — today's daylight "
-                              "can still finish the target")
-                elif not is_cheap_name(
-                        _lvl := device_price_level(device, price_level)):
-                    # (#992/#994) Say which of three things happened. "tariff
-                    # now flat" claims a transition that a flat tariff cannot
-                    # make — it was flat when this top-up started — and
-                    # "tariff now no_prices" blames the tariff for SEM losing
-                    # the price feed. Class 99: a verdict naming a cause its
-                    # own scope refutes. (#812) ``_lvl`` is the device's own
-                    # tariff when it has one.
-                    if _lvl == "flat":
-                        reason = ("cheap-hours top-up ended — this tariff has "
-                                  "no cheaper hours to wait for")
-                    elif _lvl in ("no_prices", "", "unknown", None):
-                        reason = ("cheap-hours top-up ended — no prices left "
-                                  "to compare")
-                    else:
-                        reason = f"tariff now {_lvl}"
-            # (#620) Tier-2 overnight battery force expiry — its OWN terms: the
-            # user turned the "Use battery overnight" toggle OFF, the Reserve
-            # floor was crossed (battery must be protected), or the day rolled
-            # over. NOT expired by tariff (it isn't tariff-driven). The
-            # daily-target-met stop is handled by the goal gate below.
-            if reason is None and getattr(device, "_batt_overnight_forced", False):
-                soc = self._batt_soc
-                _bo_date = getattr(device, "_batt_overnight_forced_date", None)
-                if not getattr(device, "battery_eligible_overnight", False):
-                    # The toggle gates ACTIVATION, but a load already running off
-                    # the battery must also STOP the moment the user disables it —
-                    # else it keeps draining until reserve/rollover (caught live
-                    # on the Heizband toggle test).
-                    reason = "overnight battery disabled by user"
-                elif (_bo_date is not None and _bo_date != device_day):
-                    reason = "overnight battery force expired (day rollover)"
-                elif not getattr(self, "_is_night_cycle", True):
-                    # (#633) the overnight window ended — a load still running
-                    # off the battery must stop, not ride into the day
-                    # (class-17: the gate alone only blocks re-activation).
-                    reason = "overnight battery window ended (daytime)"
-                elif soc is not None and soc <= self._batt_reserve_soc:
-                    reason = "overnight battery force ended (reserve SoC reached)"
-            if reason:
-                # (#1135) the minimum run holds here as on every other stop
-                # pass — this one trusted the device to hold it itself, and a
-                # heat pump's SG-Ready stand-down does not.
-                if device.can_deactivate() and await _deactivate_owned(
-                        device, reason_code=RC.LOAD_OVERNIGHT_END, text=reason):
-                    device._offpeak_forced = False
-                    device._offpeak_forced_date = None
-                    device._batt_overnight_forced = False
-                    device._batt_overnight_forced_date = None
-                    _LOGGER.info(
-                        "Force ended for %s (%s)", device.name, reason,
-                    )
-                else:
-                    _LOGGER.debug(
-                        "Force-end of %s blocked by anti-flicker", device.name,
-                    )
-
-        # Activation pass: iterate by priority, activate eligible devices
-        # Only devices in "surplus" mode are candidates for activation (#49).
-        # Devices in "peak_only" mode are tracked but never proactively turned on.
-        # Devices in "off" mode are skipped entirely.
-        for device in devices:
-            # (#576) Cross the home battery's slot: hand the reclaim back so
-            # every load from here down (lower priority than the battery) sees
-            # only the export surplus and the battery charges first.
-            if (not _reclaim_handed_back and battery_priority is not None
-                    and reclaim_w > 0 and device.priority >= battery_priority):
-                remaining_surplus = reclaim_handed_back(
-                    remaining_surplus, reclaim_w)
-                _reclaim_handed_back = True
-            # Skip devices in "off" mode — SEM never touches these
-            if device.control_mode == DeviceControlMode.OFF:
-                continue
-
-            # (#559) Goal gates — a device that is DONE for the day (its
-            # daily max cap reached, or the external stop condition like the
-            # car's SOC target) is stopped and stays off until the day rolls
-            # over. Only SURPLUS-mode devices: peak_only devices are
-            # user-managed, SEM never proactively stops them.
-            #
-            # Ordering note (#688): the force-expiry pass above has already
-            # run, so a device whose ``_batt_overnight_forced`` /
-            # ``_offpeak_forced`` marker was cleared there (day rollover,
-            # night ended) was deactivated by that pass. Anything still
-            # carrying a marker HERE is a live PAID run — exactly what the
-            # floor clause below must end, because a marked device is exempt
-            # from the deficit LIFO and nothing else would ever stop it.
-            if device.control_mode == DeviceControlMode.SURPLUS:
-                done_reason = None
-                if device.daily_max_runtime_reached:
-                    # (#620) the hard cap must STOP a running device, not just
-                    # block re-activation — otherwise a load already on when it
-                    # crosses the cap keeps running past it (caught live on the
-                    # Heizband PROD test). The cap overrides the min deficit.
-                    done_reason = "daily max runtime cap reached"
-                elif ((_pv := self._plan_windows.get(device.device_id)) is not None
-                        and getattr(_pv, "hold", False)
-                        and (device._offpeak_forced
-                             or getattr(device, "_batt_overnight_forced", False))):
-                    # (#638 Stage 3) the plan's window closed while a paid run
-                    # was on — the hold is only raised while the remaining
-                    # blocks can still deliver the deficit (load_verdict), so
-                    # cutting here banks the energy for the planned block.
-                    # Imperative twin of compute_load_intent clause 2b: PROD
-                    # runs THESE passes, and a stop that lives only in the
-                    # desired-state path is a stop that never happens.
-                    done_reason = getattr(_pv, "reason", "") or \
-                        "joint energy plan: window closed"
-                elif (device.daily_targets_met
-                        and (device._offpeak_forced
-                             or getattr(device, "_batt_overnight_forced", False))):
-                    # (#688) The floor ends the PAID run, not the load. A
-                    # Tier-2 / cheap-grid device is EXEMPT from the deficit
-                    # LIFO (it runs without surplus by design), so nothing else
-                    # would ever end it — it would drain the battery or buy
-                    # grid past its own target all night (class 18). A load
-                    # riding free surplus is left alone: it may run on up to
-                    # the Max cap, which is what the slider promises (#245
-                    # EV floor/ceiling contract).
-                    done_reason = "daily target met — ending battery/grid top-up"
-                elif device.stop_condition_met:
-                    # (#1062) A device can meet its stop without a stop
-                    # entity (a boiler at its target, a banked comfort band)
-                    # — then there is no "<entity> >= <value>" to print.
-                    done_reason = (
-                        f"stop condition met ({device.stop_entity} >= "
-                        f"{device.stop_at:g})" if device.stop_entity
-                        else "stop condition met (target reached)"
-                    )
-                if done_reason:
-                    if device.is_active and device.can_deactivate():
-                        if await _deactivate_owned(
-                                device, reason_code=RC.LOAD_TARGET_MET, text=done_reason):
-                            device._offpeak_forced = False
-                            device._offpeak_forced_date = None
-                            # (#620) done-for-the-day also ends any Tier-2
-                            # overnight force — otherwise the marker leaks until
-                            # day rollover and the LIFO exemption keeps shielding
-                            # an already-finished device.
-                            device._batt_overnight_forced = False
-                            device._batt_overnight_forced_date = None
-                            _LOGGER.info(
-                                "%s: %s — deactivated for the rest of the day",
-                                device.name, done_reason,
-                            )
-                    elif device.is_active:
-                        _LOGGER.debug(
-                            "%s: %s — deactivation waiting for anti-flicker",
-                            device.name, done_reason,
-                        )
-                    if device.is_active:
-                        # (#1102) Still on (anti-flicker, or the stop did not
-                        # take): its draw sits in the pool's add-back, so it
-                        # is debited like any running load. Skipping it gave
-                        # its watts to every load below it.
-                        _held = max(
-                            0.0, float(device.get_current_consumption() or 0.0))
-                        if (device._offpeak_forced or getattr(
-                                device, "_batt_overnight_forced", False)):
-                            # a paid run takes the sun that is left, no more
-                            _held = min(_held, max(0.0, remaining_surplus))
-                        remaining_surplus -= _held
-                        _walk_spend[device.device_id] = _held
-                    allocations.append(SurplusAllocation(
-                        device_id=device.device_id,
-                        device_name=device.name,
-                        priority=device.priority,
-                        allocated_watts=0.0,
-                        actual_consumption_watts=device.get_current_consumption() if device.is_active else 0.0,
-                        state=DeviceState.ACTIVE.value if device.is_active else DeviceState.IDLE.value,
-                    ))
-                    continue
-
-            # (#620) Tier 1 — daytime battery assist. A "Solar + battery"
-            # device (battery_assist_enabled) sees the raw surplus PLUS the
-            # battery-assist budget, but ONLY while the battery is above the
-            # Buffer SoC — mirrors the EV Solar Gate (#537/#545): the battery
-            # tops the device up out of the surplus-above-buffer it would
-            # otherwise export, never below the buffer. Off-flag / below-buffer
-            # → headroom is 0 and this is identical to pre-#620.
-            effective_surplus = remaining_surplus + self._tier1_headroom_w(device)
-            if effective_surplus >= device.min_power_threshold and not device.is_active:
-                # Only activate if device is in "surplus" mode
-                if device.control_mode != DeviceControlMode.SURPLUS:
-                    continue  # peak_only: never proactively turn on
-                if peak_freeze:
-                    continue  # #508 W2: don't add load while peak is at risk
-                if device.can_activate():
-                    consumed = await _activate_owned(
-                        device, remaining_surplus, reason_code=RC.LOAD_SURPLUS,
-                        text="enough sun to start")
-                    assist = 0.0
-                    if consumed > 0:
-                        device.reset_surplus_timer()
-                        # (#620) if the battery covered a shortfall for this
-                        # assist device, subtract that from the running budget
-                        # — capped by the actual headroom (enabled + above
-                        # buffer + budget left), which is 0 for a plain load.
-                        # (#688) Only the solar-funded remainder leaves the
-                        # pool: debiting the battery's share too made the
-                        # deficit LIFO below read it as a shortfall and kill
-                        # the assist load the same cycle it activated.
-                        headroom = self._tier1_headroom_w(device)
-                        if headroom > 0:
-                            shortfall = max(0.0, consumed - max(0.0, remaining_surplus))
-                            assist = min(headroom, shortfall)
-                            device._tier1_batt_w = assist   # (#885)
-                            self._tier1_budget_left = max(
-                                0.0, self._tier1_budget_left - assist)
-                    remaining_surplus -= max(0.0, consumed - assist)
-                    _walk_spend[device.device_id] = max(0.0, consumed - assist)
-                    if consumed > 0:
-                        active_count += 1
-
-            elif not device.is_active and remaining_surplus < device.min_power_threshold:
-                device.reset_surplus_timer()
-
-            elif device.is_active:
-                # Already active — adjust power level (applies to all modes)
-                # (#1102) Offer ``remaining_surplus`` alone: the pool already
-                # holds this load's draw (the #508 W7 add-back), and the
-                # walk only debits loads AHEAD of it. ``+ old_consumption``
-                # dates from the export-only pool of v1.0 and counted the
-                # draw twice — a watt setpoint ramped to its maximum on the
-                # grid. On/off loads ignore the figure and are unchanged.
-                _paid = bool(device._offpeak_forced or getattr(
-                    device, "_batt_overnight_forced", False))
-                if device.control_mode == DeviceControlMode.SURPLUS and not _paid:
-                    # Tier-1 assist is part of what it may have (0 for a
-                    # plain load); the debit below takes the battery's share
-                    # back out.
-                    consumed = await _adjust_owned(
-                        device,
-                        remaining_surplus + self._tier1_headroom_w(device),
-                        reason_code=RC.LOAD_SURPLUS, text="follows the sun")
-                else:
-                    # (#1102) peak_only is the user's: SEM only sheds it
-                    # (the desired-state twin leaves it alone too). A paid
-                    # run (cheap-hours grid, Tier-2) holds the power its
-                    # force pass set — the sun's pool is not its budget, and
-                    # offering it ~0 W wrote its floor every other cycle.
-                    consumed = float(device.get_current_consumption() or 0.0)
-                # (#688) Debit the FULL draw, not just its change. The pool was
-                # credited with every active device's draw (the feedback-free
-                # add-back), so leaving the draw in after walking past the
-                # device over-funds every lower-priority load by exactly that
-                # amount — and, because the solar bound (#620) floors the pool
-                # at 0, it kept ``remaining_surplus`` above the deficit-LIFO
-                # trigger forever: a load that lost its surplus was never
-                # stopped and ran to its Max cap on grid/battery (@onkelfu's
-                # pool pump). The LIFO has always credited a shed device's
-                # draw BACK — proof the walk was meant to debit it. Tier-1
-                # battery assist covers its share of a shortfall first (only
-                # the solar-funded remainder leaves the pool, mirroring the
-                # activation branch); ``_tier1_headroom_w`` is 0 past the
-                # daily floor, so a past-floor run is solar-funded only.
-                assist = 0.0
-                if consumed > 0:
-                    headroom = self._tier1_headroom_w(device)
-                    if headroom > 0:
-                        shortfall = max(0.0, consumed - max(0.0, remaining_surplus))
-                        assist = min(headroom, shortfall)
-                        device._tier1_batt_w = assist   # (#885)
-                        self._tier1_budget_left = max(
-                            0.0, self._tier1_budget_left - assist)
-                spend = max(0.0, consumed - assist)
-                # (#1102) A load on a PAID source (cheap-hours grid, Tier-2
-                # battery) takes the sun that is left, never more: the rest
-                # it buys by design. Since the pool sees the import, its
-                # grid share would otherwise push the walk negative and the
-                # deficit LIFO — which skips it — would stop a solar load
-                # AHEAD of it that the sun still funds. The desired-state
-                # twin debits paid loads nothing; this keeps the priority
-                # order for the sun.
-                if _paid:
-                    spend = min(spend, max(0.0, remaining_surplus))
-                remaining_surplus -= spend
-                _walk_spend[device.device_id] = spend
-                active_count += 1
-
-            allocations.append(SurplusAllocation(
-                device_id=device.device_id,
-                device_name=device.name,
-                priority=device.priority,
-                allocated_watts=device.status.allocated_power_w,
-                actual_consumption_watts=device.get_current_consumption(),
-                state=device.status.state.value,
-            ))
-
-        # Deactivation pass (reverse priority — LIFO): if surplus is negative,
-        # deactivate lowest-priority active devices first
-        if remaining_surplus < -DEFAULT_MIN_SURPLUS_CHANGE:
-            for device in reversed(devices):
-                if remaining_surplus >= 0:
-                    break
-                # (#688) Only SURPLUS-mode loads are the LIFO's to stop —
-                # peak_only and Off are user-managed (SEM never proactively
-                # turns them off; same gate the peak-shed pass carries, and
-                # what the desired-state twin's "user-managed" intents pin).
-                # Latent before: the dead trigger meant the missing gate
-                # never fired on anything.
-                if device.control_mode != DeviceControlMode.SURPLUS:
-                    continue
-                # (#559) off-peak-forced devices run WITHOUT surplus by
-                # design — the force-expiry section and the peak shed pass
-                # own their lifecycle; the deficit LIFO must not flap them off.
-                # (#620) same for a Tier-2 overnight-battery forced device: it
-                # runs off the battery by design and is only ended by its OWN
-                # terms (reserve SoC / day rollover), never by the deficit LIFO.
-                # (#1121) …and a device's own run (Legionella) needs no sun.
-                if device._offpeak_forced or getattr(
-                        device, "_batt_overnight_forced", False) or getattr(
-                        device, "runs_without_surplus", False) is True:
-                    continue
-                if device.is_active and device.can_deactivate():
-                    consumption = device.get_current_consumption()
-                    # (#1102) Give back what the walk took from the pool. A
-                    # Tier-1 load's battery share was never taken, so it is
-                    # not given back; a load the battery covers in full
-                    # costs the sun nothing, and stopping it recovers
-                    # nothing — the pass moves on to the load that does.
-                    # A switch was taken its rating, so an idle one (0 W
-                    # read, thermostat off) gives that back and is stopped,
-                    # as before: skipping it left every load below it off.
-                    charged = _walk_spend.get(
-                        device.device_id, _walk_charge_w(device, consumption))
-                    if charged <= 0.0:
-                        continue
-                    if await _deactivate_owned(
-                            device, reason_code=RC.LOAD_SURPLUS_SHORT,
-                            text="not enough sun"):
-                        remaining_surplus += charged
-                        active_count -= 1
-                        _LOGGER.info(
-                            "Deactivated %s (priority %d) to recover %.0fW",
-                            device.name, device.priority, consumption,
-                        )
-                        # Cascade: deactivate dependents (#122)
-                        for dep in self.get_dependents(device.device_id):
-                            if dep.is_active and dep.can_deactivate():
-                                dep_consumption = dep.get_current_consumption()
-                                if await _deactivate_owned(
-                                    dep, reason_code=RC.LOAD_DEPENDENCY,
-                                    text=f"{device.name} stopped"):
-                                    remaining_surplus += _walk_spend.get(
-                                        dep.device_id,
-                                        _walk_charge_w(dep, dep_consumption))
-                                    active_count -= 1
-                                    _LOGGER.info(
-                                        "Cascade deactivated %s (depends on %s)",
-                                        dep.name, device.name,
-                        )
-                        # Update allocation
-                        for a in allocations:
-                            if a.device_id == device.device_id:
-                                a.allocated_watts = 0.0
-                                a.actual_consumption_watts = 0.0
-                                a.state = DeviceState.IDLE.value
-                    else:
-                        _LOGGER.debug(
-                            "Deactivation of %s blocked by anti-flicker",
-                            device.name,
-                        )
-
-        # (#1048) The phase guard took these for a phase over its limit. The
-        # load manager may not switch a load this controller owns (#649), so
-        # the guard's order arrives here as a hold: back them off now —
-        # anti-flicker still holds a compressor through its minimum run.
-        for device in devices:
-            if not _phase_shed(device):
-                continue
-            if not device.is_active or not device.can_deactivate():
-                continue
-            consumption = device.get_current_consumption()
-            if await _deactivate_owned(
-                    device, reason_code=RC.LOAD_PHASE_GUARD,
-                    text="phase over its limit"):
-                active_count = max(0, active_count - 1)
-                remaining_surplus += consumption
-                _LOGGER.info(
-                    "Phase %s over its limit: shed %s (%.0f W)",
-                    device._phase_hold, device.name, consumption,
-                )
-                for a in allocations:
-                    if a.device_id == device.device_id:
-                        a.allocated_watts = 0.0
-                        a.actual_consumption_watts = 0.0
-                        a.state = DeviceState.IDLE.value
-
-        # #508 W2 — peak shed pass. On SHEDDING/EMERGENCY, back the
-        # controller's own active discretionary (SURPLUS-mode) devices off
-        # by reverse priority. EMERGENCY sheds every one this cycle;
-        # SHEDDING sheds one per cycle so the load-manager + surplus
-        # back-off don't overshoot together. Externally-managed devices
-        # (the EV) are already excluded by ``get_devices_sorted``; the load
-        # manager owns the EV's peak shedding via ``shed_priority`` (#470).
-        # (#620) A Tier-2 overnight-battery device is NOT exempt here: the peak
-        # limit is a HARD grid ceiling that overrides the battery tiers. Shedding
-        # it relieves grid import; once peak clears the Tier-2 pass re-activates
-        # it. We clear its force marker so the shed device carries no stale state.
-        if peak_shed:
-            for device in reversed(devices):
-                if device.control_mode != DeviceControlMode.SURPLUS:
-                    continue
-                if not device.is_active or not device.can_deactivate():
-                    continue
-                consumption = device.get_current_consumption()
-                if await _deactivate_owned(
-                        device, reason_code=RC.LOAD_PEAK_SHED,
-                        text="grid peak limit"):
-                    device._batt_overnight_forced = False
-                    device._batt_overnight_forced_date = None
-                    active_count = max(0, active_count - 1)
-                    remaining_surplus += consumption
-                    _LOGGER.info(
-                        "Peak %s: shed %s (priority %d) to relieve %.0fW",
-                        peak_state, device.name, device.priority, consumption,
-                    )
-                    for a in allocations:
-                        if a.device_id == device.device_id:
-                            a.allocated_watts = 0.0
-                            a.actual_consumption_watts = 0.0
-                            a.state = DeviceState.IDLE.value
-                    if not peak_shed_all:
-                        break  # SHEDDING: gentle, one device per cycle
-                else:
-                    _LOGGER.debug(
-                        "Peak shed of %s blocked by anti-flicker", device.name,
-                    )
-
-        # Check for scheduled devices that must start (deadline approaching).
-        # #508 W2: deliberately NOT gated on peak_freeze — a deadline is a
-        # hard commitment that must run regardless of peak posture (like a
-        # critical device), and the one-cycle import is bounded by
-        # rated_power. Do not add a peak gate here.
-        from ..devices.base import ScheduleDevice
-        for device in devices:
-            if (isinstance(device, ScheduleDevice) and device.is_deadline_approaching
-                    and not device.is_active
-                    # (#1048) a deadline outranks the peak, not a fuse
-                    and not _phase_held(device)):
-                consumed = await _activate_owned(
-                    device, device.rated_power, reason_code=RC.LOAD_DEADLINE,
-                    text="deadline is near")
-                if consumed > 0:
-                    active_count += 1
-                    remaining_surplus -= consumed
-                    for a in allocations:
-                        if a.device_id == device.device_id:
-                            a.allocated_watts = consumed
-                            a.actual_consumption_watts = consumed
-                            a.state = DeviceState.ACTIVE.value
-                _LOGGER.warning(
-                    "Force-starting %s due to deadline (%.0fW)",
-                    device.name, consumed,
-                )
-
-        # Off-peak activation pass: force-activate devices with runtime deficit
-        # Only for "surplus" mode devices — off-peak is a form of proactive activation (#49).
-        # #508 W2: suppressed while the peak is at risk — a cheap-tariff
-        # runtime deficit must not push grid import over the limit.
-        # (#638 C5) Comfort-banking pass — the imperative twin of the
-        # willing+in_block clause in compute_load_intent. PROD runs THESE
-        # passes: a run that lives only in the desired-state path is a run
-        # that never happens. A WILLING band whose planned comfort block is
-        # open banks now; forced rooms stay with the deficit passes.
-        if not peak_freeze:
-            for device in devices:
-                if device.control_mode != DeviceControlMode.SURPLUS:
-                    continue
-                if device.is_active or device.stop_condition_met:
-                    continue
-                if getattr(device, "comfort_state", "") != "willing":
-                    continue
-                _pv = self._plan_windows.get(device.device_id)
-                if _pv is None or not getattr(_pv, "in_block", False):
-                    continue
-                if not device.can_activate():
-                    continue
-                consumed = await _activate_owned(
-                    device, device.min_power_threshold,
-                    reason_code=RC.LOAD_PLAN_WINDOW, text="planned block")
-                if consumed > 0:
-                    device._offpeak_forced = True
-                    device._offpeak_forced_date = _load_meter_day(device)
-                    active_count += 1
-                    remaining_surplus -= consumed
-                    _LOGGER.info(
-                        "Comfort banking: %s runs in its planned block (%.0fW)",
-                        device.name, consumed,
-                    )
-
-        if not peak_freeze:
-            for device in devices:
-                # (#812) the device's own tariff when it has one; else the
-                # house level, exactly the old ``is_cheap_name(price_level)``
-                if not is_cheap_name(device_price_level(device, price_level)):
-                    continue
-                if device.control_mode != DeviceControlMode.SURPLUS:
-                    continue
-                # (#559) solar_only devices NEVER grid-force — they accept
-                # missing the target on a dark day (logged once per day).
-                if device.top_up_policy == "solar_only":
-                    continue
-                if device.stop_condition_met:
-                    continue
-                # (#638 G4) the joint plan placed this load's blocks elsewhere
-                # tonight — don't start it in THIS cheap hour. Gates the start
-                # only; a run already going ends by its own terms (deficit /
-                # expiry), matching the plan's min-run quantization.
-                _pv = self._plan_windows.get(device.device_id)
-                if _pv is not None and getattr(_pv, "hold", _pv is False):
-                    continue
-                # (arc) Respect can_activate() here too — otherwise a cheap-hours
-                # top-up would re-activate a load the user just turned off,
-                # bypassing the reconciler's user-respect cooldown (and the
-                # device min_off anti-flicker).
-                if device.needs_offpeak_activation and device.can_activate():
-                    # (#953) "Finish overnight from: Grid" is a FINISH
-                    # source — the window its battery twin has carried
-                    # since #633. While today's remaining daylight is
-                    # still long enough to close the deficit, the meter
-                    # waits. At night this is trivially open, so the
-                    # overnight promise is untouched. Below
-                    # needs_offpeak_activation deliberately: a load the
-                    # sun is already carrying is not "deferred".
-                    if grid_top_up_defers_to_sun(
-                            device,
-                            daylight_remaining_s=self._daylight_remaining_s,
-                            is_night=self._is_night_cycle):
-                        log_on_change(
-                            _LOGGER, f"finishwindow:{device.device_id}",
-                            logging.INFO,
-                            "%s: cheap-hours top-up deferred — %.1f h of "
-                            "daylight left can still cover the %.1f h still "
-                            "owed (#953)",
-                            device.name,
-                            (self._daylight_remaining_s or 0.0) / 3600.0,
-                            device.remaining_daily_runtime_sec / 3600.0,
-                        )
-                        continue
-                    # (#864) The security layer: a cheap-hours GRID force
-                    # must FIT the billing slot before it starts. Price
-                    # says go; the meter's budget says how much. Refusing
-                    # here is preventive — the load simply waits for a
-                    # slot with headroom (or the reactive shed, which
-                    # stays senior for what SEM did not command).
-                    from .peak_guard import clamp_import_command
-                    _fit_w, _clamped = clamp_import_command(
-                        float(device.min_power_threshold or 0.0),
-                        peak_slot_allowed_w, grid_import_w,
-                        grid_import_known=grid_import_known)
-                    if _clamped and _fit_w < float(device.min_power_threshold or 0.0):
-                        log_on_change(
-                            _LOGGER, f"peakslot:{device.device_id}",
-                            logging.INFO,
-                            "%s: cheap-hours start deferred — needs %.0fW, "
-                            "the billing slot has %.0fW headroom (#864)",
-                            device.name,
-                            float(device.min_power_threshold or 0.0), _fit_w,
-                        )
-                        continue
-                    consumed = await _activate_owned(
-                        device, device.min_power_threshold,
-                        reason_code=RC.LOAD_CHEAP_GRID, text="cheap hours")
-                    if consumed > 0:
-                        device._offpeak_forced = True
-                        device._offpeak_forced_date = _load_meter_day(device)
-                        active_count += 1
-                        remaining_surplus -= consumed
-                        # Update or add allocation entry
-                        found = False
-                        for a in allocations:
-                            if a.device_id == device.device_id:
-                                a.allocated_watts = consumed
-                                a.actual_consumption_watts = consumed
-                                a.state = DeviceState.ACTIVE.value
-                                found = True
-                                break
-                        if not found:
-                            allocations.append(SurplusAllocation(
-                                device_id=device.device_id,
-                                device_name=device.name,
-                                priority=device.priority,
-                                allocated_watts=consumed,
-                                actual_consumption_watts=consumed,
-                                state=DeviceState.ACTIVE.value,
-                            ))
-                        _LOGGER.info(
-                            "Off-peak forced %s (%.0fW, deficit %.0fs)",
-                            device.name, consumed, device.remaining_daily_runtime_sec,
-                        )
-
-        # (#620) Tier 2 — overnight battery pass. A device that opted into
-        # "Use battery overnight" and still has a runtime deficit may run from
-        # the home battery when there is no surplus, PRIORITY-ORDERED, while
-        # the battery is above the hard Reserve SoC. Distinct from the cheap-
-        # hours off-peak pass (grid-sourced): this spends stored house energy,
-        # so it is gated on the explicit opt-in + the Reserve floor, not price.
-        # Suppressed under peak risk (same as the off-peak pass). can_activate()
-        # enforces the max cap + anti-cycle, so a capped or recently-toggled
-        # device is skipped. Inert for every device with the flag off (default).
-        if not peak_freeze:
-            for device in devices:
-                if device.control_mode != DeviceControlMode.SURPLUS:
-                    continue
-                if device.is_active or device.stop_condition_met:
-                    continue
-                if not device.needs_offpeak_activation:  # deficit + not capped
-                    continue
-                if not self._tier2_overnight_eligible(device):
-                    continue
-                # (#638 G4) same window gate as the cheap-hours pass: the plan
-                # may defer a Tier-2 load to a later slot when the battery's
-                # shared discharge budget is contested.
-                _pv = self._plan_windows.get(device.device_id)
-                if _pv is not None and getattr(_pv, "hold", _pv is False):
-                    continue
-                if not device.can_activate():
-                    continue
-                consumed = await _activate_owned(
-                    device, device.min_power_threshold,
-                    reason_code=RC.LOAD_TIER2_BATTERY, text="overnight from the battery")
-                if consumed > 0:
-                    device._batt_overnight_forced = True  # (#620) own marker
-                    device._batt_overnight_forced_date = _load_meter_day(device)
-                    active_count += 1
-                    for a in allocations:
-                        if a.device_id == device.device_id:
-                            a.allocated_watts = consumed
-                            a.actual_consumption_watts = consumed
-                            a.state = DeviceState.ACTIVE.value
-                            break
-                    else:
-                        allocations.append(SurplusAllocation(
-                            device_id=device.device_id,
-                            device_name=device.name,
-                            priority=device.priority,
-                            allocated_watts=consumed,
-                            actual_consumption_watts=consumed,
-                            state=DeviceState.ACTIVE.value,
-                        ))
-                    _LOGGER.info(
-                        "#620 Tier 2: %s on battery (%.0fW, deficit %.0fs, "
-                        "SoC %.0f%% > reserve %.0f%%)",
-                        device.name, consumed, device.remaining_daily_runtime_sec,
-                        self._batt_soc or 0.0, self._batt_reserve_soc,
-                    )
-
-        # (#559 beta.19) The deadline-critical pass was removed: it grid/
-        # battery-forced with no SOC gate (HIGH-2) to hit a per-device
-        # deadline. solar_only (the switch-load default) never grid-forces;
-        # cheap_hours devices still top up via the off-peak pass above.
-
-        # Build allocation data
-        total_allocated = sum(a.actual_consumption_watts for a in allocations)
-        self._allocation_data = SurplusAllocationData(
-            total_surplus_w=available_power_w,
-            distributable_surplus_w=distributable,
-            regulation_offset_w=self.regulation_offset,
-            allocated_w=total_allocated,
-            unallocated_w=max(0, distributable - total_allocated),
-            active_devices=active_count,
-            total_devices=len(self._devices),
-            allocations=allocations,
-            last_update=dt_util.now(),
+        # (#1335) The one engine: layer 1 (``compute_load_intent``) and
+        # layer 2 (``_desired_intents``) decide, layer 3 (``reconcile_load``)
+        # switches — on every install. Observer mode is one branch in layer 3:
+        # the same decision runs against live sensors and only logs what it
+        # would command.
+        return await self._finish_via_desired_state(
+            devices, remaining_surplus=remaining_surplus, reclaim_w=reclaim_w,
+            battery_priority=battery_priority, price_level=price_level,
+            peak_state=peak_state, peak_freeze=peak_freeze,
+            peak_shed=peak_shed, peak_shed_all=peak_shed_all,
+            distributable=distributable, available_power_w=available_power_w,
+            observer=observer,
         )
-
-        return self._allocation_data
 
     def _tier1_headroom_w(self, device) -> float:
         """(#620) Tier 1 daytime battery-assist headroom for one device (W).
@@ -2621,8 +3381,8 @@ class SurplusController:
             return 0.0
         # (#688) Past its daily floor the device has nothing left to guarantee,
         # so the battery stops paying for it — free surplus only from here to
-        # the Max cap. Single point: both the imperative pass and the
-        # desired-state intent builder read their headroom through here.
+        # the Max cap. Single point: layers 1 and 2 read their headroom
+        # through here.
         if getattr(device, "daily_targets_met", False):
             return 0.0
         soc = self._batt_soc
@@ -2642,20 +3402,6 @@ class SurplusController:
                 and int(getattr(device, "priority", 0)) < int(bprio)):
             return above
         return self._batt_assist_budget_w
-
-    def _tier2_overnight_eligible(self, device) -> bool:
-        """(#620) Tier 2 — may this device draw the battery BELOW the buffer,
-        down to the Reserve SoC, to meet its runtime floor when there is no
-        surplus? Opt-in flag + battery strictly above the hard Reserve SoC.
-        The Reserve is never crossed."""
-        if not getattr(device, "battery_eligible_overnight", False):
-            return False
-        # (#633) overnight means overnight — no Tier-2 activation in daytime
-        # (caught live: a load fed "from the battery" at 09:10 in full sun).
-        if not getattr(self, "_is_night_cycle", True):
-            return False
-        soc = self._batt_soc
-        return soc is not None and soc > self._batt_reserve_soc
 
     def _apply_price_adjustment(self, distributable: float, price_level: str) -> float:
         """(#953) Damp the distributable surplus for the price level.

@@ -31,13 +31,17 @@ Decision tree (precedence top-down):
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Optional
 
 from . import reason_codes as RC
 from .charger_types import BatteryDecision, BatteryIntent, rewrite
 from .peak_guard import cover_for_peak_w
+from .sink_verdicts import (
+    peak_hold_state as _peak_hold_state,
+    peak_hold_target_w as _peak_hold_target_w,
+)
 from ..consts.battery_modes import arbitrage_allowed_for_mode, reserve_soc_of
-from ..consts.battery_permissions import effective_permissions, may_assist_ev
 
 if TYPE_CHECKING:  # pragma: no cover
     from .charger_types import BatteryView
@@ -191,6 +195,59 @@ def effective_battery_count(pbcs: "list[dict]") -> int:
     return max(1, len(surfaces) + unknown)
 
 
+def may_take_the_sale(pbc: dict, shared: dict, spend: bool) -> bool:
+    """(#1277) Would this battery act on a sale verdict? The rule
+    ``decide_battery`` applies, asked before the split so a battery that
+    may not sell gets no share. ``spend`` picks the forecast spend (its own
+    switch in ``shared``) over the arbitrage sale (the battery's own)."""
+    flag = (bool(shared.get("forecast_spending_enabled", False)) if spend
+            else bool(pbc.get("battery_grid_arbitrage_enabled", False)))
+    perms = pbc.get("battery_permissions") or shared.get("battery_permissions")
+    return arbitrage_allowed_for_mode(
+        str(pbc.get("battery_mode", "auto") or "auto"), flag, perms)
+
+
+def sale_surface_count(units: "list[tuple]", may_sell=None) -> int:
+    """(#1182) The divisor for the fleet sale split: the planned sale is
+    shared out per thing a sale lands on, not per discharge limit entity.
+
+    Two batteries on one sale power entity sell as one: each got half, and
+    one writer sent half the sale. Two on their own sale entities but one
+    limit entity sell twice: each got the whole sale, double the plan.
+
+    ``units``: ``(per-battery config, cached adapter or None)`` in fleet
+    order. A ``mode=off`` battery never sells. A built adapter answers for
+    itself: no sale at all (no entity, withdrawn after refusals, #840) is
+    no share, else its ``sale_surface``. Before the adapter is built (the
+    first cycle) the config's sale entity answers, else the limit entity as
+    before. ``may_sell(pbc)``, when given, drops a battery that may not take
+    this sale (#1277). Returns at least 1.
+    """
+    surfaces: set = set()
+    unknown = 0
+    for pbc, adapter in units:
+        if str(pbc.get("battery_mode", "auto") or "auto").lower() == "off":
+            continue
+        if may_sell is not None and not may_sell(pbc):
+            continue
+        if adapter is not None:
+            if not getattr(adapter, "supports_forced_discharge", False):
+                continue
+            fn = getattr(adapter, "sale_surface", None)
+            key = ("sale", str(fn() or "")) if callable(fn) else ("sale", "")
+        elif pbc.get("battery_force_discharge_control_entity"):
+            key = ("sale", str(pbc["battery_force_discharge_control_entity"]))
+        elif pbc.get("battery_discharge_control_entity"):
+            key = ("limit", str(pbc["battery_discharge_control_entity"]))
+        else:
+            key = ("sale", "")
+        if key[1]:
+            surfaces.add(key)
+        else:
+            unknown += 1
+    return max(1, len(surfaces) + unknown)
+
+
 def house_load_is_measured(fleet) -> bool:
     """Is this cycle's ``home_consumption_w`` a measurement? (#1003)
 
@@ -305,9 +362,21 @@ def charge_stall_soc(end_soc) -> float:
         return MANUAL_CHARGE_STALL_SOC
     return min(MANUAL_CHARGE_STALL_SOC, end - MANUAL_CHARGE_END_MARGIN)
 
+#: (#1165) Some inverters end a sale at their own lower level (30 %, while
+#: SEM's reserve is 20 %), so the pack never reaches the reserve. A sale is
+#: also done when the pack sends no more, on the charge's window (the same
+#: watts, time and gap). An export limit can hold a selling pack back too,
+#: so a pack that sends nothing counts only while the home buys at least
+#: this much from the grid: a limit stops what goes out, never the home…
+MANUAL_SALE_STALL_IMPORT_W = 100.0
+#: (#1165) …and the sun gives at most this much: a hybrid inverter that is
+#: full with sun has no room for the pack, though the home may still buy.
+MANUAL_SALE_STALL_SUN_W = 100.0
+
 
 def manual_mode_done(mode, soc, *, soc_read: bool, reserve: float,
-                     charge_stalled: bool = False) -> bool:
+                     charge_stalled: bool = False,
+                     sale_stalled: bool = False) -> bool:
     """(#1131) Has a manual charge or sale finished its job?
 
     Force charge and force discharge are one job each, not a place to stay.
@@ -320,6 +389,8 @@ def manual_mode_done(mode, soc, *, soc_read: bool, reserve: float,
     (#1164) A charge is also done when the pack has stopped taking it at
     its inverter's own end-of-charge level (``charge_stalled``, from
     :func:`charge_stall_step`): a pack that stops at 95 % never reaches 100.
+    (#1165) A sale is also done when the pack has stopped sending above the
+    reserve (``sale_stalled``, from :func:`sale_stall_step`).
 
     A level SEM cannot read finishes nothing: a held or never-read SOC is
     not the battery's level (#932, #875)."""
@@ -329,7 +400,7 @@ def manual_mode_done(mode, soc, *, soc_read: bool, reserve: float,
     if m == "force_charge":
         return float(soc) >= MANUAL_CHARGE_TARGET_SOC or bool(charge_stalled)
     if m == "force_discharge":
-        return float(soc) <= float(reserve)
+        return float(soc) <= float(reserve) or bool(sale_stalled)
     return False
 
 
@@ -362,10 +433,117 @@ def charge_stall_step(prev, now_s: float, soc, stall_read: bool):
     cycle without a stall read ends the window; a level above the one it
     started at starts it again — the pack still charges, slowly — and so
     does a gap over ``MANUAL_CHARGE_STALL_GAP_S`` since the last check."""
+    return _stall_step(prev, now_s, soc, stall_read, moves=1.0)
+
+
+def sale_stall_read(soc, power_w, *, soc_read: bool, power_read: bool,
+                    asked_w, sem_selling, site, limit_w=None) -> bool:
+    """(#1165) Does this cycle show a pack that sends no more of a sale?
+
+    All of: the level and the pack's own power are readings; SEM's sale
+    landed and is not stopped (``sem_selling``, from :func:`forced_ops`);
+    the last sale SENT asked for at least one step (``asked_w``); the pack
+    moves no more than ``MANUAL_CHARGE_STALL_W`` either way; and ``site``,
+    this cycle's ``(grid import W, sun W)``, shows the home buying at least
+    ``MANUAL_SALE_STALL_IMPORT_W`` with no more than
+    ``MANUAL_SALE_STALL_SUN_W`` of sun. ``site`` is ``None`` on a cycle
+    whose grid or sun is no measurement, and then nothing is read. Nor is it
+    when SEM's own discharge limit (``limit_w``, what the adapter last wrote;
+    ``None`` or below 0 when none) is under one step: a sale does not lift
+    it, so the pack may be held by SEM, not by its inverter (review).
+
+    Why the home: an export limit holds back what goes out. A home that
+    buys sends nothing out, so a pack that could sell would at least feed
+    the home. Why no sun: a hybrid inverter full with sun has no room for
+    the pack, and the home can buy then too."""
+    if not (soc_read and power_read) or soc is None or power_w is None:
+        return False
+    if site is None:
+        return False
+    if limit_w is not None and 0.0 <= float(limit_w) < FORCED_CHARGE_STEP_W:
+        return False
+    import_w, sun_w = site
+    return (sem_selling is True
+            and float(asked_w or 0.0) >= FORCED_CHARGE_STEP_W
+            and float(import_w) >= MANUAL_SALE_STALL_IMPORT_W
+            and float(sun_w) <= MANUAL_SALE_STALL_SUN_W
+            and abs(float(power_w)) <= MANUAL_CHARGE_STALL_W)
+
+
+def sale_stall_site(fleet, *, sun_down: bool = False):
+    """(#1165) This cycle's ``(grid import W, sun W)`` for
+    :func:`sale_stall_read`, or ``None`` when it is no measurement.
+
+    The steering reads must be measurements and the balance must close
+    (:func:`house_load_is_measured`), which catches many grid signs read
+    the wrong way, not all. One read may be dark: the solar one, while the
+    sun is below the horizon. Many inverters go offline at night, and the
+    sun is 0 W then whatever the sensor says."""
+    if float(getattr(fleet, "home_residual_clamped_w", 0.0) or 0.0) > 0.0:
+        return None
+    import_w = max(0.0, float(getattr(fleet, "grid_import_power", 0.0) or 0.0))
+    if not bool(getattr(fleet, "inputs_degraded", False)):
+        return import_w, max(0.0, float(getattr(fleet, "solar_power", 0.0) or 0.0))
+    dark = tuple(getattr(fleet, "dark_inputs", ()) or ())
+    if sun_down is True and dark == ("solar",):
+        return import_w, 0.0
+    return None
+
+
+#: (#1179) A pack that sends nothing counts as one that cannot only while
+#: the home buys at least this much from the grid: one discharge limit
+#: step. Under a limit of a step or more, a pack that could send would then
+#: send more than ``MANUAL_CHARGE_STALL_W``.
+PACK_FLOOR_IMPORT_W = 250.0
+
+
+def pack_reading(view: "BatteryView") -> tuple:
+    """(#1179) What this battery's pack showed this cycle, for the discharge
+    limit's floor rule in ``actuate_battery``: ``(idle_soc, moves)``.
+
+    ``idle_soc`` is the pack's own SOC when it sent nothing although the
+    home needed it: its own SOC and power are readings this cycle
+    (``BatteryRuntime.soc_read`` / ``power_read``), the power moves no more
+    than ``MANUAL_CHARGE_STALL_W`` either way, and ``view.grid_and_sun``
+    (a measurement, :func:`sale_stall_site`) shows the home buying at least
+    ``PACK_FLOOR_IMPORT_W`` with no more than ``MANUAL_SALE_STALL_SUN_W`` of
+    sun. Else ``None``. ``moves`` is True when the pack's own power is a
+    reading over ``MANUAL_CHARGE_STALL_W`` either way: it sends or it takes.
+    Whether a limit let it send is the actuator's to add: it knows the
+    limit in force."""
+    rt = view.runtime
+    power_read = getattr(rt, "power_read", False) is True
+    try:
+        power_w = float(getattr(rt, "last_known_w", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return None, False
+    if not power_read or power_w != power_w:      # NaN is no reading
+        return None, False
+    if abs(power_w) > MANUAL_CHARGE_STALL_W:
+        return None, True
+    site = getattr(view, "grid_and_sun", None)
+    if getattr(rt, "soc_read", False) is not True or site is None:
+        return None, False
+    import_w, sun_w = site
+    if (float(import_w) < PACK_FLOOR_IMPORT_W
+            or float(sun_w) > MANUAL_SALE_STALL_SUN_W):
+        return None, False
+    return float(rt.last_known_soc), False
+
+
+def sale_stall_step(prev, now_s: float, soc, stall_read: bool):
+    """(#1165) :func:`charge_stall_step` for a sale: a level BELOW the one
+    the window started at starts it again — the pack still sells, slowly."""
+    return _stall_step(prev, now_s, soc, stall_read, moves=-1.0)
+
+
+def _stall_step(prev, now_s: float, soc, stall_read: bool, *, moves: float):
+    """The window of :func:`charge_stall_step` and :func:`sale_stall_step`.
+    ``moves`` is the way the job moves the level: +1 a charge, -1 a sale."""
     if not stall_read:
         return None, False
     now_s = float(now_s)
-    if (prev is None or float(soc) > float(prev[1])
+    if (prev is None or moves * (float(soc) - float(prev[1])) > 0
             or now_s - float(prev[2]) > MANUAL_CHARGE_STALL_GAP_S):
         return (now_s, float(soc), now_s), False
     since_s, start_soc = float(prev[0]), float(prev[1])
@@ -373,7 +551,8 @@ def charge_stall_step(prev, now_s: float, soc, stall_read: bool):
             now_s - since_s >= MANUAL_CHARGE_STALL_S)
 
 
-def peak_cover_floor_w(view: "BatteryView", limit_w: float, n: int) -> float:
+def peak_cover_floor_w(view: "BatteryView", limit_w: float, n: int,
+                       *, ceiling_w: Optional[float] = None) -> float:
     """Raise a per-battery discharge limit to what the meter may not buy (#1003).
 
     Every LIMIT_DISCHARGE below hands part of the house's draw to the grid on
@@ -399,6 +578,13 @@ def peak_cover_floor_w(view: "BatteryView", limit_w: float, n: int) -> float:
     allowed_w = getattr(f, "peak_slot_allowed_w", None)
     if allowed_w is None or not house_load_is_measured(f):
         return float(limit_w)
+    if ceiling_w is not None:
+        # (#970) A hold that aims at the limit: the meter may buy the slot's
+        # allowance, but never more than this level. The allowance alone
+        # lets a fresh slot buy up to three times the limit and asks the
+        # pack only once the slot is behind — too late for a pack that
+        # follows a new limit slowly.
+        allowed_w = min(float(allowed_w), max(0.0, float(ceiling_w)))
     if reserve_stops_peak_cover(view) is not None:
         return float(limit_w)
     house_w = max(0.0, float(view.home_consumption_w or 0.0))
@@ -483,8 +669,17 @@ def decide_battery(view: "BatteryView") -> BatteryDecision:
 
     Pure function — same input → same output.
     """
-    return _stop_what_sem_started(
+    decision = _stop_what_sem_started(
         view, _cap_forced_charge(view, _decide_battery(view)))
+    # (#1179) what the pack showed rides along, for the limit's floor rule
+    idle_soc, moves = pack_reading(view)
+    rt = view.runtime
+    pack_w = (float(rt.last_known_w) if getattr(rt, "power_read", False) is True
+              and rt.last_known_w == rt.last_known_w else None)
+    if idle_soc is None and not moves and pack_w is None:
+        return decision
+    return replace(decision, pack_idle_soc=idle_soc, pack_moves=moves,
+                   pack_w=pack_w)
 
 
 def _decide_battery(view: "BatteryView") -> BatteryDecision:
@@ -736,8 +931,8 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                     # are the cap — the advisor bounded delivery by the
                     # home's own draw, so this stays an avoided-import
                     # delivery, never export-at-max. The pipeline already
-                    # split the block power across the fleet (#531/#691
-                    # treatment via effective_battery_count).
+                    # split the block power across the fleet, per sale
+                    # surface (#1182, sale_surface_count).
                     _cap = float(_sell[1] or 0.0)
                     _sched_w = float(getattr(sched, "discharge_power_w", 0.0) or 0.0)
                     # (#778) …and the budget caps it too, when the arc's master
@@ -813,8 +1008,10 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
     # _battery_assist_split``); the battery side never asked, so a pack the
     # user had kept for the house still covered the car on the meter. One
     # permission, both readers.
-    _assist_ok = may_assist_ev(
-        mode, effective_permissions(mode, getattr(view, "battery_permissions", None)))
+    # (#1381) …and the answer is the chargers' own switch, not an
+    # install-wide one (gone): the coordinator hands it over per cycle.
+    _assist_ok = (str(mode or "auto").lower() != "off"
+                  and bool(getattr(view, "ev_help_allowed", True)))
     _window = bool(getattr(view, "morning_window_open", False))
     _boost = getattr(view, "battery_boost_floor_soc", None)
     if (_window or _boost is not None) and _assist_ok:
@@ -848,8 +1045,25 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
     # covers at least what the meter is not allowed to buy. The verdict still
     # says WHEN; this is the floor under its HOW MUCH, and it is the same slot
     # budget the EV and the cheap-hours loads are already sized against.
+    # (#970) The same hold, by its own switch: kept for the peak limit on any
+    # tariff. It is one more WHEN for the branch below — the floor, the blind
+    # release and the reserve are the ones the cheap-hour hold has. It stands
+    # aside while a car charges: what the pack may give a car, and what it
+    # may not, is the clamp below's to say (it takes the same peak floor).
     _blind_release = None
-    if _house_v is not None and getattr(_house_v, "state", "") == "held":
+    _peak_hold = _peak_hold_state(_house_v) == "held"
+    _held = _house_v is not None and getattr(_house_v, "state", "") == "held"
+    if _held and _peak_hold and bool(getattr(view, "ev_charging", False)):
+        _held = False
+    # (#970 review) …and it needs this cycle's slot budget. Without one the
+    # cover below is 0 W, and a 0 W limit with nothing under it lets the
+    # house buy without a bound. No reading, no hold: the pack covers the
+    # house as it does with the switch off.
+    if _held and _peak_hold and getattr(
+            view.fleet, "peak_slot_allowed_w", None) is None:
+        _held = False
+    _ceiling = _peak_hold_target_w(_house_v) if _peak_hold else None
+    if _held:
         _f = view.fleet
         _allowed = getattr(_f, "peak_slot_allowed_w", None)
         _n = max(1, int(getattr(_f, "battery_count", 1) or 1))
@@ -886,9 +1100,13 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                 reason_code=RC.BATTERY_HOUSE_BLIND,
             )
         else:
-            _cover_w = peak_cover_floor_w(view, 0.0, _n)
-            _why = f"house sink held — {getattr(_house_v, 'reason', '')}"
-            _code = RC.BATTERY_HOUSE_HELD
+            _cover_w = peak_cover_floor_w(view, 0.0, _n, ceiling_w=_ceiling)
+            if _ceiling is not None:
+                _allowed = min(float(_allowed), max(0.0, float(_ceiling)))
+            _why = (f"peak hold — {getattr(_house_v, 'reason', '')}"
+                    if _peak_hold else
+                    f"house sink held — {getattr(_house_v, 'reason', '')}")
+            _code = RC.BATTERY_PEAK_HOLD if _peak_hold else RC.BATTERY_HOUSE_HELD
             _stop = reserve_stops_peak_cover(view)
             if _stop is not None and cover_for_peak_w(
                     _allowed, max(0.0, float(view.home_consumption_w or 0.0)),
@@ -903,7 +1121,8 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                     f"rest of this quarter hour, so the pack covers "
                     f"{_cover_w:.0f} W"
                 )
-                _code = RC.BATTERY_HOUSE_HELD_PEAK
+                _code = (RC.BATTERY_PEAK_HOLD_COVER if _peak_hold
+                         else RC.BATTERY_HOUSE_HELD_PEAK)
             return BatteryDecision(
                 battery_id=rt.battery_id, intent=BatteryIntent.LIMIT_DISCHARGE,
                 discharge_limit_w=_cover_w,
@@ -1046,7 +1265,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             if not _assist_ok:
                 # (#1066) The permission alone decides here — name it, not
                 # a surplus or SOC comparison that did not choose (#983).
-                why = "ev plugged in + this battery may not feed the car (may_assist_ev off)"
+                why = "ev plugged in + no connected charger lets the battery help its car"
                 code = RC.BATTERY_CAR_NOT_ALLOWED
             elif not getattr(f, "battery_soc_known", True):
                 # (#983) ``below_buffer`` is a disjunction, and the unread

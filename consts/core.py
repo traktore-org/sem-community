@@ -102,6 +102,14 @@ CAPABILITY_MISS_CONFIRM_READS: Final = 6
 CAPABILITY_MISS_HOLD_S: Final = 600.0
 BATTERY_POWER_PLAUSIBLE_MAX_W: Final = 100_000.0  # no home battery; 22.8 MW was 2 000x the hardware
 
+# Sanity ceiling for one day of a metered category (#628). Solar, battery and
+# EV have physical bounds to check against (kWp × 16 h, 3 × the battery size,
+# chargers × amps × 24 h — see ``EnergyCalculator._daily_ceiling``); grid does
+# not, so this is a pure unit-error trap — a Wh register read as kWh is 1000×
+# out. No residential install imports or exports 1 MWh in a day. (#1295) The
+# store's bound on a year's row is 366 days of it.
+MAX_PLAUSIBLE_DAILY_KWH: Final = 1000.0
+
 # (#988) How much energy must be leaving the house with no source other than
 # the sun before a solar reading of 0 W is refused as a measurement. The
 # Huawei feed on the reference install drops ~273 times a day and only some
@@ -231,7 +239,7 @@ DEFAULT_SESSION_LIMIT: Final = 10  # kWh per session during hysteresis
 # ============================================
 # TIME SCHEDULES
 # ============================================
-DEFAULT_NIGHT_EARLIEST_START: Final = 20.5  # 20:30 — floor: night mode never starts before this (hours as float)
+DEFAULT_NIGHT_START_OFFSET_MIN: Final = 30  # minutes after sunset the night window opens (0..400)
 DEFAULT_NIGHT_LATEST_END: Final = 7.0      # 07:00 — ceiling: night mode always ends by this (hours as float)
 DEFAULT_DAILY_RESET: Final = "00:00"
 DEFAULT_DAILY_ENERGY_OFFSET: Final = "07:00"  # Daily energy reset time (handles night charging across midnight)
@@ -367,6 +375,9 @@ DEFAULT_HEAT_PUMP_PRIORITY: Final = 4
 DEFAULT_HEAT_PUMP_MIN_POWER: Final = 2000  # Watts
 DEFAULT_HEAT_PUMP_BOOST_OFFSET: Final = 2.0  # Degrees
 DEFAULT_HEAT_PUMP_FORCE_ON_THRESHOLD: Final = 5000  # Watts
+# (#1081) A typical air-source heat pump's seasonal average; a flat
+# number until a user enters their own — a real curve is a later part.
+DEFAULT_HEAT_PUMP_COP: Final = 3.0
 
 # Hot water settings
 DEFAULT_HOT_WATER_ENABLED: Final = False

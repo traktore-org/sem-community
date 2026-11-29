@@ -14,8 +14,13 @@ import logging
 from typing import Optional
 
 from ..charger_types import BatteryIntent, ExportIntent
-from ..power_control import async_write_power_setpoint_verbose
+from ..power_control import (
+    async_write_power_setpoint_verbose,
+    prepare_power_setpoint,
+)
 from .base import BatteryControlAdapter
+from .charge_select import select_setup
+from .hold_select import SETTLING, SelectHold, hold_setup
 from ...utils.select_option import listed_option
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,6 +45,14 @@ class _StrategyOption:
 
     def __set__(self, obj, value) -> None:
         setattr(obj, self._raw, value)
+
+
+def _charge_message(what: str, status) -> str:
+    """(#1377) The charge path's last answer, for the diagnostics."""
+    try:
+        return f"{what}: {status.status.value} — {status.message}"
+    except AttributeError:
+        return f"{what}: {status!r}"
 
 
 class GenericBatteryAdapter(BatteryControlAdapter):
@@ -122,6 +135,11 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             self._charge_adapter = GenericChargeAdapter(hass, config)
         except Exception:  # noqa: BLE001
             self._charge_adapter = None
+        # (#1362) a battery held through a select (no discharge-limit number)
+        self._hold = SelectHold(hass, config)
+        # (#1362) the hold reads and leaves the charge source through the
+        # charge's own memory of SEM's put-backs
+        self._hold.source_view = self._charge_adapter
         # #531: adopt a stranded API strategy left by a prior instance.
         self._detect_stranded_strategy()
 
@@ -432,10 +450,28 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         return self._max_discharge_w
 
     @property
+    def charge_refused(self) -> bool:
+        """(#1346) The inverter did not take the charge command lately: the
+        plan leaves this pack's charge out and says why."""
+        if self._hold_wired() and self._hold.refused:    # (#1362) no mode, no charge
+            return True
+        return bool(getattr(self._charge_adapter, "charge_refused", False))
+
+    @property
+    def charge_target_unset(self) -> bool:
+        """(#1413) SEM gave up a charge lately because it could not set the
+        charge target: the plan leaves this pack's charge out and says why."""
+        return getattr(self._charge_adapter, "charge_target_unset", False) is True
+
+    @property
     def supports_forced_charge(self) -> bool:
         # A bidirectional setpoint can charge via a negative value on the
         # same entity — no charge switch needed (#523, Sessy).
         if self._setpoint_bidirectional and self._force_discharge_entity:
+            return True
+        # (#1346) a grid charge set by a select: no target entity needed,
+        # SEM ends it itself (the plan's target or block end)
+        if select_setup(self._config):
             return True
         return bool(self._force_charge_switch and self._target_soc_entity)
 
@@ -459,6 +495,11 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             "number", "set_value", {"entity_id": ent, "value": w})
         self._last_export_limit_w = w
         self._last_export_intent = ExportIntent.LIMIT
+
+    def export_control_wired(self) -> bool:
+        """(#1183) Only a writable number can cut export here."""
+        ent = str(self._config.get("export_limit_entity", "") or "")
+        return ent.startswith("number.")
 
     def export_release_recipe(self):
         ent = str(self._config.get("export_limit_entity", "") or "")
@@ -506,6 +547,16 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 "data": {"entity_id": ent, "value": value}, "why": None}
 
     async def command_normal(self) -> None:
+        # (#1181) Off and the unload hand-back come here: only the stop turns
+        # the charge switch off, so a forced charge SEM started stops first.
+        # A failed stop records no NORMAL; the rest still goes out.
+        stopped = await self._stop_own_charge()
+        stopped = await self._release_hold() and stopped    # (#1362)
+        # (#1346) the block is over: a select that refused may be asked
+        # again in the next block (at most two writes each)
+        _ca = self._charge_adapter
+        if _ca is not None and not getattr(_ca, "_active", False) and hasattr(_ca, "_forget_attempt"):
+            _ca._forget_attempt()
         await self._zero_setpoint()  # #523 mutual exclusion (#1005)
         # AC-coupled (Sessy): self-consumption is its OWN power strategy
         # (``nom`` = zero-on-meter), NOT the setpoint. Actively set it so a
@@ -516,9 +567,17 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         await self._set_strategy(self._strategy_self_consume)
         await self._apply_discharge_limit(self._max_discharge_w)
         self._clear_no_limit_error()                    # (#1066)
-        self._last_intent = BatteryIntent.NORMAL
+        if stopped:
+            self._last_intent = BatteryIntent.NORMAL
 
     async def command_off(self) -> None:
+        self._hand_back = True          # (#1362) Off never waits to release
+        try:
+            await self._command_off()
+        finally:
+            self._hand_back = False
+
+    async def _command_off(self) -> None:
         """#523 (Rien): a Sessy in 'Off' should sit IDLE (no charge/discharge),
         not self-consume and not stay in ``eco``. Set the idle power strategy
         and zero the setpoint, then stay silent (one-shot like the base). A
@@ -529,15 +588,23 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if not self._strategy_entity:
             await super().command_off()
             return
+        # (#1181) idle means no grid charge of SEM's either; a stop that
+        # failed records no OFF, so the next cycle tries again
+        stopped = await self._stop_own_charge()
+        stopped = await self._release_hold() and stopped    # (#1362)
         await self._zero_setpoint()  # (#1005)
         await self._set_strategy(self._strategy_off)
         # (#1175) Hands off means no limit of SEM's left behind either.
         await self._hand_back_own_limit()
-        self._last_intent = BatteryIntent.OFF
+        if stopped:
+            self._last_intent = BatteryIntent.OFF
 
     async def command_limit_discharge(self, watts: float) -> None:
         await self._zero_setpoint()  # #523 mutual exclusion (#1005)
         await self._set_strategy(self._strategy_self_consume)
+        if self._hold_wired():                          # (#1362)
+            await self._limit_by_hold(watts)
+            return
         if self._discharge_limit_unwritable():          # (#1066)
             self._last_intent = BatteryIntent.LIMIT_DISCHARGE
             return
@@ -546,6 +613,85 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             self._last_intent = BatteryIntent.LIMIT_DISCHARGE
             return
         await self._apply_discharge_limit(watts)
+        self._last_intent = BatteryIntent.LIMIT_DISCHARGE
+
+    def discharge_limit_gap(self, watts: float) -> "Optional[str]":
+        """(#1427) The base rule, after the hold: a select holds the battery
+        at 0 W and caps nothing above it (:meth:`_limit_by_hold`), and a
+        hold the inverter refused lately is not tried."""
+        if self._hold_wired():
+            if watts > 0:
+                return self.NO_PARTIAL_HOLD_ERROR
+            if self.hold_refused:
+                return (f"{self.HOLD_ERROR}: "
+                        f"{self._hold.refused_text(hold_setup(self._config)[0])}")
+            return None
+        return super().discharge_limit_gap(watts)
+
+    # ── (#1362) a hold through a select ──────────────────────────────
+    def _hold_wired(self) -> bool:
+        """The select holds the battery only where no discharge-limit number
+        exists: that number is the better control."""
+        return (not self._discharge_control_entity
+                and hold_setup(self._config) is not None)
+
+    @property
+    def hold_active(self) -> bool:
+        """SEM holds this battery through the select and has not put it
+        back: the unload hand-back must release it."""
+        return self._hold.active
+
+    async def async_adopt_hold(self, observer: bool = False) -> None:
+        """Before the decisions: take over a hold of the last lifetime, or
+        put back one whose setting was cleared (reads only in observer)."""
+        await self._hold.restore_orphan(observer)
+        await self._hold.adopt()
+        if observer:
+            # (#1427) the list must not show a hold the inverter refused
+            await self._hold.read_refusal()
+
+    @property
+    def hold_refused(self) -> bool:
+        """The inverter did not keep SEM's hold lately: none is tried for
+        24 h, and nothing may count a battery as held."""
+        return self._hold.refused
+
+    async def _release_hold(self, urgent: "bool | None" = None) -> bool:
+        """Put the select back. False: it is still held (``last_error``).
+        Off and the unload hand-back never wait for the minimum hold."""
+        err = await self._hold.release(
+            self._hand_back if urgent is None else urgent)
+        if err is None:
+            self._charge_took_hold = False              # (#1362)
+            self._clear_hold_error()
+            return True
+        if err != SETTLING:
+            self._last_error = f"{self.HOLD_ERROR}: {err}"
+        return False
+
+    def _clear_hold_error(self) -> None:
+        if str(self._last_error or "").startswith(self.HOLD_ERROR):
+            self._last_error = None
+
+    async def _limit_by_hold(self, watts: float) -> None:
+        """A select holds or releases; it cannot cap. Hold only for 0 W.
+        Any other limit releases the hold and says SEM cannot cap."""
+        if watts > 0:
+            if await self._release_hold(urgent=False):
+                self._last_discharge_limit_w = -1.0
+                self._last_error = self.NO_PARTIAL_HOLD_ERROR
+                self._last_intent = BatteryIntent.LIMIT_DISCHARGE
+            return
+        err = await self._hold.hold(self._pack_w)
+        if err == SETTLING:
+            return
+        if err is not None:
+            self._last_discharge_limit_w = -1.0
+            self._last_error = f"{self.HOLD_ERROR}: {err}"
+        else:
+            self._last_discharge_limit_w = 0.0
+            self._clear_no_limit_error()
+            self._clear_hold_error()
         self._last_intent = BatteryIntent.LIMIT_DISCHARGE
 
     async def command_force_charge(
@@ -578,6 +724,14 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 "command_force_charge ignored",
             )
             return
+        # (#1362) Some inverters charge from the grid only in one mode, the
+        # mode where the house runs from the grid and the battery does not
+        # give: the hold option. With a hold select set, the charge waits
+        # until the select shows it, and goes out only then. A mode that
+        # cannot be set means no charge, said, never a charge counted that
+        # the inverter cannot make.
+        if not await self._hold_for_charge():
+            return
         from .force_charge import ChargeCommand, ChargeCommandStatus
         cmd = ChargeCommand(
             target_soc=target_soc,
@@ -585,12 +739,61 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             duration_minutes=duration_min,
         )
         status = await self._charge_adapter.start_forced_charge(cmd)
+        self._last_charge_message = _charge_message("start", status)  # (#1377)
         if status.status is ChargeCommandStatus.FAILED:
             self._last_error = f"start_forced_charge failed: {status.message}"
             # _last_intent intentionally NOT updated — retry next cycle (#589)
+            if (select_setup(self._config)
+                    and not self._charge_adapter.is_active):
+                # (#1346) a select that refused or flipped back: an earlier
+                # write left FORCE_CHARGE here, and nothing may count it
+                self._last_intent = None
+            if self._charge_took_hold:                  # (#1362) no charge: give it back
+                await self._release_hold(urgent=True)
         else:
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_CHARGE
+
+    #: (#1362) the select went to the hold option for a grid charge (it did
+    #: not show it before): a charge that does not start gives it back
+    _charge_took_hold = False
+
+    async def _hold_for_charge(self) -> bool:
+        """(#1362) Put the hold select on its option for a grid charge. True:
+        the charge may go out (no hold select, or it shows the option). False:
+        no charge this cycle — the select is on its way (the charge starts
+        when it shows), or it cannot be set (``last_error`` says why and
+        nothing counts a charge). The hold's discharge watch does not judge
+        a charge start."""
+        if not self._hold_wired():
+            return True
+        was_held = self._hold.active
+        err = await self._hold.hold(None, for_charge=True)
+        if self._hold.active and not was_held:
+            self._charge_took_hold = True
+        if err == SETTLING:
+            return False
+        if err is not None:
+            # Each hold error already left the select right: a refusal put it
+            # back, a hand change is the user's, the rest wrote nothing. No
+            # reset here, or the next cycle would write the mode again.
+            if not self._hold.active:
+                self._charge_took_hold = False
+            if self._last_intent is BatteryIntent.FORCE_CHARGE:
+                # a charge that was running loses its mode: stop it, so the
+                # charge source goes back and nothing counts a charge
+                try:
+                    await self._charge_adapter.stop_forced_charge()
+                except Exception:  # noqa: BLE001 — best effort, said below
+                    _LOGGER.debug("charge stop after a lost mode", exc_info=True)
+                self._last_intent = None
+            self._last_error = (f"{self.HOLD_ERROR}: {err} — no grid charge "
+                                "without that mode")
+            return False
+        if not self._hold.shows():          # written, not shown yet: wait
+            return False
+        self._clear_hold_error()
+        return True
 
     async def command_stop_force_charge(self) -> None:
         if self._force_charge_already_stopped():
@@ -601,6 +804,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if self._charge_adapter is not None:
             from .force_charge import ChargeCommandStatus
             status = await self._charge_adapter.stop_forced_charge()
+            self._last_charge_message = _charge_message("stop", status)  # (#1377)
             # #757 honest retry: a failed stop must not record the intent, or
             # the guard above would suppress the retry (#589 class 4).
             if status.status is ChargeCommandStatus.FAILED:
@@ -619,16 +823,32 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if not self._discharge_control_entity:
             self._last_discharge_limit_w = watts
             return
+        if self._percent_limit_unwritable():            # (#1158)
+            return
+        # (#1158) What the control can SAY for these watts: a percent
+        # control takes whole steps inside its own range, so 0 W on a
+        # 1–100 % register is 1 %. The read-back is judged against that.
+        prepared = prepare_power_setpoint(
+            self._hass, self._discharge_control_entity, watts,
+            percent_of_w=self._percent_base_w)
         ok, wrote = await async_write_power_setpoint_verbose(
             self._hass,
             self._discharge_control_entity,
             watts,
             context="Generic battery discharge limit",
             force=force,
+            percent_of_w=self._percent_base_w,
         )
         if ok:
-            self._last_discharge_limit_w = watts
+            sent_w = (prepared.value * prepared.scale_to_watts
+                      if prepared is not None else watts)
+            # (#1158) The limit IN FORCE is what the control was sent, not
+            # what was asked: a 1–100 % control asked for 0 W still lets
+            # 1 % through. Recorded and said as that — the pack is held
+            # down to N W, it is not kept out.
+            self._last_discharge_limit_w = sent_w
+            self._note_limit_floor(watts, sent_w)
             if wrote:
                 # only a write that went OUT is judged; the same-value skip
                 # is not a write and must not re-arm the grace (06.09 audit)
-                self._note_pending_write(self._discharge_control_entity, watts)
+                self._note_pending_write(self._discharge_control_entity, sent_w)

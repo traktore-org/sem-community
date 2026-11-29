@@ -37,6 +37,15 @@ CHARGER_PLAN_WAIT = "charger_plan_wait"
 CHARGER_PLAN_WAIT_UNTIL = "charger_plan_wait_until"
 CHARGER_DEADLINE = "charger_deadline"
 CHARGER_TOP_UP = "charger_top_up"
+#: (#1411) a thin sun hour: the spare sun plus the grid for the rest
+CHARGER_SUN_PLUS_GRID = "charger_sun_plus_grid"
+# (#1440) the thin-sun rule said no in a planned sun + grid block: why
+CHARGER_THIN_SUN_BATTERY = "charger_thin_sun_battery"
+CHARGER_THIN_SUN_BATTERY_PAYS = "charger_thin_sun_battery_pays"
+CHARGER_THIN_SUN_LATER = "charger_thin_sun_later"
+CHARGER_THIN_SUN_SUN_LATER = "charger_thin_sun_sun_later"
+CHARGER_THIN_SUN_PEAK = "charger_thin_sun_peak"
+CHARGER_THIN_SUN_UNKNOWN = "charger_thin_sun_unknown"
 CHARGER_NO_NIGHT = "charger_no_night"
 CHARGER_PEAK_PAUSE = "charger_peak_pause"
 CHARGER_PEAK_SLOW = "charger_peak_slow"
@@ -54,6 +63,10 @@ CHARGER_GRID_EVENT = "charger_grid_event"
 CHARGER_STOP_NOW = "charger_stop_now"
 CHARGER_RAMP = "charger_ramp"
 CHARGER_HOLD_STEADY = "charger_hold_steady"
+CHARGER_PLAN_OVERRIDE_STOP = "charger_plan_override_stop"
+CHARGER_PLAN_OVERRIDE_RUN = "charger_plan_override_run"
+# (#1391) another party steers this charger; SEM yields and sends nothing
+CHARGER_YIELDED = "charger_yielded"
 
 # ── batteries ────────────────────────────────────────────────────────
 BATTERY_OFF = "battery_off"
@@ -73,8 +86,12 @@ BATTERY_FEEDS_CAR = "battery_feeds_car"
 BATTERY_HOUSE_HELD = "battery_house_held"
 BATTERY_HOUSE_HELD_PEAK = "battery_house_held_peak"
 BATTERY_HOUSE_BLIND = "battery_house_blind"
+BATTERY_PEAK_HOLD = "battery_peak_hold"
+BATTERY_PEAK_HOLD_COVER = "battery_peak_hold_cover"
 BATTERY_CAR_NOT_ALLOWED = "battery_car_not_allowed"
 BATTERY_CAR_LEVEL_UNKNOWN = "battery_car_level_unknown"
+# (#1321) the card words this when the car level is known after all
+BATTERY_CAR_LEVEL_KNOWN = "battery_car_level_known"
 BATTERY_CAR_BELOW_FLOOR = "battery_car_below_floor"
 BATTERY_CAR_BELOW_RESERVE = "battery_car_below_reserve"
 BATTERY_CAR_LOW_SUN = "battery_car_low_sun"
@@ -85,6 +102,13 @@ BATTERY_END_CHARGE = "battery_end_charge"
 BATTERY_END_SELL = "battery_end_sell"
 BATTERY_CHARGE_NO_ROOM = "battery_charge_no_room"
 BATTERY_CHARGE_SLOWED = "battery_charge_slowed"
+# (#1413) the start was asked and the adapter says it is not on: the row
+# says so, never the reason the charge or sale was asked for
+BATTERY_CHARGE_NOT_STARTED = "battery_charge_not_started"
+BATTERY_SELL_NOT_STARTED = "battery_sell_not_started"
+# (#1427) a limit was asked and this battery has no way to cap it: the
+# row says SEM cannot, never that it limits
+BATTERY_NO_LIMIT = "battery_no_limit"
 
 # ── loads ────────────────────────────────────────────────────────────
 # The first values predate the catalogue (#1084) and keep their spelling:
@@ -115,6 +139,51 @@ LOAD_DAILY_MAX = "daily_max"
 LOAD_STOP_CONDITION = "stop_condition"
 LOAD_PLAN_WAIT = "plan_wait"
 LOAD_NO_SOURCE = "no_source"
+# (#1321) the card words these when the same decision is only held ("stays off"), not made now
+LOAD_NO_SOURCE_HELD = "no_source_held"
+LOAD_PEAK_SHED_HELD = "peak_shed_held"
+LOAD_PHASE_GUARD_HELD = "phase_guard_held"
+LOAD_SURPLUS_SHORT_HELD = "surplus_short_held"
+# (#1102) the heater ladder: each rung names itself
+LOAD_COMFORT_FLOOR = "comfort_floor"
+# (#1344) too cold while the house is away: back above the limit, no further
+LOAD_COMFORT_FLOOR_AWAY = "comfort_floor_away"
+LOAD_COMFORT_GOAL = "comfort_goal"
+# (#1349) Keep at reached at night from the house battery, not bought
+LOAD_COMFORT_GOAL_BATTERY = "comfort_goal_battery"
+# (#1349) it would heat from the house battery, but the battery is at its reserve
+LOAD_BATTERY_RESERVE = "battery_reserve"
+# (#1081) why a device asked the plan for nothing — the plan's coverage notes
+LOAD_NOASK_MODE = "comfort_mode"
+LOAD_NOASK_AWAY = "comfort_away"
+LOAD_NOASK_NO_BAND = "comfort_no_band"
+LOAD_NOASK_BAND_WRONG = "comfort_band_wrong"
+LOAD_NOASK_NO_READING = "comfort_no_room_reading"
+LOAD_NOASK_TOO_COLD = "comfort_too_cold"
+LOAD_NOASK_SOLAR_ONLY = "comfort_solar_only"
+LOAD_NOASK_WARM = "comfort_warm"
+LOAD_NOASK_NOT_FAR = "comfort_not_far"
+LOAD_NOASK_NO_MIN_RUNTIME = "load_no_min_runtime"
+LOAD_LEGIONELLA = "legionella"
+# (#1321) the user's one-off on a load: run now / not now
+LOAD_OVERRIDE_RUN = "load_override_run"
+LOAD_OVERRIDE_STOP = "load_override_stop"
+# (#1369) the Legionella run started early, in a sunny hour
+LOAD_LEGIONELLA_EARLY = "legionella_early"
+# (#1335) a stop or a no-start says its own cause, never a start's sentence
+LOAD_LEGIONELLA_END = "legionella_end"
+LOAD_AT_TARGET = "at_target"
+LOAD_NO_READING = "no_reading"
+LOAD_DISABLED = "disabled"
+# (#1335) on only: a stop for a short pool is due, the minimum run holds it
+LOAD_MIN_RUN_HOLD = "min_run_hold"
+# (#1323) a heat pump stepped down for a shortfall: grid power bought in an
+# expensive hour, or the peak limit near
+LOAD_STEP_DOWN_PRICE = "step_down_price"
+LOAD_STEP_DOWN_PEAK = "step_down_peak"
+LOAD_STEP_DOWN_END = "step_down_end"
+# (#1323) a unit that picks heat or cool has no outdoor reading to pick from
+LOAD_NO_SEASON = "no_season"
 
 # ── the grid export limit (#1090) ────────────────────────────────────
 EXPORT_NEGATIVE_PRICE = "export_negative_price"
@@ -127,8 +196,11 @@ EXPORT_PRICE_UNKNOWN = "export_price_unknown"
 #: takes none.
 PARAMS: Dict[str, Tuple[str, ...]] = {
     CHARGER_PLAN_WAIT_UNTIL: ("time",),
+    CHARGER_PLAN_OVERRIDE_STOP: ("time",),
+    CHARGER_PLAN_OVERRIDE_RUN: ("time",),
     BATTERY_FEEDS_CAR: ("floor",),
     BATTERY_CAR_BELOW_FLOOR: ("floor",),
+    BATTERY_CAR_LEVEL_KNOWN: ("soc",),
     EXPORT_NOT_WORTH: ("value", "threshold"),
 }
 

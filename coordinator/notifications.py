@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Dict, Any, Optional
+from typing import Callable, Dict, Any, Mapping, Optional
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 
+from . import repair_issues as _ri
+from .dual_phase_guard import NO_READING_YET
 from ..const import (
     DOMAIN,
     ChargingState,
@@ -33,6 +35,7 @@ _LOGGER = logging.getLogger(__name__)
 _COOLDOWN_STATES = {
     ChargingState.SOLAR_CHARGING_ACTIVE,
     ChargingState.SOLAR_SUPER_CHARGING,
+    ChargingState.SOLAR_FULL_POWER,     # (#1403)
     ChargingState.SOLAR_IDLE,
     ChargingState.SOLAR_MIN_PV,
 }
@@ -58,6 +61,92 @@ _HINT_DEFAULTS = {
         " · {ev} kWh into the car · {cost:.2f} {currency}."),
     "hint_msg_weekly_co2": "Your solar avoided {co2} kg of CO₂ this week.",
 }
+
+
+# Charger display services SEM finds by name, in the order it tries them.
+_DISPLAY_PATTERNS = (
+    "keba_display", "keba",
+    "easee", "wallbox", "goecharger", "go_echarger",
+    "ocpp", "openevse", "zaptec",
+)
+
+
+def _display_token(service: str) -> Optional[str]:
+    """The integration a display service is named for: the pattern it
+    matches, without a ``_display`` suffix and without underscores. None
+    when the name matches no display pattern."""
+    name = (service or "").lower()
+    for pattern in _DISPLAY_PATTERNS:
+        if pattern in name:
+            return pattern.replace("_display", "").replace("_", "")
+    return None
+
+
+def display_owner(service: str,
+                  identities: Mapping[str, frozenset]) -> Optional[str]:
+    """(#1404) The one charger a display service belongs to, or None.
+
+    ``identities`` maps each charger id to the names of its integrations
+    (its service domain and the platform of each entity it is built from).
+    With one charger, the display is that charger's, as it always was.
+    With more, the display belongs to the one charger whose integration
+    the service is named for. Two such chargers, or none: SEM cannot tell
+    whose display it is, and sends no charger's notice there. Before, every
+    charger's notice went to the first display found, so charger B's state
+    showed on charger A's display.
+    """
+    if len(identities) == 1:
+        return next(iter(identities))
+    token = _display_token(service)
+    if token is None:
+        return None
+    owners = [
+        cid for cid, names in identities.items()
+        if any(token in str(n).lower().replace("_", "") for n in names or ())
+    ]
+    return owners[0] if len(owners) == 1 else None
+
+
+_GUARD_LANES = ("grid", "inverter")
+_GUARD_PHASES = ("l1", "l2", "l3")
+
+
+def _reason_parts(reason: str) -> list:
+    return [piece.strip() for piece in reason.split(",")]
+
+
+def _over_limit_parts(snapshot: Dict[str, Any], reason: str) -> list:
+    """(#1315) ``lane:phase:over_limit`` for every phase measured over its
+    limit. Read from the phase entries, which the enforcer never rewrites,
+    and from the stop reason."""
+    parts = [
+        f"{lane}:{phase}:over_limit"
+        for lane in _GUARD_LANES
+        if isinstance(snapshot.get(lane), dict)
+        for phase in _GUARD_PHASES
+        if isinstance(snapshot[lane].get(phase), dict)
+        and snapshot[lane][phase].get("reason") == "over_limit"
+    ]
+    parts += [
+        part for part in _reason_parts(reason)
+        if part.endswith(":over_limit") and part not in parts
+    ]
+    return parts
+
+
+def _no_reading_yet(reason: str) -> bool:
+    """(#1315) True when every part of the stop reason is a phase with no
+    reading yet. A config error or a bad value is a fault, not a wait."""
+    for part in _reason_parts(reason):
+        bits = part.split(":", 2)
+        if (
+            len(bits) != 3
+            or bits[0] not in _GUARD_LANES
+            or bits[1] not in _GUARD_PHASES
+            or bits[2] not in NO_READING_YET
+        ):
+            return False
+    return True
 
 
 class NotificationManager:
@@ -90,6 +179,12 @@ class NotificationManager:
         self._charger_notify_checked: bool = False
         self._charger_notify_available: bool = True
         self._charger_notify_service: str = ""
+        self._charger_notify_services: list = []
+        # (#1404) Each charger's integration names, from the coordinator,
+        # which knows the chargers. Empty: no charger list to tie a display
+        # to, so the first display found takes every notice (as before).
+        self.charger_identities: Callable[[], Mapping[str, frozenset]] = dict
+        self._display_unowned_logged: set = set()
         self._mobile_service_checked: bool = False
         self._mobile_service_available: bool = True
         self._mobile_service_name: str = ""
@@ -98,6 +193,11 @@ class NotificationManager:
         # Independent from EV connection state: the phase guard watches the
         # electrical installation even when every charger is idle or disabled.
         self._last_phase_guard_alert_state: Optional[str] = None
+        # (#1315) Whether the guard has had a full reading since start, and
+        # since when it has waited for the meter to load.
+        self._phase_guard_had_reading: bool = False
+        self._phase_guard_wait_since: Optional[float] = None
+        self._phase_guard_lost_since: Optional[float] = None
 
     # ──────────────────────────────────────────────────────────────────
     # v1.6.8-compat shims for flap-suppression fields. Reads/writes
@@ -205,14 +305,17 @@ class NotificationManager:
         if messages.get("mobile") or messages.get("charger"):
             self.hass.bus.async_fire(f"{DOMAIN}_notification", {
                 "state": new_state,
-                "message": messages.get("mobile") or messages.get("keba", ""),
+                # (#1403) the charger text's key is "charger"; "keba" was
+                # never set, so a charger-only state fired an empty message.
+                "message": messages.get("mobile") or messages.get("charger", ""),
                 "category": "charging",
                 "charger_id": charger_id,
                 "charger_name": charger_name,
             })
 
         if keba_enabled and messages.get("charger"):
-            await self._send_charger_notification(messages["charger"])
+            await self._send_charger_notification(
+                messages["charger"], charger_id=charger_id)
 
         if mobile_enabled and messages.get("mobile"):
             elapsed = time.monotonic() - self._last_mobile_time
@@ -228,40 +331,89 @@ class NotificationManager:
                     group="sem_charging",
                 )
 
-    async def _send_charger_notification(self, message: str) -> None:
+    async def _send_charger_notification(
+        self, message: str, *, charger_id: Optional[str] = None,
+    ) -> None:
         """Send notification to EV charger display.
 
         Supports any charger that exposes a notify.* service (KEBA, Easee,
         Wallbox, etc.). Auto-detects available charger notification services.
         Falls back gracefully if none available.
-        """
-        if not self._charger_notify_checked:
-            self._charger_notify_checked = True
-            # Try configured service, then auto-detect from available notify services
-            # charger_notification_service and keba_notification_service were never set via UI
-            service = self._auto_detect_charger_notify_service()
-            self._charger_notify_service = service
-            self._charger_notify_available = bool(service) and self.hass.services.has_service("notify", service)
-            if not self._charger_notify_available:
-                _LOGGER.info("No charger notification service available")
-            else:
-                _LOGGER.info("Using charger notification service: notify.%s", service)
 
-        if not self._charger_notify_available:
+        (#1404) ``charger_id`` names the charger the message is about. It
+        goes only to that charger's display (``display_owner``).
+        """
+        services = self._display_services()
+        if not services:
+            return
+        service = self._display_for(services, charger_id)
+        if service is None:
+            # Once per charger at INFO: a display that goes quiet says why.
+            if charger_id not in self._display_unowned_logged:
+                self._display_unowned_logged.add(charger_id)
+                _LOGGER.info(
+                    "Charger %s has no display of its own among %s; its "
+                    "notices are not shown on a display (#1404)",
+                    charger_id or "(none)",
+                    ", ".join(f"notify.{s}" for s in services))
             return
 
         try:
             service_data: dict = {"message": message}
             # KEBA-specific: display timing parameters
-            if "keba" in self._charger_notify_service:
+            if "keba" in service:
                 service_data["data"] = {"min_time": 3, "max_time": 10}
 
             await self.hass.services.async_call(
-                "notify", self._charger_notify_service, service_data,
+                "notify", service, service_data,
             )
             _LOGGER.debug("Sent charger notification: %s", message)
         except Exception as e:
             _LOGGER.warning("Failed to send charger notification: %s", e)
+
+    def _display_services(self) -> list:
+        """Every charger display service found, checked once per session."""
+        if not self._charger_notify_checked:
+            self._charger_notify_checked = True
+            # Try configured service, then auto-detect from available notify services
+            # charger_notification_service and keba_notification_service were never set via UI
+            self._charger_notify_services = [
+                s for s in self._detect_charger_notify_services()
+                if self.hass.services.has_service("notify", s)
+            ]
+            self._charger_notify_service = (
+                self._charger_notify_services[0]
+                if self._charger_notify_services else "")
+            self._charger_notify_available = bool(self._charger_notify_services)
+            if not self._charger_notify_available:
+                _LOGGER.info("No charger notification service available")
+            else:
+                _LOGGER.info("Using charger notification service(s): %s",
+                             ", ".join(f"notify.{s}" for s in self._charger_notify_services))
+
+        if not self._charger_notify_available:
+            return []
+        if self._charger_notify_services:
+            return list(self._charger_notify_services)
+        return [self._charger_notify_service] if self._charger_notify_service else []
+
+    def _display_for(self, services: list, charger_id: Optional[str]) -> Optional[str]:
+        """(#1404) The display a notice about ``charger_id`` goes to."""
+        try:
+            identities = dict(self.charger_identities() or {})
+        except Exception:  # noqa: BLE001 — never break a notice over this
+            _LOGGER.debug("charger identities unreadable", exc_info=True)
+            identities = {}
+        if not identities:
+            return services[0]
+        if charger_id is None:
+            # A notice about no charger: only a home with one charger can
+            # say whose display it is.
+            return services[0] if len(identities) == 1 else None
+        for service in services:
+            if display_owner(service, identities) == charger_id:
+                return service
+        return None
 
     def _auto_detect_charger_notify_service(self) -> str:
         """Auto-detect charger notification service from available notify services.
@@ -269,20 +421,21 @@ class NotificationManager:
         Checks for known charger display services: KEBA, Easee, Wallbox, etc.
         Returns the first match or empty string if none found.
         """
-        charger_patterns = [
-            "keba_display", "keba",
-            "easee", "wallbox", "goecharger", "go_echarger",
-            "ocpp", "openevse", "zaptec",
-        ]
+        found = self._detect_charger_notify_services()
+        return found[0] if found else ""
+
+    def _detect_charger_notify_services(self) -> list:
+        """Every notify service named like a charger display, in pattern order."""
+        out: list = []
         try:
             services = self.hass.services.async_services().get("notify", {})
-            for pattern in charger_patterns:
+            for pattern in _DISPLAY_PATTERNS:
                 for service_name in services:
-                    if pattern in service_name.lower():
-                        return service_name
+                    if pattern in service_name.lower() and service_name not in out:
+                        out.append(service_name)
         except Exception:
             pass
-        return ""
+        return out
 
     async def _send_mobile_notification(
         self,
@@ -361,6 +514,12 @@ class NotificationManager:
         except Exception as e:
             _LOGGER.debug("Failed to send notification: %s", e)
 
+    @staticmethod
+    def _without_soc(_t, key: str, default: str) -> str:
+        """The text with no percent: an unread level is not 0 % (#1288)."""
+        template = _t(key, default)
+        return template.replace(" {soc}%", "").replace("{soc}%", "").strip()
+
     def _get_notification_messages(
         self,
         state: str,
@@ -370,6 +529,7 @@ class NotificationManager:
         messages = {}
 
         battery_soc = data.get("battery_soc", 0)
+        soc_known = bool(data.get("battery_soc_known", True))
         calculated_current = data.get("calculated_current", 0)
         available_power = data.get("available_power", 0)
         ev_session_energy = data.get("ev_session_energy", 0)
@@ -402,9 +562,16 @@ class NotificationManager:
             messages["charger"] = _t("notif_charger_bat_solar",
                 "Bat+Sol: {current}A", current=calculated_current)
 
+        elif state == ChargingState.SOLAR_FULL_POWER:
+            # (#1403) Full current, from any source — it used to say
+            # "Bat+Sol". No amps: the fleet budget current is not this
+            # charger's.
+            messages["charger"] = _t("notif_charger_full_power", "Full power")
+
         elif state == ChargingState.SOLAR_PAUSE_LOW_BATTERY:
-            messages["charger"] = _t("notif_charger_pause_bat",
-                "Pause: Bat {soc}%", soc=battery_soc)
+            messages["charger"] = (
+                _t("notif_charger_pause_bat", "Pause: Bat {soc}%", soc=battery_soc) if soc_known
+                else self._without_soc(_t, "notif_charger_pause_bat", "Pause: Bat {soc}%"))
 
         elif state == ChargingState.SOLAR_TARGET_REACHED:
             messages["charger"] = _t("notif_charger_target", "Target reached")
@@ -413,8 +580,9 @@ class NotificationManager:
                 charged=daily_ev_energy, target=daily_ev_target)
 
         elif state == ChargingState.SOLAR_WAITING_BATTERY_PRIORITY:
-            messages["charger"] = _t("notif_charger_wait_bat",
-                "Wait: Bat {soc}%", soc=battery_soc)
+            messages["charger"] = (
+                _t("notif_charger_wait_bat", "Wait: Bat {soc}%", soc=battery_soc) if soc_known
+                else self._without_soc(_t, "notif_charger_wait_bat", "Wait: Bat {soc}%"))
 
         elif state == ChargingState.SOLAR_MIN_PV:
             messages["charger"] = _t("notif_charger_min_pv",
@@ -464,9 +632,13 @@ class NotificationManager:
         return messages
 
     async def notify_phase_guard_transition(
-        self, snapshot: Dict[str, Any], *, enabled: bool = True
+        self, snapshot: Dict[str, Any], *, enabled: bool = True,
+        now: Optional[float] = None,
     ) -> None:
         """Alert once on a phase-guard incident and once after safe re-arming."""
+        if isinstance(snapshot, dict) and snapshot.get("data_fresh"):
+            # (#1315) Counted while notices are off too: the meter has loaded.
+            self._phase_guard_had_reading = True
         if not enabled or not self.config.get(
             "phase_guard_notifications_enabled", True
         ):
@@ -477,21 +649,48 @@ class NotificationManager:
         if not isinstance(snapshot, dict):
             return
 
-        unsafe = not bool(snapshot.get("safe")) or not bool(
-            snapshot.get("data_fresh")
-        )
+        data_fresh = bool(snapshot.get("data_fresh"))
+        unsafe = not bool(snapshot.get("safe")) or not data_fresh
         read_only = bool(snapshot.get("read_only", False))
-        if unsafe:
-            state = (
-                "phase_guard_observer_warning"
-                if read_only
-                else "phase_guard_blocked"
-            )
-        elif self._last_phase_guard_alert_state == "phase_guard_blocked" and not bool(
-            snapshot.get("control_authorized", True)
+        reason = str(snapshot.get("stop_reason") or "unsafe phase reading")
+        over = _over_limit_parts(snapshot, reason)
+        # (#1315) Nothing was measured over the limit: a reading is missing.
+        no_reading = unsafe and not data_fresh and not over
+        if not no_reading:
+            self._phase_guard_lost_since = None
+        if (
+            no_reading
+            and not self._phase_guard_had_reading
+            and _no_reading_yet(reason)
+            and self._phase_guard_meter_loading(now)
         ):
+            # (#1315, class 86) After a restart the meter's integration is
+            # still loading, so every phase reads missing. That is not an
+            # incident. The guard still holds the chargers; only the notice
+            # waits.
+            return
+        if unsafe:
+            if not read_only:
+                state = "phase_guard_blocked"
+            elif not no_reading:
+                state = "phase_guard_observer_warning"
+            elif (
+                self._last_phase_guard_alert_state
+                == "phase_guard_observer_warning"
+                and self._phase_guard_lost_for(now)
+                < _ri.UNAVAILABLE_REPAIR_THRESHOLD_S
+            ):
+                # (#1315) The overload notice stays the open one while a
+                # reading drops out for a short time, so a sensor that flaps
+                # during an overload sends no notice each cycle.
+                return
+            else:
+                state = "phase_guard_observer_no_reading"
+        elif not read_only and not bool(snapshot.get("control_authorized", True)):
             # Keep an enforcing incident open throughout the recovery hold. The
-            # recovery notification means the active gate is actually armed again.
+            # recovery notification means the active gate is actually armed
+            # again — also after an observer notice, when enforcing was then
+            # switched on (#1315 review).
             return
         else:
             state = "phase_guard_normal"
@@ -507,9 +706,12 @@ class NotificationManager:
 
         from ..utils.translate import get_text
 
+        # (#1315) Name the phase that is over the limit, not the first one
+        # in the reason.
+        location = self._phase_guard_alert_location(
+            snapshot, over[0] if over else reason
+        )
         if state == "phase_guard_blocked":
-            reason = str(snapshot.get("stop_reason") or "unsafe phase reading")
-            location = self._phase_guard_alert_location(snapshot, reason)
             message = get_text(
                 self.hass,
                 "notif_phase_guard_blocked",
@@ -518,9 +720,17 @@ class NotificationManager:
                 reason=reason,
             )
             event_state = state
+        elif state == "phase_guard_observer_no_reading":
+            message = get_text(
+                self.hass,
+                "notif_phase_guard_observer_no_reading",
+                "Phase reading unavailable in Observer Mode at {location} "
+                "({reason}) — no action was taken.",
+                location=location,
+                reason=reason,
+            )
+            event_state = state
         elif state == "phase_guard_observer_warning":
-            reason = str(snapshot.get("stop_reason") or "unsafe phase reading")
-            location = self._phase_guard_alert_location(snapshot, reason)
             message = get_text(
                 self.hass,
                 "notif_phase_guard_observer_warning",
@@ -531,7 +741,13 @@ class NotificationManager:
             )
             event_state = state
         else:
-            if read_only:
+            if read_only and previous == "phase_guard_observer_no_reading":
+                message = get_text(
+                    self.hass,
+                    "notif_phase_guard_readings_back_observer",
+                    "Phase readings are back and within the limit.",
+                )
+            elif read_only:
                 message = get_text(
                     self.hass,
                     "notif_phase_guard_recovered_observer",
@@ -563,6 +779,24 @@ class NotificationManager:
                 channel=_CHANNEL_ALERTS,
                 group="sem_alerts",
             )
+
+    def _phase_guard_lost_for(self, now: Optional[float]) -> float:
+        """(#1315) Seconds a reading has been missing during an overload."""
+        now = time.monotonic() if now is None else now
+        if self._phase_guard_lost_since is None:
+            self._phase_guard_lost_since = now
+        return now - self._phase_guard_lost_since
+
+    def _phase_guard_meter_loading(self, now: Optional[float]) -> bool:
+        """(#1315, class 86) True while the phase meter may still be loading:
+        until Home Assistant runs, then UNAVAILABLE_REPAIR_THRESHOLD_S more."""
+        if getattr(self.hass, "state", None) is not CoreState.running:
+            self._phase_guard_wait_since = None
+            return True
+        now = time.monotonic() if now is None else now
+        if self._phase_guard_wait_since is None:
+            self._phase_guard_wait_since = now
+        return now - self._phase_guard_wait_since < _ri.UNAVAILABLE_REPAIR_THRESHOLD_S
 
     @classmethod
     def _phase_guard_alert_location(
@@ -641,13 +875,14 @@ class NotificationManager:
         })
 
         from ..utils.translate import get_text
+        from ..features.dashboard_generator import sem_dashboard_url
         await self._send_mobile_notification(
             get_text(self.hass, "notif_battery_full",
                 "Battery full ({soc:.0f}%) — surplus available for appliances or export.",
                 soc=soc),
             channel=_CHANNEL_ALERTS,
             group="sem_alerts",
-            actions=[{"action": "URI", "title": get_text(self.hass, "notif_open_dashboard", "Open Dashboard"), "uri": "/sem-dashboard/overview"}],
+            actions=[{"action": "URI", "title": get_text(self.hass, "notif_open_dashboard", "Open Dashboard"), "uri": sem_dashboard_url(self.hass)}],
         )
 
     async def notify_high_grid_import(self, power_w: float, peak_pct: float) -> None:
@@ -669,13 +904,14 @@ class NotificationManager:
         })
 
         from ..utils.translate import get_text
+        from ..features.dashboard_generator import sem_dashboard_url
         await self._send_mobile_notification(
             get_text(self.hass, "notif_high_grid_import",
                 "High grid import: {power_w:.0f}W ({peak_pct:.0f}% of peak limit). Consider reducing loads.",
                 power_w=power_w, peak_pct=peak_pct),
             channel=_CHANNEL_ALERTS,
             group="sem_alerts",
-            actions=[{"action": "URI", "title": get_text(self.hass, "notif_open_dashboard", "Open Dashboard"), "uri": "/sem-dashboard/overview"}],
+            actions=[{"action": "URI", "title": get_text(self.hass, "notif_open_dashboard", "Open Dashboard"), "uri": sem_dashboard_url(self.hass)}],
         )
 
     async def notify_daily_summary(self, data: Dict[str, Any]) -> None:
@@ -961,7 +1197,8 @@ class NotificationManager:
             return
         from ..utils.translate import get_text
         await self._send_charger_notification(
-            get_text(self.hass, "notif_charger_stood_down", "SEM stood down"))
+            get_text(self.hass, "notif_charger_stood_down", "SEM stood down"),
+            charger_id=charger_id)
 
     def clear_deadline_warning(
         self, charger_name: str | None = None, flag_key: str | None = None,

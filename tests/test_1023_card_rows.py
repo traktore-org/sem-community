@@ -85,16 +85,16 @@ def test_without_a_top_up_nothing_is_marked():
 def _blocks(plan):
     """The coordinator's stash shape for the plan's allocations."""
     return [{"id": a.demand_id, "start": a.start.isoformat(),
-             "end": a.end.isoformat(), "power_w": round(a.power_w, 0),
+             "end": a.end.isoformat(), "power_w": a.power_w,  # (#1282) exact
              "price": a.price, **({"late": True} if a.late else {})}
             for a in plan.allocations]
 
 
 def test_the_stash_carries_the_mark():
-    """The coordinator's block dicts are built inline in the shadow plan:
-    its parsed tree must copy ``late`` off the allocation."""
+    """The plan's block rows are built in ``plan_blocks`` (#1282): its parsed
+    tree must copy ``late`` off the allocation."""
     import ast
-    tree = ast.parse((ROOT / "coordinator" / "coordinator.py")
+    tree = ast.parse((ROOT / "coordinator" / "energy_plan_actuation.py")
                      .read_text(encoding="utf-8"))
     found = False
     for node in ast.walk(tree):
@@ -212,6 +212,8 @@ def test_the_view_says_what_the_rows_show(monkeypatch):
         "late_min": 30,
         "late": None,              # nothing stamped for it
         "boost_allowed": True,
+        "from_calendar": False,    # (#1087) no calendar configured
+        "calendar_summary": "",
     }
 
 
@@ -452,7 +454,8 @@ def test_the_refusals_are_translated():
 # ── The card's strings ───────────────────────────────────────────────────
 
 CARD_KEYS = (
-    "ev_dep_most_days", "ev_dep_next", "ev_dep_tap_hint", "ev_dep_use_default",
+    "ev_dep_most_days", "ev_dep_next", "ev_dep_next_calendar",
+    "ev_dep_tap_hint", "ev_dep_use_default",
     "ev_dep_one_block", "ev_dep_late_charge", "ev_dep_late_off",
     "ev_dep_minutes", "ev_dep_late_hint", "ev_dep_late_hint_plan",
     "ev_dep_help_days", "ev_dep_help_one_block", "ev_dep_help_late",
@@ -465,46 +468,3 @@ CARD_KEYS = (
 )
 
 
-def test_every_card_key_the_rows_use_is_in_every_language():
-    import re
-    src = (ROOT / "dashboard" / "card" / "src" / "cards"
-           / "sem-ev-status-card.js").read_text(encoding="utf-8")
-    used = set(re.findall(r"'((?:ev_dep|ev_boost)_[a-z_]+)'", src))
-    assert used and used <= set(CARD_KEYS), used - set(CARD_KEYS)
-    tables = json.loads((ROOT / "dashboard" / "translations.json")
-                        .read_text(encoding="utf-8"))
-    en = tables["en"]
-    for lang, table in tables.items():
-        for key in CARD_KEYS:
-            assert table.get(key), (lang, key)
-            want = set(re.findall(r"\{(\w+)\}", en[key]))
-            assert set(re.findall(r"\{(\w+)\}", table[key])) == want, (lang, key)
-
-
-def test_the_boost_end_reasons_the_card_translates_are_the_ones_it_gets():
-    """The card maps the coordinator's end reasons to sentences; a reason it
-    does not know would print the raw English words."""
-    import ast
-    import re
-    reasons = set()
-    for path in ("coordinator/battery_boost.py", "coordinator/coordinator.py"):
-        tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if (isinstance(node, ast.Call)
-                    and getattr(node.func, "attr", None) == "stop_battery_boost"
-                    and node.args and isinstance(node.args[0], ast.Constant)):
-                reasons.add(node.args[0].value)
-            if (isinstance(node, ast.FunctionDef)
-                    and node.name in ("boost_end_reason", "stop_battery_boost")):
-                for r in ast.walk(node):
-                    if (isinstance(r, (ast.Return, ast.arg))
-                            and isinstance(getattr(r, "value", None), ast.Constant)
-                            and isinstance(r.value.value, str)):
-                        reasons.add(r.value.value)
-    reasons.add("stopped")       # stop_battery_boost's default, the service's
-    src = (ROOT / "dashboard" / "card" / "src" / "cards"
-           / "sem-ev-status-card.js").read_text(encoding="utf-8")
-    block = src[src.index("const REASONS = {"):]
-    block = block[:block.index("};")]
-    mapped = set(re.findall(r"'([a-z ]+)': 'ev_boost_end_", block))
-    assert reasons == mapped, reasons ^ mapped

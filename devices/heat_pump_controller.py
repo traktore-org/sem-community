@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 
 from homeassistant.core import HomeAssistant
 
-from .base import SetpointDevice, DeviceState
+from .base import SetpointDevice, DeviceState, ComfortBandMixin
 from ..consts.devices import CONTACT_VALUE_SERVICES
 from ..utils.select_option import listed_option
 
@@ -51,10 +51,11 @@ class SGReadyState(IntEnum):
 # are wired normally-closed (NC) instead of normally-open use the per-pump
 # ``invert_sg_ready`` toggle, which flips both contacts.
 SG_READY_RELAY_MAP = {
-    # SEM never COMMANDS state 1 — it has no ripple-control/Sperrzeiten
-    # surface (#664, decided rather than built). The row stays because the
-    # table is the SG-Ready standard's truth table, which the SETUP_GUIDE
-    # wiring check is verified against (#655/#523).
+    # SEM has no ripple-control/Sperrzeiten surface (#664, decided rather
+    # than built). State 1 is commanded in ONE case: the step-down the user
+    # switched on (#1323, ``step_down_action == "block"``), and only through
+    # layer 3. The table is the SG-Ready standard's truth table, which the
+    # SETUP_GUIDE wiring check is verified against (#655/#523).
     SGReadyState.BLOCKED:  (True,  False),  # 1:0
     SGReadyState.NORMAL:   (False, False),  # 0:0
     SGReadyState.BOOST:    (False, True),   # 0:1
@@ -80,12 +81,25 @@ class HeatPumpStatus:
     sg_ready_state: SGReadyState = SGReadyState.NORMAL
     current_temperature: Optional[float] = None
     target_temperature: Optional[float] = None
-    cop: Optional[float] = None  # Coefficient of Performance
     is_solar_boosted: bool = False
     boost_start_time: Optional[datetime] = None
 
 
-class HeatPumpController(SetpointDevice):
+#: (#1323) What a step-down sends: nothing (the default), a lower climate
+#: setpoint, or the SG-Ready "blocked" signal.
+STEP_DOWN_OFF = "off"
+STEP_DOWN_SETPOINT = "setpoint"
+STEP_DOWN_BLOCK = "block"
+STEP_DOWN_ACTIONS = (STEP_DOWN_OFF, STEP_DOWN_SETPOINT, STEP_DOWN_BLOCK)
+
+
+def step_down_action(value) -> str:
+    """The stored option as one of ``STEP_DOWN_ACTIONS``; anything else is off."""
+    v = str(value or "").strip().lower()
+    return v if v in STEP_DOWN_ACTIONS else STEP_DOWN_OFF
+
+
+class HeatPumpController(ComfortBandMixin, SetpointDevice):
     """SG-Ready heat pump controller.
 
     Registers as a SetpointDevice in the SurplusController.
@@ -93,6 +107,15 @@ class HeatPumpController(SetpointDevice):
     and optionally increases the temperature setpoint.
 
     Typical priority: battery(2) > heat pump(3-4) > EV(5)
+
+    (#1081 Slice B) ``ComfortBandMixin`` gives this class
+    ``comfort_plan_demand()``/``record_comfort_sample()`` for free, the
+    same way ``HotWaterController`` already has it — wiring, not new
+    logic. The band's four fields (``comfort_entity``, ``comfort_target``,
+    ``comfort_offset``, ``comfort_limit``) are set through the existing
+    device-goals surface, not a new control; a heat pump nobody set a
+    goal on keeps the mixin's class defaults and ``comfort_state`` stays
+    ``disengaged`` — byte-for-byte today's behaviour.
     """
 
     def __init__(
@@ -123,6 +146,8 @@ class HeatPumpController(SetpointDevice):
         relay1_off_value: Optional[str] = None,
         relay2_on_value: Optional[str] = None,
         relay2_off_value: Optional[str] = None,
+        cop: float = 3.0,
+        step_down: str = STEP_DOWN_OFF,
     ):
         super().__init__(
             hass=hass,
@@ -167,6 +192,21 @@ class HeatPumpController(SetpointDevice):
         self.sg_ready_state_entity = (sg_ready_state_entity or "").strip() or None
         self.temperature_entity_id = temperature_entity_id
         self.force_on_threshold = force_on_threshold
+        # (#1081 Slice A) a flat seasonal-average COP until a real curve
+        # exists (Slice C); never 0/negative — cost_of_heat() would divide
+        # by it.
+        self.cop = float(cop) if cop and cop > 0 else 3.0
+        # (#1081) an optional COP curve against the outdoor temperature,
+        # set as a device goal (``cop_curve``). None = the flat COP above.
+        self.cop_curve = None
+        # (#1081) the pump's heat meter (a rising kWh counter of heat
+        # delivered), read only; with it SEM learns the COP curve below.
+        # ``cop_source`` is the user's pick: "" / "curve" / "flat" /
+        # "learned" — only "learned" lets the learned curve act.
+        self.heat_energy_entity_id: Optional[str] = None
+        self.cop_source = ""
+        self.cop_learned: list = []
+        self.cop_learn_summary: Optional[Dict[str, Any]] = None
         self._hp_status = HeatPumpStatus()
 
         # #594 — vacation mode. Set each cycle by the coordinator. While
@@ -176,6 +216,33 @@ class HeatPumpController(SetpointDevice):
         # SG-Ready NORMAL (state 2), so the pump's own frost/safety logic is
         # untouched.
         self.vacation: bool = False
+
+        # (#1323) Step down in a shortfall — off unless the user picks an
+        # action. Layer 1 decides (``compute_load_intent``), layer 3 switches
+        # (``reconcile_load``); these fields are only what the device knows:
+        # whether it is stepped down, since when, and the setpoint to put back.
+        # (#1081) Two memos on purpose, NOT merged into ``setpoint_memo``:
+        # this one is a STATE of the pump (stepped down: the layer-3 hold and
+        # gap, and ``block`` has no setpoint at all) and it is put back
+        # unconditionally, with no 48 h cap and no hand-change rule, so a
+        # step-down never stays on. ``setpoint_memo`` is a bounded courtesy
+        # (a hand change or a stale memo is never fought). The two compose:
+        # ``_sp_restore_hint`` makes a boost remember the user's setpoint,
+        # not the lowered one. Merging would change what a real pump sees.
+        self.step_down_action = step_down_action(step_down)
+        self._stepped_down: bool = False
+        self._stepped_down_at: Optional[datetime] = None
+        self._step_released_at: Optional[datetime] = None
+        self._step_restore_setpoint: Optional[float] = None
+        #: the lowered target SEM wrote — how a restart knows the setpoint
+        #: is still SEM's and not one the user set meanwhile
+        self._step_down_target: Optional[float] = None
+        #: a step-down lasts at least this long, and the next one waits this
+        #: long after a release — one billing slot, so the compressor is not
+        #: cycled by a price or a peak that flickers
+        self.step_down_min_hold_s: float = 900.0
+        self.step_down_min_gap_s: float = 900.0
+        self._last_step_down_path: str = "uninitialized"
 
         # (#914) One restart adoption per lifetime, decided on the first
         # READABLE observation of the SG-Ready surface — see adopt_if_running.
@@ -226,6 +293,15 @@ class HeatPumpController(SetpointDevice):
         """
         return f"sg{int(self._hp_status.sg_ready_state)}"
 
+    # (#594/#1344) it heats for comfort by nature: away pauses it, band or
+    # not. The band itself goes quiet while away in the shared mixin.
+    away_needs_band = False
+
+    def _comfort_fallback_reading(self) -> Optional[float]:
+        """No ``comfort_entity`` configured → the pump's own temperature
+        sensor, already in °C (#1118)."""
+        return self.get_current_temperature()
+
     @property
     def needs_offpeak_activation(self) -> bool:
         """Temperature-aware override: don't force-boost if already warm.
@@ -260,7 +336,8 @@ class HeatPumpController(SetpointDevice):
         (``vacation_blocked`` path). The coordinator already deactivated a
         running boost on the vacation transition.
         """
-        if self.vacation:
+        if self.vacation and not self.comfort_away_heats(self.is_active):
+            # (#1344) the too-cold limit is the one run away leaves
             self._last_activation_path = "vacation_blocked"
             return 0.0
         if available_watts >= self.force_on_threshold:
@@ -270,7 +347,13 @@ class HeatPumpController(SetpointDevice):
             target_state = SGReadyState.BOOST
             self._last_activation_path = "boost"
 
+        state_before = self._hp_status.sg_ready_state
         relay_ok = await self._set_sg_ready_state(target_state)
+        if not relay_ok and self._last_relay_path == "withheld":
+            # (#1335) observer / yield: the seam held the write back. Not a
+            # failure — nothing moved, so nothing is claimed.
+            self._last_activation_path += "+withheld"
+            return 0.0
         if not relay_ok:
             # #508 C3: a relay write failed — the pump is NOT in the
             # requested SG-Ready state. Do not mark ACTIVE and do not
@@ -288,8 +371,25 @@ class HeatPumpController(SetpointDevice):
         if self.climate_entity_id:
             self._last_activation_path += "+climate"
             # Also boost temperature setpoint if climate entity configured
-            await super().activate(available_watts)
+            boosted = await super().activate(available_watts)
+            if boosted <= 0 and not self._contacts_asked(target_state):
+                # (#1409) No contact asked the pump for anything: the setpoint
+                # IS the boost. The unit refused it (a climate entity in
+                # "auto" may take no target), or it was withheld — the pump
+                # did not move, so SEM claims nothing: not ACTIVE, no watts,
+                # and the SG-Ready state it never left. When a contact moved,
+                # the pump boosts by it and the setpoint is extra.
+                self._hp_status.sg_ready_state = state_before
+                self._last_activation_path += f"+{self.boost_answer or 'failed'}"
+                return 0.0
 
+        if self._stepped_down:
+            # (#1323) a boost replaces the step-down: the contacts and the
+            # setpoint were just written for the run
+            self._stepped_down = False
+            self._step_released_at = datetime.now()
+            self._step_restore_setpoint = None
+            self._step_down_target = None
         self._status.state = DeviceState.ACTIVE
         self._status.current_consumption_w = self.rated_power
         self._status.allocated_power_w = self.rated_power
@@ -319,14 +419,37 @@ class HeatPumpController(SetpointDevice):
         and nobody spends its watts twice. The climate setpoint is still
         reverted either way: the two surfaces fail independently.
         """
+        sg_was = self._hp_status.sg_ready_state
         relay_ok = await self._set_sg_ready_state(SGReadyState.NORMAL)
-        self._last_deactivation_path = "normal" if relay_ok else "relay_failed"
+        withheld = not relay_ok and self._last_relay_path == "withheld"
+        self._last_deactivation_path = (
+            "normal" if relay_ok else "withheld" if withheld else "relay_failed")
 
         # Restore normal temperature
         if self.climate_entity_id:
+            was = self._status.state
             await super().deactivate()
             self._last_deactivation_path += "+climate"
+            if not relay_ok:
+                # (#1335) the contacts did not move: the pump still boosts,
+                # whatever the setpoint did — keep the belief
+                self._status.state = was
+            elif self._boosted and not (self._contacts_asked(SGReadyState.BOOST)
+                                        or self._contacts_asked(SGReadyState.FORCE_ON)):
+                # (#1409) no contact can boost this pump: the setpoint is the
+                # boost, and it did not go back (held back, or it failed).
+                # The pump still boosts, so the belief stays; the next cycle
+                # tries the stand-down again.
+                self._status.state = was
+                self._hp_status.sg_ready_state = sg_was
+                self._last_deactivation_path += "_kept"
+                return
 
+        if withheld:
+            # (#1335) observer / yield held the write back: the pump did
+            # not move, so SEM's belief does not either.
+            _LOGGER.debug("%s: return to NORMAL withheld by the seam", self.name)
+            return
         if not relay_ok:
             _LOGGER.error(
                 "%s: could not return the SG-Ready contacts to NORMAL (%s) — "
@@ -344,6 +467,236 @@ class HeatPumpController(SetpointDevice):
 
         _LOGGER.info("Heat pump returned to normal operation")
 
+    # ─── step down in a shortfall (#1323) ───────────────────────────────
+
+    @property
+    def is_stepped_down(self) -> bool:
+        return self._stepped_down
+
+    def _contacts_asked(self, state: SGReadyState) -> bool:
+        """(#1409) Did the SG-Ready write for ``state`` ask the pump for
+        something? A service call always does. A contact does only when it
+        is set away from its NORMAL value: one relay alone writes the same
+        value for BOOST as for NORMAL, so nothing reaches the pump. A contact
+        that did move must stay SEM's, so the stand-down puts it back."""
+        if self.sg_ready_service:
+            return True
+        want, normal = self._relays_sent(state), self._relays_for(SGReadyState.NORMAL)
+        return any(eid and w != n for eid, w, n in (
+            (self.relay1_entity_id, want[0], normal[0]),
+            (self.relay2_entity_id, want[1], normal[1])))
+
+    def _has_sg_surface(self) -> bool:
+        return bool(self.sg_ready_service
+                    or (self.relay1_entity_id and self.relay2_entity_id))
+
+    def _live_setpoint(self) -> Optional[float]:
+        """The climate entity's own target, in the unit it shows — or None."""
+        if not (self.hass and self.climate_entity_id):
+            return None
+        st = self.hass.states.get(self.climate_entity_id)
+        try:
+            return float((getattr(st, "attributes", None) or {}).get("temperature"))
+        except (TypeError, ValueError):
+            return None
+
+    def comfort_preheat_supported(self) -> bool:
+        """(#1081) Contacts only. With a climate entity the boost writes
+        normal + offset, not Keep at + Extra: the unit holds that setpoint,
+        never the pre-heat top. The same mismatch keeps ClimateDevice out."""
+        return not self.climate_entity_id and super().comfort_preheat_supported()
+
+    def _sp_restore_hint(self) -> Optional[float]:
+        """(#1081) Stepped down, the unit shows SEM's lowered setpoint; the
+        user's own is the one the step-down remembered (#1323)."""
+        return self._step_restore_setpoint if self._stepped_down else None
+
+    @property
+    def step_down_ready(self) -> bool:
+        """May layer 1 ask for a step-down? Read-only; it writes nothing.
+
+        Yes only when the user picked an action, the pump has the surface
+        for it, nobody is away, and the comfort band reads INSIDE its range:
+        ``willing`` or ``banked``. ``forced`` is too cold (the floor leads)
+        and ``disengaged`` is no band or no reading — SEM does not hold a
+        pump back blind. A pump already stepped down stays ready while the
+        band allows it, whatever its setpoint now reads.
+        """
+        if self.step_down_action == STEP_DOWN_OFF or self.vacation:
+            return False
+        if self.step_down_action == STEP_DOWN_BLOCK:
+            if not self._has_sg_surface():
+                return False
+        elif not self.climate_entity_id or (
+                not self._stepped_down and self._live_setpoint() is None):
+            return False
+        return self.comfort_state in ("willing", "banked")
+
+    def can_step_down(self, now: Optional[datetime] = None) -> bool:
+        """Layer 3's anti-cycle for a new step-down: not while it runs, and
+        not within the gap after the last release."""
+        if self.is_active or self._stepped_down:
+            return False
+        if self._step_released_at is None:
+            return True
+        now = now or datetime.now()
+        return (now - self._step_released_at).total_seconds() >= self.step_down_min_gap_s
+
+    def can_release_step_down(self, now: Optional[datetime] = None) -> bool:
+        """Layer 3's anti-cycle for a release: the minimum hold has passed."""
+        if self._stepped_down_at is None:
+            return True
+        now = now or datetime.now()
+        return (now - self._stepped_down_at).total_seconds() >= self.step_down_min_hold_s
+
+    def _step_down_setpoint(self, live: float) -> float:
+        """The lowered target: the live setpoint less the boost offset,
+        never under the device's own minimum."""
+        return max(float(self.min_setpoint), float(live) - abs(float(self.boost_offset)))
+
+    async def step_down(self) -> bool:
+        """Send the step-down. Called by layer 3 only. True when it went out.
+
+        ``block``: the SG-Ready "blocked" signal. ``setpoint``: the climate
+        target lowered by the boost offset; the target it replaces is kept
+        to put back. Both go through the device seam, so observer mode and a
+        yield hold them back — then nothing moved and nothing is believed.
+        """
+        if self.step_down_action == STEP_DOWN_BLOCK:
+            ok = await self._set_sg_ready_state(SGReadyState.BLOCKED)
+            self._last_step_down_path = (
+                "block" if ok else
+                "withheld" if self._last_relay_path == "withheld" else "block_failed")
+            if not ok:
+                return False
+        elif self.step_down_action == STEP_DOWN_SETPOINT:
+            live = self._live_setpoint()
+            if live is None or not self.climate_entity_id:
+                self._last_step_down_path = "no_setpoint"
+                return False
+            target = self._step_down_setpoint(live)
+            if target >= live:
+                self._last_step_down_path = "at_minimum"
+                return False
+            try:
+                # (#1396) capped, sent directly: no target wait delays it
+                sent = await self.sp_send_capped(
+                    "climate", self.climate_entity_id, target, why="step down")
+            except Exception as e:  # noqa: BLE001
+                _LOGGER.error("%s: step-down setpoint write failed: %s", self.name, e)
+                self._last_step_down_path = "setpoint_failed"
+                return False
+            if not sent:
+                self._last_step_down_path = "withheld"
+                return False
+            self._step_restore_setpoint = live
+            self._step_down_target = target
+            self._last_step_down_path = "setpoint"
+        else:
+            return False
+        self._stepped_down = True
+        self._stepped_down_at = datetime.now()
+        _LOGGER.info("%s: stepped down (%s)", self.name, self._last_step_down_path)
+        return True
+
+    async def release_step_down(self) -> bool:
+        """Undo the step-down. Called by layer 3 (and the teardown) only."""
+        if not self._stepped_down:
+            return True
+        if self._hp_status.sg_ready_state == SGReadyState.BLOCKED:
+            ok = await self._set_sg_ready_state(SGReadyState.NORMAL)
+            if not ok:
+                self._last_step_down_path = (
+                    "release_withheld" if self._last_relay_path == "withheld"
+                    else "release_failed")
+                return False
+        if self._step_restore_setpoint is not None and self.climate_entity_id:
+            try:
+                sent = await self.sp_send_capped(      # (#1396) capped, direct
+                    "climate", self.climate_entity_id,
+                    self._step_restore_setpoint, why="step down released")
+            except Exception as e:  # noqa: BLE001
+                _LOGGER.error("%s: step-down release write failed: %s", self.name, e)
+                self._last_step_down_path = "release_failed"
+                return False
+            if not sent:
+                self._last_step_down_path = "release_withheld"
+                return False
+        self._stepped_down = False
+        self._step_restore_setpoint = None
+        self._step_down_target = None
+        self._step_released_at = datetime.now()
+        self._last_step_down_path = "released"
+        _LOGGER.info("%s: step-down released", self.name)
+        return True
+
+    def step_down_memo(self) -> Optional[Dict[str, Any]]:
+        """What a restart must know to undo a step-down, or None."""
+        if not self._stepped_down:
+            return None
+        return {"action": (STEP_DOWN_SETPOINT
+                           if self._step_restore_setpoint is not None
+                           else STEP_DOWN_BLOCK),
+                "restore": self._step_restore_setpoint,
+                "target": self._step_down_target}
+
+    def restore_step_down(self, memo) -> bool:
+        """(#1323) Re-own a step-down SEM left across a reload or a restart.
+
+        HA leaves the pump as SEM had it (#656), so a stepped-down pump
+        would stay blocked, or at its lowered setpoint, with nobody left to
+        release it. The stored memo says SEM did it; the hold is taken as
+        served, so the next cycle releases it unless the cause still stands.
+
+        The memo alone is not believed — it may be older than the pump's
+        state (a crash between a release and the save). A ``block`` counts
+        only while the contacts still read blocked; a ``setpoint`` only
+        while the climate target still reads the lowered value SEM wrote,
+        within one setpoint step. Anything else is the user's by now: the
+        memo is dropped and nothing is written. This holds with the option
+        switched off meanwhile too — what is still SEM's is re-owned, so
+        layer 3 puts it back; what is not is left alone.
+        """
+        if not isinstance(memo, dict) or self._stepped_down:
+            return False
+        action = step_down_action(memo.get("action"))
+        if action == STEP_DOWN_BLOCK:
+            readable, observed = self._read_sg_ready_state()
+            if readable and observed is not None and observed != SGReadyState.BLOCKED:
+                return False
+            self._hp_status.sg_ready_state = SGReadyState.BLOCKED
+        elif action == STEP_DOWN_SETPOINT:
+            try:
+                restore = float(memo.get("restore"))
+            except (TypeError, ValueError):
+                return False
+            try:
+                target = float(memo.get("target"))
+            except (TypeError, ValueError):
+                target = self._step_down_setpoint(restore)   # an older memo
+            live = self._live_setpoint()
+            if live is None or abs(live - target) > self._setpoint_step():
+                self._last_step_down_path = "memo_stale"
+                return False
+            self._step_restore_setpoint = restore
+            self._step_down_target = target
+        else:
+            return False
+        self._stepped_down = True
+        self._stepped_down_at = None
+        self._last_step_down_path = "restored"
+        return True
+
+    def _setpoint_step(self) -> float:
+        """The climate entity's own setpoint step (0.5 when it names none)."""
+        st = self.hass.states.get(self.climate_entity_id) if (
+            self.hass and self.climate_entity_id) else None
+        try:
+            step = float((getattr(st, "attributes", None) or {}).get("target_temp_step"))
+        except (TypeError, ValueError):
+            step = 0.0
+        return step if step > 0 else 0.5
+
     def _relays_for(self, state: SGReadyState) -> tuple[bool, bool]:
         """(relay1_on, relay2_on) for an SG-Ready state, applying the
         per-pump NC-wiring inversion (#523) when configured."""
@@ -351,6 +704,23 @@ class HeatPumpController(SetpointDevice):
         if self.invert_sg_ready:
             return (not r1, not r2)
         return (r1, r2)
+
+    def _relays_sent(self, state: SGReadyState) -> tuple[bool, bool]:
+        """(#1409) The pair the contacts are set to for ``state``.
+
+        A relay that is not configured stays at its NORMAL value on the pump.
+        With one relay alone, the pump could then read "blocked" where SEM
+        asked for more: relay 1 alone at FORCE_ON is 1:0. SEM sends "blocked"
+        only to mean it (#664: a step-down, which needs both relays), so that
+        relay stays at NORMAL. With both relays this is ``_relays_for``."""
+        r1, r2 = self._relays_for(state)
+        if state != SGReadyState.BLOCKED:
+            n1, n2 = self._relays_for(SGReadyState.NORMAL)
+            seen = (r1 if self.relay1_entity_id else n1,
+                    r2 if self.relay2_entity_id else n2)
+            if seen == self._relays_for(SGReadyState.BLOCKED):
+                return n1, n2
+        return r1, r2
 
     # ─── SG-Ready contacts (#801) ────────────────────────────
 
@@ -391,19 +761,19 @@ class HeatPumpController(SetpointDevice):
                 return None
         return (svc_domain, service, {"entity_id": entity_id, key: value})
 
-    async def _write_contact(self, idx: int, entity_id: str, on: bool) -> None:
+    async def _write_contact(self, idx: int, entity_id: str, on: bool) -> bool:
         """Drive one SG-Ready contact. Raises on failure, so the callers'
-        existing per-relay error handling (and the I3 restore) is unchanged."""
+        existing per-relay error handling (and the I3 restore) is unchanged.
+
+        (#1335) Through the device seam ``send()``, like every other load:
+        observer mode and a yield withhold it here, whoever the caller is
+        (Mode Off, teardown). Returns False when the write was withheld."""
         call = self._contact_service(idx, entity_id, on)
         if call is None:
             raise ValueError(f"SG-Ready contact {idx} is not configured to be writable")
         domain, service, payload = call
-        # OBSERVER-GATED: via layer 3 — this device is actuated only through
-        # reconcile_load, whose observer branch (_reconcile_load_observe)
-        # returns before any device method runs. Nothing IN this file checks
-        # observer_mode, so moving heat-pump control off the reconcile_load
-        # path loses the gate — do not call this from anywhere else.
-        await self.hass.services.async_call(domain, service, payload, blocking=True)
+        return await self.send(domain, service, payload,
+                               why=f"SG-Ready contact {idx}")
 
     def _contact_is_on(self, idx: int, entity_id: str, raw: str) -> Optional[bool]:
         """Read one contact's boolean back off its own state, or None when
@@ -460,10 +830,9 @@ class HeatPumpController(SetpointDevice):
         """
         if self.sg_ready_service:
             entities = [self.sg_ready_state_entity] if self.sg_ready_state_entity else []
-        elif self.relay1_entity_id and self.relay2_entity_id:
-            entities = [self.relay1_entity_id, self.relay2_entity_id]
         else:
-            entities = []
+            # (#1409) a lone relay is read too: relay 2 alone boosts the pump
+            entities = [e for e in (self.relay1_entity_id, self.relay2_entity_id) if e]
         if not entities:
             return True, None
         values = []
@@ -480,8 +849,15 @@ class HeatPumpController(SetpointDevice):
             return True, None
         # (#801) A contact's boolean comes off its own surface: "on"/"off"
         # for a switch, the configured ON/OFF value for a text/number/select.
-        c1 = self._contact_is_on(1, self.relay1_entity_id, values[0])
-        c2 = self._contact_is_on(2, self.relay2_entity_id, values[1])
+        # (#1409) A relay that is not configured reads as its NORMAL value,
+        # the way ``_relays_sent`` leaves it: the pair is what the pump sees,
+        # read through the standard table (relay 2 alone on = BOOST).
+        n1, n2 = self._relays_for(SGReadyState.NORMAL)
+        read = iter(values)
+        c1 = (self._contact_is_on(1, self.relay1_entity_id, next(read))
+              if self.relay1_entity_id else n1)
+        c2 = (self._contact_is_on(2, self.relay2_entity_id, next(read))
+              if self.relay2_entity_id else n2)
         if c1 is None or c2 is None:
             return True, None
         pair = (c1, c2)
@@ -501,7 +877,8 @@ class HeatPumpController(SetpointDevice):
         pump ran its boost through the night.
 
         Adopted only in BOOST / FORCE_ON, the states SEM commands on surplus:
-        NORMAL is nothing of SEM's, BLOCKED SEM never writes (#664). Decided
+        NORMAL is nothing of SEM's; BLOCKED is SEM's only as a step-down,
+        which ``restore_step_down`` re-owns from its stored memo (#1323). Decided
         once per lifetime, on the first readable observation.
         """
         if not self.hass or not self._boot_adoption_window_open():
@@ -576,17 +953,15 @@ class HeatPumpController(SetpointDevice):
                 return v
             data = {k: _render(v) for k, v in self.sg_ready_service_data.items()}
             try:
-            # OBSERVER-GATED: via layer 3 — this device is actuated only
-            # through reconcile_load, whose observer branch
-            # (_reconcile_load_observe) returns before any device method
-            # runs. Nothing IN this file checks observer_mode, so moving
-            # heat-pump control off the reconcile_load path loses the
-            # gate — do not call this from anywhere else.
-                await self.hass.services.async_call(
-                    domain, service, data, blocking=True)
+                # (#1335) through the device seam: observer/yield withhold it
+                sent = await self.send(domain, service, data,
+                                       why=f"SG-Ready state {int(state)}")
             except Exception as e:  # noqa: BLE001
                 _LOGGER.error("SG-Ready service call failed: %s", e)
                 self._last_relay_path = "service_failed"
+                return False
+            if not sent:
+                self._last_relay_path = "withheld"
                 return False
             self._last_relay_path = "service"
             if self.sg_ready_state_entity:
@@ -606,13 +981,18 @@ class HeatPumpController(SetpointDevice):
             self._hp_status.sg_ready_state = state
             return True
 
+        # (#1409) a lone relay never reads as "blocked" unless it is meant
+        relay1_on, relay2_on = self._relays_sent(state)
         # Prior relay1 value (for restore on a partial relay2 failure, I3).
-        prev_relay1_on, _ = self._relays_for(self._hp_status.sg_ready_state)
+        prev_relay1_on, _ = self._relays_sent(self._hp_status.sg_ready_state)
         relay1_called = False
 
         if self.relay1_entity_id:
             try:
-                await self._write_contact(1, self.relay1_entity_id, relay1_on)
+                if not await self._write_contact(1, self.relay1_entity_id, relay1_on):
+                    # (#1335) withheld (observer / yield): nothing moved
+                    self._last_relay_path = "withheld"
+                    return False
                 relay1_called = True
             except Exception as e:
                 _LOGGER.error("Failed to set SG-Ready relay 1: %s", e)
@@ -621,7 +1001,9 @@ class HeatPumpController(SetpointDevice):
 
         if self.relay2_entity_id:
             try:
-                await self._write_contact(2, self.relay2_entity_id, relay2_on)
+                if not await self._write_contact(2, self.relay2_entity_id, relay2_on):
+                    self._last_relay_path = "withheld"
+                    return False
                 if relay1_called:
                     self._last_relay_path = "both_relays"
                 else:
@@ -649,38 +1031,37 @@ class HeatPumpController(SetpointDevice):
         _LOGGER.debug("SG-Ready state set to %s", state.name)
         return True
 
-    def get_current_temperature(self) -> Optional[float]:
-        """Read current temperature from sensor.
+    # (#1380) Known residual: a pump with only a climate entity reads ROOM
+    # temperature; a user max_setpoint <= ~22 could now hit already_warm_skip.
+    # (#1380) the owner's path names -> the ones the #421 telemetry kept
+    _TEMP_PATH_LABELS = {"no_source_configured": "no_sensor_configured"}
 
-        Records the source path on
-        ``self._last_temperature_reading_path`` (#421).
-        """
-        if self.temperature_entity_id:
-            state = self.hass.states.get(self.temperature_entity_id)
-            if state and state.state not in ("unknown", "unavailable"):
-                # (#1118) the sensor's own unit decides — °C out
-                from ..coordinator.units import temperature_state_to_celsius
-                val = temperature_state_to_celsius(state, None)
-                if val is not None:
-                    self._last_temperature_reading_path = "sensor"
-                    return val
-                self._last_temperature_reading_path = "sensor_invalid"
-            elif state:
-                self._last_temperature_reading_path = "sensor_unavailable"
-            else:
-                self._last_temperature_reading_path = "sensor_missing"
-        else:
-            self._last_temperature_reading_path = "no_sensor_configured"
-        return None
+    @property
+    def own_temperature_entity_id(self) -> Optional[str]:
+        """The pump's climate entity reports a room temperature (#1380)."""
+        return self.climate_entity_id
+
+    def get_current_temperature(self) -> Optional[float]:
+        """Temperature in °C via the one owner (#1380): the picked sensor,
+        else the climate entity's ``current_temperature``. Records the
+        source on ``_last_temperature_reading_path`` (#421)."""
+        from .temperature import temperature_reading
+        r = temperature_reading(self.hass, self)
+        self._last_temperature_reading_path = self._TEMP_PATH_LABELS.get(r.path, r.path)
+        return r.value
 
     def to_dict(self) -> Dict[str, Any]:
         d = super().to_dict()
         d.update({
+            "stepped_down": self._stepped_down,
+            "step_down_action": self.step_down_action,
+            "step_down_path": self._last_step_down_path,
             "sg_ready_state": self._hp_status.sg_ready_state.name,
             "sg_ready_value": self._hp_status.sg_ready_state.value,
             "is_solar_boosted": self._hp_status.is_solar_boosted,
             "current_temperature": self.get_current_temperature(),
             "force_on_threshold": self.force_on_threshold,
+            "cop": self.cop,  # #1081 Slice A
             "vacation": self.vacation,  # #594
             # #421 — telemetry surface (mirrors #359/#416/#420 pattern).
             "activation_path": self._last_activation_path,

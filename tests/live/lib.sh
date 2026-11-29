@@ -9,7 +9,7 @@
 #
 # Convention: live tests target HA-TEST. HA-PROD is read-only — every
 # mutating helper short-circuits with a hard error when the host looks
-# like the prod box (10.10.20.150), unless TESTS_LIVE_ALLOW_PROD=1.
+# like the prod box (HA_PROD_HOST), unless TESTS_LIVE_ALLOW_PROD=1.
 #
 # Usage in a test script:
 #
@@ -27,16 +27,21 @@
 set -euo pipefail
 
 # ──────────────────────────────────────────────────────────────────────────
-# Config — token + URL come from ~/.config/sem/tokens.env
-# Use HA-TEST as the default host (10.10.20.46).
+# Config — token comes from ~/.config/sem/tokens.env, host names and ssh
+# aliases from ~/.config/sem/hosts.env (HA_TEST_HOST, HA_PROD_HOST,
+# HA_TEST_SSH, HA_PROD_SSH). Neither file is in the repo.
+# Use HA-TEST as the default host.
 # Tests assert HOST != PROD before any mutation.
 # ──────────────────────────────────────────────────────────────────────────
 
-LIVE_HOST="${LIVE_HOST:-10.10.20.46}"
+LIVE_HOSTS_FILE="${LIVE_HOSTS_FILE:-$HOME/.config/sem/hosts.env}"
+# shellcheck disable=SC1090
+[[ -f "$LIVE_HOSTS_FILE" ]] && source "$LIVE_HOSTS_FILE"
+LIVE_HOST="${LIVE_HOST:-${HA_TEST_HOST:-}}"
 LIVE_PORT="${LIVE_PORT:-8123}"
 LIVE_TOKEN_FILE="${LIVE_TOKEN_FILE:-$HOME/.config/sem/tokens.env}"
 LIVE_TOKEN_VAR="${LIVE_TOKEN_VAR:-HA_TEST_TOKEN}"
-LIVE_PROD_HOST="10.10.20.150"
+LIVE_PROD_HOST="${HA_PROD_HOST:-}"
 
 # Internal state populated by live_init.
 LIVE_URL=""
@@ -47,6 +52,10 @@ LIVE_TOKEN=""
 # ──────────────────────────────────────────────────────────────────────────
 
 live_init() {
+    if [[ -z "$LIVE_HOST" ]]; then
+        echo "ERROR: no host: set LIVE_HOST or HA_TEST_HOST (see $LIVE_HOSTS_FILE)" >&2
+        return 1
+    fi
     if [[ ! -f "$LIVE_TOKEN_FILE" ]]; then
         echo "ERROR: token file $LIVE_TOKEN_FILE not found" >&2
         return 1
@@ -166,17 +175,17 @@ call_service() {
 # ha_local_time
 #   echoes HH:MM:SS of the HA host's local clock (via ssh). Used to
 #   compute "current + N minutes" inputs in a timezone-correct way.
-#   Requires an ssh alias matching the host (ha-test, ha-prod).
+#   Requires an ssh alias matching the host (HA_TEST_SSH, HA_PROD_SSH).
 # ──────────────────────────────────────────────────────────────────────────
 
 ha_local_time() {
-    local ssh_alias="${1:-ha-test}"
+    local ssh_alias="${1:-${HA_TEST_SSH:-}}"
     ssh "$ssh_alias" "python3 -c \"from datetime import datetime; print(datetime.now().strftime('%H:%M:%S'))\"" 2>/dev/null
 }
 
-# Returns HH:MM N minutes from HA's local clock. e.g. ha_local_time_plus 2 ha-test → "06:40"
+# Returns HH:MM N minutes from HA's local clock. e.g. ha_local_time_plus 2 "$HA_TEST_SSH" → "06:40"
 ha_local_time_plus() {
-    local minutes="$1" ssh_alias="${2:-ha-test}"
+    local minutes="$1" ssh_alias="${2:-${HA_TEST_SSH:-}}"
     ssh "$ssh_alias" "python3 -c \"
 from datetime import datetime, timedelta
 t = datetime.now() + timedelta(minutes=$minutes)

@@ -56,7 +56,7 @@ assert_numeric_gt "$baseline_global" "0" "baseline daily_ev_energy"
 # 2. Set target_time to a value 2 minutes from HA's local clock
 # ──────────────────────────────────────────────────────────────────────
 
-new_tt=$(ha_local_time_plus 2 ha-test)
+new_tt=$(ha_local_time_plus 2 "$HA_TEST_SSH")
 _log "new target_time will be $new_tt (HA-TEST local clock + 2 min)"
 
 set_state_time "$TARGET_TIME" "${new_tt}:00"

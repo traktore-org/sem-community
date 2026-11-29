@@ -43,21 +43,19 @@
       },
       "hardware": {
         "title": "Hardver",
-        "description": "Utolsó lépés! A SEM automatikusan felismerte az inverter kisütés-vezérlő entitását: {discharge_entity}\n\nHagyja BEKAPCSOLVA az irányítópult opciót, hogy a SEM elkészítse Önnek a Lovelace irányítópultját. **Megjegyzés: ez a telepítés befejezése után kb. 5 másodperccel újraindítja a Home Assistantot.**\n\nMinden más — a hálózati csúcsteljesítmény-korlátot is beleértve — biztonságos alapértékeket használ, amelyeket közvetlenül a beállítás után módosíthat: a csúcskorlátot a **Vezérlés** fül csúszkájával, minden mást a SEM irányítópult **Konfiguráció** fülén — beleértve az EV töltőket, a hőszivattyút, a tarifát és az akkumulátorzónákat.",
+        "description": "Utolsó lépés! A SEM automatikusan felismerte az inverter kisütés-vezérlő entitását: {discharge_entity}\n\nHagyja BEKAPCSOLVA az irányítópult opciót, hogy a SEM elkészítse Önnek a Lovelace irányítópultját. **Megjegyzés: ez a telepítés befejezése után kb. 5 másodperccel újraindítja a Home Assistantot.**\n\nMinden más — a hálózati csúcsteljesítmény-korlátot is beleértve — biztonságos alapértékeket használ, amelyeket közvetlenül a beállítás után módosíthat: a csúcskorlátot az **Eszközök** képernyőn, minden mást a SEM irányítópult **Rendszer** képernyőjén — beleértve az EV töltőket, a hőszivattyút, a tarifát és az akkumulátorzónákat.",
         "data": {
           "battery_capacity_kwh": "Házi akkumulátor kapacitása (kWh)",
-          "generate_dashboard_on_install": "SEM irányítópult létrehozása most (újraindítja a HA-t)",
-          "diagram_style": "Rendszerdiagram stílusa"
+          "generate_dashboard_on_install": "SEM irányítópult létrehozása most (újraindítja a HA-t)"
         },
         "data_description": {
           "battery_capacity_kwh": "A házi akkumulátor (NEM az EV) teljes hasznos kapacitása kWh-ban. Az előrejelzés-vezérelt töltési stratégia ez alapján becsli meg, mekkora napenergia-hiányt tud az akkumulátor áthidalni. Nézze meg az inverter műszaki adatait.",
-          "generate_dashboard_on_install": "Bekapcsolva a SEM közvetlenül e lépés befejezése után létrehozza a Lovelace irányítópultot, majd kb. 5 másodperccel később újraindítja a Home Assistantot, hogy az új irányítópult láthatóvá váljon. Ezt később bármikor újrafuttathatja kézzel a solar_energy_management.generate_dashboard szolgáltatással.",
-          "diagram_style": "Válassza ki a rendszerdiagramot a Kezdőlap fülön. 'SEM' a beépített animált diagramot használja. 'K-Flow' a K-Flow HACS kártyát használja (külön telepítendő)."
+          "generate_dashboard_on_install": "Bekapcsolva a SEM közvetlenül e lépés befejezése után létrehozza a Lovelace irányítópultot, majd kb. 5 másodperccel később újraindítja a Home Assistantot, hogy az új irányítópult láthatóvá váljon. Ezt később bármikor újrafuttathatja kézzel a solar_energy_management.generate_dashboard szolgáltatással."
         }
       },
       "reconfigure": {
         "title": "A Solar Energy Management újrakonfigurálása",
-        "description": "Frissítse az EV-töltő és az értesítési beállításokat",
+        "description": "Frissítse az EV-töltő és az értesítési beállításokat{charger_note}",
         "data": {
           "ev_connected_sensor": "EV Csatlakoztatva",
           "ev_charging_sensor": "EV Töltési állapot",
@@ -133,7 +131,7 @@
       },
       "pick_grid": {
         "title": "Válaszd ki a hálózati mérőt",
-        "description": "A SEM nem talált hálózati teljesítmény érzékelőt. Nélküle a SEM nem tudja, mit veszel vagy adsz vissza.\n\nVálaszd ki lent, vagy nyomd meg a **Küldés** gombot a kihagyáshoz. Később a Konfiguráció fülön is beállíthatod.\n\nNapelem: {solar}. Akkumulátor: {battery}.",
+        "description": "A SEM nem talált hálózati teljesítmény érzékelőt. Nélküle a SEM nem tudja, mit veszel vagy adsz vissza.\n\nVálaszd ki lent, vagy nyomd meg a **Küldés** gombot a kihagyáshoz. Később a Rendszer képernyőn is beállíthatod.\n\nNapelem: {solar}. Akkumulátor: {battery}.",
         "data": {
           "grid_power_sensor": "Hálózati teljesítmény"
         },
@@ -168,7 +166,7 @@
     "step": {
       "ev_charger": {
         "title": "EV Töltő",
-        "description": "Tipp: a legtöbb beállítás már a SEM irányítópulton található → Konfiguráció fül (színes, élő). Ez a folyamat megmarad irányítópult nélküli telepítésekhez.\n\nEllenőrizze és frissítse az EV töltő entitás-hozzárendeléseit. A jármű SOC mezőit csak akkor használja a SEM, ha megad egy jármű akkumulátor SOC érzékelőt.",
+        "description": "Tipp: a legtöbb beállítás a SEM irányítópulton található: az Eszközök és a Rendszer képernyőn. Ez a folyamat megmarad irányítópult nélküli telepítésekhez.\n\nEllenőrizze és frissítse az EV töltő entitás-hozzárendeléseit. A jármű SOC mezőit csak akkor használja a SEM, ha megad egy jármű akkumulátor SOC érzékelőt.",
         "data": {
           "ev_connected_sensor": "EV Csatlakoztatva",
           "ev_charging_sensor": "EV Töltési állapot",
@@ -219,7 +217,6 @@
           "electricity_export_rate": "Villamos energia betáplálási ára (kWh-ként)",
           "demand_charge_rate": "Teljesítménydíj (CHF/kW/hó)",
           "observer_mode": "Megfigyelő mód (csak olvasás)",
-          "smart_night_charging": "Intelligens éjszakai töltés",
           "vehicle_soc_entity": "Jármű akkumulátor SOC",
           "ev_battery_capacity_kwh": "EV akkumulátor kapacitása (kWh)",
           "ev_target_soc": "Tekintsd tele ennél (%)",
@@ -229,17 +226,17 @@
           "hot_water_solar_target": "Melegvíz napenergiás fűtési célhőmérséklete (°C)",
           "legionella_target_temp": "Legionella-fertőtlenítés célhőmérséklete (°C)",
           "legionella_interval_hours": "Max. óraszám a fertőtlenítési ciklusok között",
-          "diagram_style": "Rendszerdiagram stílusa",
           "battery_assist_min_surplus": "Akkumulátor-támogatás – min. napenergia-többlet (W)",
           "grid_sign_invert": "Hálózati teljesítmény előjelének megfordítása",
           "battery_operating_mode_entity": "Akkumulátor üzemmód entitás (figyelt)",
-          "battery_charge_end_soc_entity": "Akkumulátor töltés vége szint (opcionális)"
+          "battery_charge_end_soc_entity": "Akkumulátor töltés vége szint (opcionális)",
+          "battery_discharge_end_soc_entity": "Akkumulátor kisütés vége szint (opcionális)"
         },
         "data_description": {
           "update_interval": "Milyen gyakran olvassa a koordinátor az érzékelőket és szabályozza a hardvert. A 10 s adja a legpontosabb energiaintegrálást; a 30 s feletti értékek alulmérik az energiát. Tartomány: 10–60 s.",
           "battery_priority_soc": "Az 1. → 2. zóna határa. E töltöttségi szint alatt minden napenergia az akkumulátorba megy, az EV pedig blokkolva van. Alapértelmezés 30 %. A négyzónás stratégiához (Architektúra dokumentáció) ezt ALACSONYAN kell tartani (5–60 %) — ne keverje össze a régi 3 zónás jelentéssel, ahol ez magas célérték volt.",
           "battery_buffer_soc": "A 2. → 3. zóna határa. E töltöttségi szint felett az akkumulátor kisülhet, hogy az EV töltése közben áthidalja a napenergia-hiányt. Alapértelmezés 70 %.",
-          "battery_auto_start_soc": "A 3. → 4. zóna határa. E töltöttségi szint felett az EV napenergia-többlet nélkül is megkezdheti a töltést, az akkumulátorból merítve. Alapértelmezés 90 %.",
+          "battery_auto_start_soc": "A 3. → 4. zóna határa. Ettől a töltöttségtől az akkumulátor teljesen segíthet az autónak, továbbra is csak elég napelemes többlettel. Alapérték 90 %.",
           "min_solar_power": "A nyers PV-termelés alsó határa — az a panelteljesítmény, amely alatt a „napenergia aktív” hamis: a solar_only nem indul el, és a mély hiány elleni védelem sötétségként kezeli (a töltés tehát gyorsan leáll, ahelyett hogy hálózatról hidalná át). Ez NYERS termelés, NEM többlet — szemben az „Akkumulátor-támogatás – min. napenergia-többlet” beállítással (nap − ház), amely eldönti, mikor segíthet a házi akkumulátor. Alapértelmezett 1000 W; tartsa az EV-töltő hardveres minimuma alatt (~4140 W 3 fázison, ~1380 W 1 fázison).",
           "daily_ev_target": "A SEM éjjel a hálózatról tölt, hogy reggelre az autóban legalább ennyi legyen. Ez alsó határ, nem korlát — a nap többet is adhat. 0 = soha ne használja a hálózatot.",
           "battery_assist_max_power": "A maximális teljesítmény, amellyel a házi akkumulátor kisülhet az EV támogatására a 3./4. zónában. Alapértelmezés 4500 W.",
@@ -251,16 +248,15 @@
           "electricity_export_rate": "A szolgáltató által fizetett betáplálási ár (CHF/kWh).",
           "demand_charge_rate": "Havi teljesítménydíj a csúcs kW-jára vetítve (CHF/kW/hó). Állítsa 0-ra, ha a szerződése nem tartalmaz teljesítménydíjat.",
           "observer_mode": "Bekapcsolva a SEM mindent figyel és számol, de soha nem küld szolgáltatáshívást a hardvernek. Éles telepítést tükröző teszt/staging HA-n használja.",
-          "smart_night_charging": "Bekapcsolva a SEM intelligensen kihagyja vagy csökkenti az éjszakai töltést a becsült EV-SOC, a napelemes előrejelzés, a hőmérséklettel korrigált fogyasztásbecslés és a megtanult vezetési szokások alapján.",
           "battery_discharge_control_entity": "Number entitás, amely az inverter kisütési teljesítménykorlátját vezérli (pl. number.batteries_maximale_entladeleistung Huawei esetén). Telepítéskor automatikusan felismerve; szükség esetén itt írható felül.",
-          "diagram_style": "Válassza ki a rendszerdiagramot a Kezdőlap fülön. 'SEM' a beépített animált diagramot használja. 'K-Flow' a K-Flow HACS kártyát használja (külön telepítendő).",
           "hot_water_solar_target": "Célhőmérséklet (°C) a napenergiával támogatott melegvíz-fűtéshez. A SEM megemeli a bojlert, amikor többlet áll rendelkezésre.",
           "legionella_target_temp": "Az a hőmérséklet (°C), amelyet a melegvízrendszernek el kell érnie a legionella-fertőtlenítési ciklus során.",
           "legionella_interval_hours": "A legionella-fertőtlenítési ciklusok közötti maximális óraszám, mielőtt a SEM kényszerfelfűtést indít.",
           "battery_assist_min_surplus": "A legkisebb tényleges napenergia-többlet, amely felett a házi akkumulátor segíthet az EV töltésében — bármely töltési módban. Ez alatt az akkumulátor a ház számára van fenntartva (az autó a hálózatból + napenergiából tölt). Alapértelmezés 1200 W. Állítsa 0-ra, hogy az akkumulátor mindenhol támogassa az EV-t, éjszaka is.",
           "grid_sign_invert": "Csak akkor kapcsold be, ha a hálózati vételezés pozitív értékként jelenik meg (pl. Enphase). A SEM konvenciója szerint negatív = vételezés; ez megfordítja a nyers értéket, és kihagyja az automatikus előjel-felismerést.",
           "battery_operating_mode_entity": "Az inverter üzemmód-választója (pl. Huawei „Working mode”). A SEM csak OLVASSA: a mód az akkumulátor-adatok mellett jelenik meg, és egy egyszeri javítási figyelmeztetés jelzi, ha nem az a saját fogyasztás mód, amit a SEM tervezése feltételez. A SEM sosem módosítja. Hagyja üresen a figyelés kikapcsolásához.",
-          "battery_charge_end_soc_entity": "Ahol az inverter maga leállítja az akkumulátor töltését, %-ban. A SEM csak olvassa, soha nem írja. A kényszertöltés ekkor ott is véget ér, ha 90 % alatt van."
+          "battery_charge_end_soc_entity": "Ahol az inverter maga leállítja az akkumulátor töltését, %-ban. A SEM csak olvassa, soha nem írja. A kényszertöltés ekkor ott is véget ér, ha 90 % alatt van.",
+          "battery_discharge_end_soc_entity": "Ahol az inverter maga leállítja a kisütést, %-ban. A SEM csak olvassa. Az éjszakai terv soha nem számol az akkuval ez alatt vagy a tartalék alatt."
         }
       },
       "settings_battery_limit": {
@@ -280,7 +276,6 @@
         "data": {
           "daily_ev_target": "Legalább ennyit garantálj (kWh)",
           "observer_mode": "Megfigyelő mód (csak olvasás, nincs hardvervezérlés)",
-          "smart_night_charging": "Éjszakai cél csökkentése a holnapi előrejelzés alapján",
           "minimum_solar_power": "Minimális napenergia-teljesítmény az EV-töltés indításához (W)",
           "curtailment_probe_enabled": "Korlátozás-szonda (korlátozott napenergia hasznosítása)",
           "export_limit_entity": "Exportkorlát-entitás (opcionális)"
@@ -288,7 +283,6 @@
         "data_description": {
           "daily_ev_target": "A SEM éjjel a hálózatról tölt, hogy reggelre az autóban legalább ennyi legyen. Ez alsó határ, nem korlát — a nap többet is adhat. 0 = soha ne használja a hálózatot.",
           "observer_mode": "Bekapcsolva a SEM mindent figyel, de soha nem küld parancsot a hardvernek.",
-          "smart_night_charging": "Bekapcsolva a SEM csökkenti az éjszakai töltési célt, ha a holnapi napelemes előrejelzés elegendő.",
           "minimum_solar_power": "A minimális napenergia-többlet (W), amely szükséges ahhoz, hogy a SEM elindítsa a napelemes EV-töltést.",
           "curtailment_probe_enabled": "Ha az inverter korlátozza a hálózati exportot (pl. negatív áraknál), a termelés a fogyasztáshoz tapad és a valós napenergia láthatatlan marad. Opcionális: a SEM rövid időre minimális árammal indítja az EV-t, és csak akkor folytatja, ha a termelés követi.",
           "export_limit_entity": "Az inverter exportkorlát-entitása (üresen hagyva automatikusan felismert Huawei, GoodWe, SolaX, Victron stb. esetén). Pontosítja az észlelést és megelőzi a felesleges szondákat."
@@ -454,6 +448,7 @@
           "vehicle_soc_entity": "Jármű akkumulátor SOC érzékelő (opcionális)",
           "vehicle_range_entity": "Jármű hatótáv-érzékelő",
           "ev_kwh_per_100km": "Jármű fogyasztás (kWh/100km)",
+          "departure_calendar_entity": "Indulási naptár",
           "ev_target_soc": "Tekintsd tele ennél (%)",
           "ev_battery_capacity_kwh": "EV akkumulátor kapacitása (kWh)",
           "initial_current": "Kezdő áram (A)",
@@ -462,7 +457,8 @@
           "ev_phase_switch_entity": "Fázisváltó entitás (opcionális)",
           "ev_phase_switch_value_1p": "Fázisváltás: 1 fázisú érték (opcionális)",
           "ev_phase_switch_value_3p": "Fázisváltás: 3 fázesú érték (opcionális)",
-          "ev_phase_switching_enabled": "Fázisváltás"
+          "ev_phase_switching_enabled": "Fázisváltás",
+          "finish_by_departure": "Indulásig befejezni"
         },
         "data_description": {
           "charger_name": "A töltő irányítópulton megjelenő, felhasználóbarát neve.",
@@ -493,7 +489,8 @@
           "ev_phase_switch_entity": "Select/number/switch, amely a töltőt 1 és 3 fázisú töltés között váltja (go-e 'psm', KEBA X-széria, openWB). A SEM egyelőre csak megfigyel és ellenőriz — az automatikus váltás egy későbbi kiadásban érkezik.",
           "ev_phase_switch_value_1p": "Mi kerüljön a váltó entitásba 1 fázisú töltéshez — select opciónév, number érték vagy on/off. Select entitásoknál kötelező; number alapértelmezés 1, switch off.",
           "ev_phase_switch_value_3p": "Mi kerüljön a váltó entitásba 3 fázisú töltéshez — select opciónév, number érték vagy on/off. Select entitásoknál kötelező; number alapértelmezés 3, switch on.",
-          "ev_phase_switching_enabled": "Alapértelmezetten kikapcsolva, amíg az 1/3 fázisú modellt átdolgozzák (egyes márkáknál olyan töltőket szüneteltetett, amelyek sosem indultak újra). Kapcsolja be a töltőjén való teszteléshez."
+          "ev_phase_switching_enabled": "Alapértelmezetten kikapcsolva, amíg az 1/3 fázisú modellt átdolgozzák (egyes márkáknál olyan töltőket szüneteltetett, amelyek sosem indultak újra). Kapcsolja be a töltőjén való teszteléshez.",
+          "finish_by_departure": "Alapértelmezés szerint ki. Be: a SEM az éjszaka vége után is tölt a „Töltés eddig” időpontig, a hálózatról nappali áron. Ha van idő és nincs csúcskorlát, megvárja a terv legolcsóbb óráit; különben az éppen elegendő árammal tölt."
         }
       },
       "ev_charger_add": {
@@ -520,6 +517,7 @@
           "vehicle_soc_entity": "Jármű akkumulátor SOC érzékelő (opcionális)",
           "vehicle_range_entity": "Jármű hatótáv-érzékelő",
           "ev_kwh_per_100km": "Jármű fogyasztás (kWh/100km)",
+          "departure_calendar_entity": "Indulási naptár",
           "ev_target_soc": "Tekintsd tele ennél (%)",
           "ev_battery_capacity_kwh": "EV akkumulátor kapacitása (kWh)",
           "initial_current": "Kezdő áram (A)",
@@ -527,7 +525,8 @@
           "ev_phase_switch_entity": "Fázisváltó entitás (opcionális)",
           "ev_phase_switch_value_1p": "Fázisváltás: 1 fázisú érték (opcionális)",
           "ev_phase_switch_value_3p": "Fázisváltás: 3 fázesú érték (opcionális)",
-          "ev_phase_switching_enabled": "Fázisváltás"
+          "ev_phase_switching_enabled": "Fázisváltás",
+          "finish_by_departure": "Indulásig befejezni"
         },
         "data_description": {
           "charger_name": "A töltő irányítópulton megjelenő, felhasználóbarát neve.",
@@ -557,7 +556,8 @@
           "ev_phase_switch_entity": "Select/number/switch, amely a töltőt 1 és 3 fázisú töltés között váltja (go-e 'psm', KEBA X-széria, openWB). A SEM egyelőre csak megfigyel és ellenőriz — az automatikus váltás egy későbbi kiadásban érkezik.",
           "ev_phase_switch_value_1p": "Mi kerüljön a váltó entitásba 1 fázisú töltéshez — select opciónév, number érték vagy on/off. Select entitásoknál kötelező; number alapértelmezés 1, switch off.",
           "ev_phase_switch_value_3p": "Mi kerüljön a váltó entitásba 3 fázisú töltéshez — select opciónév, number érték vagy on/off. Select entitásoknál kötelező; number alapértelmezés 3, switch on.",
-          "ev_phase_switching_enabled": "Alapértelmezetten kikapcsolva, amíg az 1/3 fázisú modellt átdolgozzák (egyes márkáknál olyan töltőket szüneteltetett, amelyek sosem indultak újra). Kapcsolja be a töltőjén való teszteléshez."
+          "ev_phase_switching_enabled": "Alapértelmezetten kikapcsolva, amíg az 1/3 fázisú modellt átdolgozzák (egyes márkáknál olyan töltőket szüneteltetett, amelyek sosem indultak újra). Kapcsolja be a töltőjén való teszteléshez.",
+          "finish_by_departure": "Alapértelmezés szerint ki. Be: a SEM az éjszaka vége után is tölt a „Töltés eddig” időpontig, a hálózatról nappali áron. Ha van idő és nincs csúcskorlát, megvárja a terv legolcsóbb óráit; különben az éppen elegendő árammal tölt."
         }
       },
       "pv_naming": {
@@ -579,8 +579,10 @@
           "heat_pump_relay1_entity": "SG-Ready relé 1 (opcionális switch entitás)",
           "heat_pump_relay2_entity": "SG-Ready relé 2 (opcionális switch entitás)",
           "heat_pump_invert_sg_ready": "SG-Ready érintkezők invertálása (NC bekötéshez)",
+          "heat_pump_step_down": "Visszavétel, ha kevés az áram",
           "heat_pump_climate_entity": "Climate entitás a célhőmérséklet emeléséhez (opcionális)",
           "heat_pump_power_sensor": "Teljesítmény-érzékelő (opcionális)",
+          "heat_pump_heat_energy_sensor": "Hőmennyiségmérő (opcionális)",
           "heat_pump_boost_offset": "Hőmérséklet-emelés (°C)",
           "heat_pump_max_setpoint": "Maximális célhőmérséklet (°C)",
           "heat_pump_priority": "Többlet prioritás (1=legmagasabb)",
@@ -599,8 +601,10 @@
           "heat_pump_relay1_entity": "Switch entitás az SG-Ready 1-es reléhez (normál üzem jelzése). Az SG-Ready protokollhoz a 2-es relével együtt állítsa be.",
           "heat_pump_relay2_entity": "Switch entitás az SG-Ready 2-es reléhez (többlet-emelés jelzése). Az SG-Ready protokollhoz az 1-es relével együtt állítsa be.",
           "heat_pump_invert_sg_ready": "Csak akkor engedélyezze, ha hőszivattyúja SG-Ready érintkezői alapesetben zárt (NC) bekötésűek. A SEM a szabványos SG-Ready igazságtáblát vezérli; ha az emelés blokkolja a szivattyút (és fordítva), kapcsolja be ezt mindkét relé megfordításához.",
+          "heat_pump_step_down": "Ha a ház drága órában vásárol hálózati áramot, vagy közelít a teljesítményhatárhoz, a SEM csökkenti az alapjelet vagy elküldi az SG-Ready tiltójelet. Ehhez komfortsáv kell (Tartás és Azonnal indul e felett); a SEM soha nem megy alá.",
           "heat_pump_climate_entity": "A napelemes többlet idején a célhőmérséklet emelésére használt climate entitás. Önmagában elegendő a csak climate módhoz (relék nem szükségesek).",
           "heat_pump_power_sensor": "Opcionális érzékelő (W), amely a hőszivattyú aktuális teljesítményfelvételét jelenti.",
+          "heat_pump_heat_energy_sensor": "Leadott hő, összesített kWh (nem napi). A SEM ebből tanulja meg a szivattyú valós COP-ját.",
           "heat_pump_boost_offset": "A normál célhőmérséklethez hozzáadott Celsius-fok a napelemes többlettel történő emelés alatt.",
           "heat_pump_max_setpoint": "Felső hőmérsékleti határ (°C), amelyet a SEM az emelési ciklus alatt beállít.",
           "heat_pump_priority": "A többlet elosztásának prioritása a többi eszközhöz képest. Az alacsonyabb számok kerülnek sorra előbb.",
@@ -692,7 +696,7 @@
       },
       "deye": {
         "title": "Deye kényszerített hálózati töltés",
-        "description": "Köss be egy Deye hibrid invertert az ütemezett hálózati töltéshez. A megfigyelő mód alapértelmezetten BE, a beavatkozás KI van kapcsolva, így semmi sem íródik az inverterbe, amíg kifejezetten engedélyezed.",
+        "description": "Köss be egy Deye hibrid invertert az ütemezett hálózati töltéshez. A próbaüzem alapértelmezetten BE, a beavatkozás KI van kapcsolva, így semmi sem íródik az inverterbe, amíg kifejezetten engedélyezed.",
         "data": {
           "deye_grid_charge_switch": "Hálózati töltés kapcsoló (entitás)",
           "deye_charge_current_entity": "Töltőáram number entitás (A)",
@@ -702,7 +706,7 @@
           "deye_bms_max_charge_current_a": "BMS max. töltőáram (A)",
           "deye_max_discharge_power": "Max. kisütési teljesítmény (W)",
           "deye_program_control": "Program időzónáinak vezérlése",
-          "deye_observer_mode": "Megfigyelő mód (csak olvasható)",
+          "deye_observer_mode": "Deye próbaüzem (csak napló)",
           "deye_actuation_enabled": "Beavatkozás engedélyezése (írás az inverterbe)",
           "deye_work_mode_control": "Munkamód vezérlése",
           "deye_work_mode_entity": "Munkamód select entitás",
@@ -736,7 +740,7 @@
         "data_description": {
           "deye_bms_max_charge_current_a": "Opcionális, a BMS által előírt felső határ. 0 = nincs BMS-korlát; az inverter saját maximuma érvényes.",
           "deye_observer_mode": "Bekapcsolva a SEM kiszámítja és naplózza a Deye-műveleteit, de soha nem ír az inverterbe.",
-          "deye_actuation_enabled": "Kikapcsolva a SEM soha nem ír az inverterbe, még ha a megfigyelő mód is ki van kapcsolva. Parancs küldése előtt mindkét kapunak engedélyeznie kell.",
+          "deye_actuation_enabled": "Kikapcsolva a SEM soha nem ír az inverterbe, még ha a próbaüzem is ki van kapcsolva. Parancs küldése előtt mindkét kapunak engedélyeznie kell.",
           "deye_max_charge_current_a": "Biztonságos felső határ, amelyet a SEM a töltőáram entitáson beállít."
         }
       },
@@ -755,9 +759,11 @@
           "heat_pump_relay1_entity": "SG-Ready 1. relé",
           "heat_pump_relay2_entity": "SG-Ready 2. relé",
           "heat_pump_invert_sg_ready": "SG-Ready relék invertálása (NC bekötés)",
+          "heat_pump_step_down": "Visszavétel, ha kevés az áram",
           "heat_pump_climate_entity": "Climate entitás",
           "heat_pump_power_sensor": "Teljesítmény szenzor",
           "heat_pump_energy_sensor": "Energiaszenzor",
+          "heat_pump_heat_energy_sensor": "Hőmennyiségmérő",
           "heat_pump_temperature_sensor": "Hőmérséklet-szenzor",
           "heat_pump_rated_power": "Névleges teljesítmény",
           "heat_pump_boost_offset": "Erősítési eltolás",
@@ -782,6 +788,7 @@
       "peak_warning_not_below_target": "A figyelmeztetési szintnek a cél csúcsteljesítmény-korlát alatt kell lennie – ez a korai jelzés, hogy a cél közeledik.",
       "peak_emergency_not_above_target": "A vészszintnek a cél csúcsteljesítmény-korlát fölött kell lennie – különben a SEM már azelőtt lekapcsolna fogyasztókat, hogy a védett korlátot elérné.",
       "heat_pump_partial_relays": "Az SG-Ready MINDKÉT relé entitást igényli. Állítsa be mindkét relét — vagy hagyja mindkettőt üresen, és csak a climate entitást konfigurálja a kizárólag climate alapú célhőmérséklet-emeléshez.",
+      "heat_pump_security_device": "A SEM soha nem kapcsol kamerát, riasztót, szirénát vagy zárat. Válasszon másik entitást vagy szolgáltatást.",
       "deye_program_groups_incomplete": "Mind a hat Deye programcsoportnak meg kell adnia az idő-, SOC- és hálózati töltés entitásokat.",
       "deye_work_mode_mapping_not_distinct": "A Work Mode vezérléshez két különböző opció kell – egy a Load First és egy a Battery First számára. Válassza ki mindkettőt, és ne ugyanazt kétszer.",
       "deye_force_charge_work_mode_invalid": "Válassza ki, melyik Work Mode móddal töltse a SEM kényszerítve az akkumulátort: Load First vagy Battery First.",
@@ -791,7 +798,8 @@
       "heat_pump_service_data_invalid": "Az SG-Ready szolgáltatás adatainak JSON objektumnak kell lenniük.",
       "heat_pump_contact_values_missing": "Ez az SG-Ready érintkező egy text/number/select entitás, ezért a SEM-nek mind a BE, mind a KI értékre szüksége van az íráshoz. Töltse ki mindkettőt, vagy válasszon egy switch entitást.",
       "calendar_needs_schedule": "A Naptár mód csúcsidő ütemezést igényel. Válasszon egy Ütemezés segédet vagy másik tarifamódot.",
-      "value_needs_spot_basis": "Felár, energiaadó vagy áfa csak spot árnál érvényes. Válaszd a spot alapot, vagy állítsd őket 0-ra."
+      "value_needs_spot_basis": "Felár, energiaadó vagy áfa csak spot árnál érvényes. Válaszd a spot alapot, vagy állítsd őket 0-ra.",
+      "phase_switch_value_out_of_range": "Az 1 fázis vagy a 3 fázis értéke kívül esik a fázisváltó entitás tartományán. Olyan értékeket adjon meg, amelyeket az entitás elfogad."
     }
   },
   "entity": {
@@ -1216,6 +1224,9 @@
       "heat_pump_mode": {
         "name": "Hőszivattyú üzemmódja"
       },
+      "heat_pump_cost_of_heat": {
+        "name": "Hőszivattyú hőköltsége"
+      },
       "heat_pump_registration_status": {
         "name": "Hőszivattyú regisztrációs állapota"
       },
@@ -1607,9 +1618,6 @@
       "battery_may_export": {
         "name": "Az akkumulátor eladhat a hálózatra"
       },
-      "battery_may_assist_ev": {
-        "name": "Az akkumulátor töltheti az autót"
-      },
       "forecast_spending_enabled": {
         "name": "Előrejelzés-vezérelt költés"
       },
@@ -1619,11 +1627,17 @@
       "export_guard_enabled": {
         "name": "Export-őr"
       },
+      "assist_write_intents_enabled": {
+        "name": "Hangparancsok"
+      },
       "export_guard_override_external": {
         "name": "Export-őr: külső vezérlés felülbírálása"
       },
       "battery_house_sink_enabled": {
         "name": "Ház mint akkumulátor-nyelő"
+      },
+      "battery_peak_hold_enabled": {
+        "name": "Akkumulátor megtartása a teljesítményhatárhoz"
       },
       "ev_morning_window_enabled": {
         "name": "Reggeli EV-ablak"
@@ -1681,6 +1695,9 @@
       "heat_pump_boost_offset": {
         "name": "Hőszivattyú emelési eltolása"
       },
+      "heat_pump_cop": {
+        "name": "Hőszivattyú COP"
+      },
       "system_size_kwp": {
         "name": "PV-rendszer mérete"
       },
@@ -1708,8 +1725,8 @@
       "electricity_export_rate": {
         "name": "Villamos energia betáplálási ára"
       },
-      "night_earliest_start": {
-        "name": "Éjszakai legkorábbi kezdés"
+      "night_start_offset_min": {
+        "name": "Éjszakai kezdés eltolása"
       },
       "night_latest_end": {
         "name": "Éjszakai legkésőbbi befejezés"
@@ -1730,7 +1747,7 @@
         "name": "Többlet esemény küszöb"
       },
       "daily_ev_target": {
-        "name": "{charger} Éjszakai cél"
+        "name": "{charger} Legalább ennyit garantálj (kWh)"
       },
       "ev_min_current": {
         "name": "{charger} Min. áramerősség"
@@ -1742,13 +1759,13 @@
         "name": "{charger} Jármű min. áramerőssége"
       },
       "ev_target_soc": {
-        "name": "{charger} Cél-SOC"
+        "name": "{charger} Tekintsd tele ennél (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Napelemes maximum"
+        "name": "{charger} Soha ne töltsön ennél többet (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Max. napelemes SOC"
+        "name": "{charger} Soha ne tölts (%) fölé"
       },
       "ev_battery_capacity_kwh": {
         "name": "{charger} Akkumulátor kapacitása"
@@ -1758,6 +1775,9 @@
       },
       "ev_phases": {
         "name": "{charger} Fázisok"
+      },
+      "battery_unit_capacity": {
+        "name": "Akkumulátor kapacitása"
       }
     },
     "select": {
@@ -1773,10 +1793,13 @@
         "state": {
           "solar_only": "Csak nap",
           "solar_plus_battery": "Nap + akkumulátor",
-          "solar_plus_cheap": "Nap + legolcsóbb órák",
+          "solar_plus_cheap": "Nap + tarifa",
           "min_plus_solar": "Min + Nap",
           "always_max": "Mindig (max)",
-          "off": "Ki"
+          "off": "Ki",
+          "sun": "Nap",
+          "sun_tariff": "Nap + tarifa",
+          "now": "Most"
         }
       },
       "phase_mode": {
@@ -1840,6 +1863,9 @@
     "invalid_device_property": {
       "message": "Érvénytelen eszköztulajdonság: „{property}”."
     },
+    "device_named_elsewhere": {
+      "message": "A(z) „{device_id}” itt nem nevezhető el. A töltőt a saját beállításában lehet elnevezni; az akkumulátornak nincs neve."
+    },
     "invalid_deadline_format": {
       "message": "Érvénytelen határidőformátum: „{deadline}”. Használjon ISO 8601 formátumot, például 2026-05-27T07:00:00."
     },
@@ -1856,7 +1882,7 @@
       "message": "Nem található készülék-ütemezés ehhez: {device_id}. Ellenőrizze az eszközazonosítót, amelyet a schedule_appliance szolgáltatással használt."
     },
     "load_management_disabled": {
-      "message": "A terheléskezelés ki van kapcsolva, így nincs frissítendő lekapcsolási lista. Kapcsolja be a SEM irányítópulton a Beállítások → Terheléskezelés alatt, majd próbálja újra."
+      "message": "A terheléskezelés ki van kapcsolva, így nincs frissítendő lekapcsolási lista. Kapcsolja be a SEM irányítópulton a Rendszer → Terheléskezelés alatt, majd próbálja újra."
     },
     "load_management_failed_to_start": {
       "message": "A terheléskezelés be van kapcsolva, de nem indult el, így a SEM nem tudja használni az eszközlistáját. Ellenőrizze a Home Assistant naplóját a \"Failed to initialize load management\" bejegyzésre, és töltse újra az integrációt."
@@ -1878,6 +1904,12 @@
     },
     "value_needs_spot_basis": {
       "message": "Felár, energiaadó vagy áfa csak spot árnál érvényes. Válaszd a spot alapot, vagy állítsd őket 0-ra."
+    },
+    "phase_switch_value_out_of_range": {
+      "message": "A fázisváltás értéke nem lett elmentve: {reason}. Olyan értéket adjon meg, amelyet az entitás elfogad."
+    },
+    "security_device_not_a_load": {
+      "message": "{entity} egy biztonsági eszközhöz tartozik (kamera, riasztó, zár vagy sziréna). A SEM soha nem kapcsol biztonsági eszközöket."
     }
   },
   "issues": {
@@ -1945,14 +1977,14 @@
         "step": {
           "confirm": {
             "title": "Jelentés a SEM-nek",
-            "description": "A(z) **{name}** százalékos töltési célra van állítva, de a jármű jelenleg nem jelenti a töltöttségi szintjét, ezért a SEM nem tud *pontosan* **{target}%**-nál megállni.\n\nNem vakon tölt azonban: a munkamenet utolsó valós leolvasásától kezdve számolja a ténylegesen leadott energiát, és leáll, amint ez a mért összeg eléri a célt — a túllépés csak annyi, amennyit az autó az óta a leolvasás óta felvett. Ha ebben a munkamenetben egyáltalán nem érkezett valós leolvasás (vagy a SEM töltés közben újraindult), nincs mihez viszonyítani, és a töltés addig tart, amíg maga az autó nem csökkenti a teljesítményt, majdnem tele állapotban.\n\nA pontos korláthoz állítson be **valós jármű-SOC-érzékelőt** ehhez a töltőhöz (Konfiguráció → EV → Jármű SOC entitás). Az irányítópulton látható akkumulátorszázalék a SEM *becsült* SOC-értéke, amelyet a kemény korlátnál szándékosan figyelmen kívül hagy (elcsúszhat). Ez a javítás automatikusan eltűnik, amint ismét elérhető valós SOC-leolvasás.\n\nA SEM úgy véli, hogy ez a hiba az övé. Ha teheti, nyisson hibajelentést az értesítés gombjával — az űrlap már ki van töltve. Ha inkább így szeretné, másolja az alábbi kontextust egy e-mailbe vagy fórumbejegyzésbe. Ez a párbeszédablak semmit nem küld el sehova.\n\n```\n{context}\n```\n\nAz értesítés a megerősítéssel bezárul."
+            "description": "A(z) **{name}** százalékos töltési célra van állítva, de a jármű jelenleg nem jelenti a töltöttségi szintjét, ezért a SEM nem tud *pontosan* **{target}%**-nál megállni.\n\nNem vakon tölt azonban: a munkamenet utolsó valós leolvasásától kezdve számolja a ténylegesen leadott energiát, és leáll, amint ez a mért összeg eléri a célt — a túllépés csak annyi, amennyit az autó az óta a leolvasás óta felvett. Ha ebben a munkamenetben egyáltalán nem érkezett valós leolvasás (vagy a SEM töltés közben újraindult), nincs mihez viszonyítani, és a töltés addig tart, amíg maga az autó nem csökkenti a teljesítményt, majdnem tele állapotban.\n\nA pontos korláthoz állítson be **valós jármű-SOC-érzékelőt** ehhez a töltőhöz (Rendszer → Töltők). Az irányítópulton látható akkumulátorszázalék a SEM *becsült* SOC-értéke, amelyet a kemény korlátnál szándékosan figyelmen kívül hagy (elcsúszhat). Ez a javítás automatikusan eltűnik, amint ismét elérhető valós SOC-leolvasás.\n\nA SEM úgy véli, hogy ez a hiba az övé. Ha teheti, nyisson hibajelentést az értesítés gombjával — az űrlap már ki van töltve. Ha inkább így szeretné, másolja az alábbi kontextust egy e-mailbe vagy fórumbejegyzésbe. Ez a párbeszédablak semmit nem küld el sehova.\n\n```\n{context}\n```\n\nAz értesítés a megerősítéssel bezárul."
           }
         }
       }
     },
     "unmanaged_charger_found": {
       "title": "A SEM talált egy töltőt, amit nem vezérel",
-      "description": "A **{name}** eszköz elektromos autó töltőnek tűnik, de a SEM-ben nincs töltő beállítva — így a SEM nem nyúl hozzá ({count} jelölt).\n\nHogy a SEM napenergiával és olcsó tarifákkal optimalizálja a töltést, add hozzá: Beállítások → Eszközök és szolgáltatások → SEM → Konfigurálás. Ezzel az EV fül is megjelenik a töltési módokkal.\n\nHa ez nem töltő, hagyd figyelmen kívül — a SEM így sem fogja vezérelni."
+      "description": "A **{name}** eszköz elektromos autó töltőnek tűnik, de a SEM-ben nincs töltő beállítva — így a SEM nem nyúl hozzá ({count} jelölt).\n\nHogy a SEM napenergiával és olcsó tarifákkal optimalizálja a töltést, add hozzá: Beállítások → Eszközök és szolgáltatások → SEM → Konfigurálás. Így megjelenik a Devices képernyőn is a töltési módokkal.\n\nHa ez nem töltő, hagyd figyelmen kívül — a SEM így sem fogja vezérelni."
     },
     "lovelace_yaml_mode": {
       "title": "A Lovelace YAML módban van — add hozzá a SEM kártyaforrásokat",
@@ -1960,7 +1992,7 @@
     },
     "charger_control_entity_broken": {
       "title": "A töltő vezérlő entitása nem működik: {name}",
-      "description": "A SEM a **`{entity_id}`** entitást használja ehhez: {capability} a **{name}** eszközön, de az entitás `{reason}` — minden parancs elvész. Ellenőrizd az entitást a **Fejlesztői eszközök → Állapotok** alatt, és javítsd a forrásnál, vagy állítsd át a SEM-et: **Beállítások → Eszközök és szolgáltatások → SEM → Konfigurálás → Töltő → Szerkesztés**."
+      "description": "A SEM a **`{entity_id}`** entitást használja ehhez: {capability} a **{name}** eszközön, de az entitás `{reason}` — minden parancs elvész. Ellenőrizd az entitást a **Fejlesztői eszközök → Állapotok** alatt, és javítsd a forrásnál, vagy állítsd át a SEM-et: **Rendszer → Töltők**."
     },
     "battery_force_discharge_unsupported": {
       "title": "Az akkumulátor teljesítmény-alapjele nem írható: {entity_id}",
@@ -1980,7 +2012,7 @@
     },
     "deye_system_work_mode_invalid": {
       "title": "A Deye exportvezérlés nem használható: {entity_id}",
-      "description": "A SEM nem tudja a(z) {entity_id} entitást exportvezérlésre használni: {reason}. Ellenőrizze a select entitást és a három opciócímkét a Configuration → Battery intelligence alatt."
+      "description": "A SEM nem tudja a(z) {entity_id} entitást exportvezérlésre használni: {reason}. Ellenőrizze a select entitást és a három opciócímkét a Rendszer → Akku-szabályok."
     },
     "battery_operating_mode_unexpected": {
       "title": "Az akkumulátor „{mode}” módban van — a SEM úgy tervez, mintha „{expected}” lenne",
@@ -1992,7 +2024,7 @@
     },
     "battery_night_backfill_blocked": {
       "title": "Az akkumulátor éjszakai előzményei nem építhetők fel",
-      "description": "A SEM nem tudta felépíteni az éjszakai előzményeket, mert ezen a telepítésen nincs **{missing}** érzékelő.\n\nA SEM abból tanulja meg, mennyi akkumulátor költhető el biztonságosan, hogy figyeli, mit vesz ki belőle a ház éjszaka, és öt jó éjszakát szeretne, mielőtt számot mond. A felépítés a mérő *saját* rögzített előzményeit olvassa, hogy ne kelljen várnia — de ennek a mérőnek léteznie kell.\n\n**Teendő:** adjon hozzá egy kumulatív energiaérzékelőt (kWh, nem watt) a **{missing}** számára a Home Assistant Energia irányítópultjához, majd nyomja meg újra a **Felépítés előzményekből** gombot az Akkumulátor lapon. A várakozás nem kerül semmibe — a SEM a mérő előzményeit olvassa, így később ugyanúgy működik. Közben a rögzítés folytatódik, naponta egy éjszaka."
+      "description": "A SEM nem tudta felépíteni az éjszakai előzményeket, mert ezen a telepítésen nincs **{missing}** érzékelő.\n\nA SEM abból tanulja meg, mennyi akkumulátor költhető el biztonságosan, hogy figyeli, mit vesz ki belőle a ház éjszaka, és öt jó éjszakát szeretne, mielőtt számot mond. A felépítés a mérő *saját* rögzített előzményeit olvassa, hogy ne kelljen várnia — de ennek a mérőnek léteznie kell.\n\n**Teendő:** adjon hozzá egy kumulatív energiaérzékelőt (kWh, nem watt) a **{missing}** számára a Home Assistant Energia irányítópultjához, majd nyomja meg újra a **Felépítés előzményekből** gombot a Devices képernyőn. A várakozás nem kerül semmibe — a SEM a mérő előzményeit olvassa, így később ugyanúgy működik. Közben a rögzítés folytatódik, naponta egy éjszaka."
     },
     "battery_night_backfill_incomplete": {
       "title": "A felépített éjszakák nem látják a hálózat részét",
@@ -2012,15 +2044,15 @@
     },
     "split_grid_guessed": {
       "title": "A SEM két kitalált hálózati mérőt ellenőriz",
-      "description": "A SEM-nek nincs hálózati teljesítmény szenzora, ezért név alapján tippelt: **{import_entity}** a hálózati importhoz és **{export_entity}** a hálózati exporthoz. A SEM addig nem használja őket, amíg nem egyeznek a hálózati energiaszámlálóival, ezért a hálózati teljesítmény egyelőre 0. A mérő kiválasztása: nyissa meg a SEM irányítópultot, a ⚙ **Konfiguráció** fület, és fent válassza a **Minden beállítás** lehetőséget. Ezután állítsa be a **Hálózati teljesítmény** mezőt a **Szenzorforrások** szakaszban. Ha a mérőjének egy szenzora van az importhoz és egy az exporthoz, inkább a **Hálózati import szenzor** és a **Hálózati export szenzor** mezőt állítsa be a **Tarifa és árazás** szakaszban."
+      "description": "A SEM-nek nincs hálózati teljesítmény szenzora, ezért név alapján tippelt: **{import_entity}** a hálózati importhoz és **{export_entity}** a hálózati exporthoz. A SEM addig nem használja őket, amíg nem egyeznek a hálózati energiaszámlálóival, ezért a hálózati teljesítmény egyelőre 0. A mérő kiválasztása: nyissa meg a SEM irányítópultot, a **Rendszer** fület, és fent válassza a **Minden beállítás** lehetőséget. Ezután állítsa be a **Hálózati teljesítmény** mezőt a **Mit olvas a SEM** szakaszban. Ha a mérőjének egy szenzora van az importhoz és egy az exporthoz, inkább a **Hálózati import szenzor** és a **Hálózati export szenzor** mezőt állítsa be a **Mit olvas a SEM** szakaszban."
     },
     "battery_control_write_not_taken": {
       "title": "Egy akkumulátor-vezérlési írás nem érvényesül: {entity_id}",
-      "description": "A SEM a(z) **`{entity_id}`** értékét **{wanted}**-ra állította; a következő ciklusokban továbbra is **{seen}** volt olvasható, {strikes} alkalommal egymás után. A hívás nem hiúsult meg — a regiszter egyszerűen nem tartotta meg az értéket. **Megoldás:** állítsd be az entitást kézzel a Fejlesztői eszközök → Állapotok alatt. Ha nem marad meg, rossz entitás ehhez a szerephez: válassz másikat a Konfiguráció kártyán. Ha kézzel megmarad, de a SEM-nek nem, írd meg nekünk a márkát és az entitást. Eltűnik, amint egy írás tükröződik."
+      "description": "A SEM a(z) **`{entity_id}`** értékét **{wanted}**-ra állította; a következő ciklusokban továbbra is **{seen}** volt olvasható, {strikes} alkalommal egymás után. A hívás nem hiúsult meg — a regiszter egyszerűen nem tartotta meg az értéket. **Megoldás:** állítsd be az entitást kézzel a Fejlesztői eszközök → Állapotok alatt. Ha nem marad meg, rossz entitás ehhez a szerephez: válassz másikat itt: **Rendszer → Akku-szabályok**. Ha kézzel megmarad, de a SEM-nek nem, írd meg nekünk a márkát és az entitást. Eltűnik, amint egy írás tükröződik."
     },
     "soc_zones_out_of_order": {
       "title": "Az akkumulátor SOC-zónák sorrendje hibás",
-      "description": "Az akkumulátor-zónák így olvashatók: **Prioritás {priority}% · Puffer {buffer}% · Automatikus indítás {auto_start}%**, de a SEM azt várja, hogy ebben a sorrendben emelkedjenek: a Prioritás az a tartalék, amit sosem költ el, a Puffer az, ahol az akkumulátoros rásegítés leáll, az Automatikus indítás pedig az, ahol az akkumulátor elég teli ahhoz, hogy szabadon adjon.\n\nA SEM a **{used}** értékeket használja határként — ugyanaz a három szám, rendezve —, így egyetlen zóna sem marad ki, és semmi nem viselkedik kiszámíthatatlanul. Azért jelzi ezt, mert a begépelt elrendezés szinte biztosan nem az, amit szeretett volna.\n\nJavítsa a **Beállítások → Eszközök és szolgáltatások → SEM → Konfigurálás → Akkumulátor** menüben, vagy az irányítópult Konfiguráció fülén. Bármilyen érték megengedett, amíg emelkedő sorrendben van; a széles zónák is rendben vannak — a 20 / 30 / 50 egy nagy akkumulátoron tökéletesen jó elrendezés."
+      "description": "Az akkumulátor-zónák így olvashatók: **Prioritás {priority}% · Puffer {buffer}% · Automatikus indítás {auto_start}%**, de a SEM azt várja, hogy ebben a sorrendben emelkedjenek: a Prioritás az a tartalék, amit sosem költ el, a Puffer az, ahol az akkumulátoros rásegítés leáll, az Automatikus indítás pedig az, ahol az akkumulátor elég teli ahhoz, hogy szabadon adjon.\n\nA SEM a **{used}** értékeket használja határként — ugyanaz a három szám, rendezve —, így egyetlen zóna sem marad ki, és semmi nem viselkedik kiszámíthatatlanul. Azért jelzi ezt, mert a begépelt elrendezés szinte biztosan nem az, amit szeretett volna.\n\nJavítsa a **Rendszer → Akku-szabályok** menüben. Bármilyen érték megengedett, amíg emelkedő sorrendben van; a széles zónák is rendben vannak — a 20 / 30 / 50 egy nagy akkumulátoron tökéletesen jó elrendezés."
     },
     "previous_install_leftovers": {
       "title": "Egy korábbi SEM-telepítésből származó fájlok találhatók",
@@ -2028,19 +2060,44 @@
     },
     "heat_pump_contact_values_missing": {
       "title": "Az SG-Ready {contact} érintkező nem vezérelhető",
-      "description": "A(z) **{entity_id}** SG-Ready {contact} érintkezőként van beállítva, de ez egy text/number/select entitás, és a **{missing}** értéke nincs megadva — így a SEM-nek nincs mit írnia, és minden SG-Ready parancs meghiúsul ennél a hőszivattyúnál. Nyissa meg a **Beállítások → Eszközök és szolgáltatások → SEM → Konfigurálás → Hőszivattyú** menüt (vagy az irányítópult Konfiguráció fülét), és töltse ki mind a BE, mind a KI értéket ehhez az érintkezőhöz, vagy állítsa be helyette egy switch entitásra."
+      "description": "A(z) **{entity_id}** SG-Ready {contact} érintkezőként van beállítva, de ez egy text/number/select entitás, és a **{missing}** értéke nincs megadva — így a SEM-nek nincs mit írnia, és minden SG-Ready parancs meghiúsul ennél a hőszivattyúnál. Nyissa meg a **Rendszer → Hőszivattyú és melegvíz** menüt, és töltse ki mind a BE, mind a KI értéket ehhez az érintkezőhöz, vagy állítsa be helyette egy switch entitásra."
     },
     "split_grid_rejected": {
       "title": "A SEM nem találta meg a hálózati teljesítménymérőket",
-      "description": "A SEM-nek nincs hálózati teljesítmény szenzora, és a név alapján tippelt szenzorok nem az Ön hálózati mérői: **{import_entity}** az importhoz, **{export_entity}** az exporthoz. Nem egyeznek a hálózati energiaszámlálóival, vagy a kettő közül az egyik hiányzik. A SEM inkább nem mutat hálózati teljesítményt, mint hogy hibásat mutasson. A mérő kiválasztása: nyissa meg a SEM irányítópultot, a ⚙ **Konfiguráció** fület, és fent válassza a **Minden beállítás** lehetőséget. Ezután állítsa be a **Hálózati teljesítmény** mezőt a **Szenzorforrások** szakaszban. Ha a mérőjének egy szenzora van az importhoz és egy az exporthoz, inkább a **Hálózati import szenzor** és a **Hálózati export szenzor** mezőt állítsa be a **Tarifa és árazás** szakaszban."
+      "description": "A SEM-nek nincs hálózati teljesítmény szenzora, és a név alapján tippelt szenzorok nem az Ön hálózati mérői: **{import_entity}** az importhoz, **{export_entity}** az exporthoz. Nem egyeznek a hálózati energiaszámlálóival, vagy a kettő közül az egyik hiányzik. A SEM inkább nem mutat hálózati teljesítményt, mint hogy hibásat mutasson. A mérő kiválasztása: nyissa meg a SEM irányítópultot, a **Rendszer** fület, és fent válassza a **Minden beállítás** lehetőséget. Ezután állítsa be a **Hálózati teljesítmény** mezőt a **Mit olvas a SEM** szakaszban. Ha a mérőjének egy szenzora van az importhoz és egy az exporthoz, inkább a **Hálózati import szenzor** és a **Hálózati export szenzor** mezőt állítsa be a **Mit olvas a SEM** szakaszban."
     },
     "power_sensor_not_found": {
       "title": "Nincs teljesítményszenzor ehhez: {energy_entity}",
-      "description": "Az Energia irányítópult kWh-ban számolja ezt: **{energy_entity}**, de a SEM nem talált hozzá teljesítményszenzort (W). A SEM ezért ezt a teljesítményt 0 W-nak olvassa, így az energiaáramlások és a többlet hibásak. A javításhoz add hozzá a teljesítményszenzort ehhez a bejegyzéshez az Energia irányítópulton. Vagy nyisd meg a SEM irányítópultot, a ⚙ **Konfiguráció** fület, és válaszd fent a **Minden beállítás** lehetőséget. Ezután állítsd be a szenzort a **Szenzorforrások** szakaszban. Ha nincs teljesítményszenzor, figyelmen kívül hagyhatod ezt az értesítést."
+      "description": "Az Energia irányítópult kWh-ban számolja ezt: **{energy_entity}**, de a SEM nem talált hozzá teljesítményszenzort (W). A SEM ezért ezt a teljesítményt 0 W-nak olvassa, így az energiaáramlások és a többlet hibásak. A javításhoz add hozzá a teljesítményszenzort ehhez a bejegyzéshez az Energia irányítópulton. Vagy nyisd meg a SEM irányítópultot, a **Rendszer** fület, és válaszd fent a **Minden beállítás** lehetőséget. Ezután állítsd be a szenzort a **Mit olvas a SEM** szakaszban. Ha nincs teljesítményszenzor, figyelmen kívül hagyhatod ezt az értesítést."
     },
     "power_sensor_not_found_unit": {
       "title": "Nincs teljesítményszenzor ehhez: {energy_entity}",
       "description": "Az Energia irányítópult kWh-ban számolja ezt: **{energy_entity}**, de a SEM nem talált hozzá teljesítményszenzort (W). A SEM ezért csak a többi napelemes vagy akkumulátoros bejegyzést adja össze, így az energiaáramlások és a többlet hibásak. A javításhoz add hozzá a teljesítményszenzort ehhez a bejegyzéshez az Energia irányítópulton. Ha nincs teljesítményszenzor, figyelmen kívül hagyhatod ezt az értesítést."
+    },
+    "power_sensor_not_found_fixable": {
+      "title": "Nincs teljesítményérzékelő ehhez: {energy_entity}",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Hiányzó akkumulátor-érzékelő cseréje ({position})",
+            "description": "Az SEM-nek szüksége van ezekre az akkumulátor-érzékelőkre és vezérlőkre, de hiányoznak vagy nem érhetők el:\n\n{missing}\n\nVálasszon érzékelőt ehhez: **{old}**, vagy hagyja üresen, hogy megmaradjon. Az akkumulátor megtartja az SEM-beállításait (tartalék SOC, mód és a többi). Ha az Energia irányítópult még a régi érzékelőt nevezi meg, ott is cserélje ki.",
+            "data": {
+              "replacement": "Csere"
+            }
+          }
+        },
+        "abort": {
+          "nothing_chosen": "Nem választott cserét, ezért semmi sem változott."
+        }
+      }
+    },
+    "half_grid_pair": {
+      "title": "A SEM nem látja a hálózatba táplálást",
+      "description": "Csak a **{import_entity}** hálózati import szenzor van beállítva, ezért a SEM az exportot 0 W-nak olvassa. De az **{export_entity}** export számláló szerint áram ment a hálózatba. A javításhoz nyissa meg a SEM irányítópultot, a **Rendszer** fület, és fent válassza a **Minden beállítás** lehetőséget. Ezután állítsa be a **Hálózati export szenzor** mezőt a **Mit olvas a SEM** szakaszban. Vagy törölje a **Hálózati import szenzor** mezőt, és a SEM maga keresi meg a párt."
+    },
+    "unseen_power_row": {
+      "title": "A SEM nem látja a teljes nap- vagy akkuteljesítményt",
+      "description": "Az Energia irányítópult kWh-ban számolja ezt: **{energy_entity}**, és a számlálója folyamatosan nő. De a SEM által olvasott teljesítmény (**{power_entity}**) nem tartalmazza, ezért a SEM túl keveset mutat a nap- vagy akkuteljesítményből. A SEM nem vesz második teljesítményszenzort olyan eszközről, amelyet már olvas, mert ugyanazt a teljesítményt kétszer számolhatná. A javításhoz adj teljesítményszenzort ehhez a bejegyzéshez az Energia irányítópulton."
     },
     "charger_device_gone": {
       "title": "{name} töltő: az eszköz hiányzik",
@@ -2056,7 +2113,62 @@
     },
     "external_write_seen": {
       "title": "Egy másik fél ír ide: {name}",
-      "description": "A SEM-en kívül valami más folyton módosítja ezt: **{name}**, és a SEM meg az a fél visszavonja egymás munkáját. A SEM Konfiguráció lapján állítsa az eszközt *Igen, a SEM visszalép* értékre, és válassza ki az entitást, amely mutatja, mikor irányít a másik fél."
+      "description": "A SEM-en kívül valami más folyton módosítja ezt: **{name}**, és a SEM meg az a fél visszavonja egymás munkáját. A **Rendszer** képernyőn kapcsolja be a **Minden beállítás** beállítást, majd állítsa az eszköz **más fél vezérli** értékét (itt: **Akku-szabályok** vagy **Töltők**) *Igen, a SEM visszalép* értékre, és válassza ki az entitást, amely mutatja, mikor irányít a másik fél."
+    },
+    "heater_no_rise": {
+      "title": "A melegvíztároló nem melegszik",
+      "description": "{name} {minutes} percig áramot vett fel, és {temp} °C-on maradt. Ellenőrizd a fűtőbetétet és a tároló termosztátját vagy biztonsági kapcsolóját. Ez eltűnik, amint a tároló újra melegszik."
+    },
+    "legionella_below_stop": {
+      "title": "A legionella-ciklus nem éri el a célját",
+      "description": "{name}: a leállításod {stop} °C, ez a legionella-cél ({target} °C) alatt van. A SEM nem tudja fertőtleníteni a tárolót, és kihagyja a ciklust. Emeld a leállítást vagy csökkentsd a célt. Magától eltűnik."
+    },
+    "charge_select_stuck": {
+      "title": "A hálózati töltés választója még be van kapcsolva: {entity}",
+      "description": "A(z) **{entity}** választó még mindig **{option}** értéken áll, és a SEM nem tudja visszaállítani: a korábbi opció már nincs a listában. Állítsd vissza kézzel. Addig az akku tovább tölthet a hálózatból. Eltűnik, ha a választó megváltozik."
+    },
+    "classic_dashboard_kept": {
+      "title": "A régi SEM irányítópult még megvan",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "A régi SEM irányítópult még megvan",
+            "description": "A régi SEM irányítópult a `/{path}` címen megszűnt. Módosítottad, ezért a SEM az elrendezését békén hagyta. A SEM-kártyái most az új SEM irányítópultra mutató hivatkozást mutatnak. Erősítsd meg a régi törléséhez."
+          }
+        }
+      }
+    },
+    "legionella_above_unit_max": {
+      "title": "A tartály nem éri el a legionella-célt",
+      "description": "{name}: a tartály legfeljebb {max} °C-ot fogad el, a {target} °C-os legionella-cél alatt. Az SEM {max} °C-ra fűt, ami talán nem fertőtleníti a tartályt. Csökkentsd a célt, vagy ellenőrizd a tartály maximumát. Az üzenet magától eltűnik."
+    },
+    "phase_switch_refused": {
+      "title": "Fázisváltás elutasítva",
+      "description": "A SEM {tries} alkalommal próbálta {phases} fázisra váltani: {charger}. A Home Assistant minden alkalommal elutasította a parancsot. A SEM többé nem próbálja. Ellenőrizd, hogy a fázisváltó entitás elérhető-e és elfogadja-e a beállított értéket."
+    },
+    "guard_left_off": {
+      "title": "A töltő kikapcsolva maradt a fázisvédelem után",
+      "description": "A SEM leállította ezt: {charger}, mert egy fázis túllépte a határt. {tries} alkalommal próbálta visszakapcsolni, és a fázis mindig újra túllépte. A SEM már nem próbálja. Kapcsold be a töltőt magad, vagy az azt vezérlő alkalmazásban, amikor a ház kevesebbet fogyaszt."
+    },
+    "old_found_loads_removed": {
+      "title": "A SEM már nem használja a régi, automatikusan talált eszközöket",
+      "description": "A régebbi verziók név alapján találták meg ezeket a kapcsolókat, és terhelésként használták őket: **{names}**. Nem láthattad és nem állíthattad őket, és a csúcskorlát kikapcsolhatta őket. A SEM már nem használja őket. Ha azt szeretnéd, hogy a SEM vezéreljen egyet, add hozzá az **Eszköz hozzáadása** gombbal az Eszközök oldalon."
+    },
+    "security_devices_not_used": {
+      "title": "A SEM békén hagyja a biztonsági eszközöket",
+      "description": "Ezek biztonsági eszközök (kamera, riasztó, sziréna vagy ajtózár): **{names}**. A SEM már nem mutatja és nem kapcsolja őket. Az energiájuk továbbra is beleszámít a ház fogyasztásába. Ha valamelyik zárral ellátott készülék, nem ajtózár, add hozzá az **Eszköz hozzáadása** gombbal."
+    },
+    "old_charge_mode_names": {
+      "title": "Automatizálások régi töltési mód neveket használnak",
+      "description": "A SEM töltési módjai most: Nap, Nap + tarifa, Most és Ki. A Home Assistant elutasítja a régi neveket a select.select_option hívásban, és a régi névre szóló eseményindító már nem indul. Módosítsd ezeket: {uses} A SEM a legtöbb helyet megtalálja. Ellenőrizd a blueprinteket és a felületen kívül készült automatizálásokat is. A SEM azokat az automatizálásokat, szkripteket és csomagokat is olvassa, amelyeket a Home Assistant nem töltött be. Nem látja a sablonban részekből összerakott opciónevet: ellenőrizd ezeket kézzel."
+    },
+    "shared_meter_two_prices": {
+      "title": "Egy mérő két árral: {meter}",
+      "description": "A(z) {devices} eszközök a(z) {meter} mérőn osztoznak, de eltérő az áruk. Egy mérőnek egy ára van, ezért a SEM a(z) {used} árát használja mindegyikhez. Adj mindegyiknek azonos árat az Eszköz tarifája alatt."
+    },
+    "battery_hold_would_charge": {
+      "title": "A SEM nem tartja vissza az akkut: a hálózatról töltődne",
+      "description": "A SEM a(z) {hold_entity} segítségével tartja vissza az akkut. Ebben a módban az inverter a hálózatról is tölti az akkut, ha a töltési forrás ({entity_id}) engedi; ez most „{state}”. A SEM nem talált ott biztosan hálózat nélküli opciót, ezért nem tartja vissza. Állítsa a(z) {entity_id} értékét olyan opcióra, amely soha nem tölt a hálózatról, vagy kapcsolja ki a Ház mint akkumulátor-nyelő beállítást."
     }
   },
   "selector": {
@@ -2065,12 +2177,6 @@
         "disabled": "Letiltva",
         "grid_only": "Csak hálózati ellátás",
         "hybrid_load_port": "Hálózat + hibrid inverter Load/EPS kimenete"
-      }
-    },
-    "diagram_style": {
-      "options": {
-        "sem": "SEM (beépített)",
-        "kflow": "K-Flow (HACS)"
       }
     },
     "tariff_mode": {
@@ -2145,6 +2251,13 @@
       "options": {
         "none": "nem található",
         "why_guessed": "Az Energia irányítópultodon nincs hálózati teljesítmény érzékelő, ezért a SEM kitalált egyet."
+      }
+    },
+    "heat_pump_step_down": {
+      "options": {
+        "off": "Ki",
+        "setpoint": "Alapjel csökkentése",
+        "block": "Tiltójel küldése"
       }
     }
   }

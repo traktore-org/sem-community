@@ -25,6 +25,8 @@ What reads it:
   × the share of the house load the grid supplied this cycle (SEM's own
   flow split). (#1228) A meter step over more time than a cycle (SEM down,
   a skipped cycle) is booked against the house rows over the same time.
+  (#1230) A step of a meter that moves in whole ticks, or shows a new value
+  every few minutes, is spread over the time since the meter last moved.
 
 Pure apart from reading entity states through ``hass``.
 """
@@ -40,7 +42,8 @@ from ..tariff.tariff_provider import (
     DynamicTariffProvider, PriceLevel, StaticTariffProvider,
 )
 from ..utils.log_gate import log_on_change
-from .price_signal import absence_word, comparative_level, is_cheap
+from .price_signal import absence_word
+from .price_view import PriceView
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,6 +59,7 @@ HEAT_PUMP_TARIFF_KEYS = {
 }
 
 #: A fixed rate compares with nothing: neither cheap nor expensive.
+# PRICE-ASK: the one word a fixed rate is given; nothing is judged here
 LEVEL_FIXED = PriceLevel.NORMAL.value
 
 #: A meter ticks in whole steps (often 0.01 or 0.1 kWh): one tick on top of
@@ -66,7 +70,17 @@ METER_RESOLUTION_KWH = 0.1
 #: of a meter step.
 FALLBACK_TOP_POWER_W = 3000.0
 
+#: (#1230) A value that stood while SEM read it is judged by at most this
+#: much time more than SEM did not read: a jump after days of standing is a
+#: swapped meter, not use.
+METER_STAND_MAX_H = 24.0
+
 _UNREADABLE = ("unavailable", "unknown", "none", "")
+
+
+def shared_meter_id(meter: str) -> str:
+    """(#1417) The booking id of a meter several devices share."""
+    return f"meter:{meter}"
 
 
 def parse_rate(value: Any) -> float:
@@ -170,6 +184,11 @@ class DeviceCycle:
     meter_kwh: float = 0.0
     price: Optional[float] = None
     baseline: Optional[Dict[str, Any]] = None
+    #: (#1417) A meter several devices share: this entry IS the meter
+    #: (``device_id`` = ``meter:<entity>``), booked through the same path as
+    #: one device's own meter (#1228 hold, #1230 spread); ``members`` = each
+    #: device's id and draw now (W), what its booked kWh are split by.
+    members: tuple = ()
 
 
 def device_price_level(device: Any, house_level: Optional[str]) -> Optional[str]:
@@ -211,7 +230,8 @@ class PlanTariff:
         return self.rate or None
 
     def cheap_at(self, when) -> bool:
-        return is_cheap(self.provider, when)
+        # (#1372) the live rule asked about a later hour, as it always was
+        return PriceView(self.provider).cheap_seen_from_now(when)
 
 
 class DeviceTariffs:
@@ -298,7 +318,7 @@ class DeviceTariffs:
             return None
         # The house rule, unchanged: a level only where a comparison stands
         # behind it. A fixed rate is one flat price, so this is None for it.
-        lvl = comparative_level(provider)
+        lvl = PriceView(provider).compared_level()  # (#1372)
         if lvl is not None:
             return lvl.value
         if not tariff_of(device).entity:
@@ -315,11 +335,24 @@ class DeviceTariffs:
 
     def cycle(self, devices: Iterable[Any], store: Dict[str, Any],
               now: datetime) -> list:
-        """(#812) This cycle's own-tariff devices for the import booking."""
+        """(#812) This cycle's own-tariff devices for the import booking.
+
+        (#1417) A meter named by more than one device (the heat pump and the
+        car behind one cascade meter, Messkonzept 12) is ONE own-meter entry
+        (``_shared_cycle``), booked like any own meter and split between
+        those devices by what each used over the step's span. What none of
+        them used stays on the meter (the ``meter:<entity>`` row) — that
+        tariff's kWh, never the house's.
+        """
+        devices = list(devices)
+        configured = [d for d in devices if tariff_of(d).configured]
+        shared = self.shared_groups(configured)
         out = []
-        for device in devices:
+        for meter, group in sorted(shared.items()):
+            out.extend(self._shared_cycle(meter, group, store, now))
+        for device in configured:
             tariff = tariff_of(device)
-            if not tariff.configured:
+            if tariff.meter in shared:
                 continue
             did = str(getattr(device, "device_id", "") or "")
             step, baseline = (self.meter_step(device, store, now)
@@ -329,6 +362,46 @@ class DeviceTariffs:
                 meter=bool(tariff.meter), meter_kwh=step or 0.0,
                 price=self.price_now(device), baseline=baseline))
         return out
+
+    def _shared_cycle(self, meter: str, group: list, store: Dict[str, Any],
+                      now: datetime) -> list:
+        """(#1417) A meter several devices share, as ONE own-meter entry.
+
+        The meter is read once (its baseline under ``meter:<entity>``) and
+        goes through the same booking as one device's own meter — the #1228
+        hold and the #1230 spread. Its booked kWh are split between the
+        devices by what each used over the same span (``members``: their
+        draw now, which the booking integrates). One meter, one price: the
+        first device's (``group_price``)."""
+        from types import SimpleNamespace
+        key = shared_meter_id(meter)
+        reader = SimpleNamespace(
+            device_id=key, name=key, tariff_rate=0.0, tariff_entity="",
+            tariff_meter=meter,
+            rated_power=sum(top_power_w(d) for d in group))
+        step, baseline = self.meter_step(reader, store, now)
+        members = tuple((str(getattr(d, "device_id", "") or ""), power_now_w(d))
+                        for d in group)
+        return [DeviceCycle(
+            device_id=key, power_w=sum(w for _did, w in members), meter=True,
+            meter_kwh=step or 0.0, price=self.price_now(group[0]),
+            baseline=baseline, members=members)]
+
+    @staticmethod
+    def mixed_prices(group: list) -> bool:
+        """(#1417) Do the devices that name one meter carry different
+        tariffs? One meter has one price: the first device's is used."""
+        return len({(tariff_of(d).rate, tariff_of(d).entity) for d in group}) > 1
+
+    def shared_groups(self, devices: Iterable[Any]) -> Dict[str, list]:
+        """(#1417) meter entity → the configured devices that name it, for
+        every meter named more than once (in device order)."""
+        by_meter: Dict[str, list] = {}
+        for device in devices:
+            t = tariff_of(device)
+            if t.configured and t.meter:
+                by_meter.setdefault(t.meter, []).append(device)
+        return {m: ds for m, ds in by_meter.items() if len(ds) > 1}
 
     def stamp(self, devices: Iterable[Any]) -> None:
         """Once per cycle: each device's gate level and log inputs.
@@ -364,9 +437,13 @@ class DeviceTariffs:
         The baseline is stamped with the meter's entity id and the time it
         was read. A step counts only when it is plausible for the time that
         passed: at most the device's top power × the elapsed time (plus one
-        meter tick). A different entity, a fall or an implausible jump
-        re-baselines with no step — said once, not every cycle. Midnight is
-        no boundary: a step across it is booked in its own cycle.
+        meter tick). (#1230) The time since the value last moved (``moved``),
+        not since the last read: a meter that shows a new value every few
+        minutes moves by minutes of use at once. At most
+        ``METER_STAND_MAX_H`` more than the time since the last read. A different entity, a fall
+        or an implausible jump re-baselines with no step — said once, not
+        every cycle. Midnight is no boundary: a step across it is booked in
+        its own cycle.
         """
         tariff = tariff_of(device)
         did = str(getattr(device, "device_id", "") or "")
@@ -383,8 +460,14 @@ class DeviceTariffs:
             why = "a different meter"
         else:
             try:
-                elapsed_h = max(0.0, (now - datetime.fromisoformat(
-                    str(last.get("at")))).total_seconds() / 3600.0)
+                read_h = (now - datetime.fromisoformat(
+                    str(last.get("at")))).total_seconds() / 3600.0
+                try:
+                    moved_h = (now - datetime.fromisoformat(
+                        str(last.get("moved")))).total_seconds() / 3600.0
+                except (TypeError, ValueError):
+                    moved_h = read_h   # no time of its own (an older store)
+                elapsed_h = max(0.0, read_h, min(moved_h, read_h + METER_STAND_MAX_H))
                 step = value - float(last.get("value"))
             except (TypeError, ValueError):
                 elapsed_h, step = 0.0, -1.0

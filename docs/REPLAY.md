@@ -54,6 +54,36 @@ Production code from the tree under test, inputs and clock from the day
 |---|---|---|
 | Shown home | `SEMCoordinator._hold_shown_home` (#1047, #1105) | every 10 s |
 | The plan's rest-of-day solar | `ForecastTracker.update` + `corrected_remaining_kwh` (#1068, #1104) | every 5 min |
+| What SEM would command | `decide_battery(view)` and the charger's `decide(view)` (#1299) | every 10 s |
+| The hot water tank | `HotWaterController` through `compute_load_intent` (#1369) | every 10 s |
+
+The command replay builds its views with SEM's defaults: one battery of
+10 kWh, one 3-phase car in "Min + solar" mode that counts as plugged in
+while it draws more than 100 W. The corpus records readings, not the
+install's settings, so this is the same inputs through both trees, not
+what PROD sent that day. A battery limit is kept in 100 W steps, so the
+roster lists decisions, not every watt the house moved.
+
+The tank is built with fixed settings (3.2 kW, Keep at 52 °C, Extra 4 °C,
+too cold below 36 °C), the surplus is the recorded grid export, and "cheap"
+is a price under 90 % of the day's top. Its clock is the day's own. The
+corpus holds no tank settings, so this compares the same inputs through both
+trees; it is not what PROD's tank did.
+
+**The tank is SIMULATED on this corpus.** The install the corpus comes from
+has no hot water tank, so no day records a tank temperature. For such a day
+the replay runs a small model (`tools/replay/tank.py`): 300 L (0.35 kWh/K),
+the element at 3.2 kW while the controller has it on, about 1.5 K a day of
+standing loss toward a 20 °C room, two draws of 15 °C cold water (40 L at
+07:00, 60 L at 20:00), starting the day at Keep at minus 2 K. The controller
+is fed the simulated water and its on/off heats the model (closed loop).
+Base and branch share the model and the day, so `tank_commands` compares
+**decisions under one physics**; the physics is a plain estimate, not a
+measurement, and real sun, price and house load are the only real part. The
+output says "tank simulated". A future install whose day holds a `tank_temp`
+role (SEM's `hot_water_current_temperature`, not yet an entity) uses its
+recorded temperature instead and says "tank recorded". A day with no grid
+reading at all (an empty export) is skipped.
 
 ## Checks
 
@@ -61,14 +91,18 @@ Production code from the tree under test, inputs and clock from the day
 |---|---|---|
 | `forecast_overshoot` | exact | before noon, corrected remaining solar is above the provider's raw remainder |
 | `home_spike` | relative | the branch shows a one-cycle home spike develop did not show |
-| `no_writes` | exact | the replayed code made a service call |
+| `no_writes` | exact | the branch would command the car or the battery differently from develop (a row changed, added or dropped), a decider raised, or the replayed code made a real service call |
 
+| `tank_commands` | exact | the branch would switch the hot water tank differently from develop (first differing row is named); a day with nothing to replay is skipped |
+| `tank_sanity` | relative | against the recorded or simulated water temperature, the replayed tank stays ON at or above its top, or OFF below its too-cold limit, for over 20 minutes where develop did not |
 | `cost_identity` | modelled | the day re-priced hourly by the Simulation tab's model is more than 0.01 off its 10-s cost |
 
 Only `exact` and `relative` checks block, and only on a non-gap day. An
 exact check that fails on develop too is **inherited** — reported, never
 blamed on the branch. A check that cannot fail is a bug: each one has a
-test that makes it fail on a real recorded fault.
+test that makes it fail on a real recorded fault. A day on which neither
+tree would command anything counts as no evidence; the last line of the
+run says on how many days the commands were really compared.
 
 ## The Simulation tab's model
 
@@ -87,9 +121,16 @@ without the model (develop before #1083) skips it.
   house would have answered differently; replay does not model that answer
   (no counterfactual yet). So it proves what a branch **computes** from real
   inputs, not what the house would have done.
-- Only the paths in the table above are replayed today. EV, battery and
-  load decisions are not — they need the forecast and tariff the scenario
-  harness still stubs, and the counterfactual.
+- Only the paths in the table above are replayed today. The EV and battery
+  decisions run with default settings and no tariff, so a branch that
+  changes only a tariff path shows no difference. Other loads (heat pump,
+  switched devices) are not replayed.
+- On a day with a recorded tank temperature, that temperature is used as it
+  is: a different decision does not warm or cool the water. On the
+  simulated tank the water does follow the decisions, but by the model's
+  physics. Either way the replay judges decisions, not heat. Legionella is not replayed (its last
+  run is not recorded), nor is the tank's own band, which the corpus does
+  not hold.
 - The forecast tracker starts each replayed day with no history: its
   long-run correction factor is 1.0, where an install has its own. The
   intraday part — what #1068 and #1104 change — is the same code either way.

@@ -42,6 +42,13 @@ from typing import Optional
 # state strings that are not a reading
 _NOT_A_VALUE = (None, "", "unknown", "unavailable", "none")
 
+#: (#1245) The units every recorder statistics query asks for. Left out
+#: (``None``), the recorder hands each sensor's numbers in the unit its state
+#: shows: a counter or a sensor shown in Wh reads 1000 times too high. Only
+#: energy is named: power still comes back in the unit HA shows (SEM reads
+#: no power history); % and money are never converted.
+RECORDER_UNITS = {"energy": "kWh"}
+
 
 def state_number(raw) -> Optional[float]:
     """(#1202) A state as a finite number, or None when it gives none.
@@ -59,6 +66,19 @@ def state_number(raw) -> Optional[float]:
     except (ValueError, TypeError):
         return None
     return value if math.isfinite(value) else None
+
+
+def finite_float(raw) -> float:
+    """(#1262) ``float()`` that refuses "nan" and "inf" like it refuses text.
+
+    For a call site that already catches ``ValueError`` from ``float(state)``:
+    NaN parses, is not None, and fails every compare, so it passed as a known
+    reading.
+    """
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {raw!r}")
+    return value
 
 # unit (stripped + lowercased) → multiplier to reach WATTS.
 #
@@ -96,6 +116,13 @@ _ENERGY_TO_KWH = {
     "megawatt-hour": 1000.0,
     "megawatt_hour": 1000.0,
     "gwh": 1_000_000.0,
+}
+
+# (#1407) unit (stripped + lowercased) → multiplier to reach amperes
+_CURRENT_TO_A = {
+    "": 1.0,            # missing unit → assume A
+    "a": 1.0,
+    "ma": 0.001,
 }
 
 # Temperature is affine, not a simple multiplier, so it can't share ``_convert``.
@@ -150,6 +177,12 @@ def power_state_to_watts(state, default: Optional[float] = None) -> Optional[flo
     behaviour is unchanged.
     """
     return _convert(state, _POWER_TO_W, default)
+
+
+def current_state_to_amps(state, default: Optional[float] = None) -> Optional[float]:
+    """(#1407) A current sensor's state in AMPERES, or ``default`` if it
+    isn't readable. ``mA`` is scaled; a missing unit is taken as A."""
+    return _convert(state, _CURRENT_TO_A, default)
 
 
 def energy_state_to_kwh(state, default: Optional[float] = None) -> Optional[float]:

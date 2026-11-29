@@ -28,6 +28,10 @@ class ChargingState:
     SOLAR_CHARGING_ALLOWED = "solar_charging_allowed"
     SOLAR_CHARGING_ACTIVE = "solar_charging_active"
     SOLAR_SUPER_CHARGING = "solar_super_charging"
+    # (#1403) SEM sends the charger's full current (``CHARGE_MAX``: Always
+    # max, or "Start now"). Grid, sun or battery may feed it — the text
+    # names none of them. Before, this showed "Battery assist".
+    SOLAR_FULL_POWER = "solar_full_power"
     SOLAR_PAUSE_LOW_BATTERY = "solar_pause_low_battery"
     SOLAR_TARGET_REACHED = "solar_target_reached"
 
@@ -45,6 +49,24 @@ class ChargingState:
 
     # Min+PV Mode
     SOLAR_MIN_PV = "solar_min_pv"
+
+    # (#1381) SEM stopped a charger another party steers for the phase
+    # guard, and switches it back on when the phase has room again.
+    PHASE_GUARD_STOPPED = "phase_guard_stopped"
+
+
+#: Every night state. The per-charger loop keeps one of these over the
+#: state it would derive from the decision (PR A); #1402 then says it
+#: again from the decision where the decision ignores the night plan.
+NIGHT_STATES: Final = frozenset({
+    ChargingState.NIGHT_CHARGING_ACTIVE,
+    ChargingState.TARIFF_WAITING_FOR_CHEAP,
+    ChargingState.NIGHT_TARGET_REACHED,
+    ChargingState.NIGHT_IDLE,
+    ChargingState.NIGHT_DISABLED,
+    ChargingState.NIGHT_TIME_EXPIRED,
+    ChargingState.NIGHT_WAITING_FOR_WINDOW,
+})
 
 
 # ============================================
@@ -69,6 +91,7 @@ STATUS_MESSAGES: Final = {
     ChargingState.SOLAR_CHARGING_ALLOWED: "Solar mode - Charging allowed",
     ChargingState.SOLAR_CHARGING_ACTIVE: "Solar mode - Charging active",
     ChargingState.SOLAR_SUPER_CHARGING: "Solar mode - Battery assist",
+    ChargingState.SOLAR_FULL_POWER: "Charging at full power",
     ChargingState.SOLAR_PAUSE_LOW_BATTERY: "Solar mode - Paused, battery low",
     ChargingState.SOLAR_TARGET_REACHED: "Solar mode - Daily target reached",
     ChargingState.SOLAR_MIN_PV: "Solar mode - Min+PV charging",
@@ -81,6 +104,7 @@ STATUS_MESSAGES: Final = {
     ChargingState.NIGHT_WAITING_FOR_WINDOW: "Night mode - Waiting for charging window",
     ChargingState.NIGHT_TIME_EXPIRED: "Night charging window expired",
     ChargingState.TARIFF_WAITING_FOR_CHEAP: "Tariff mode - Waiting for cheap price window",
+    ChargingState.PHASE_GUARD_STOPPED: "Stopped by the phase guard - back on when the phase has room",
 }
 
 # Map charging states to translation keys in dashboard/translations.json (#62)
@@ -100,6 +124,7 @@ _STATE_TRANSLATION_KEYS: Final = {
     ChargingState.SOLAR_CHARGING_ALLOWED: "state_solar_allowed",
     ChargingState.SOLAR_CHARGING_ACTIVE: "state_solar_charging",
     ChargingState.SOLAR_SUPER_CHARGING: "state_solar_battery_assist",
+    ChargingState.SOLAR_FULL_POWER: "state_full_power",
     ChargingState.SOLAR_PAUSE_LOW_BATTERY: "state_solar_paused",
     ChargingState.SOLAR_TARGET_REACHED: "state_solar_target",
     ChargingState.SOLAR_MIN_PV: "state_solar_minpv",
@@ -110,6 +135,7 @@ _STATE_TRANSLATION_KEYS: Final = {
     ChargingState.NIGHT_WAITING_FOR_WINDOW: "state_night_waiting",
     ChargingState.NIGHT_TIME_EXPIRED: "state_night_expired",
     ChargingState.TARIFF_WAITING_FOR_CHEAP: "state_tariff_waiting",
+    ChargingState.PHASE_GUARD_STOPPED: "state_phase_guard_stopped",
 }
 
 

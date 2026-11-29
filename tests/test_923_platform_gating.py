@@ -51,6 +51,9 @@ def _coordinator(hass, entry, presence):
 async def _run(platform_module, hass, entry):
     added: list = []
     await platform_module.async_setup_entry(hass, entry, lambda ents: added.extend(ents))
+    # (#1428) the platform reports what it built; setup's ONE sweep removes the rest
+    from custom_components.solar_energy_management.entity_sweep import sweep_stale_entities
+    sweep_stale_entities(hass, entry)
     return {e.entity_description.key for e in added}
 
 
@@ -94,7 +97,7 @@ async def test_number_drops_the_battery_and_its_legacy_unique_id(hass):
     keys = await _run(number, hass, entry)
     assert "battery_capacity" not in keys
     assert "hot_water_solar_target" not in keys
-    assert "night_earliest_start" in keys
+    assert "night_start_offset_min" in keys
     # The legacy map used to keep this unique_id valid unconditionally.
     assert not _exists(hass, "number", f"{entry.entry_id}_battery_capacity_kwh")
 

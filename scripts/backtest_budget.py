@@ -8,8 +8,8 @@ says how low it went, and the sun either delivered the next day or did not. So
 the budget can be asked what it WOULD have spent, and scored against what
 actually happened.
 
-    python3 scripts/backtest_budget.py --host root@10.10.20.150 \
-        --key ~/.ssh/ha-prod.key --capacity 15 --floor 20
+    python3 scripts/backtest_budget.py --host root@<ha-host> \
+        --key ~/.ssh/<ha-key> --capacity 15 --floor 20
 
 The headline is NOT average accuracy. Spending too little costs a little export
 revenue and nobody notices; spending too much strands the house at its floor

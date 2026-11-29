@@ -43,6 +43,13 @@ _THIN = 12
 #: Every memo-gated clear site → how a Repair left by a previous lifetime
 #: (before a restart, or before an options reload) gets cleared.
 DECLARED: dict[str, str] = {
+    "coordinator/coordinator.py::SEMCoordinator._check_shared_meter_prices":
+        "the Repair is non-persistent, so a restart or reload drops it; the "
+        "memo only stops a second raise in one lifetime (#1417)",
+    "coordinator/ev_control.py::EVControlMixin._phase_switch_tick":
+        "the first phase switch that goes out in each lifetime clears the "
+        "phase_switch_refused Repair once (_phase_refused_cleared_once, "
+        "#1381 D29); the Repair is non-persistent, so a restart drops it",
     "coordinator/battery_adapters/base.py::BatteryControlAdapter._write_force_discharge":
         "the first accepted write of each adapter lifetime clears once "
         "(_force_discharge_repair_reconciled, #933); a refused write proves nothing",
@@ -53,13 +60,27 @@ DECLARED: dict[str, str] = {
         "grid read of a lifetime clears once via _split_proof_reconciled, which "
         "covers a pick that IMPROVES to `declared` across a restart and so "
         "never corroborates again (#933)",
+    "coordinator/sensor_reader.py::SensorReader._watch_unseen_row":
+        "the first look of each reader lifetime clears the Repair once, "
+        "before any verdict, so one an older lifetime raised is dropped on "
+        "reload (#1236)",
+    "coordinator/sensor_reader.py::SensorReader._watch_half_grid_pair":
+        "the first look of each reader lifetime clears the Repair once, "
+        "before any verdict, so one an older lifetime raised is dropped on "
+        "reload (#1238)",
     "coordinator/charger_reconciler.py::ChargerReconciler._retire_stand_down":
         "the memo starts at None, not False, so a fresh reconciler clears "
         "once on its first retire (#944); the Repair is non-persistent anyway",
     "coordinator/coordinator.py::SEMCoordinator._async_update_data":
         "not a Repair memo: _effective_states_per_charger is this cycle's "
-        "per-charger state, and _maybe_warn_soc_cap raises or clears on the "
-        "current verdict every cycle",
+        "per-charger state, and _maybe_warn_soc_cap clears on the current "
+        "facts every cycle (a real SOC, no percent target, no car) and "
+        "raises while the charger's own decision charges (#1404)",
+    "coordinator/coordinator.py::SEMCoordinator._check_phase_switch_values":
+        "the first verdict of each coordinator lifetime that the values fit "
+        "clears once (_phase_values_repair_reconciled), so a Repair raised "
+        "before a restart goes when the values were corrected (#1412); a "
+        "range that cannot be read neither raises nor clears",
     "coordinator/coordinator.py::SEMCoordinator._check_battery_platform_pin":
         "the verdict memo means 'decided yet?' (hasattr), never None; one "
         "install-wide verdict once every battery answered this cycle, and "
@@ -112,9 +133,10 @@ DECLARED: dict[str, str] = {
         "(_unsourced_reconciled, a set per source, #1188), also when the "
         "source is found only after the first cycle; the Repair is "
         "non-persistent, so a restart drops it anyway",
-    "coordinator/sensor_reader.py::SensorReader._read_sensor":
-        "the first live read of each reader lifetime clears once "
-        "(_sensor_repair_reconciled, #933)",
+    "coordinator/sensor_reader.py::SensorReader._clear_unavailable_repair":
+        "the first read of each reader lifetime clears once — a live number, "
+        "or (#1316) an inverter asleep at night (_sensor_repair_reconciled, "
+        "#933)",
     "devices/base.py::CurrentControlDevice._drain_enable_episode":
         "NOT a first-of-lifetime clear, on purpose (#945): the issue id is "
         "shared with the write side (#462) and an unblocked enable switch is "

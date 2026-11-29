@@ -27,10 +27,10 @@ input arrives as a value or a callable.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from .energy_planner import LedgerSlot
-from .price_signal import is_cheap_name
+from .price_view import PriceView
 
 # Below this computed surplus a "free window" is forecast noise, not a
 # plannable window — mirrors the delta-guard instinct on the EV side.
@@ -65,9 +65,13 @@ def expected_solar_kwh_between(t0: datetime, t1: datetime, *, day_kwh: float,
 def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                     sunrise: datetime, sunset: datetime,
                     home_w_at, price_at, level_cheap_at,
+                    rate_cheap_at=None,
                     surplus_margin_w: float = DEFAULT_SURPLUS_MARGIN_W,
                     export_rate=0.0,
-                    step_s: int = 3600) -> list:
+                    co2_at=None,
+                    step_s: int = 3600,
+                    export_known: bool = False,
+                    level_peak_at=None) -> list:
     """Tile ``[start, end)`` into day-shaped ``LedgerSlot``s.
 
     ``home_w_at(t)`` — expected home draw (the predictor's hourly profile
@@ -75,6 +79,12 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     / ``level_cheap_at(t)`` — the SAME tariff accessors the night slots
     are built from; a raising provider degrades to an honestly unpriced
     slot, exactly like the night path.
+
+    ``rate_cheap_at(t)`` (#1310) — is the hour at the tariff's cheap rate?
+    Fills ``LedgerSlot.tariff_cheap``, the word the card's band reads.
+    ``level_cheap_at`` is execution's word, which refuses a day that holds
+    one rate (#994). ``None`` = the same answer as ``level_cheap_at``
+    (``rate_cheap_fn`` gives ``None`` for a tariff with no rate word).
 
     ``export_rate`` (#755) — what a kWh earns if it leaves the property, and
     therefore what consuming it here costs. Pricing a surplus slot at zero
@@ -87,8 +97,30 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     ``price_at``: a live feed-in tariff pays a different rate each hour, and
     a single number priced every surplus slot at a rate the user is not
     paid. A plain number still means one rate all day.
+
+    ``export_known`` (#1411) — did the user give SEM an export price?
+    ``export_rate`` always yields a number (an absent rate reads 0), so the
+    slot carries this word beside it: a thin sun hour may take grid power
+    outside the cheap level only against a KNOWN export price.
+
+    ``level_peak_at(t)`` (#1411) — is the tariff at a peak level then?
+    Carried on a sun slot as ``import_peak``; ``None`` = never.
+
+    ``co2_at`` (#1085 Part A) — grid CO2 intensity (kg/kWh) at the slot
+    start, or ``None`` when no CO2 source is configured. Carried on every
+    slot the same way ``price_at`` is; a raising accessor degrades to an
+    honestly-unknown CO2 figure rather than costing the slot.
     """
     rate_at = export_rate_fn(export_rate)
+
+    def _peak(ts) -> bool:
+        if level_peak_at is None:
+            return False
+        try:
+            return bool(level_peak_at(ts))
+        except Exception:  # noqa: BLE001 — no level is not a peak
+            return False
+
     slots = []
     t = start
     while t < end:
@@ -112,7 +144,34 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
         except Exception:  # noqa: BLE001 — a broken profile is a flat 0
             home_w = 0.0
         surplus_w = solar_w - home_w
+        co2 = None
+        if co2_at is not None:
+            try:
+                c = co2_at(t)
+                co2 = float(c) if c is not None else None
+            except Exception:  # noqa: BLE001 — no reading, honestly
+                co2 = None
+        # (#1310) Asked for every slot: a surplus slot is cheap for the
+        # packer, but the tariff may still be at its peak.
+        try:
+            level_cheap = bool(level_cheap_at(t))
+        except Exception:  # noqa: BLE001 — no level is not cheap
+            level_cheap = False
+        if rate_cheap_at is None:
+            tariff_cheap = level_cheap
+        else:
+            try:
+                tariff_cheap = bool(rate_cheap_at(t))
+            except Exception:  # noqa: BLE001 — no level is not cheap
+                tariff_cheap = False
         if surplus_w >= surplus_margin_w:
+            # (#1383) what a grid kWh costs here, for a load too big for
+            # the surplus; the slot's ``price`` stays the export rate
+            try:
+                p_in = price_at(t)
+                import_price = float(p_in) if p_in is not None else None
+            except Exception:  # noqa: BLE001 — unknown, the surplus only
+                import_price = None
             slots.append(LedgerSlot(
                 start=t, end=slot_end,
                 # (#871) NOT max(0.0, …). The clamp made a negative export rate
@@ -120,9 +179,13 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                 # cannot prefer another sink over a cost it cannot see. ``or 0.0``
                 # still handles an absent rate, the only case the clamp covered.
                 price=rate_at(t),
-                level_cheap=True, home_w=0.0,
-                cap_override_w=surplus_w,
+                level_cheap=True, tariff_cheap=tariff_cheap, home_w=0.0,
+                cap_override_w=surplus_w, import_price=import_price,
+                import_cheap=level_cheap,
+                export_known=bool(export_known),
+                import_peak=_peak(t),
                 solar_w=solar_w, home_gross_w=home_w,
+                co2=co2,
             ))
         else:
             price = None
@@ -131,15 +194,13 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                 price = float(p) if p is not None else None
             except Exception:  # noqa: BLE001 — unpriced, honestly
                 price = None
-            try:
-                cheap = bool(level_cheap_at(t))
-            except Exception:  # noqa: BLE001 — no level is not cheap
-                cheap = False
             slots.append(LedgerSlot(
                 start=t, end=slot_end,
-                price=price, level_cheap=cheap,
+                price=price, level_cheap=level_cheap,
+                tariff_cheap=tariff_cheap,
                 home_w=max(0.0, home_w - solar_w),
                 solar_w=solar_w, home_gross_w=home_w,
+                co2=co2,
             ))
         t = slot_end
     return slots
@@ -160,7 +221,7 @@ def _merge_windows(slots) -> list:
 
 def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
                      home_w_at, price_at, level_cheap_at, stamps_at,
-                     export_rate=0.0) -> dict:
+                     export_rate=0.0, rate_cheap_at=None) -> dict:
     """(#638 consolidation / #722) The NEXT energy day's books, previewed.
 
     tintinz's Today|Tomorrow idea (#722), adopted onto the one data path:
@@ -180,6 +241,7 @@ def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
         start=day_start, end=day_end, day_kwh=day_kwh,
         sunrise=sunrise, sunset=sunset, home_w_at=home_w_at,
         price_at=price_at, level_cheap_at=level_cheap_at,
+        rate_cheap_at=rate_cheap_at,
         # (#924) This surface reads WINDOWS, never a price — but a builder
         # that takes the rate and is not given it is how #755 was undone
         # on a sibling path. Carry it, so a future reader is right by
@@ -196,9 +258,10 @@ def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
         "prices": "final" if p is not None else "preliminary",
         "surplus_windows": _merge_windows(
             [s for s in slots if s.cap_override_w is not None]),
+        # (#1310) The tariff's word: a sunny cheap hour is still cheap, and
+        # a sunny peak hour is not.
         "cheap_windows": _merge_windows(
-            [s for s in slots
-             if s.cap_override_w is None and s.level_cheap]),
+            [s for s in slots if s.tariff_cheap]),
         "night_open": day_end.isoformat(),
         "stamps_at": stamps_at.isoformat(),
     }
@@ -217,6 +280,42 @@ def tariff_price_at(prov, ts):
         except Exception:  # noqa: BLE001 — unpriced, honestly
             return None
     return None
+
+
+#: (#1390) A calendar's windows start on the quarter hour.
+RATE_RUN_STEP = timedelta(minutes=15)
+
+
+def rate_runs(prov, start, end, step=RATE_RUN_STEP) -> list:
+    """(#1390) The tariff's own prices from ``start`` to ``end``, as runs
+    ``[{"start", "end", "price"}]`` in the shape of the plan's slots.
+
+    For a tariff whose prices are a rule (a schedule, two rates): the plan
+    card draws its price lane from them where the plan's slots end, so
+    tomorrow's peak is not drawn as one price. Read through
+    ``tariff_price_at`` (the plan's own accessor) once per ``step``,
+    stepped in UTC so a clock change neither skips nor repeats an hour. A
+    step with no known price is left out. ``start`` must be tz-aware; the
+    runs are written in its time zone.
+    """
+    tz = start.tzinfo
+    t = start.astimezone(timezone.utc)
+    stop = end.astimezone(timezone.utc)
+    runs: list = []
+    while t < stop:
+        e = min(t + step, stop)
+        p = tariff_price_at(prov, t.astimezone(tz))
+        if p is not None and math.isfinite(p):
+            # not rounded: the same number as the plan's slot for this hour
+            last = runs[-1] if runs else None
+            if last is not None and last["_e"] == t and last["price"] == p:
+                last["_e"] = e
+            else:
+                runs.append({"_s": t, "_e": e, "price": p})
+        t = e
+    return [{"start": r["_s"].astimezone(tz).isoformat(),
+             "end": r["_e"].astimezone(tz).isoformat(),
+             "price": r["price"]} for r in runs]
 
 
 def tariff_export_rate_at(prov, ts, fallback: float) -> float:
@@ -252,15 +351,29 @@ def export_rate_fn(rate):
 
 def tariff_cheap_at(prov, ts):
     """The ONE cheap-level accessor (#638) — the same gate execution's
-    cheap-hours loads fire on."""
-    if hasattr(prov, "get_price_level_at"):
-        try:
-            lvl = prov.get_price_level_at(ts)
-        except Exception:  # noqa: BLE001 — no level is not cheap
-            return False
-        # (#994) one vocabulary; an unknown level is never cheap.
-        return is_cheap_name(lvl)
-    return False
+    cheap-hours loads fire on. (#1372) A thin wrapper: ``PriceView`` with
+    the plan rule (the raw level; an unknown level is never cheap, #994)."""
+    return PriceView(prov).cheap_at(ts)
+
+
+def tariff_rate_cheap_at(prov, ts):
+    """(#1310) Is this hour at the tariff's cheap rate? What the plan card's
+    band, the tomorrow preview and Assist show. Execution's gates read
+    ``tariff_cheap_at``, which also refuses a day that holds one rate
+    (#994). A provider without the rate word answers with the gate's.
+    (#1372) Asked through ``PriceView``; same answers."""
+    return PriceView(prov).rate_cheap_at(ts)
+
+
+def rate_cheap_fn(prov):
+    """(#1310) A builder's ``rate_cheap_at`` for ``prov``, or ``None`` when
+    the tariff's rate word is its price level (a dynamic tariff): the slot
+    then reuses the gate's answer instead of asking the same level twice,
+    ~400 times on a 15-min curve. (#1372) Asked through ``PriceView``."""
+    if PriceView(prov).rate_cheap_fn() is None:
+        return None
+    # PRICE-ASK: this file's own thin wrapper over the price view
+    return lambda ts: tariff_rate_cheap_at(prov, ts)
 
 
 def provisional_soc_curve(ledger, *, capacity_kwh: float,

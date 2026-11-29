@@ -60,10 +60,17 @@ async def _two_cycles(config, states):
     from custom_components.solar_energy_management.coordinator.coordinator import (
         SEMCoordinator,
     )
+    from custom_components.solar_energy_management.consts.core import (
+        BATTERY_SOC_STEP_CONFIRM_READS,
+    )
     coord = SEMCoordinator(_hass(states), dict(config))
     coord.config_entry = None
     nights = sealed_nights()
     coord._battery_night = SimpleNamespace(sealed=lambda: nights)
+    # (#1284) the first SOC after a start counts once it has repeated; this
+    # home is already running, as in run_cycle
+    for _ in range(BATTERY_SOC_STEP_CONFIRM_READS - 1):
+        coord._sensor_reader.read_power()
     await coord._async_update_data()
     return await coord._async_update_data()
 
@@ -273,9 +280,8 @@ class TestTheSetting:
         assert KEY in OPTIONS_FLOW_OWNED_KEYS
         assert BOUNDS[KEY].min < 0 < BOUNDS[KEY].max
         assert f'"{KEY}"' in (root / "__init__.py").read_text(encoding="utf-8")
-        card = (root / "dashboard" / "card" / "src" / "cards"
-                / "sem-config-card.js").read_text(encoding="utf-8")
-        assert f"'{KEY}'" in card
+        from ._dashboard_src import dashboard_src
+        assert f"'{KEY}'" in dashboard_src()
         for f in [root / "strings.json", *sorted((root / "translations").glob("*.json"))]:
             step = json.loads(f.read_text(encoding="utf-8"))["options"]["step"]["settings_tariff"]
             assert step["data"].get(KEY) and step["data_description"].get(KEY), f.name

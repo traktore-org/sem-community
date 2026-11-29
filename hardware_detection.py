@@ -32,6 +32,7 @@ from .consts.devices import (
 from .utils.select_option import pick_listed
 from .utils.switch_sense import charge_pause_twin, integration_name
 from .utils.own_entity import is_sem_entity  # (#1103)
+from .coordinator.units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ class EVChargerDetector:
 
         try:
             if sensor_type == "ev_charging_power":
-                value = float(state.state)
+                value = finite_float(state.state)
                 return -20000 <= value <= 20000
 
             elif sensor_type in ["ev_connected", "ev_charging"]:
@@ -366,14 +367,44 @@ SERVICE_CONTROL_KEYS = ("ev_charger_service", "ev_service_param_name",
                         "ev_charger_service_entity_id")
 
 
-def site_limit_controls(charger, entry_of=lambda eid: None) -> Tuple[str, ...]:
+def says_site_current_field(field) -> bool:
+    """(#1144, #1376) Is this service field the current of a whole site?
+    Zaptec's ``limit_current`` takes ``available_current`` and its per-phase
+    twins (``available_current_phase1`` …) — the word list's own pattern."""
+    from .consts.role_lexicon import SITE_CURRENT_KEY
+    return isinstance(field, str) and bool(
+        re.search(SITE_CURRENT_KEY, field.strip().lower()))
+
+
+def service_sets_a_site_limit(service, fields) -> bool:
+    """(#1376) Does ``domain.name`` set a whole site's current, by its OWN
+    fields (R6: a service is read by what it takes, never by its name)?
+    An entity platform's service (``number.set_value``) is judged by its
+    target, not here."""
+    service = str(service or "")
+    if "." not in service or service.split(".", 1)[0] in _ENTITY_SERVICE_DOMAINS:
+        return False
+    fields = [str(f) for f in fields or ()]
+    site = [f for f in fields if says_site_current_field(f)]
+    # R6: the site's when its ONLY current field is the site's — one that
+    # also takes a charger's own current is not
+    return bool(site) and _current_field(
+        [f for f in fields if f not in site]) is None
+
+
+def site_limit_controls(charger, entry_of=lambda eid: None,
+                        fields_of=lambda service: None) -> Tuple[str, ...]:
     """(#1144) The keys of a charger config that would write a whole site's
     current limit — the number itself, or a service that sets it (Zaptec's
     ``limit_current`` takes ``available_current``). SEM never writes one
     (#804), whoever saved it: an old setup offer (#1141), the old Zaptec
     rule (before 25.08), or a pick by hand. ``entry_of`` finds an entity's
-    registry entry; without one, only the id is read."""
-    from .consts.role_lexicon import SERVICE_SITE_CURRENT_FIELDS
+    registry entry; without one, only the id is read.
+
+    (#1376) A service saved with no field name (SEM then writes "current")
+    is the site's too when its own fields say so: ``fields_of`` reads them
+    live (``service_fields``). Without an answer only the saved field is
+    read."""
     if not isinstance(charger, dict):
         return ()
     out: List[str] = []
@@ -386,7 +417,9 @@ def site_limit_controls(charger, entry_of=lambda eid: None) -> Tuple[str, ...]:
     # an entity platform's service writes its target; its field name is
     # not read (number.set_value takes "value")
     by_field = service.split(".", 1)[0] not in _ENTITY_SERVICE_DOMAINS
-    if service and ((by_field and param in SERVICE_SITE_CURRENT_FIELDS)
+    if service and ((by_field and (says_site_current_field(param)
+                                   or service_sets_a_site_limit(
+                                       service, fields_of(service))))
                     or (target and says_a_site_limit(target,
                                                      entry_of(str(target))))):
         # the start and stop services name the box by the same device id
@@ -1309,6 +1342,24 @@ def _split_deviceless(platform: str, plat_entities: List[Any],
     return _floor({("unit", platform, "", ""): list(plat_entities)})
 
 
+def registry_unit(entry) -> Any:
+    """The unit a registry row belongs to: its device, else its config entry.
+
+    HA records one owner for every entity. Some integrations register no
+    device (DSMR Reader's MQTT sensors), and ``None`` is not an identity
+    (class 90), so a row with no device belongs to its config entry, the one
+    unit HA still records for it (#1223). The Config card's pair search and
+    the reader's "is this sensor on the meter's own device" test both ask
+    this, so they cannot answer differently (#1240). ``None`` when the row
+    has neither. The two kinds of unit never equal each other.
+    """
+    dev = getattr(entry, "device_id", None)
+    if dev:
+        return dev
+    ce = getattr(entry, "config_entry_id", None)
+    return ("entry", ce) if isinstance(ce, str) and ce else None
+
+
 def group_entities_by_unit(entities, *,
                            unproven_split: str = "merge") -> Dict[Any, List[Any]]:
     """Partition registry entries into the PHYSICAL units they describe.
@@ -1795,7 +1846,7 @@ KNOWN_INVERTER_DOMAINS = frozenset({
     "growatt_server", "growatt", "enphase_envoy", "powerwall", "tesla",
     "kostal_plenticore", "sonnen", "sonnenbatterie", "victron",
     "victron_gx", "deye", "solarman", "sun2000", "saj_modbus",
-    "solis", "solis_modbus",
+    "solis", "solis_modbus", "eg4_web_monitor",
 })
 
 #: Domains that are infrastructure, never hardware brands.
@@ -1964,20 +2015,49 @@ def _services_of(hass):
         try:
             for name, svc in ((services.async_services() or {})
                               .get(str(domain), {}) or {}).items():
-                fields: list = []
-                inner = getattr(getattr(svc, "schema", None), "schema", None)
-                if isinstance(inner, dict):
-                    fields = sorted(str(getattr(k, "schema", k)) for k in inner)
-                if not fields:
-                    # (#1054) a service registered with NO schema (go-e's
-                    # set_max_current) tells its fields only through its
-                    # services.yaml — Home Assistant's description cache
-                    fields = _described_fields(hass, str(domain), str(name))
-                out[str(name)] = fields
+                out[str(name)] = _schema_fields(hass, str(domain), str(name), svc)
         except Exception:  # noqa: BLE001
             return _ServiceNames()
         return _ServiceNames(out)
     return _of
+
+
+def _schema_fields(hass, domain: str, name: str, svc) -> list:
+    """The fields one registered service takes: its schema's keys, else
+    (#1054) its services.yaml — a service registered with NO schema (go-e's
+    set_max_current) tells its fields only through Home Assistant's
+    description cache."""
+    fields: list = []
+    inner = getattr(getattr(svc, "schema", None), "schema", None)
+    if isinstance(inner, dict):
+        fields = sorted(str(getattr(k, "schema", k)) for k in inner)
+    if not fields:
+        fields = _described_fields(hass, domain, name)
+    return fields
+
+
+def service_fields(hass, service) -> Optional[list]:
+    """(#1376) The fields ``domain.name`` takes, read as the crawler reads
+    them (``_services_of``) — but a service that is registered can be read
+    before Home Assistant has finished starting, so this does not wait for
+    it. None when it cannot be told: no hass, the service is not registered
+    (yet), or it names no field (its services.yaml is loaded after start)."""
+    service = str(service or "")
+    if hass is None or "." not in service:
+        return None
+    domain, name = service.split(".", 1)
+    try:
+        reg = hass.services
+        # one domain, not a copy of every service: asked before each write
+        # while it cannot tell (``refuse_site_limit_service``)
+        own = (reg.async_services_for_domain(domain)
+               if hasattr(reg, "async_services_for_domain")
+               else (reg.async_services() or {}).get(domain))
+        svc = (own or {}).get(name)
+        fields = _schema_fields(hass, domain, name, svc) if svc is not None else []
+    except Exception:  # noqa: BLE001 — unknown, never "no"
+        return None
+    return fields or None
 
 
 def _described_fields(hass, domain: str, service: str) -> list:
@@ -2029,11 +2109,67 @@ class _ServiceNames(set):
         return self.fields.get(name, default)
 
 
+def _has_program_groups(dev_entities, program_entities=(),
+                        program_platform: bool = False) -> bool:
+    """(#1158) Is this device driven through program groups?
+
+    Yes when SEM is already set up that way: the battery platform is the
+    program-group one (``program_platform``), or one of these entities is a
+    control the config names for it (``program_entities`` — the same list
+    the adapter choice reads, ``battery_adapters._deye_control_entities``).
+
+    Yes also when an entity here is SHAPED like a program group
+    (``PROGRAM_GROUP_KEY``), for an install not set up yet. This only ever
+    WITHHOLDS an offer, so it reads every name the entity has — its
+    translation key, its unique id, the name the integration gave it and
+    its entity id: an integration may carry the key in any one of them.
+    """
+    if program_platform:
+        return True
+    named = {str(e) for e in (program_entities or ()) if e}
+    try:
+        from .consts import role_lexicon as _lex
+        pattern = re.compile(_lex.PROGRAM_GROUP_KEY, re.I)
+    except Exception:  # noqa: BLE001
+        pattern = None
+    for e in dev_entities:
+        eid = str(getattr(e, "entity_id", "") or "")
+        if eid and eid in named:
+            return True
+        if pattern is None:
+            continue
+        words = [getattr(e, "translation_key", None),
+                 getattr(e, "unique_id", None),
+                 getattr(e, "original_name", None),
+                 eid.split(".", 1)[-1]]
+        for w in words:
+            if not isinstance(w, str) or not w:
+                continue
+            if pattern.search(re.sub(r"[^a-z0-9]+", "_", w.lower())):
+                return True
+    return False
+
+
+def _profile_key_hit(entry, keys, platform: str) -> Optional[str]:
+    """(#1158) A profile integration builds its unique id from the entry,
+    the key and the PLATFORM (``<entry>_<key>_<platform>``), and may set no
+    translation key. Only for a role read from a profile, only at a ``_``
+    boundary, only with the role's own platform as the last segment."""
+    uid = str(getattr(entry, "unique_id", "") or "")
+    for k in keys:
+        tail = f"{k}_{platform}"
+        if uid == tail or uid.endswith("_" + tail):
+            return k
+    return None
+
+
 def propose_roles_from_roster(dev_entities, domain: str, *,
                               state_of=None,
                               strategy_values=None,
                               services_of=None,
-                              device_ident=None) -> Dict[str, Any]:
+                              device_ident=None,
+                              program_entities=(),
+                              program_platform: bool = False) -> Dict[str, Any]:
     """(#915) Role proposals for ONE device, as an INTERSECTION.
 
     The roster says what an integration calls things; ``dev_entities`` is
@@ -2055,7 +2191,13 @@ def propose_roles_from_roster(dev_entities, domain: str, *,
     if not vocab:
         return {}
     out: Dict[str, Any] = {}
+    programs = _has_program_groups(dev_entities, program_entities,
+                                   program_platform)
     for role, body in vocab.items():
+        if body.get("profile") and programs:
+            # (#1158) a role read from a device profile, on an install
+            # that is driven through program groups: not this family's
+            continue
         keys = tuple(body.get("keys", ()))
         want_domain = str(body.get("platform") or "")
         if want_domain == "service":
@@ -2128,6 +2270,8 @@ def propose_roles_from_roster(dev_entities, domain: str, *,
                 continue
             hit = _entry_matches_declared(
                 entry, keys, body.get("exact_only", ()))
+            if not hit and body.get("profile") and want_domain:
+                hit = _profile_key_hit(entry, keys, want_domain)
             if hit:
                 matches.append((keys.index(hit), eid, hit))
         if not matches:
@@ -2179,14 +2323,7 @@ def propose_roles_from_roster(dev_entities, domain: str, *,
     # (#1223) A row with no device belongs to its config entry, the one unit
     # HA records for it: DSMR Reader's MQTT sensors have no device, and its
     # pair was offered as two halves of nothing.
-    def _unit(e):
-        dev = getattr(e, "device_id", None)
-        if dev:
-            return dev
-        entry = getattr(e, "config_entry_id", None)
-        return ("entry", entry) if isinstance(entry, str) and entry else None
-
-    device_of = {str(getattr(e, "entity_id", "")): _unit(e)
+    device_of = {str(getattr(e, "entity_id", "")): registry_unit(e)
                  for e in dev_entities}
     for pair in pairs:
         present = [r for r in pair if r in out]
@@ -2528,11 +2665,15 @@ def _service_field_roles(domain: str, services: Dict[str, list]) -> Dict[str, An
     out: Dict[str, Any] = {}
     for name in sorted(services or {}):
         fields = list((services or {}).get(name) or [])
-        if all(f in fields for f in lex.SERVICE_PHASE_FIELDS):
+        # (#1015) never a stored maximum or an offline fallback: SEM writes
+        # this service every cycle, and a limit a box keeps is a lockout
+        if (all(f in fields for f in lex.SERVICE_PHASE_FIELDS)
+                and not any(re.search(p, name, re.I)
+                            for p in lex.SERVICE_PHASE_NOT)):
             out.setdefault("phase_service", {"service": f"{domain}.{name}",
                                              "fields": fields})
-        cur = [f for f in fields if f in lex.SERVICE_SITE_CURRENT_FIELDS]
-        if cur:
+        cur = [f for f in fields if says_site_current_field(f)]
+        if service_sets_a_site_limit(f"{domain}.{name}", fields):
             out.setdefault("site_service", {"service": f"{domain}.{name}",
                                             "param": cur[0], "fields": fields})
     return out
@@ -2883,7 +3024,8 @@ def _role_action(role: str) -> Dict[str, Any]:
 def propose_for_installed(registry, *, limit_per_domain: int = 8,
                           configured_entities=None, state_of=None,
                           strategy_values=None, services_of=None,
-                          device_ident_of=None) -> list:
+                          device_ident_of=None, program_entities=(),
+                          program_platform: bool = False) -> list:
     """(#915) Every INSTALLED integration the roster has vocabulary for, with
     the controls it declares matched against this box's own entities.
 
@@ -2920,6 +3062,8 @@ def propose_for_installed(registry, *, limit_per_domain: int = 8,
         roles = {r: b for r, b in propose_roles_from_roster(
                      ents[:400], dom, state_of=state_of,
                      strategy_values=strategy_values,
+                     program_entities=program_entities,
+                     program_platform=program_platform,
                      services_of=services_of,
                      device_ident=(device_ident_of(ents[:400], dom)
                                    if device_ident_of else None)).items()
@@ -2935,6 +3079,76 @@ def propose_for_installed(registry, *, limit_per_domain: int = 8,
             "proposed_roles": dict(list(roles.items())[:limit_per_domain]),
         })
     return out
+
+
+#: (#1362) a power reading on these words marks the device as the battery's
+#: or the inverter's own
+_POWER_DEVICE_WORDS = ("solar", "pv", "grid", "meter", "batter", "inverter")
+
+
+def _power_device_ids(registry) -> set:
+    """Device ids that carry a solar / grid / battery power sensor."""
+    out = set()
+    for e in registry.entities.values():
+        eid = str(e.entity_id).lower()
+        if (e.disabled_by or not e.device_id or not eid.startswith("sensor.")
+                or str(getattr(e, "original_device_class", "")) != "power"):
+            continue
+        if any(w in eid for w in _POWER_DEVICE_WORDS):
+            out.add(e.device_id)
+    return out
+
+
+def _live_options(state_of, eid: str) -> list:
+    st = state_of(eid) if state_of else None
+    raw = getattr(st, "attributes", None) or {}
+    opts = raw.get("options") if hasattr(raw, "get") else None
+    return [str(o) for o in opts] if isinstance(opts, (list, tuple)) else []
+
+
+def propose_option_roles(registry, *, state_of=None,
+                         configured_entities=None) -> list:
+    """(#1362) A grid-charge and a hold select, proposed by their OPTIONS.
+
+    Roster rows (above) are keyed on the integration; an integration SEM has
+    no vocabulary for still has selects whose option words say what they do.
+    Only selects on the device of a solar / grid / battery power sensor;
+    two candidates of one role on a device are ambiguous: nothing; a select
+    SEM already uses: nothing. Needs the live options: no state, no proposal.
+    """
+    try:
+        from .consts import role_lexicon as lex
+    except Exception:  # noqa: BLE001
+        return []
+    if registry is None or state_of is None:
+        return []
+    used = {str(e) for e in (configured_entities or ()) if e}
+    devices = _power_device_ids(registry)
+    candidates = [e for e in registry.entities.values()
+                  if not e.disabled_by and str(e.entity_id).startswith("select.")
+                  and e.device_id in devices and str(e.entity_id) not in used]
+    # (#964) one physical unit per bucket, through the one grouping helper
+    found: Dict[tuple, list] = {}
+    for unit, unit_entities in group_entities_by_unit(candidates).items():
+        for e in unit_entities:
+            eid = str(e.entity_id)
+            name = " ".join(str(x or "") for x in (
+                eid, getattr(e, "translation_key", ""), getattr(e, "original_name", "")))
+            for role, opt in lex.option_roles(_live_options(state_of, eid), name).items():
+                found.setdefault((e.platform, str(unit), role), []).append((eid, opt))
+    rows: Dict[tuple, Dict[str, Any]] = {}
+    for (dom, dev, role), hits in sorted(found.items(), key=str):
+        if len(hits) != 1:
+            continue
+        (eid, opt), (key, opt_key) = hits[0], lex.OPTION_ROLE_KEYS[role]
+        rows.setdefault((str(dom), str(dev)), {})[role] = {
+            "entity": eid, "option": opt, "matched_key": opt,
+            "source": "options", "config_key": key, "option_key": opt_key,
+            "action": ("set_option" if role in lex.OPTION_ROLES_WIRED
+                       else "observe_only"),
+            "write_extra": {opt_key: opt}}
+    return [{"domain": d, "roster": describe_domain(d), "proposed_roles": r}
+            for (d, _dev), r in sorted(rows.items())]
 
 
 #: The four reads a first install cannot start without, and the SEM config
@@ -3481,12 +3695,71 @@ def read_co2_intensity_kg(state: Any) -> Optional[float]:
     if factor is None:
         return None
     try:
-        kg = float(state.state) * factor
+        kg = finite_float(state.state) * factor
     except (TypeError, ValueError):
         return None
     if not (0.0 <= kg <= CO2_INTENSITY_MAX_KG):
         return None
     return kg
+
+
+#: time keys ``series_attribute`` already recognises — a row's time key
+#: is one of these; the remaining key(s) are candidates for the value.
+_SERIES_TIME_KEYS = frozenset(
+    {"start", "from", "time", "datetime", "period_start", "begin"})
+#: value key names tried first when a row has more than one candidate —
+#: shape still wins when none of these match (#1085 Part A).
+_SERIES_VALUE_KEYS = (
+    "intensity", "value", "co2", "carbon_intensity", "emission",
+    "emissions", "rate", "co2_intensity",
+)
+
+
+def parse_co2_forecast_rows(
+    attributes: Any, attribute_name: str,
+) -> List[Tuple[Any, float]]:
+    """(#1085 Part A) The ``(start, raw_value)`` pairs of a CO2 sensor's own
+    forecast attribute (found by :func:`series_attribute`). ``raw_value`` is
+    unconverted — the caller applies :func:`co2_unit_factor` for the
+    entity's ``unit_of_measurement`` once, since forecast rows don't carry
+    their own unit. A row whose time cannot be parsed, or whose value key
+    cannot be found by shape, is skipped rather than guessed at."""
+    from homeassistant.util import dt as dt_util
+
+    rows = (attributes or {}).get(attribute_name)
+    if not isinstance(rows, list):
+        return []
+    out: List[Tuple[Any, float]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        time_key = None
+        for k in row:
+            if str(k).lower() in _SERIES_TIME_KEYS:
+                time_key = k
+                break
+        if time_key is None:
+            continue
+        start = dt_util.parse_datetime(str(row.get(time_key)))
+        if start is None:
+            continue
+        candidates = [k for k in row if k != time_key]
+        value_key = next(
+            (k for name in _SERIES_VALUE_KEYS for k in candidates
+             if str(k).lower() == name), None)
+        if value_key is None:
+            numeric = [k for k in candidates
+                       if isinstance(row.get(k), (int, float))
+                       and not isinstance(row.get(k), bool)]
+            if len(numeric) != 1:
+                continue
+            value_key = numeric[0]
+        try:
+            value = float(row[value_key])
+        except (TypeError, ValueError):
+            continue
+        out.append((start, value))
+    return sorted(out, key=lambda r: r[0])
 
 
 # ── (#1082) outdoor temperature — one source every part of SEM reads ──
@@ -3630,6 +3903,126 @@ def find_outdoor_temperature_sensors(hass: Optional[HomeAssistant]) -> List[Dict
     return out
 
 
+# ── (#1353) a heater's thermometer — proposed, never bound ──
+#
+# The outdoor finder above skips tank and boiler sensors. A heater wants
+# exactly those: a sensor on its own device (else in its own area) that says
+# tank, boiler or hot water. Words only; the user confirms the pick.
+
+#: single words that say "this measures a water tank" (whole-word; a word
+#: of 6+ letters also matches inside a joined name)
+TANK_WORDS: Tuple[str, ...] = (
+    "tank", "dhw", "boiler", "bojler", "ballon", "speicher", "warmwasser",
+    "brauchwasser", "warmwater", "hotwater", "cylinder", "ecs", "cwu", "tuv",
+    "hmv", "varmvatten", "varmtvand", "varmtvann", "käyttövesi", "kayttovesi",
+    "zasobnik", "zásobník", "bereder",
+)
+#: two words that together say it ("hot water", "eau chaude", "agua caliente")
+TANK_PAIRS: Tuple[Tuple[str, str], ...] = (
+    ("hot", "water"), ("warm", "water"), ("eau", "chaude"),
+    ("acqua", "calda"), ("agua", "caliente"), ("água", "quente"),
+    ("apa", "calda"), ("warmes", "wasser"), ("heet", "water"),
+)
+#: in the sensor's OWN name: a tank sensor is none of these (the outdoor
+#: skip list minus its tank words, plus every word that says outside)
+NOT_TANK_READING: Tuple[str, ...] = tuple(
+    w for w in NOT_OUTDOOR_READING
+    if w not in ("water", "wasser", "warmwasser", "tank", "dhw")
+) + OUTDOOR_STRONG + ("weather", "wetter", "intern", "internal", "interne",
+                      "setpoint", "ambient", "umgebung",
+                      # (#1353 review) the switch's own chip, and things that
+                      # are cold or not water: never a tank reading
+                      "device", "plug", "socket", "steckdose", "stekker",
+                      "relay", "relais", "switch", "schalter", "mcu",
+                      "overheat", "fridge", "freezer", "kühlschrank",
+                      "gefrier", "battery", "batterie", "akku")
+
+
+def _says_tank(words: List[str], joined: str) -> bool:
+    if _says(words, joined, TANK_WORDS):
+        return True
+    return any(a in words and b in words for a, b in TANK_PAIRS)
+
+
+def _device_and_area(ent_reg, dev_reg, eid: str):
+    """(device id, area id, device name) of one entity; any may be None."""
+    reg = ent_reg.async_get(eid) if ent_reg is not None else None
+    if reg is None:
+        return None, None, ""
+    dev = dev_reg.async_get(reg.device_id) if (dev_reg is not None and reg.device_id) else None
+    area = reg.area_id or (getattr(dev, "area_id", None) if dev is not None else None)
+    name = " ".join(str(x) for x in (
+        getattr(dev, "name_by_user", None), getattr(dev, "name", None),
+        getattr(dev, "model", None)) if x) if dev is not None else ""
+    return reg.device_id, area, name
+
+
+def find_heater_thermometer(
+    hass: Optional[HomeAssistant],
+    heater_entities: Any,
+    exclude: Any = (),
+    area_ok: bool = True,
+) -> List[Dict[str, Any]]:
+    """(#1353) Temperature sensors that look like a heater's tank
+    thermometer, best first: ``[{entity_id, name, why, reads}]``, ``why`` =
+    ``device`` (same device as the heater) or ``area`` (same area; only with
+    ``area_ok`` — a water tank, not any load in the room). The sensor's OWN
+    name must say tank / boiler / hot water: a plug named "Boiler plug"
+    has a chip temperature, not a tank's. When more than one fits equally
+    well nothing is proposed — a guess between two tanks is no proposal. Never
+    SEM's own sensors, never one in ``exclude`` (bound to another device),
+    never one whose own name says outside, room or electronics. Same device
+    before same area, then a sensor that reads now, then entity id. A
+    registry that cannot be read gives ``[]``, never an error."""
+    try:
+        if hass is None or not hasattr(hass, "states"):
+            return []
+        ids = [str(e) for e in (heater_entities or []) if e]
+        if not ids:
+            return []
+        from homeassistant.helpers import device_registry as _dr
+        ent_reg = entity_registry.async_get(hass)
+        dev_reg = _dr.async_get(hass)
+        heater = [_device_and_area(ent_reg, dev_reg, e) for e in ids]
+        h_devs = {d for d, _a, _n in heater if d}
+        h_areas = {a for _d, a, _n in heater if a}
+        if not (h_devs or h_areas):
+            return []
+        skip = {str(e) for e in (exclude or ()) if e} | set(ids)
+        from .coordinator.units import is_temperature_unit
+        out: List[Dict[str, Any]] = []
+        for st in hass.states.async_all("sensor"):
+            eid = str(st.entity_id)
+            attrs = getattr(st, "attributes", {}) or {}
+            if eid in skip or is_sem_entity(hass, eid):
+                continue
+            if attrs.get("device_class") != "temperature" and not is_temperature_unit(st):
+                continue
+            dev_id, area, dev_name = _device_and_area(ent_reg, dev_reg, eid)
+            why = "device" if (dev_id and dev_id in h_devs) else (
+                "area" if (area and area in h_areas) else None)
+            if why is None or (why == "area" and not area_ok):
+                continue
+            own = _words_of(f"{eid} {attrs.get('friendly_name', '')}")
+            own_j = "".join(own)
+            if _says(own, own_j, NOT_TANK_READING):
+                continue
+            if not _says_tank(own, own_j):
+                continue
+            out.append({"entity_id": eid,
+                        "name": str(attrs.get("friendly_name") or eid),
+                        "why": why,
+                        "reads": temperature_c(st) is not None})
+        out.sort(key=lambda r: (r["why"] != "device", not r["reads"], r["entity_id"]))
+        # two that fit equally well (two tanks in one room, an upper and a
+        # lower sensor): the user picks, SEM does not guess
+        if len(out) > 1 and (out[0]["why"], out[0]["reads"]) == (out[1]["why"], out[1]["reads"]):
+            return []
+        return out
+    except Exception:  # noqa: BLE001 — a crawl never breaks the caller
+        return []
+
+
 def weather_entities(hass: Optional[HomeAssistant]) -> List[str]:
     """(#1082) Real weather entities, sorted. ``weather.forecast_*`` is
     HA's own auto-made twin of an integration's entity and is never used
@@ -3756,7 +4149,9 @@ def redact_box_names(obj: Any, *, stand_ins: Optional[Dict[str, str]] = None,
 def build_detection_report(hass: Optional[HomeAssistant] = None,
                            registry=None, configured_entities=None,
                            strategy_values=None,
-                           configured_chargers=None) -> Dict[str, Any]:
+                           configured_chargers=None,
+                           program_entities=(),
+                           program_platform: bool = False) -> Dict[str, Any]:
     """(#814 Pillar B) Detection that shows its work.
 
     (#1054 follow-up) ``configured_chargers`` — the charger dicts SEM
@@ -4175,7 +4570,13 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
             registry, configured_entities=configured_entities,
             state_of=_state_of, strategy_values=strategy_values,
             services_of=_services_of(hass),
-            device_ident_of=_device_ident_of(hass))
+            device_ident_of=_device_ident_of(hass),
+            program_entities=program_entities,
+            program_platform=program_platform)
+        # (#1362) selects found by their option words, any integration
+        _opt_rows = propose_option_roles(
+            registry, state_of=_state_of, configured_entities=configured_entities)
+        report["roster_proposals"].extend(_opt_rows)
         # (#915) whether proposals were judged against live states, so the
         # coordinator can rebuild an unjudged (boot-time) report once HA is up
         report["judged"] = bool(_state_of is not None)
@@ -6038,3 +6439,199 @@ def wire_current_entity(hass, device, charger_id: str, current_entity_id) -> Non
             "Charger '%s': OCPP current number %s with no charge-control "
             "switch found — SEM cannot stop this charger; set "
             "ev_start_stop_entity (#976)", charger_id, current_entity_id)
+
+
+def refuse_site_limit_service(hass, device, charger_id: str) -> Optional[bool]:
+    """(#1376) Take a service that sets a whole site's current off a built
+    charger device — asked by the device before each write through its
+    service (``_settle_charger_service``) until this can tell.
+
+    The builder and the refs step ask the same of the save
+    (``site_limit_controls``), but at boot the service's fields may not be
+    readable yet. A save with no field name (SEM then writes "current")
+    kept Zaptec's ``limit_current``: every write went to the site's
+    service, which refused it, and the charger's own number was never used.
+
+    True: the service was the site's and is gone (SEM writes the device's
+    current number, if it has one). False: it is not, or there is none.
+    None: its fields cannot be read yet — the caller asks again."""
+    service = str(getattr(device, "charger_service", "") or "")
+    if "." not in service or service.split(".", 1)[0] in _ENTITY_SERVICE_DOMAINS:
+        return False
+    fields = service_fields(hass, service)
+    if fields is None:
+        return None
+    if not service_sets_a_site_limit(service, fields):
+        return False
+    device.charger_service = None
+    device.charger_service_entity_id = None
+    device.service_param_name = "current"
+    device._site_service_refused = True
+    _LOGGER.warning(
+        "Charger '%s': %s sets a whole site's current limit, not this "
+        "charger's; SEM does not write it and uses %s (#804, #1376).",
+        charger_id, service,
+        getattr(device, "current_entity_id", None) or "no current control")
+    return True
+
+
+def phase_readback_entity(dev_entities) -> Optional[str]:
+    """(#1015) The sensor on this device that reports the per-phase limit it
+    took — the read-back of a per-phase service. None when it has none."""
+    from .consts import role_lexicon as lex
+    return _first_hit(dev_entities, lex.PHASE_READBACK_RULE)
+
+
+def phase_current_legs(dev_entities) -> Optional[Tuple[str, str, str]]:
+    """(#1407) The device's own measured current on phase 1, 2 and 3 — three
+    sensors, in phase order. None unless each phase has exactly one: two
+    sensors that both say "phase 1" leave the count unknown (class 52), and
+    a box that measures only some phases cannot say how many a car uses.
+
+    Read by key (translation key, unique id), never by the entity id, which
+    is in the user's language. A current is a sensor HA calls ``current``
+    or one in A / mA (go-e's builds set no device class)."""
+    from .consts import role_lexicon as lex
+    from .consts.core import DOMAIN
+    legs: Dict[int, List[str]] = {}
+    for entry in dev_entities or ():
+        eid = str(getattr(entry, "entity_id", "") or "")
+        if not eid.startswith("sensor.") or getattr(entry, "disabled_by", None):
+            continue
+        # (class 136) SEM's own per-phase sensors are never a charger's
+        if getattr(entry, "platform", None) == DOMAIN:
+            continue
+        unit = str(getattr(entry, "unit_of_measurement", "") or "").strip().lower()
+        if _declared_dc(entry) != "current" and unit not in ("a", "ma"):
+            continue
+        words = _role_words(entry)
+        if any(re.search(p, w, re.I)
+               for p in lex.PHASE_CURRENT_LEG_NOT for w in words):
+            continue
+        found = {int(m.group(1)) for w in words
+                 for m in [re.search(lex.PHASE_CURRENT_LEG, w, re.I)] if m}
+        if len(found) == 1:
+            legs.setdefault(found.pop(), []).append(eid)
+    if sorted(legs) != [1, 2, 3] or any(len(v) != 1 for v in legs.values()):
+        return None
+    return legs[1][0], legs[2][0], legs[3][0]
+
+
+def wire_phase_service(hass, device, charger_id: str, *, services_of=None) -> bool:
+    """(#1015) Phases set by one current per phase, applied to a charger
+    device — the ONE producer, as ``wire_current_entity`` is for the current
+    entity. True when the capability is wired.
+
+    A charger with no phase switch to name may still take one current per
+    phase through a service of its own integration (R6: read by its fields,
+    never by a name). Found live: the service must be registered NOW, and a
+    service keyed by ``device_id`` needs this box's registry id — the one the
+    current service already uses. Unknown (no hass, services not up yet) is
+    not "no": nothing is wired and the caller may ask again.
+    """
+    from .consts import role_lexicon as lex
+    service = str(getattr(device, "charger_service", "") or "")
+    domain = service.split(".", 1)[0] if "." in service else ""
+    if not domain or domain in ("number", "input_number", "select"):
+        return False
+    of = services_of if services_of is not None else _services_of(hass)
+    live = of(domain) if of else None
+    if not live:
+        return False
+    role = _service_field_roles(domain, live).get("phase_service")
+    if not role:
+        return False
+    fields = list(role.get("fields") or ())
+    device_id = getattr(device, "service_device_id", None)
+    if "device_id" in fields and not device_id:
+        _LOGGER.info(
+            "Charger '%s': %s sets one current per phase, but it is keyed by "
+            "a device and this charger has none saved; phase switching by "
+            "current is not wired (#1015)", charger_id, role["service"])
+        return False
+    # A stop on this path may not be 0 A: the charger's own limit caps the
+    # per-phase one, and 0 A parked there locks the next start out. So the
+    # charger needs a stop of its own (a stop service, a charge mode, a
+    # start/stop switch) — the same list ``stop_session`` walks.
+    surfaces = getattr(device, "_discrete_contactor_surfaces", None)
+    try:
+        can_open = bool(surfaces()[0]) if callable(surfaces) else False
+    except Exception:  # noqa: BLE001 — unknown is not a capability
+        can_open = False
+    if not can_open:
+        _LOGGER.info(
+            "Charger '%s': %s sets one current per phase, but this charger "
+            "has no stop of its own; a 0 A stop would lock it, so phase "
+            "switching by current is not wired (#1015)",
+            charger_id, role["service"])
+        return False
+    readback = None
+    if device_id:
+        try:
+            from homeassistant.helpers import entity_registry as er
+            readback = phase_readback_entity(
+                er.async_entries_for_device(er.async_get(hass), str(device_id)))
+        except Exception:  # noqa: BLE001 — no read-back is "could not read"
+            readback = None
+    device.phase_service = role["service"]
+    device.phase_fields = tuple(lex.SERVICE_PHASE_FIELDS)
+    device.phase_readback_entity = readback
+    _LOGGER.info(
+        "Charger '%s': phases can be set through %s (one current per phase); "
+        "read-back %s (#1015)", charger_id, role["service"],
+        readback or "none — the measured draw decides")
+    return True
+
+
+def phase_circuit_key(hass, device) -> Optional[str]:
+    """(#1015) Which circuit this charger is on, as the install says it:
+    an attribute named for the circuit's id on one of the device's own
+    entities. None when nothing says — an unknown, never "its own circuit"."""
+    device_id = getattr(device, "service_device_id", None)
+    if not device_id or hass is None:
+        return None
+    try:
+        from homeassistant.helpers import entity_registry as er
+        entries = er.async_entries_for_device(er.async_get(hass), str(device_id))
+    except Exception:  # noqa: BLE001
+        return None
+    for e in sorted(entries, key=lambda x: str(x.entity_id)):
+        st = hass.states.get(str(e.entity_id))
+        for key, value in (getattr(st, "attributes", None) or {}).items():
+            norm = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            if norm.endswith("circuitid") and value not in (None, "", "unknown"):
+                return str(value)
+    return None
+
+
+def shared_phase_circuit(hass, device, others) -> Optional[str]:
+    """(#1015) Why this charger may NOT set its phases by current, or None.
+
+    The per-phase limit is the whole circuit's. With a second SEM charger
+    on the same circuit, this one's (N, 0, 0) throttles that one, and that
+    one's (N, N, N) undoes this one. Two chargers of the same integration
+    share a circuit unless the install says they do not: both name their
+    circuit and the names differ. Unknown counts as shared.
+    """
+    service = getattr(device, "phase_service", None)
+    if not isinstance(service, str) or "." not in service:
+        return None
+    domain = service.split(".", 1)[0]
+    mine = None
+    for other in others:
+        if other is device:
+            continue
+        other_service = getattr(other, "charger_service", None)
+        other_phase = getattr(other, "phase_service", None)
+        same = any(isinstance(sv, str) and sv.split(".", 1)[0] == domain
+                   for sv in (other_service, other_phase))
+        if not same:
+            continue
+        if mine is None:
+            mine = phase_circuit_key(hass, device) or ""
+        theirs = phase_circuit_key(hass, other) or ""
+        if mine and theirs and mine != theirs:
+            continue
+        return (f"another charger ({getattr(other, 'name', 'charger')}) is "
+                f"on the same circuit; {service} limits the whole circuit")
+    return None

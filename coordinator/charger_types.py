@@ -40,6 +40,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Mapping, Optional, Dict
 
 from .plan_verdict import PlanVerdict
+from .thin_sun import NOT_EVALUATED as THIN_SUN_NOT_EVALUATED, ThinSun
 
 if TYPE_CHECKING:
     # Annotation-only — importing it for real would be circular (#786).
@@ -133,6 +134,16 @@ class ChargerPower:
     with no plug sensor of its own that is not drawing: it shows a car
     only through its draw, so "not connected" there means "not known",
     not "no car". Defaults True: every reader keeps today's meaning."""
+    power_known: bool = True
+    """(#1422) Whether ``power_w`` is a reading: False when this charger's
+    own power sensor gave no number this cycle. Its ``power_w`` is then the
+    reader's 0.0, which is also what a stopped charger reads. Defaults True:
+    every reader keeps today's meaning."""
+    power_raw_w: Optional[float] = None
+    """(#1425) This cycle's raw read of the same sensor, before the median
+    (``power_w`` is the median). A car that starts by itself shows here one
+    cycle before it shows in ``power_w``. None: no raw read (dark, or a
+    caller that does not say) — then ``power_w`` decides, as before."""
 
     @property
     def car_absent(self) -> bool:
@@ -275,6 +286,11 @@ class BatteryRuntime:
     capacity-weighted SOC and by the scheduler's deficit math."""
     available: bool = True
     name: str = ""
+    #: (#1179) ``last_known_soc`` / ``last_known_w`` are this unit's own
+    #: readings this cycle (not held, not the 0.0 of a sensor that never
+    #: answered). ``False`` — a view built without them — reads nothing.
+    soc_read: bool = False
+    power_read: bool = False
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -422,6 +438,16 @@ class BatteryDecision:
     reason_code: str = field(default="", compare=False)
     reason_params: Mapping[str, Any] = field(
         default_factory=dict, compare=False)
+    #: (#1179) What the pack showed this cycle (``decide_battery.pack_reading``),
+    #: for the discharge limit's floor rule: its own SOC when it sent nothing
+    #: while the home bought from the grid with no sun, else ``None``…
+    pack_idle_soc: Optional[float] = field(default=None, compare=False)
+    #: …and whether its own power moved more than 100 W either way.
+    pack_moves: bool = field(default=False, compare=False)
+    #: (#1362) the pack's own power this cycle (SEM's sign: below 0 is
+    #: discharge) when it was read, else ``None`` — for the check that a
+    #: hold made through a select is kept.
+    pack_w: Optional[float] = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -473,6 +499,11 @@ class BatteryView:
     battery_spendable_kwh: float = 0.0
     forecast_spending_enabled: bool = False
     dynamic_floor_pct: float = None
+    ev_help_allowed: bool = True
+    """(#1381) May the pack feed the connected cars at all? True when no
+    car is connected or at least one connected charger's own battery-help
+    switch allows it. The one answer the battery side asks; the install-wide
+    switch it used to read is gone."""
     battery_permissions: "Any" = None
     """(#778) The user's per-permission choices, tri-state: a key absent means
     UNSET and the legacy rule decides. ``None`` here is the same as an empty
@@ -533,6 +564,9 @@ class BatteryView:
     #: (#1066) cycles in a row the stop of such an op has not landed
     #: (:func:`decide_battery.stop_misses`); 0 when nothing is pending.
     sem_stop_misses: int = 0
+    #: (#1179) this cycle's ``(grid import W, sun W)`` when both are a
+    #: measurement (:func:`decide_battery.sale_stall_site`), else ``None``.
+    grid_and_sun: Optional[tuple] = None
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -683,6 +717,13 @@ class ChargerDecision:
     reason_code: str = field(default="", compare=False)
     reason_params: Mapping[str, Any] = field(
         default_factory=dict, compare=False)
+
+    # (#1381, charger owner) WHO made this decision and at which precedence
+    # (``charger_owner.CommandClass``; 0 = the plain mode decision, nobody
+    # stamped it). Provenance only — left out of equality, like the reason
+    # code, so no comparison moves.
+    source: str = field(default="", compare=False)
+    klass: int = field(default=0, compare=False)
 
 
 def solar_commitment_w(
@@ -1114,6 +1155,9 @@ class FleetCycleState:
     #: (#878) rides beside the budget it bounds
     dynamic_floor_pct: "Optional[float]" = None
     tariff_level: "Optional[str]" = None
+    #: (#1417) charger id → its own tariff's level; a charger not here reads
+    #: ``tariff_level`` (the house), exactly as before.
+    charger_tariff_levels: "Mapping[str, str]" = field(default_factory=dict)
     forecast_remaining_kwh: float = 0.0
     # (#747) the load manager's peak posture, resolved once per cycle.
     peak_state: str = "normal"
@@ -1179,6 +1223,9 @@ class ChargerView:
 
     deadline_amps: int = 0
     top_up_amps: int = 0  # (#630) peak-managed plain night top-up rate
+    # (#1308) ``deadline_amps`` is a departure floor made after the night
+    # end: *Finish by departure* keeps the car charging by day.
+    departure_floor: bool = False
     """The peak-aware required current to reach Min by the per-
     charger ``ev_target_time`` (#246). ``0`` when no deadline."""
 
@@ -1219,6 +1266,13 @@ class ChargerView:
     that ``_ev_reclaims`` gates — so the modes that delegate their day path
     to ``solar_only``, the Zone 3/4 budget, and the stability bridge's own
     surplus read all follow it."""
+
+    thin_sun: ThinSun = THIN_SUN_NOT_EVALUATED
+    """(#1411) The prices and the forecast the thin-sun rule asks about, for
+    this charger this cycle (``coordinator/thin_sun.py``). Per charger: the
+    cheapest later hour depends on its own deadline. The default answers
+    every question with "unknown", so the rule stays off — a view built
+    without it behaves exactly as before."""
 
     plan: PlanVerdict = field(default_factory=PlanVerdict)
     """(#638) What the PLANNING layer decided for this charger this cycle.

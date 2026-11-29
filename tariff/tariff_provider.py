@@ -13,7 +13,7 @@ import math
 from abc import ABC, abstractmethod
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -21,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .value_layer import NO_VALUE, ValueSettings
+from ..coordinator.units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -273,6 +274,12 @@ LEVEL_NO_PRICES = "no_prices"
 #: stops being measured with a European ruler.
 FLAT_DAY_SPREAD_FRACTION: float = 0.03
 
+#: (#1418) How far ``upcoming_prices`` reaches: the slot in progress plus
+#: this much TIME. It was 48 points, which is two days of hourly prices
+#: but only 12 h of 15-minute prices: every reader of the curve, the price
+#: chart first, lost tomorrow there. 48 h keeps the hourly list as it was.
+UPCOMING_PRICES_HORIZON: timedelta = timedelta(hours=48)
+
 
 #: A classification path that means the level rests on nothing. The
 #: percentile fallbacks, the two clock providers' refusals, a price nobody
@@ -487,6 +494,116 @@ class TariffProvider(ABC):
         """
         return None
 
+    def known_until(self) -> Optional[datetime]:
+        """(#1372) The end of the prices this provider knows; ``None`` = no
+        limit. A clock rule answers for any hour, so it has none; a forecast
+        ends where its last point ends. ``PriceView`` calls an hour past it
+        UNKNOWN."""
+        return None
+
+    def get_rate_level_at(self, when: datetime) -> Optional[PriceLevel]:
+        """(#1310) Which of the tariff's own rates an hour is at, as a level.
+
+        The plan card's cheap band, the tomorrow preview and Assist read
+        this one. ``get_price_level_at`` also asks whether the hour's DAY
+        holds a dearer rate (#994), so a weekend at the off-peak rate has
+        no level there: execution must not hold the pack until Monday. On a
+        timeline that runs into Monday, that answer drew Monday 00:00 as
+        cheap and Sunday 22:00 not, at the same price. A dynamic tariff's
+        level is already the hour's own word, so the default is that.
+        """
+        return self.get_price_level_at(when)
+
+    # (#1310) Marks the default: ``day_ledger.rate_cheap_fn`` then reuses the
+    # gate's answer per slot. An override does not carry it.
+    get_rate_level_at.same_as_price_level = True
+
+    def has_cheap_rate(self) -> bool:
+        """(#1385) Can this tariff call any hour cheap at all?
+
+        Asked by the charge-mode select: "Solar + cheapest hours" needs
+        cheap hours to wait for. The answer is about the tariff, not about
+        today: a weekend at one rate does not take it away. (A calendar's
+        holiday sensor still makes every hour off-peak while it is on.)
+        Default: no.
+        """
+        return False
+
+    def has_fixed_cheap_rate(self) -> bool:
+        """(#1387) A fixed schedule of cheap hours (a two-rate tariff, a
+        calendar), not a moving price. Default: no. A dynamic tariff says no
+        here though ``has_cheap_rate`` says yes: its cheap hours are the
+        classifier's, hour by hour."""
+        return False
+
+    #: (#1362) The two break-even rates below ask ``get_price_at`` once per
+    #: quarter hour: a calendar's windows start on the quarter hour.
+    RATE_STEP = timedelta(minutes=15)
+
+    def _next_steps(self, now: datetime, hours: float):
+        """(#1362) Local moments, one per ``RATE_STEP``, from the first step
+        after ``now`` for ``hours``. Stepped in UTC, so a clock change
+        neither skips nor repeats an hour."""
+        step_s = int(self.RATE_STEP.total_seconds())
+        start = dt_util.as_utc(now)
+        start = start - timedelta(seconds=start.timestamp() % step_s)
+        if start < dt_util.as_utc(now):
+            start += self.RATE_STEP
+        for i in range(int(hours * 3600 // step_s)):
+            yield dt_util.as_local(start + i * self.RATE_STEP)
+
+    def get_charge_window_rate(
+        self, hours: float = 4.0, within_hours: int = 12,
+    ) -> Optional[float]:
+        """(#1362) Average price of the cheapest ``hours`` of the next
+        ``within_hours`` — the rate a night charge pays.
+
+        The same question ``DynamicTariffProvider`` answers from its
+        series, asked here of ``get_price_at`` for a static or calendar
+        tariff. ``None`` when no hour in the window has a known price.
+        """
+        prices = [p for p in (self.get_price_at(t) for t in
+                              self._next_steps(dt_util.now(), within_hours))
+                  if p is not None]
+        n = max(1, math.ceil(hours * 3600 / self.RATE_STEP.total_seconds()))
+        # Fewer known quarters than the charge needs is no rate: the
+        # known part may be the dear one (a helper read only until 22:00).
+        if len(prices) < n:
+            return None
+        cheapest = sorted(prices)[:n]
+        return sum(cheapest) / len(cheapest)
+
+    def get_next_daytime_rate(
+        self, peak_start: int = 7, peak_end: int = 20,
+        day: Optional[date] = None,
+    ) -> Optional[float]:
+        """(#1362) Average price over a daytime window, the hours a night
+        charge is stored for. ``day`` is the day the plan is for (the
+        coordinator's: today before noon, else tomorrow); without it, the
+        first daytime window still ahead.
+
+        It read ``get_price_at`` at today's 14:00 before. At 21:00 that is
+        the day just gone, and in a Polish G12w tariff 14:00 is off-peak on
+        every day, so a night charge never paid. ``None`` when an hour of
+        the window has no known price: half a window is not its average.
+        """
+        prices: List[float] = []
+        for t in self._next_steps(dt_util.now(), 48):
+            if day is not None and t.date() < day:
+                continue
+            if day is not None and t.date() > day:
+                break
+            if peak_start <= t.hour < peak_end:
+                price = self.get_price_at(t)
+                if price is None:
+                    return None
+                prices.append(price)
+            elif prices:
+                break       # the first daytime window is over
+        if not prices:
+            return None
+        return sum(prices) / len(prices)
+
 
 class StaticTariffProvider(TariffProvider):
     """Static HT/NT tariff rates.
@@ -582,6 +699,24 @@ class StaticTariffProvider(TariffProvider):
             return None
         return (PriceLevel.NORMAL if self._is_high_tariff(when)
                 else PriceLevel.CHEAP)
+
+    def get_rate_level_at(self, when: datetime) -> Optional[PriceLevel]:
+        # (#1310) The rate table, not the day: a Saturday is at the
+        # off-peak rate. No level when the two rates are equal, or when the
+        # peak window is empty and the peak rate never applies.
+        if not self._rates_differ() or self.peak_start >= self.peak_end:
+            return None
+        return (PriceLevel.NORMAL if self._is_high_tariff(when)
+                else PriceLevel.CHEAP)
+
+    def has_cheap_rate(self) -> bool:
+        # (#1385) The same rule as ``get_rate_level_at``: two rates, and a
+        # peak window that is not empty. Weeknights and weekends are then
+        # at the off-peak rate.
+        return self._rates_differ() and self.peak_start < self.peak_end
+
+    def has_fixed_cheap_rate(self) -> bool:
+        return self.has_cheap_rate()
 
     def get_tariff_data(self) -> TariffData:
         now = dt_util.now()
@@ -1162,7 +1297,7 @@ class DynamicTariffProvider(TariffProvider):
         state = self.hass.states.get(self._price_entity)
         if state and state.state not in ("unknown", "unavailable"):
             try:
-                value = float(state.state)
+                value = finite_float(state.state)
                 # (#994) NaN and inf parse perfectly well and then compare
                 # False against every threshold, so a price of "nan" would
                 # have been classified rather than refused.
@@ -2082,7 +2217,7 @@ class DynamicTariffProvider(TariffProvider):
             state = self.hass.states.get(self._feedin_entity)
             if state and state.state not in ("unknown", "unavailable"):
                 try:
-                    return self._signed_export(float(state.state))
+                    return self._signed_export(finite_float(state.state))
                 except (ValueError, TypeError):
                     pass
         return self.export_rate
@@ -2202,6 +2337,12 @@ class DynamicTariffProvider(TariffProvider):
         """
         return getattr(self, "_last_curve_absence", LEVEL_NO_PRICES)
 
+    def has_cheap_rate(self) -> bool:
+        # (#1385) A price that moves hour by hour has cheaper hours; which
+        # ones is the classifier's job, hour by hour. Same answer as before
+        # the question existed (``tariff_mode == "dynamic"``).
+        return True
+
     def get_price_level(self) -> Optional[PriceLevel]:
         """(#994) ``None`` when the classifier had nothing to compare.
 
@@ -2254,6 +2395,14 @@ class DynamicTariffProvider(TariffProvider):
                 return self._import_value(p.price, self._grid_import_surcharge())
         return None
 
+    def known_until(self) -> Optional[datetime]:
+        """(#1372) The last price point's start plus one slot. No prices at
+        all = nothing is known (the earliest moment), not "no limit"."""
+        prices = self._read_prices_list()
+        if not prices:
+            return datetime.min.replace(tzinfo=timezone.utc)
+        return max(p.timestamp for p in prices) + self._detect_interval(prices)
+
     def get_price_level_at(self, when: datetime) -> Optional[PriceLevel]:
         # The classified level of the series point covering ``when`` —
         # the same percentile classification price_is_cheap fires on.
@@ -2280,13 +2429,16 @@ class DynamicTariffProvider(TariffProvider):
         # consumer correctly saw "unknown" — caught live on the .175 rig.
         price_level, classifier_path = self._current_level_and_path()
         now = dt_util.now()
-        # Genuinely upcoming slots: the one in progress plus the future,
-        # capped at 48 points (covers two hourly days / half a 15-min
-        # day). ``prices[:24]`` used to return the first 24 slots from
-        # midnight — mostly the past by the afternoon, and never
-        # tomorrow's curve.
+        # Genuinely upcoming slots: the one in progress plus the future.
+        # ``prices[:24]`` used to return the first 24 slots from midnight —
+        # mostly the past by the afternoon, and never tomorrow's curve.
+        # (#1418) Bounded by time, not by a count of points: 48 points were
+        # 12 h on a 15-minute market, and tomorrow was drawn as unknown.
         interval = self._detect_interval(prices)
-        upcoming = [p for p in prices if p.timestamp + interval > now][:48]
+        upcoming = [p for p in prices if p.timestamp + interval > now]
+        if upcoming:
+            _until = upcoming[0].timestamp + UPCOMING_PRICES_HORIZON
+            upcoming = [p for p in upcoming if p.timestamp < _until]
         data = TariffData(
             # For SpotMarketProvider the effective rate adds grid fees +
             # taxes on top of the raw spot price — report the effective
@@ -2433,8 +2585,13 @@ class DynamicTariffProvider(TariffProvider):
 
     def get_next_daytime_rate(
         self, peak_start: int = 7, peak_end: int = 20,
+        day: Optional[date] = None,
     ) -> Optional[float]:
         """Average price over the next daytime discharge window.
+
+        (#1362) ``day``: only that day's slots — the day the plan is for.
+        At an 18:00 trigger the rest of today is no part of tonight's
+        charge.
 
         Averages all known FUTURE slots that fall into [peak_start,
         peak_end) local time: at the 21:00 evaluation that is tomorrow's
@@ -2450,6 +2607,7 @@ class DynamicTariffProvider(TariffProvider):
             p.price for p in prices
             if p.timestamp > now
             and peak_start <= dt_util.as_local(p.timestamp).hour < peak_end
+            and (day is None or dt_util.as_local(p.timestamp).date() == day)
         ]
         if not day_prices:
             return None

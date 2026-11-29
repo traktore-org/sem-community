@@ -40,6 +40,8 @@ _LOGGER = logging.getLogger(__name__)
 #:   coordinator/coordinator.py (#949) -> f"sem.pacing.{entry_id}"
 #:   coordinator/coordinator.py (#955) -> f"sem.export_guard.{entry_id}"
 #:   coordinator/coordinator.py (#1180) -> f"sem.charge_target.{entry_id}"
+#:   coordinator/coordinator.py (#1181) -> f"sem.forced_charge.{entry_id}"
+#:   coordinator/coordinator.py (#1362) -> f"sem.battery_hold.{entry_id}"
 _PER_ENTRY_STORE_FORMATS: tuple[str, ...] = (
     f"{DOMAIN}_{{entry_id}}_energy",
     f"{DOMAIN}_{{entry_id}}_daily",
@@ -56,6 +58,10 @@ _PER_ENTRY_STORE_FORMATS: tuple[str, ...] = (
     "sem.parked.{entry_id}",
     # (#1180) coordinator/coordinator.py — the charge target SEM found
     "sem.charge_target.{entry_id}",
+    # (#1181) coordinator/coordinator.py — the forced charges SEM started
+    "sem.forced_charge.{entry_id}",
+    # (#1362) coordinator/coordinator.py — the selects SEM turned to a hold
+    "sem.battery_hold.{entry_id}",
 )
 
 #: Per-entry stores whose key carries a SECOND scope (a battery id), so they
@@ -71,6 +77,7 @@ _PER_ENTRY_STORE_PREFIXES: tuple[str, ...] = (
 #: device mappings and its load priorities.
 _INSTALL_WIDE_STORES: tuple[str, ...] = (
     "sem_device_mappings",
+    f"{DOMAIN}_device_marks",     # (#1253) features/device_registry.py
     f"{DOMAIN}_load_management_devices",
 )
 
@@ -267,6 +274,90 @@ def delete_repairs(hass) -> int:
         return 0
 
 
+#: (#1428) Every persistent notification SEM can raise. A test reads the
+#: source for ``notification_id="sem_…"`` and fails if one is missing here.
+SEM_NOTIFICATION_IDS = (
+    "sem_backfill_battery_nights",
+    "sem_dashboard_success",
+    "sem_energy_plan_actuation_v18",
+    "sem_first_install_welcome",
+    "sem_load_shed",
+    "sem_phase_shed",
+)
+
+
+def dismiss_notifications(hass) -> int:
+    """(#1428) Dismiss SEM's persistent notifications. Returns how many ids."""
+    try:
+        from homeassistant.components import persistent_notification
+        for nid in SEM_NOTIFICATION_IDS:
+            persistent_notification.async_dismiss(hass, nid)
+        return len(SEM_NOTIFICATION_IDS)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("SEM cleanup: could not dismiss notifications", exc_info=True)
+        return 0
+
+
+def delete_own_labels(hass, sem_entry_ids: Iterable[str]) -> int:
+    """(#1428) Delete the labels SEM made, when the last SEM entry goes.
+
+    SEM creates its labels in HA's label list (#670); uninstall left them
+    there. A label is deleted only while it is as SEM made it (its name is
+    its id, SEM's description, no colour, no icon) and nothing but SEM's own
+    entities carries it, and no automation or script targets it: one you
+    changed or use is yours and stays. Never raises; returns how many went.
+    """
+    try:
+        from homeassistant.helpers import area_registry as ar
+        from homeassistant.helpers import device_registry as dr
+        from homeassistant.helpers import entity_registry as er
+        from homeassistant.helpers import label_registry as lr
+
+        from .consts.labels import SEM_LABELS
+        labels, ents = lr.async_get(hass), er.async_get(hass)
+        devs, areas = dr.async_get(hass), ar.async_get(hass)
+    except Exception:  # noqa: BLE001 — a removal must always complete
+        _LOGGER.debug("SEM cleanup: label registry unavailable", exc_info=True)
+        return 0
+    ours = set(sem_entry_ids)
+    removed = 0
+    for label_id, text in SEM_LABELS.items():
+        try:
+            lab = labels.async_get_label(label_id)
+            if (lab is None or lab.name != label_id or lab.color or lab.icon
+                    or (lab.description or "") != text):
+                continue
+            if any(e.platform != DOMAIN or e.config_entry_id not in ours
+                   for e in er.async_entries_for_label(ents, label_id)):
+                continue
+            if (dr.async_entries_for_label(devs, label_id)
+                    or ar.async_entries_for_label(areas, label_id)
+                    or _targeted_by_yours(hass, label_id)):
+                continue
+            labels.async_delete(label_id)
+            removed += 1
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("SEM cleanup: label %s kept", label_id, exc_info=True)
+    return removed
+
+
+def _targeted_by_yours(hass, label_id: str) -> bool:
+    """(#1428) An automation or script that targets the label. Unknown (the
+    component not loaded or the call failing) counts as yes: keep it."""
+    for module, fn in (("automation", "automations_with_label"),
+                       ("script", "scripts_with_label")):
+        if module not in hass.config.components:
+            continue
+        try:
+            import importlib
+            comp = importlib.import_module(f"homeassistant.components.{module}")
+            if getattr(comp, fn)(hass, label_id):
+                return True
+        except Exception:  # noqa: BLE001
+            return True
+    return False
+
+
 def _is_sem_resource(url: str) -> bool:
     """A Lovelace resource URL SEM registered.
 
@@ -372,36 +463,104 @@ async def async_clear_statistics(hass, statistic_ids: Sequence[str]) -> int:
 #: explicit ``remove_leftovers`` call.
 _DASHBOARD_PATH = "sem-dashboard"
 _DASHBOARD_STORE = f"lovelace.{_DASHBOARD_PATH}"
+#: (#1428) Every dashboard SEM ever generated: the retired classic one and
+#: the current one (#1321). remove_leftovers takes all of them, plus the
+#: copy of the classic dashboard the #1321 migration kept.
+SEM_DASHBOARD_PATHS = ("sem-dashboard", "sem-next")
+CLASSIC_DASHBOARD_COPY = f"{DOMAIN}.classic_dashboard_copy"
+
+
+async def async_remove_dashboards(hass) -> list:
+    """(#1428) Remove every SEM dashboard and the classic copy. Explicit only."""
+    removed = [p for p in SEM_DASHBOARD_PATHS if await async_remove_dashboard(hass, p)]
+    if await async_delete_stores(hass, [CLASSIC_DASHBOARD_COPY]):
+        removed.append(CLASSIC_DASHBOARD_COPY)
+    return removed
+
+
+def running_dashboards_collection(hass):
+    """HA's own dashboards collection, when Lovelace is loaded, else None.
+
+    Lovelace keeps the collection to itself; the only public handle is the
+    websocket command it registered (its handler wraps a bound method of the
+    object that owns it). Writing through it keeps HA's list, the sidebar and
+    the stored view config in step, so HA never writes an old list back.
+    """
+    try:
+        entry = (getattr(hass, "data", None) or {}).get("websocket_api", {}).get("lovelace/dashboards/delete")
+        stack = [entry[0] if isinstance(entry, tuple) else entry]
+        for _ in range(16):
+            if not stack:
+                return None
+            fn = stack.pop()
+            owner = getattr(fn, "__self__", None)
+            found = getattr(owner, "storage_collection", None)
+            if found is not None and hasattr(found, "async_delete_item"):
+                return found
+            wrapped = getattr(fn, "__wrapped__", None)
+            if wrapped is not None:
+                stack.append(wrapped)
+            for cell in getattr(fn, "__closure__", None) or ():
+                try:
+                    inner = cell.cell_contents
+                except ValueError:
+                    continue
+                if callable(inner):
+                    stack.append(inner)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("SEM cleanup: no running dashboards collection", exc_info=True)
+    return None
+
+
+async def async_dashboard_item(hass, url_path: str) -> dict | None:
+    """The dashboard row for ``url_path``, looked up by its URL, never by an
+    assumed id (a dashboard made in the UI has a slug id of its own)."""
+    from homeassistant.helpers.storage import Store
+
+    collection = running_dashboards_collection(hass)
+    items = list(collection.async_items()) if collection is not None else None
+    if items is None:
+        data = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
+        items = list(data.get("items") or [])
+    return next((dict(i) for i in items if i.get("url_path") == url_path), None)
 
 
 async def async_remove_dashboard(hass, path: str = _DASHBOARD_PATH) -> bool:
     """Delete the generated dashboard and its sidebar entry. Explicit only.
 
-    Returns True when something was removed. The two halves are separate
-    files — the view config (``lovelace.sem-dashboard``) and the row in
-    ``lovelace_dashboards`` that puts it in the sidebar — and leaving either
-    behind gives a broken sidebar entry or an invisible orphan, so both go or
-    neither does.
+    Returns True when something was removed. Through HA's running collection
+    when Lovelace is loaded (list, sidebar and view config go together, and HA
+    keeps no stale copy). Otherwise the two stored halves — the view config
+    ``lovelace.<id>`` and the row in ``lovelace_dashboards`` — go together or
+    not at all, found by ``url_path``.
     """
     from homeassistant.helpers.storage import Store
 
+    item = await async_dashboard_item(hass, path)
+    if item is None:
+        return False
+    collection = running_dashboards_collection(hass)
+    if collection is not None:
+        try:
+            await collection.async_delete_item(item["id"])
+            return True
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("SEM cleanup: the running collection refused, using the files", exc_info=True)
     removed = False
     try:
-        await Store(hass, 1, f"lovelace.{path}").async_remove()
+        await Store(hass, 1, f"lovelace.{item['id']}").async_remove()
         removed = True
     except Exception:  # noqa: BLE001
-        _LOGGER.debug("SEM cleanup: no dashboard store to remove",
-                      exc_info=True)
+        _LOGGER.debug("SEM cleanup: no dashboard store to remove", exc_info=True)
     try:
         store = Store(hass, 1, "lovelace_dashboards")
         data = await store.async_load() or {}
         items = list(data.get("items") or [])
-        keep = [i for i in items if i.get("id") != path]
+        keep = [i for i in items if i.get("url_path") != path]
         if len(keep) != len(items):
             data["items"] = keep
             await store.async_save(data)
             removed = True
     except Exception:  # noqa: BLE001
-        _LOGGER.debug("SEM cleanup: could not drop the sidebar entry",
-                      exc_info=True)
+        _LOGGER.debug("SEM cleanup: could not drop the sidebar entry", exc_info=True)
     return removed

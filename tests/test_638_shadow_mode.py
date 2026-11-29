@@ -94,6 +94,7 @@ def _fake_self(devices=()):
         _expected_night_home_w=lambda energy: 400.0,
         # The execution gate the plan has to mirror (#638 finding #4).
         _mode_allows_night_charging=lambda cfg: True,
+        _tariff_optimized_for=lambda cfg: False,   # (#1383)
         # The peak authority execution uses — load manager first, config
         # ``target_peak_limit`` (kW) behind it (#638 finding #5).
         _get_peak_limit_w=lambda: 6000.0,
@@ -586,6 +587,7 @@ class TestFleetSocCoverage:
             _auto_detect_battery_soc=detect,
             _read_sensor=read,
             _soc_candidate_exists=exists,
+            _accept_unit_soc=lambda _entity, value: value,
             _soc_units_expected=0, _soc_units_read=0,
             _soc_partial_logged=False, _soc_undetected_logged=False,
         )
@@ -663,7 +665,7 @@ class TestFleetSocCoverage:
         rdr._soc_partial_logged = True
         avg = SensorReader._read_battery_soc_average(
             rdr, ["sensor.b1_power", "sensor.b2_power"])
-        assert avg == 0.0
+        assert avg is None      # (#1169) no reading, not a 0 % fleet
         assert rdr._soc_partial_logged is False
 
 
@@ -937,14 +939,17 @@ class TestTheDayPartOfTheHorizon:
     def test_surplus_hours_are_priced_at_what_the_sun_is_worth(
             self, freeze_targets, monkeypatch):
         """20 kWh remaining after 14:00 over a 400 W house: early afternoon
-        is deep surplus, capped and marked cheap — and priced at the feed-in
+        is deep surplus, capped and marked as sun — and priced at the feed-in
         revenue it costs to consume it (#755), not at zero. Zero made solar
         win by fiat; the export rate makes it win on the numbers, and lets a
-        genuinely cheaper night hour beat it."""
+        genuinely cheaper night hour beat it. (#1310) ``cheap`` on the row is
+        the tariff's word, and this tariff has no level: a sun hour is not
+        drawn as a cheap hour."""
         plan = self._stamp_at(monkeypatch, 14, self._day_fake())
         by_hour = {s["start"][11:13]: s for s in plan["slots"]}
         assert by_hour["15"]["price"] == pytest.approx(0.075)
-        assert by_hour["15"]["cheap"] is True
+        assert by_hour["15"]["sun"] is True
+        assert by_hour["15"]["cheap"] is False
         # and the night is still the provider's curve, not the sun's
         assert by_hour["23"]["price"] == 0.28
 
@@ -981,7 +986,7 @@ class TestTheDayPartOfTheHorizon:
 
 def _comfort_dev(did="ac1", kwh=1.5, deadline_h=3):
     """A device whose band asks for a planned banking run."""
-    def _ask(now):
+    def _ask(now, goal=False):   # (#1335) the plan always asks for Keep at
         return {"energy_kwh": kwh,
                 "deadline": now + timedelta(hours=deadline_h)}
     return SimpleNamespace(
@@ -1021,7 +1026,7 @@ class TestComfortDemandsJoinThePlan:
 
     def test_a_raising_ask_is_no_demand(self, freeze_targets):
         dev = _comfort_dev()
-        def _boom(now):
+        def _boom(now, goal=False):
             raise RuntimeError("no model")
         dev.comfort_plan_demand = _boom
         fake = _fake_self(devices=[dev])

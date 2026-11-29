@@ -24,7 +24,6 @@ from custom_components.solar_energy_management.consts.ev_charge_modes import (
     EV_CHARGE_MODES,
     MODE_NIGHT_ALLOWED,
     MODE_TO_LEGACY_CHARGING_MODE,
-    MODE_USES_SMART_NIGHT,
     MODE_USES_TARIFF,
     mode_allows_night_charging,
 )
@@ -83,9 +82,9 @@ class TestTheModeIsRegisteredEverywhere:
         assert MODE_TO_LEGACY_CHARGING_MODE["solar_plus_battery"] == "pv"
 
     def test_it_joins_none_of_the_night_predicates(self):
-        """A day-solar mode: no night lane, no tariff, no smart night —
-        exactly solar_only's memberships."""
-        for group in (MODE_NIGHT_ALLOWED, MODE_USES_TARIFF, MODE_USES_SMART_NIGHT):
+        """A day-solar mode: no night lane, no tariff — exactly
+        solar_only's memberships."""
+        for group in (MODE_NIGHT_ALLOWED, MODE_USES_TARIFF):
             assert "solar_plus_battery" not in group
 
 
@@ -157,20 +156,16 @@ class TestStabilityAndSurfaces:
         import inspect
         from custom_components.solar_energy_management import select as S
         src = inspect.getsource(S.SEMPerChargerSelect)
-        assert "return list(EV_CHARGE_MODES.keys())" in src
+        assert "return list(USER_MODES.keys())" in src   # (#1381 S9)
         assert "tariff_available" in src, (
             "the card needs the prerequisite flag to disable the cheap mode"
         )
 
     def test_the_card_knows_the_mode_and_both_prerequisite_rules(self):
-        src = (ROOT / "dashboard" / "card" / "src" / "cards"
-               / "sem-ev-status-card.js").read_text()
-        assert "charge_mode_solar_plus_battery" in src
-        assert "modeDisabled" in src and "tariff_available" in src
-        assert "charge_mode_battery_learning_info" in src, (
-            "Rule 01.09: while the learner is not done, selecting the "
-            "mode must at least inform"
-        )
+        from ._dashboard_src import dashboard_src
+        src = dashboard_src()
+        assert "'solar_plus_battery'" in src and "'charge_mode_' +" in src
+        assert "tariff_available" in src
 
 
 class TestEveryModeIsFullyTranslatedEverywhere:

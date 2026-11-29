@@ -61,10 +61,18 @@ RESTING_VERBS = frozenset({"idle", "off", "normal", "release", "disable",
                            "stop", "park_off",
                            "stop_force_charge", "stop_force_discharge"})
 
+#: (#1427) A battery asked to limit discharge that has no way to cap it: the
+#: decision is ``limit_discharge``, but SEM sends no limit. The row says
+#: that, so no screen reads "stops powering the car" for a pack that cannot.
+NO_LIMIT_VERB = "no_limit"
+#: …and the decision each such verb stands for, to compare a row with what
+#: the battery was decided to do now.
+_INTENT_OF_VERB = {NO_LIMIT_VERB: "limit_discharge"}
+
 _TEXT_MAX = 120
 _NAME_MAX = 60
 _INPUT_KEYS = ("import_price", "export_rate", "price_level", "soc",
-               "solar_w", "surplus_w", "target_kwh", "target_soc")
+               "solar_w", "surplus_w", "budget_w", "target_kwh", "target_soc")
 
 
 def _clean_inputs(inputs: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -84,6 +92,13 @@ def _clean_inputs(inputs: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         else:
             out[key] = str(val)[:32]
     return out
+
+
+def _own_figure(kind: str, inputs: Dict[str, Any]) -> None:
+    """(#1331) A charger row keeps the car's budget (``budget_w``), every
+    other row the spare sun (``surplus_w``). They are two figures: at night
+    the car's budget is grid room, and no row may call it surplus."""
+    inputs.pop("surplus_w" if kind == KIND_CHARGER else "budget_w", None)
 
 
 def _clean_params(params: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -160,6 +175,12 @@ class DecisionLog:
         into every record this cycle writes."""
         self._inputs = _clean_inputs(inputs)
 
+    def set_input(self, key: str, value: Any) -> None:
+        """(#1331) Refresh one input later in the cycle, for the rows after."""
+        self._inputs.update(_clean_inputs({key: value}))
+        if value is None:
+            self._inputs.pop(key, None)
+
     def set_names(self, names: Optional[Mapping[str, str]]) -> None:
         """Display names by ``"<kind>:<device_id>"`` — stamped by the
         coordinator for devices whose seam knows only an id (batteries).
@@ -218,6 +239,7 @@ class DecisionLog:
                 now = dt_util.now()
             merged = dict(self._inputs)
             merged.update(_clean_inputs(inputs))
+            _own_figure(kind, merged)
             rec = DecisionRecord(
                 time=now,
                 device_id=device_id,
@@ -265,6 +287,101 @@ class DecisionLog:
         return len(self._records)
 
 
+# ── "why now": the record, or the live reason ────────────────────────
+# (#1086) A record exists only when a command was SENT, so a device that
+# was never commanded, or whose last command is old news, has no row. The
+# answer to "why is it doing that now" must not read that silence (or a
+# stale row) as the current state: it falls back to the reason the
+# coordinator publishes every cycle.
+
+#: A record older than this no longer says why the device does what it does
+#: now, when the live reason can.
+CURRENT_MAX_AGE_S = 6 * 3600
+_LIVE_W = 50.0
+
+
+def _num(value: Any) -> Optional[float]:
+    return float(value) if isinstance(value, (int, float)) \
+        and not isinstance(value, bool) else None
+
+
+def _live_reason(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
+    """(text, intent) the coordinator publishes for this device now."""
+    if kind == KIND_CHARGER:
+        data = getattr(coordinator, "data", None) or {}
+        text = data.get(f"charger_{device_id}_strategy")
+        amps = _num(data.get(f"charger_{device_id}_commanded_current"))
+        watts = _num(data.get(f"charger_{device_id}_power"))
+        active = (None if amps is None and watts is None
+                  else bool((amps or 0) > 0 or (watts or 0) > _LIVE_W))
+        verb = None
+    elif kind == KIND_BATTERY:
+        live = (getattr(coordinator, "_last_battery_decisions", None)
+                or {}).get(device_id)
+        if not isinstance(live, dict):
+            return None
+        text, verb, active = live.get("reason"), live.get("intent"), None
+    else:
+        return None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return {"text": text.strip(), "verb": verb, "active": active}
+
+
+def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
+    """The record still describes the device: not too old, and its command
+    agrees with what the device does now."""
+    try:
+        then = datetime.fromisoformat(str(rec["time"]))
+        age = (datetime.now(then.tzinfo) - then).total_seconds()
+    except Exception:  # noqa: BLE001 — an unreadable time is not current
+        return False
+    if age > CURRENT_MAX_AGE_S:
+        return False
+    # (#1086 review) a WITHHELD command (watch-only) never reaches the device,
+    # so the device cannot agree with it; it still says what SEM would do
+    if rec.get("observer"):
+        return True
+    verb = str(rec.get("new") or "").split(" ")[0]
+    if live["verb"] is not None:
+        return _INTENT_OF_VERB.get(verb, verb) == live["verb"]
+    if live["active"] is not None:
+        return (verb not in RESTING_VERBS) == live["active"]
+    return True
+
+
+def current(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
+    """Why ``device_id`` does what it does NOW: its last record while that
+    still fits, else the live reason (``live: True``), else ``None``."""
+    log = getattr(coordinator, "decision_log", None)
+    rec = log.last(kind, device_id) if isinstance(log, DecisionLog) else None
+    live = _live_reason(kind, device_id, coordinator)
+    if live is None:
+        return rec
+    if rec is not None and _record_is_current(rec, live):
+        return rec
+    return {"time": None, "device_id": device_id, "device_kind": kind,
+            "name": device_id, "old": None, "new": live["verb"] or "",
+            "reason_code": "", "params": {}, "text": live["text"][:_TEXT_MAX],
+            "inputs": {}, "observer": False, "live": True}
+
+
+def current_by_kind(kind: str, coordinator) -> Dict[str, Dict[str, Any]]:
+    """:func:`current` for every device of ``kind`` that has a record or a
+    live reason."""
+    log = getattr(coordinator, "decision_log", None)
+    ids = set(log.last_by_kind(kind)) if isinstance(log, DecisionLog) else set()
+    data = getattr(coordinator, "data", None) or {}
+    if kind == KIND_CHARGER:
+        ids |= {k[len("charger_"):-len("_strategy")] for k in data
+                if isinstance(k, str) and k.startswith("charger_")
+                and k.endswith("_strategy")}
+    elif kind == KIND_BATTERY:
+        ids |= set(getattr(coordinator, "_last_battery_decisions", None) or {})
+    out = {i: current(kind, i, coordinator) for i in sorted(ids)}
+    return {i: v for i, v in out.items() if v is not None}
+
+
 # ── the three seams' adapters ────────────────────────────────────────
 # Each actuator calls ONE of these at its single dispatch point (chargers:
 # the reconciler's apply loop, where a write really leaves). They turn
@@ -308,12 +425,15 @@ def record_charger(log: Optional[DecisionLog], decision, *, verb: str,
 
 def record_battery(log: Optional[DecisionLog], decision, *,
                    value_w: Optional[float] = None,
-                   observer: bool = False) -> Optional[DecisionRecord]:
+                   observer: bool = False,
+                   verb: Optional[str] = None) -> Optional[DecisionRecord]:
     """A :class:`BatteryDecision` at ``actuate_battery()``. ``value_w`` is the
-    watts the intent actually sends (the quantised limit, the charge power)."""
+    watts the intent actually sends (the quantised limit, the charge power).
+    ``verb`` names what is sent when that is not the intent (#1427:
+    :data:`NO_LIMIT_VERB`)."""
     if not isinstance(log, DecisionLog):
         return None
-    intent = getattr(getattr(decision, "intent", None), "value", "normal")
+    intent = verb or getattr(getattr(decision, "intent", None), "value", "normal")
     code = (str(getattr(decision, "reason_code", "") or "")   # (#1174)
             or ("room_capped" if getattr(decision, "room_capped", False)
                 else intent))
@@ -372,9 +492,13 @@ def _own_inputs(device) -> Optional[Mapping[str, Any]]:
 
 def record_load(log: Optional[DecisionLog], device, *, on: bool,
                 watts: Optional[float] = None, reason_code: str = "",
-                text: str = "", observer: bool = False
+                text: str = "", observer: bool = False,
+                verb: Optional[str] = None
                 ) -> Optional[DecisionRecord]:
-    """A surplus load's on / off / setpoint at the load choke points."""
+    """A surplus load's on / off / setpoint at the load choke points.
+
+    (#1323) ``verb`` names a command that is neither: ``step_down`` — the
+    load is held below its normal state. Its release is an ``off``."""
     if not isinstance(log, DecisionLog):
         return None
     did = str(getattr(device, "device_id", "") or "")
@@ -387,7 +511,8 @@ def record_load(log: Optional[DecisionLog], device, *, on: bool,
     else:
         value = None
     return log.record(
-        device_id=did, kind=KIND_LOAD, verb="on" if on else "off",
+        device_id=did, kind=KIND_LOAD,
+        verb=verb or ("on" if on else "off"),
         value=value,
         reason_code=reason_code or (RC.LOAD_START if on else RC.LOAD_STOP),
         text=text, observer=observer,

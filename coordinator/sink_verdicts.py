@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Optional, Tuple
-from .price_signal import CHEAP_LEVELS as _CHEAP_LEVELS, is_cheap_name
+from .price_view import CHEAP_WORDS, answer_for_level  # (#1372)
 from ..tariff.value_layer import DEFAULT_EXPORT_VALUE_THRESHOLD, export_not_worth
 from . import reason_codes as RC
 
@@ -35,7 +35,7 @@ SINKS = ("grid_export", "battery", "house", "ev")
 #: Tariff levels under which the pack is KEPT rather than spent on the house.
 #: (#994) the ONE vocabulary — see coordinator/price_signal.py. An unknown
 #: level is not cheap, so a flat tariff never holds the pack.
-_KEEP_LEVELS = tuple(lv.value for lv in _CHEAP_LEVELS)
+_KEEP_LEVELS = CHEAP_WORDS
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,50 @@ class SinkVerdict:
     def to_dict(self) -> Dict[str, Any]:
         return {"sink": self.sink, "state": self.state, "reason": self.reason,
                 "until": self.until.isoformat() if self.until else None}
+
+
+def house_keeps_pack(house_sink_enabled: bool, cheap: bool) -> bool:
+    """(#879) When the house sink keeps the pack: the switch is on and the
+    hour is cheap. (#1362) ONE rule for two readers: the live verdict below
+    and the plan's battery walk (``energy_planner.build_night_ledger``).
+    The plan let the pack cover the house in a cheap hour the live rule
+    kept it in, so the Plan card showed "battery to the house" while SEM
+    held the battery and the house bought from the grid."""
+    return bool(house_sink_enabled) and bool(cheap)
+
+
+#: (#1362) the battery modes whose decision reaches the house sink's hold
+#: (``decide_battery``: "off" and the two manual modes return before it)
+_HOLD_MODES = ("auto", "self_consumption", "allow_arbitrage")
+
+
+def plan_house_sink(config, adapters=None) -> bool:
+    """(#1362) Does the plan keep the pack in cheap hours? The switch is on,
+    every battery's mode reaches the hold, and every battery SEM has a
+    control for can take a 0 W limit. A pack SEM leaves to the inverter
+    ("off"), drives by hand, or cannot cap (#1427: no limit entity, no hold
+    select, a hold refused lately) is not held live, so a fleet with one
+    such pack is planned as before (the walk is fleet-wide). ``adapters``:
+    the battery controls by id; none built yet (the first cycles) is no
+    gap."""
+    cfg = config or {}
+    if not bool(cfg.get("battery_house_sink_enabled", False)):
+        return False
+    one = cfg.get("battery_mode") or "auto"
+    modes = cfg.get("battery_modes")
+    if not isinstance(modes, (list, tuple)) or not modes:
+        modes = [one]
+    if not all(str(m or one).lower() in _HOLD_MODES for m in modes):
+        return False
+    for adapter in (dict(adapters) if isinstance(adapters, dict) else {}).values():
+        gap_of = getattr(adapter, "discharge_limit_gap", None)
+        try:
+            gap = gap_of(0.0) if callable(gap_of) else None
+        except Exception:  # noqa: BLE001 — a control that cannot say cannot hold
+            return False
+        if isinstance(gap, str) and gap:
+            return False
+    return True
 
 
 def _money(v) -> str:
@@ -106,6 +150,80 @@ def next_closed_window(now: datetime, upcoming,
     return (start, end) if start is not None else None
 
 
+#: (#970) Once released, the peak hold stays released until the pack has
+#: fallen this far under the release level — a level hovering at the mark
+#: would otherwise flip the discharge limit with every point.
+PEAK_HOLD_RELEASE_BAND_SOC: float = 10.0
+
+
+def peak_hold_state(verdict: Any) -> str:
+    """(#970) What the peak hold said in this house verdict: ``held``,
+    ``released``, ``dear_hour``, ``unread``, ``no_limit``, ``no_reading`` —
+    or ``""`` when
+    the verdict is not the peak hold's."""
+    params = getattr(verdict, "reason_params", None)
+    return str(params.get("peak_hold", "")) if isinstance(params, dict) else ""
+
+
+def peak_hold_target_w(verdict: Any) -> Optional[float]:
+    """(#970) The import level a HELD peak hold aims at, or ``None``."""
+    params = getattr(verdict, "reason_params", None)
+    try:
+        return float(params["target_w"]) if isinstance(params, dict) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def peak_hold_verdict(*, level: str, target_w: Optional[float],
+                      allowance_known: bool, pack_soc: Optional[float], release_soc: float,
+                      sun_refills_pack: Optional[bool], released: bool) -> SinkVerdict:
+    """(#970) The house verdict while "keep the battery for the peak limit"
+    is on. HELD only on what was read: no limit, an unread level, a dear
+    hour, or a high pack the sun refills each leave the house OPEN.
+    ``sun_refills_pack`` is three-state: ``None`` is "no forecast", and a
+    pack above its buffer is then let go on its level alone."""
+    if target_w is None or float(target_w) <= 0.0:
+        return SinkVerdict("house", OPEN,
+                           "no peak limit set — nothing to hold the import at",
+                           reason_params={"peak_hold": "no_limit"})
+    if not allowance_known:
+        # The slot's budget was not computed this cycle. A hold with no
+        # budget under it would cover nothing and let the house buy without
+        # a bound — so it does not hold.
+        return SinkVerdict("house", OPEN,
+                           "this quarter hour's import budget is not known — "
+                           "not holding without it",
+                           reason_params={"peak_hold": "no_reading"})
+    if answer_for_level(level).peak:
+        return SinkVerdict("house", OPEN,
+                           f"{level} hour — the pack may cover the house",
+                           reason_params={"peak_hold": "dear_hour"})
+    if pack_soc is None:
+        return SinkVerdict("house", OPEN,
+                           "battery level not read — not holding on a guess",
+                           reason_params={"peak_hold": "unread"})
+    mark = float(release_soc) - (PEAK_HOLD_RELEASE_BAND_SOC if released else 0.0)
+    if float(pack_soc) >= mark and sun_refills_pack is None:
+        # No forecast to wait for: a pack above its buffer is spendable.
+        return SinkVerdict(
+            "house", OPEN,
+            f"battery at {float(pack_soc):.0f}%, above its buffer, and no "
+            "solar forecast to wait for — the pack covers the house",
+            reason_params={"peak_hold": "released"})
+    if float(pack_soc) >= mark and sun_refills_pack is True:
+        return SinkVerdict(
+            "house", OPEN,
+            f"battery at {float(pack_soc):.0f}% and the coming sun refills it "
+            "— the pack covers the house",
+            reason_params={"peak_hold": "released"})
+    return SinkVerdict("house", HELD,
+                       "kept for the peak limit — the house buys up to "
+                       f"{float(target_w):.0f} W",
+                       reason_code=RC.BATTERY_PEAK_HOLD,
+                       reason_params={"peak_hold": "held",
+                                      "target_w": float(target_w)})
+
+
 def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
                   export_rate: Optional[float], export_rate_known: bool,
                   export_guard_enabled: bool,
@@ -115,6 +233,13 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
                   pacing_horizon_end: Optional[datetime],
                   export_threshold: float = DEFAULT_EXPORT_VALUE_THRESHOLD,
                   export_at: Optional[Callable[[datetime], Any]] = None,
+                  peak_hold_enabled: bool = False,
+                  peak_hold_target_w: Optional[float] = None,
+                  peak_allowance_known: bool = False,
+                  pack_soc: Optional[float] = None,
+                  peak_hold_release_soc: float = 75.0,
+                  sun_refills_pack: Optional[bool] = False,
+                  peak_hold_released: bool = False,
                   ) -> Dict[str, SinkVerdict]:
     """One verdict per sink. Unknown is OPEN, never CLOSED.
 
@@ -180,12 +305,25 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
         out["battery"] = SinkVerdict("battery", OPEN, "fill as the day model says")
 
     # house — spent on the house in EXPENSIVE hours, kept in CHEAP/NEGATIVE ones (#879)
-    if not house_sink_enabled:
-        out["house"] = SinkVerdict(
-            "house", OPEN, "house sink off — inverter self-consumption rule")
-    elif is_cheap_name(level):
+    # (#970) …and, by its own switch, kept for the peak limit: the house buys
+    # up to the limit and the pack covers only the rest (the #1003 floor in
+    # ``decide_battery`` — this verdict adds a WHEN, never a second HOW MUCH).
+    # It needs a limit to hold at, yields to a dear hour (the pack is worth
+    # most there) and to an unread level, and lets go once the pack is high
+    # and the coming sun refills it — a full pack could not take that sun.
+    _peak = (peak_hold_verdict(
+        level=level, target_w=peak_hold_target_w,
+        allowance_known=peak_allowance_known, pack_soc=pack_soc,
+        release_soc=peak_hold_release_soc, sun_refills_pack=sun_refills_pack,
+        released=peak_hold_released) if peak_hold_enabled else None)
+    if house_keeps_pack(house_sink_enabled, answer_for_level(level).is_cheap):
         out["house"] = SinkVerdict(
             "house", HELD, f"{level} hour — let the house import, keep the pack")
+    elif _peak is not None:
+        out["house"] = _peak
+    elif not house_sink_enabled:
+        out["house"] = SinkVerdict(
+            "house", OPEN, "house sink off — inverter self-consumption rule")
     elif level == "flat":
         out["house"] = SinkVerdict(
             "house", OPEN, "flat tariff — no better hour to save it for")

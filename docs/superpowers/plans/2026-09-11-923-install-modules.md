@@ -2973,15 +2973,15 @@ Build is complete; this is the one deploy-and-verify pass. **Observer mode stays
 ```bash
 S=/tmp/claude-1000/-home-sem-sem-community/dbb8e6b5-9824-4167-bce2-a8d1e4b5c3a8/scratchpad
 source ~/.config/sem/tokens.env
-curl -s -H "Authorization: Bearer $HA_TEST_TOKEN" http://10.10.20.175:8123/api/states \
+curl -s -H "Authorization: Bearer $HA_TEST_TOKEN" http://<rig-host>:8123/api/states \
   | python3 -c "import sys,json; print('\n'.join(sorted(s['entity_id'] for s in json.load(sys.stdin) if '.sem_' in s['entity_id'])))" > $S/175-before.txt
 ~/bin/sem-deploy-175.sh
 ```
 (If it refuses because `.handover-active` exists, stop and ask — do not pass `--force`.) After HA is back:
 ```bash
-curl -s -H "Authorization: Bearer $HA_TEST_TOKEN" http://10.10.20.175:8123/api/states \
+curl -s -H "Authorization: Bearer $HA_TEST_TOKEN" http://<rig-host>:8123/api/states \
   | python3 -c "import sys,json; print('\n'.join(sorted(s['entity_id'] for s in json.load(sys.stdin) if '.sem_' in s['entity_id'])))" > $S/175-after.txt
-curl -s -H "Authorization: Bearer $HA_TEST_TOKEN" http://10.10.20.175:8123/api/states/sensor.sem_diag_ed_config \
+curl -s -H "Authorization: Bearer $HA_TEST_TOKEN" http://<rig-host>:8123/api/states/sensor.sem_diag_ed_config \
   | python3 -c "import sys,json; print(json.load(sys.stdin)['attributes'].get('install_modules'))"
 comm -23 $S/175-before.txt $S/175-after.txt > $S/175-gone.txt; wc -l < $S/175-gone.txt
 ```

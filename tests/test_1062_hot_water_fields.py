@@ -323,34 +323,25 @@ class TestTheDeadFieldsAreGone:
         with pytest.raises(TypeError):
             HotWaterController(hass=_Hass(), max_temperature=60.0)
 
-    def test_the_config_card_offers_no_minimum(self):
-        """The card's option inventory — the same extraction the #637 routing
-        guard classifies — no longer holds the minimum. (The max row was a
-        stepper on the number entity, which no longer exists.)"""
-        from .test_637_live_options import _card_option_keys
-        options = _card_option_keys()
-        assert "hot_water_legionella_target" in options  # the extraction works
-        assert "hot_water_minimum_temperature" not in options
+    # (#1321) "The settings screen offers no minimum" moved to
+    # dashboard/card/test/next-settings.test.js (the classic Configuration
+    # card this test read is gone).
 
     def test_the_removed_entity_is_swept_from_the_registry(self):
         """An install that has the entity from an older version loses it on
         the next load: the number platform's stale sweep removes every key
         no description provides."""
         from custom_components.solar_energy_management import number as num
-        entry = SimpleNamespace(entry_id="E1")
+        from custom_components.solar_energy_management.entity_sweep import stale_rows
         stale = SimpleNamespace(domain="number", unique_id="E1_hot_water_max_temperature",
-                                entity_id="number.sem_hot_water_max_temperature")
+                                entity_id="number.sem_hot_water_max_temperature",
+                                platform="solar_energy_management")
         kept = SimpleNamespace(domain="number", unique_id="E1_hot_water_solar_target",
-                               entity_id="number.sem_hot_water_solar_target")
-        registry = MagicMock()
-        orig_get, orig_entries = num.er.async_get, num.er.async_entries_for_config_entry
-        num.er.async_get = lambda _h: registry
-        num.er.async_entries_for_config_entry = lambda _r, _e: [stale, kept]
-        try:
-            num._cleanup_stale_entities(None, entry, num.NUMBER_TYPES, "number")
-        finally:
-            num.er.async_get, num.er.async_entries_for_config_entry = orig_get, orig_entries
-        removed = [c.args[0] for c in registry.async_remove.call_args_list]
+                               entity_id="number.sem_hot_water_solar_target",
+                               platform="solar_energy_management")
+        # (#1428) the number platform reports its keys; one sweep removes the rest
+        built = {"number": {d.key for d in num.NUMBER_TYPES}}
+        removed = [r.entity_id for r in stale_rows([stale, kept], "E1", built)]
         assert removed == ["number.sem_hot_water_max_temperature"]
 
 
@@ -363,11 +354,7 @@ _DISPLAY_FUNCS = {"to_dict", "__init__", "__repr__"}
 
 # A constructor value with no decision reader, kept on purpose. Each needs a
 # reason; "it is shown somewhere" is not one.
-_ALLOWED = {
-    # No setting writes it: every SetpointDevice is built with the default,
-    # and nothing on any screen claims a minimum setpoint does anything.
-    "min_setpoint": "constructor default only — no surface promises it",
-}
+_ALLOWED: dict = {}
 
 
 def _device_settings() -> dict:

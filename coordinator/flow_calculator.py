@@ -9,11 +9,13 @@ Destinations: Home, EV, Battery Charge, Grid Export
 """
 from __future__ import annotations
 
+import copy
+
 import logging
 import math
 from dataclasses import dataclass
 from datetime import date
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from homeassistant.util import dt as dt_util
 
@@ -27,6 +29,117 @@ from .types import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# (#1324) The day's flow split, fitted to the meter-backed daily totals.
+# Rows are where energy came from, columns where it went. Pairs that cannot
+# flow (grid to grid, battery to battery) are not cells at all.
+FLOW_ROWS = ("solar", "grid_import", "battery_discharge")
+FLOW_COLS = ("home", "ev", "battery_charge", "grid_export")
+_FLOW_CELLS = {
+    ("solar", "home"): "solar_to_home", ("solar", "ev"): "solar_to_ev",
+    ("solar", "battery_charge"): "solar_to_battery", ("solar", "grid_export"): "solar_to_grid",
+    ("grid_import", "home"): "grid_to_home", ("grid_import", "ev"): "grid_to_ev",
+    ("grid_import", "battery_charge"): "grid_to_battery",
+    ("battery_discharge", "home"): "battery_to_home", ("battery_discharge", "ev"): "battery_to_ev",
+    ("battery_discharge", "grid_export"): "battery_to_grid",
+}
+_FIT_ITERATIONS = 50
+_FIT_TOLERANCE_KWH = 0.001
+
+
+def hold_published_flows(flows: EnergyFlows, published: Optional[Dict[str, Any]],
+                         day: Any) -> "tuple[EnergyFlows, Dict[str, Any]]":
+    """(#1382) The fitted daily flows, never below what was published today.
+
+    The fit re-divides the whole day each cycle, so a cell can drift down by
+    a few hundredths when one row's ratio to the split moves (a counter
+    step, a catch-up) — PROD 25.11 09:18, grid to house 7.79 → 7.78 kWh.
+    A daily counter that goes back reads as a reset to the recorder. Each
+    fleet cell holds at its last published value until the fit passes it;
+    a new ``day`` starts fresh. Returns the flows and the new record.
+    """
+    day = None if day is None else str(day)
+    same_day = isinstance(published, dict) and published.get("day") == day
+    held = dict(published.get("cells") or {}) if same_day else {}
+    cells: Dict[str, float] = {}
+    lifted: Dict[str, float] = {}
+    for attr in _FLOW_CELLS.values():
+        value = max(0.0, float(getattr(flows, attr, 0.0) or 0.0))
+        floor = held.get(attr)
+        if isinstance(floor, (int, float)) and value < floor:
+            value = float(floor)
+            lifted[attr] = value
+        cells[attr] = value
+    if lifted:
+        # a copy: the integrator's own sums stay as measured
+        flows = copy.copy(flows)
+        for attr, value in lifted.items():
+            setattr(flows, attr, value)
+    return flows, {"day": day, "cells": cells}
+
+
+def fit_flows_to_totals(flows: EnergyFlows, totals: Dict[str, float]) -> EnergyFlows:
+    """The day's flows scaled so each source and each sink adds up to its total.
+
+    The integrator adds power up every cycle, so a reading that drops out
+    loses energy and two readings taken moments apart can book an export
+    the meter never saw (#1324). When the daily totals are backed by the
+    meters, they are the truth and the split is only how they divide:
+    alternate row and column scaling (iterative proportional fitting)
+    keeps each flow's share and makes the sums match. A cell that is 0
+    stays 0; a total with no flow under it cannot be matched and is left.
+    Returns a new EnergyFlows; per-charger EV flows follow their fleet
+    flow's factor, per-string solar is left as measured.
+    """
+    cells = {k: max(0.0, float(getattr(flows, a, 0.0) or 0.0)) for k, a in _FLOW_CELLS.items()}
+
+    def _own(name: str) -> float:
+        axis = 0 if name in FLOW_ROWS else 1
+        return sum(v for k, v in cells.items() if k[axis] == name)
+
+    # A total given as None is not metered: it keeps the split's own sum.
+    # A house left as None is the balance, so sources and sinks still agree.
+    target = {
+        k: _own(k) if totals.get(k) is None else max(0.0, float(totals.get(k) or 0.0))
+        for k in FLOW_ROWS + FLOW_COLS
+    }
+    if totals.get("home") is None:
+        target["home"] = max(0.0, sum(target[r] for r in FLOW_ROWS)
+                             - sum(target[c] for c in FLOW_COLS if c != "home"))
+    for _ in range(_FIT_ITERATIONS):
+        for axis, names in ((0, FLOW_ROWS), (1, FLOW_COLS)):
+            for name in names:
+                keys = [k for k in cells if k[axis] == name]
+                have = sum(cells[k] for k in keys)
+                if have > 0:
+                    f = target[name] / have
+                    for k in keys:
+                        cells[k] *= f
+        worst = 0.0
+        for axis, names in ((0, FLOW_ROWS), (1, FLOW_COLS)):
+            for name in names:
+                keys = [k for k in cells if k[axis] == name]
+                have = sum(cells[k] for k in keys)
+                if have > 0:
+                    worst = max(worst, abs(have - target[name]))
+        if worst <= _FIT_TOLERANCE_KWH:
+            break
+
+    out = EnergyFlows()
+    for k, attr in _FLOW_CELLS.items():
+        setattr(out, attr, round(cells[k], 3))
+    factor = {}
+    for attr in ("solar_to_ev", "grid_to_ev", "battery_to_ev"):
+        raw = float(getattr(flows, attr, 0.0) or 0.0)
+        factor[attr] = getattr(out, attr) / raw if raw > 0 else 1.0
+    for cid, c in (flows.per_charger or {}).items():
+        out.per_charger[cid] = ChargerEnergyFlows(**{
+            attr: round(float(getattr(c, attr, 0.0) or 0.0) * f, 3)
+            for attr, f in factor.items()
+        })
+    out.per_string = dict(flows.per_string or {})
+    return out
 
 
 # ───────────────────────────────────────────────────────────────────────
@@ -315,7 +428,13 @@ class FlowCalculator:
         self._per_string_accumulators: Dict[str, Dict[str, float]] = {}
         self._current_date: date = dt_util.now().date()
 
-    def calculate_power_flows(self, power: PowerReadings) -> PowerFlows:
+    @property
+    def flow_day(self) -> date:
+        """(#1382) The calendar day the integrated split belongs to."""
+        return self._current_date
+
+    @staticmethod
+    def calculate_power_flows(power: PowerReadings) -> PowerFlows:
         """Calculate instantaneous power flows using priority-based allocation (#349).
 
         Sources drain in priority order — ``solar → battery_discharge →
@@ -349,6 +468,9 @@ class FlowCalculator:
 
         v1.6.9 multi-charger split (below the allocator) + v1.7.0
         per-string passthrough (above it, #1203) are unchanged.
+
+        (#1185) A static method: the books build their flows again from a
+        dark input's held watts (``EnergyCalculator._book_flows``).
         """
         flows = PowerFlows()
 

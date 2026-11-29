@@ -249,7 +249,7 @@ or a string compare on a platform name.
 - [ ] ruflo reviewer, told to refute: "no role finds a control on a device
   that is not that kind of device, on any fixture or real install."
 - [ ] .175: `SRC=/home/sem/sem-hw ~/bin/sem-deploy-175.sh`, then
-  `timeout 1200 ~/bin/sem-sim-compress.sh 10.10.20.175 18.0 30`. Expect no
+  `timeout 1200 ~/bin/sem-sim-compress.sh <rig-host> 18.0 30`. Expect no
   SEM errors, no new entity, no new proposal for .175's own devices.
 - [ ] PROD soak on approval (soak marker `BRANCH:` + `LADDER: hands-off`).
 - [ ] Short posts on #1032, #1015, #810, and one Discussions call for a

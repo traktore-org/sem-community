@@ -145,7 +145,7 @@ test `tests/test_996_options_change.py`.
    "no install loses an entity it can use" (feed it PROD's and
    HA-TEST's options).
 2. .175 (branch testing, observer ON): `SRC=/home/sem/sem-996 ~/bin/sem-deploy-175.sh`,
-   entity count before/after, then `~/bin/sem-sim-compress.sh 10.10.20.175 18.0 30`
+   entity count before/after, then `~/bin/sem-sim-compress.sh <rig-host> 18.0 30`
    to show nothing breaks across a simulated day.
 3. PROD only on a "go": `scripts/audit_control_needs.py` on the
    PROD options first — the dropped list must be empty or approved line

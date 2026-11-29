@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any, Dict
 
 import voluptuous as vol
@@ -13,6 +14,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult, section
 
+from .unit_ids import CHARGERS, HEAT_PUMPS, next_unit_id, used_unit_ids  # (#1421)
 from .utils.own_entity import is_sem_entity  # (#1103)
 from .utils.device_names import (  # (#1053)
     HEAT_PUMP_DEFAULT, charger_display_name, device_display_name,
@@ -72,6 +74,7 @@ from .coordinator.battery_controls import (
 )
 from .ha_energy_reader import (
     battery_units, read_energy_dashboard_config, EnergyDashboardConfig,
+    one_battery_soc,
 )
 from .setup_check import (
     ASK_GUESSED, ASK_MISSING, answer_updates, build_setup_check, fmt_w,
@@ -86,6 +89,7 @@ from .hardware_detection import (
     discover_inverter_from_registry,
     power_sensor_ids,
 )
+from .coordinator.units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -164,6 +168,19 @@ def _parse_service_data(raw) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+
+def _heat_pump_hits_security(hass, user_input) -> bool:
+    """(#1443) Do the heat pump's relay entities or its SG-Ready service name
+    a security device (camera, alarm panel, siren, lock)? SEM never switches
+    one, so the form says so instead of saving it."""
+    from .features.load_device_discovery import (
+        is_security_entity, is_security_service,
+    )
+    return (hass is not None and any(
+        is_security_entity(hass, user_input.get(key), chosen=True)
+        for key in ("heat_pump_relay1_entity", "heat_pump_relay2_entity")
+    )) or is_security_service(user_input.get("heat_pump_sg_ready_service"))
+
 def _contact_values_missing(get) -> bool:
     """#801: a contact pointing at a VALUE entity (text/number/select) needs
     BOTH an ON and an OFF value.
@@ -210,6 +227,30 @@ def _draft_list(flow: Any, key: str) -> list:
     """
     raw = flow._data[key] if key in flow._data else flow.config_entry.options.get(key)
     return [dict(row) if isinstance(row, dict) else row for row in (raw or [])]
+
+
+def _new_unit_id(flow: Any, kind: str, draft: list,
+                 start: int | None = None) -> str:
+    """(#1421) A new charger's or heat pump's id: not in this dialog's
+    draft, and no id the kind ever had (``unit_ids.used_unit_ids``)."""
+    used = {str(r.get("id")) for r in draft or [] if isinstance(r, dict) and r.get("id")}
+    used |= used_unit_ids(getattr(flow, "config_entry", None), kind)
+    return next_unit_id(kind, used, start)
+
+
+def _first_charger_id(flow: Any) -> str:
+    """(#1421) The id the first charger page saves when no list exists.
+    Before charger refs, an empty list is a save setup builds its flat-key
+    charger from, as ``ev_charger`` — this same charger, built or not this
+    run. Once refs exist, an empty list means the last charger was removed,
+    and this one is new."""
+    from .charger_refs import REFS_KEY
+
+    entry = getattr(flow, "config_entry", None)
+    options = getattr(entry, "options", None)
+    if not isinstance(options, Mapping) or REFS_KEY not in options:
+        return "ev_charger"
+    return _new_unit_id(flow, CHARGERS, [])
 
 
 def _suggest_discovered(saved: dict, discovered: dict, key: str):
@@ -259,14 +300,27 @@ def _carry_hidden_wiring(discovered: dict, submitted: dict, target: dict) -> Non
             target[k] = discovered[k]
 
 
+#: the charger fields the Reconfigure page offers
+_RECONFIGURE_CHARGER_KEYS = (
+    "ev_connected_sensor", "ev_charging_sensor", "ev_charging_power_sensor",
+    "ev_charger_service", "ev_charger_service_entity_id", "ev_total_energy_sensor",
+)
+
+
+def _stale_service_wiring(before: dict, submitted: dict) -> tuple:
+    """The field name, service data and box name of a service the user
+    CHANGED: they belong to the service it replaced."""
+    if "ev_charger_service" not in submitted:
+        return ()
+    if (submitted.get("ev_charger_service") or "") == (before.get("ev_charger_service") or ""):
+        return ()
+    return _HIDDEN_CHARGER_WIRING[0][1]
+
+
 def _drop_stale_service_wiring(before: dict, submitted: dict, target: dict) -> None:
     """Edit: a service the user CHANGED takes no field names or box name
     from the one it replaced."""
-    if "ev_charger_service" not in submitted:
-        return
-    if (submitted.get("ev_charger_service") or "") == (before.get("ev_charger_service") or ""):
-        return
-    for k in _HIDDEN_CHARGER_WIRING[0][1]:
+    for k in _stale_service_wiring(before, submitted):
         target.pop(k, None)
 
 
@@ -280,6 +334,47 @@ def _unsaved_off_peak_shown(config: dict) -> Any:
         return None
     v = config.get("electricity_import_rate")
     return DEFAULT_ELECTRICITY_IMPORT_RATE if v is None else v
+
+
+# (#1321) Per-charger values the card must tell from the factory default: the flag
+# `<key>_by_owner` marks one the owner typed (number.py reads it). The form always
+# submits the field, so only a value that differs from what was stored (or the
+# factory 40 kWh when nothing was) counts as typed.
+_OWNER_VALUE_FACTORY = {"ev_battery_capacity_kwh": 40}
+
+
+def _mark_owner_values(before: dict, user_input: dict, charger: dict) -> None:
+    """Set `<key>_by_owner` on `charger` for a capacity the owner changed."""
+    for key, factory in _OWNER_VALUE_FACTORY.items():
+        flag = f"{key}_by_owner"
+        if key not in user_input:
+            # a cleared field is merged in as None: nothing typed any more, so no owner flag
+            if key in charger and charger[key] is None:
+                charger.pop(flag, None)
+            continue
+        if before.get(flag) or user_input[key] != before.get(key, factory):
+            charger[flag] = True
+        elif flag in before:
+            charger[flag] = before[flag]
+
+
+def _phase_switch_values_misfit(hass: Any, before: dict, after: dict) -> bool:
+    """(#1412) True when a 1-phase or 3-phase value this form CHANGES does
+    not fit the number entity it is written to.
+
+    An install had 1000 and 4000 saved for a number that runs from 0 to 32,
+    so no phase switch could ever be written. The check is the one the
+    dashboard's save uses too (``changed_switch_values_problem``): only a
+    value that differs from the stored one is judged, so an old misfit does
+    not hold up the edit of another field, and an entity without a real
+    range is not judged. The running check is ``_phase_switch_tick``.
+    """
+    from .coordinator.ev_phases import changed_switch_values_problem
+
+    states = getattr(hass, "states", None)
+    if states is None:
+        return False
+    return bool(changed_switch_values_problem(states.get, before, after))
 
 
 def _merge_form_input(flow: Any, target: dict, user_input: dict) -> None:
@@ -551,6 +646,38 @@ def _spec_from_registry(hass: HomeAssistant, registry=None) -> Dict[str, str]:
     return found
 
 
+# (#1354) The discharge settings' own ranges (number.py). A detected
+# rating is snapped into them so the field never shows a value it cannot
+# hold (a stored 750 W showed as 1000 W on the slider).
+_DISCHARGE_RANGE = (500, 25000)
+_ASSIST_RANGE = (1000, 25000)
+
+
+def _discharge_rating_w(state) -> float | None:
+    """The battery's discharge RATING in W, or None.
+
+    (#1354) A ``number`` entity is a writable LIMIT: its state is whatever
+    was last written (often by SEM itself, e.g. 750 W), never the rating.
+    Its ``max`` attribute is the hardware ceiling. A sensor reports the
+    rating as its state.
+    """
+    try:
+        if str(state.entity_id).startswith("number."):
+            val = finite_float((state.attributes or {}).get("max"))
+        else:
+            val = finite_float(state.state)
+    except (TypeError, ValueError):
+        return None
+    return val if val > 0 else None
+
+
+def _place_discharge_rating(detected: Dict[str, float], val: float) -> None:
+    lo, hi = _DISCHARGE_RANGE
+    detected["battery_max_discharge_power"] = float(round(min(max(val, lo), hi), 0))
+    lo, hi = _ASSIST_RANGE
+    detected["battery_assist_max_power"] = float(round(min(max(val, lo), hi), 0))
+
+
 def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, float]:
     """Auto-detect battery capacity, system size, and max discharge from hardware.
 
@@ -565,8 +692,13 @@ def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, floa
         state = hass.states.get(eid)
         if state is None:
             continue
+        if spec == "battery_max_discharge_power":
+            rating = _discharge_rating_w(state)
+            if rating is not None:
+                _place_discharge_rating(detected, rating)
+            continue
         try:
-            val = float(state.state)
+            val = finite_float(state.state)
         except (TypeError, ValueError):
             continue
         if val <= 0:
@@ -580,9 +712,6 @@ def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, floa
         elif spec == "system_size_kwp":
             if val > 100:                      # W → kWp
                 detected[spec] = round(val / 1000, 1)
-        else:                                   # discharge power, W
-            detected["battery_max_discharge_power"] = round(val, 0)
-            detected["battery_assist_max_power"] = round(val, 0)
 
     # Battery capacity (Wh or kWh)
     capacity_patterns = [
@@ -598,7 +727,7 @@ def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, floa
             if fnmatch.fnmatch(state.entity_id, pattern) \
                     and not is_sem_entity(hass, state.entity_id, registry):
                 try:
-                    val = float(state.state)
+                    val = finite_float(state.state)
                     if val > 0:
                         # #641 — the unit half goes through units.py (so MWh
                         # converts too). The ``> 500`` magnitude heuristic
@@ -629,7 +758,7 @@ def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, floa
             if fnmatch.fnmatch(state.entity_id, pattern) and "inverter" in state.entity_id.lower() \
                     and not is_sem_entity(hass, state.entity_id, registry):
                 try:
-                    val = float(state.state)
+                    val = finite_float(state.state)
                     if val > 100:  # Must be in W
                         detected["system_size_kwp"] = round(val / 1000, 1)
                         break
@@ -649,14 +778,10 @@ def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, floa
         for state in hass.states.async_all(["number", "sensor"]):
             if fnmatch.fnmatch(state.entity_id, pattern) \
                     and not is_sem_entity(hass, state.entity_id, registry):
-                try:
-                    val = float(state.state)
-                    if val > 0:
-                        detected["battery_max_discharge_power"] = round(val, 0)
-                        detected["battery_assist_max_power"] = round(val, 0)
-                        break
-                except (ValueError, TypeError):
-                    continue
+                rating = _discharge_rating_w(state)
+                if rating is not None:
+                    _place_discharge_rating(detected, rating)
+                    break
         if "battery_max_discharge_power" in detected:
             break
 
@@ -995,7 +1120,9 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "grid_power_sensor": self._check().grid_entity,
             "battery_power_sensor": (cfg.battery_power
                                      if self._one_combined_battery() else None),
-            "battery_soc_sensor": cfg.battery_soc,
+            # (#1373) a fleet's SOC is the average of its batteries: no one
+            # sensor is what SEM reads, so none is offered as found
+            "battery_soc_sensor": one_battery_soc(cfg),
         }
 
     # A home with two inverters or two batteries sums them, and one picker
@@ -1425,18 +1552,35 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # trio was REQUIRED, so a home with no charger could not save this
         # page at all. Without a charger the three are optional, and they
         # are checked only once the user starts filling them in.
-        # A charger kept only in the list still meets three empty required
-        # fields here, on purpose: this page saves flat keys into entry.data
-        # only, and a single charger's readers prefer those, so saving would
-        # split the charger in two. Its place is the options dialog.
+        # (#1258) A charger kept only in the list has no flat trio: this page
+        # saves flat keys into entry.data only, and a single charger's
+        # readers prefer those, so filling them would split the charger in
+        # two. The trio is left off and the page says where the charger is.
         has_charger = has_managed_charger(current_config)
+        list_only = bool(current_config.get("ev_chargers")) and not any(
+            current_config.get(k) for k in EV_REQUIRED_SENSORS)
+        # (#1247) SEM reads the first charger's own copy before the flat keys
+        # (``__init__._cfg``), so the page shows and saves that copy too.
+        from .charger_refs import first_card, flat_wiring_is_of, registry_device_of
+        from .hardware_detection import CHARGER_WIRING_KEYS
+        cards = current_config.get("ev_chargers") or []
+        card0 = first_card(cards) or {}
+        flat_is_first = not card0 or flat_wiring_is_of(
+            card0, current_config, registry_device_of(self.hass))
+
+        def shown(key: str) -> Any:
+            v = card0.get(key)
+            if v is None and (flat_is_first or key not in CHARGER_WIRING_KEYS):
+                v = current_config.get(key)
+            return v
 
         if user_input is not None:
             # Validate EV charger entities if provided
             if self._detector is None:
                 self._detector = HardwareDetector(self.hass)
 
-            if has_charger or any(user_input.get(k) for k in EV_REQUIRED_SENSORS):
+            if not list_only and (
+                    has_charger or any(user_input.get(k) for k in EV_REQUIRED_SENSORS)):
                 validation_errors = self._detector.validate_ev_configuration(user_input)
                 if validation_errors:
                     errors.update(validation_errors)
@@ -1467,14 +1611,36 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 updates: dict[str, Any] = {}
                 _merge_form_input(self, updates, user_input)
                 # a field that was never set is not written as None
+                # (#1247) what the user changed here goes into the first
+                # charger's own copy too; a service they swapped takes no
+                # field names from the one it replaced (#1249)
+                dropped = _stale_service_wiring(
+                    {"ev_charger_service": shown("ev_charger_service")}, user_input)
+                for k in dropped:
+                    updates[k] = None
+                new_cards = None
+                if card0 and not list_only:
+                    new_cards = [dict(c) if isinstance(c, dict) else c for c in cards]
+                    first = new_cards[cards.index(card0)]
+                    for k in _RECONFIGURE_CHARGER_KEYS:
+                        if k in updates and updates[k] != shown(k):
+                            first[k] = updates[k]
+                    for k in dropped:
+                        first.pop(k, None)
                 updates = {k: v for k, v in updates.items()
                            if v is not None or current_config.get(k) is not None}
                 options = dict(reconfigure_entry.options or {})
+                options_out = {**options, **{k: v for k, v in updates.items()
+                                             if k in options}}
+                if new_cards is not None:
+                    if "ev_chargers" in options:
+                        options_out["ev_chargers"] = new_cards
+                    else:
+                        updates["ev_chargers"] = new_cards
                 return self.async_update_reload_and_abort(
                     reconfigure_entry,
                     data_updates=updates,
-                    options={**options, **{k: v for k, v in updates.items()
-                                           if k in options}},
+                    options=options_out,
                 )
 
         # Get available notification services (notify.* and rest_command.*)
@@ -1497,45 +1663,54 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except Exception:
             pass
 
+        trio_fields: dict = {} if list_only else {
+            # (#990) an optional entity field takes a suggestion, never
+            # default="": HA validates the default too, and "" is not an
+            # entity id, so the page could not be saved without both.
+            _charger_field(vol.Required(
+                "ev_connected_sensor",
+                default=shown("ev_connected_sensor") or "",
+            ), has_charger, current_config): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["binary_sensor", "sensor"])
+            ),
+            _charger_field(vol.Required(
+                "ev_charging_sensor",
+                default=shown("ev_charging_sensor") or "",
+            ), has_charger, current_config): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["binary_sensor", "sensor"])
+            ),
+            _charger_field(vol.Required(
+                "ev_charging_power_sensor",
+                default=shown("ev_charging_power_sensor") or "",
+            ), has_charger, current_config): _power_sensor_selector(getattr(self, "hass", None)),
+        }
+        charger_note = ("\n\n" + _flow_text(
+            self, "flow_charger_in_configure",
+            "Your EV charger is set up under Configure, not here.")
+            if list_only else "")
+
         return self.async_show_form(
             step_id="reconfigure",
+            description_placeholders={"charger_note": charger_note},
             data_schema=vol.Schema({
-                # (#990) an optional entity field takes a suggestion, never
-                # default="": HA validates the default too, and "" is not an
-                # entity id, so the page could not be saved without both.
-                _charger_field(vol.Required(
-                    "ev_connected_sensor",
-                    default=current_config.get("ev_connected_sensor") or "",
-                ), has_charger, current_config): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor"])
-                ),
-                _charger_field(vol.Required(
-                    "ev_charging_sensor",
-                    default=current_config.get("ev_charging_sensor") or "",
-                ), has_charger, current_config): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor"])
-                ),
-                _charger_field(vol.Required(
-                    "ev_charging_power_sensor",
-                    default=current_config.get("ev_charging_power_sensor") or "",
-                ), has_charger, current_config): _power_sensor_selector(getattr(self, "hass", None)),
+                **trio_fields,
                 # (#1214) a suggestion, never a default: HA refills an
                 # emptied field with its default, so it could not be erased
                 vol.Optional(
                     "ev_charger_service",
-                    description={"suggested_value": current_config.get("ev_charger_service") or None},
+                    description={"suggested_value": shown("ev_charger_service") or None},
                 ): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
                 ),
                 vol.Optional(
                     "ev_charger_service_entity_id",
-                    description={"suggested_value": current_config.get("ev_charger_service_entity_id") or None},
+                    description={"suggested_value": shown("ev_charger_service_entity_id") or None},
                 ): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain=["binary_sensor", "sensor", "switch"])
                 ),
                 vol.Optional(
                     "ev_total_energy_sensor",
-                    description={"suggested_value": current_config.get("ev_total_energy_sensor") or None},
+                    description={"suggested_value": shown("ev_total_energy_sensor") or None},
                 ): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor", device_class="energy")
                 ),
@@ -1593,6 +1768,8 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     # one per battery on the per-battery page
     "battery_charge_end_soc_entity",
     "battery_charge_end_soc_entities",
+    # (#1358) the inverter's own end-of-discharge level, read only
+    "battery_discharge_end_soc_entity",
     "battery_operating_mode_entity",
     "battery_discharge_protection_enabled",
     "battery_force_charge_negative_price",
@@ -1614,6 +1791,7 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "daily_ev_target",
     "daily_ev_target_max",
     "demand_charge_rate",
+    "departure_calendar_entity",  # (#1087)
     "deye_actuation_enabled",
     "deye_battery_voltage_entity",
     "deye_battery_voltage_max_age_s",
@@ -1635,7 +1813,6 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "deye_system_work_mode_zero_load_option",
     "deye_work_mode_entity",
     "deye_work_mode_load_first_option",
-    "diagram_style",
     "dynamic_feedin_entity",
     "dynamic_forecast_entity",
     "dynamic_tariff_entity",
@@ -1669,6 +1846,7 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "ev_phase_switch_value_1p",
     "ev_phase_switch_value_3p",
     "ev_phase_switching_enabled",
+    "finish_by_departure",
     "ev_start_stop_entity",
     "ev_surplus_priority",
     "ev_target_soc",
@@ -1686,6 +1864,7 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "heat_pump_boost_offset",
     "heat_pump_climate_entity",
     "heat_pump_invert_sg_ready",
+    "heat_pump_step_down",   # (#1323)
     "heat_pump_max_setpoint",
     "heat_pump_power_sensor",
     "heat_pump_priority",
@@ -1702,6 +1881,7 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "heat_pump_tariff_rate", "heat_pump_tariff_entity", "heat_pump_tariff_meter",
     "heat_pump_temperature_sensor",
     "heat_pump_energy_sensor",
+    "heat_pump_heat_energy_sensor",   # (#1081) the heat meter
     "heat_pump_rated_power",
     "heat_pump_force_on_threshold",
     "heat_pumps",
@@ -1932,13 +2112,31 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         user_input["ev_charger_efficiency"]
                     ),
                 }
+            # (#1249) the service as the page showed it, before the merge
+            _saved = {**self.config_entry.data, **self.config_entry.options,
+                      **self._data}
+            _first = (_draft_list(self, "ev_chargers") or [{}])[0]
+            _before = {"ev_charger_service": (
+                _first["ev_charger_service"] if "ev_charger_service" in _first
+                else _saved.get("ev_charger_service"))}
             # Update both flat keys and ev_chargers[0] (#112)
             _merge_form_input(self, self._data, user_input)
             ev_chargers = _draft_list(self, "ev_chargers")
             if ev_chargers:
+                _was = dict(ev_chargers[0])
                 _merge_form_input(self, ev_chargers[0], user_input)
+                _mark_owner_values(_was, user_input, ev_chargers[0])
+                _drop_stale_service_wiring(_before, user_input, ev_chargers[0])
             else:
-                ev_chargers = [{"id": "ev_charger", "name": "EV Charger", **user_input}]
+                # (#1421) the flat-key charger setup runs as ``ev_charger``
+                # keeps it; after the last charger was removed it is a new one
+                ev_chargers = [{"id": _first_charger_id(self),
+                                "name": "EV Charger", **user_input}]
+            # the flat keys are the fallback of the charger's own copy: None
+            # (not a delete) so a copy in entry.data does not show through
+            for k in _stale_service_wiring(_before, user_input):
+                if _saved.get(k) is not None:
+                    self._data[k] = None
             self._data["ev_chargers"] = ev_chargers
             return await self.async_step_ev_charger_menu()
 
@@ -2156,6 +2354,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     ) -> FlowResult:
         """Add an additional EV charger (#112)."""
         errors: dict[str, str] = {}
+        _typed: dict[str, Any] = {}
+
+        # (#1412) a value the phase switch number cannot take: ask again,
+        # with what was typed still in the form
+        if user_input is not None:
+            if _phase_switch_values_misfit(
+                    getattr(self, "hass", None), {}, user_input):
+                errors["base"] = "phase_switch_value_out_of_range"
+                _typed = dict(user_input)
+                _typed["name"] = _typed.pop("charger_name", None)
+                user_input = None
 
         if user_input is not None:
             ev_chargers = list(self._data.get("ev_chargers", []))
@@ -2163,22 +2372,12 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             charger_name = user_input.pop("charger_name", f"EV Charger {idx + 1}")
             # (#990) The position is unique only while the list grows:
             # remove charger 2 of 3 and ``ev_charger_{len}`` is the id the
-            # last one already has — two chargers, one device id. Take the
-            # next number nobody uses — counting the saved lists too, so a
-            # box removed in this dialog does not hand its id (and its
-            # entities and stored state) to the new one.
-            used = {
-                str(c.get("id"))
-                for c in (ev_chargers
-                          + list((self.config_entry.options or {}).get("ev_chargers") or [])
-                          + list((self.config_entry.data or {}).get("ev_chargers") or []))
-                if isinstance(c, dict)
-            }
-            n = idx
-            while f"ev_charger_{n}" in used:
-                n += 1
+            # last one already has — two chargers, one device id. (#1421)
+            # Nor any id a charger ever had: one removed in this dialog, or
+            # before (SEM's store keeps its sessions, its car estimate and
+            # its counters under that id).
             new_charger = {
-                "id": f"ev_charger_{n}",
+                "id": _new_unit_id(self, CHARGERS, ev_chargers, start=idx),
                 "name": charger_name,
                 **user_input,
             }
@@ -2210,6 +2409,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             suggestions.setdefault("ev_phase_switch_entity", _sps.get("entity"))
             suggestions.setdefault("ev_phase_switch_value_1p", _sps.get("value_1p"))
             suggestions.setdefault("ev_phase_switch_value_3p", _sps.get("value_3p"))
+        if _typed:
+            suggestions = {**suggestions,
+                           **{k: v for k, v in _typed.items() if v is not None}}
 
         return self.async_show_form(
             step_id="ev_charger_add",
@@ -2311,6 +2513,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_phase_switching_enabled",
                     default=False,
                 ): selector.BooleanSelector(),
+                # (#1308) after the night end, keep charging to the departure
+                vol.Optional(
+                    "finish_by_departure",
+                    default=False,
+                ): selector.BooleanSelector(),
                 vol.Optional(
                     "ev_phase_switch_value_1p",
                     description={"suggested_value": suggestions.get("ev_phase_switch_value_1p")},
@@ -2383,6 +2590,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_kwh_per_100km",
                     default=self._data.get("ev_kwh_per_100km", 18),
                 ): bounds_selector("ev_kwh_per_100km", mode="box"),
+                # (#1087) the departure the calendar names, when there is
+                # one — wins over the weekday table while it is ahead.
+                # Clearable: no default, so an emptied field goes back to
+                # the weekday table rather than staying "set to nothing".
+                vol.Optional(
+                    "departure_calendar_entity",
+                    description={"suggested_value":
+                                self._data.get("departure_calendar_entity")},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="calendar")
+                ),
                 # Per-charger SOC target (#215): Min floor + Max solar ceiling (#245)
                 vol.Optional(
                     "ev_target_soc",
@@ -2422,11 +2640,26 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if not charger:
             return await self.async_step_ev_charger_menu()
 
+        # (#1412) a value the phase switch number cannot take: nothing is
+        # saved, and the form comes back with what was typed
+        if user_input is not None:
+            _merged = dict(charger)
+            _merge_form_input(self, _merged, dict(user_input))
+            if _phase_switch_values_misfit(
+                    getattr(self, "hass", None), charger, _merged):
+                errors["base"] = "phase_switch_value_out_of_range"
+                _merged["name"] = user_input.get(
+                    "charger_name", charger.get("name"))
+                _merged.pop("charger_name", None)
+                charger = _merged          # for the form only; not the list's row
+                user_input = None
+
         if user_input is not None:
             # Update charger with new values
             charger_name = user_input.pop("charger_name", charger.get("name", "EV Charger"))
             _before = dict(charger)
             _merge_form_input(self, charger, user_input)
+            _mark_owner_values(_before, user_input, charger)
             _drop_stale_service_wiring(_before, user_input, charger)
             charger["name"] = charger_name
             self._data["ev_chargers"] = ev_chargers
@@ -2515,6 +2748,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "ev_phase_switching_enabled",
                     default=bool(charger.get("ev_phase_switching_enabled", False)),
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    "finish_by_departure",
+                    default=bool(charger.get("finish_by_departure", False)),
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     "ev_phase_switch_value_1p",
@@ -2616,6 +2853,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_kwh_per_100km",
                     default=charger.get("ev_kwh_per_100km", self._data.get("ev_kwh_per_100km", 18)),
                 ): bounds_selector("ev_kwh_per_100km", mode="box"),
+                # (#1087) see the add step's own field for the reasoning.
+                vol.Optional(
+                    "departure_calendar_entity",
+                    description={"suggested_value":
+                                charger.get("departure_calendar_entity")},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="calendar")
+                ),
                 # Per-charger SOC target (#215)
                 vol.Optional(
                     "ev_target_soc",
@@ -2798,6 +3043,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     description={"suggested_value": current_config.get("battery_charge_end_soc_entity") or None},
                 ): selector.EntitySelector(selector.EntitySelectorConfig(
                     domain=["number", "sensor", "input_number"])),
+                # (#1358) Read only: the level at which the inverter itself
+                # stops discharging. The night plan never counts the battery
+                # below it. SEM never writes this entity.
+                vol.Optional(
+                    "battery_discharge_end_soc_entity",
+                    description={"suggested_value": current_config.get("battery_discharge_end_soc_entity") or None},
+                ): selector.EntitySelector(selector.EntitySelectorConfig(
+                    domain=["number", "sensor", "input_number"])),
                 # (#845) Observe-only: the inverter's operating-policy
                 # selector, WATCHED never written. Prefilled by vocabulary
                 # (the Huawei selector identifies itself by its options),
@@ -2808,16 +3061,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         current_config.get("battery_operating_mode_entity")
                         or _suggest_battery_mode_entity(self.hass))},
                 ): selector.EntitySelector(selector.EntitySelectorConfig(domain="select")),
-                vol.Optional(
-                    "diagram_style",
-                    default=_c("diagram_style", "sem"),
-                ): selector.SelectSelector(
-                    selector.SelectSelectorConfig(
-                        options=["sem", "kflow"],
-                        translation_key="diagram_style",
-                        mode=selector.SelectSelectorMode.DROPDOWN,
-                    )
-                ),
                 # #352 — Enphase + a handful of other installs report
                 # grid power with +import / -export polarity (opposite
                 # of SEM's convention). The Energy-Dashboard-counter
@@ -3771,7 +4014,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             has_climate = bool(climate)
             service = (user_input.get("heat_pump_sg_ready_service") or "").strip()
             svc_data_raw = (user_input.get("heat_pump_sg_ready_service_data") or "").strip()
-            if has_one_relay and not has_climate and not service:
+            if _heat_pump_hits_security(getattr(self, "hass", None), user_input):
+                errors["base"] = "heat_pump_security_device"
+            elif has_one_relay and not has_climate and not service:
                 errors["base"] = "heat_pump_partial_relays"
             elif _contact_values_missing(user_input.get):
                 errors["base"] = "heat_pump_contact_values_missing"
@@ -3809,6 +4054,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "heat_pump_invert_sg_ready",
                     default=_c("heat_pump_invert_sg_ready", False),
                 ): selector.BooleanSelector(),
+                # (#1323) step down in a shortfall: off unless picked
+                vol.Optional(
+                    "heat_pump_step_down",
+                    default=_c("heat_pump_step_down", "off") or "off",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=["off", "setpoint", "block"],
+                        translation_key="heat_pump_step_down",
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
                 # (#801) A contact may be a text/number/select entity instead
                 # of a switch (EMS-ESP carries SG-Ready as bit-string text
                 # fields). These say what to WRITE for that contact's two
@@ -3839,6 +4095,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "heat_pump_power_sensor",
                     description={"suggested_value": _opt("heat_pump_power_sensor")},
                 ): _power_sensor_selector(getattr(self, "hass", None)),
+                # (#1081) the heat meter: SEM learns the pump's COP from it
+                vol.Optional(
+                    "heat_pump_heat_energy_sensor",
+                    description={"suggested_value": _opt("heat_pump_heat_energy_sensor")},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class="energy")
+                ),
                 vol.Optional(
                     "heat_pump_boost_offset",
                     default=_c("heat_pump_boost_offset", 2.0),
@@ -3952,7 +4215,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             climate = user_input.get("heat_pump_climate_entity")
             service = (user_input.get("heat_pump_sg_ready_service") or "").strip()
             svc_data_raw = (user_input.get("heat_pump_sg_ready_service_data") or "").strip()
-            if not ((relay1 and relay2) or climate or service):
+            if _heat_pump_hits_security(getattr(self, "hass", None), user_input):
+                errors["base"] = "heat_pump_security_device"
+            elif not ((relay1 and relay2) or climate or service):
                 errors["base"] = "heat_pump_no_control"
             elif bool(relay1) ^ bool(relay2) and not (climate or service):
                 errors["base"] = "heat_pump_partial_relays"
@@ -3974,13 +4239,12 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     # ends that. Remove "Heat Pump 2" from [2, 3] and the
                     # next Add mints heat_pump_3 a second time, which
                     # ``register_device`` resolves by keeping one of the two.
-                    # Take the lowest number nobody is using instead.
-                    used = {str(p.get("id")) for p in pumps if isinstance(p, dict)}
-                    n = 2
-                    while f"heat_pump_{n}" in used:
-                        n += 1
-                    new_row.setdefault("id", f"heat_pump_{n}")
-                    new_row.setdefault("name", f"{HEAT_PUMP_DEFAULT} {n}")
+                    # (#1421) Nor a number a heat pump ever had: SEM's store
+                    # keeps its day runtime and meter reading under the id.
+                    _hp_id = _new_unit_id(self, HEAT_PUMPS, pumps)
+                    new_row.setdefault("id", _hp_id)
+                    new_row.setdefault(
+                        "name", f"{HEAT_PUMP_DEFAULT} {_hp_id.rsplit('_', 1)[-1]}")
                     pumps.append(new_row)
                 self._data["heat_pumps"] = pumps
                 self._edit_hp_index = None
@@ -4013,6 +4277,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "heat_pump_invert_sg_ready",
                     default=bool(_row("heat_pump_invert_sg_ready", False)),
                 ): selector.BooleanSelector(),
+                # (#1323) step down in a shortfall: off unless picked
+                vol.Optional(
+                    "heat_pump_step_down",
+                    default=_row("heat_pump_step_down", "off") or "off",
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=["off", "setpoint", "block"],
+                        translation_key="heat_pump_step_down",
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
                 # (#801) see the primary heat-pump step.
                 vol.Optional(
                     "heat_pump_relay1_on_value",
@@ -4043,6 +4318,12 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "heat_pump_energy_sensor",
                     description={"suggested_value": _row("heat_pump_energy_sensor")},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class="energy")
+                ),
+                vol.Optional(
+                    "heat_pump_heat_energy_sensor",
+                    description={"suggested_value": _row("heat_pump_heat_energy_sensor")},
                 ): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor", device_class="energy")
                 ),
@@ -4627,7 +4908,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 src_label = str(src)
                 st = self.hass.states.get(src_label)
                 try:
-                    watts = float(st.state) if st else None
+                    watts = finite_float(st.state) if st else None
                 except (ValueError, TypeError):
                     watts = None
             w_txt = f" · {watts:.0f} W" if isinstance(watts, float) else ""

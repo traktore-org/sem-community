@@ -12,12 +12,13 @@ LIMIT_DISCHARGE calls become one HA service call).
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from . import reason_codes as RC
 from .charger_types import BatteryIntent, rewrite
-from .decision_log import log_of, record_battery
-from .power_control import prepare_power_setpoint
+from .decision_log import NO_LIMIT_VERB, log_of, record_battery
+from .power_control import entity_max_watts, prepare_power_setpoint
 from ..utils.log_gate import log_on_change
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -27,37 +28,75 @@ if TYPE_CHECKING:  # pragma: no cover
 _LOGGER = logging.getLogger(__name__)
 
 
-def _observe(decision: "BatteryDecision", controller=None) -> None:
+def _observe(decision: "BatteryDecision", controller=None,
+             action: "str | None" = None) -> None:
     """OBSERVER mode = the layer-3 intercept for batteries, in one place.
 
     ``decide_battery`` already ran live; this seam records and logs the
     command it WOULD dispatch and calls no adapter method. The watts are
     read off the field the intent actually uses, so the shadow says what
-    the inverter would have been told.
+    the inverter would have been told. (#1427) ``action`` names what goes
+    out when that is not the intent: :data:`NO_LIMIT_VERB`, with no watts.
     """
-    watts = {
+    watts = 0.0 if action else {
         BatteryIntent.FORCE_CHARGE: decision.charge_power_w,
         BatteryIntent.FORCE_DISCHARGE: decision.discharge_power_w,
         BatteryIntent.LIMIT_DISCHARGE: decision.discharge_limit_w,
     }.get(decision.intent, 0.0)
+    action = action or decision.intent.value
     if controller is not None:
         try:
             controller.publish_observer_decision(
                 key=f"battery:{decision.battery_id}",
                 name=str(decision.battery_id),
-                action=decision.intent.value,
+                action=action,
                 power_w=float(watts or 0.0),
                 reason=decision.reason,
                 kind="battery",
+                # (#1427) the row's own reason; the card reads it first
+                reason_code=getattr(decision, "reason_code", "") or None,
             )
         except Exception:  # noqa: BLE001 — the surface must never break the seam
             pass
     log_on_change(   # (#762) transition-gated
         _LOGGER, f"observer:battery:{decision.battery_id}", logging.INFO,
         "OBSERVER · WOULD %s %s @ %.0fW — %s",
-        decision.intent.value.upper(), decision.battery_id,
+        action.upper(), decision.battery_id,
         float(watts or 0.0), decision.reason,
     )
+
+
+def unsent_why(decision: "BatteryDecision", adapter,
+               limit_w: float = 0.0) -> "str | None":
+    """(#1427) Why ``adapter`` sends nothing for this decision, or None.
+
+    One rule for the live branches and for watch-only, so no row says SEM
+    acts on a battery it cannot act on. A limit asks the adapter
+    (``discharge_limit_gap``: no limit entity, a select that cannot cap,
+    percent with no base, a brand with none) for ``limit_w``, the watts the
+    limit would be sent at. A forced charge or sale asks the adapter's
+    support; an adapter that does not say it has it has not. Reads only.
+    A limit gap that gives no text is no gap.
+    """
+    intent = decision.intent
+    if intent is BatteryIntent.LIMIT_DISCHARGE:
+        fn = getattr(adapter, "discharge_limit_gap", None)
+        gap = fn(float(limit_w)) if callable(fn) else None
+        return gap if isinstance(gap, str) and gap else None
+    if (intent is BatteryIntent.FORCE_CHARGE
+            and not getattr(adapter, "supports_forced_charge", False)):
+        return "adapter does not support forced charge"
+    if (intent is BatteryIntent.FORCE_DISCHARGE
+            and not getattr(adapter, "supports_forced_discharge", False)):
+        return "adapter does not support forced discharge"
+    return None
+
+
+def _no_limit(decision: "BatteryDecision", gap: str) -> "BatteryDecision":
+    """(#1427) The decision as the row that says SEM cannot cap: its own
+    reason code, the adapter's text, none of the limit's numbers."""
+    return rewrite(decision, reason_code=RC.BATTERY_NO_LIMIT,
+                   reason_params={}, reason=gap)
 
 
 # (#818) The two intents that are decided from POWER numbers — the EV
@@ -112,6 +151,23 @@ DISCHARGE_LIMIT_LOWER_DWELL_CYCLES: int = 6
 # release, the cars' share) still rises at once.
 DISCHARGE_LIMIT_FOLLOW_DWELL_CYCLES: int = 6
 DISCHARGE_LIMIT_ONE_STEP_DWELL_CYCLES: int = 30
+
+# (#1179) A pack at its floor (empty for its own inverter) sends nothing,
+# whatever the limit says, so every move of the limit is a write that does
+# nothing. SEM does not know that floor: it is the inverter's own setting,
+# and SEM's reserve may be another number. PROD, 30.10 and 01.11: the pack
+# sat at 20 % and 0 W all evening, and the limit still moved 15–17 times
+# under the car clamp. So the actuator learns it from the pack: this many
+# cycles in a row (~1 min) with a limit of at least one step in force, the
+# pack idle and the home buying from the grid with no sun
+# (``BatteryDecision.pack_idle_soc``). From then on the limit does not
+# rise: the pack could not use the room. It still falls, as before; that
+# is the side that keeps the pack out of the car once it can send again.
+DISCHARGE_LIMIT_FLOOR_CYCLES: int = 6
+#: (#1179) …and the count starts again when the pack moves (it sends or
+#: takes more than 100 W), when its level is this many points away from the
+#: level the count started at, or when no limit of a step is in force.
+PACK_FLOOR_SOC_DRIFT: float = 2.0
 
 #: (#1069 review) A forced charge capped by the room under the grid limit
 #: is RAISED only after the bigger room held this many cycles (~1 min).
@@ -174,6 +230,59 @@ def _settled_rise_w(raw_w: float, last_w: float, adapter) -> float:
     return last_w
 
 
+def _limit_entity_w(adapter):
+    """(#1179 review) What the adapter's discharge limit entity holds now,
+    in W, or ``None`` when there is none or it cannot be read."""
+    ent = getattr(adapter, "_discharge_control_entity", None)
+    hass = getattr(adapter, "_hass", None)
+    if not isinstance(ent, str) or not ent or hass is None:
+        return None
+    try:
+        from .units import power_state_to_watts
+        w = power_state_to_watts(hass.states.get(ent))
+        return None if w is None or w != w else float(w)
+    except Exception:  # noqa: BLE001 — a stand-in adapter reads nothing
+        return None
+
+
+def _pack_at_floor(decision, adapter, last_w: float, in_force: bool):
+    """(#1179) The level this pack has shown its floor at, under the limit in
+    force (``last_w``), or ``None`` while it has not.
+
+    Keeps ``(soc, cycles)`` on the adapter as ``_pack_floor``. A cycle counts
+    when a limit of at least one step is in force — SEM's record of it AND
+    what the entity holds now — and the decision shows the pack idle
+    (``pack_idle_soc``). The pack moving (``pack_moves``), no such limit in
+    force, or a level ``PACK_FLOOR_SOC_DRIFT`` points from the count's own
+    start begins it again. A cycle with no reading, or an entity that cannot
+    be read, keeps it.
+
+    (review) The entity, because a limit someone else set to 0 W (an app,
+    a register that did not keep SEM's write) also leaves a full pack idle.
+    Learnt from SEM's record alone, that held every rise, and the held value
+    is the record, so the same-value skip never wrote the entity again."""
+    if (not in_force or last_w < DISCHARGE_LIMIT_STEP_W
+            or getattr(decision, "pack_moves", False) is True):
+        _set(adapter, "_pack_floor", None)
+        return None
+    held_w = _limit_entity_w(adapter)
+    if held_w is not None and held_w < DISCHARGE_LIMIT_STEP_W:
+        _set(adapter, "_pack_floor", None)
+        return None
+    kept = getattr(adapter, "_pack_floor", None)
+    if not isinstance(kept, tuple):
+        kept = None
+    soc = getattr(decision, "pack_idle_soc", None)
+    if soc is not None and held_w is not None:
+        if kept is None or abs(float(soc) - kept[0]) >= PACK_FLOOR_SOC_DRIFT:
+            kept = (float(soc), 0)
+        kept = (kept[0], min(kept[1] + 1, DISCHARGE_LIMIT_FLOOR_CYCLES))
+        _set(adapter, "_pack_floor", kept)
+    if kept is not None and kept[1] >= DISCHARGE_LIMIT_FLOOR_CYCLES:
+        return kept[0]
+    return None
+
+
 def _note_forced_op(adapter, attr: str, ret, landed_intent, value: bool) -> None:
     """(#1066) Record, per direction, that a forced op started or stopped.
 
@@ -187,7 +296,8 @@ def _note_forced_op(adapter, attr: str, ret, landed_intent, value: bool) -> None
     stop verdict wins only while its direction is not known stopped, and a
     ``True`` is stopped before anything else. A stop routed as the OTHER
     direction (an arbitrage stop after a night charge) leaves this one
-    ``True`` — a discharge stop does not end a switch-based forced charge.
+    ``True`` here — unless the stop's own NORMAL ended the charge too
+    (#1181, ``BatteryControlAdapter._stop_own_charge``).
     """
     landed = ret is True or getattr(adapter, "last_intent", None) is landed_intent
     if landed:
@@ -200,6 +310,68 @@ def _note_forced_op(adapter, attr: str, ret, landed_intent, value: bool) -> None
              int(getattr(adapter, "_sem_stop_misses", 0) or 0) + 1)
     else:
         _set(adapter, "_sem_stop_misses", 0)
+
+
+#: (#1413) how long a forced start may stay off before its row says so. A
+#: select that shows the new value a cycle later (a Modbus direction select,
+#: a power strategy) is a wait, not a failure. The slowest is a cloud hold
+#: mode: ``hold_select.SHOW_WITHIN_S`` (60 s), one re-send, 60 s again, and
+#: each step may end one cycle late (a cycle is up to 60 s): 2 × (60 + 60).
+NOT_STARTED_AFTER_S = 240.0
+_now = time.monotonic
+
+
+def _given_up(adapter) -> bool:
+    """(#1413) The adapter says no charge will come of this block: the
+    inverter refused it, or SEM could not set the charge target."""
+    return (getattr(adapter, "charge_refused", False) is True
+            or getattr(adapter, "charge_target_unset", False) is True)
+
+
+def _record_forced_start(log, decision, adapter, ret, value_w: float,
+                         not_started_code: str, error_before=None) -> None:
+    """(#1413) The decision log's row for a forced charge or sale, written
+    AFTER the command, from its answer (class 192: a write's "no" is read
+    before anything claims the result). Before, the row went out first, so
+    a start that failed still said "the plan charges the battery now".
+
+    * The start went out: the adapter answered True, or it holds this
+      intent with no error. The row the decision asked for, with the watts
+      sent.
+    * The adapter holds this intent but names an error: a re-send failed
+      while an earlier start still stands. No row.
+    * The start is off: no True, and the adapter does not hold this intent.
+      The row says the start did not happen, with no watts — at once when
+      this command's error comes with the adapter giving the charge up,
+      else once it stayed off for ``NOT_STARTED_AFTER_S``. Its text is the last error a command of this
+      run set; an error left from another command (``error_before``, read
+      before the command) is not this start's.
+    """
+    intent = decision.intent
+    error = getattr(adapter, "last_error", None)
+    holds = getattr(adapter, "last_intent", None) is intent
+    if ret is True or (error is None and holds):
+        _set(adapter, "_start_off", None)
+        record_battery(log, decision, value_w=value_w)
+        return
+    if holds:
+        return
+    now = _now()
+    kept = getattr(adapter, "_start_off", None)
+    since, text = ((kept[1], kept[2]) if isinstance(kept, tuple)
+                   and len(kept) == 3 and kept[0] is intent else (now, ""))
+    fresh = isinstance(error, str) and bool(error) and error != error_before
+    if fresh:
+        text = error
+    _set(adapter, "_start_off", (intent, since, text))
+    # a give-up counts at once only with this command's own "no": a refusal
+    # is kept for 24 h, and a new start's first wait must not read as one
+    if (now - since >= NOT_STARTED_AFTER_S
+            or (fresh and intent is BatteryIntent.FORCE_CHARGE
+                and _given_up(adapter))):
+        record_battery(log, rewrite(
+            decision, reason_code=not_started_code,
+            reason=text or "the start has not happened"))
 
 
 async def _settle_charge_target(adapter) -> None:
@@ -316,13 +488,29 @@ async def _dispatch_battery(
     """
     # (#1084) The decision log's battery seam. Each branch below notes the
     # command at the point it really leaves (after the holds that send
-    # nothing), with the watts it sends. Recording only.
+    # nothing), with the watts it sends. Recording only. (#1413) A forced
+    # charge or sale is noted after its command, from the answer.
     _log = log_of(controller)
     # (#1164) What this battery was asked to charge at, as SENT: the FORCE_CHARGE
     # branch below sets it once its command goes out. Every other path — a
     # stop, a held stop after no room, observer, another intent — asks for
     # none, so a pack SEM did not ask to charge is never read as full.
     _set(adapter, "_sem_charge_asked_w", 0.0)
+    # (#1362) the pack's own power, for the check that a hold is kept
+    _set(adapter, "_pack_w", getattr(decision, "pack_w", None))
+    # (#1165) …and the same for a sale, set by the FORCE_DISCHARGE branch.
+    _set(adapter, "_sem_discharge_asked_w", 0.0)
+    if (decision.intent not in (BatteryIntent.FORCE_CHARGE,
+                                BatteryIntent.FORCE_DISCHARGE)
+            or observer or yielded):
+        # (#1413) the time a start stays off counts over one run of
+        # forced cycles that each send it
+        _set(adapter, "_start_off", None)
+    if (decision.intent is not BatteryIntent.LIMIT_DISCHARGE
+            or observer or yielded):
+        # (#1179) a pack's floor is learnt again under the next limit
+        _set(adapter, "_pack_floor", None)
+        _set(adapter, "_floor_held", False)
     if yielded:
         # (#1079) Another party steers this battery and the user said SEM
         # yields: no adapter method runs, so nothing is written. Observer
@@ -342,6 +530,22 @@ async def _dispatch_battery(
             BatteryIntent.LIMIT_DISCHARGE: quantise_discharge_limit_w(
                 decision.discharge_limit_w, -1.0),
         }.get(decision.intent)
+        # (#1427) Only what the adapter can send is listed. (A control with
+        # a floor, #1158, is listed at the watts asked, not at its floor.) A limit it
+        # cannot write says so; a forced op it cannot run is no row at all,
+        # as the live branch below drops it.
+        _gap = unsent_why(decision, adapter, _would_w or 0.0)
+        if _gap is not None:
+            if decision.intent is not BatteryIntent.LIMIT_DISCHARGE:
+                log_on_change(
+                    _LOGGER, f"observer:battery:{decision.battery_id}",
+                    logging.INFO, "OBSERVER · %s cannot %s — %s",
+                    decision.battery_id, decision.intent.value, _gap)
+                return
+            decision = _no_limit(decision, _gap)
+            record_battery(_log, decision, observer=True, verb=NO_LIMIT_VERB)
+            _observe(decision, controller=controller, action=NO_LIMIT_VERB)
+            return
         record_battery(_log, decision, value_w=_would_w, observer=True)
         _observe(decision, controller=controller)
         return
@@ -417,11 +621,34 @@ async def _dispatch_battery(
         else:
             _set(adapter, "_limit_rise", None)
             streak = 0
+        # (#1179) A pack at its floor cannot use a higher limit: the rise
+        # stays unsent. A fall still goes out by the rule above.
+        _floor_soc = _pack_at_floor(decision, adapter, last_w, _in_force)
+        if _floor_soc is not None and limit_w > last_w:
+            limit_w = last_w
+        if (_floor_soc is not None) != (getattr(adapter, "_floor_held", False) is True):
+            _set(adapter, "_floor_held", _floor_soc is not None)
+            if _floor_soc is not None:
+                _LOGGER.info(
+                    "actuate_battery(%s): the pack sends nothing at %.0f%% — "
+                    "the discharge limit does not rise (#1179)",
+                    decision.battery_id, _floor_soc)
+            else:
+                _LOGGER.info(
+                    "actuate_battery(%s): the discharge limit follows the "
+                    "house again (#1179)", decision.battery_id)
         try:
             adapter._limit_lower_streak = streak
         except Exception:  # noqa: BLE001 — a read-only stub is not a failure
             pass
-        record_battery(_log, decision, value_w=limit_w)
+        # (#1427) the row says what goes out: no cap when the adapter has
+        # none for these watts. The command still runs; its brand writer
+        # sets ``last_error`` and records no limit.
+        _gap = unsent_why(decision, adapter, limit_w)
+        if _gap is None:
+            record_battery(_log, decision, value_w=limit_w)
+        else:
+            record_battery(_log, _no_limit(decision, _gap), verb=NO_LIMIT_VERB)
         await adapter.command_limit_discharge(limit_w)
         # (#1173) what the limit in force is; a write that did not land
         # leaves the old one, which this cannot vouch for
@@ -440,7 +667,7 @@ async def _dispatch_battery(
         if decision is None:
             await _settle_charge_target(adapter)   # (#1180) nothing goes out
             return
-        if not adapter.supports_forced_charge:
+        if unsent_why(decision, adapter) is not None:   # (#1427) one rule
             log_on_change(   # (#762) once per episode, not per cycle
                 _LOGGER, f"actuate:{decision.battery_id}", logging.WARNING,
                 "actuate_battery(%s): adapter does not support forced "
@@ -448,7 +675,7 @@ async def _dispatch_battery(
                 decision.battery_id, decision.reason,
             )
             return
-        record_battery(_log, decision, value_w=decision.charge_power_w)
+        error_before = getattr(adapter, "last_error", None)
         ret = await adapter.command_force_charge(
             decision.target_soc,
             decision.charge_power_w,
@@ -456,6 +683,10 @@ async def _dispatch_battery(
         )
         _note_forced_op(adapter, "_sem_forced_charge", ret,
                         BatteryIntent.FORCE_CHARGE, True)
+        # (#1413) the row from the answer, not before the command
+        _record_forced_start(_log, decision, adapter, ret,
+                             decision.charge_power_w,
+                             RC.BATTERY_CHARGE_NOT_STARTED, error_before)
         # (#1164 review) Asked only if it went out: a withheld setpoint
         # (#978) or a failed start leaves ``last_error`` set.
         if (getattr(adapter, "last_error", None) is None
@@ -493,19 +724,33 @@ async def _dispatch_battery(
         return
 
     if decision.intent is BatteryIntent.FORCE_DISCHARGE:
-        if not adapter.supports_forced_discharge:
+        if unsent_why(decision, adapter) is not None:   # (#1427) one rule
             _LOGGER.warning(
                 "actuate_battery(%s): adapter does not support forced "
                 "discharge — arbitrage decision dropped (%s)",
                 decision.battery_id, decision.reason,
             )
             return
-        record_battery(_log, decision, value_w=decision.discharge_power_w)
+        error_before = getattr(adapter, "last_error", None)
         ret = await adapter.command_force_discharge(
             decision.discharge_power_w, decision.floor_soc,
         )
         _note_forced_op(adapter, "_sem_forced_discharge", ret,
                         BatteryIntent.FORCE_DISCHARGE, True)
+        # (#1413) the same rule as the charge: the row from the answer
+        _record_forced_start(_log, decision, adapter, ret,
+                             decision.discharge_power_w,
+                             RC.BATTERY_SELL_NOT_STARTED, error_before)
+        # (#1165) Asked only if it went out or stands. One adapter answers
+        # True and records no intent; the rest record the intent and clear
+        # ``last_error``, on a repeat too; a failed write or a withheld
+        # setpoint (#978) sets it and keeps the old intent.
+        if ret is True or (
+                getattr(adapter, "last_error", None) is None
+                and getattr(adapter, "last_intent", None)
+                is BatteryIntent.FORCE_DISCHARGE):
+            _set(adapter, "_sem_discharge_asked_w",
+                 float(decision.discharge_power_w))
         _LOGGER.info(
             "actuate_battery(%s): FORCE_DISCHARGE %.0f W (floor %.0f%%) — %s",
             decision.battery_id, decision.discharge_power_w,
@@ -574,7 +819,15 @@ async def restore_discharge_limit_on_startup(
         entities.extend(e for e in per_battery if e)
 
     for control_entity in dict.fromkeys(entities):
-        prepared = prepare_power_setpoint(hass, control_entity, max_discharge)
+        # (#1301) A pack whose control stops below the configured maximum
+        # refused that value and kept its stale limit; ask for its own top.
+        # (#1158) a limit in percent is read with the same base the
+        # adapter writes it with: the configured maximum is its 100 %
+        own_max = entity_max_watts(hass, control_entity,
+                                   percent_of_w=max_discharge)
+        target = max_discharge if own_max is None else min(max_discharge, own_max)
+        prepared = prepare_power_setpoint(hass, control_entity, target,
+                                          percent_of_w=max_discharge)
         if prepared is None:
             continue
 

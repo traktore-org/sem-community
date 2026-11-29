@@ -265,7 +265,8 @@ class TestTheButtonsSurviveSetup:
         src = (Path(__file__).resolve().parent.parent
                / "button.py").read_text(encoding="utf-8")
         body = src[src.index("async def async_setup_entry"):]
-        swept = re.search(r"_cleanup_stale_entities\(\s*hass,\s*entry,\s*(\w+)",
+        # (#1428) the platform reports what it built; one sweep after setup
+        swept = re.search(r"report_built_keys\(\s*hass,\s*entry,\s*\"button\",\s*\(d\.key for d in (\w+)\)",
                           body)
         added = re.search(r"_fix_entity_ids\(\s*hass,\s*entry,\s*(\w+)", body)
         assert swept and added, "the sweep calls moved — re-read button.py"
@@ -301,7 +302,7 @@ class TestTheButtonsSurviveSetup:
              patch("custom_components.solar_energy_management.button"
                    "._fix_entity_ids"), \
              patch("custom_components.solar_energy_management.button"
-                   "._cleanup_stale_entities") as sweep:
+                   ".report_built_keys") as sweep:
             await async_setup_entry(hass, entry, lambda e: added.extend(e))
 
         pause = [e for e in added if isinstance(e, SEMChargerPauseButton)]
@@ -311,7 +312,7 @@ class TestTheButtonsSurviveSetup:
             "button.sem_charger_wb2_pause_charging",
         ]
         # …and the sweep was handed both of them, not an empty static list.
-        kept = {d.key for d in sweep.call_args.args[2]}
+        kept = set(sweep.call_args.args[3])
         assert kept == {"charger_keba_pause_charging",
                         "charger_wb2_pause_charging"}, kept
 
@@ -347,7 +348,7 @@ class TestTheRunningPauseIsVisible:
                PAUSE_RESUME_MODE_KEY: "solar_plus_battery"}
         attrs = _select(cfg).extra_state_attributes
         assert attrs["paused_until"] == parse_deadline(cfg[PAUSE_UNTIL_KEY]).isoformat()
-        assert attrs["pause_resume_mode"] == "solar_plus_battery"
+        assert attrs["pause_resume_mode"] == "sun"   # (#1381 S9) shown as the user mode
 
     def test_picking_a_mode_hides_the_timer_at_once(self):
         """The record may not be swept for one more cycle; the GUI must not
@@ -372,7 +373,8 @@ class TestTheRunningPauseIsVisible:
     def test_the_old_attributes_are_still_there(self):
         attrs = _select({"id": "ev_charger", "charge_mode": "off"}).extra_state_attributes
         assert attrs["tariff_available"] is False
-        assert attrs["modes_needing_tariff"] == ["solar_plus_cheap"]
+        # (#1411) no mode needs cheap hours any more
+        assert attrs["modes_needing_tariff"] == []
 
 
 class TestTheSelectFollowsTheConfig:
@@ -386,7 +388,7 @@ class TestTheSelectFollowsTheConfig:
     def test_a_pause_shows_as_off(self):
         cfg = {"id": "ev_charger", "charge_mode": "min_plus_solar"}
         sel = _select(cfg)
-        assert sel.current_option == "min_plus_solar"
+        assert sel.current_option == "sun_tariff"   # (#1381 S9) the user mode
         cfg.update(press(cfg, "1_hour", NOW))          # what the button writes
         self._cycle(sel)
         assert sel.current_option == "off"
@@ -398,14 +400,14 @@ class TestTheSelectFollowsTheConfig:
         sel = _select(cfg)
         cfg.update(tick(cfg, NOW + timedelta(minutes=61)))   # it ran out
         self._cycle(sel)
-        assert sel.current_option == "solar_plus_battery"
+        assert sel.current_option == "sun"
 
     def test_garbage_in_the_config_is_not_adopted(self):
         cfg = {"id": "ev_charger", "charge_mode": "min_plus_solar"}
         sel = _select(cfg)
         cfg["charge_mode"] = "not_a_mode"
         self._cycle(sel)
-        assert sel.current_option == "min_plus_solar"
+        assert sel.current_option == "sun_tariff"
 
 
 class TestAModeWriteEndsThePause:

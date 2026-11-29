@@ -25,8 +25,30 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-_FIT_EPS = 0.999          # float-drift guard on "floor met", never a real short
+from .price_view import day_has_cheaper, price_no_dearer
+from .thin_sun import blended_price, pack_out_of_the_way, thin_sun_pays
+
+FIT_EPS = 0.999          # "fits" = this share of the need; the plan wait accepts the same (#1289)
 _W_EPS = 1.0              # grants below 1 W are noise
+
+#: (#1321) Why the packer put a block where it did — one code per branch of
+#: ``pack_night`` that places energy. The card turns each into words
+#: (``next_reason_<code>``).
+#:   top_up_late     — the late part, charged right before the deadline
+#:   one_block       — the cheapest run of back-to-back hours (contiguous)
+#:   solar           — a sun slot: the surplus runs it
+#:   cheap_hours     — a cheap-level hour, the only kind this load may use
+#:   cheapest_hours  — among the cheapest priced hours
+#:   before_deadline — the cheapest hours that still end by the deadline;
+#:                     a cheaper hour lies after it
+#:   no_price_yet    — an hour with no price published (Keep-at goals)
+#:   from_battery    — drawn from the home battery, not the grid
+#:   sun_plus_grid   — a thin sun hour, the rest from the grid (#1383)
+#:   no_cheaper_hour — no dearer hour was open to the load: the block sits
+#:                     there because nothing else is left, not by price (#1388)
+REASON_CODES = ("top_up_late", "one_block", "solar", "cheap_hours",
+                "cheapest_hours", "before_deadline", "no_price_yet",
+                "from_battery", "sun_plus_grid", "no_cheaper_hour")
 
 
 # ---------------------------------------------------------------------------
@@ -68,10 +90,44 @@ class Demand:
     min_gap_s: int = 0
     contiguous: bool = False
     late_s: int = 0
+    #: (#1330) A load's grid finish waits while the sun may still finish it
+    #: (#953): a priced slot is used only from this time on, a slot that holds
+    #: it from this time. A sun slot stays open, the sun runs the load there.
+    #: None = no wait, exactly as before.
+    sun_waits_until: Optional[datetime] = None
     #: (#812) The device's own tariff (``device_tariff.PlanTariff``): its
     #: price and cheap level per slot, read in place of the house's. None =
     #: the house tariff, exactly as before.
     tariff: Any = field(default=None, compare=False)
+    #: (#1102) A Keep-at goal is a promise, not opportunism: with no price
+    #: published it may still use unpriced slots — after every priced one,
+    #: sun slots first, then the hours closest to its deadline. Its cost is
+    #: then unknown (None), never 0.
+    unpriced_ok: bool = False
+    #: (#1369) A Keep at goal on a day with ONE price (a weekend on a
+    #: two-rate tariff, a flat tariff): no hour is cheaper than another, so
+    #: the goal is met in a night hour without sun instead of not at all.
+    one_price_ok: bool = False
+    #: (#1081) Of ``energy_kwh``, the part above a goal's Keep at (a pre-heat
+    #: top): bought only in a CHEAP hour, never through ``one_price_ok``.
+    #: 0 = the whole ask is the goal, exactly as before.
+    cheap_only_kwh: float = 0.0
+    #: (#1081) A heat pump with a COP curve: ``cop_at(slot start)`` → the
+    #: COP at that hour. Its grid slots are RANKED by price ÷ COP (the price
+    #: of heat); the kWh asked and the cost reported stay electricity. None
+    #: = ranked by price, exactly as before.
+    cop_at: Any = field(default=None, compare=False)
+    #: (#1383) In a sun slot the surplus is thinner than this demand's minimum
+    #: power: it may take the rest from the grid, at the slot's import price,
+    #: within the grid limit. False = the sun slot offers the surplus only,
+    #: exactly as before.
+    grid_in_sun: bool = False
+    #: (#1388) A battery charge: the room the pack has up to the scheduler's
+    #: target at the stamp (kWh). The packer asks the room at the CHARGE slot
+    #: in its own walked path — a night that drains the pack opens more room
+    #: later — so the ask never exceeds what the pack can take there. None =
+    #: no cap, exactly as before.
+    room_kwh: Optional[float] = None
 
 
 @dataclass
@@ -82,8 +138,18 @@ class LedgerSlot:
     start: datetime
     end: datetime
     price: Optional[float]
+    # May a cheap-only demand run here? True on a cheap tariff hour AND on
+    # a sun-surplus day hour (the sun is free), so it is the PACKER's word.
     level_cheap: bool = False
+    # (#1310) The tariff's own word for this hour, sun or not. The card's
+    # cheap band and Assist read this one: a sunny peak hour painted as
+    # "cheap hours" made a peak tariff look cheap (class 47).
+    tariff_cheap: bool = False
     home_w: float = 0.0
+    # (#1085 Part A) grid CO2 intensity, kg/kWh; None = no reading/forecast
+    # for this slot. Carried, never derived from price — the two signals
+    # can disagree (a cheap hour on a fossil-heavy mix).
+    co2: Optional[float] = None
     # (#755) the world this slot was built from. A day slot derived its
     # surplus from solar minus house and then threw both away, so nothing
     # downstream could say how much solar a slot carried — which made a
@@ -103,10 +169,33 @@ class LedgerSlot:
                                     # slot start — the discharge limit is an
                                     # instantaneous bottleneck, not an average)
     batt_in_kwh: float = 0.0        # pre-charge raising the trajectory (G4 hook)
+    cap_kwh: float = 0.0            # (#1377) pack capacity; 0 = unknown, no cap
     grid_committed_w: float = 0.0   # grid power already allocated here — a
                                     # re-walk must NOT resurrect spent headroom
     # explicit per-slot cap override (compat path); None = derive from peak
     cap_override_w: Optional[float] = None
+    # (#1383) What a kWh from the grid costs in a sun slot (``price`` holds the
+    # export rate there). None = unknown: the slot offers the surplus only.
+    import_price: Optional[float] = None
+    # (#1383) Is the TARIFF at a cheap level this hour (execution's word)?
+    # The live gate tops the car up from the grid by day then, so the plan
+    # assists a thin sun slot then.
+    import_cheap: bool = False
+    # (#1411) Did the user give SEM an export price? ``price`` on a sun slot
+    # always holds a number (an absent rate reads 0); only a KNOWN one may
+    # start a grid charge in a thin sun hour outside the cheap level
+    # (``thin_sun.thin_sun_pays``). False = exactly as before.
+    export_known: bool = False
+    # (#1411) Is the tariff at a PEAK level this hour? The live gate pauses
+    # every grid top-up of the car then, so no thin sun slot takes grid
+    # power there.
+    import_peak: bool = False
+    # (#1362) SEM keeps the pack this slot (the house sink in a cheap hour,
+    # ``sink_verdicts.house_keeps_pack``): the house buys from the grid and
+    # the pack gives it only what the meter may not buy. A battery-run load
+    # is booked as before (left open). Set by ``build_night_ledger``;
+    # False = exactly as before.
+    pack_kept: bool = False
 
     @property
     def hours(self) -> float:
@@ -118,15 +207,47 @@ class LedgerSlot:
 # ---------------------------------------------------------------------------
 
 def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
-                       peak_limit_w) -> list:
+                       peak_limit_w, capacity_kwh=0.0,
+                       house_sink_enabled=False) -> list:
     """Walk the night once: home draws the battery down to the sunrise floor
     (bounded by discharge power), the remainder lands on the meter, and the
     grid headroom per slot follows. ``_walk`` re-runs whenever packing
     changes the battery's path — a Tier-2 draw empties it EARLIER, the
-    takeover hour moves, and later grid headroom shrinks."""
+    takeover hour moves, and later grid headroom shrinks.
+
+    (#1362) ``house_sink_enabled``: the user's "keep the battery in cheap
+    hours" switch. Each slot asks the live rule (``house_keeps_pack``) with
+    its own cheap word — execution's: ``import_cheap`` on a sun slot, whose
+    ``level_cheap`` is the packer's, else ``level_cheap``."""
+    from .sink_verdicts import house_keeps_pack
     ledger = sorted(slots, key=lambda s: s.start)
+    for s in ledger:
+        s.cap_kwh = float(capacity_kwh or 0.0)
+        cheap = (s.import_cheap if s.cap_override_w is not None
+                 else s.level_cheap)
+        s.pack_kept = house_keeps_pack(house_sink_enabled, cheap)
     _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w)
     return ledger
+
+
+def _house_ask_kwh(s, home_kwh, peak_limit_w) -> float:
+    """(#1362) What the house asks of the pack this slot. A kept slot asks
+    only what the meter may not buy over the peak limit (the live #1003
+    cover under the hold); with no limit, nothing."""
+    if not getattr(s, "pack_kept", False):
+        return home_kwh
+    if not peak_limit_w or peak_limit_w <= 0:
+        return 0.0
+    return max(0.0, home_kwh - float(peak_limit_w) * s.hours / 1000.0)
+
+
+def level_after_charge(s, soc=None) -> float:
+    """(#1377) Pack level once this slot's planned charge has arrived,
+    held at the pack's capacity: the one place the trajectory is capped."""
+    lvl = (float(s.soc_kwh) if soc is None else float(soc)) + float(
+        getattr(s, "batt_in_kwh", 0.0) or 0.0)
+    cap = float(getattr(s, "cap_kwh", 0.0) or 0.0)
+    return min(lvl, cap) if cap > 0 else lvl
 
 
 def _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w) -> None:
@@ -135,11 +256,13 @@ def _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w) -> None:
         s.soc_kwh = soc
         h = s.hours
         # Pre-charge raises the trajectory (energy arrives this slot).
-        soc += s.batt_in_kwh
+        soc = level_after_charge(s, soc)
         # Home draws battery first — energy above the floor, power-bounded.
         home_kwh = s.home_w * h / 1000.0
         avail = max(0.0, soc - floor_kwh)
-        batt_home = min(home_kwh, avail,
+        # (#1362) a kept slot: the house buys, the pack covers only the
+        # meter's excess over the peak limit
+        batt_home = min(_house_ask_kwh(s, home_kwh, peak_limit_w), avail,
                         max_discharge_w * h / 1000.0 if h > 0 else 0.0)
         # Tier-2 loads booked into this slot also draw the battery.
         batt_loads = min(s.batt_out_kwh, max(0.0, avail - batt_home))
@@ -160,6 +283,102 @@ def _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w) -> None:
             s.headroom_w = float("inf")
 
 
+def battery_at_end(ledger, floor_kwh, capacity_kwh) -> Optional[dict]:
+    """(#1321) The battery's expected level when the walked ledger ends:
+    ``{"kwh", "pct", "at"}``. The last slot replays the walk's own step
+    (charge in, house draw, battery-sourced loads), so the number is the
+    trajectory the plan used. None without slots or a battery."""
+    if not ledger or not capacity_kwh or capacity_kwh <= 0:
+        return None
+    s = ledger[-1]
+    soc = level_after_charge(s)
+    if capacity_kwh and not getattr(s, "cap_kwh", 0.0):
+        soc = min(soc, float(capacity_kwh))
+    avail = max(0.0, soc - float(floor_kwh))
+    batt_home = float(getattr(s, "home_batt_kwh", 0.0) or 0.0)
+    batt_loads = min(float(getattr(s, "batt_out_kwh", 0.0) or 0.0),
+                     max(0.0, avail - batt_home))
+    end = max(0.0, soc - batt_home - batt_loads)
+    return {"kwh": round(end, 2),
+            "pct": round(min(100.0, end / float(capacity_kwh) * 100.0), 1),
+            "at": s.end.isoformat()}
+
+
+_ONE_RATE_MIN_HOURS = 3.0
+
+
+def demand_why(allocations, ledger, source: str = "grid",
+               cop_at=None) -> Optional[dict]:
+    """(#1321) One reason code for where a demand's runs landed, for the
+    Plan card's "Why this plan" list: ``{"code", "params"}`` or None when
+    nothing was placed. Read off what the packer did, never re-decided:
+
+    * ``from_battery`` — a battery-sourced (Tier-2) demand;
+    * ``on_sun`` — every run sits in a sun slot;
+    * ``before_departure`` — a run is the late top-up before the deadline;
+    * ``unpriced_hours`` — a run had no published price;
+    * ``short_window`` — too little of the night is left to choose hours by
+      price (the ledger spans under ``_ONE_RATE_MIN_HOURS``);
+    * ``one_rate`` — the night has one price, so the hours are not chosen
+      by price;
+    * ``cheapest_hours`` — otherwise: the cheapest priced hours, with the
+      average price (``price``) of the runs;
+    * ``cheapest_heat`` — a heat pump with a COP curve (#1081): its hours
+      were ranked by the price of heat; ``cop`` is the mean COP of its runs.
+    """
+    runs = [a for a in allocations]
+    if not runs:
+        return None
+    first = min(a.start for a in runs)
+    last = max(a.end for a in runs)
+    span = {"from": first.isoformat(), "to": last.isoformat()}
+    if source == "battery":
+        return {"code": "from_battery", "params": span}
+
+    def _slot(a):
+        for s in ledger:
+            if s.start <= a.start < s.end:
+                return s
+        return None
+
+    slots = [_slot(a) for a in runs]
+    if all(s is not None and s.cap_override_w is not None for s in slots):
+        return {"code": "on_sun", "params": span}
+    if any(getattr(a, "late", False) for a in runs):
+        return {"code": "before_departure", "params": span}
+    if any(a.price is None for a in runs):
+        return {"code": "unpriced_hours", "params": span}
+    prices = {round(float(s.price), 4) for s in ledger if s.price is not None}
+    if len(prices) <= 1:
+        # (#1321) a window of an hour or two has one price whatever the tariff
+        # is: "one rate all night" would be false when the prices vary later
+        hours = sum(getattr(s, "hours", 0.0) or 0.0 for s in ledger)
+        if hours < _ONE_RATE_MIN_HOURS:
+            return {"code": "short_window", "params": span}
+        return {"code": "one_rate", "params": span}
+    kwh = sum(a.energy_kwh for a in runs)
+    avg = (sum(a.energy_kwh * float(a.price) for a in runs) / kwh) if kwh > 0 else None
+    if cop_at is not None and kwh > 0:
+        cops = []
+        for a in runs:
+            try:
+                c = cop_at(a.start)
+            except Exception:  # noqa: BLE001 — no COP, no heat reason
+                c = None
+            if isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0:
+                cops.append((a.energy_kwh, float(c)))
+        if cops:
+            cop = sum(k * c for k, c in cops) / sum(k for k, _ in cops)
+            return {"code": "cheapest_heat",
+                    "params": {**span, "cop": round(cop, 1)}}
+    codes = {getattr(a, "code", None) for a in runs}
+    if "no_cheaper_hour" in codes and "cheapest_hours" not in codes:
+        # (#1388) the blocks' own judgement: nothing was picked by price
+        return {"code": "no_cheaper_hour", "params": span}
+    return {"code": "cheapest_hours",
+            "params": {**span, **({"price": round(avg, 3)} if avg is not None else {})}}
+
+
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
@@ -174,6 +393,10 @@ class Allocation:
     reason: str
     #: (#1023) the top-up before departure — the card hatches it
     late: bool = False
+    #: (#1321) machine reason (one of ``REASON_CODES``) and its numbers
+    #: (``price``, ``deadline`` as ISO time) — the card's words for ``reason``
+    code: str = ""
+    params: Any = field(default=None, compare=False)
 
     @property
     def energy_kwh(self) -> float:
@@ -189,6 +412,9 @@ class DemandResult:
     needed_kwh: float
     est_cost: float
     note: str = ""
+    # (#1354) The same note as codes + params, for the card to translate:
+    # ((code, {param: value}), ...). ``note`` stays for logs.
+    note_codes: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -198,6 +424,9 @@ class EnergyPlan:
     total_cost: float
     fits: bool
     takeover: Optional[datetime] = None   # first slot home hits the meter
+    #: (#1321) What the same grid energy would cost bought from the first
+    #: slot on, at full power — see ``_cost_if_now``. None = unknown.
+    cost_if_now: Optional[float] = None
 
     def summary_lines(self) -> list:
         """The 22:00 answer, one line per demand."""
@@ -205,7 +434,8 @@ class EnergyPlan:
         for r in self.results:
             if r.status == "fits":
                 out.append(f"{r.demand_id}: fits — {r.planned_kwh:.1f} kWh "
-                           f"planned, est {r.est_cost:.2f}"
+                           + (f"planned, est {r.est_cost:.2f}" if r.est_cost is not None
+                              else "planned, cost unknown")
                            + (f" ({r.note})" if r.note else ""))
             else:
                 gap = r.needed_kwh - r.planned_kwh
@@ -237,7 +467,8 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         results = tuple(
             DemandResult(d.id, "fits" if d.energy_kwh <= 1e-9 else "yields",
                          0.0, round(max(0.0, d.energy_kwh), 3), 0.0,
-                         note="no night window")
+                         note="no night window",
+                         note_codes=(("no_night_window", {}),))
             for d in sorted(demands, key=lambda d: (d.priority, d.id)))
         return EnergyPlan((), results, 0.0,
                              all(r.status == "fits" for r in results), None)
@@ -252,6 +483,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
 
     allocations = []
     results = []
+    late_unpriced = False           # (#1321) a top-up booked an unpriced hour at 0
     last_block_end = {}             # demand id -> datetime of its last block
 
     def _price(d, i):
@@ -259,31 +491,194 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         it has one (unknown there = the house price), else the house's."""
         s = ledger[i]
         if d.tariff is None:
-            return s.price
+            sun = _sun_grid(d, i)
+            return s.price if sun is None else _blend(s, sun[1], d.min_power_w)
         own = d.tariff.price_at(s.start)
         return s.price if own is None else own
+
+    def _sun_grid(d, i):
+        """(#1383) ``(grant_w, sun_w)`` when sun slot ``i`` is thinner than
+        this demand's minimum power and the demand may take the rest from
+        the grid, within the grid limit; else None. A load that fits the
+        surplus never lands here: it keeps the surplus at the export price."""
+        s = ledger[i]
+        if (not d.grid_in_sun or d.source == "battery" or d.tariff is not None
+                or s.cap_override_w is None or s.import_price is None):
+            return None
+        sun_w = max(0.0, float(s.cap_override_w) - s.grid_committed_w)
+        min_w = max(_W_EPS, float(d.min_power_w))
+        if min(float(d.max_power_w), sun_w) >= min_w:
+            return None
+        # (#1411) Outside the tariff's cheap level the grid's share must PAY:
+        # the blended price has to beat the cheapest dark hour still open to
+        # this demand, and only with an export price the user gave. The live
+        # gate asks ``thin_sun`` the same question (``decide``).
+        # A home battery in the ledger: a block only where the walk has the
+        # pack FULL. A pack with room takes that sun first — nothing leaves
+        # through the meter, so there is no export price to beat. The live
+        # gate acts only inside a block of this plan (``ThinSun.in_block``),
+        # so where none is booked the charger does not act either.
+        if not s.import_cheap and not (
+                s.export_known and not s.import_peak
+                and pack_out_of_the_way(s.soc_kwh, getattr(s, "cap_kwh", 0.0))
+                and thin_sun_pays(
+                    sun_w=sun_w, min_w=min_w, export_price=s.price,
+                    import_price=s.import_price,
+                    cheapest_other=_cheapest_dark(d))):
+            return None
+        if peak_limit_w and peak_limit_w > 0:
+            drawn = max(0.0, s.grid_committed_w - float(s.cap_override_w))
+            room = max(0.0, peak_limit_w - s.home_grid_w - drawn)
+        else:
+            room = float("inf")
+        grant = min(float(d.max_power_w), sun_w + room)
+        if not s.import_cheap:
+            # (#1411) The rule priced the MINIMUM: every watt above it is
+            # pure grid at a price that is not cheap, and the live gate
+            # charges at the minimum here. More power in fewer hours would
+            # also leave the next thin hour's sun to the meter.
+            grant = min(grant, min_w)
+        return (grant, sun_w) if grant >= min_w else None
+
+    def _cheapest_dark(d):
+        """(#1411) The cheapest priced hour WITHOUT spare sun that this
+        demand may still use — what the grid would cost it otherwise. None
+        when no such hour is priced: nothing to beat, so no thin-sun buy."""
+        if d.id not in _dark_ref_memo:
+            ps = [ledger[j].price for j in idx
+                  if ledger[j].cap_override_w is None
+                  and ledger[j].price is not None and _in_time(d, j)]
+            _dark_ref_memo[d.id] = min(ps) if ps else None
+        return _dark_ref_memo[d.id]
+
+    def _blend(s, sun_w, power_w):
+        """(#1383) The price of ``power_w`` in a sun slot: the part the sun
+        covers at the export rate, the rest at the import price."""
+        if power_w <= 0:
+            return s.price
+        export = 0.0 if s.price is None else float(s.price)
+        return blended_price(sun_w, power_w, export, s.import_price)
+
+    def _grant(d, i):
+        """What grid demand ``d`` may draw in slot ``i``: the headroom, or
+        in a thin sun slot the surplus plus the grid's share (#1383)."""
+        base = min(float(d.max_power_w), ledger[i].headroom_w)
+        if base >= max(_W_EPS, float(d.min_power_w)):
+            return base
+        sun = _sun_grid(d, i)
+        return base if sun is None else sun[0]
+
+    def _slot_price(d, i, power):
+        """The price of ``power`` W of ``d`` in slot ``i`` (a thin sun slot
+        blends, #1383); at the slot's own price otherwise."""
+        sun = _sun_grid(d, i)
+        p = _price(d, i)
+        if sun is None or p is None:
+            return p
+        return _blend(ledger[i], sun[1], power)
+
+    _one_price_memo: dict = {}
+    _cheap_ref_memo: dict = {}
+    _dark_ref_memo: dict = {}
 
     def _cheap(d, i):
         """(#812) Is the slot cheap for THIS demand — the live gate's rule."""
         s = ledger[i]
         return s.level_cheap if d.tariff is None else bool(d.tariff.cheap_at(s.start))
 
-    def _order(d):
-        """Grid demands walk the cheapest slots first — by their own price."""
-        if d.tariff is None:
-            return by_price
-        return sorted((i for i in idx if _price(d, i) is not None),
-                      key=lambda i: (_price(d, i), ledger[i].start))
+    def _rank_price(d, i):
+        """(#1081) What orders this demand's slots: the slot's price, or —
+        for a heat pump with a COP curve — the price of heat, price ÷ COP
+        at that hour. Rank only; the cost stays ``_price``."""
+        p = _price(d, i)
+        if p is None or d.cop_at is None:
+            return p
+        try:
+            cop = d.cop_at(ledger[i].start)
+        except Exception:  # noqa: BLE001 — an unreadable COP ranks by price
+            return p
+        if not isinstance(cop, (int, float)) or isinstance(cop, bool) or cop <= 0:
+            return p
+        return float(p) / float(cop)
 
-    def _eligible(d, i):
+    def _order(d):
+        """Grid demands walk the cheapest slots first — by their own price
+        (by the price of heat for a heat pump with a COP curve)."""
+        if (d.tariff is None and d.cop_at is None
+                and not (d.grid_in_sun and any(_sun_grid(d, j) for j in idx))):
+            priced = list(by_price)
+        else:
+            priced = sorted((i for i in idx if _price(d, i) is not None),
+                            key=lambda i: (_rank_price(d, i), ledger[i].start))
+        if not d.unpriced_ok:
+            return priced
+        # (#1102) then the unpriced slots: sun first, else nearest the deadline
+        rest = [i for i in idx if _price(d, i) is None]
+        rest.sort(key=lambda i: (getattr(ledger[i], "cap_override_w", None) is None,
+                                 -ledger[i].start.timestamp()))
+        return priced + rest
+
+    def _begin(d, i):
+        """(#1330) Where a run of ``d`` may start in slot ``i``: the slot
+        start, or the end of its sun wait inside a priced slot. A sun slot
+        (``build_day_slots`` caps it at the surplus) never waits."""
+        s = ledger[i]
+        w = d.sun_waits_until
+        if w is None or s.cap_override_w is not None:
+            return s.start
+        return max(s.start, w)
+
+    def _hours(d, i):
+        """The hours of slot ``i`` that ``d`` may use."""
+        return max(0.0, (ledger[i].end - _begin(d, i)).total_seconds() / 3600.0)
+
+    def _in_time(d, i):
         s = ledger[i]
         if d.deadline is not None and s.end > d.deadline:
             return False
-        if d.needs_cheap_level and not _cheap(d, i):
+        begin = _begin(d, i)
+        if begin >= s.end:
             return False
+        # A cut slot shorter than the minimum run is not used: the load
+        # would run past it at the next price. The plan holds it for a
+        # later block instead, and execution follows that hold.
+        return not (begin > s.start and d.min_run_s > 0
+                    and (s.end - begin).total_seconds() < d.min_run_s)
+
+    def _one_price(d):
+        """(#1369) No slot of this demand's horizon is cheap: one price."""
+        if d.id not in _one_price_memo:
+            # (#1372) asked of the price view's helper, same answer
+            _one_price_memo[d.id] = not day_has_cheaper(
+                _cheap(d, i) for i in idx if _in_time(d, i))
+        return _one_price_memo[d.id]
+
+    def _as_cheap_as_cheap(d, i):
+        """(#1369) Does slot ``i`` cost no more than the cheapest cheap slot
+        of this demand's horizon?"""
+        if d.id not in _cheap_ref_memo:
+            ps = [_price(d, j) for j in idx if _in_time(d, j) and _cheap(d, j)]
+            ps = [p for p in ps if p is not None]
+            _cheap_ref_memo[d.id] = min(ps) if ps else None
+        ref, p = _cheap_ref_memo[d.id], _price(d, i)
+        return price_no_dearer(p, ref)    # (#1372) the view's helper
+
+    def _eligible(d, i):
+        if not _in_time(d, i):
+            return False
+        if (d.needs_cheap_level and not _cheap(d, i)
+                and not (d.unpriced_ok and _price(d, i) is None)):
+            # (#1369) a goal: a dark hour will do on a one-price day — and
+            # any dark hour that costs no more than the cheapest cheap hour
+            # (a flat Sunday before Monday's low tariff: same price, no wait)
+            if not (d.one_price_ok
+                    and float(getattr(ledger[i], "solar_w", 0.0) or 0.0) <= 0.0
+                    and (_one_price(d) or _as_cheap_as_cheap(d, i))):
+                return False
+        start = _begin(d, i)
         prev = last_block_end.get(d.id)
-        if (prev is not None and d.min_gap_s > 0 and s.start > prev
-                and (s.start - prev).total_seconds() < d.min_gap_s):
+        if (prev is not None and d.min_gap_s > 0 and start > prev
+                and (start - prev).total_seconds() < d.min_gap_s):
             return False
         return True
 
@@ -291,15 +686,78 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         """What a grid demand would take from slot ``i`` toward ``want``
         kWh: ``(power_w, run_h)``, or None when the slot cannot serve it.
         The same sizing as the slot-wise path below."""
-        s = ledger[i]
-        h = s.hours
+        h = _hours(d, i)
         if h <= 0 or _price(d, i) is None or not _eligible(d, i):
             return None
-        grant = min(float(d.max_power_w), s.headroom_w)
+        grant = _grant(d, i)
         if grant < max(_W_EPS, float(d.min_power_w)):
             return None
         power = min(grant, max(float(d.min_power_w), want / h * 1000.0))
         return power, min(h, want / (power / 1000.0))
+
+    def _why(d, i, code, price, power=0.0):
+        """(#1321) The reason code for a grid block of ``d`` in slot ``i``:
+        a sun slot says solar; a price pick says before_deadline when a
+        cheaper priced hour lies past the deadline, else ``code``."""
+        if ledger[i].cap_override_w is not None:
+            # (#1383) a thin sun slot topped up from the grid says so
+            # this block's own grid share: its power beyond the sun left
+            # BEFORE it was booked (a block fully on sun stays "solar")
+            sun_left = max(0.0, float(ledger[i].cap_override_w)
+                           - (ledger[i].grid_committed_w - power))
+            over = power > sun_left + _W_EPS
+            return {"code": "sun_plus_grid" if over else "solar",
+                    "params": {}}
+        params = {"price": round(float(price), 4)}
+        if d.deadline is not None:
+            params["deadline"] = d.deadline.isoformat()
+            if code == "cheapest_hours" and any(
+                    _price(d, j) is not None and _price(d, j) < price
+                    and ledger[j].end > d.deadline for j in idx):
+                code = "before_deadline"
+        if code == "cheapest_hours" and not any(
+                _price(d, j) is not None
+                and _rank_price(d, j) > _rank_price(d, i) + 1e-9
+                and _eligible(d, j)
+                and _grant(d, j) >= max(_W_EPS, float(d.min_power_w))
+                for j in idx):
+            code = "no_cheaper_hour"   # (#1388) it had no choice, so no "cheapest"
+        return {"code": code, "params": params}
+
+    def _extend_block(d, i, want):
+        """(#1388) Grow this demand's block in slot ``i`` by up to ``want``
+        kWh within its own power cap and the slot's headroom; the kWh added."""
+        k = own_block[(d.id, i)]
+        old = allocations[k]
+        h = _hours(d, i)
+        p_cap = min(float(d.max_power_w), ledger[i].headroom_w + old.power_w)
+        add = min(want, p_cap / 1000.0 * h - old.energy_kwh)
+        if add <= 1e-9:
+            return 0.0
+        total = old.energy_kwh + add
+        power = min(p_cap, max(float(d.min_power_w), total / h * 1000.0))
+        run_h = min(h, total / (power / 1000.0))
+        _book_grid(ledger[i], d, power - old.power_w, add)
+        allocations[k] = replace(
+            old, power_w=power, end=old.start + timedelta(hours=run_h))
+        return add
+
+    def _room_at(fill_to, i):
+        """(#1388) What a charge in slot ``i`` may add: it lifts every later
+        level too, so the highest level from here on must stay under
+        ``fill_to``."""
+        return fill_to - max(level_after_charge(ledger[j])
+                             for j in range(i, len(ledger)))
+
+    def _book_grid(s, d, power, e_kwh):
+        """(#1377) One bookkeeping for every grid placement: the power is
+        spent, and a battery charge also raises the pack's trajectory."""
+        s.grid_committed_w += power   # survives trajectory re-walks
+        s.headroom_w -= power
+        if d.kind == "battery":
+            s.batt_in_kwh += e_kwh
+            _walk(ledger, initial_soc, floor_kwh,
+                  max_discharge_w, peak_limit_w)
 
     def _cheapest_run(d, need):
         """(#1023) The cheapest run of back-to-back priced, eligible slots
@@ -310,7 +768,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
             cells, got, run_cost, prev_end = [], 0.0, 0.0, None
             for b in idx[a:]:
                 s = ledger[b]
-                if prev_end is not None and s.start != prev_end:
+                if prev_end is not None and _begin(d, b) != prev_end:
                     break
                 cell = _grid_cell(d, b, need - got)
                 if cell is None:
@@ -320,16 +778,16 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 got += power / 1000.0 * run_h
                 run_cost += power / 1000.0 * run_h * float(_price(d, b))
                 prev_end = s.end
-                if got >= need * _FIT_EPS:
+                if got >= need * FIT_EPS:
                     break
-            if got < need * _FIT_EPS:
+            if got < need * FIT_EPS:
                 continue
             if d.min_run_s > 0:
                 # (#688) A block shorter than min-run would run min-run.
                 short = d.min_run_s / 3600.0 - sum(r for _, _, r in cells)
                 if short > 0:
                     b, power, run_h = cells[-1]
-                    grown = min(ledger[b].hours, run_h + short)
+                    grown = min(_hours(d, b), run_h + short)
                     run_cost += (power / 1000.0 * (grown - run_h)
                                  * float(_price(d, b)))
                     cells[-1] = (b, power, grown)
@@ -337,12 +795,38 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 best, best_cost = cells, run_cost
         return best
 
-    for d in sorted(demands, key=lambda d: (d.priority, d.id)):
+    queue = [(d, False) for d in sorted(
+        demands, key=lambda d: (d.priority, d.id))]
+    # (#1388) A battery-sourced load packed after a charge lowers the walk
+    # the charge's room was read from. Once everything is booked, each
+    # room-capped charge reads the FINAL walk again and takes what it
+    # missed. Only nights with such a load get a second pass.
+    if any(d.source == "battery" for d, _ in queue):
+        queue += [(d, True) for d, _ in queue
+                  if d.kind == "battery" and d.source != "battery"
+                  and d.room_kwh is not None]
+    own_block = {}                  # (demand id, slot) -> allocation index
+    first = {}                      # id -> (result index, planned, needed)
+    for d, again in queue:
         need = max(0.0, float(d.energy_kwh))
+        if again:
+            need = max(0.0, need - first[d.id][1])
+        fill_to = None
+        if d.kind == "battery" and d.source != "battery" and d.room_kwh is not None:
+            # (#1388) the pack's room, read where the charge lands (the
+            # walked level), not at the stamp: the most any slot can take
+            fill_to = float(d.room_kwh) + initial_soc
+            need = min(need, max(
+                [0.0] + [_room_at(fill_to, i) for i in idx
+                         if _in_time(d, i)]))
         planned = 0.0
+        relaxed_kwh = 0.0               # (#1081) booked in not-cheap hours
         cost = 0.0
+        cost_known = True               # (#1102) false once an unpriced slot is used
         note = ""
         block_note = ""
+        codes: list = []
+        block_code: list = []
         if (d.late_s > 0 and d.deadline is not None
                 and d.source != "battery" and need > 1e-9):
             # (#1023) The late part first: latest slot first, each run
@@ -353,7 +837,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 if need - planned <= 1e-9:
                     break
                 s = ledger[i]
-                lo, hi = max(s.start, window), min(s.end, d.deadline)
+                lo, hi = max(_begin(d, i), window), min(s.end, d.deadline)
                 span_h = (hi - lo).total_seconds() / 3600.0
                 if span_h <= 0:
                     continue
@@ -365,15 +849,17 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                     run_h = min(span_h, max(run_h, d.min_run_s / 3600.0))
                 begin = hi - timedelta(hours=run_h)
                 _p = _price(d, i)
+                if _p is None:
+                    late_unpriced = True
                 price = 0.0 if _p is None else float(_p)
-                s.grid_committed_w += power
-                s.headroom_w -= power
+                _book_grid(s, d, power, power / 1000.0 * run_h)
                 allocations.append(Allocation(
                     demand_id=d.id, start=begin, end=hi, power_w=power,
                     price=price,
                     reason=(f"{d.id}: {power:.0f} W {begin:%H:%M}–{hi:%H:%M} "
                             f"@ {price:.3f} (late charge before departure)"),
-                    late=True))
+                    late=True, code="top_up_late",
+                    params={"deadline": d.deadline.isoformat()}))
                 last_block_end[d.id] = max(last_block_end.get(d.id, hi), hi)
                 planned += power / 1000.0 * run_h
                 cost += power / 1000.0 * run_h * price
@@ -384,19 +870,21 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
             run = _cheapest_run(d, need - planned)
             if run is None:
                 block_note = "no single block fits"
+                block_code = [("no_block_fits", {})]
             else:
                 for i, power, run_h in run:
                     s = ledger[i]
-                    end = s.start + timedelta(hours=run_h)
+                    begin = _begin(d, i)
+                    end = begin + timedelta(hours=run_h)
                     price = float(_price(d, i))
-                    s.grid_committed_w += power
-                    s.headroom_w -= power
+                    _book_grid(s, d, power, power / 1000.0 * run_h)
                     allocations.append(Allocation(
-                        demand_id=d.id, start=s.start, end=end, power_w=power,
+                        demand_id=d.id, start=begin, end=end, power_w=power,
                         price=price,
-                        reason=(f"{d.id}: {power:.0f} W {s.start:%H:%M}–"
+                        reason=(f"{d.id}: {power:.0f} W {begin:%H:%M}–"
                                 f"{end:%H:%M} @ {price:.3f} (one block, "
-                                f"headroom left {s.headroom_w:.0f} W)")))
+                                f"headroom left {s.headroom_w:.0f} W)"),
+                        **_why(d, i, "one_block", price, power)))
                     last_block_end[d.id] = max(
                         last_block_end.get(d.id, end), end)
                     planned += power / 1000.0 * run_h
@@ -404,21 +892,30 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 block_done = True
         order = (idx if d.source == "battery" else _order(d))
         own_rank = ({i: n + 1 for n, i in enumerate(order)}
-                    if d.tariff is not None and d.source != "battery" else rank)
+                    if (d.tariff is not None or d.cop_at is not None)
+                    and d.source != "battery" else rank)
         if block_done:
             order = ()                  # the block holds it all
         for i in order:
             if need - planned <= 1e-9:
                 break
             s = ledger[i]
-            h = s.hours
+            begin = _begin(d, i)
+            h = _hours(d, i)
             if h <= 0 or not _eligible(d, i):
+                continue
+            if again and (d.id, i) in own_block:
+                # (#1388) one block per demand per slot: the top-up grows it
+                got = _extend_block(d, i, min(need - planned,
+                                              _room_at(fill_to, i)))
+                planned += got
+                cost += got * (allocations[own_block[(d.id, i)]].price or 0.0)
                 continue
             if d.source == "battery":
                 # From the WALKED state: what the trajectory leaves above the
                 # floor after home's ACTUAL battery share this slot (clamped
                 # by the walk, not the raw home ask) and draws already booked.
-                avail = max(0.0, s.soc_kwh + s.batt_in_kwh - floor_kwh
+                avail = max(0.0, level_after_charge(s) - floor_kwh
                             - s.home_batt_kwh - s.batt_out_kwh)
                 if avail <= 1e-9:
                     continue
@@ -428,7 +925,8 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 # allocations start at slot start and overlap. Peak, not
                 # average: 500 W home + a 1 kW pump for 30 min + a second
                 # 1 kW pump is 2.5 kW while they overlap.
-                home_batt_w = (s.home_batt_kwh / h * 1000.0) if h > 0 else 0.0
+                home_batt_w = ((s.home_batt_kwh / s.hours * 1000.0)
+                               if s.hours > 0 else 0.0)
                 power_left = max(0.0, max_discharge_w - home_batt_w
                                  - s.batt_out_w)
                 # The battery constrains ENERGY (run length) via avail; POWER
@@ -437,8 +935,17 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 grant = min(float(d.max_power_w), power_left)
                 want = min(need - planned, avail)
             else:
-                grant = min(float(d.max_power_w), s.headroom_w)
+                grant = _grant(d, i)
                 want = need - planned
+                if fill_to is not None:
+                    want = min(want, _room_at(fill_to, i))
+                    if want <= 1e-9:
+                        continue
+                if d.cheap_only_kwh > 0 and not _cheap(d, i):
+                    # (#1081) an hour that is not cheap serves Keep at only
+                    want = min(want, need - d.cheap_only_kwh - relaxed_kwh)
+                    if want <= 1e-9:
+                        continue
             if grant < max(_W_EPS, float(d.min_power_w)):
                 continue
             power = min(grant, max(float(d.min_power_w), want / h * 1000.0))
@@ -452,52 +959,220 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                     run_h = min(run_h, avail / (power / 1000.0))
             if run_h <= 0:
                 continue
-            end = s.start + timedelta(hours=run_h)
-            price = 0.0 if d.source == "battery" else float(_price(d, i))
+            end = begin + timedelta(hours=run_h)
+            _p = 0.0 if d.source == "battery" else _slot_price(d, i, power)
+            price = None if _p is None else float(_p)   # (#1102) unpriced: unknown
+            if price is None:
+                cost_known = False
             e_kwh = power / 1000.0 * run_h
             if d.source == "battery":
                 s.batt_out_kwh += e_kwh
                 s.batt_out_w += power
                 _walk(ledger, initial_soc, floor_kwh,
                       max_discharge_w, peak_limit_w)
-                why = (f"{d.id}: {power:.0f} W {s.start:%H:%M}–{end:%H:%M} "
+                why = (f"{d.id}: {power:.0f} W {begin:%H:%M}–{end:%H:%M} "
                        f"from battery (trajectory leaves "
                        f"{max(0.0, s.soc_kwh - floor_kwh):.1f} kWh above floor)")
             else:
-                s.grid_committed_w += power   # survives trajectory re-walks
-                s.headroom_w -= power
-                why = (f"{d.id}: {power:.0f} W {s.start:%H:%M}–{end:%H:%M} "
-                       f"@ {price:.3f} (slot #{own_rank[i]} cheapest, "
-                       f"headroom left {s.headroom_w:.0f} W)")
+                _book_grid(s, d, power, e_kwh)
+                why = (f"{d.id}: {power:.0f} W {begin:%H:%M}–{end:%H:%M} "
+                       + (f"@ {price:.3f} (slot #{own_rank[i]} cheapest, "
+                          if price is not None else "unpriced (no price published, ")
+                       + f"headroom left {s.headroom_w:.0f} W)")
+            if d.source == "battery":
+                code = {"code": "from_battery", "params": {}}
+            elif price is None:
+                code = {"code": "no_price_yet", "params": {}}
+            elif d.needs_cheap_level and _cheap(d, i):
+                code = _why(d, i, "cheap_hours", price, power)
+            else:
+                code = _why(d, i, "cheapest_hours", price, power)
             allocations.append(Allocation(
-                demand_id=d.id, start=s.start, end=end, power_w=power,
-                price=price, reason=why))
+                demand_id=d.id, start=begin, end=end, power_w=power,
+                price=price, reason=why, **code))
+            if fill_to is not None:
+                own_block[(d.id, i)] = len(allocations) - 1
             last_block_end[d.id] = end
+            if d.cheap_only_kwh > 0 and not _cheap(d, i):
+                relaxed_kwh += e_kwh
             planned += e_kwh
-            cost += e_kwh * price
-        if (need > 1e-9 and planned < need * _FIT_EPS and unpriced
+            cost += e_kwh * (price or 0.0)
+        if (need > 1e-9 and planned < need * FIT_EPS and unpriced
                 and d.source != "battery"):
             note = (f"{unpriced} slot(s) unpriced — replans when the "
                     f"day-ahead series lands")
+            codes = [("unpriced_slots", {"count": unpriced})]
+        elif (d.needs_cheap_level and d.tariff is None and need > 1e-9
+              and planned < need * FIT_EPS and not d.one_price_ok
+              and any(ledger[i].tariff_cheap and not ledger[i].level_cheap
+                      and _in_time(d, i) for i in idx)):
+            # (#1310) The card's band shows the tariff's rate, so a day with
+            # only the off-peak price is cheap there. The gate refuses that
+            # day (#994): say so, or the note and the band disagree.
+            note = "off-peak hours on a day with one price are not used"
+            codes = [("one_price_day", {})]
         elif d.needs_cheap_level and planned == 0 and need > 1e-9:
-            if not any(_cheap(d, i) for i in idx):
-                note = "no cheap window tonight"
+            if not any(_cheap(d, i) and (d.sun_waits_until is None
+                                         or _in_time(d, i)) for i in idx):
+                # (#1330) a cheap hour the card shows, left for the sun
+                waited = d.sun_waits_until is not None and any(
+                    _cheap(d, i) and ledger[i].start < d.sun_waits_until
+                    for i in idx)
+                note = (f"waits for the sun until {d.sun_waits_until:%H:%M}"
+                        if waited else "no cheap window tonight")
+                codes = ([("waits_for_sun",
+                           {"time": f"{d.sun_waits_until:%H:%M}"})]
+                         if waited else [("no_cheap_window", {})])
+        if not cost_known:
+            note = "; ".join(n for n in (note, "placed in hours with no price yet — cost unknown") if n)
+            codes = codes + [("cost_unknown", {})]
         note = "; ".join(n for n in (block_note, note) if n)
-        status = ("fits" if planned >= need * _FIT_EPS or need <= 1e-9
+        codes = block_code + codes
+        status = ("fits" if planned >= need * FIT_EPS or need <= 1e-9
                   else "partial" if planned > 0 else "yields")
+        if again:
+            at, p0, n0, c0 = first[d.id]
+            planned, need = p0 + planned, n0 + need
+            cost = (c0 or 0.0) + cost if cost_known and c0 is not None else None
+            status = ("fits" if planned >= need * FIT_EPS or need <= 1e-9
+                      else "partial" if planned > 0 else "yields")
+            results[at] = replace(
+                results[at], status=status, planned_kwh=round(planned, 3),
+                needed_kwh=round(need, 3),
+                est_cost=None if cost is None else round(cost, 4))
+            continue
+        first[d.id] = (len(results), planned, need,
+                       cost if cost_known else None)
         results.append(DemandResult(
             demand_id=d.id, status=status, planned_kwh=round(planned, 3),
-            needed_kwh=round(need, 3), est_cost=round(cost, 4), note=note))
+            needed_kwh=round(need, 3),
+            est_cost=round(cost, 4) if cost_known else None, note=note,
+            note_codes=tuple(codes)))
 
-    takeover = next((s.start for s in ledger if s.home_grid_w > _W_EPS), None)
+    takeover = takeover_of(ledger)
     allocations.sort(key=lambda a: (a.start, a.demand_id))
+    total = (None if any(a.price is None for a in allocations)
+             else round(sum(a.energy_kwh * a.price for a in allocations), 4))
+    if_now = (None if total is None or late_unpriced
+              else _cost_if_now(demands, allocations, ledger, _price))
     return EnergyPlan(
         allocations=tuple(allocations),
         results=tuple(results),
-        total_cost=round(sum(a.energy_kwh * a.price for a in allocations), 4),
+        # (#1102) one unpriced block makes the night's cost unknown, never 0
+        total_cost=total,
         fits=all(r.status == "fits" for r in results),
         takeover=takeover,
+        cost_if_now=if_now,
     )
+
+
+def plan_savings(total_cost, device_if_now, house_cost, has_grid_blocks) -> dict:
+    """(#1321) ``{"cost_if_now", "saved"}`` for the published plan.
+
+    ``cost_if_now`` = the plan's grid energy bought from the first slot on at
+    full power (``_cost_if_now``) plus the house's own grid draw, which is
+    the same either way. ``saved`` = cost_if_now − total_cost: what waiting
+    for the planned hours saves on the devices. Rounded to 2 decimals; a
+    difference under half a cent is 0. Both None (the sensor leaves them
+    out) when a price is unknown or the plan buys nothing from the grid.
+    """
+    if (not has_grid_blocks or total_cost is None or device_if_now is None
+            or house_cost is None):
+        return {"cost_if_now": None, "saved": None}
+    if_now = round(float(device_if_now) + float(house_cost), 2)
+    saved = round(if_now - float(total_cost), 2)
+    if abs(saved) < 0.005:
+        saved = 0.0
+    return {"cost_if_now": if_now, "saved": saved}
+
+
+def _cost_if_now(demands, allocations, ledger, price_of):
+    """(#1321) The cost of the plan's grid energy bought NOW instead.
+
+    What it compares: for every grid demand, the kWh the plan placed for it,
+    run from the first ledger slot onward at the device's full power — what
+    the device does with no plan, plugged in and started at once — priced at
+    each slot's import price (the demand's own tariff when it has one). On a
+    flat tariff this equals the plan's cost. Headroom and anti-cycle limits
+    are ignored on this side: it is the "no plan" baseline, not a second
+    plan. Battery-source blocks cost 0 on both sides and are left out.
+
+    None when a slot it would use has no price, or the ledger ends before
+    the energy is bought.
+    """
+    by_id = {d.id: d for d in demands}
+    placed = {}
+    for a in allocations:
+        d = by_id.get(a.demand_id)
+        if d is None or d.source == "battery":
+            continue
+        placed[a.demand_id] = placed.get(a.demand_id, 0.0) + a.energy_kwh
+    cost = 0.0
+    for did, kwh in placed.items():
+        d = by_id[did]
+        power_kw = float(d.max_power_w) / 1000.0
+        if kwh <= 1e-9:
+            continue
+        if not power_kw > 0 or power_kw == float("inf"):
+            return None
+        left = kwh
+        for i, s in enumerate(ledger):
+            if left <= 1e-9:
+                break
+            take = min(left, power_kw * s.hours)
+            if take <= 0:
+                continue
+            p = price_of(d, i)
+            if p is None:
+                return None
+            cost += take * float(p)
+            left -= take
+        if left > 1e-6:
+            return None
+    return round(cost, 4)
+
+
+def takeover_of(ledger):
+    """The first slot whose house draw lands on the meter (the battery is done).
+    (#1362) Not a kept slot: the house buys there on purpose, the pack is not
+    done."""
+    return next((s.start for s in (ledger or [])
+                 if s.home_grid_w > _W_EPS
+                 and not getattr(s, "pack_kept", False)), None)
+
+
+def house_grid_cost(ledger) -> dict:
+    """(#1325) What the house itself buys from the grid over the ledger.
+
+    The packer prices only the demands it places. When the battery's walk
+    ends before the night does, the house's own meter draw (``home_grid_w``)
+    is a cost too, and leaving it out made the night look free. Reporting
+    only: no decider reads this.
+
+    Returns ``{"kwh", "cost", "reason"}``. ``cost`` is None when a slot the
+    house draws in has no price (``reason`` "unpriced") or there is no
+    ledger at all (``reason`` "no_ledger"); 0 kWh is a real answer.
+    """
+    rows = list(ledger or [])
+    if not rows:
+        return {"kwh": None, "cost": None, "reason": "no_ledger"}
+    kwh = 0.0
+    cost = 0.0
+    unpriced = False
+    for s in rows:
+        e = max(0.0, float(s.home_grid_w or 0.0)) * s.hours / 1000.0
+        if e <= 1e-6:
+            continue
+        kwh += e
+        if s.price is None:
+            unpriced = True
+        else:
+            cost += e * float(s.price)
+    return {
+        "kwh": round(kwh, 2),
+        "cost": None if unpriced else round(cost, 4),
+        "reason": "unpriced" if unpriced else None,
+    }
 
 
 # (#758) ``PriceSlot`` + ``plan_overnight`` lived here as a "compat" flat-slot
@@ -506,3 +1181,18 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
 # so those tests were proving things about a night that cannot happen (every
 # slot cheap, no house load, an infinite battery, no peak limit). The adapter
 # is now ``tests/synthetic_night.py``, where its assumptions are stated.
+
+
+def keep_sun_only(allocations, sun_starts, sun_only_ids):
+    """(#1321) A charger whose mode never takes grid power by day (solar
+    only, solar + battery) keeps only its blocks in sun slots. Returns the
+    kept allocations and the ids left with nothing, so the preview can say
+    "not enough sun" instead of drawing a grid charge the mode never makes.
+    """
+    kept, placed = [], set()
+    for a in allocations:
+        if a.demand_id in sun_only_ids and a.start not in sun_starts:
+            continue
+        kept.append(a)
+        placed.add(a.demand_id)
+    return kept, [d for d in sun_only_ids if d not in placed]
