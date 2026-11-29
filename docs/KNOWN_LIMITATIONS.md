@@ -13,6 +13,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | A system with no recognised sensors gets plain entity pickers only. | Pick the entities by hand. |
 | A recognised brand is a proposal. Nothing is bound until you confirm it. | Confirm it on System. |
 | A service SEM cannot fill in is listed, not offered. | Wire it by hand, as the note says. |
+| One text in Hungarian (why a car waits in thin sun) reads a little stiff. | It is correct; a better wording is welcome as a pull request. |
+| The Repair for old charge mode names cannot see names built by joining text, or automations that failed to load. | Search your automations for `solar_only`, `min_plus_solar` and the other old names. |
 | Brands added from their source are "implemented", not "tested live". | See [SUPPORTED_HARDWARE.md](SUPPORTED_HARDWARE.md). |
 
 ## Chargers
@@ -26,6 +28,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Without a car charge-level sensor, the % target uses an estimate. | Set the car charge-level sensor on the charger. |
 | Now from **Charge now** ends at the plan's next block, after 8 hours at most. With no plan, it ends after 2 hours. | Pick a time or **until full** on the charger. |
 | The Repair for old charge-mode names reads your automations, scripts and packages, also those Home Assistant did not load. It cannot see an option name built from pieces in a template. | Search your files for `select.sem_charger_` and check those by hand. |
+| Lowering a charger's current before the phase guard stops it is not built. The guard stops the charger and switches it back on when every phase has room. Planned for 2.4. | Raise the phase limit, or spread the loads. |
+| A charger another app controls ("yield" mode) gets only a stop from the phase guard, never a lower current. | Same as above. |
 | Phase switching is off by default. | Turn on "Phase switching" for that charger on System › Chargers. |
 | A plug sensor that says off while the charger draws power. SEM treats the car as connected and logs it. | Fix the plug sensor in the charger's integration. |
 | KEBA restarts itself about 10 minutes after a stop, at its fallback current. | See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#car-charging). |
@@ -53,6 +57,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Prices come from one tariff model: fixed, dynamic or by schedule. SEM does not read the tariff from the utility. | Type the rates, or the price entity. |
 | Critical peak events and block tariffs are not modelled. | See [TARIFF_MODELS.md](TARIFF_MODELS.md#what-each-model-gets). |
 | The simulation on Insights is an estimate. | Read it as a trend, not a bill. |
+| Thin sun plus grid (Sun + tariff) runs only when it costs less than tonight. You may rarely see it live. | Read the car card's reason; it says why the car waits. |
+| A meter inside another own meter (nested meters) is not supported. A second meter must sit beside the main one. | Give each device its own meter, or share one meter as a whole. |
 
 ## Loads and peak
 
@@ -60,6 +66,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 |---|---|
 | Peak guard controls only the loads SEM controls. Other loads still draw. | Add the load as a device with a switch. |
 | The peak guard stops at the charger's minimum current. A slot can overrun if the house alone is above the limit. | Set a higher grid limit on Devices. |
+| A load nobody turned on is not controlled. It shows "Not controlled — turn on". | Turn it on in its Devices card. |
 | A load that needs a switch is monitored only if it has none. | Add a switch, or use *Control it* on Devices. |
 | A surplus device runs only on solar. On a dark day its daily target is missed. | Use *Peak only* and your own automation with `binary_sensor.sem_surplus_available`. See [MULTI_DEVICE_GUIDE.md](MULTI_DEVICE_GUIDE.md#use-the-surplus-signal-in-your-own-automation). |
 | A camera, alarm panel, siren or lock is never a load. A service mapping with one of those domains is refused. | Use your own automation for it. |
@@ -72,3 +79,6 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 |---|---|
 | A daily counter never steps back. If a meter reports late at the end of the day, the day can end up to about 0.1 kWh above the meter. The row's `yesterday_ended_above_meter_kwh` attribute shows by how much. | None needed; the next day starts from the meter again. |
 | The live base load (`sensor.sem_true_baseload_power`) is a two-minute average, so it follows a real change about a minute late. | Use the daily base load for totals. |
+| A counter drop over 0.1 kWh is shown as it is. It is a correction from the meter. | Nothing to do. |
+| Net cost can be negative on a day with export. | Normal: the grid paid you more than you paid. |
+| A hard crash, such as a power cut, can lose up to 5 minutes of counters. | They continue from the last save. |

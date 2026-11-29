@@ -22,6 +22,10 @@ SEM manages your solar, battery, EV charger and household loads inside Home Assi
 - **Plans with the forecast and prices.** Charges in the cheapest hours, and plans the battery around tomorrow's sun.
 - **Shares surplus by priority** between the car, heat pumps, hot water and any switch you add.
 - **Guards the grid peak** on demand tariffs, and pauses loads when the peak limit nears.
+- **Loads act only when you turn them on.** A device SEM finds does nothing until you say so. Cameras, alarms and door locks are never loads.
+- **Own tariff per device.** A heat pump or charger can have its own price and meter, and several can share one meter.
+- **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** first.
+- **Leaves nothing behind.** A removed charger, battery or load loses its entities. Removing SEM clears its notifications and labels.
 - **Starts in watch-only mode.** It shows what it would do and sends nothing until you turn it on.
 - **Keeps charging sessions:** one list of the last 400 sessions for all chargers. Download it with **Download .xlsx** on **Insights**.
 - **300+ sensors and entities**: SEM creates 250+ sensors for power, energy, costs, forecasts and devices.

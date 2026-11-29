@@ -138,8 +138,10 @@ build_charger_view(charger_id) ──► ChargerView (frozen, pure input)
 ```
 
 - **`decide(view)`** is pure. No `self`, no HA calls, no clock reads.
-  Each of the 5 charge modes (`off`, `solar_only`, `min_plus_solar`,
-  `always_max`, `solar_plus_cheap`) has its own `ModeStrategy` class.
+  Each of the 6 stored strategies (`off`, `solar_only`, `solar_plus_battery`,
+  `min_plus_solar`, `always_max`, `solar_plus_cheap`) has its own
+  `ModeStrategy` class. The user sees four modes over them (see
+  [Charge modes](#charge-modes)).
 - **`ChargerAdapter`** encapsulates every brand-specific quirk.
   `KebaAdapter` knows about the 6 A IEC 61851 minimum, that
   `set_current(0)` is silently rejected (requires `keba.disable`),
