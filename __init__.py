@@ -4089,15 +4089,20 @@ async def _async_take_sems_own_files(hass: HomeAssistant,
             if e.entry_id != entry.entry_id
         ]
         labels = 0
+        repairs = 0
+        resources: list = []
         if not remaining:
             stores += await cleanup.async_delete_stores(
                 hass, cleanup.install_wide_store_keys())
             # (#1428) SEM's labels are install-wide too; this entry's rows
             # still carry them (HA clears the rows after this hook)
             labels = cleanup.delete_own_labels(hass, [entry.entry_id])
-        repairs = cleanup.delete_repairs(hass)
-        resources = await cleanup.async_deregister_resources(hass)
-        cleanup.dismiss_notifications(hass)   # (#1428)
+            # (#1444) Repairs, the card resource row and the notifications
+            # are install-wide as well: a second entry still needs the cards
+            # and its own Repairs, so they go with the LAST entry only.
+            repairs = cleanup.delete_repairs(hass)
+            resources = await cleanup.async_deregister_resources(hass)
+            cleanup.dismiss_notifications(hass)   # (#1428)
         # (#1428) Entities and SEM's device go with the config entry (Home
         # Assistant removes the entry's registry rows). What stays is the
         # user's by design — say so where a person looks.
