@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Security devices stay out of load rows** (#1443). Service mappings, heat pump relays and load writes now refuse a camera, alarm, siren or lock.
+
+- 🐛 **A load shed by a service call comes back after a restart** (#1443). Its undo call is saved first, and the shed re-checks your opt-in.
+
+- 🐛 **The upgrade pin covers only loads SEM controlled** (#1443). A dashboard priority or goal alone no longer turns peak shedding on for a device.
+
+- 🐛 **Removing one of two SEM entries keeps the other's Repairs and cards** (#1444).
+
 # [2.3.0-beta.31] — 28.11.2026
 
 - 📝 **The thin-sun reason says "cover", not "pay"** (#1440). "The house battery can cover part of this charge", in all 16 languages.
