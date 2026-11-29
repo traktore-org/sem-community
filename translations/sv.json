@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automationer använder gamla namn på laddläge",
-      "description": "SEM:s laddlägen heter nu Sol, Sol + tariff, Nu och Av. Home Assistant avvisar de gamla namnen i select.select_option, och en utlösare på ett gammalt namn löser inte längre ut. Ändra dessa: {uses} SEM hittar de flesta ställen. Kontrollera även blueprints och automationer som skapats utanför gränssnittet."
+      "description": "SEM:s laddlägen heter nu Sol, Sol + tariff, Nu och Av. Home Assistant avvisar de gamla namnen i select.select_option, och en utlösare på ett gammalt namn löser inte längre ut. Ändra dessa: {uses} SEM hittar de flesta ställen. Kontrollera även blueprints och automationer som skapats utanför gränssnittet. SEM läser också automationer, skript och paket som Home Assistant inte läste in. Den ser inte ett alternativnamn som byggs av delar i en mall: kontrollera dem själv."
     },
     "shared_meter_two_prices": {
       "title": "En mätare med två priser: {meter}",

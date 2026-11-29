@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatizálások régi töltési mód neveket használnak",
-      "description": "A SEM töltési módjai most: Nap, Nap + tarifa, Most és Ki. A Home Assistant elutasítja a régi neveket a select.select_option hívásban, és a régi névre szóló eseményindító már nem indul. Módosítsd ezeket: {uses} A SEM a legtöbb helyet megtalálja. Ellenőrizd a blueprinteket és a felületen kívül készült automatizálásokat is."
+      "description": "A SEM töltési módjai most: Nap, Nap + tarifa, Most és Ki. A Home Assistant elutasítja a régi neveket a select.select_option hívásban, és a régi névre szóló eseményindító már nem indul. Módosítsd ezeket: {uses} A SEM a legtöbb helyet megtalálja. Ellenőrizd a blueprinteket és a felületen kívül készült automatizálásokat is. A SEM azokat az automatizálásokat, szkripteket és csomagokat is olvassa, amelyeket a Home Assistant nem töltött be. Nem látja a sablonban részekből összerakott opciónevet: ellenőrizd ezeket kézzel."
     },
     "shared_meter_two_prices": {
       "title": "Egy mérő két árral: {meter}",

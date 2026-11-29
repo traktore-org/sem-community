@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "自动化使用了旧的充电模式名称",
-      "description": "SEM 的充电模式现在是 太阳、太阳 + 电价、立即 和 关闭。Home Assistant 在 select.select_option 中拒绝旧名称，基于旧名称的触发器也不再触发。请修改：{uses} SEM 能找到大部分用法。请同时检查蓝图，以及在界面之外创建的自动化。"
+      "description": "SEM 的充电模式现在是 太阳、太阳 + 电价、立即 和 关闭。Home Assistant 在 select.select_option 中拒绝旧名称，基于旧名称的触发器也不再触发。请修改：{uses} SEM 能找到大部分用法。请同时检查蓝图，以及在界面之外创建的自动化。 SEM 还会读取 Home Assistant 未加载的自动化、脚本和软件包。模板中由多段拼成的选项名称它看不到：请手动检查。"
     },
     "shared_meter_two_prices": {
       "title": "一个电表两个价格：{meter}",

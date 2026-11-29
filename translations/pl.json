@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automatyzacje używają starych nazw trybu ładowania",
-      "description": "Tryby ładowania SEM to teraz Słońce, Słońce + taryfa, Teraz i Wył. Home Assistant odrzuca stare nazwy w select.select_option, a wyzwalacz na starej nazwie już nie działa. Zmień te: {uses} SEM znajduje większość miejsc. Sprawdź też blueprinty i automatyzacje utworzone poza interfejsem."
+      "description": "Tryby ładowania SEM to teraz Słońce, Słońce + taryfa, Teraz i Wył. Home Assistant odrzuca stare nazwy w select.select_option, a wyzwalacz na starej nazwie już nie działa. Zmień te: {uses} SEM znajduje większość miejsc. Sprawdź też blueprinty i automatyzacje utworzone poza interfejsem. SEM czyta też automatyzacje, skrypty i pakiety, których Home Assistant nie wczytał. Nie widzi nazwy opcji złożonej z części w szablonie: sprawdź je ręcznie."
     },
     "shared_meter_two_prices": {
       "title": "Jeden licznik z dwiema cenami: {meter}",

@@ -174,8 +174,10 @@ Notes:
   update. Now and Off remember it.
 - **Sun** with **At least** at 0 never takes grid power.
 - **Now** from the **Plan** screen (**Charge now**) runs until this car's
-  next block in the plan, or 2 hours when the plan has none. On the charger
-  you can pick a time or **until full** instead. Pick another mode to stop it.
+  next block in the plan, or 2 hours when the plan has none, and never more
+  than 8 hours. On the charger you can pick a time (up to 24 hours) or
+  **until full** instead. Pick another mode to stop it. Setting `now` with
+  the `set_option` service, or by voice, starts the same timed Now.
 - **Now** also works on a charger set to **Off** or paused. When Now ends,
   the charger is **Off** again.
 - **Now** ends when its car is unplugged, also with two chargers. The next
@@ -196,6 +198,16 @@ Notes:
   | Solar + cheapest hours / Solar + tariff (`solar_plus_cheap`) | Sun + tariff, battery help off |
   | Min + Solar (`min_plus_solar`) | Sun + tariff, battery help on |
   | Always (max) (`always_max`) | Now, until full |
+
+  The pair of mode and battery help is stored as one of these names, so a
+  switch change moves between two of them: Sun with help off is `solar_only`,
+  with help on `solar_plus_battery`; Sun + tariff with help off is
+  `solar_plus_cheap`, with help on `min_plus_solar`. A charger with a
+  per-charger "never" for the battery always reads help off, so changing
+  its mode stores the help-off name. Min + Solar chargers that become
+  Sun + tariff also gain the tariff rule: a cheap hour by day can charge from
+  the grid for an **At least** target, and thin sun can be topped up from the
+  grid.
 
 - **Sun + tariff** needs your prices: the import price and the export
   price, in **System > How I pay**. The export price must be the one you

@@ -49,7 +49,12 @@ EV_CHARGE_MODES: dict[str, str] = {
 # change a data migration with no behaviour to gain. The user picks one of
 # FOUR modes plus one switch, "May the battery help the car?". The pair maps
 # onto exactly one stored strategy, so an existing install reads the same
-# strategy before and after the update (neutral by construction):
+# strategy before and after the update. The strategy is the same; what a
+# Min + Solar charger does by day is not: Sun + tariff runs the tariff rule
+# for it (owner decision 24.11, release notes say so). A per-charger "never"
+# (``ev_battery_may_assist`` False) reads as help OFF, so a mode change on
+# such a charger stores the help-off name — intended, the Min floor survives
+# through the deadline floor:
 #
 #   Sun          + help off → solar_only        + help on → solar_plus_battery
 #   Sun + tariff + help off → solar_plus_cheap  + help on → min_plus_solar

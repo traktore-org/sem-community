@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automationen nutzen alte Lademodus-Namen",
-      "description": "Die Lademodi von SEM heissen jetzt Sonne, Sonne + Tarif, Jetzt und Aus. Home Assistant lehnt die alten Namen in select.select_option ab, und ein Auslöser auf einen alten Namen löst nicht mehr aus. Ändere diese: {uses} SEM findet die meisten Stellen. Prüfe auch Blueprints und Automationen, die nicht in der Oberfläche erstellt wurden."
+      "description": "Die Lademodi von SEM heissen jetzt Sonne, Sonne + Tarif, Jetzt und Aus. Home Assistant lehnt die alten Namen in select.select_option ab, und ein Auslöser auf einen alten Namen löst nicht mehr aus. Ändere diese: {uses} SEM findet die meisten Stellen. Prüfe auch Blueprints und Automationen, die nicht in der Oberfläche erstellt wurden. SEM liest auch Automationen, Skripte und Pakete, die Home Assistant nicht geladen hat. Einen Optionsnamen, der in einer Vorlage aus Teilen zusammengesetzt wird, sieht SEM nicht: Prüfe diese von Hand."
     },
     "shared_meter_two_prices": {
       "title": "Ein Zähler mit zwei Preisen: {meter}",

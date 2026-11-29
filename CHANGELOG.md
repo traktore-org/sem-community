@@ -14,8 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🐛 **A load never switches a charger's own plug** (#1445). An old load row on a wallbox switch is now refused, on shed and on restore.
+
 - 🐛 **A charger SEM stopped keeps its record after a crash** (#1445). The record is saved at once, not within two minutes.
+
 - 🧪 **The charger-write check sees more call types** (#1445). It now flags entity writes and service names built at run time.
+
+- 🐛 **Now ends the same way everywhere** (#1446). Select, `set_option` and voice: next plan block, 8 hours at most, or your time.
+
+- 🐛 **A plan time without a time zone no longer stops Now** (#1446). Now starts with 2 hours if the plan cannot be read.
+
+- 🐛 **The old-name Repair reads more** (#1446). It finds renamed selects and automations Home Assistant did not load, and says what it cannot see.
 
 # [2.3.0-beta.31] — 28.11.2026
 

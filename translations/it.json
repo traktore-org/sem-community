@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automazioni usano vecchi nomi della modalità di carica",
-      "description": "Le modalità di carica di SEM ora sono Sole, Sole + tariffa, Ora e Spento. Home Assistant rifiuta i vecchi nomi in select.select_option, e un trigger su un vecchio nome non scatta più. Modifica questi: {uses} SEM trova la maggior parte degli usi. Controlla anche i blueprint e le automazioni create fuori dall'interfaccia."
+      "description": "Le modalità di carica di SEM ora sono Sole, Sole + tariffa, Ora e Spento. Home Assistant rifiuta i vecchi nomi in select.select_option, e un trigger su un vecchio nome non scatta più. Modifica questi: {uses} SEM trova la maggior parte degli usi. Controlla anche i blueprint e le automazioni create fuori dall'interfaccia. SEM legge anche le automazioni, gli script e i pacchetti che Home Assistant non ha caricato. Non vede un nome di opzione costruito con parti in un modello: controllali a mano."
     },
     "shared_meter_two_prices": {
       "title": "Un contatore con due prezzi: {meter}",

@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automações usam nomes antigos do modo de carga",
-      "description": "Os modos de carga do SEM agora são Sol, Sol + tarifa, Agora e Desligado. O Home Assistant recusa os nomes antigos em select.select_option, e um gatilho com um nome antigo já não dispara. Altere estes: {uses} O SEM encontra a maioria dos usos. Verifique também os blueprints e as automações criadas fora da interface."
+      "description": "Os modos de carga do SEM agora são Sol, Sol + tarifa, Agora e Desligado. O Home Assistant recusa os nomes antigos em select.select_option, e um gatilho com um nome antigo já não dispara. Altere estes: {uses} O SEM encontra a maioria dos usos. Verifique também os blueprints e as automações criadas fora da interface. O SEM também lê as automações, scripts e pacotes que o Home Assistant não carregou. Não vê um nome de opção montado com partes num modelo: verifique-os à mão."
     },
     "shared_meter_two_prices": {
       "title": "Um contador com dois preços: {meter}",

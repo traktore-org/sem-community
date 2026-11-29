@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automations use old charge mode names",
-      "description": "SEM's charge modes are now Sun, Sun + tariff, Now and Off. Home Assistant refuses the old names in select.select_option, and a trigger on an old name no longer fires. Change these: {uses} SEM finds most uses. Check also blueprints, and automations made outside the UI."
+      "description": "SEM's charge modes are now Sun, Sun + tariff, Now and Off. Home Assistant refuses the old names in select.select_option, and a trigger on an old name no longer fires. Change these: {uses} SEM finds most uses. Check also blueprints, and automations made outside the UI. SEM also reads automations, scripts and packages that Home Assistant did not load. It cannot see an option name built from pieces in a template: check those by hand."
     },
     "shared_meter_two_prices": {
       "title": "One meter with two prices: {meter}",

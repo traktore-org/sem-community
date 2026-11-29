@@ -2159,7 +2159,7 @@
     },
     "old_charge_mode_names": {
       "title": "Automaatiot käyttävät vanhoja lataustilan nimiä",
-      "description": "SEM:n lataustilat ovat nyt Aurinko, Aurinko + tariffi, Nyt ja Pois. Home Assistant hylkää vanhat nimet select.select_option-kutsussa, eikä vanhaan nimeen sidottu laukaisin enää laukea. Muuta nämä: {uses} SEM löytää useimmat kohdat. Tarkista myös blueprintit ja käyttöliittymän ulkopuolella tehdyt automaatiot."
+      "description": "SEM:n lataustilat ovat nyt Aurinko, Aurinko + tariffi, Nyt ja Pois. Home Assistant hylkää vanhat nimet select.select_option-kutsussa, eikä vanhaan nimeen sidottu laukaisin enää laukea. Muuta nämä: {uses} SEM löytää useimmat kohdat. Tarkista myös blueprintit ja käyttöliittymän ulkopuolella tehdyt automaatiot. SEM lukee myös automaatiot, skriptit ja paketit, joita Home Assistant ei ladannut. Se ei näe mallipohjassa osista koottua valinnan nimeä: tarkista ne käsin."
     },
     "shared_meter_two_prices": {
       "title": "Yksi mittari kahdella hinnalla: {meter}",
