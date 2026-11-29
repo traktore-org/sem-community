@@ -13,6 +13,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.3.0] — 30.11.2026
+
+## 📦 Stable Release
+
+_Changes since [2.2.0](https://github.com/traktore-org/sem-community/releases/tag/v2.2.0)_
+
+The third stable release of the 2.x line. Needs Home Assistant 2026.8.0 or newer, and works on 2026.11. New optional features start off. One change reaches every install: heaters with a thermometer join the shared plan, so cheap hours for the car and battery can shift (#1335).
+
+### ⚠️ Breaking
+
+- **The charge mode select has four options: Sun, Sun + tariff, Now and Off** (#1381). Automations that set an old name must change; a Repair lists them.
+
+  Old name → new: Solar only → Sun · Solar + battery → Sun with battery help · Solar + tariff → Sun + tariff · Min + Solar → Sun + tariff with battery help · Always (max) → Now.
+- **Min + Solar now runs as Sun + tariff** (#1381). In a cheap hour with an "At least" target, SEM can charge from the grid by day.
+- **Sun + tariff can top up thin sun from the grid** (#1411). Turn battery help or the tariff rule off per charger to stop it.
+- **Now is timed** (#1381). It ends at the car's next plan block, a time you choose, or when full.
+- **With no plan block or time, Now ends after 120 minutes, at most 8 hours** (#1381). The old Always (max) ran until full.
+- **The classic nine-tab dashboard is gone** (#1321). SEM has one dashboard with five screens. An unchanged classic one is replaced; a changed one stays, with a Repair.
+- **A load acts only after you turn it on** (#1419). Devices SEM once found by name are no longer controlled; a Repair names them.
+- **Solar only buys no grid power for Keep at** (#1102), unless "Finish overnight from" is Grid. While away, every heater pauses Keep at (#1344).
+
+### 🚀 Features and enhancements
+
+- **One dashboard with five screens: Now, Plan, Devices, Insights, System** (#1321). It looks like Home Assistant; settings read as plain rows.
+- **The plan says why** (#1321). Each block, device and charger gets a plain reason, and what waiting saves against buying now.
+- **Four charge modes, and one switch per charger for battery help** (#1381). Nothing is stored differently; every old mode has a place.
+- **Now ends by itself** (#1381): at the car's next plan block, at a time you pick, or when full. It also runs on an Off charger.
+- **Sun + tariff buys at the cheapest time** (#1381, #1411): at night, in a cheap hour, or with thin sun when that costs less than tonight.
+- **Every charger command goes through one place** (#1381). SEM records what it changed and hands a charger back after a safety stop.
+- **The phase guard switches a stopped charger back on** once every phase has room (#1420).
+- **Cameras, alarms, sirens and door locks are never loads** (#1419).
+- **A load can run now for 30, 60 or 120 minutes (Boost)**, then returns to Smart (#1321).
+- **A charger or heat pump can have its own tariff and meter** (#1417). Plan, cheap hours and cost follow it.
+- **Several devices can share one meter** (#1417). Its kWh are split by what each draws (Messkonzept 12).
+- **Voice and AI commands**: set the mode, charge until a time, set the peak limit, ask what solar saved (#1431).
+- **An AI assistant in Home Assistant sees SEM's tools** (#1086). It can draft a bug report; you check it and press Submit.
+- **Hold or charge a battery through a select** (#1362, #1346, #1377), for a Powerwall, DESS Monitor and other inverters with no switch. Off until you set it up.
+- **More hardware**: KSTAR via ha-solarman (#1158), and Easee phase switching (#1015).
+- **The battery can hold grid draw at your peak limit** (#970). Off by default.
+- **A heater is set with four plain questions and says what it does next** (#1349).
+- **A heat pump's COP sets what a kWh of heat costs**, and the plan picks the cheapest hours (#1081).
+- **The Legionella run starts in a sunny hour or the last cheap hours before it is due** (#1368, #1369).
+- **Night charging starts at sunset plus an offset you set** (#1318), not at a fixed 20:30.
+- **Two batteries of different size are planned as what they are** (#1306).
+- **A car can keep charging after the night until its Charge by time** (#1308). A departure can follow a calendar event (#1087).
+- **Pause or force a battery or charger for a set time** (#1085). The 24–48 h plan shows each device's cost.
+- **Home says when SEM only watches** (#1379). A banner with a confirmed take-control button.
+- **Rename a charger on the Devices screen** (#1386).
+- **Removed items leave no entities behind** (#1428): a charger, battery, PV string or load tariff.
+- **Removing SEM clears its notifications and labels** (#1428). Statistics and the dashboard stay until you run Remove leftovers.
+- **Ready for Home Assistant 2027.10** (#1312).
+
+### 🐛 Bugfixes
+
+Fixed since 2.2: a battery night charge that never started when the night was short; a charge source that stayed on "solar only"; counters that stepped back inside a day; an idle load holding back sun it could not use; "Start now" holding full power too long; and a Powerwall reserve kept after a stop.
+
 # [2.3.0-beta.31] — 28.11.2026
 
 - 📝 **The thin-sun reason says "cover", not "pay"** (#1440). "The house battery can cover part of this charge", in all 16 languages.
