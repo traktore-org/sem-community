@@ -3,8 +3,6 @@ covers config, options and log lines: addresses, host names, emails, tokens,
 serials and the user's own entity ids go; SEM's own ids and readings stay."""
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from custom_components.solar_energy_management.diagnostics import (

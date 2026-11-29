@@ -12,11 +12,28 @@
 
 const { chromium } = require(process.env.PLAYWRIGHT || '/tmp/node_modules/playwright');
 
-const HOST = process.env.HA_URL || 'http://10.10.20.46:8123';
+// Host names are private: they come from the environment or from
+// ~/.config/sem/hosts.env (HA_TEST_HOST, HA_PROD_HOST), never from the repo.
+function hostsEnv() {
+    const out = {};
+    try {
+        const file = require('path').join(require('os').homedir(), '.config/sem/hosts.env');
+        for (const line of require('fs').readFileSync(file, 'utf8').split('\n')) {
+            const m = line.match(/^\s*(?:export\s+)?(\w+)=(.*)$/);
+            if (m) out[m[1]] = m[2].trim();
+        }
+    } catch (e) { /* no file: the environment decides */ }
+    return out;
+}
+const HOSTS = hostsEnv();
+const TEST_HOST = process.env.HA_TEST_HOST || HOSTS.HA_TEST_HOST || '';
+const PROD_HOST = process.env.HA_PROD_HOST || HOSTS.HA_PROD_HOST || '';
+const HOST = process.env.HA_URL || (TEST_HOST ? `http://${TEST_HOST}:8123` : '');
 const TOKEN = process.env.HA_TOKEN || process.env.HA_TEST_TOKEN;
 
 function assertNotProd() {
-    if (HOST.includes('10.10.20.150')) {
+    if (!HOST) throw new Error('no host: set HA_URL or HA_TEST_HOST');
+    if (PROD_HOST && HOST.includes(PROD_HOST)) {
         throw new Error('refusing to drive PROD — these tests click buttons');
     }
     if (!TOKEN) throw new Error('HA_TOKEN / HA_TEST_TOKEN not set');

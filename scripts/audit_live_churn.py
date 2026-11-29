@@ -9,7 +9,7 @@ LIVE attributes several times and diff them.
 
 This is that, as a command.
 
-    python3 scripts/audit_live_churn.py --host http://10.10.20.46:8123 \
+    python3 scripts/audit_live_churn.py --host http://<ha-host>:8123 \
         --token "$HA_TEST_TOKEN" [--samples 4] [--interval 22] [--prefix sem_]
 
 It reports two things, which are the two halves of the class:

@@ -7456,3 +7456,13 @@ Refs #1362.
 **Round 2 (27.11).** The first cut covered fixed keys only: the eight families built per charger, PV string or device tariff were missed by both the hold and the test, and a lifetime or charger day counter that restarted was held at 0.1 above 0.
 **Sweep question:** which other number a person reads as "so far today" can move down without a reset?
 Refs #1437 #1382.
+
+
+### 206. A file people attach to public issues carries what only the config section hid — GUARDED
+
+**What happens.** The diagnostics download hid the user's entity ids by a list of config keys. Log lines in the same file (`recent_logs`, `foreign_logs`) were not touched: an error text could hold an IP address, a host name, an email or a token, and another integration's warning named an entity id the config section had removed. Separately, tracked docs, scripts and tests named the maintainer's home network.
+**The rule.** One scrubber over the whole payload, built on patterns, not on key names: addresses, home host names, dynamic-DNS names, emails, MAC addresses, serials, tokens, URL credentials, coordinates, 32-character registry ids; the user's own ids become a stable `domain.<redacted_N>`. SEM's own ids, numbers, times, versions and public URLs stay. The repo carries no private address or ssh alias; those live in `~/.config/sem/hosts.env`.
+**Where it lives:** `utils/redact.py` (`scrub_text`, `scrub_payload`, `collect_values`), last step of `diagnostics.async_get_config_entry_diagnostics`.
+**Guard:** `tests/test_1442_diagnostics_scrub.py` (what goes, what stays, the whole download) and `tests/test_1442_no_private_network.py` (every tracked file incl. `dist/`; allowlist `tests/private_network_allowlist.txt`); `tests/test_no_owner_name.py` also covers the family name and personal mailboxes.
+**Sweep question:** which other file a user or a stranger can read (diagnostics, a repair text, a release asset, a log we publish) names something only the owner's network knows?
+Refs #1442.
