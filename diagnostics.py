@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .utils.redact import collect_values, scrub_payload
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import presence_of, presence_summary
 from .features.device_axes import has_control_handle, may_actuate, user_hands_off
@@ -821,7 +822,7 @@ async def async_get_config_entry_diagnostics(
     _box_stand_ins: dict = {}
     detection = redact_box_names(detection, in_ids=True, stand_ins=_box_stand_ins)
 
-    return {
+    payload = {
         "detection": detection,
         # (#923) the module verdict the platforms and the dashboard were built on
         "install_modules": presence_summary(presence_of(coordinator)),
@@ -1062,3 +1063,10 @@ async def async_get_config_entry_diagnostics(
         "foreign_logs": _foreign_logs(hass),
         "pacing_actuation": await _pacing_actuation(hass, coordinator),
     }
+    # (#1442) One scrubber over the whole file — config, options and the log
+    # lines alike. The ids the config section hides are hidden in the logs
+    # too, and addresses, hosts, emails and tokens go wherever they sit.
+    own_ids = collect_values(
+        {"data": dict(entry.data), "options": dict(entry.options)},
+        REDACT_CONFIG_KEYS)
+    return scrub_payload(payload, own_ids)
