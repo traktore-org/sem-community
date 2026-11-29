@@ -31,9 +31,9 @@ live_begin "test_bundle_integrity"
 # Target host derived from LIVE_HOST so this works against PROD too with
 # the appropriate ssh alias. Default ssh alias picks based on HOST.
 case "$LIVE_HOST" in
-    10.10.20.46)  SSH_ALIAS="ha-test" ;;
-    10.10.20.150) SSH_ALIAS="ha-prod" ;;
-    *)            SSH_ALIAS="${SSH_ALIAS_OVERRIDE:-ha-test}" ;;
+    "${HA_TEST_HOST:-}")  SSH_ALIAS="${HA_TEST_SSH:-}" ;;
+    "${HA_PROD_HOST:-}")  SSH_ALIAS="${HA_PROD_SSH:-}" ;;
+    *)                    SSH_ALIAS="${SSH_ALIAS_OVERRIDE:-${HA_TEST_SSH:-}}" ;;
 esac
 CARD_DIR="/homeassistant/custom_components/solar_energy_management/dashboard/card"
 BUNDLE="$CARD_DIR/dist/sem-cards.js"

@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A plan time without a time zone no longer stops Now** (#1446). Now starts with 2 hours if the plan cannot be read.
 
 - 🐛 **The old-name Repair reads more** (#1446). It finds renamed selects and automations Home Assistant did not load, and says what it cannot see.
+- 🔒 **The diagnostics file hides addresses, host names and emails** (#1442). One scrubber covers config, options and logs, your own entity ids included.
 
 # [2.3.0-beta.31] — 28.11.2026
 

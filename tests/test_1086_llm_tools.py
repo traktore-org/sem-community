@@ -155,11 +155,11 @@ async def test_setup_tool_guards_a_battery_check_that_raises(sem_real_hass, monk
 
 # ---- SemDraftIssue -------------------------------------------------------
 
-SECRETS = ["sensor.my_secret_grid", "me@example.com", "192.168.7.44",
+SECRETS = ["sensor.my_secret_grid", "me@example.com", "198.51.100.44",
            "47.37691, 8.54169", "abcdef0123456789abcdef0123456789abcd",
            "sensor.somebody_power"]
 TEXT = ("Charging stops. My grid is sensor.my_secret_grid, mail me@example.com, "
-        "box 192.168.7.44, home 47.37691, 8.54169, key abcdef0123456789abcdef0123456789abcd "
+        "box 198.51.100.44, home 47.37691, 8.54169, key abcdef0123456789abcdef0123456789abcd "
         "and sensor.somebody_power")
 
 
@@ -184,8 +184,8 @@ async def _draft(hass, coord=None, **args):
 
 async def test_draft_contains_no_secret_in_body_or_url(sem_real_hass):
     sem_real_hass.data["system_log"] = _FakeSystemLog([
-        _rec("failed for sensor.my_secret_grid at 192.168.7.44 user me@example.com")])
-    out = await _draft(sem_real_hass, expected="steady 192.168.7.44")
+        _rec("failed for sensor.my_secret_grid at 198.51.100.44 user me@example.com")])
+    out = await _draft(sem_real_hass, expected="steady 198.51.100.44")
     for secret in SECRETS + ["Anna car", "Anna"]:
         assert secret not in out["body"], secret
         assert secret not in unquote(out["url"]), secret
