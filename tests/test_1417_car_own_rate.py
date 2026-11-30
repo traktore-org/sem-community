@@ -268,3 +268,54 @@ def test_ev_control_reads_the_house_rate_in_one_place():
                 readers.append(fn.name)
     assert readers, "the guard must find the one reader"
     assert set(readers) == {"_charger_grid_rate"}, readers
+
+
+# ── the real setup: the charger's own row reaches the session ────────────
+
+@pytest.mark.asyncio
+async def test_a_real_setup_prices_each_charger_by_its_own_row(
+    sem_real_hass, sem_multi_wallbox_config_entry,
+):
+    """The fields are saved on the charger's row; setup puts them on the
+    registered device; the session reads that device. One charger on 0.20,
+    its sibling on the house rate."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.solar_energy_management.coordinator.ev_control import (
+        _charger_grid_rate,
+    )
+
+    from .test_services_real import _seed_sem_input_sensors, _setup_sem
+
+    h = sem_real_hass
+    _seed_sem_input_sensors(h)
+    for side in ("left", "right"):
+        h.states.async_set(f"sensor.test_wb_{side}_charging_power", "0",
+                           {"unit_of_measurement": "W"})
+        h.states.async_set(f"number.test_wb_{side}_max_current", "0",
+                           {"unit_of_measurement": "A"})
+        h.states.async_set(f"binary_sensor.test_wb_{side}_cable_connected", "off")
+        h.states.async_set(f"sensor.test_wb_{side}_status", "idle")
+    base = sem_multi_wallbox_config_entry
+    left, right = base.data["ev_chargers"]
+    entry = MockConfigEntry(
+        domain=base.domain, version=base.version,
+        minor_version=base.minor_version,
+        data={**base.data, "ev_chargers": [left, {**right, "tariff_rate": OWN}]},
+        options={})
+    await _setup_sem(h, entry)
+
+    coord = entry.runtime_data
+    cheap = coord._ev_devices["ev_charger_1"]
+    plain = coord._ev_devices["ev_charger"]
+    assert cheap in coord._surplus_controller._devices.values()
+    house = coord._energy_calculator._import_rate
+    assert house != pytest.approx(OWN)
+    saved = coord._ev_device
+    try:
+        coord._ev_device = cheap
+        assert _charger_grid_rate(coord) == pytest.approx(OWN)
+        coord._ev_device = plain
+        assert _charger_grid_rate(coord) == house
+    finally:
+        coord._ev_device = saved
