@@ -130,9 +130,14 @@ class TestTheCarPaysItsOwnPrice:
         assert h._session_data.cost_chf == pytest.approx(2.0 * OWN)
 
     def test_a_negative_own_spot_price_is_a_price(self):
-        # the car's own price, not the house's: a session cycle never
-        # books below 0 (session_energy.step), as on a negative house price
+        # the car's own price, not the house's: the rate passes through…
+        from custom_components.solar_energy_management.coordinator.ev_control import (
+            _charger_grid_rate,
+        )
         h = _host(_device("car", entity=PRICE), hass=_hass({PRICE: -0.05}))
+        assert _charger_grid_rate(h) == pytest.approx(-0.05)
+        # …and a session cycle never books below 0 (session_energy.step),
+        # as on a negative house price
         _tick(h, PowerFlows(grid_to_ev=2000.0))
         assert h._session_data.cost_chf == 0.0
 
@@ -248,6 +253,9 @@ class TestTheCostSensorShowsTheBookedPrice:
 
 EV_CONTROL = (Path(__file__).resolve().parent.parent
               / "coordinator" / "ev_control.py")
+#: every way to read the house's import price now
+HOUSE_PRICE_NAMES = {"_import_rate", "get_current_import_rate",
+                     "tariff_current_import_rate", "current_import_rate"}
 
 
 @pytest.mark.unit
@@ -264,7 +272,7 @@ def test_ev_control_reads_the_house_rate_in_one_place():
         for node in ast.walk(fn):
             name = (node.attr if isinstance(node, ast.Attribute)
                     else node.value if isinstance(node, ast.Constant) else None)
-            if name == "_import_rate":
+            if name in HOUSE_PRICE_NAMES:
                 readers.append(fn.name)
     assert readers, "the guard must find the one reader"
     assert set(readers) == {"_charger_grid_rate"}, readers

@@ -360,7 +360,7 @@ class DeviceTariffs:
             out.append(DeviceCycle(
                 device_id=did, power_w=power_now_w(device),
                 meter=bool(tariff.meter), meter_kwh=step or 0.0,
-                price=self.price_now(device), baseline=baseline))
+                price=self.booked_price(device, configured), baseline=baseline))
         return out
 
     def _shared_cycle(self, meter: str, group: list, store: Dict[str, Any],
