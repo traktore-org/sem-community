@@ -63,7 +63,7 @@ const FORECAST_EVERY_MS = 30 * 60 * 1000;
 const TICK_MS = 10 * 1000;
 const HINT_KEY = 'sem_next_hint_v1';
 const IO_KEY = 'sem_next_io_v1';
-/** (#1452) Which view of the Power-now panel this viewer last chose: 'list' (default) or 'picture'. */
+/** (#1452) Which view of the Power-now panel this viewer last chose: 'list' (default) or 'flow'. */
 const VIEW_KEY = 'sem_next_io_view_v1';
 
 /** HA weather conditions → icon + the classic card's label key. */
@@ -109,7 +109,7 @@ function writeLocal(key, value) {
 }
 
 /** (#1452) The panel's view from what the browser kept: only a known view leaves the list. */
-export const IO_VIEWS = ['list', 'picture'];
+export const IO_VIEWS = ['list', 'flow'];
 export function ioView(saved) {
     return IO_VIEWS.includes(saved) ? saved : 'list';
 }
@@ -460,20 +460,20 @@ class SEMNextNowCard extends SEMNextBase {
     }
 
     /**
-     * (#1452) The Picture view of the Power-now panel: the illustrated power
+     * (#1452) The Flow view of the Power-now panel: the illustrated power
      * flow the old Home tab had (house, inverter, battery, grid, car). One
-     * element for the life of this card, so the picture's animation and its
+     * element for the life of this card, so the flow's animation and its
      * numbers are not rebuilt on every render.
      */
-    _pictureView() {
-        if (!this._picture) {
+    _flowView() {
+        if (!this._flowEl) {
             const Card = customElements.get('sem-system-diagram-card');
             if (!Card) return html`<p class="help">${this._t('next_lead_unknown')}</p>`;
-            this._picture = new Card();
-            this._picture.setConfig({ type: 'custom:sem-system-diagram-card', entity_prefix: 'sensor.sem_' });
+            this._flowEl = new Card();
+            this._flowEl.setConfig({ type: 'custom:sem-system-diagram-card', entity_prefix: 'sensor.sem_' });
         }
-        this._picture.hass = this._hass;
-        return html`<div class="fd">${this._picture}</div>`;
+        this._flowEl.hass = this._hass;
+        return html`<div class="fd">${this._flowEl}</div>`;
     }
 
     /** (#1321) Where the power comes from now, in percent — always shown, not folded. */
@@ -625,8 +625,8 @@ class SEMNextNowCard extends SEMNextBase {
         const head = (label) => html`<div class="row hd"><div class="k">${label}</div></div>`;
         const pick = (v) => { this._view = ioView(v); writeLocal(VIEW_KEY, this._view); };
         const toggle = html`<div class="iov">${this._seg([{ key: 'list', label: this._t('next_view_list') },
-            { key: 'picture', label: this._t('next_view_picture') }], this._view, pick, { small: true })}</div>`;
-        if (this._view === 'picture') return html`<div class="io">${toggle}${this._pictureView()}</div>`;
+            { key: 'flow', label: this._t('next_view_flow') }], this._view, pick, { small: true })}</div>`;
+        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>`;
         return html`<div class="io">
             ${toggle}
             <div class="rows">${head(this._t('next_in_title'))}${ins}</div>

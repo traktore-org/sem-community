@@ -2588,7 +2588,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM nemůže přečíst cenu nebo předpověď, proto auto teď nenabíjí ze slunce plus sítě.",
     "why_reason_charger_thin_sun_sun_later": "Později dnes bude víc slunce a nabije auto, proto čeká.",
     "next_view_list": "Seznam",
-    "next_view_picture": "Obrázek"
+    "next_view_flow": "Tok"
   },
   "da": {
     "/year": "/år",
@@ -5179,7 +5179,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM kan ikke læse en pris eller prognosen, så bilen lader ikke på sol plus net nu.",
     "why_reason_charger_thin_sun_sun_later": "Senere i dag kommer der mere sol, som lader bilen, så den venter.",
     "next_view_list": "Liste",
-    "next_view_picture": "Billede"
+    "next_view_flow": "Flow"
   },
   "de": {
     "/year": "/Jahr",
@@ -7770,7 +7770,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM kann einen Preis oder die Prognose nicht lesen, darum lädt das Auto jetzt nicht mit Sonne plus Netz.",
     "why_reason_charger_thin_sun_sun_later": "Später am Tag kommt mehr Sonne und lädt das Auto, darum wartet es.",
     "next_view_list": "Liste",
-    "next_view_picture": "Bild"
+    "next_view_flow": "Fluss"
   },
   "en": {
     "/year": "/year",
@@ -10361,7 +10361,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM cannot read a price or the forecast, so the car does not use sun plus grid now.",
     "why_reason_charger_thin_sun_sun_later": "More sun later today will charge the car, so it waits.",
     "next_view_list": "List",
-    "next_view_picture": "Picture"
+    "next_view_flow": "Flow"
   },
   "es": {
     "/year": "/año",
@@ -12952,7 +12952,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM no puede leer un precio o la previsión, así que el coche no carga ahora con sol más red.",
     "why_reason_charger_thin_sun_sun_later": "Más tarde hoy habrá más sol para cargar el coche, así que espera.",
     "next_view_list": "Lista",
-    "next_view_picture": "Imagen"
+    "next_view_flow": "Flujo"
   },
   "fi": {
     "/year": "/vuosi",
@@ -15543,7 +15543,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM ei voi lukea hintaa tai ennustetta, joten auto ei nyt lataudu auringolla ja verkolla.",
     "why_reason_charger_thin_sun_sun_later": "Myöhemmin tänään aurinkoa on enemmän ja se lataa auton, joten auto odottaa.",
     "next_view_list": "Lista",
-    "next_view_picture": "Kuva"
+    "next_view_flow": "Virtaus"
   },
   "fr": {
     "/year": "/an",
@@ -18134,7 +18134,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM ne peut pas lire un prix ou la prévision, donc la voiture ne charge pas maintenant avec soleil plus réseau.",
     "why_reason_charger_thin_sun_sun_later": "Plus de soleil plus tard aujourd'hui chargera la voiture, donc elle attend.",
     "next_view_list": "Liste",
-    "next_view_picture": "Image"
+    "next_view_flow": "Flux"
   },
   "hu": {
     "/year": "/év",
@@ -20725,7 +20725,7 @@
     "why_reason_charger_thin_sun_unknown": "A SEM nem tud kiolvasni egy árat vagy az előrejelzést, ezért az autó most nem tölt a napról és a hálózatról.",
     "why_reason_charger_thin_sun_sun_later": "Ma később több nap lesz, és az tölti az autót, ezért vár.",
     "next_view_list": "Lista",
-    "next_view_picture": "Kép"
+    "next_view_flow": "Áramlás"
   },
   "it": {
     "/year": "/anno",
@@ -23316,7 +23316,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM non riesce a leggere un prezzo o la previsione, quindi l'auto ora non carica con sole più rete.",
     "why_reason_charger_thin_sun_sun_later": "Più tardi oggi ci sarà più sole per caricare l'auto, quindi aspetta.",
     "next_view_list": "Elenco",
-    "next_view_picture": "Immagine"
+    "next_view_flow": "Flusso"
   },
   "nl": {
     "/year": "/jaar",
@@ -25907,7 +25907,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM kan een prijs of de voorspelling niet lezen, dus de auto laadt nu niet met zon plus net.",
     "why_reason_charger_thin_sun_sun_later": "Later vandaag komt meer zon die de auto laadt, dus hij wacht.",
     "next_view_list": "Lijst",
-    "next_view_picture": "Beeld"
+    "next_view_flow": "Stroom"
   },
   "no": {
     "/year": "/år",
@@ -28498,7 +28498,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM kan ikke lese en pris eller prognosen, så bilen lader ikke på sol pluss nett nå.",
     "why_reason_charger_thin_sun_sun_later": "Senere i dag kommer mer sol som lader bilen, så den venter.",
     "next_view_list": "Liste",
-    "next_view_picture": "Bilde"
+    "next_view_flow": "Flyt"
   },
   "pl": {
     "/year": "/rok",
@@ -31089,7 +31089,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM nie może odczytać ceny lub prognozy, więc samochód nie ładuje się teraz ze słońca plus sieci.",
     "why_reason_charger_thin_sun_sun_later": "Później dziś będzie więcej słońca, które naładuje samochód, więc czeka.",
     "next_view_list": "Lista",
-    "next_view_picture": "Obraz"
+    "next_view_flow": "Przepływ"
   },
   "pt": {
     "/year": "/ano",
@@ -33680,7 +33680,7 @@
     "why_reason_charger_thin_sun_unknown": "O SEM não consegue ler um preço ou a previsão, por isso o carro não carrega agora com sol mais rede.",
     "why_reason_charger_thin_sun_sun_later": "Mais tarde hoje haverá mais sol para carregar o carro, por isso espera.",
     "next_view_list": "Lista",
-    "next_view_picture": "Imagem"
+    "next_view_flow": "Fluxo"
   },
   "ro": {
     "/year": "/an",
@@ -36271,7 +36271,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM nu poate citi un preț sau prognoza, deci mașina nu se încarcă acum cu soare plus rețea.",
     "why_reason_charger_thin_sun_sun_later": "Mai târziu azi va fi mai mult soare care încarcă mașina, deci așteaptă.",
     "next_view_list": "Listă",
-    "next_view_picture": "Imagine"
+    "next_view_flow": "Flux"
   },
   "sv": {
     "/year": "/år",
@@ -38862,7 +38862,7 @@
     "why_reason_charger_thin_sun_unknown": "SEM kan inte läsa ett pris eller prognosen, så bilen laddar inte på sol plus nät nu.",
     "why_reason_charger_thin_sun_sun_later": "Senare i dag kommer mer sol som laddar bilen, så den väntar.",
     "next_view_list": "Lista",
-    "next_view_picture": "Bild"
+    "next_view_flow": "Flöde"
   },
   "zh": {
     "/year": "/年",
@@ -41453,6 +41453,6 @@
     "why_reason_charger_thin_sun_unknown": "SEM 无法读取价格或预报，所以车辆现在不用阳光加电网充电。",
     "why_reason_charger_thin_sun_sun_later": "今天晚些时候阳光更多，会给车辆充电，所以车辆等待。",
     "next_view_list": "列表",
-    "next_view_picture": "图示"
+    "next_view_flow": "流向"
   }
 }

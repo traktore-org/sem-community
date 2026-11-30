@@ -1,5 +1,5 @@
 /**
- * (#1452) The Power-now panel's views: List by default, the illustrated Picture
+ * (#1452) The Power-now panel's views: List by default, the illustrated Flow
  * when chosen, the choice kept, and a Now screen that gains no section.
  */
 import { test } from 'node:test';
@@ -83,28 +83,28 @@ test('the panel opens on the list, with the choice on top', () => {
     const el = makeCard('list');
     const out = text(el._ioList(bar()));
     assert.match(out, /next_view_list/);
-    assert.match(out, /next_view_picture/);
+    assert.match(out, /next_view_flow/);
     assert.match(out, /next_in_title/, 'the list is what shows');
     assert.doesNotMatch(out, /class="fd"/);
 });
 
-test('in Picture view the panel shows the illustrated card and keeps the choice on top', () => {
-    const el = makeCard('picture');
+test('in Flow view the panel shows the illustrated card and keeps the choice on top', () => {
+    const el = makeCard('flow');
     const out = text(el._ioList(bar()));
     assert.match(out, /class="fd"/);
     assert.match(out, /next_view_list/);
     assert.doesNotMatch(out, /next_in_title/);
-    assert.ok(el._picture, 'the picture card is made once');
-    assert.equal(el._picture.hass, el._hass);
-    assert.deepEqual(el._picture._config.entity_prefix, 'sensor.sem_');
+    assert.ok(el._flowEl, 'the flow card is made once');
+    assert.equal(el._flowEl.hass, el._hass);
+    assert.deepEqual(el._flowEl._config.entity_prefix, 'sensor.sem_');
 });
 
-test('the same picture element lives as long as the card, so its animation is not rebuilt', () => {
-    const el = makeCard('picture');
+test('the same flow element lives as long as the card, so its animation is not rebuilt', () => {
+    const el = makeCard('flow');
     el._ioList(bar());
-    const first = el._picture;
+    const first = el._flowEl;
     el._ioList(bar());
-    assert.equal(el._picture, first);
+    assert.equal(el._flowEl, first);
 });
 
 test('the Now screen gains no section of its own', () => {
@@ -116,8 +116,8 @@ test('the Now screen gains no section of its own', () => {
 
 test('the choice is kept: only a known view leaves the list', async () => {
     const { ioView, IO_VIEWS } = await import('../src/cards/sem-next-now-card.js');
-    assert.deepEqual(IO_VIEWS, ['list', 'picture']);
-    assert.equal(ioView('picture'), 'picture');
+    assert.deepEqual(IO_VIEWS, ['list', 'flow']);
+    assert.equal(ioView('flow'), 'flow');
     assert.equal(ioView('list'), 'list');
     assert.equal(ioView(null), 'list');
     assert.equal(ioView('diagram'), 'list');
