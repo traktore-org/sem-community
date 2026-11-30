@@ -327,13 +327,15 @@ export function chargerBody(card, row) {
     const maxAId = 'number.sem_charger_' + cid + '_maximum_current';
     const perId = 'number.sem_charger_' + cid + '_ev_kwh_per_100km';
     // (#1321) set once: the car's battery and the charger's current range, each its own row
-    const numSet = (id, label, text, unit) => {
+    // (#1455) a row that says "not set" saves the shown number on OK: the owner confirms it
+    const numSet = (id, label, text, unit, saveSame = false) => {
         if (!card._has(id)) return;
         const a = card._attrs(id);
-        moreRows.push(srow(label, text, { kind: 'number', value: card._num(id), min: a.min, max: a.max, step: a.step, unit,
+        moreRows.push(srow(label, text, { kind: 'number', value: card._num(id), min: a.min, max: a.max, step: a.step, unit, saveSame,
             onCommit: (x) => card._setNumber(id, x) }));
     };
-    numSet(capId, card._lbl('next_more_capacity'), capacityUnset(card._attrs(capId)) ? t('next_not_set') : card._kwh(card._num(capId), 0), 'kWh');
+    const capUnset = capacityUnset(card._attrs(capId));
+    numSet(capId, card._lbl('next_more_capacity'), capUnset ? t('next_not_set') : card._kwh(card._num(capId), 0), 'kWh', capUnset);
     numSet(minAId, card._lbl('next_row_min_current'), card._fmt(card._num(minAId), 0) + ' A', 'A');
     numSet(maxAId, card._lbl('next_row_max_current'), card._fmt(card._num(maxAId), 0) + ' A', 'A');
     numSet(perId, card._lbl('next_more_use'), card._fmt(card._num(perId), 1) + ' kWh/100 km', 'kWh/100 km');

@@ -33,7 +33,7 @@ def _flow_text(flow, key, default, **kwargs):
             return default
     return get_text(hass, key, default, **kwargs)
 from .consts.devices import CONTACT_VALUE_SERVICES, SG_READY_CONTACT_DOMAINS
-from .consts.core import DEFAULT_SHED_SIGNAL_LIMIT
+from .consts.core import DEFAULT_SHED_SIGNAL_LIMIT, OWNER_VALUE_FACTORY
 from .const import (
     DOMAIN,
     DEFAULT_PHASE_GUARD_TOPOLOGY,
@@ -339,8 +339,8 @@ def _unsaved_off_peak_shown(config: dict) -> Any:
 # (#1321) Per-charger values the card must tell from the factory default: the flag
 # `<key>_by_owner` marks one the owner typed (number.py reads it). The form always
 # submits the field, so only a value that differs from what was stored (or the
-# factory 40 kWh when nothing was) counts as typed.
-_OWNER_VALUE_FACTORY = {"ev_battery_capacity_kwh": 40}
+# factory 40 kWh when nothing was) counts as typed. One map with number.py (#1455).
+_OWNER_VALUE_FACTORY = OWNER_VALUE_FACTORY
 
 
 def _mark_owner_values(before: dict, user_input: dict, charger: dict) -> None:

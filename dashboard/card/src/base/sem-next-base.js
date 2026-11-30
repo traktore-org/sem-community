@@ -977,7 +977,11 @@ export class SEMNextBase extends SEMLitBase {
             okLabel: o.okLabel || label, run });
     }
 
-    /** Commit what the dialog holds, once; a blank number or an unchanged value commits nothing. */
+    /**
+     * Commit what the dialog holds, once; a blank number or an unchanged value commits nothing.
+     * (#1455) `spec.saveSame`: the row says "not set", so OK saves the shown number too:
+     * that is how the owner says the size shown is right.
+     */
     _editOk(spec, fields, close) {
         const vals = fields.map((f) => f.get());
         close();
@@ -991,7 +995,7 @@ export class SEMNextBase extends SEMLitBase {
             if (Number.isFinite(v)) {
                 if (spec.min !== undefined && spec.min !== null && spec.min !== '' && Number.isFinite(lo)) v = Math.max(lo, v);
                 if (spec.max !== undefined && spec.max !== null && spec.max !== '' && Number.isFinite(hi)) v = Math.min(hi, v);
-                if (v !== Number(spec.value)) spec.onCommit(v);
+                if (v !== Number(spec.value) || spec.saveSame) spec.onCommit(v);
             }
         } else if (spec.kind === 'text' || spec.kind === 'time') {
             if (spec.kind === 'text' || vals[0]) if (String(vals[0]) !== String(spec.value ?? '')) spec.onCommit(vals[0]);
