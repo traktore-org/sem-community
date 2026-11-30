@@ -384,8 +384,29 @@ class DeviceTariffs:
                         for d in group)
         return [DeviceCycle(
             device_id=key, power_w=sum(w for _did, w in members), meter=True,
-            meter_kwh=step or 0.0, price=self.price_now(group[0]),
+            meter_kwh=step or 0.0, price=self.group_price(group),
             baseline=baseline, members=members)]
+
+    def group_price(self, group: list) -> Optional[float]:
+        """(#1417) A shared meter's one price: its first device's."""
+        return self.price_now(group[0]) if group else None
+
+    def booked_price(self, device: Any, devices: Iterable[Any]) -> Optional[float]:
+        """(#1417) The price the import booking gives this device's grid
+        kWh now: its own price, or — on a meter it shares — that meter's one
+        price. None = the house rate (no own tariff, or none readable).
+
+        Every reader of what a device's kWh cost reads it here — the car's
+        session cost too — so no reader picks the house rate on its own.
+        """
+        tariff = tariff_of(device)
+        if not tariff.configured:
+            return None
+        if tariff.meter:
+            group = self.shared_groups(devices).get(tariff.meter)
+            if group:
+                return self.group_price(group)
+        return self.price_now(device)
 
     @staticmethod
     def mixed_prices(group: list) -> bool:

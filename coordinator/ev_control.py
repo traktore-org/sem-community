@@ -381,6 +381,36 @@ def _session_charger_id(host: Any) -> Optional[str]:
             return cid
     return getattr(dev, "device_id", None)
 
+
+def _charger_grid_rate(host: Any) -> Any:
+    """(#1417) What THIS charger's grid kWh cost now, per kWh.
+
+    A charger may buy on its own tariff (a Messkonzept 12 cascade: the car
+    and the heat pump on a cheaper second meter). Its grid kWh then cost
+    the price the import booking gives it (``DeviceTariffs.booked_price``):
+    its own, or on a shared meter that meter's one price. Its session cost
+    used the house rate, so the Money tab's car price showed the house's.
+    No own tariff, or none readable: the house rate, read as before.
+    """
+    house = getattr(getattr(host, "_energy_calculator", None), "_import_rate", 0.0)
+    dev = getattr(host, "_ev_device", None)
+    controller = getattr(host, "_surplus_controller", None)
+    tariffs = getattr(controller, "device_tariffs", None)
+    if dev is None or tariffs is None:
+        return house
+    devices = getattr(controller, "_devices", None)
+    try:
+        price = tariffs.booked_price(
+            dev, list(devices.values()) if isinstance(devices, dict) else [dev])
+    except Exception:  # noqa: BLE001 — a bad tariff never costs a session
+        return house
+    # a negative spot price is a price, as the booking takes it
+    if (isinstance(price, bool) or not isinstance(price, (int, float))
+            or not math.isfinite(price)):
+        return house
+    return float(price)
+
+
 def _charger_meter_entity(host: Any, key: str) -> Optional[str]:
     """(#1024) THIS charger's own meter entity for ``key``.
 
@@ -2242,7 +2272,9 @@ class EVControlMixin:
         # the same one the battery savings price from. (#793: this increment
         # was priced at ZERO, so a car charged off a grid-filled battery
         # looked free while the grid purchase sat in the import cost.)
-        import_rate = self._energy_calculator._import_rate
+        # (#1417) "The current import rate" is THIS charger's: its own
+        # tariff when it has one, else the house's.
+        import_rate = _charger_grid_rate(self)
         cost_increment = (
             grid_increment * import_rate
             + battery_increment * self._energy_calculator.ev_battery_cost_rate()

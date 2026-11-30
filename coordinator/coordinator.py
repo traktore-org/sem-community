@@ -19970,11 +19970,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if day is None:
             return {}
         out: Dict[str, Any] = {}
-        for device in list(self._surplus_controller._devices.values()):
+        devices = list(self._surplus_controller._devices.values())
+        for device in devices:
             if not tariff_of(device).configured:
                 continue
             did = device.device_id
-            price = tariffs.price_now(device)
+            # (#1417) the price its kWh are booked at: on a shared meter,
+            # that meter's one price — not this device's own field
+            price = tariffs.booked_price(device, devices)
             books = calc.get_device_tariff(did, day)
             out[f"daily_tariff_cost_{did}"] = books["daily_cost"]
             out[f"daily_tariff_grid_kwh_{did}"] = books["daily_grid_kwh"]

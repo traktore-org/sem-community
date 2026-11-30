@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A charger on its own tariff prices its sessions at that tariff** (#1417). The car's cost on the Money tab used the house price.
+
 # [2.3.0] — 30.11.2026
 
 ## 📦 Stable Release
