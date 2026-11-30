@@ -255,6 +255,24 @@ class TestTheReviewCases:
         assert rows.get(f"device_tariff_kwh:heat_pump_{DAY}", 0.0) == pytest.approx(0.0)
         assert rows.get(f"device_tariff_kwh:ev_c1_{DAY}", 0.0) == pytest.approx(7.0)
 
+    def test_sums_saved_before_the_update_split_by_grid_use_after_it(self):
+        # the saved sums counted use; from now on they count grid use. Only
+        # what each added since the last read splits the step
+        calc = _calc()
+        mid = "meter:sensor.m"
+        calc.meter_members_cum = {mid: {"heat_pump": 50.0, "ev_c1": 10.0}}
+        meter = DeviceCycle(mid, power_w=8000.0, meter=True, meter_kwh=8.0,
+                            price=OWN,
+                            members=(("heat_pump", 1000.0), ("ev_c1", 7000.0)),
+                            chargers=(("ev_c1", "c1"),))
+        _cycle(calc, _power(battery=1000.0, grid=7000.0, chargers={"c1": 7000.0}),
+               [meter])
+        rows = calc._daily_accumulators
+        assert rows.get(f"device_tariff_kwh:heat_pump_{DAY}", 0.0) == pytest.approx(0.0)
+        assert rows.get(f"device_tariff_kwh:ev_c1_{DAY}", 0.0) == pytest.approx(7.0)
+        assert calc.meter_members_cum[mid] == pytest.approx(
+            {"heat_pump": 50.0, "ev_c1": 17.0})
+
     def test_a_car_reading_more_than_its_slice_books_only_its_slice(self):
         # the car reads 11 kW, its slice is 7 kW of grid; the house's 1 kW of
         # grid stays at the house price
