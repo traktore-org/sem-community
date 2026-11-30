@@ -28,6 +28,9 @@ import pytest
 from custom_components.solar_energy_management.coordinator.device_tariff import (
     DeviceTariffs,
 )
+from custom_components.solar_energy_management.coordinator.energy_calculator import (
+    METER_OWN_LEN,
+)
 from custom_components.solar_energy_management.coordinator.flow_calculator import (
     FlowCalculator,
 )
@@ -125,6 +128,21 @@ class Garage(Meter):
 
     def shown_kwh(self):
         return self.shown[METER] - 500.0
+
+
+def _with_pump(garage, pump):
+    """The garage's readings with a pump of ``pump(now)`` W in the house."""
+    def readings():
+        car = garage.car(garage.now)
+        sun, pack = garage.sun(garage.now), garage.pack(garage.now)
+        house = garage.house_w + pump(garage.now)
+        grid = max(0.0, house + car - sun - pack)
+        p = PowerReadings(solar_power=sun, grid_power=-grid, battery_power=-pack)
+        p.ev_power = car
+        p.ev_power_per_charger = {"c1": car}
+        p.calculate_derived()
+        return p, grid
+    return readings
 
 
 def _hour(**kw):
@@ -287,6 +305,61 @@ class TestASharedMeter:
         assert garage.car_kwh() == pytest.approx(on_meter, abs=1e-9)
         assert garage.car_kwh("heat_pump") == 0.0
 
+    def test_an_idle_car_leaves_the_pump_its_houses_share(self):
+        # the #1449 cascade: the pump runs while the car stands. The pump's
+        # part keeps the house's share, as on a meter of its own
+        def pack(now):
+            return 0.0 if now <= T0 + timedelta(minutes=30) else 2500.0
+
+        def pump(now):
+            return 0.0 if now <= T0 + timedelta(minutes=30) else 2000.0
+
+        def hour(cars):
+            garage = Garage(tick=0.001, every=3600, cars=cars, car_w=0.0,
+                            pack=pack, house_w=500.0)
+            garage.readings = _with_pump(garage, pump)
+            for device in garage.pumps:
+                device.tariff_meter = METER
+            garage.pumps[0].observed_power_w = lambda: pump(garage.now)
+            garage.meters = {METER: 500.0}
+            garage.shown, garage.shown_at = {}, None
+            garage.cycle()
+            for _ in range(361):
+                garage.now += timedelta(seconds=10)
+                garage.meters[METER] += pump(garage.now) * 10 / 3.6e6
+                garage.cycle()
+            return garage, sum(garage.car_kwh(d) for d in (
+                "heat_pump", "ev_c1", "meter:" + METER))
+        alone, alone_kwh = hour(("heat_pump",))
+        shared, shared_kwh = hour(("heat_pump", "ev_c1"))
+        assert alone_kwh == pytest.approx(alone.shown_kwh() / 6, abs=0.002)
+        assert shared_kwh == pytest.approx(alone_kwh, abs=1e-9)
+        assert shared.car_kwh() == 0.0
+
+    def test_the_car_and_the_pump_each_take_their_share(self):
+        # the pump (1 kW) runs in the house, the pack (1 kW) covers two
+        # thirds of the house; the car (3.7 kW) is on the grid
+        garage = Garage(tick=0.01, cars=("heat_pump", "ev_c1"), house_w=500.0,
+                        pack=lambda now: 1000.0)
+        garage.readings = _with_pump(garage, lambda now: 1000.0)
+        pump, car = garage.pumps
+        pump.tariff_meter = car.tariff_meter = METER
+        pump.observed_power_w = lambda: 1000.0
+        garage.meters = {METER: 500.0}
+        garage.shown = {}
+        garage.cycle()
+        for _ in range(360):
+            garage.now += timedelta(seconds=10)
+            garage.meters[METER] += 4700.0 * 10 / 3.6e6
+            garage.cycle()
+        on_meter = sum(garage.car_kwh(d) for d in ("heat_pump", "ev_c1",
+                                                    "meter:" + METER))
+        # the pump's kWh at the house's share (1/3), the car's all grid
+        assert on_meter == pytest.approx(
+            garage.shown_kwh() * (1.0 / 3 + 3.7) / 4.7, abs=0.003)
+        assert garage.car_kwh("heat_pump") == pytest.approx(
+            on_meter * (1.0 / 3) / (1.0 / 3 + 3.7), abs=0.003)
+
 
 @pytest.mark.unit
 class TestTheStore:
@@ -314,10 +387,11 @@ class TestTheStore:
         assert own["ev_c1"][1] == pytest.approx(own["ev_c1"][0], abs=1e-9)
         assert own["ev_c1"][2] == pytest.approx(own["ev_c1"][1] * CAR, abs=1e-9)
         assert own["ev_c1"][3] == pytest.approx(own["ev_c1"][1] * HOUSE, abs=1e-9)
+        assert own["ev_c1"][4] == 0.0   # no house load on its meter
         garage.restart()
         assert garage.calc._meter_own_flow == own
         read = garage.calc.device_meter_last["ev_c1"]
-        assert len(read["since_own"]) == 4
+        assert len(read["since_own"]) == METER_OWN_LEN
 
     def test_a_store_from_before_takes_the_house_share_once(self):
         garage = Garage(tick=0.1)
@@ -340,9 +414,11 @@ class TestTheStore:
         assert garage.car_kwh() == pytest.approx(garage.shown_kwh() - 0.1, abs=1e-6)
 
     @pytest.mark.parametrize("own", [
-        "x", [], {"ev_c1": [1.0, 2.0]}, {"ev_c1": [1.0, "a", 0.0, 0.0]},
-        {"ev_c1": [1.0, float("nan"), 0.0, 0.0]}, {"ev_c1": [-1.0, 0.0, 0.0, 0.0]},
-        {"ev_c1": "1,2,3,4"},
+        "x", [], None, {"ev_c1": [1.0, 2.0]}, {"ev_c1": [1.0, 0.5, 0.1, 0.1]},
+        {"ev_c1": [1.0, "a", 0.0, 0.0, 0.0]},
+        {"ev_c1": [1.0, float("nan"), 0.0, 0.0, 0.0]},
+        {"ev_c1": [-1.0, 0.0, 0.0, 0.0, 0.0]}, {"ev_c1": [1.0, -0.5, 0.0, 0.0, 0.0]},
+        {"ev_c1": [1.0, 0.5, 0.0, 0.0, -2.0]}, {"ev_c1": "1,2,3,4,5"},
     ])
     def test_a_damaged_record_starts_again(self, own):
         garage = Garage(tick=0.1)
@@ -356,13 +432,45 @@ class TestTheStore:
         assert fresh._meter_own_flow == {}
         assert fresh._watch_token != token
 
-    def test_sums_that_went_back_are_not_read(self):
-        # the read a step is spread from holds more grid kWh than are summed
-        # now: the step takes the house's share (all grid here), not none
+    def test_negative_prices_are_kept(self):
+        # a dynamic tariff can pay for import: the money sums go below 0
+        garage = Garage(tick=0.1)
+        with patch.object(DeviceTariffs, "booked_price", return_value=-0.05):
+            garage.cycle()
+            garage.run(600)
+            state = garage.calc.get_state()
+            assert state["meter_watch"]["own"]["ev_c1"][2] < 0.0
+            garage.restart()
+            assert garage.calc._meter_own_flow == state["meter_watch"]["own"]
+            garage.run(600)
+        assert garage.car_kwh() > 1.1
+        assert garage.car_cost() == pytest.approx(garage.car_kwh() * -0.05)
+
+    @pytest.mark.parametrize("since", [
+        [0.0, 99.0, 0.0, 0.0, 0.0],      # more grid than it used
+        [-1.0, 0.0, 0.0, 0.0, 0.0],      # a use below 0
+        [0.0, 0.0, 0.0, 0.0, -1.0],      # a house use below 0
+        [0.0, 0.0, 0.0, 0.0, 50.0],      # a house use above the sums now
+        [0.0, 0.0, 0.0, 0.0],            # a record of another length
+        "0,0,0,0,0",
+    ])
+    def test_a_damaged_read_takes_the_houses_share(self, since):
         garage = Garage(tick=0.001, every=300, pack=lambda now: 0.0)
         garage.cycle()
         garage.run(400)
-        garage.calc.device_meter_last["ev_c1"]["since_own"] = [0.0, 99.0, 0.0, 0.0]
+        garage.calc.device_meter_last["ev_c1"]["since_own"] = since
+        garage.run(800)
+        # all grid here: the house's share books it whole
+        assert garage.car_kwh() == pytest.approx(garage.shown_kwh(), abs=1e-6)
+
+    def test_sums_that_went_back_are_not_read(self):
+        # the read a step is spread from holds more than is summed now (a
+        # store that lost the sums): the step takes the house's share (all
+        # grid here), not none
+        garage = Garage(tick=0.001, every=300, pack=lambda now: 0.0)
+        garage.cycle()
+        garage.run(400)
+        garage.calc.device_meter_last["ev_c1"]["since_own"] = [50.0, 49.0, 0.0, 0.0, 0.0]
         garage.run(800)
         assert garage.car_kwh() == pytest.approx(garage.shown_kwh(), abs=1e-6)
         assert garage.car_cost() == pytest.approx(garage.car_kwh() * CAR)
