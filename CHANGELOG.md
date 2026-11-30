@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A saved car battery size shows on Devices** (#1455). The row said "not set" while SEM used it. OK on the same number saves it.
+
 # [2.3.1] — 30.11.2026
 
 ## 📦 Stable patch release
