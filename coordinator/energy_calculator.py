@@ -458,6 +458,9 @@ DEVICE_TARIFF_COST = "device_tariff_cost:"
 #: house), and that grid part at the house rate. A meter step is spread
 #: over the time since the meter last moved with these.
 METER_FLOW_KEYS = ("flow_t", "flow_gh", "flow_home", "flow_cost")
+#: (#1449) A shared meter member's grid use, kept beside its use under
+#: this prefix in ``meter_members_cum``: the meter's grid kWh split by it.
+MEMBER_GRID_USE = "grid_use:"
 CO2_KG_PER_TREE_PER_YEAR = 22  # EPA estimate
 
 
@@ -5437,10 +5440,11 @@ class EnergyCalculator:
         since the read the step is spread from (the same span the #1230
         spread prices), else since the last read.
 
-        (#1449) Its GRID use: its draw × its own grid share this cycle
-        (``grid``; a member whose place the flows saw draw nothing has 0).
-        The meter's grid kWh are split by it, so a pump on the pack beside a
-        car on the grid is given none of the car's grid kWh."""
+        (#1449) And its GRID use beside it (``MEMBER_GRID_USE`` + id): its
+        draw × its own grid share this cycle (``grid``; a member whose place
+        the flows saw draw nothing adds 0). The meter's grid kWh are split
+        by grid use, so a pump on the pack beside a car on the grid is given
+        none of the car's grid kWh (``_member_weights``)."""
         meter_id = str(e.device_id)
         if meter_id not in self.meter_members_cum:
             self.meter_members_cum[meter_id] = {}
@@ -5448,9 +5452,13 @@ class EnergyCalculator:
         before = dict(cum)
         for did, watts in e.members:
             w = _as_float(watts)
-            g = (grid or {}).get(str(did), 0.0)
-            if math.isfinite(w) and w > 0.0 and g > 0.0:
-                cum[did] = cum.get(did, 0.0) + w * g * interval_hours / 1000.0
+            if math.isfinite(w) and w > 0.0:
+                kwh = w * interval_hours / 1000.0
+                cum[did] = cum.get(did, 0.0) + kwh
+                g = (grid or {}).get(str(did), 0.0)
+                if g > 0.0:
+                    key = f"{MEMBER_GRID_USE}{did}"
+                    cum[key] = cum.get(key, 0.0) + kwh * g
             else:
                 cum.setdefault(did, 0.0)
         last = self.device_meter_last.get(e.device_id)
@@ -5460,12 +5468,24 @@ class EnergyCalculator:
 
     def _member_weights(self, meter_id: str, base: Any) -> Optional[Dict[str, float]]:
         """(#1417) Each member's use of a shared meter since ``base`` (their
-        sums at the span's start); None when there is no such start."""
+        sums at the span's start); None when there is no such start.
+
+        (#1449) Its grid use, when the members drew any from the grid over
+        that span; else its use, as before (a step booked over a span its
+        members ran on the sun is still theirs). A sum saved before #1449
+        has no grid part: it counts from 0."""
         if not isinstance(base, dict):
             return None
         cum = self.meter_members_cum.get(meter_id, {})
-        return {did: max(0.0, v - _as_float(base.get(did, 0.0)))
-                for did, v in cum.items()}
+
+        def since(key: str) -> float:
+            return max(0.0, cum.get(key, 0.0) - _as_float(base.get(key, 0.0)))
+
+        members = [did for did in cum if not did.startswith(MEMBER_GRID_USE)]
+        grid = {did: since(f"{MEMBER_GRID_USE}{did}") for did in members}
+        if sum(grid.values()) > 0.0:
+            return grid
+        return {did: since(did) for did in members}
 
     def _book_own(self, did: str, kwh: float, cost: float, today: date,
                   month_key: str, year_key: str,

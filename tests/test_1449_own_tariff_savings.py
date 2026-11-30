@@ -256,8 +256,8 @@ class TestTheReviewCases:
         assert rows.get(f"device_tariff_kwh:ev_c1_{DAY}", 0.0) == pytest.approx(7.0)
 
     def test_sums_saved_before_the_update_split_by_grid_use_after_it(self):
-        # the saved sums counted use; from now on they count grid use. Only
-        # what each added since the last read splits the step
+        # the saved sums hold use only; the grid use beside them starts at 0.
+        # Only what each added since the last read splits the step
         calc = _calc()
         mid = "meter:sensor.m"
         calc.meter_members_cum = {mid: {"heat_pump": 50.0, "ev_c1": 10.0}}
@@ -271,7 +271,28 @@ class TestTheReviewCases:
         assert rows.get(f"device_tariff_kwh:heat_pump_{DAY}", 0.0) == pytest.approx(0.0)
         assert rows.get(f"device_tariff_kwh:ev_c1_{DAY}", 0.0) == pytest.approx(7.0)
         assert calc.meter_members_cum[mid] == pytest.approx(
-            {"heat_pump": 50.0, "ev_c1": 17.0})
+            {"heat_pump": 51.0, "ev_c1": 17.0, "grid_use:ev_c1": 7.0})
+
+    def test_a_span_with_no_grid_use_splits_by_use_as_before(self):
+        # the review case: a house-only meter that reports every 300 s. Its
+        # members ran on the sun; the house drew from the grid after they
+        # stopped. The span's step is still theirs, split by use
+        calc = _calc()
+        mid = "meter:sensor.m"
+        calc.meter_members_cum = {mid: {"heat_pump": 2.0, "boiler": 1.0}}
+        weights = calc._member_weights(mid, {"heat_pump": 0.0, "boiler": 0.0})
+        assert weights == pytest.approx({"heat_pump": 2.0, "boiler": 1.0})
+        calc.meter_members_cum[mid]["grid_use:heat_pump"] = 0.5
+        assert calc._member_weights(mid, {}) == pytest.approx(
+            {"heat_pump": 0.5, "boiler": 0.0})
+
+    def test_a_restart_keeps_the_grid_use(self):
+        calc = _calc()
+        calc.meter_members_cum = {"meter:sensor.m": {"ev_c1": 7.0,
+                                                     "grid_use:ev_c1": 7.0}}
+        fresh = _calc()
+        fresh.restore_state(calc.get_state())
+        assert fresh.meter_members_cum == calc.meter_members_cum
 
     def test_a_car_reading_more_than_its_slice_books_only_its_slice(self):
         # the car reads 11 kW, its slice is 7 kW of grid; the house's 1 kW of
