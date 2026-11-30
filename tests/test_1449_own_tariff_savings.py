@@ -240,6 +240,67 @@ class TestACharger:
 
 
 @pytest.mark.unit
+class TestTheReviewCases:
+    def test_a_shared_meter_gives_each_member_its_own_grid_kwh(self):
+        # pump on the pack, car on the grid, one meter: the car's 7 kWh are
+        # the car's — split by grid use, not by use
+        calc = _calc()
+        meter = DeviceCycle("meter:sensor.m", power_w=8000.0, meter=True,
+                            meter_kwh=8.0, price=OWN,
+                            members=(("heat_pump", 1000.0), ("ev_c1", 7000.0)),
+                            chargers=(("ev_c1", "c1"),))
+        _cycle(calc, _power(battery=1000.0, grid=7000.0, chargers={"c1": 7000.0}),
+               [meter])
+        rows = calc._daily_accumulators
+        assert rows.get(f"device_tariff_kwh:heat_pump_{DAY}", 0.0) == pytest.approx(0.0)
+        assert rows.get(f"device_tariff_kwh:ev_c1_{DAY}", 0.0) == pytest.approx(7.0)
+
+    def test_a_car_reading_more_than_its_slice_books_only_its_slice(self):
+        # the car reads 11 kW, its slice is 7 kW of grid; the house's 1 kW of
+        # grid stays at the house price
+        calc = _calc()
+        _cycle(calc, _power(grid=8000.0, chargers={"c1": 7000.0}), [_car(11000.0)])
+        assert calc.get_device_tariff("ev_c1", DAY)["daily_grid_kwh"] == \
+            pytest.approx(7.0)
+        assert _cost(calc, "cost_import") == pytest.approx(7 * OWN + 1 * HOUSE)
+
+    def test_a_house_load_keeps_the_house_share_to_the_last_bit(self):
+        calc = _calc()
+        p = _power(solar=1000.0, grid=2000.0)          # share 2/3
+        share = 2000.0 / 3000.0
+        _cycle(calc, p, [_pump(1234.5)])
+        assert calc._daily_accumulators[f"device_tariff_kwh:heat_pump_{DAY}"] == \
+            1234.5 * 1.0 / 1000.0 * share
+
+    def test_the_battery_part_takes_at_most_what_the_row_counts(self):
+        calc = _calc()
+        calc._own_use_now = [(OWN, {"solar": 0.0, "battery": 2.0})]
+        assert calc._own_shift("battery", 0.5) == pytest.approx(0.5 * (OWN - HOUSE))
+        assert calc._own_shift("battery", 9.0) == pytest.approx(2.0 * (OWN - HOUSE))
+        assert calc._own_shift("solar", 9.0) == 0.0
+
+    def test_a_pack_sale_is_no_saving_of_the_pump(self):
+        # the pack sends 1 kW to the house (the pump) and sells 1 kW
+        calc = _calc()
+        p = PowerReadings(solar_power=0.0, grid_power=1000.0, battery_power=-2000.0)
+        p.calculate_derived()
+        _cycle(calc, p, [_pump(1000.0)])
+        assert _cost(calc, "cost_batt_savings") == pytest.approx(1 * OWN)
+
+    def test_a_charger_with_no_slice_of_its_own_is_in_the_house(self):
+        # car 2 has no power sensor: not in the EV sum, so inside the house
+        calc = _calc()
+        _cycle(calc, _power(solar=4000.0, chargers={"c1": 1000.0}),
+               [_car(2000.0, cid="c2")])
+        assert _cost(calc, "cost_savings") == pytest.approx(2 * HOUSE + 2 * OWN)
+
+    def test_a_charger_with_no_ev_flows_at_all_is_in_the_house(self):
+        calc = _calc()
+        _cycle(calc, _power(solar=3000.0), [_car(2000.0)])
+        assert _cost(calc, "cost_savings") == pytest.approx(1 * HOUSE + 2 * OWN)
+
+
+@pytest.mark.unit
 class TestEveryKwhOnce:
     """The oracle: each kWh an own-tariff load used is in exactly one of its
     grid booking, the solar savings or the battery savings — at its price.
@@ -276,6 +337,41 @@ class TestEveryKwhOnce:
         battery_kwh = (b_own - b_same) / (OWN - HOUSE)
         assert solar_kwh >= -1e-9 and battery_kwh >= -1e-9
         assert g_own + solar_kwh + battery_kwh == pytest.approx(watts / 1000.0, rel=1e-3)
+
+
+    @pytest.mark.parametrize("seed", range(40))
+    def test_a_pump_and_a_car_together_each_kwh_once(self, seed):
+        # both on one price; each may read more than its place drew
+        rng = random.Random(1000 + seed)
+        solar, grid, battery = (rng.choice([0.0, rng.uniform(100, 6000)])
+                                for _ in range(3))
+        if solar + grid + battery < 1000:
+            grid = 3000.0
+        car_w = (solar + grid + battery) * rng.uniform(0.2, 0.8)
+        power = _power(solar=solar, grid=grid, battery=battery,
+                       chargers={"c1": car_w})
+        house_w = power.home_consumption_power
+        pump_read = house_w * rng.uniform(0.2, 1.5)
+        car_read = car_w * rng.uniform(0.5, 1.5)
+
+        def rows(price):
+            calc = _calc()
+            flows = _cycle(calc, power, [_pump(pump_read, price=price),
+                                         _car(car_read, price=price)])
+            acc = calc._daily_accumulators
+            g = (acc.get(f"device_tariff_kwh:heat_pump_{DAY}", 0.0)
+                 + acc.get(f"device_tariff_kwh:ev_c1_{DAY}", 0.0))
+            return g, _cost(calc, "cost_savings"), _cost(calc, "cost_batt_savings"), flows
+
+        g_own, s_own, b_own, flows = rows(OWN)
+        g_same, s_same, b_same, _ = rows(HOUSE)
+        assert g_own == pytest.approx(g_same, abs=1e-9)
+        solar_kwh = (s_own - s_same) / (OWN - HOUSE)
+        battery_kwh = (b_own - b_same) / (OWN - HOUSE)
+        assert solar_kwh <= (flows.solar_to_home + flows.solar_to_ev) / 1000.0 + 1e-6
+        assert battery_kwh <= (flows.battery_to_home + flows.battery_to_ev) / 1000.0 + 1e-6
+        used = (min(pump_read, house_w) + min(car_read, car_w)) / 1000.0
+        assert g_own + solar_kwh + battery_kwh == pytest.approx(used, rel=1e-3)
 
 
 @pytest.mark.unit
