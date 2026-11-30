@@ -4797,6 +4797,8 @@ async def _async_register_services(
         """(#1085 Part B) One-off: this device only, for this many
         minutes — then it's gone, even across a restart."""
         try:
+            if call.data.get("user_now"):
+                coordinator.leave_untimed_now(call.data["device_id"])    # (#1424)
             coordinator.set_plan_override(
                 call.data["device_id"], call.data["action"],
                 call.data["minutes"], call.data.get("value"),
@@ -6785,12 +6787,25 @@ async def _async_register_phase_services(
             # voice intents use. It is NOT stored as the untimed always_max
             # (that is the old name's "until full" and stays what it was).
             _now_ids: list[str] = []
+            _end_ids: list[str] = []
             _incoming = []
             for _c in options["ev_chargers"]:
                 if (isinstance(_c, dict) and _c.get("id")
                         and str(_c.get("charge_mode") or "") == "now"):
                     _now_ids.append(str(_c["id"]))
                     _c = {k: v for k, v in _c.items() if k != "charge_mode"}
+                    # (#1424) a timed Now from the untimed one ("until
+                    # full", stored always_max) gives the strategy back, in
+                    # THIS write, so the merge below cannot put it back.
+                    _was = next((e for e in existing_list if isinstance(e, dict)
+                                 and str(e.get("id")) == str(_c["id"])), None)
+                    if _was and str(_was.get("charge_mode") or "") == "always_max":
+                        from .consts.ev_charge_modes import battery_help_of, strategy_for
+                        _c = {**_c, "charge_mode": strategy_for(
+                            "sun_tariff", battery_help_of(_was))}
+                elif (isinstance(_c, dict) and _c.get("id")
+                        and isinstance(_c.get("charge_mode"), str)):
+                    _end_ids.append(str(_c["id"]))     # any other mode ends a timed Now
                 _incoming.append(_c)
             options = {
                 **options,
@@ -6815,7 +6830,17 @@ async def _async_register_phase_services(
                         translation_key="set_option_no_entry",
                     )
                 for _cid in _now_ids:
-                    _coord.start_user_now(_cid)
+                    # the strategy was handed back in this same write above
+                    _coord.start_user_now(_cid, hand_back=False)
+            # (#1424) the same rule as the mode select: a mode other than Now
+            # ends a running timed Now, so "until full" is not masked by it
+            _coord2 = getattr(target_entry, "runtime_data", None)
+            if _end_ids and _coord2 is not None and hasattr(_coord2, "clear_plan_override"):
+                _po2 = getattr(_coord2, "_plan_overrides", None) or {}
+                for _cid in _end_ids:
+                    _rec = _po2.get(_cid)
+                    if _rec is not None and getattr(_rec, "action", "") == "force":
+                        _coord2.clear_plan_override(_cid)
 
         # (#1204) The Config card sends one battery's edit of a per-battery
         # list, by its place in the battery order the card read. It goes to

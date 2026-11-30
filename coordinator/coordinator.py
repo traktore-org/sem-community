@@ -12965,7 +12965,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return max(1, min(self.NOW_AUTO_MAX_MINUTES, minutes))
 
     def start_user_now(self, cid: str, minutes: Optional[int] = None, *,
-                       fixed_end: bool = False) -> int:
+                       fixed_end: bool = False, hand_back: bool = True) -> int:
         """(#1381 S11, #1430) THE one way a user's own Now starts: the plan
         override "force", marked as the user's (it lifts a standing Off or a
         pause until it ends). The mode select, ``set_option`` with
@@ -12973,10 +12973,33 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         word ends the same way on every route. ``minutes`` None = the
         automatic end (``now_minutes_for``); a number is a time the user
         chose. Returns the minutes used."""
+        # (#1424) A timed Now on a charger that holds the untimed Now
+        # ("until full", the stored ``always_max``) would never end: the
+        # strategy stays after the timer. Hand the strategy back first.
+        if hand_back:
+            SEMCoordinator.leave_untimed_now(self, cid)
         used = self.now_minutes_for(cid) if minutes is None else int(minutes)
         self.set_plan_override(cid, "force", used, user_now=True,
                                fixed_end=fixed_end)
         return used
+
+    def leave_untimed_now(self, cid: str) -> bool:
+        """(#1424) End the untimed Now ("until full", stored ``always_max``)
+        by storing Sun + tariff, with this charger's own battery-help
+        switch. Anything else stored is left alone. True when it changed."""
+        from ..consts.ev_charge_modes import battery_help_of, strategy_for
+        conf = getattr(self, "config", None)
+        cfg = next((c for c in ((conf.get("ev_chargers") if isinstance(conf, dict) else None) or [])
+                    if isinstance(c, dict) and str(c.get("id")) == str(cid)), None)
+        entry = getattr(self, "config_entry", None)
+        if not cfg or entry is None or str(cfg.get("charge_mode") or "") != "always_max":
+            return False
+        from .. import persist_per_charger_option
+        persist_per_charger_option(
+            self.hass, entry, self, cid, "charge_mode",
+            strategy_for("sun_tariff", battery_help_of(cfg)))
+        _LOGGER.info("Charger %s: left the untimed Now for a timed one", cid)
+        return True
 
     def _now_follow_car(self, cid: str, car_absent: Optional[bool]) -> None:
         """(#1381 D22/D30) A charger force waits for its car, then ends when

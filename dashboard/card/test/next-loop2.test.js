@@ -376,6 +376,58 @@ test('11: each of the four car modes writes that charger\'s own select, on a hom
     }
 });
 
+// ── the three "Now ends" buttons never send a name the mode select refuses (#1424) ──
+test('11b: Now until plan / a time / full send only values the charger accepts', () => {
+    const MODES = ['off', 'sun', 'sun_tariff', 'now'];
+    const cid = 'goe';
+    const modeId = `select.sem_charger_${cid}_charge_mode`;
+    const st = { 'switch.sem_observer_mode': S('off'), 'sensor.sem_charging_state': S('idle'),
+        [modeId]: S('now', { options: MODES, strategy: 'always_max' }), [`sensor.sem_charger_${cid}_power`]: S(0, { charger_name: 'Go-e' }) };
+    const el = mount('sem-next-devices-card', st);
+    el._chargers = [cid];
+    el._freezeEntity = () => {};
+    let ends = null;
+    el._seg = (items, key, onChange) => { if (items.some((i) => i.key === 'full')) ends = { items, onChange }; return null; };
+    chargerBody(el, { cid, type: 'charger' });
+    assert.ok(ends, 'the Now end buttons are drawn');
+    assert.deepEqual(ends.items.map((i) => i.key).sort(), ['block', 'full', 'time']);
+    for (const key of ['block', 'full']) {
+        el.__calls = [];
+        ends.onChange(key);
+        for (const c of writes_(el)) {
+            if (c[0] === 'select' && c[1] === 'select_option') {
+                assert.ok(MODES.includes(c[2].option), `${key}: the select refuses "${c[2].option}"`);
+            }
+        }
+    }
+    // full = the untimed Now, written through the option service (the stored name), never the select
+    el.__calls = [];
+    ends.onChange('full');
+    const full = writes_(el);
+    assert.equal(full.length >= 1 && full.every((c) => !(c[0] === 'select')), true);
+    const opt = full.find((c) => c[1] === 'set_option');
+    assert.deepEqual(opt && opt[2], { options: { ev_chargers: [{ id: cid, charge_mode: 'always_max' }] } });
+    // until plan = a timed Now through the same service, which starts it on the server
+    el.__calls = [];
+    ends.onChange('block');
+    const blk = writes_(el).find((c) => c[1] === 'set_option');
+    assert.deepEqual(blk && blk[2], { options: { ev_chargers: [{ id: cid, charge_mode: 'now' }] } });
+});
+
+test('11c: no card source sends a stored strategy name to the charge mode select', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const legacy = ['always_max', 'solar_only', 'min_plus_solar', 'solar_plus_cheap', 'solar_plus_battery'];
+    const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
+    const bad = [];
+    for (const f of walk(new URL('../src', import.meta.url).pathname).filter((x) => x.endsWith('.js'))) {
+        readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+            if (/_selectOption\(/.test(line) && legacy.some((n) => line.includes("'" + n + "'"))) bad.push(`${f}:${i + 1}`);
+        });
+    }
+    assert.deepEqual(bad, [], 'the charge mode select takes sun, sun_tariff, now, off');
+});
+
 // ── 7–9 and the small ones ──
 test('7: the Now power figure is on the bar once; the lists and "Why now" print no second copy', () => {
     const st = { 'sensor.sem_grid_power': S(-900, { unit_of_measurement: 'W' }), 'sensor.sem_solar_power': S(0, { unit_of_measurement: 'W' }),
