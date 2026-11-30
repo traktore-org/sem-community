@@ -12977,7 +12977,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # ("until full", the stored ``always_max``) would never end: the
         # strategy stays after the timer. Hand the strategy back first.
         if hand_back:
-            self.leave_untimed_now(cid)
+            SEMCoordinator.leave_untimed_now(self, cid)
         used = self.now_minutes_for(cid) if minutes is None else int(minutes)
         self.set_plan_override(cid, "force", used, user_now=True,
                                fixed_end=fixed_end)
