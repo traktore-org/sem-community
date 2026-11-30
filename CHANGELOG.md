@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.3.1] — 30.11.2026
+
+## 📦 Stable patch release
+
+_Fixes and one return since [2.3.0](https://github.com/traktore-org/sem-community/releases/tag/v2.3.0)_
+
 - 🐛 **Now: "Until full" works again** (#1453). The card sent a name the mode select refuses. The three ends now start and stop the timer correctly.
 - 🚀 **The Power now panel shows the illustrated power flow again** (#1452). Tap the bar and choose Flow: panels, house, battery, grid and car.
 

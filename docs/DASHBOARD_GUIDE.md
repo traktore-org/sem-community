@@ -43,7 +43,7 @@ What SEM is doing right now, and why.
 
 - **Setup checklist**: at the top until setup is done. See [sem-setup-checklist-card](#sem-setup-checklist-card).
 - **Power flow**: sources above, uses below. Tap for the numbers. The panel that
-  opens has **List** and **Diagram**. The list names each source and today's kWh.
+  opens has **List** and **Flow**. The list names each source and today's kWh.
   The diagram is the illustrated flow: panels, house, battery, grid and car
   ([sem-system-diagram-card](#sem-system-diagram-card)). SEM keeps your choice in
   this browser.
@@ -189,7 +189,7 @@ It appears when **simulation tab** is on, under **System > All settings**.
 The illustrated power flow: drawn solar panels, house, battery, grid pole and
 car charger, with animated sparks along each path and a sun that moves with the
 time of day. It sits in the **Power now** panel of **Now**: tap the bar, then
-choose **Diagram**. **List** stays the default and SEM keeps your choice in this
+choose **Flow**. **List** stays the default and SEM keeps your choice in this
 browser.
 
 - A line moves only while power flows, toward where it goes.
