@@ -167,7 +167,10 @@ grid ── main meter ──┬── house            (house price)
 - **Where a device's kWh came from:** a heat pump shares the house's
   sources; a charger has its car's own (grid, sun, battery). Its grid kWh
   are booked at its price. Its sun and battery kWh count in the savings at
-  its price too, not the house's (#1449).
+  its price too, not the house's (#1449). A charger's meter step spread
+  over time takes the car's own share over that time (#1450). A step over
+  time SEM was down takes the share of all the house used then: SEM saw no
+  flows of its own in that time.
 - **Name the meter a device is directly behind.** Meters inside meters
   (a sub-meter behind the cascade meter, each named by different devices)
   are not supported: the inner meter's kWh would also count on the outer

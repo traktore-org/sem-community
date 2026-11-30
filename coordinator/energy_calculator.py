@@ -458,6 +458,11 @@ DEVICE_TARIFF_COST = "device_tariff_cost:"
 #: house), and that grid part at the house rate. A meter step is spread
 #: over the time since the meter last moved with these.
 METER_FLOW_KEYS = ("flow_t", "flow_gh", "flow_home", "flow_cost")
+#: (#1450) An own meter's own split, summed every cycle it is staged: its
+#: chargers' use (kWh by their draw, where the flows saw it), their grid kWh
+#: (that use × their own grid share), those at the meter's price and at the
+#: house rate, and its house loads' use. A step is spread with these.
+METER_OWN_LEN = 5
 #: (#1449) A shared meter member's grid use, kept beside its use under
 #: this prefix in ``meter_members_cum``: the meter's grid kWh split by it.
 MEMBER_GRID_USE = "grid_use:"
@@ -582,6 +587,9 @@ class EnergyCalculator:
         #: house's grid kWh then, those kWh at its own price], summed (its
         #: read's ``dev_t`` and ``since_dev`` are read against them)
         self._meter_dev_flow: Dict[str, List[float]] = {}
+        #: (#1450) device id → its own split, summed (``METER_OWN_LEN``; its
+        #: read's ``since_own`` is read against it)
+        self._meter_own_flow: Dict[str, List[float]] = {}
         #: (#812) this cycle's own-tariff devices, staged by the coordinator
         self._device_tariff_cycle: list = []
         #: (#1449) this cycle's own-tariff use by source, ``_own_use``'s
@@ -5173,6 +5181,8 @@ class EnergyCalculator:
         self._meter_staged = {e.device_id for e in entries if e.meter}
         for e in entries:
             used = 0.0
+            # (#1449) its grid share, cut draw and members' grid shares
+            mine = own_split.get(e.device_id)
             if e.meter:   # its time on its meter, its price over the flows
                 dev = self._meter_dev_flow.get(e.device_id)
                 if dev is None:   # SEM's load id, not a registry device_id
@@ -5182,8 +5192,8 @@ class EnergyCalculator:
                     dev[0] += interval_hours * 3600.0
                     dev[1] += grid_kwh
                     dev[2] += grid_kwh * own
-            # (#1449) its grid share, cut draw and members' grid shares
-            mine = own_split.get(e.device_id)
+                    self._add_own_flow(e.device_id, mine, interval_hours,
+                                       own, house_rate)
             if e.members:   # (#1417) a shared meter: what each member used
                 self._note_members(e, interval_hours,
                                    mine[2] if mine is not None else {})
@@ -5193,7 +5203,8 @@ class EnergyCalculator:
                 start = self._watched_start(last, e.baseline, dev)
                 if step > 0.0 and start is not None:
                     spread.append((e, start, dev[1] - float(last["since_dev_gh"]),
-                                   dev[2] - float(last["since_dev"])))
+                                   dev[2] - float(last["since_dev"]),
+                                   self._own_since(last, e.device_id)))
                 elif step > 0.0 and self._off_own_meter(last, dev, e.device_id):
                     # SEM watched while it was not on its own meter: it was
                     # booked by its draw then, or was the house's
@@ -5247,8 +5258,12 @@ class EnergyCalculator:
         "battery": kWh})`` per device with a price of its own, what the
         savings rows value at that price. ``split``: per entry that drew
         where the flows saw it, ``(grid share, cut draw W, {member: grid
-        share})`` — the share weighed by its loads' draw, what the import
-        booking takes of its use; an entry not in it keeps the house's.
+        share}, (car W, their grid W, house W))`` — the share weighed by its
+        loads' draw, what the import booking takes of its use; an entry not
+        in it keeps the house's. (#1450) The last: the cut draw of its loads
+        on a car's own slice, that × their grid share, and the cut draw of
+        its loads in the house — what a step spread over time is split by
+        (``_add_own_flow``).
         """
         from .device_tariff import use_sources
         per = getattr(power_flows, "per_charger", None) or {}
@@ -5282,16 +5297,20 @@ class EnergyCalculator:
             if w <= 0.0 or draw <= 0.0:
                 continue
             cut = w * min(1.0, draw / asked[place])
-            seen, grid, cut_w, members = rows.get(e.device_id, (0.0, 0.0, 0.0, {}))
+            seen, grid, cut_w, members, by = rows.get(
+                e.device_id, (0.0, 0.0, 0.0, {}, (0.0, 0.0, 0.0)))
             members[did] = part["grid"]
+            by = ((by[0] + cut, by[1] + cut * part["grid"], by[2]) if place
+                  else (by[0], by[1], by[2] + cut))
             rows[e.device_id] = (seen + w, grid + w * part["grid"], cut_w + cut,
-                                 members)
+                                 members, by)
             if _finite(e.price):   # None = the house rate: nothing moves
                 kwh = cut * interval_hours / 1000.0
                 uses.append((float(e.price),
                              {k: kwh * part[k] for k in ("solar", "battery")}))
-        split = {did: (grid / seen, cut_w, members)
-                 for did, (seen, grid, cut_w, members) in rows.items() if seen > 0.0}
+        split = {did: (grid / seen, cut_w, members, by)
+                 for did, (seen, grid, cut_w, members, by) in rows.items()
+                 if seen > 0.0}
         return uses, split
 
     def _own_shift(self, source: str, row_kwh: float) -> float:
@@ -5323,6 +5342,46 @@ class EnergyCalculator:
         flow["flow_gh"] += share * home
         flow["flow_cost"] += share * home * house_rate
         return share * home
+
+    def _add_own_flow(self, did: str, mine: Optional[tuple],
+                      interval_hours: float, own: float, house_rate: float
+                      ) -> None:
+        """(#1450) Add this cycle to an own meter's own split
+        (``_meter_own_flow``, ``METER_OWN_LEN``) from ``_own_use``: its
+        chargers' use on their own slice, their grid kWh, those at its price
+        and at the house rate, and its house loads' use. A cycle in which
+        the flows saw it draw nothing adds nothing."""
+        sums = self._meter_own_flow.get(did)
+        if sums is None:   # SEM's load id, not a registry device_id
+            sums = self._meter_own_flow[did] = [0.0] * METER_OWN_LEN
+        if mine is None:
+            return
+        car_w, grid_w, house_w = (max(0.0, float(v)) for v in mine[3])
+        to_kwh = interval_hours / 1000.0
+        grid = min(grid_w, car_w) * to_kwh
+        add = (car_w * to_kwh, grid, grid * own, grid * house_rate,
+               house_w * to_kwh)
+        if all(math.isfinite(v) for v in add):
+            for i, v in enumerate(add):
+                sums[i] += v
+
+    def _own_since(self, last: Any, did: str) -> Optional[List[float]]:
+        """(#1450) What an own meter's own split added since the read its
+        step is spread from (``since_own``); None when that read has none
+        (a store from before), a use or grid sum below 0 or the grid above
+        the use, or the sums went back."""
+        since = last.get("since_own") if isinstance(last, dict) else None
+        sums = self._meter_own_flow.get(did)
+        if (sums is None or not isinstance(since, list)
+                or len(since) != METER_OWN_LEN
+                or not all(_finite(v) for v in since)
+                or min(since[0], since[1], since[4]) < 0.0
+                or since[1] > since[0] + 1e-9):
+            return None
+        d = [a - float(b) for a, b in zip(sums, since, strict=True)]
+        if min(d[0], d[1], d[4]) < -1e-9 or d[1] > d[0] + 1e-9:
+            return None
+        return d
 
     def _watched_start(self, last: Any, baseline: Dict[str, Any],
                        dev: List[float]) -> Optional[Dict[str, Any]]:
@@ -5372,7 +5431,8 @@ class EnergyCalculator:
         from — where it moved, while this run still watches from there; else
         this read. ``dev_t``: the device's time on its meter at this read;
         ``since_dev_t``, ``since_dev_gh``, ``since_dev``: its
-        ``_meter_dev_flow`` at the read a step is spread from."""
+        ``_meter_dev_flow`` at the read a step is spread from; (#1450)
+        ``since_own`` its ``_meter_own_flow`` then."""
         read = dict(entry.baseline)
         same = (step <= 0.0 and isinstance(last, dict)
                 and last.get("entity") == read.get("entity")
@@ -5380,13 +5440,16 @@ class EnergyCalculator:
         read["moved"] = (last.get("moved") or last.get("at")) if same else read.get("at")
         read["dev_t"] = dev[0]
         read["known_t"] = self._known_s.get(entry.device_id, 0.0)   # (#1293)
+        own = self._meter_own_flow.get(entry.device_id)
         if same and start is not None:
             read["since"], read["since_rows"] = last["since"], start
             for key in ("since_dev_t", "since_dev_gh", "since_dev"):
                 read[key] = last[key]
+            read["since_own"] = last.get("since_own")   # (#1450)
         else:
             read["since"], read["since_rows"] = read.get("at"), None
             read["since_dev_t"], read["since_dev_gh"], read["since_dev"] = dev
+            read["since_own"] = list(own) if own is not None else None
         if entry.members:   # (#1417) the members' use at this read / at since
             cum = dict(self.meter_members_cum.get(entry.device_id, {}))
             read["members_read"] = cum
@@ -5407,16 +5470,32 @@ class EnergyCalculator:
         hold use from before that time too, so the steps of one cycle take
         at most the day's import no device took (in proportion), not the
         import of their own time.
+
+        (#1450) The part of the step its chargers used on their own slice
+        of the flows takes THEIR grid share over that time, as the cycle's
+        booking does (#1449): their grid kWh over their use, both from its
+        own split (what ``_own_since`` returns). That part is their use
+        over the use of all its loads the flows saw. Its price and the house
+        rate are weighed by their grid kWh. The rest — a house load, a
+        charger the flows never saw draw — keeps the house's share.
         """
         flow = self._meter_flow
         plans = []
-        for e, start, d_own, d_own_cost in steps:
+        for e, start, d_own, d_own_cost, own_split in steps:
+            step = max(0.0, float(e.meter_kwh))
+            car = 0.0   # (#1450) its chargers' part of the step
+            if own_split is not None and own_split[0] > 0.0:
+                d_use, d_grid, d_grid_own, d_grid_house, d_house = own_split
+                car = d_use / (d_use + d_house)
+                if d_grid > 0.0:   # else the sun or the pack carried it
+                    plans.append((e, step * car * min(1.0, d_grid / d_use),
+                                  d_grid_house / d_grid, d_grid_own / d_grid))
             d_gh = flow["flow_gh"] - float(start["flow_gh"])
             d_home = flow["flow_home"] - float(start["flow_home"])
-            if d_gh <= 0.0 or d_home <= 0.0:
+            if car >= 1.0 or d_gh <= 0.0 or d_home <= 0.0:
                 continue
             house = (flow["flow_cost"] - float(start["flow_cost"])) / d_gh
-            want = max(0.0, float(e.meter_kwh)) * min(1.0, d_gh / d_home)
+            want = step * (1.0 - car) * min(1.0, d_gh / d_home)
             # its own price over the cycles it was staged in
             own = d_own_cost / d_own if d_own > 0.0 else house
             plans.append((e, want, house, own))
@@ -5562,10 +5641,13 @@ class EnergyCalculator:
         self._seen_s = 0.0
         self._meter_flow = dict.fromkeys(METER_FLOW_KEYS, 0.0)
         self._meter_dev_flow, self._known_s = {}, {}
+        self._meter_own_flow = {}
         if not isinstance(record, dict):
             return
         token, seen = record.get("token"), record.get("seen")
         flow, dev, known = record.get("flow"), record.get("dev"), record.get("known")
+        # (#1450) a store from before has no own split: it starts from 0
+        own = record.get("own", {})
         if (not isinstance(token, str) or not token
                 or not _finite(seen) or seen < 0.0
                 or not isinstance(flow, dict)
@@ -5576,7 +5658,12 @@ class EnergyCalculator:
                            and all(_finite(x) for x in v) and v[0] >= 0.0
                            for v in dev.values())
                 or not isinstance(known, dict)
-                or not all(_finite(v) and v >= 0.0 for v in known.values())):
+                or not all(_finite(v) and v >= 0.0 for v in known.values())
+                or not isinstance(own, dict)
+                or not all(isinstance(v, list) and len(v) == METER_OWN_LEN
+                           and all(_finite(x) for x in v)
+                           and min(v[0], v[1], v[4]) >= 0.0
+                           for v in own.values())):
             return
         self._watch_token = token
         self._seen_s = float(seen)
@@ -5586,6 +5673,9 @@ class EnergyCalculator:
             if str(did) in self.device_meter_last}
         self._known_s = {str(did): float(v) for did, v in known.items()
                          if str(did) in self.device_meter_last}
+        self._meter_own_flow = {
+            str(did): [float(x) for x in v] for did, v in own.items()
+            if str(did) in self.device_meter_last}
 
     def _meter_rows(self, today: date) -> Dict[str, Any]:
         """(#1228) The house rows a meter step's span is read against: the
@@ -6467,6 +6557,8 @@ class EnergyCalculator:
                 "token": self._watch_token, "seen": self._seen_s,
                 "flow": dict(self._meter_flow),
                 "dev": {did: list(v) for did, v in self._meter_dev_flow.items()},
+                # (#1450) each own meter's own split
+                "own": {did: list(v) for did, v in self._meter_own_flow.items()},
                 "known": {did: v for did, v in self._known_s.items()
                           if did in self.device_meter_last},
             },
