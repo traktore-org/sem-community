@@ -219,8 +219,9 @@ def use_sources(power: Any, flows: Any, charger_id: str = ""
     A load in the house shares the house's sources: ``*_to_home`` over the
     house's use (the share ``grid_share`` has always given). A charger has
     its own: its ``per_charger`` slice, or — when the flows have no slice
-    per charger — the EV flows. A charger without a slice in a split that
-    has them drew nothing the split saw. No flows = no split (0 W).
+    per charger — the EV flows. A charger id with no slice in a split that
+    has them is 0 W here; the caller decides where it drew (the booking
+    reads it inside the house). No flows = no split (0 W).
 
     The import booking reads the grid share; the savings read the solar
     and the battery share. So each kWh the load used is in one of the
