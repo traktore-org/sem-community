@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 🐛 **A charger on its own tariff prices its sessions at that tariff** (#1417). The car's cost on the Money tab used the house price.
 - 🐛 **Sun and battery used by a device on its own tariff save that tariff, not the house price** (#1449). Savings and payback read too high.
+- 🐛 **A charger meter that moves in steps prices its grid kWh at its own tariff** (#1450). At night they took the house price.
 
 # [2.3.0] — 30.11.2026
 
