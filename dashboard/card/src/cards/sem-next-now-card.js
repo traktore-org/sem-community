@@ -34,6 +34,7 @@ import { resolveChargerSoc } from '../util/charger-soc.js';
 import { chargerAmps } from '../util/charger-amps.js';
 import { loadKind, runningNow, switchStateOf } from '../util/next-devices.js';
 import './sem-setup-checklist-card.js';
+import './sem-system-diagram-card.js';
 
 const IDS = [
     'sensor.sem_solar_power', 'sensor.sem_grid_power', 'sensor.sem_battery_power', 'sensor.sem_battery_soc',
@@ -62,6 +63,8 @@ const FORECAST_EVERY_MS = 30 * 60 * 1000;
 const TICK_MS = 10 * 1000;
 const HINT_KEY = 'sem_next_hint_v1';
 const IO_KEY = 'sem_next_io_v1';
+/** (#1452) Which view of the Power-now panel this viewer last chose: 'list' (default) or 'flow'. */
+const VIEW_KEY = 'sem_next_io_view_v1';
 
 /** HA weather conditions → icon + the classic card's label key. */
 const WEATHER = {
@@ -105,6 +108,12 @@ function writeLocal(key, value) {
     try { window.localStorage.setItem(key, value); } catch (e) { /* private window: nothing kept */ }
 }
 
+/** (#1452) The panel's view from what the browser kept: only a known view leaves the list. */
+export const IO_VIEWS = ['list', 'flow'];
+export function ioView(saved) {
+    return IO_VIEWS.includes(saved) ? saved : 'list';
+}
+
 const nowCss = css`
     .hintrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .io .hd .k { font-weight: 600; }
@@ -121,6 +130,9 @@ const nowCss = css`
     .mix .ml i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
     .pstrip { margin-top: 10px; }
     .pstrip svg { display: block; width: 100%; height: auto; }
+    .io > .iov, .io > .fd, .io > .help { grid-column: 1 / -1; }
+    .iov { margin-bottom: 8px; }
+    .fd { width: 100%; max-width: 720px; margin: 8px auto 12px; }
     .devrow { display: flex; flex-wrap: wrap; gap: 8px; }
     .devrow .chip { cursor: pointer; border: 1px solid var(--n-line); }
 `;
@@ -131,12 +143,13 @@ const NEXT_LABEL = { plan_battery_empty: 'next_battery_reserve_reached', plan_so
 class SEMNextNowCard extends SEMNextBase {
     static get styles() { return [nextCss, nowCss]; }
     static get properties() {
-        return { _house: { state: true }, _io: { state: true }, _hint: { state: true }, _hist: { state: true }, _fc: { state: true }, _tick: { state: true } };
+        return { _house: { state: true }, _io: { state: true }, _view: { state: true }, _hint: { state: true }, _hist: { state: true }, _fc: { state: true }, _tick: { state: true } };
     }
 
     constructor() {
         super();
         this._io = readLocal(IO_KEY) !== '0';
+        this._view = ioView(readLocal(VIEW_KEY));
         this._house = false;
         this._hint = readLocal(HINT_KEY) !== '1';
         this._hist = null;
@@ -446,6 +459,23 @@ class SEMNextNowCard extends SEMNextBase {
         return [this._t('next_bar_aria'), ...bar.sources.map((s) => this._barName(s)), '→', ...bar.sinks.map((s) => this._barName(s))].join(', ');
     }
 
+    /**
+     * (#1452) The Flow view of the Power-now panel: the illustrated power
+     * flow the old Home tab had (house, inverter, battery, grid, car). One
+     * element for the life of this card, so the flow's animation and its
+     * numbers are not rebuilt on every render.
+     */
+    _flowView() {
+        if (!this._flowEl) {
+            const Card = customElements.get('sem-system-diagram-card');
+            if (!Card) return html`<p class="help">${this._t('next_lead_unknown')}</p>`;
+            this._flowEl = new Card();
+            this._flowEl.setConfig({ type: 'custom:sem-system-diagram-card', entity_prefix: 'sensor.sem_' });
+        }
+        this._flowEl.hass = this._hass;
+        return html`<div class="fd">${this._flowEl}</div>`;
+    }
+
     /** (#1321) Where the power comes from now, in percent — always shown, not folded. */
     _mixLine(bar) {
         const mix = sourceMix(bar);
@@ -593,7 +623,12 @@ class SEMNextNowCard extends SEMNextBase {
         }
         // (#1321) the power figure is on the bar; the columns only name their side
         const head = (label) => html`<div class="row hd"><div class="k">${label}</div></div>`;
+        const pick = (v) => { this._view = ioView(v); writeLocal(VIEW_KEY, this._view); };
+        const toggle = html`<div class="iov">${this._seg([{ key: 'list', label: this._t('next_view_list') },
+            { key: 'flow', label: this._t('next_view_flow') }], this._view, pick, { small: true })}</div>`;
+        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>`;
         return html`<div class="io">
+            ${toggle}
             <div class="rows">${head(this._t('next_in_title'))}${ins}</div>
             <div class="rows">${head(this._t('next_out_title'))}${outs}</div>
         </div>`;

@@ -13,6 +13,8 @@ import './cards/sem-next-insights-card.js';
 import './cards/sem-next-system-card.js';
 import './cards/sem-setup-checklist-card.js';
 import './cards/sem-simulation-card.js';
+// The illustrated power flow, shown in the Power now panel's Diagram view (#1452)
+import './cards/sem-system-diagram-card.js';
 
 // Tags of removed cards: a small notice instead of a red error card
 import './cards/sem-retired-card.js';

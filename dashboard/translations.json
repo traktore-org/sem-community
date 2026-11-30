@@ -2586,7 +2586,9 @@
     "why_reason_charger_thin_sun_later": "Slunce plus síť teď nestojí méně než nabíjení později, proto auto čeká.",
     "why_reason_charger_thin_sun_peak": "Dům je na svém limitu výkonu, proto auto teď nenabíjí ze slunce plus sítě.",
     "why_reason_charger_thin_sun_unknown": "SEM nemůže přečíst cenu nebo předpověď, proto auto teď nenabíjí ze slunce plus sítě.",
-    "why_reason_charger_thin_sun_sun_later": "Později dnes bude víc slunce a nabije auto, proto čeká."
+    "why_reason_charger_thin_sun_sun_later": "Později dnes bude víc slunce a nabije auto, proto čeká.",
+    "next_view_list": "Seznam",
+    "next_view_flow": "Tok"
   },
   "da": {
     "/year": "/år",
@@ -5175,7 +5177,9 @@
     "why_reason_charger_thin_sun_later": "Sol plus net koster ikke mindre nu end at lade senere, så bilen venter.",
     "why_reason_charger_thin_sun_peak": "Huset er ved sin effektgrænse, så bilen lader ikke på sol plus net nu.",
     "why_reason_charger_thin_sun_unknown": "SEM kan ikke læse en pris eller prognosen, så bilen lader ikke på sol plus net nu.",
-    "why_reason_charger_thin_sun_sun_later": "Senere i dag kommer der mere sol, som lader bilen, så den venter."
+    "why_reason_charger_thin_sun_sun_later": "Senere i dag kommer der mere sol, som lader bilen, så den venter.",
+    "next_view_list": "Liste",
+    "next_view_flow": "Flow"
   },
   "de": {
     "/year": "/Jahr",
@@ -7764,7 +7768,9 @@
     "why_reason_charger_thin_sun_later": "Sonne plus Netz kostet jetzt nicht weniger als später laden, darum wartet das Auto.",
     "why_reason_charger_thin_sun_peak": "Das Haus ist an seinem Leistungslimit, darum lädt das Auto jetzt nicht mit Sonne plus Netz.",
     "why_reason_charger_thin_sun_unknown": "SEM kann einen Preis oder die Prognose nicht lesen, darum lädt das Auto jetzt nicht mit Sonne plus Netz.",
-    "why_reason_charger_thin_sun_sun_later": "Später am Tag kommt mehr Sonne und lädt das Auto, darum wartet es."
+    "why_reason_charger_thin_sun_sun_later": "Später am Tag kommt mehr Sonne und lädt das Auto, darum wartet es.",
+    "next_view_list": "Liste",
+    "next_view_flow": "Fluss"
   },
   "en": {
     "/year": "/year",
@@ -10353,7 +10359,9 @@
     "why_reason_charger_thin_sun_later": "Sun plus grid now does not cost less than charging later, so the car waits.",
     "why_reason_charger_thin_sun_peak": "The house is at its power limit, so the car does not use sun plus grid now.",
     "why_reason_charger_thin_sun_unknown": "SEM cannot read a price or the forecast, so the car does not use sun plus grid now.",
-    "why_reason_charger_thin_sun_sun_later": "More sun later today will charge the car, so it waits."
+    "why_reason_charger_thin_sun_sun_later": "More sun later today will charge the car, so it waits.",
+    "next_view_list": "List",
+    "next_view_flow": "Flow"
   },
   "es": {
     "/year": "/año",
@@ -12942,7 +12950,9 @@
     "why_reason_charger_thin_sun_later": "Sol más red no cuesta menos ahora que cargar después, así que el coche espera.",
     "why_reason_charger_thin_sun_peak": "La casa está en su límite de potencia, así que el coche no carga ahora con sol más red.",
     "why_reason_charger_thin_sun_unknown": "SEM no puede leer un precio o la previsión, así que el coche no carga ahora con sol más red.",
-    "why_reason_charger_thin_sun_sun_later": "Más tarde hoy habrá más sol para cargar el coche, así que espera."
+    "why_reason_charger_thin_sun_sun_later": "Más tarde hoy habrá más sol para cargar el coche, así que espera.",
+    "next_view_list": "Lista",
+    "next_view_flow": "Flujo"
   },
   "fi": {
     "/year": "/vuosi",
@@ -15531,7 +15541,9 @@
     "why_reason_charger_thin_sun_later": "Aurinko ja verkko yhdessä eivät nyt maksa vähemmän kuin lataus myöhemmin, joten auto odottaa.",
     "why_reason_charger_thin_sun_peak": "Talo on tehorajallaan, joten auto ei nyt lataudu auringolla ja verkolla.",
     "why_reason_charger_thin_sun_unknown": "SEM ei voi lukea hintaa tai ennustetta, joten auto ei nyt lataudu auringolla ja verkolla.",
-    "why_reason_charger_thin_sun_sun_later": "Myöhemmin tänään aurinkoa on enemmän ja se lataa auton, joten auto odottaa."
+    "why_reason_charger_thin_sun_sun_later": "Myöhemmin tänään aurinkoa on enemmän ja se lataa auton, joten auto odottaa.",
+    "next_view_list": "Lista",
+    "next_view_flow": "Virtaus"
   },
   "fr": {
     "/year": "/an",
@@ -18120,7 +18132,9 @@
     "why_reason_charger_thin_sun_later": "Soleil plus réseau ne coûte pas moins maintenant que charger plus tard, donc la voiture attend.",
     "why_reason_charger_thin_sun_peak": "La maison est à sa limite de puissance, donc la voiture ne charge pas maintenant avec soleil plus réseau.",
     "why_reason_charger_thin_sun_unknown": "SEM ne peut pas lire un prix ou la prévision, donc la voiture ne charge pas maintenant avec soleil plus réseau.",
-    "why_reason_charger_thin_sun_sun_later": "Plus de soleil plus tard aujourd'hui chargera la voiture, donc elle attend."
+    "why_reason_charger_thin_sun_sun_later": "Plus de soleil plus tard aujourd'hui chargera la voiture, donc elle attend.",
+    "next_view_list": "Liste",
+    "next_view_flow": "Flux"
   },
   "hu": {
     "/year": "/év",
@@ -20709,7 +20723,9 @@
     "why_reason_charger_thin_sun_later": "A nap és a hálózat együtt most nem kerül kevesebbe, mint a későbbi töltés, ezért az autó vár.",
     "why_reason_charger_thin_sun_peak": "A ház elérte a teljesítményhatárát, ezért az autó most nem tölt a napról és a hálózatról.",
     "why_reason_charger_thin_sun_unknown": "A SEM nem tud kiolvasni egy árat vagy az előrejelzést, ezért az autó most nem tölt a napról és a hálózatról.",
-    "why_reason_charger_thin_sun_sun_later": "Ma később több nap lesz, és az tölti az autót, ezért vár."
+    "why_reason_charger_thin_sun_sun_later": "Ma később több nap lesz, és az tölti az autót, ezért vár.",
+    "next_view_list": "Lista",
+    "next_view_flow": "Áramlás"
   },
   "it": {
     "/year": "/anno",
@@ -23298,7 +23314,9 @@
     "why_reason_charger_thin_sun_later": "Sole più rete adesso non costa meno che caricare più tardi, quindi l'auto aspetta.",
     "why_reason_charger_thin_sun_peak": "La casa è al suo limite di potenza, quindi l'auto ora non carica con sole più rete.",
     "why_reason_charger_thin_sun_unknown": "SEM non riesce a leggere un prezzo o la previsione, quindi l'auto ora non carica con sole più rete.",
-    "why_reason_charger_thin_sun_sun_later": "Più tardi oggi ci sarà più sole per caricare l'auto, quindi aspetta."
+    "why_reason_charger_thin_sun_sun_later": "Più tardi oggi ci sarà più sole per caricare l'auto, quindi aspetta.",
+    "next_view_list": "Elenco",
+    "next_view_flow": "Flusso"
   },
   "nl": {
     "/year": "/jaar",
@@ -25887,7 +25905,9 @@
     "why_reason_charger_thin_sun_later": "Zon plus net kost nu niet minder dan later laden, dus de auto wacht.",
     "why_reason_charger_thin_sun_peak": "Het huis zit op zijn vermogensgrens, dus de auto laadt nu niet met zon plus net.",
     "why_reason_charger_thin_sun_unknown": "SEM kan een prijs of de voorspelling niet lezen, dus de auto laadt nu niet met zon plus net.",
-    "why_reason_charger_thin_sun_sun_later": "Later vandaag komt meer zon die de auto laadt, dus hij wacht."
+    "why_reason_charger_thin_sun_sun_later": "Later vandaag komt meer zon die de auto laadt, dus hij wacht.",
+    "next_view_list": "Lijst",
+    "next_view_flow": "Stroom"
   },
   "no": {
     "/year": "/år",
@@ -28476,7 +28496,9 @@
     "why_reason_charger_thin_sun_later": "Sol pluss nett koster ikke mindre nå enn å lade senere, så bilen venter.",
     "why_reason_charger_thin_sun_peak": "Huset er ved effektgrensen sin, så bilen lader ikke på sol pluss nett nå.",
     "why_reason_charger_thin_sun_unknown": "SEM kan ikke lese en pris eller prognosen, så bilen lader ikke på sol pluss nett nå.",
-    "why_reason_charger_thin_sun_sun_later": "Senere i dag kommer mer sol som lader bilen, så den venter."
+    "why_reason_charger_thin_sun_sun_later": "Senere i dag kommer mer sol som lader bilen, så den venter.",
+    "next_view_list": "Liste",
+    "next_view_flow": "Flyt"
   },
   "pl": {
     "/year": "/rok",
@@ -31065,7 +31087,9 @@
     "why_reason_charger_thin_sun_later": "Słońce plus sieć nie kosztuje teraz mniej niż ładowanie później, więc samochód czeka.",
     "why_reason_charger_thin_sun_peak": "Dom jest na swoim limicie mocy, więc samochód nie ładuje się teraz ze słońca plus sieci.",
     "why_reason_charger_thin_sun_unknown": "SEM nie może odczytać ceny lub prognozy, więc samochód nie ładuje się teraz ze słońca plus sieci.",
-    "why_reason_charger_thin_sun_sun_later": "Później dziś będzie więcej słońca, które naładuje samochód, więc czeka."
+    "why_reason_charger_thin_sun_sun_later": "Później dziś będzie więcej słońca, które naładuje samochód, więc czeka.",
+    "next_view_list": "Lista",
+    "next_view_flow": "Przepływ"
   },
   "pt": {
     "/year": "/ano",
@@ -33654,7 +33678,9 @@
     "why_reason_charger_thin_sun_later": "Sol mais rede não custa menos agora do que carregar depois, por isso o carro espera.",
     "why_reason_charger_thin_sun_peak": "A casa está no seu limite de potência, por isso o carro não carrega agora com sol mais rede.",
     "why_reason_charger_thin_sun_unknown": "O SEM não consegue ler um preço ou a previsão, por isso o carro não carrega agora com sol mais rede.",
-    "why_reason_charger_thin_sun_sun_later": "Mais tarde hoje haverá mais sol para carregar o carro, por isso espera."
+    "why_reason_charger_thin_sun_sun_later": "Mais tarde hoje haverá mais sol para carregar o carro, por isso espera.",
+    "next_view_list": "Lista",
+    "next_view_flow": "Fluxo"
   },
   "ro": {
     "/year": "/an",
@@ -36243,7 +36269,9 @@
     "why_reason_charger_thin_sun_later": "Soare plus rețea nu costă acum mai puțin decât încărcarea mai târziu, deci mașina așteaptă.",
     "why_reason_charger_thin_sun_peak": "Casa este la limita de putere, deci mașina nu se încarcă acum cu soare plus rețea.",
     "why_reason_charger_thin_sun_unknown": "SEM nu poate citi un preț sau prognoza, deci mașina nu se încarcă acum cu soare plus rețea.",
-    "why_reason_charger_thin_sun_sun_later": "Mai târziu azi va fi mai mult soare care încarcă mașina, deci așteaptă."
+    "why_reason_charger_thin_sun_sun_later": "Mai târziu azi va fi mai mult soare care încarcă mașina, deci așteaptă.",
+    "next_view_list": "Listă",
+    "next_view_flow": "Flux"
   },
   "sv": {
     "/year": "/år",
@@ -38832,7 +38860,9 @@
     "why_reason_charger_thin_sun_later": "Sol plus nät kostar inte mindre nu än att ladda senare, så bilen väntar.",
     "why_reason_charger_thin_sun_peak": "Huset är vid sin effektgräns, så bilen laddar inte på sol plus nät nu.",
     "why_reason_charger_thin_sun_unknown": "SEM kan inte läsa ett pris eller prognosen, så bilen laddar inte på sol plus nät nu.",
-    "why_reason_charger_thin_sun_sun_later": "Senare i dag kommer mer sol som laddar bilen, så den väntar."
+    "why_reason_charger_thin_sun_sun_later": "Senare i dag kommer mer sol som laddar bilen, så den väntar.",
+    "next_view_list": "Lista",
+    "next_view_flow": "Flöde"
   },
   "zh": {
     "/year": "/年",
@@ -41421,6 +41451,8 @@
     "why_reason_charger_thin_sun_later": "现在用阳光加电网并不比之后充电更便宜，所以车辆等待。",
     "why_reason_charger_thin_sun_peak": "家里的用电已到功率上限，所以车辆现在不用阳光加电网充电。",
     "why_reason_charger_thin_sun_unknown": "SEM 无法读取价格或预报，所以车辆现在不用阳光加电网充电。",
-    "why_reason_charger_thin_sun_sun_later": "今天晚些时候阳光更多，会给车辆充电，所以车辆等待。"
+    "why_reason_charger_thin_sun_sun_later": "今天晚些时候阳光更多，会给车辆充电，所以车辆等待。",
+    "next_view_list": "列表",
+    "next_view_flow": "流向"
   }
 }
