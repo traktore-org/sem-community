@@ -581,6 +581,10 @@ class EnergyCalculator:
         self._meter_dev_flow: Dict[str, List[float]] = {}
         #: (#812) this cycle's own-tariff devices, staged by the coordinator
         self._device_tariff_cycle: list = []
+        #: (#1449) this cycle's own-tariff use by source, ``_own_use``'s
+        #: ``(price, {"solar": kWh, "battery": kWh})`` — set by the import
+        #: booking, read by the savings rows of the same cycle
+        self._own_use_now: list = []
         #: (#812) the calendar day the last cycle booked under — the day the
         #: per-device cost sensors read, so they need no clock of their own
         self.booking_day: Optional[date] = None
@@ -1079,6 +1083,7 @@ class EnergyCalculator:
     ) -> EnergyTotals:
         """Calculate energy totals by integrating power over time."""
         self.book_power = self.book_flows = None   # (#1185) this cycle's only
+        self._own_use_now = []   # (#1449) set by this cycle's booking only
         now = dt_util.now()
         today = now.date()  # Midnight-based reset — matches HA Energy Dashboard
         # EV: deadline-based reset (#279 follow-up). The per-charger counter
@@ -1369,10 +1374,13 @@ class EnergyCalculator:
             # of free solar would have saved. Drawn from the pool in
             # proportion; the grid part only earns the SPREAD, because the
             # purchase already sits in the import cost.
+            # (#1449) a kWh an own-tariff device took of the pack saved its
+            # own price, not the house's
             self._accumulate_cost(
                 "cost_batt_savings", today, month_key, year_key,
                 self._battery_discharge_savings(
-                    power, discharge_increment, battery_flows),
+                    power, discharge_increment, battery_flows)
+                + self._own_shift("battery", discharge_increment),
             )
         self._reconcile_metered_energy(
             "battery_discharge", today, month_key, year_key,
@@ -1491,14 +1499,18 @@ class EnergyCalculator:
             # Solar self-consumed = total consumption minus what came from grid or battery discharge
             solar_self_consumed = max(0.0, (home_incr + ev_incr) - import_incr - discharge_incr)
         if solar_self_consumed > 0.0:
-            self._accumulate_cost("cost_savings", today, month_key, year_key, solar_self_consumed * self._import_rate)
+            # (#1449) a kWh an own-tariff device used saved its own price
+            own = self._own_shift("solar", solar_self_consumed)
+            self._accumulate_cost("cost_savings", today, month_key, year_key,
+                                  solar_self_consumed * self._import_rate + own)
             # (#1077) What using it at home was worth over selling it: the
             # spread between the import and the export value, per kWh.
             if self._value_layer_on:
                 self._accumulate_cost(
                     VALUE_SELF_CONSUMPTION, today, month_key, year_key,
                     solar_self_consumed * (float(self._import_rate or 0.0)
-                                           - float(self._export_rate or 0.0)))
+                                           - float(self._export_rate or 0.0))
+                    + own)
 
         return energy
 
@@ -5148,6 +5160,10 @@ class EnergyCalculator:
         left = max(0.0, float(import_kwh or 0.0))
         share = grid_share(getattr(power_flows, "grid_to_home", 0.0),
                            getattr(power, "home_consumption_power", 0.0))
+        # (#1449) each device's use by source: its grid share here, its
+        # solar and battery kWh for the savings rows later this cycle
+        self._own_use_now, own_shares = self._own_use(
+            entries, power, power_flows, interval_hours)
         grid_kwh = self._add_meter_flow(share, power, interval_hours, house_rate)
         wants, spread = [], []
         self._meter_staged = {e.device_id for e in entries if e.meter}
@@ -5185,7 +5201,10 @@ class EnergyCalculator:
                 used = max(0.0, e.meter_kwh)
             else:
                 used = max(0.0, e.power_w) * interval_hours / 1000.0
-            wants.append(used * share)
+            # (#1449) its own grid share — a charger's is its car's, not the
+            # house's; no draw to weigh by = the house's, as before
+            own_share = own_shares.get(e.device_id)
+            wants.append(used * (share if own_share is None else own_share))
         total = sum(wants)
         scale = min(1.0, left / total) if total > 0 else 0.0
         cost = 0.0
@@ -5201,6 +5220,68 @@ class EnergyCalculator:
         if spread:
             self._spread_meter_steps(spread, today, month_key, year_key)
         return cost + max(0.0, left) * house_rate
+
+    @staticmethod
+    def _own_use(entries, power, power_flows, interval_hours: float):
+        """(#1449) Each own-tariff device's use this cycle, split by source.
+
+        One split (``use_sources``): a load in the house shares the house's
+        sources, a charger its own slice of the EV flows. By its draw now —
+        the watts the flows split — cut to what its place drew (the house,
+        or its car) when the devices there read more than that.
+
+        Returns ``(uses, shares)``: ``uses`` = ``(price, {"solar": kWh,
+        "battery": kWh})`` per device with a price of its own, what the
+        savings rows value at that price; ``shares`` = an entry's grid
+        share (its loads' shares, weighed by their draw), what the import
+        booking takes of its use. An entry with no draw the flows saw has
+        no share here: the booking keeps the house's, as before.
+        """
+        from .device_tariff import use_sources
+        # where a load drew from: the house (""), its charger's slice, or —
+        # with no slice per charger — the EV flows, shared by every charger
+        per = getattr(power_flows, "per_charger", None) or {}
+        loads = []   # (entry, place, charger id, draw W)
+        for e in entries:
+            chargers = {str(d): str(c) for d, c in (e.chargers or ())}
+            for did, watts in (e.members or ((e.device_id, e.power_w),)):
+                cid = chargers.get(str(did), "")
+                place = cid if (not cid or per) else "ev"
+                w = float(watts) if _finite(watts) and watts > 0.0 else 0.0
+                loads.append((e, place, cid, w))
+        sources, asked = {}, {}
+        for _e, place, cid, w in loads:
+            if place not in sources:
+                sources[place] = use_sources(power, power_flows, cid)
+            asked[place] = asked.get(place, 0.0) + w
+        uses, weigh = [], {}
+        for e, place, _cid, w in loads:
+            draw, part = sources[place]
+            if w <= 0.0 or draw <= 0.0:
+                continue
+            was_w, was_g = weigh.get(e.device_id, (0.0, 0.0))
+            weigh[e.device_id] = (was_w + w, was_g + w * part["grid"])
+            if not _finite(e.price):   # None = the house rate: nothing moves
+                continue
+            kwh = w * min(1.0, draw / asked[place]) * interval_hours / 1000.0
+            uses.append((float(e.price),
+                         {k: kwh * part[k] for k in ("solar", "battery")}))
+        shares = {did: g / w for did, (w, g) in weigh.items() if w > 0.0}
+        return uses, shares
+
+    def _own_shift(self, source: str, row_kwh: float) -> float:
+        """(#1449) What this cycle's own-tariff kWh from ``source`` change
+        in its savings row: each at its device's price, not the house's.
+        They take at most ``row_kwh``, the kWh the row values this cycle."""
+        house = self._import_rate
+        parts = [(kwh[source], price) for price, kwh in self._own_use_now
+                 if kwh[source] > 0.0]
+        total = sum(k for k, _p in parts)
+        if total <= 0.0 or not _finite(row_kwh) or row_kwh <= 0.0 \
+                or not _finite(house):
+            return 0.0
+        scale = min(1.0, row_kwh / total)
+        return sum(k * scale * (price - house) for k, price in parts)
 
     def _add_meter_flow(self, share: float, power, interval_hours: float,
                         house_rate: float) -> Optional[float]:
