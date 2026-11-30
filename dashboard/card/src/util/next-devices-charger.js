@@ -84,8 +84,12 @@ export function chargerBody(card, row) {
     const pickMode = (key) => { if (modeId && key !== mode) card._selectOption(modeId, key); };
     // (#1381) Now's end: the plan's next block (what picking Now does), a time, or full
     const nowEnd = (key) => {
-        if (key === 'block') card._selectOption(modeId, 'now');
-        else if (key === 'full') card._selectOption(modeId, 'always_max');
+        // (#1424) the mode select takes sun, sun_tariff, now and off. "Until the
+        // plan" and "until full" are written through the option service, which
+        // knows the stored names; the select would refuse "always_max".
+        const writeMode = (value) => card._svc('set_option', { options: { ev_chargers: [{ id: cid, charge_mode: value }] } });
+        if (key === 'block') writeMode('now');
+        else if (key === 'full') writeMode('always_max');
         else card._editDialog({ title: t('next_now_end_time'), ...card._timeEdit('nowend:' + cid, { value: nowUntil,
             onCommit: (v) => { const mins = minutesUntil(v); if (mins) card._callService('solar_energy_management', 'plan_override', { device_id: cid, action: 'force', minutes: mins, user_now: true, fixed_end: true }); } }) });
     };

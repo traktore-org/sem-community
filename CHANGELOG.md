@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.3.1] — 30.11.2026
+
+## 📦 Stable patch release
+
+_Fixes and one return since [2.3.0](https://github.com/traktore-org/sem-community/releases/tag/v2.3.0)_
+
+- 🐛 **Now: "Until full" works again** (#1453). The card sent a name the mode select refuses. The three ends now start and stop the timer correctly.
+- 🚀 **The Power now panel shows the illustrated power flow again** (#1452). Tap the bar and choose Flow: panels, house, battery, grid and car.
+
+- 🐛 **A charger on its own tariff prices its sessions at that tariff** (#1417). The car's cost on the Money tab used the house price.
+- 🐛 **Sun and battery used by a device on its own tariff save that tariff, not the house price** (#1449). Savings and payback read too high.
+- 🐛 **A charger meter that moves in steps prices its grid kWh at its own tariff** (#1450). At night they took the house price.
+
 # [2.3.0] — 30.11.2026
 
 ## 📦 Stable Release
@@ -85,6 +98,12 @@ Fixed since 2.2: a battery night charge that never started when the night was sh
 - 🐛 **The upgrade pin covers only loads SEM controlled** (#1443). A dashboard priority or goal alone no longer turns peak shedding on for a device.
 - 🐛 **Removing one of two SEM entries keeps the other's Repairs and cards** (#1444).
 
+
+## 🙏 Thanks to our sponsors and contributors
+
+Sponsors: @Schariez, @markvdp, @Dioko1981, @fjbruwer, @RienduPre, and one private sponsor. You pay for the real hardware SEM is tested on.
+
+Testers and reporters of this release: @RienduPre, @Schariez, @markvdp, @fburgod, @matekogon, @BerndWilli60, @HorizonKane, @RVallen78, @R4ndyyyy, and everyone who tested the betas.
 
 # [2.3.0-beta.31] — 28.11.2026
 

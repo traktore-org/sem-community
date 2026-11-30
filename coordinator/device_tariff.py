@@ -189,6 +189,62 @@ class DeviceCycle:
     #: one device's own meter (#1228 hold, #1230 spread); ``members`` = each
     #: device's id and draw now (W), what its booked kWh are split by.
     members: tuple = ()
+    #: (#1449) ``(device id, charger id)`` of each device here that is a
+    #: charger: its use came from its own slice of the EV flows, not from
+    #: the house's (``use_sources``).
+    chargers: tuple = ()
+
+
+def _charger_pairs(device: Any) -> tuple:
+    """(#1449) ``((device id, charger id),)`` when the device is a charger."""
+    cid = getattr(device, "charger_id", "")
+    if not isinstance(cid, str) or not cid:
+        return ()
+    return ((str(getattr(device, "device_id", "") or ""), cid),)
+
+
+#: (#1449) The flows each source sends to the house, and to a car.
+_HOUSE_FLOWS = {"grid": "grid_to_home", "solar": "solar_to_home",
+                "battery": "battery_to_home"}
+_CAR_FLOWS = {"grid": "grid_to_ev", "solar": "solar_to_ev",
+              "battery": "battery_to_ev"}
+
+
+def use_sources(power: Any, flows: Any, charger_id: str = ""
+                ) -> "tuple[float, Dict[str, float]]":
+    """(#1449) Where one load's use came from this cycle, by SEM's own flow
+    split: the watts the split covers, and the grid, solar and battery
+    share of them (0…1 each).
+
+    A load in the house shares the house's sources: ``*_to_home`` over the
+    house's use (the share ``grid_share`` has always given). A charger has
+    its own: its ``per_charger`` slice, or — when the flows have no slice
+    per charger — the EV flows. A charger id with no slice in a split that
+    has them is 0 W here; the caller decides where it drew (the booking
+    reads it inside the house). No flows = no split (0 W).
+
+    The import booking reads the grid share; the savings read the solar
+    and the battery share. So each kWh the load used is in one of the
+    three, at the load's own price.
+    """
+    none = dict.fromkeys(_HOUSE_FLOWS, 0.0)
+    if flows is None:
+        return 0.0, none
+    if charger_id:
+        per = getattr(flows, "per_charger", None) or {}
+        src = per.get(charger_id) if per else flows
+        if src is None:
+            return 0.0, none
+        watts = {k: max(0.0, _number(getattr(src, f, 0.0)) or 0.0)
+                 for k, f in _CAR_FLOWS.items()}
+        draw = sum(watts.values())
+    else:
+        watts = {k: max(0.0, _number(getattr(flows, f, 0.0)) or 0.0)
+                 for k, f in _HOUSE_FLOWS.items()}
+        draw = max(0.0, _number(getattr(power, "home_consumption_power", 0.0)) or 0.0)
+    if draw <= 0.0:
+        return 0.0, none
+    return draw, {k: min(1.0, w / draw) for k, w in watts.items()}
 
 
 def device_price_level(device: Any, house_level: Optional[str]) -> Optional[str]:
@@ -360,7 +416,8 @@ class DeviceTariffs:
             out.append(DeviceCycle(
                 device_id=did, power_w=power_now_w(device),
                 meter=bool(tariff.meter), meter_kwh=step or 0.0,
-                price=self.price_now(device), baseline=baseline))
+                price=self.booked_price(device, configured), baseline=baseline,
+                chargers=_charger_pairs(device)))
         return out
 
     def _shared_cycle(self, meter: str, group: list, store: Dict[str, Any],
@@ -384,8 +441,30 @@ class DeviceTariffs:
                         for d in group)
         return [DeviceCycle(
             device_id=key, power_w=sum(w for _did, w in members), meter=True,
-            meter_kwh=step or 0.0, price=self.price_now(group[0]),
-            baseline=baseline, members=members)]
+            meter_kwh=step or 0.0, price=self.group_price(group),
+            baseline=baseline, members=members,
+            chargers=tuple(p for d in group for p in _charger_pairs(d)))]
+
+    def group_price(self, group: list) -> Optional[float]:
+        """(#1417) A shared meter's one price: its first device's."""
+        return self.price_now(group[0]) if group else None
+
+    def booked_price(self, device: Any, devices: Iterable[Any]) -> Optional[float]:
+        """(#1417) The price the import booking gives this device's grid
+        kWh now: its own price, or — on a meter it shares — that meter's one
+        price. None = the house rate (no own tariff, or none readable).
+
+        Every reader of what a device's kWh cost reads it here — the car's
+        session cost too — so no reader picks the house rate on its own.
+        """
+        tariff = tariff_of(device)
+        if not tariff.configured:
+            return None
+        if tariff.meter:
+            group = self.shared_groups(devices).get(tariff.meter)
+            if group:
+                return self.group_price(group)
+        return self.price_now(device)
 
     @staticmethod
     def mixed_prices(group: list) -> bool:
