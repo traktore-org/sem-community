@@ -169,6 +169,10 @@ DEFAULT_EV_ENABLE_DELAY_SEC: Final = 60   # Seconds surplus must persist before 
 DEFAULT_EV_DISABLE_DELAY_SEC: Final = 180  # Seconds deficit must persist before a charge stops (evcc disable.delay = 3 min; was 300)
 DEFAULT_EV_CHARGER_NEEDS_CYCLE: Final = False  # True = disable/enable cycle for session start (sensitive cars)
 DEFAULT_EV_BATTERY_CAPACITY_KWH: Final = 40  # kWh — usable EV battery capacity
+# (#1321/#1455) A per-charger value the card must tell from what every setup
+# form writes: unset only while SEM uses this value and no `<key>_by_owner`
+# flag says the owner confirmed it. number.py and config_flow.py read this one map.
+OWNER_VALUE_FACTORY: Final = {"ev_battery_capacity_kwh": DEFAULT_EV_BATTERY_CAPACITY_KWH}
 DEFAULT_EV_TARGET_SOC: Final = 80  # % — target SOC for night charging
 
 # ============================================

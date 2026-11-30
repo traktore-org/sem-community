@@ -465,7 +465,8 @@ class SEMNextSystemCard extends SEMNextBase {
         if (slot.peak) {
             return this._setRow({ ...base, toggle: { on: value === 'limit', onChange: (on) => this._stage(slot, on ? 'limit' : 'none') } });
         }
-        return this._setRow({ ...base, value: slotText(slot, t, value, this._hass), onTap: () => this._openEdit(slot, r.label, value, r.help) });
+        // (#1455) a staged value shows as typed, also the one an unset row already held
+        return this._setRow({ ...base, value: slotText(pend ? { ...slot, unset: false } : slot, t, value, this._hass), onTap: () => this._openEdit(slot, r.label, value, r.help) });
     }
 
     /** The edit dialog for a slot: its kind picks the control, the commit stages the change. */
@@ -483,7 +484,8 @@ class SEMNextSystemCard extends SEMNextBase {
             return { ...base, kind: 'select', options };
         }
         if (slot.kind === 'number') {
-            return { ...base, kind: 'number', min: slot.min, max: slot.max, step: slot.step || 1, unit: slot.unit };
+            // (#1455) an unset row stages the shown number on OK: the owner confirms it
+            return { ...base, kind: 'number', min: slot.min, max: slot.max, step: slot.step || 1, unit: slot.unit, saveSame: !!slot.unset };
         }
         return { ...base, kind: 'text', placeholder: slot.placeholder };
     }
@@ -498,7 +500,8 @@ class SEMNextSystemCard extends SEMNextBase {
         let v = raw;
         if (slot.kind === 'number') { v = Number(raw); if (raw === '' || !Number.isFinite(v)) return; }
         if (slot.kind === 'switch') v = !!raw;
-        const same = slot.kind === 'number' ? Number(slot.value) === v : String(slot.value) === String(v);
+        // (#1455) an unset slot's own number is a change: saved, it becomes the owner's
+        const same = !slot.unset && (slot.kind === 'number' ? Number(slot.value) === v : String(slot.value) === String(v));
         const p = { ...this._pending };
         if (same) delete p[key]; else p[key] = { slot, value: v };
         this._pending = p;

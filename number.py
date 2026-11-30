@@ -29,6 +29,7 @@ from homeassistant.helpers.entity import EntityCategory
 
 from .utils.device_names import charger_display_name  # (#1053)
 from .const import DEFAULT_ELECTRICITY_IMPORT_RATE, DEFAULT_MAX_CHARGING_CURRENT
+from .consts.core import DEFAULT_EV_BATTERY_CAPACITY_KWH, OWNER_VALUE_FACTORY
 from .consts.bounds import BOUNDS      # (#870) one range per field
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
@@ -351,6 +352,12 @@ NUMBER_TYPES = [
 ]
 
 
+def _first_set(*values):
+    """(#1455) The first value that is not None: a key saved as null is unset,
+    as SEM's readers take it (``car_setting``), not a value."""
+    return next((v for v in values if v is not None), None)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: SEMConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -490,8 +497,10 @@ async def async_setup_entry(
                     icon="mdi:car-battery",
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_battery_capacity_kwh",
-                    charger_cfg.get("ev_battery_capacity_kwh",
-                                    full_config.get("ev_battery_capacity_kwh", 40))),
+                    # (#1455) what SEM falls back to (car_setting): the flat
+                    # size, else the factory size; a stored null is unset
+                    _first_set(full_config.get("ev_battery_capacity_kwh"),
+                               DEFAULT_EV_BATTERY_CAPACITY_KWH)),
                 # Per-car consumption (kWh/100km) — feeds the driving-range estimate.
                 # Individual per car, hence per charger (one car per charger). (#245)
                 (NumberEntityDescription(
@@ -522,10 +531,12 @@ async def async_setup_entry(
                 # (#604: config keys purged by the v15→v16 migration).
             ]:
                 per_charger_descriptions.append(base_desc)
+                # (#1455) the factory value, never this charger's own or the
+                # flat one: compared with itself, a saved size read "not set"
                 entities.append(SEMPerChargerNumber(
                     coordinator, base_desc, entry, cid, config_key,
-                    charger_cfg.get(config_key, default_val), cname,
-                    default=default_val,
+                    _first_set(charger_cfg.get(config_key), default_val), cname,
+                    default=OWNER_VALUE_FACTORY.get(config_key),
                 ))
 
     if per_charger_descriptions:
@@ -890,23 +901,37 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
         return self.coordinator.device_info
 
     @property
-    def extra_state_attributes(self) -> dict[str, bool]:
-        """(#1321) Whether the value is the owner's own: a stored value that is
-        not the factory default, or one written here. The card shows an
-        unset default as unknown ("Up to full"), not as a measured size."""
+    def extra_state_attributes(self) -> dict[str, bool] | None:
+        """(#1321) Whether the value is the owner's own: one SEM uses that is
+        not the factory value, or one written here. The card shows an unset
+        default as unknown ("Up to full"), not as a measured size. (#1455) A
+        number with no factory value (``OWNER_VALUE_FACTORY``) makes no claim."""
+        if self._factory_default is None:
+            return None
         return {"set_by_user": self._set_here or self._stored_as_owner()}
 
     def _stored_as_owner(self) -> bool:
         """(#1321) The owner wrote it (a stored flag, set with the value), or
-        a stored value differs from the default. A stored default alone is
-        what the setup form writes for everyone, so it stays unknown."""
-        chargers = (getattr(self.coordinator, "config", None) or {}).get("ev_chargers") or []
+        the value SEM uses differs from the factory value. The factory value
+        alone is what the setup form writes for everyone, so it stays unknown.
+
+        (#1455) The value SEM uses is the one ``car_setting`` reads: this
+        charger's own, else the flat key. It is compared with the factory
+        value, never with a default built from the stored value itself (that
+        compare always said "same", so a saved 81 kWh read "not set")."""
+        config = getattr(self.coordinator, "config", None) or {}
+        chargers = config.get("ev_chargers") or []
         mine = next((c for c in chargers
                      if isinstance(c, dict) and c.get("id") == self._charger_id), {})
         if mine.get(f"{self._config_key}_by_owner"):
             return True
-        stored = mine.get(self._config_key)
-        return stored is not None and stored != self._factory_default
+        used = _first_set(mine.get(self._config_key), config.get(self._config_key))
+        if used is None:
+            return False
+        try:
+            return float(used) != float(self._factory_default)
+        except (TypeError, ValueError):
+            return False
 
     async def async_set_native_value(self, value: float) -> None:
         """Update the per-charger setting value."""
