@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🐛 **Now: "Until full" works again** (#1453). The card sent a name the mode select refuses. The three ends now start and stop the timer correctly.
+- 🚀 **The Power now panel shows the illustrated power flow again** (#1452). Tap the bar and choose Picture: panels, house, battery, grid and car.
 
 - 🐛 **A charger on its own tariff prices its sessions at that tariff** (#1417). The car's cost on the Money tab used the house price.
 - 🐛 **Sun and battery used by a device on its own tariff save that tariff, not the house price** (#1449). Savings and payback read too high.

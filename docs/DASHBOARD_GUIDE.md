@@ -42,7 +42,11 @@ hardware you have. For daily use and settings, see the [User Guide](USER_GUIDE.m
 What SEM is doing right now, and why.
 
 - **Setup checklist**: at the top until setup is done. See [sem-setup-checklist-card](#sem-setup-checklist-card).
-- **Power flow**: sources above, uses below. Tap for the numbers.
+- **Power flow**: sources above, uses below. Tap for the numbers. The panel that
+  opens has **List** and **Diagram**. The list names each source and today's kWh.
+  The diagram is the illustrated flow: panels, house, battery, grid and car
+  ([sem-system-diagram-card](#sem-system-diagram-card)). SEM keeps your choice in
+  this browser.
 - **Today**: totals with hourly sparklines.
 - **Devices**: one line per device, with its reason.
 - **Money**: the price now, and the next cheap window.
@@ -179,6 +183,31 @@ the list in this browser.
 
 The Replay tab on **Insights**. See the [User Guide](USER_GUIDE.md#replay-simulation).
 It appears when **simulation tab** is on, under **System > All settings**.
+
+#### sem-system-diagram-card
+
+The illustrated power flow: drawn solar panels, house, battery, grid pole and
+car charger, with animated sparks along each path and a sun that moves with the
+time of day. It sits in the **Power now** panel of **Now**: tap the bar, then
+choose **Diagram**. **List** stays the default and SEM keeps your choice in this
+browser.
+
+- A line moves only while power flows, toward where it goes.
+- The car shows its charge beside its state ("Connected · 64 %"). With more than
+  one charger it shows none, because no single car is "the" car. SEM models one
+  car per charger, so if two cars share one charger the figure can belong to the
+  other car (see [One vehicle per charger](KNOWN_LIMITATIONS.md#one-vehicle-per-charger)).
+  Set `show_ev_soc: false` to hide it.
+- A sensor that is missing shows "—", never an error card.
+- Tap a node for that sensor's history.
+
+You can also place it on your own dashboard:
+
+```yaml
+type: custom:sem-system-diagram-card
+entity_prefix: sensor.sem_
+show_ev_soc: false
+```
 
 #### sem-retired-card
 

@@ -62,7 +62,7 @@ test('every retired tag is defined, none of them a live card', () => {
 });
 
 test('every classic tag the old template used is covered', () => {
-    for (const tag of ['sem-flow-card', 'sem-config-card', 'sem-system-diagram-card', 'sem-require', 'sem-next-link-card']) {
+    for (const tag of ['sem-flow-card', 'sem-config-card', 'sem-require', 'sem-next-link-card']) {
         assert.ok(RETIRED_TAGS.includes(tag), tag);
     }
 });

@@ -20,7 +20,7 @@ export const RETIRED_TAGS = [
     'sem-onboarding-banner', 'sem-period-selector-card', 'sem-price-card',
     'sem-require', 'sem-require-card', 'sem-schedule-card', 'sem-solar-card',
     'sem-solar-kpi-card', 'sem-solar-summary-card', 'sem-system-card',
-    'sem-system-diagram-card', 'sem-tab-header', 'sem-title-card',
+    'sem-tab-header', 'sem-title-card',
     'sem-today-plan-card', 'sem-weather-card', 'sem-why-card',
 ];
 

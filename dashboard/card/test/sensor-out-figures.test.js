@@ -153,6 +153,7 @@ const ALLOWED_OUT = {
     'sem-next-setup-panel': [],
     'sem-next-system-card': [],
     'sem-setup-checklist-card': [],
+    'sem-system-diagram-card': ['6'],                          // "⚠ 6 sensors unavailable"
     'sem-simulation-card': ['0'],                              // days stored, from its own query
 };
 // The dashes a card prints with every sensor reading: the settings, times and
@@ -254,3 +255,62 @@ function made(tag, states, config = {}) {
 // ── #1265: half a pair that is set, and it is out ──────────────────────────
 
 const { pairOut } = await import('../src/util/missing-value.js');
+
+// ── (#1452) the illustrated diagram card, back as the Power now panel's Diagram view ──
+
+test('diagram: Home is out only when it cannot be worked out', () => {
+    const base = {
+        'sensor.sem_solar_power': st('2000'),
+        'sensor.sem_grid_import_power': st('0'),
+        'sensor.sem_grid_export_power': st('500'),
+        'sensor.sem_home_consumption_power': OUT,
+        'sensor.sem_daily_solar_energy': OUT,
+    };
+    const homeLabel = (states) => {
+        const el = made('sem-system-diagram-card', states, { show_battery: false, show_ev: false });
+        el._homeDisp = 1500;
+        return words(text(el.render()));
+    };
+    // The home sensor is out but solar and grid read: Home is their sum.
+    let out = homeLabel(base);
+    assert.match(out, /home 1\.5 kW/, out);
+    assert.match(out, /today — kWh/, 'a day count that is out');
+    // Solar out too: Home cannot be worked out.
+    out = homeLabel({ ...base, 'sensor.sem_solar_power': OUT });
+    assert.match(out, /solar — W/, out);
+    assert.match(out, /home — W/, out);
+});
+
+
+test('diagram: a load whose power entity is out reads "— W"', () => {
+    const info = { name: 'Boiler', power_entity: 'sensor.boiler_power', is_on: true };
+    const states = {
+        'sensor.sem_controllable_devices_count': st('1', { devices: { boiler: info } }),
+        'sensor.boiler_power': OUT,
+    };
+    const el = made('sem-system-diagram-card', states);
+    const loads = el._collectDevices();
+    assert.equal(loads.length, 1);
+    assert.equal(loads[0].power, null);
+    assert.match(words(text(el._renderDeviceChips())), /— W/);
+});
+
+test('diagram: half a grid or battery pair that is out reads "— W"', () => {
+    const draw1 = (grid, battery, states) => {
+        const entities = { solar: { entity: 'sensor.pv' }, home: { entity: 'sensor.home' }, grid, battery };
+        const el = made('sem-system-diagram-card', { 'sensor.pv': st('1000'), 'sensor.home': st('1000'), ...states },
+            { entities, show_ev: false });
+        el._gridDisp = 0; el._gridDispMode = '';
+        return words(text(el.render()));
+    };
+    const batt = { charge: 'sensor.chg', state_of_charge: 'sensor.soc' };
+    let out = draw1({ consumption: 'sensor.imp' }, batt,
+        { 'sensor.imp': OUT, 'sensor.chg': OUT, 'sensor.soc': st('50') });
+    assert.match(out, /battery — W/, out);
+    assert.match(out, /grid — W/, out);
+    const live = draw1({ consumption: 'sensor.imp' }, batt,
+        { 'sensor.imp': st('0'), 'sensor.chg': st('0'), 'sensor.soc': st('50') });
+    assert.match(live, /battery 0 W/, live);
+    assert.match(live, /grid 0 W/, live);
+});
+
