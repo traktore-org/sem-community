@@ -110,6 +110,20 @@ class TestTheFactorySizeStaysUnset:
 
 
 @pytest.mark.unit
+class TestEdges:
+    async def test_an_id_less_charger_reads_its_own_entry(self):
+        # the build names it "ev_charger"; the flag must read that same entry
+        num, _ = await _cap([{"name": "BMW", KEY: 81}], cid="ev_charger", **{KEY: FACTORY})
+        assert num.extra_state_attributes == {"set_by_user": True}
+
+    async def test_a_null_consumption_and_phase_count_show_what_sem_uses(self):
+        ents, _ = await _numbers([{"id": "c1", "ev_kwh_per_100km": None, "ev_phases": None}],
+                                 ev_kwh_per_100km=21)
+        assert _ent(ents, "charger_c1_ev_kwh_per_100km").native_value == 21
+        assert _ent(ents, "charger_c1_ev_phases").native_value == 3
+
+
+@pytest.mark.unit
 class TestOtherNumbersMakeNoClaim:
     async def test_only_the_car_size_says_whose_it_is(self):
         """The flag needs a factory value to compare with; the other numbers
@@ -125,7 +139,7 @@ class TestOtherNumbersMakeNoClaim:
 async def test_the_flag_agrees_with_the_size_sem_plans_with():
     """Oracle over every store shape: "unset" only when SEM plans with the
     factory size, and a "set" row shows the size SEM plans with."""
-    owns = [None, "absent", FACTORY, 81, 52.5]
+    owns = [None, "absent", FACTORY, 81, 52.5, "81", "40"]
     flats = [None, FACTORY, 81]
     flags = [False, True]
     seen_unset = seen_set = 0
@@ -133,7 +147,7 @@ async def test_the_flag_agrees_with_the_size_sem_plans_with():
         charger = {"id": "c1"}
         if own != "absent":
             charger[KEY] = own
-        if flag and own not in (None, "absent"):
+        if flag:
             charger[FLAG] = True
         top = {} if flat is None else {KEY: flat}
         num, coord = await _cap([charger], **top)

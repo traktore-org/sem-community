@@ -512,8 +512,7 @@ async def async_setup_entry(
                     icon="mdi:map-marker-distance",
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_kwh_per_100km",
-                    charger_cfg.get("ev_kwh_per_100km",
-                                    full_config.get("ev_kwh_per_100km", 18))),
+                    _first_set(full_config.get("ev_kwh_per_100km"), 18)),
                 # Per-charger phase count (#255) — a charger hardware property (1 or 3).
                 (NumberEntityDescription(
                     key=f"charger_{cid}_ev_phases",
@@ -522,7 +521,7 @@ async def async_setup_entry(
                     mode=NumberMode.SLIDER,
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_phases",
-                    charger_cfg.get("ev_phases", full_config.get("ev_phases", 3))),
+                    _first_set(full_config.get("ev_phases"), 3)),
                 # (#576) The per-charger Surplus/Shed priority steppers were
                 # retired — the drag-orderable device-priority list is now the
                 # single editor (surplus order = list position, shed order = the
@@ -921,8 +920,9 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
         compare always said "same", so a saved 81 kWh read "not set")."""
         config = getattr(self.coordinator, "config", None) or {}
         chargers = config.get("ev_chargers") or []
+        # the entry this entity was built from: the build names an id-less one "ev_charger"
         mine = next((c for c in chargers
-                     if isinstance(c, dict) and c.get("id") == self._charger_id), {})
+                     if isinstance(c, dict) and c.get("id", "ev_charger") == self._charger_id), {})
         if mine.get(f"{self._config_key}_by_owner"):
             return True
         used = _first_set(mine.get(self._config_key), config.get(self._config_key))
