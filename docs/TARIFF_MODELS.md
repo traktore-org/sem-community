@@ -133,7 +133,9 @@ Set it on the device, under **Device tariff**.
 - If the own price entity cannot be read, SEM uses the own rate. With no own
   rate, it uses the house tariff until the price reads again.
 - A **car charger** has the same three fields, on its card under **More**.
-  Its plan, its cheap and peak hours and its cost then follow its own price.
+  Its plan, its cheap and peak hours, its cost sensor and its session cost
+  (the car row on the Money tab) then follow its own price. Sessions before
+  2.4.0 keep the cost they had.
 
 ### Two meters: Messkonzept 8 and 12
 
