@@ -128,6 +128,11 @@ class Demand:
     #: later — so the ask never exceeds what the pack can take there. None =
     #: no cap, exactly as before.
     room_kwh: Optional[float] = None
+    #: (#1362) A grid slot priced at or above this is closed to the demand.
+    #: A battery charge carries the scheduler's break-even here: a kWh
+    #: bought there costs more than it saves. Sun slots stay open (the
+    #: surplus is not bought). None = no limit, exactly as before.
+    max_price: Optional[float] = None
 
 
 @dataclass
@@ -666,6 +671,8 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
     def _eligible(d, i):
         if not _in_time(d, i):
             return False
+        if _too_dear(d, i):
+            return False
         if (d.needs_cheap_level and not _cheap(d, i)
                 and not (d.unpriced_ok and _price(d, i) is None)):
             # (#1369) a goal: a dark hour will do on a one-price day — and
@@ -681,6 +688,16 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 and (start - prev).total_seconds() < d.min_gap_s):
             return False
         return True
+
+    def _too_dear(d, i):
+        """(#1362) A grid slot at or above the demand's price limit. A sun
+        slot (``cap_override_w``) is the surplus, not a buy: never closed
+        here. An unpriced slot has no price to compare: its own rules
+        decide."""
+        if d.max_price is None or ledger[i].cap_override_w is not None:
+            return False
+        p = _price(d, i)
+        return p is not None and not float(p) < float(d.max_price)
 
     def _grid_cell(d, i, want):
         """What a grid demand would take from slot ``i`` toward ``want``
@@ -839,7 +856,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 s = ledger[i]
                 lo, hi = max(_begin(d, i), window), min(s.end, d.deadline)
                 span_h = (hi - lo).total_seconds() / 3600.0
-                if span_h <= 0:
+                if span_h <= 0 or _too_dear(d, i):     # (#1362)
                     continue
                 power = min(float(d.max_power_w), s.headroom_w)
                 if power < max(_W_EPS, float(d.min_power_w)):

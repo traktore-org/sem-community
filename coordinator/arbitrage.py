@@ -29,7 +29,7 @@ Assistant imports (house contract, same as energy_planner).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
+from typing import List, Optional
 
 # Below this total the "opportunity" is float dust, not a plan.
 _MIN_CYCLE_KWH = 0.05
@@ -47,6 +47,10 @@ class ArbitrageAdvice:
     reason: str
     charge_blocks: List[dict] = field(default_factory=list)
     discharge_blocks: List[dict] = field(default_factory=list)
+    #: (#1362) The dearest buy that still pays against the dearest delivery
+    #: hour: ``eta x sell - wear - min_margin``. A buy at or above it pays
+    #: against no hour. None with no opportunity.
+    max_buy_price: Optional[float] = None
 
 
 def _no(reason: str) -> ArbitrageAdvice:
@@ -161,4 +165,6 @@ def arbitrage_advice(slots, *, soc_kwh: float, capacity_kwh: float,
                 f"est {profit:+.2f}"),
         charge_blocks=c_rows,
         discharge_blocks=d_rows,
+        max_buy_price=(eta * max(r["price"] for r in d_rows) - wear
+                       - min_margin),
     )

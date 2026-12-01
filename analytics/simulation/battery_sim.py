@@ -593,7 +593,9 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
     if deficit > 0.1:
         demands.append(Demand(
             id="battery", kind="battery", energy_kwh=deficit,
-            max_power_w=float(params.max_charge_w), source="grid"))
+            max_power_w=float(params.max_charge_w), source="grid",
+            # (#1362) no grid hour dearer than the break-even, as live
+            max_price=getattr(decision, "max_charge_price", None)))
     packed = pack_night(demands, ledger, floor_kwh=floor_kwh,
                         max_discharge_w=float(params.max_discharge_w),
                         peak_limit_w=peak_w)
