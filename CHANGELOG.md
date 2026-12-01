@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Calendar tariffs: the plan sees a change at half past** (#1456). Off-peak that ends at 06:30 no longer makes 06:30–07:00 cheap.
 - 🐛 **No battery grid charge in peak hours** (#1362). What the cheap hours cannot hold is left out, and the plan says why.
 - 🐛 **A saved car battery size shows on Devices** (#1455). The row said "not set" while SEM used it. OK on the same number saves it.
 
