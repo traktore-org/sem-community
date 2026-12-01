@@ -14413,6 +14413,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     if power <= 0:
                         continue
                     demands2.append(Demand(
+                        # DEMAND-KIND: the preview asks are load and ev only
                         id=did, kind=ask["kind"],
                         energy_kwh=float(ask["kwh"]),
                         max_power_w=power, min_power_w=power,
@@ -15103,6 +15104,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # fills the pack). Cheap day hours are #1073.
                     sun_waits_until=plan_day_end,
                     room_kwh=batt_room,
+                    # (#1362) the scheduler's break-even, per hour: a deficit
+                    # the cheap hours cannot hold is not bought at the peak
+                    max_price=getattr(dec, "max_charge_price", None),
                 ))
 
             # ── Readiness, before anything gets stamped ─────────────────
@@ -15573,6 +15577,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             "battery_max_charge_power_w", 5000.0) or 5000.0),
                         min_power_w=0.0,
                         deadline=night_end, priority=999, source="grid",
+                        # (#1362) no buy dearer than one that can pay
+                        max_price=_adv.max_buy_price,
                     ))
             except Exception:  # noqa: BLE001 — advice must never cost a plan
                 arb = None

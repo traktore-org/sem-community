@@ -14,7 +14,7 @@ def test_each_note_sentence_has_a_code_next_to_it():
     codes = set(re.findall(r'\("([a-z_]+)",\s*\{', SRC))
     listed = set(re.findall(r"'([a-z_]+)'", HELPER.split("PLAN_NOTE_CODES")[1].split("]")[0]))
     assert codes == listed, (codes, listed)
-    assert len(codes) == 7
+    assert len(codes) == 8   # (#1362) costs_more_than_saves
 
 
 def test_the_packer_publishes_codes_for_an_empty_night():

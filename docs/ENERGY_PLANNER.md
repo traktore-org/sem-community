@@ -39,7 +39,7 @@ before it left.
 
 | Need | Source | Rule |
 |---|---|---|
-| Battery pre-charge | Grid | Cheapest priced hours. Asks only for the room the pack has left. A block with no cheaper hour left says "No cheaper hour left". |
+| Battery pre-charge | Grid | Cheapest priced hours, and only hours cheap enough to pay: below the break-even (tomorrow's daytime rate less wear, times the round-trip efficiency). What those hours cannot hold is left out, not bought at the peak price. Asks only for the room the pack has left. A block with no cheaper hour left says "No cheaper hour left". |
 | Car by its **Charge by** time | Grid | Cheapest hours before the time. Never from the home battery. |
 | Load with an **At least** goal | Grid | Only hours with a cheap price level |
 | Load finished overnight from the battery | Battery | Earliest hours. Uses only the battery energy above the floor, after the house. |

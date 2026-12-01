@@ -20,6 +20,7 @@ plug events. Coordinates with EV night charging via shared peak limit.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -88,6 +89,14 @@ class SchedulerDecision:
     being PAID to consume is a reactive price gate, so decide_battery
     bypasses the plan gate for it. Every other SCHEDULED verdict
     force-charges only inside the joint plan's battery block."""
+    max_charge_price: Optional[float] = None
+    """(#1362) Used iff state == SCHEDULED (not ``price_forced``): the import
+    price a grid kWh must stay below to pay — the break-even above, asked
+    per hour: ``(peak_rate - wear) x roundtrip_efficiency``. The plan books
+    the charge in no grid hour at or above it. The break-even passed on the
+    cheapest hours; a deficit those hours could not hold went to the peak
+    hours, and a G12w home charged at 21:30 at the peak price. None = no
+    limit (a negative price, or a verdict saved before this field)."""
     reason: str = ""
     evaluated_at: Optional[datetime] = None
 
@@ -414,6 +423,10 @@ class BatteryChargeScheduler:
                 hours_needed=hours_needed,
                 charge_power_w=self._config.battery_max_charge_power_w,
                 price_forced=True,
+                # (#1362) the charge is for the hours that pay to take power:
+                # a plan built from it, or from it restored after a restart
+                # (``price_forced`` is not saved), books no other hour
+                max_charge_price=0.0,
                 reason=f"Negative price ({current_price:.3f}/kWh) — charging to {target_soc:.0f}%",
                 evaluated_at=now,
             )
@@ -482,6 +495,10 @@ class BatteryChargeScheduler:
         # blind. The coordinator falls back to static config rates before
         # calling us, so this only fires when no rate is known at all
         # (previously a None rate crashed the division below).
+        # (#1362) a rate that is no finite number is no rate: a NaN passed
+        # the break-even below (every NaN compare is False)
+        off_peak_rate = _price_or_none(off_peak_rate)
+        peak_rate = _price_or_none(peak_rate)
         if off_peak_rate is None or peak_rate is None:
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_PROFITABLE,
@@ -563,6 +580,7 @@ class BatteryChargeScheduler:
             deficit_kwh=deficit_kwh,
             hours_needed=hours_needed,
             charge_power_w=self._config.battery_max_charge_power_w,
+            max_charge_price=self._max_charge_price(peak_rate),
             reason=(
                 f"Charge {actual_charge_kwh:.1f} kWh "
                 f"({current_soc:.0f}% → {target_soc:.0f}%) "
@@ -577,6 +595,14 @@ class BatteryChargeScheduler:
             self._decision.reason,
         )
         return self._decision
+
+    def _max_charge_price(self, peak_rate: float) -> float:
+        """(#1362) The break-even of ``evaluate`` solved for the charge
+        price: ``p / efficiency + wear < peak_rate`` holds exactly when
+        ``p < (peak_rate - wear) x efficiency``. A grid hour at or above
+        this price loses money on every kWh it stores."""
+        wear = self._config.battery_cycle_cost * 2
+        return float((peak_rate - wear) * self._config.roundtrip_efficiency)
 
     def _bridge_kwh(self, slots, off_peak_rate: Optional[float]) -> float:
         """(#1377) kWh of the hours a charge beats: the ones priced above
@@ -980,10 +1006,21 @@ def serialize_battery_verdict(decision) -> Optional[dict]:
         "charge_power_w": float(
             getattr(decision, "charge_power_w", 0.0) or 0.0),
         "duration_min": int(getattr(decision, "duration_min", 60) or 60),
+        # (#1362) the plan built again after a restart keeps the limit
+        "max_charge_price": _price_or_none(
+            getattr(decision, "max_charge_price", None)),
         "evaluated_at": (
             decision.evaluated_at.isoformat()
             if getattr(decision, "evaluated_at", None) else None),
     }
+
+
+def _price_or_none(value) -> Optional[float]:
+    """(#1362) A finite number as a float, anything else None (no limit)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
 
 
 def restore_battery_verdict(scheduler, payload) -> None:
@@ -1007,6 +1044,8 @@ def restore_battery_verdict(scheduler, payload) -> None:
             charge_power_w=float(
                 payload.get("charge_power_w", 0.0) or 0.0),
             duration_min=int(payload.get("duration_min", 60) or 60),
+            # (#1362) absent (saved before) or junk: no limit, as before
+            max_charge_price=_price_or_none(payload.get("max_charge_price")),
             reason="restored from the stamped plan (reboot)",
             evaluated_at=evaluated_at,
         )

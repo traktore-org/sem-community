@@ -128,6 +128,11 @@ class Demand:
     #: later — so the ask never exceeds what the pack can take there. None =
     #: no cap, exactly as before.
     room_kwh: Optional[float] = None
+    #: (#1362) A grid slot priced at or above this is closed to the demand.
+    #: A battery charge carries the scheduler's break-even here: a kWh
+    #: bought there costs more than it saves. Sun slots stay open (the
+    #: surplus is not bought). None = no limit, exactly as before.
+    max_price: Optional[float] = None
 
 
 @dataclass
@@ -663,8 +668,13 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         ref, p = _cheap_ref_memo[d.id], _price(d, i)
         return price_no_dearer(p, ref)    # (#1372) the view's helper
 
-    def _eligible(d, i):
+    def _eligible(d, i, price_cap=True):
+        """May ``d`` use slot ``i``? ``price_cap=False`` (#1362) asks it
+        without the demand's price limit: a slot closed only by that limit
+        was passed over on price, so it still counts as a dearer choice."""
         if not _in_time(d, i):
+            return False
+        if price_cap and _too_dear(d, i):
             return False
         if (d.needs_cheap_level and not _cheap(d, i)
                 and not (d.unpriced_ok and _price(d, i) is None)):
@@ -681,6 +691,16 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 and (start - prev).total_seconds() < d.min_gap_s):
             return False
         return True
+
+    def _too_dear(d, i):
+        """(#1362) A grid slot at or above the demand's price limit. A sun
+        slot (``cap_override_w``) is the surplus, not a buy: never closed
+        here. An unpriced slot has no price to compare: its own rules
+        decide."""
+        if d.max_price is None or ledger[i].cap_override_w is not None:
+            return False
+        p = _price(d, i)
+        return p is not None and not float(p) < float(d.max_price)
 
     def _grid_cell(d, i, want):
         """What a grid demand would take from slot ``i`` toward ``want``
@@ -718,7 +738,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         if code == "cheapest_hours" and not any(
                 _price(d, j) is not None
                 and _rank_price(d, j) > _rank_price(d, i) + 1e-9
-                and _eligible(d, j)
+                and _eligible(d, j, price_cap=False)
                 and _grant(d, j) >= max(_W_EPS, float(d.min_power_w))
                 for j in idx):
             code = "no_cheaper_hour"   # (#1388) it had no choice, so no "cheapest"
@@ -839,7 +859,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                 s = ledger[i]
                 lo, hi = max(_begin(d, i), window), min(s.end, d.deadline)
                 span_h = (hi - lo).total_seconds() / 3600.0
-                if span_h <= 0:
+                if span_h <= 0 or _too_dear(d, i):     # (#1362)
                     continue
                 power = min(float(d.max_power_w), s.headroom_w)
                 if power < max(_W_EPS, float(d.min_power_w)):
@@ -1002,6 +1022,14 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
             note = (f"{unpriced} slot(s) unpriced — replans when the "
                     f"day-ahead series lands")
             codes = [("unpriced_slots", {"count": unpriced})]
+        elif (d.max_price is not None and need > 1e-9
+              and planned < need * FIT_EPS
+              and any(_too_dear(d, i) and _eligible(d, i, price_cap=False)
+                      and _grant(d, i) >= max(_W_EPS, float(d.min_power_w))
+                      for i in idx)):
+            # (#1362) only hours that cost more than it saves were left
+            note = "the rest costs more than it saves"
+            codes = [("costs_more_than_saves", {})]
         elif (d.needs_cheap_level and d.tariff is None and need > 1e-9
               and planned < need * FIT_EPS and not d.one_price_ok
               and any(ledger[i].tariff_cheap and not ledger[i].level_cheap
