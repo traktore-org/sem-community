@@ -154,7 +154,8 @@ def note_trail(coord: Any, cid: str, trail: List[Tuple[str, bool]]) -> None:
 # ---------------------------------------------------------------------------
 
 def after_charger_cycle(coord: Any, cid: str, adapter: Any, power: Any,
-                        stop_reason: str, *, yielded: bool, now: float) -> bool:
+                        stop_reason: str, *, yielded: bool, now: float,
+                        step_down: bool = False) -> bool:
     """Per charger, after ``actuate``: note the facts the hand-back judges
     by, and turn this cycle's owed writes into the charger's record. True
     when the stored record changed (persist it)."""
@@ -162,7 +163,8 @@ def after_charger_cycle(coord: Any, cid: str, adapter: Any, power: Any,
     ghb.note_facts(coord, cid, power, yielded=yielded)
     if not stop_reason:
         return False
-    return ghb.note_guard_stop(coord, cid, adapter, power, stop_reason, now=now)
+    return ghb.note_guard_stop(coord, cid, adapter, power, stop_reason, now=now,
+                               step_down=step_down)
 
 
 async def fleet_step(coord: Any, *, now: float) -> bool:

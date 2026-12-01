@@ -6442,7 +6442,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         try:
                             if _owner.after_charger_cycle(
                                     self, cid, adapter, view.power, _pg_reason,
-                                    yielded=_yielded, now=time.time()):
+                                    yielded=_yielded, now=time.time(),
+                                    # (#1420) a lower current, not a stop
+                                    step_down=_owner.is_guard_step_down(decision)):
                                 await self._flush_guard_stops()
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
@@ -6589,7 +6591,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 try:
                     _changed = _owner.after_charger_cycle(
                         self, cid, adapter, view.power, _pg_reason,
-                        yielded=self._yields_charger(cid), now=time.time())
+                        yielded=self._yields_charger(cid), now=time.time(),
+                        # (#1420) a lower current, not a stop
+                        step_down=_owner.is_guard_step_down(decision))
                     _changed = bool(
                         await _owner.fleet_step(self, now=time.time())) or _changed
                     if _changed:

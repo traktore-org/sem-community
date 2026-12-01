@@ -103,6 +103,8 @@ async def test_the_reporters_ramp_is_lowered_before_any_stop(freezer):
     t = await _run(rig, freezer, [_values(headroom_a=0.0)],
                    t=T0 + 1000)
     assert [c[2]["value"] for c in _sets(rig)] == [12]
+    # the meter shows the 12 A for two minutes (the pause between steps)
+    t = await _run(rig, freezer, [_values(headroom_a=2.0, set_a=12.0)] * 12, t=t)
     await _run(rig, freezer, [_values(headroom_a=-1.0, set_a=12.0)], t=t)
     assert [c[2]["value"] for c in _sets(rig)] == [12, 9]
     assert _stops(rig) == [], "lowering was enough: no stop"
@@ -267,3 +269,60 @@ def test_the_hold_off_survives_a_restart():
     assert "links" in b._guard_lower_fought
     assert ghb.lower_held(b, "links") is True
     assert "_lower_fought" not in b._guard_stops
+
+
+# ── independent review (F1, F2, clock) ─────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_switch_off_stop_on_a_number_only_charger_is_a_stop(freezer):
+    """F1: with the switch OFF, a guard stop of a yielded charger that has
+    only a current number (no start/stop switch) writes only number
+    entries. It is a STOP: the record is not "lowered" and SEM holds the
+    charger off until it hands it back, as before #1420."""
+    from custom_components.solar_energy_management.coordinator import (
+        guard_hand_back as ghb,
+    )
+    rig = _rig(lower_first=False)
+    rig.coord._ev_devices["links"].start_stop_entity = None
+    await _run(rig, freezer, [_values(headroom_a=9.0)] * 3
+               + [_values(headroom_a=-1.0)] * 2)
+    rec = rig.coord._guard_stops["links"]
+    assert all(r["domain"] == "number" for r in rec["restores"])
+    assert "lowered" not in rec, rec
+    assert ghb.holds(rig.coord, "links") is True
+
+
+@pytest.mark.asyncio
+async def test_step_downs_are_paced(freezer):
+    """F2: the margin stays under the recovery margin for ten cycles
+    (100 s) and the box shows each write at once. One step down, then
+    the guard waits for the meter (the hand-back's own pause between two
+    writes) — not one write per cycle."""
+    rig = _rig()
+    t = await _run(rig, freezer, [_values(headroom_a=9.0)] * 3)
+    set_a = 14.0
+    for _ in range(10):
+        await _cycle(rig, freezer, t, _values(headroom_a=1.0, set_a=set_a))
+        t += 10
+        if _sets(rig):
+            set_a = float(_sets(rig)[-1][2]["value"])
+    assert len(_sets(rig)) == 1, _sets(rig)
+
+
+def test_the_hold_off_ignores_a_clock_jump_back(freezer):
+    """The 30-min hold reads HA's clock; a hold stamped in the "future"
+    (the clock jumped back) is over, never longer."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from homeassistant.util import dt as dt_util
+    from custom_components.solar_energy_management.coordinator import (
+        guard_hand_back as ghb,
+    )
+    freezer.move_to(datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc))
+    now = dt_util.utcnow()
+    held = SimpleNamespace(_guard_stops={},
+                           _guard_lower_fought={"links": now.timestamp() - 60})
+    assert ghb.lower_held(held, "links") is True
+    ahead = SimpleNamespace(_guard_stops={}, _guard_lower_fought={
+        "links": (now + timedelta(hours=2)).timestamp()})
+    assert ghb.lower_held(ahead, "links") is False

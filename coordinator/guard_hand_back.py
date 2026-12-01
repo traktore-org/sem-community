@@ -582,9 +582,14 @@ def note_facts(coord: Any, cid: str, power: Any, *, yielded: bool) -> None:
 
 
 def note_guard_stop(coord: Any, cid: str, adapter: Any, power: Any,
-                    reason: str, *, now: float) -> bool:
+                    reason: str, *, now: float, step_down: bool = False) -> bool:
     """After ``actuate``: turn what the guard's stop let through into this
-    charger's record. True when the record changed (persist it)."""
+    charger's record. True when the record changed (persist it).
+
+    (#1420) ``step_down``: this cycle's write was the guard's lower current
+    (``charger_owner.is_guard_step_down``), not its stop. Only then is the
+    record a lowering; a stop that happens to write only numbers stays a
+    stop."""
     dev = getattr(adapter, "_device", None)
     take = getattr(dev, "take_owed", None)
     sent = list(take() if callable(take) else [])
@@ -602,7 +607,7 @@ def note_guard_stop(coord: Any, cid: str, adapter: Any, power: Any,
     )
     if rec is None:
         return False
-    if _lowered_only(rec.get("restores") or ()):
+    if step_down and _lowered_only(rec.get("restores") or ()):
         mark_lowered(rec)        # (#1420) the guard lowered, it did not stop
     hass = getattr(coord, "hass", None)
     for res in rec.get("restores") or ():
@@ -675,11 +680,12 @@ def lower_held(coord: Any, cid: Any, live: Any = None) -> bool:
     whose entity now reads something else is the other app's answer —
     noticed here, before the guard would lower again in the same cycle
     (the hand-back's own check runs after the chargers)."""
-    import time as _time
-    now = _time.time()
+    from homeassistant.util import dt as dt_util
+    now = dt_util.utcnow().timestamp()
     fought = getattr(coord, "_guard_lower_fought", None)
     at = _f((fought or {}).get(cid))
-    if at is not None and now - at < LOWER_FIGHT_HOLD_S:
+    # a stamp ahead of the clock (it jumped back) ends the hold: never longer
+    if at is not None and 0.0 <= now - at < LOWER_FIGHT_HOLD_S:
         return True
     rec = _stops(coord).get(cid) if cid is not None else None
     if not isinstance(rec, dict):
@@ -706,6 +712,11 @@ def lower_held(coord: Any, cid: Any, live: Any = None) -> bool:
                 coord._guard_lower_fought = fought
             fought[cid] = now
             return True
+    # (#1420 review F2) one step, then the meter must show it: the same
+    # pause the hand-back keeps between two writes (BETWEEN_HAND_BACKS_S)
+    since = now - float(rec.get("stopped_at") or 0.0)
+    if 0.0 <= since < BETWEEN_HAND_BACKS_S:
+        return True
     return False
 
 
