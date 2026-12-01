@@ -961,6 +961,8 @@ export function groups(states, t, ctx = {}) {
                 ce('vehicle_soc_entity'),
                 [lab('next_more_ext_control'), ext],
                 ...(ext && ext.value !== 'none' ? [ce('external_control_indicator')] : []),
+                // (#1420) a charger another app runs: the phase guard may lower its current first
+                ...(ext && ext.value === 'yield' ? [[lab('next_more_lower_first'), chargerSlot(o, cid, 'phase_guard_lower_first', 'switch')]] : []),
                 [lab('next_more_finish_by_departure'), chargerSlot(o, cid, 'finish_by_departure', 'switch')],
                 [lab('next_more_capacity'), numSlot(states, `number.sem_charger_${cid}_ev_battery_capacity_kwh`, { unsetFlag: true })],
                 [lab('next_more_use'), numSlot(states, `number.sem_charger_${cid}_ev_kwh_per_100km`)],

@@ -141,7 +141,8 @@ class KebaAdapter(ChargerAdapter):
     async def arm_failsafe(self) -> None:
         await self._device.arm_failsafe()
 
-    async def command_current(self, amps: int) -> None:
+    async def command_current(self, amps: int, *,
+                              only_current: bool = False) -> None:
         """Set charging current. Translates below-min requests to
         ``command_idle()`` since KEBA would silently retain the
         last valid setpoint (#353)."""
@@ -157,7 +158,8 @@ class KebaAdapter(ChargerAdapter):
         amps = min(amps, self.max_current_a)
 
         # Ensure a session is open so ``set_current`` is meaningful.
-        if not getattr(self._device, "_session_active", False):
+        # (#1420) Not for the guard's step-down on a box another app runs.
+        if not only_current and not getattr(self._device, "_session_active", False):
             await self._device.start_session(energy_target_kwh=0)
         # (#553 follow-up) Verify the runaway-cap energy target is actually
         # RELEASED at the box — KEBA is lossy UDP, and a dropped release left
@@ -165,7 +167,8 @@ class KebaAdapter(ChargerAdapter):
         # kept writing currents (PROD 2026-07-17 burst-cycling). Reconcile the
         # guard register like the current: cheap no-op when already clear.
         _ensure = getattr(self._device, "ensure_energy_guard_released", None)
-        if _ensure is not None and inspect.iscoroutinefunction(_ensure):
+        if (not only_current and _ensure is not None
+                and inspect.iscoroutinefunction(_ensure)):
             await _ensure()
 
         await self._device._set_current(amps)

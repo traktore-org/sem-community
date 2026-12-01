@@ -509,3 +509,15 @@ test('(#1321) dialog buttons are in the content, never in a slot HA 2026.11 drop
         assert.match(String(el.innerHTML), /class="dlg-actions"/);
     }
 });
+
+test('(#1420) a charger another app runs gets the "lower before the stop" switch; others do not', () => {
+    const keyOf = (r) => r.slot && r.slot.key;
+    const none = rowsOfAll(sys()).filter((r) => keyOf(r) === 'phase_guard_lower_first');
+    assert.equal(none.length, 0, 'not for a charger SEM runs');
+    const yielded = { ...OPTS, ev_chargers: [{ ...OPTS.ev_chargers[0], external_control_mode: 'yield', phase_guard_lower_first: true }] };
+    const rows = rowsOfAll(sys([], yielded)).filter((r) => keyOf(r) === 'phase_guard_lower_first');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].slot.kind, 'switch');
+    assert.equal(rows[0].slot.value, true);
+    assert.match(rows[0].label, /lower the current/i);
+});

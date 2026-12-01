@@ -167,13 +167,18 @@ async def _actuate(
     # started here, and the box's failsafe is left as it is.
     _ydev = getattr(adapter, "_device", None)
     _override = bool(phase_override) and yielded and not observer
-    if _override:
+    from .charger_owner import is_guard_step_down
+    _step_down = _override and is_guard_step_down(decision)
+    if _override and not _step_down:
         # (#1381) The fuse comes first: the guard's stop goes out even though
         # SEM yields. A safety stop, so the contactor's minimum ON time does
         # not hold it. The send seam lets only this cycle's stop through; the
         # failsafe stays unarmed, so the other party's session is not ended.
         decision = rewrite(decision, reason_code=RC.CHARGER_PHASE_STOP,
                            safety_stop=True, source="phase_guard", klass=1)
+    # (#1420) The guard's lower current instead of the stop: the decision
+    # goes out as it is — the reconciler writes the current only (no
+    # session, no switch), and the ledger owes it back like the stop.
     try:
         if _ydev is not None:
             try:
@@ -195,12 +200,13 @@ async def _actuate(
             # locked box). A stop that went out is also logged by the
             # hand-back record (it says SEM switches it back on).
             _sent = len(_owed_ids(_ydev) - _before)
+            _what = "its lower current" if _step_down else "its stop"
             log_on_change(
                 _LOGGER, f"yield-override:ev:{decision.charger_id}",
                 logging.WARNING if _sent else logging.INFO,
                 "phase guard overrides yield: %s — %s",
                 phase_override,
-                (f"sent {decision.charger_id} its stop"
+                (f"sent {decision.charger_id} {_what}"
                  if _sent else
                  f"nothing sent to {decision.charger_id} this cycle"),
             )

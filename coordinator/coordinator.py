@@ -6145,13 +6145,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                              self._yield_or_stabilise(
                                  cid, d, view, adapter, _now_mono_cycle)),
                             (_owner.SRC_PHASE_GUARD, _owner.CommandClass.SAFETY,
-                             lambda decision, adapter=adapter, view=view, cid=cid:
+                             lambda decision, adapter=adapter, view=view, cid=cid,
+                             charger_cfg=charger_cfg:
                              filter_charger_decision(
                                  self, decision, adapter=adapter, power=view.power,
                                  # (#804 B4d) the live phase belief — a 3→1
                                  # switch tightens the per-phase clamp at once.
                                  believed_phases=getattr(
-                                     self, "_phase_believed", {}).get(cid))),
+                                     self, "_phase_believed", {}).get(cid),
+                                 # (#1420) its "lower before the stop" switch
+                                 charger_cfg=charger_cfg)),
                             (_owner.SRC_PHASE_SEQUENCER,
                              _owner.CommandClass.HARD_LIMIT, _phase_step),
                         ])
@@ -6439,7 +6442,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         try:
                             if _owner.after_charger_cycle(
                                     self, cid, adapter, view.power, _pg_reason,
-                                    yielded=_yielded, now=time.time()):
+                                    yielded=_yielded, now=time.time(),
+                                    # (#1420) a lower current, not a stop
+                                    step_down=_owner.is_guard_step_down(decision)):
                                 await self._flush_guard_stops()
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
@@ -6559,7 +6564,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                          # absent here — passed for one uniform call shape,
                          # resolves to the nameplate fallback.
                          believed_phases=getattr(
-                             self, "_phase_believed", {}).get("ev_charger"))),
+                             self, "_phase_believed", {}).get("ev_charger"),
+                         # (#1420) its "lower before the stop" switch
+                         charger_cfg=self._primary_charger_cfg())),
                 ])
                 _owner.note_trail(self, cid, _trail)
                 _ylds = self.external_yielding(f"charger:{cid}")
@@ -6584,7 +6591,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 try:
                     _changed = _owner.after_charger_cycle(
                         self, cid, adapter, view.power, _pg_reason,
-                        yielded=self._yields_charger(cid), now=time.time())
+                        yielded=self._yields_charger(cid), now=time.time(),
+                        # (#1420) a lower current, not a stop
+                        step_down=_owner.is_guard_step_down(decision))
                     _changed = bool(
                         await _owner.fleet_step(self, now=time.time())) or _changed
                     if _changed:

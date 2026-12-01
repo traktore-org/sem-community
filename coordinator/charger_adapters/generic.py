@@ -79,12 +79,15 @@ class GenericAdapter(ChargerAdapter):
         # Generic brands accept set_current(0) as a stop signal.
         return True
 
-    async def command_current(self, amps: int) -> None:
+    async def command_current(self, amps: int, *,
+                              only_current: bool = False) -> None:
         if amps < self.min_current_a:
             await self.command_idle()
             return
         amps = min(amps, self.max_current_a)
-        if not getattr(self._device, "_session_active", False):
+        # (#1420) the guard's step-down on a box another app runs: the
+        # current only, never a session start
+        if not only_current and not getattr(self._device, "_session_active", False):
             await self._device.start_session(energy_target_kwh=0)
         await self._device._set_current(amps)
         self._last_intent = ChargerIntent.CHARGE_AT_AMPS

@@ -549,7 +549,10 @@ def test_coordinator_wires_one_cycle_evaluation_and_both_actuation_paths():
         # switch must tighten the per-phase clamp at once; absent belief
         # (the legacy path, installs without switching) falls back to the
         # nameplate, byte-for-byte.
-        assert set(keywords) == {"adapter", "power", "believed_phases"}
+        # (#1420) and the charger's settings — its "lower before the stop"
+        # switch for a charger another app runs
+        assert set(keywords) == {"adapter", "power", "believed_phases",
+                                 "charger_cfg"}
         assert keywords["adapter"] == "adapter"
         assert keywords["power"] == "view.power"
         assert "_phase_believed" in keywords["believed_phases"]

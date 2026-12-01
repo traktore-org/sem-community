@@ -370,6 +370,19 @@ Every command to a charger goes through one chain and one seam
   does not steer; it keeps the box's own safety net set, and withholding it
   would let that net lapse (#1079). Pinned by
   `tests/test_1079_external_control.py`.
+- (#1420) With the per-charger switch `phase_guard_lower_first` ON, the
+  phase guard first LOWERS a charger another party steers instead of
+  stopping it. It is the same guard filter (`filter_decision` turns the
+  yielded IDLE into a `CHARGE_AT_AMPS` clamp, reason `charger_phase_slow`),
+  the same yield override in `actuate`, the same seam and ledger (the write
+  is owed with the other app's value as `prior`), and the same hand-back
+  (the record is marked `lowered`: it needs room for the amps it adds back,
+  never says "stopped", never gives up). The reconciler writes the current
+  only (`guard_lower`), and the adapters' `command_current(only_current=
+  True)` opens no session, toggles no switch. Only down, never below the
+  charger's minimum; below it the guard stops as before. If the other app
+  sets the current again after SEM's write landed, SEM does not lower that
+  charger for 30 min (`LOWER_FIGHT_HOLD_S`). Off by default.
 - A load row never writes to a charger's own entity or service: one fence
   (`_charger_fenced`) covers every load write, the legacy switch rows too.
 - The user's mode reaches the loop as one stored strategy per charger

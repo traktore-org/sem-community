@@ -227,7 +227,8 @@ class WallboxAdapter(GenericAdapter):
                 self._device.name, service, exc,
             )
 
-    async def command_current(self, amps: int) -> None:
+    async def command_current(self, amps: int, *,
+                              only_current: bool = False) -> None:
         """Set charging current — turn pause switch ON first.
 
         The Wallbox ``pause_resume`` switch is latching: once toggled
@@ -239,8 +240,11 @@ class WallboxAdapter(GenericAdapter):
         writing the setpoint so the contactor closes and current
         starts flowing.
         """
-        await self._toggle_pause_switch(turn_on=True)
-        await super().command_current(amps)
+        # (#1420) the guard's step-down on a box another app runs writes
+        # the current only: the switch is that app's
+        if not only_current:
+            await self._toggle_pause_switch(turn_on=True)
+        await super().command_current(amps, only_current=only_current)
 
     async def command_max(self) -> None:
         """Set max charging — turn pause switch ON first."""
