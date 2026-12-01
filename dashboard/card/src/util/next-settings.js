@@ -916,6 +916,8 @@ export function groups(states, t, ctx = {}) {
             ['next_more_drain_floor', numSlot(states, 'number.sem_battery_morning_drain_floor_soc')],
             ['next_more_house_sink', switchSlot(states, 'switch.sem_battery_house_sink_enabled')],
             ['battery_peak_hold', switchSlot(states, 'switch.sem_battery_peak_hold_enabled')],
+            // (#1439) keep it full until the cheap hours end, on a low-sun night
+            ['battery_keep_full', switchSlot(states, 'switch.sem_battery_keep_full_to_cheap_end')],
             ['next_more_protection', optSwitch(o, 'battery_discharge_protection_enabled', true)],
             ...batteryWiring(o, cur, batteryCount(states), states, t),
             ...batteryListItems(o, batteryCount(states), t),

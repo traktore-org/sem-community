@@ -54,14 +54,38 @@ class SinkVerdict:
                 "until": self.until.isoformat() if self.until else None}
 
 
-def house_keeps_pack(house_sink_enabled: bool, cheap: bool) -> bool:
+def keep_full_tonight(enabled: bool, sun_refills_pack: Optional[bool]) -> bool:
+    """(#1439) Keep the battery full until the cheap hours end: the switch is
+    on and the coming sun does NOT refill the pack (``False``, or no forecast
+    to ask). When the sun refills it anyway the house may use it in the cheap
+    hours, and the sun fills the room again. Computed once per cycle by the
+    coordinator and handed to the live verdict and to the plan."""
+    return bool(enabled) and sun_refills_pack is not True
+
+
+def house_keeps_pack(house_sink_enabled: bool, cheap: bool,
+                     keep_full: bool = False) -> bool:
     """(#879) When the house sink keeps the pack: the switch is on and the
     hour is cheap. (#1362) ONE rule for two readers: the live verdict below
     and the plan's battery walk (``energy_planner.build_night_ledger``).
     The plan let the pack cover the house in a cheap hour the live rule
     kept it in, so the Plan card showed "battery to the house" while SEM
-    held the battery and the house bought from the grid."""
-    return bool(house_sink_enabled) and bool(cheap)
+    held the battery and the house bought from the grid.
+
+    (#1439) ``keep_full`` (``keep_full_tonight``) keeps it the same way in a
+    cheap hour; the first hour that is not cheap ends the hold."""
+    return (bool(house_sink_enabled) or bool(keep_full)) and bool(cheap)
+
+
+def keeps_full_by_charge(adapter, config=None) -> bool:
+    """(#1439) A pack SEM cannot cap but whose grid charge sets a target
+    number (a backup reserve): its charge settings can stay on
+    to keep it full. The charge path's own writes, nothing new."""
+    if adapter is None or not getattr(adapter, "supports_forced_charge", False):
+        return False
+    cfg = config if isinstance(config, dict) else (
+        getattr(adapter, "config", None) or {})
+    return bool(str(cfg.get("battery_target_soc_entity") or "").strip())
 
 
 #: (#1362) the battery modes whose decision reaches the house sink's hold
@@ -69,7 +93,7 @@ def house_keeps_pack(house_sink_enabled: bool, cheap: bool) -> bool:
 _HOLD_MODES = ("auto", "self_consumption", "allow_arbitrage")
 
 
-def plan_house_sink(config, adapters=None) -> bool:
+def plan_house_sink(config, adapters=None, keep_full: bool = False) -> bool:
     """(#1362) Does the plan keep the pack in cheap hours? The switch is on,
     every battery's mode reaches the hold, and every battery SEM has a
     control for can take a 0 W limit. A pack SEM leaves to the inverter
@@ -77,9 +101,14 @@ def plan_house_sink(config, adapters=None) -> bool:
     select, a hold refused lately) is not held live, so a fleet with one
     such pack is planned as before (the walk is fleet-wide). ``adapters``:
     the battery controls by id; none built yet (the first cycles) is no
-    gap."""
+    gap.
+
+    (#1439) ``keep_full`` (``keep_full_tonight``) keeps the pack too; then a
+    pack that cannot take a 0 W limit is still held when its grid charge
+    sets a target number (``keeps_full_by_charge``)."""
     cfg = config or {}
-    if not bool(cfg.get("battery_house_sink_enabled", False)):
+    sink = bool(cfg.get("battery_house_sink_enabled", False))
+    if not (sink or keep_full):
         return False
     one = cfg.get("battery_mode") or "auto"
     modes = cfg.get("battery_modes")
@@ -94,6 +123,8 @@ def plan_house_sink(config, adapters=None) -> bool:
         except Exception:  # noqa: BLE001 — a control that cannot say cannot hold
             return False
         if isinstance(gap, str) and gap:
+            if keep_full and keeps_full_by_charge(adapter):
+                continue
             return False
     return True
 
@@ -240,6 +271,7 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
                   peak_hold_release_soc: float = 75.0,
                   sun_refills_pack: Optional[bool] = False,
                   peak_hold_released: bool = False,
+                  keep_full: bool = False,
                   ) -> Dict[str, SinkVerdict]:
     """One verdict per sink. Unknown is OPEN, never CLOSED.
 
@@ -316,9 +348,17 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
         allowance_known=peak_allowance_known, pack_soc=pack_soc,
         release_soc=peak_hold_release_soc, sun_refills_pack=sun_refills_pack,
         released=peak_hold_released) if peak_hold_enabled else None)
-    if house_keeps_pack(house_sink_enabled, answer_for_level(level).is_cheap):
+    if house_keeps_pack(house_sink_enabled, answer_for_level(level).is_cheap,
+                        keep_full):
+        # (#1439) kept by "keep full until the cheap hours end" alone: its
+        # own sentence, so the row says why the pack waits
+        _kf = bool(keep_full) and not house_sink_enabled
         out["house"] = SinkVerdict(
-            "house", HELD, f"{level} hour — let the house import, keep the pack")
+            "house", HELD,
+            (f"{level} hour, little sun coming — keep the battery full until "
+             "the cheap hours end") if _kf else
+            f"{level} hour — let the house import, keep the pack",
+            reason_code=RC.BATTERY_KEEP_FULL if _kf else "")
     elif _peak is not None:
         out["house"] = _peak
     elif not house_sink_enabled:

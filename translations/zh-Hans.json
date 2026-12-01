@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "为功率上限保留电池"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "在低价时段结束前保持电池满电"
+      },
       "ev_morning_window_enabled": {
         "name": "电动车晨间窗口"
       },

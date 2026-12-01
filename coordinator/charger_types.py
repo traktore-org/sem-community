@@ -551,6 +551,10 @@ class BatteryView:
     #: (#1025) a battery boost runs: the pack may feed the car down to THIS
     #: floor, in percent. None without a boost.
     battery_boost_floor_soc: Optional[float] = None
+    #: (#1439) This pack is kept full until the cheap hours end by its grid
+    #: charge's own settings: the switch is on, little sun is coming, SEM
+    #: cannot cap it, and its charge sets a target number. False = as before.
+    keep_full_by_charge: bool = False
     #: (#1066) What SEM knows about a forced charge / discharge on this
     #: battery, one per direction (:func:`decide_battery.forced_ops`):
     #: ``None`` — unknown (a fresh adapter; one from a prior instance may

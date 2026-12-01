@@ -424,6 +424,12 @@ On **Devices** the battery shows three levels:
   and the car draws nothing for 15 minutes, the limit is lifted so the sun charges the battery.
 - **Keep the battery for the peak limit**: the house buys up to the peak limit,
   and the battery covers the rest.
+- **Keep the battery full until cheap hours end** (off by default): in cheap
+  hours, when little sun is coming tomorrow, the house buys from the grid and
+  the battery stays full for the dear hours. When the sun will refill the
+  battery anyway, nothing changes. A battery SEM cannot cap (a Tesla
+  Powerwall) keeps its grid charge settings on until the cheap hours end; the
+  backup reserve, mode and grid charging go back after.
 - **Morning EV window**: before departure, empties the battery into the car,
   down to the morning drain floor.
 

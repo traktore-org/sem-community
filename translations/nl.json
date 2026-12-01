@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Batterij bewaren voor de pieklimiet"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Batterij vol houden tot de goedkope uren voorbij zijn"
+      },
       "ev_morning_window_enabled": {
         "name": "Ochtendvenster voor de EV"
       },

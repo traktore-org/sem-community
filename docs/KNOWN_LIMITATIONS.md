@@ -47,6 +47,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Battery export arbitrage is off by default. It sells stored energy, which some contracts forbid. | Check your contract first. See [BATTERY_EXPORT_ARBITRAGE.md](BATTERY_EXPORT_ARBITRAGE.md). |
 | With arbitrage off, `sensor.sem_flow_battery_to_grid_power` must stay at 0 W. | If it is not 0 W, check the battery mode. |
 | Charge pacing writes one charge-power limit entity. A second inverter is not paced. | Pace the inverter that owns the entity. |
+| Keep the battery full until cheap hours end: with no solar forecast, SEM keeps the battery full in cheap hours. | Set up a forecast, or turn the switch off. |
+| It keeps the battery at its level rounded down to 5 %, so a battery at 77 % is kept at 75 %. | Normal. |
 
 ## Forecast and spending
 

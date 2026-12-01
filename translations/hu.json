@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Akkumulátor megtartása a teljesítményhatárhoz"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Az akkumulátor tele tartása az olcsó órák végéig"
+      },
       "ev_morning_window_enabled": {
         "name": "Reggeli EV-ablak"
       },
