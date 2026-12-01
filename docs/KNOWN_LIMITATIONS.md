@@ -28,8 +28,8 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Without a car charge-level sensor, the % target uses an estimate. | Set the car charge-level sensor on the charger. |
 | Now from **Charge now** ends at the plan's next block, after 8 hours at most. With no plan, it ends after 2 hours. | Pick a time or **until full** on the charger. |
 | The Repair for old charge-mode names reads your automations, scripts and packages, also those Home Assistant did not load. It cannot see an option name built from pieces in a template. | Search your files for `select.sem_charger_` and check those by hand. |
-| Lowering a charger's current before the phase guard stops it is not built. The guard stops the charger and switches it back on when every phase has room. Planned for 2.4. | Raise the phase limit, or spread the loads. |
-| A charger another app controls ("yield" mode) gets only a stop from the phase guard, never a lower current. | Same as above. |
+| A charger another app controls ("yield" mode) gets only a stop from the phase guard, unless its **lower the current before the phase guard stops** switch is on. Then the guard lowers its current first, down to the charger's minimum, and gives it back when every phase has room. It needs a current number entity (most chargers have one). | Turn the switch on under the charger's More settings. |
+| The guard does not lower a charger again for 30 minutes after the app that runs it raised the current back. Over the limit it stops the charger as before. | Let one app own the current, or raise the phase limit. |
 | Phase switching is off by default. | Turn on "Phase switching" for that charger on System › Chargers. |
 | A plug sensor that says off while the charger draws power. SEM treats the car as connected and logs it. | Fix the plug sensor in the charger's integration. |
 | KEBA restarts itself about 10 minutes after a stop, at its fallback current. | See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#car-charging). |

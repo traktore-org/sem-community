@@ -682,7 +682,8 @@ class ChargerReconciler:
     def reconcile(self, desired: DesiredState, amps: int,
                   observed: ObservedState, now: float, *,
                   safety_stop: bool = False,
-                  sending: bool = True) -> List[Action]:
+                  sending: bool = True,
+                  guard_lower: bool = False) -> List[Action]:
         """Pure decision table (spec rows 1-8, first match wins).
 
         ``safety_stop`` (#940) — this cycle's stop is a SAFETY stop (a peak
@@ -694,6 +695,14 @@ class ChargerReconciler:
         (observer mode, external yield): the table still decides, the
         belief and the dwell clocks learn nothing."""
         self._sending = bool(sending)
+        # (#1420) The phase guard's step-down on a charger another app runs:
+        # one current write, nothing else. No session, no switch, no
+        # failsafe, and SEM's own session belief is not touched — SEM does
+        # not run this box; it only takes amps off a phase near its limit.
+        if guard_lower:
+            if desired is DesiredState.CHARGE and amps:
+                return [Action(ActionKind.WRITE_CURRENT, amps)]
+            return [Action(ActionKind.NONE)]
         # (#1422) The blind spell's one stop is owed again after a draw is
         # seen, a car is known gone, or a cycle asks for no stop that must
         # go out (the demand ended; the next one is a new instruction). A
@@ -1109,11 +1118,19 @@ class ChargerReconciler:
             # adapter writes a real value and drift detection works.
             amps = int(getattr(adapter, "max_current_a", 0)) or amps
         observed = observe(adapter, power)
+        # (#1420) the guard's step-down on a box another app runs: actuate
+        # lets exactly this cycle's write past the yield gate
+        _dev = getattr(adapter, "_device", None)
+        self._guard_lower = bool(
+            desired is DesiredState.CHARGE
+            and getattr(_dev, "external_yield", False) is True
+            and getattr(_dev, "phase_guard_override", False) is True)
         actions = self.reconcile(
             desired, amps, observed, now,
             # (#940) a peak emergency / VPP pause bypasses the min-ON floor
             safety_stop=bool(decision.safety_stop),
             sending=commands_leave(adapter),
+            guard_lower=self._guard_lower,
         )
 
         # #548 actuation observability — record desired + actions + whether a
@@ -1408,7 +1425,11 @@ class ChargerReconciler:
                 _LOGGER.info("reconcile(%s): START %dA — %s",
                              self.charger_id, action.amps, decision.reason)
             elif action.kind is ActionKind.WRITE_CURRENT:
-                await adapter.command_current(action.amps)
+                if getattr(self, "_guard_lower", False):
+                    # (#1420) the current only, on a box another app runs
+                    await adapter.command_current(action.amps, only_current=True)
+                else:
+                    await adapter.command_current(action.amps)
                 _LOGGER.debug("reconcile(%s): WRITE %dA — %s",
                               self.charger_id, action.amps, decision.reason)
         # (#944) The stand-down's surfaces follow the CONDITION, not the

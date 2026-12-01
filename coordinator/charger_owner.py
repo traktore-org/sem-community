@@ -77,6 +77,16 @@ def is_guard_stop(decision: Any) -> bool:
             and getattr(decision, "intent", None) is ChargerIntent.DISABLE)
 
 
+def is_guard_step_down(decision: Any) -> bool:
+    """(#1420) Is this the phase guard's lower current (a clamp it wrote)?
+    For a charger another app runs it goes out like the guard's stop."""
+    from .charger_types import ChargerIntent
+    from . import reason_codes as RC
+    return (getattr(decision, "source", "") == SRC_PHASE_GUARD
+            and getattr(decision, "intent", None) is ChargerIntent.CHARGE_AT_AMPS
+            and getattr(decision, "reason_code", "") == RC.CHARGER_PHASE_SLOW)
+
+
 # ---------------------------------------------------------------------------
 # resolve — the chain as one call
 # ---------------------------------------------------------------------------

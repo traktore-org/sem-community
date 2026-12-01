@@ -99,11 +99,17 @@ class ChargerAdapter(ABC):
     # ─── Commands ──────────────────────────────────────────────
 
     @abstractmethod
-    async def command_current(self, amps: int) -> None:
+    async def command_current(self, amps: int, *,
+                              only_current: bool = False) -> None:
         """Set charging current. Must call the brand's service
         with the appropriate parameter. The adapter is responsible
         for translating below-``min_current_a`` requests into
-        ``command_idle()``."""
+        ``command_idle()``.
+
+        ``only_current`` (#1420): write the current and nothing else — no
+        session start, no switch, no energy register. The phase guard's
+        step-down on a charger another app runs uses it: SEM lowers the amps
+        of a box it does not own and must not open a session there."""
 
     @abstractmethod
     async def command_idle(self) -> None:

@@ -20,6 +20,9 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_RECOVERY_MARGIN_A = 2.0
 DEFAULT_RECOVERY_CYCLES = 3
+#: (#1420) Per charger: lower the current of a charger another app runs
+#: before the guard stops it. Off unless the user turns it on.
+LOWER_FIRST_KEY = "phase_guard_lower_first"
 
 
 def _runtime_config(coord: Any) -> Dict[str, Any]:
@@ -99,14 +102,20 @@ class ActivePhaseGuard:
             return ""
         # (#1381, owner S2) The decision says who stopped it; a reason code
         # is a text for people, not a contract between two files.
-        from .charger_owner import is_guard_stop
-        if not is_guard_stop(decision):
+        from .charger_owner import is_guard_step_down, is_guard_stop
+        if is_guard_step_down(decision):
+            # (#1420) the guard's lower current for a yielded charger: the
+            # one write that goes out instead of the stop
+            reason = (f"lowered to {int(decision.commanded_amps)} A, "
+                      f"a phase near its limit")
+        elif not is_guard_stop(decision):
             return ""
-        worst = worst_over(self._guard_snapshot)
-        if worst is None:
-            return ""
-        phase, current, limit = worst
-        reason = f"phase {phase} at {current:.1f} A > {limit:.1f} A"
+        else:
+            worst = worst_over(self._guard_snapshot)
+            if worst is None:
+                return ""
+            phase, current, limit = worst
+            reason = f"phase {phase} at {current:.1f} A > {limit:.1f} A"
         if (adapter is not None and power is not None
                 and charger_draws_nothing(adapter, power)):
             from ..utils.log_gate import log_on_change
@@ -237,9 +246,15 @@ class ActivePhaseGuard:
 
     def filter_decision(
         self, decision: ChargerDecision, *, adapter: Any = None, power: Any = None,
-        believed_phases: Any = None,
+        believed_phases: Any = None, lower_first: bool = False,
+        live_setpoint_a: Any = None,
     ) -> ChargerDecision:
-        """Apply the latch and clamp charging increases to verified headroom."""
+        """Apply the latch and clamp charging increases to verified headroom.
+
+        (#1420) ``lower_first``: this charger is run by another app ("SEM
+        yields") and its user asked the guard to lower its current before it
+        stops it. ``live_setpoint_a`` is the current the box is set to now
+        (read back from its current number, never guessed)."""
         if not self._enforcing:
             return decision
         if decision.intent is ChargerIntent.DISABLE:
@@ -248,6 +263,12 @@ class ActivePhaseGuard:
             # (#898) hands-off is never converted into a stop: an off charger
             # is not SEM's to police, authorised or not.
             return decision
+        if (lower_first and decision.intent is ChargerIntent.IDLE
+                and decision.reason_code == RC.CHARGER_YIELDED):
+            lowered = self._step_down_yielded(
+                decision, adapter, power, believed_phases, live_setpoint_a)
+            if lowered is not None:
+                return lowered
         if not self.control_authorized:
             return self._disable_decision(decision, self._block_reason)
         if decision.intent is ChargerIntent.IDLE:
@@ -308,6 +329,49 @@ class ActivePhaseGuard:
                 f"{decision.reason}; phase guard clamped to {target_a}A "
                 f"(headroom {available_increase_a:.2f}A)"
             ),
+            reason_code=RC.CHARGER_PHASE_SLOW, reason_params={},
+            source="phase_guard", klass=1,   # (#1381) CommandClass.SAFETY
+        )
+
+    def _step_down_yielded(self, decision: ChargerDecision, adapter: Any,
+                           power: Any, believed_phases: Any,
+                           live_setpoint_a: Any):
+        """(#1420) The lower current for a yielded charger near or over a
+        phase limit, or None (room, or even the minimum is too much — the
+        stop below applies). Only ever DOWN from what the box is set to now,
+        never below the charger's minimum."""
+        from .guard_hand_back import _phase_margins
+        margins = _phase_margins(self._guard_snapshot)
+        if not margins:
+            return None
+        phase = min(margins, key=margins.get)
+        need_a = DEFAULT_RECOVERY_MARGIN_A - margins[phase]
+        if need_a <= 0:
+            return None
+        if adapter is None or power is None or charger_draws_nothing(adapter, power):
+            return None
+        try:
+            prior_a = float(live_setpoint_a)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(prior_a) or prior_a <= 0:
+            return None
+        context = self._actuation_context(adapter, power, believed_phases)
+        if context is None:
+            return None
+        phases, voltage, minimum_a, _maximum_a, current_a = context
+        target_a = math.floor(min(current_a, prior_a) - need_a + 1e-9)
+        if target_a < minimum_a or target_a >= prior_a - 0.5:
+            return None
+        return rewrite(
+            decision,
+            intent=ChargerIntent.CHARGE_AT_AMPS,
+            commanded_amps=int(target_a),
+            budget_w=float(target_a * phases * voltage),
+            bridgeable=False,
+            reason=(f"phase guard: phase {phase} near its limit — lowered "
+                    f"the current of a charger another app runs to "
+                    f"{int(target_a)} A"),
             reason_code=RC.CHARGER_PHASE_SLOW, reason_params={},
             source="phase_guard", klass=1,   # (#1381) CommandClass.SAFETY
         )
@@ -550,9 +614,14 @@ def yield_override_reason(coord: Any, decision: ChargerDecision, *,
 
 def filter_charger_decision(
     coord: Any, decision: ChargerDecision, *, adapter: Any = None, power: Any = None,
-    believed_phases: Any = None,
+    believed_phases: Any = None, charger_cfg: Any = None,
 ) -> ChargerDecision:
-    """Apply the cached guard state; fail closed if enforcement skipped evaluation."""
+    """Apply the cached guard state; fail closed if enforcement skipped evaluation.
+
+    (#1420) ``charger_cfg``: this charger's settings — its
+    ``phase_guard_lower_first`` switch, read here with the box's current
+    setting (read back from its current number) and SEM's "the other app
+    raised it again" hold-off from the hand-back."""
     enforcer = getattr(coord, "_active_phase_guard", None)
     if not isinstance(enforcer, ActivePhaseGuard):
         enforcer = ActivePhaseGuard()
@@ -564,5 +633,22 @@ def filter_charger_decision(
     elif not hasattr(coord, "_phase_guard_snapshot"):
         runtime = enforcer.update({}, config)
         coord._phase_guard_snapshot = runtime
+    lower_first, live = False, None
+    if isinstance(charger_cfg, dict) and charger_cfg.get(LOWER_FIRST_KEY):
+        from .guard_hand_back import lower_held
+        cid = getattr(decision, "charger_id", None)
+        dev = getattr(adapter, "_device", None)
+        ent = getattr(dev, "current_entity_id", None)
+        hass = getattr(coord, "hass", None)
+        if (isinstance(ent, str)
+                and ent.split(".", 1)[0] in ("number", "input_number")
+                and hass is not None):
+            try:
+                live = getattr(hass.states.get(ent), "state", None)
+            except Exception:  # noqa: BLE001 — no reading, no step-down
+                live = None
+        lower_first = not lower_held(coord, cid, live)
     return enforcer.filter_decision(decision, adapter=adapter, power=power,
-                                    believed_phases=believed_phases)
+                                    believed_phases=believed_phases,
+                                    lower_first=lower_first,
+                                    live_setpoint_a=live)

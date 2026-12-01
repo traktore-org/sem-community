@@ -69,6 +69,10 @@ MAX_AGE_S = 12 * 60 * 60
 BETWEEN_HAND_BACKS_S = 120
 #: In observer mode the would-be hand-back is shown at most this often.
 OBSERVER_REPEAT_S = 600
+#: (#1420) After the app that runs a charger set its current again over
+#: SEM's lower one, the guard does not lower that charger again for this
+#: long: one lowering per half hour at most, then today's stop.
+LOWER_FIGHT_HOLD_S = 30 * 60
 
 _SWITCH_DOMAINS = ("switch", "input_boolean")
 _NUMBER_DOMAINS = ("number", "input_number")
@@ -174,6 +178,47 @@ def build_record(sent: Iterable[Mapping[str, Any]], *, now: float,
     }
 
 
+def _lowered_only(restores: Iterable[Mapping[str, Any]]) -> bool:
+    """(#1420) Every restore gives back a current (no stop to undo)."""
+    rs = list(restores or ())
+    return bool(rs) and all(
+        r.get("domain") in _NUMBER_DOMAINS and r.get("service") == "set_value"
+        for r in rs)
+
+
+def _given_back_a(restores: Iterable[Mapping[str, Any]]) -> float:
+    """(#1420) The amps restoring the currents adds back (target − left)."""
+    out = 0.0
+    for r in restores or ():
+        if r.get("domain") in _NUMBER_DOMAINS:
+            t, left = _f(r.get("target")), _f(r.get("left"))
+            if t is not None and left is not None:
+                out = max(out, t - left)
+    return round(max(0.0, out), 2)
+
+
+def _number_target_a(restores: Iterable[Mapping[str, Any]]) -> float:
+    vals = [_f(r.get("target")) for r in restores or ()
+            if r.get("domain") in _NUMBER_DOMAINS]
+    vals = [v for v in vals if v is not None]
+    return max(vals) if vals else 0.0
+
+
+def mark_lowered(rec: Dict[str, Any]) -> None:
+    """(#1420) A record that only gives back a current is a lowering, not a
+    stop: its need is the amps it adds back; with a stop in it, the whole
+    current the other app had."""
+    restores = list(rec.get("restores") or []) + list(rec.get("done") or [])
+    if _lowered_only(restores):
+        rec["lowered"] = True
+        rec["draw_a"] = _given_back_a(restores)
+    elif rec.get("lowered") or any(
+            r.get("domain") in _NUMBER_DOMAINS for r in restores):
+        rec["lowered"] = False
+        rec["draw_a"] = max(float(rec.get("draw_a") or 0.0),
+                            _number_target_a(restores))
+
+
 def note_failure(rec: Dict[str, Any], *, now: float,
                  retry_all: bool = True) -> None:
     """One failed hand-back (re-trip, a write that raised, no read-back):
@@ -193,11 +238,13 @@ def note_failure(rec: Dict[str, Any], *, now: float,
                 pending.append(res)
         rec["restores"] = pending
         rec["done"] = []
-    if failures > len(BACKOFF_S):
+    if failures > len(BACKOFF_S) and not rec.get("lowered"):
         rec["left_off"] = True
         rec["next_try_at"] = 0.0
     else:
-        rec["next_try_at"] = now + BACKOFF_S[failures - 1]
+        # (#1420) a lowering is never "left off": its charger still charges;
+        # it keeps trying at the longest wait
+        rec["next_try_at"] = now + BACKOFF_S[min(failures, len(BACKOFF_S)) - 1]
 
 
 def merge_stop(existing: Optional[Mapping[str, Any]],
@@ -220,10 +267,31 @@ def merge_stop(existing: Optional[Mapping[str, Any]],
     if new.get("restores") and not out.get("restores"):
         out["restores"] = list(new["restores"])
         out["undoable"] = bool(new.get("undoable"))
+    elif new.get("restores"):
+        # (#1420) a stop after a lowering (or a second lowering): the FIRST
+        # restore of an entity keeps the other party's value as its target;
+        # SEM's newest write is what it left. A new entity (the stop's
+        # switch) is added, so both undo steps survive.
+        have = {r.get("entity_id"): r for r in out.get("restores") or []}
+        merged = [dict(r) for r in out.get("restores") or []]
+        for r in new["restores"]:
+            ent = r.get("entity_id")
+            if ent in have:
+                for m in merged:
+                    if m.get("entity_id") == ent:
+                        m["left"] = r.get("left")
+                        m["seen_left"] = bool(r.get("seen_left"))
+            else:
+                merged.append(dict(r))
+        out["restores"] = merged
+        out["undoable"] = bool(out.get("undoable", True)) and bool(
+            new.get("undoable", True))
     out["reason"] = str(new.get("reason") or out.get("reason") or "")
     out["stopped_at"] = float(new.get("stopped_at") or now)
     out["draw_a"] = max(float(out.get("draw_a") or 0.0),
                         float(new.get("draw_a") or 0.0))
+    if out.get("lowered") is not None or new.get("lowered") is not None:
+        mark_lowered(out)
     return out
 
 
@@ -534,6 +602,8 @@ def note_guard_stop(coord: Any, cid: str, adapter: Any, power: Any,
     )
     if rec is None:
         return False
+    if _lowered_only(rec.get("restores") or ()):
+        mark_lowered(rec)        # (#1420) the guard lowered, it did not stop
     hass = getattr(coord, "hass", None)
     for res in rec.get("restores") or ():
         try:
@@ -554,10 +624,15 @@ def note_guard_stop(coord: Any, cid: str, adapter: Any, power: Any,
             note_failure(rec, now=now)
             _failures(coord)[cid] = int(rec.get("failures") or 0)
     book[cid] = merge_stop(book.get(cid), rec, now=now)
-    _LOGGER.warning(
-        "phase guard stopped %s (%s); SEM switches it back on when the phase "
-        "has room (failures so far: %d)", cid, reason,
-        int(book[cid].get("failures") or 0))
+    if book[cid].get("lowered"):
+        _LOGGER.warning(
+            "phase guard lowered %s (%s); SEM gives the current back when the "
+            "phases have room", cid, reason)
+    else:
+        _LOGGER.warning(
+            "phase guard stopped %s (%s); SEM switches it back on when the "
+            "phase has room (failures so far: %d)", cid, reason,
+            int(book[cid].get("failures") or 0))
     return True
 
 
@@ -585,9 +660,39 @@ def _drawing_phases(coord: Any, cid: str, adapter: Any, dev: Any,
 
 
 def holds(coord: Any, cid: str) -> bool:
-    """Is SEM holding this charger off after its guard stop?"""
+    """Is SEM holding this charger off after its guard stop? (#1420) A
+    charger the guard only lowered still charges: not held off."""
     rec = _stops(coord).get(cid)
-    return bool(rec) and not float(rec.get("handed_back_at") or 0.0)
+    return (bool(rec) and not float(rec.get("handed_back_at") or 0.0)
+            and not rec.get("lowered"))
+
+
+def lower_held(coord: Any, cid: Any, live: Any = None) -> bool:
+    """(#1420) Does the guard hold off lowering this charger, because the
+    app that runs it set its current again over SEM's lower one?
+
+    ``live`` is the current the box reads now. A lowering SEM saw land
+    whose entity now reads something else is the other app's answer —
+    noticed here, before the guard would lower again in the same cycle
+    (the hand-back's own check runs after the chargers)."""
+    import time as _time
+    now = _time.time()
+    fought = getattr(coord, "_guard_lower_fought", None)
+    at = _f((fought or {}).get(cid))
+    if at is not None and now - at < LOWER_FIGHT_HOLD_S:
+        return True
+    rec = _stops(coord).get(cid) if cid is not None else None
+    if not (isinstance(rec, dict) and rec.get("lowered")) or live is None:
+        return False
+    for res in rec.get("restores") or ():
+        if (res.get("domain") in _NUMBER_DOMAINS and res.get("seen_left")
+                and _state_matches(live, res.get("left")) is False):
+            if not isinstance(fought, dict):
+                fought = {}
+                coord._guard_lower_fought = fought
+            fought[cid] = now
+            return True
+    return False
 
 
 def effective_state(coord: Any, cid: str, state: str) -> str:
@@ -657,6 +762,18 @@ async def run_step(coord: Any, *, now: float) -> bool:
     tally = _failures(coord)
     for cid, why in verdict["drop"].items():
         rec = book.pop(cid, None)
+        if (why == "changed_by_other" and isinstance(rec, dict)
+                and rec.get("lowered")):
+            # (#1420) the app that runs it set its current again: it wins
+            fought = getattr(coord, "_guard_lower_fought", None)
+            if not isinstance(fought, dict):
+                fought = {}
+                coord._guard_lower_fought = fought
+            fought[cid] = now
+            _LOGGER.warning(
+                "phase guard: the app that runs %s set its current again — "
+                "SEM does not lower it for %d min; over the limit it stops it",
+                cid, LOWER_FIGHT_HOLD_S // 60)
         # (2nd review 3) a re-trip count survives a drop within the plug
         # session; only an unplug (or a removed charger) starts over
         if why in ("car_gone", "charger_removed"):
