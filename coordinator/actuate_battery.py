@@ -414,6 +414,15 @@ def _calm_capped_charge(decision, adapter):
     stop, write nothing. A charge not shaped by the room passes unchanged."""
     from .decide_battery import FORCED_CHARGE_STEP_W
     if not decision.room_capped:
+        if (decision.reason_code == RC.BATTERY_KEEP_FULL
+                and getattr(adapter, "_room_stopped", False)):
+            # (#1439) a hold stopped for the peak limit comes back only once
+            # the room has held for the raise dwell: the pack's own cover
+            # moves the room, and each flip is three cloud writes
+            streak = int(getattr(adapter, "_capped_raise_streak", 0) or 0) + 1
+            if streak < FORCED_CHARGE_RAISE_DWELL_CYCLES:
+                _set(adapter, "_capped_raise_streak", streak)
+                return None
         _set(adapter, "_capped_charge_w", None)
         _set(adapter, "_capped_raise_streak", 0)
         _set(adapter, "_room_stopped", False)
@@ -421,6 +430,7 @@ def _calm_capped_charge(decision, adapter):
     want_w = float(decision.charge_power_w)
     if getattr(adapter, "_room_stopped", False):
         if want_w < FORCED_CHARGE_RESTART_STEPS * FORCED_CHARGE_STEP_W:
+            _set(adapter, "_capped_raise_streak", 0)   # (#1439) the dwell restarts
             return None
         _set(adapter, "_room_stopped", False)
         _set(adapter, "_capped_charge_w", None)
@@ -709,6 +719,8 @@ async def _dispatch_battery(
             if (getattr(adapter, "_room_stopped", False)
                     and getattr(adapter, "last_intent", None)
                     is BatteryIntent.STOP_FORCE_CHARGE):
+                # (#1439) no room again: the restart dwell starts over
+                _set(adapter, "_capped_raise_streak", 0)
                 return
             _set(adapter, "_room_stopped", True)
         _set(adapter, "_capped_charge_w", None)

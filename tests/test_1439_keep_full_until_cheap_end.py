@@ -476,8 +476,76 @@ class TestThePeakLimitWins:
         await actuate_battery(over, a)
         assert hass.settings() == ("self_consumption", "off", "20")
 
-    def test_a_pack_at_its_reserve_stays_held(self):
-        """No cover from a pack at its reserve (#1069): the hold stands."""
-        hass = _Hass(soc="20")
-        d = decide_battery(_peak_view(None, hass, by_charge=True, soc=20.0))
-        assert d.intent is BatteryIntent.FORCE_CHARGE
+    async def test_the_reviewers_probe_writes_a_bounded_number_of_times(self):
+        """A full pack, house 3000 W, the slot allowance 5000 / 1000 W in
+        turn: the hold goes off once and stays off. Each flip used to be
+        six writes, every cycle."""
+        hass = _Hass(soc="100")
+        a = _adapter(hass, _Store(), _Store())
+        for i in range(40):
+            allowed = 5000.0 if i % 2 == 0 else 1000.0
+            d = decide_battery(_peak_view(a, hass, by_charge=True,
+                                          house_w=3000.0, allowed_w=allowed))
+            await actuate_battery(d, a)
+        assert len(hass.calls) <= 6
+        assert hass.settings() == ("self_consumption", "off", "20")
+
+    async def test_the_hold_comes_back_once_the_meter_is_clearly_under(self):
+        hass = _Hass(soc="100")
+        a = _adapter(hass, _Store(), _Store())
+        for allowed in (5000.0, 1000.0):           # held, then over the limit
+            await actuate_battery(decide_battery(_peak_view(
+                a, hass, by_charge=True, house_w=3000.0, allowed_w=allowed)), a)
+        assert hass.settings() == ("self_consumption", "off", "20")
+        for _ in range(5):                         # under, but not yet long
+            await actuate_battery(decide_battery(_peak_view(
+                a, hass, by_charge=True, house_w=900.0)), a)
+        assert hass.settings() == ("self_consumption", "off", "20")
+        await actuate_battery(decide_battery(_peak_view(
+            a, hass, by_charge=True, house_w=900.0)), a)
+        assert hass.settings() == ("autonomous", "on", "100")
+
+
+def _NN():
+    """No night charge tonight: the level comes from the pack alone."""
+    return _sched(SchedulerState.NOT_NEEDED, 0.0)
+
+
+class TestTheKeptLevel:
+    """The level is fixed when the hold starts: the charge path writes the
+    target once per charge (``_write_charge_option``), and a restart adopts
+    the running one. Pinned here: never stepped down during one hold."""
+
+    async def test_a_settling_pack_never_steps_the_reserve_down(self):
+        hass = _Hass(soc="100")
+        a = _adapter(hass, _Store(), _Store())
+        await _cycle(a, hass, "cheap", sun_refills=False, sched=_NN())
+        assert hass.read(RESERVE) == "100"
+        n = len(hass.calls)
+        for soc in ("99", "97", "94", "91"):
+            hass.put(SOC, soc)
+            await _cycle(a, hass, "cheap", sun_refills=False, sched=_NN())
+            assert hass.read(RESERVE) == "100"
+        assert len(hass.calls) == n
+
+    async def test_a_restart_keeps_the_level(self):
+        rec, hold = _Store(), _Store()
+        hass = _Hass(soc="100")
+        await _cycle(_adapter(hass, rec, hold), hass, "cheap", sun_refills=False,
+                     sched=_NN())
+        hass.put(SOC, "98")
+        b = _adapter(hass, rec, hold)
+        await b.async_adopt_running_charge()
+        await _cycle(b, hass, "cheap", sun_refills=False, sched=_NN())
+        assert hass.read(RESERVE) == "100"
+
+    async def test_a_new_hold_starts_from_the_packs_level(self):
+        hass = _Hass(soc="100")
+        a = _adapter(hass, _Store(), _Store())
+        await _cycle(a, hass, "cheap", sun_refills=False)
+        await _cycle(a, hass, "normal", sun_refills=False)     # put back
+        assert hass.read(RESERVE) == "20"
+        hass.put(SOC, "93")
+        await _cycle(a, hass, "cheap", sun_refills=False,
+                     sched=_sched(SchedulerState.NOT_NEEDED, 0.0))
+        assert hass.read(RESERVE) == "90"

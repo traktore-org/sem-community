@@ -627,13 +627,10 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     soc = rt.last_known_soc
     if not rt.available or soc is None:
         return None
-    # (review 01.12) #1003 first: a meter over its limit takes the pack's
-    # cover. No hold then — the branch below caps the pack at the cover and
-    # the charge settings go back; a pack at its reserve covers nothing and
-    # stays held.
-    if peak_cover_floor_w(
-            view, 0.0, max(1, int(getattr(view.fleet, "battery_count", 1) or 1))) > 0.0:
-        return None
+    # (review 01.12) The peak limit comes first: the hold is a FORCE_CHARGE,
+    # so ``_cap_forced_charge`` stops it when the meter has no room, and the
+    # actuator's no-room stop (#1069) keeps it off until the room has held
+    # for ``FORCED_CHARGE_RAISE_DWELL_CYCLES`` (``_calm_capped_charge``).
     # Never above the level the pack holds now: the hold keeps, it does not
     # buy. The night charge's target counts once the pack is there.
     soc = float(soc)
@@ -696,10 +693,6 @@ def _cap_forced_charge(view, decision: BatteryDecision) -> BatteryDecision:
     """(#1069) Every FORCE_CHARGE answers to the limit — the peak guard sits
     above every mode of every device, a manual force charge included."""
     if decision.intent is not BatteryIntent.FORCE_CHARGE:
-        return decision
-    if decision.reason_code == RC.BATTERY_KEEP_FULL:
-        # (#1439) a keep-full hold never asks above the pack's own level, so
-        # it buys nothing; the peak limit answers it in the hold itself
         return decision
     room_w = forced_charge_room_w(view)
     if room_w is None or float(decision.charge_power_w) <= room_w:
