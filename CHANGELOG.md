@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **No battery grid charge in peak hours** (#1362). What the cheap hours cannot hold is left out, and the plan says why.
 - 🐛 **A saved car battery size shows on Devices** (#1455). The row said "not set" while SEM used it. OK on the same number saves it.
 
 # [2.3.1] — 30.11.2026
