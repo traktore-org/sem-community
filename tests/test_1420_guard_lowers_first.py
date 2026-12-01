@@ -239,3 +239,31 @@ def test_a_stop_after_a_lowering_keeps_both_undo_steps():
     assert ents == ["number.x", "switch.x"]
     assert out["lowered"] is False
     assert out["draw_a"] == 14.0, "the hand-back needs room for the whole 14 A"
+
+
+@pytest.mark.asyncio
+async def test_no_second_lowering_before_the_first_is_seen(freezer):
+    """A cloud box shows SEM's write a poll later. Until then a different
+    value may be the other app's: the guard waits, it does not lower on top."""
+    rig = _rig()
+    t = await _run(rig, freezer, [_values(headroom_a=9.0)] * 3
+                   + [_values(headroom_a=0.0)])
+    # the box still reads the other app's 14 A (SEM's 12 A not shown yet),
+    # and the phase is now over: no second write, and the fuse still stops
+    await _run(rig, freezer, [_values(headroom_a=-1.0, set_a=14.0)] * 2, t=t)
+    assert [c[2]["value"] for c in _sets(rig)] == [12]
+
+
+def test_the_hold_off_survives_a_restart():
+    import time
+    from types import SimpleNamespace
+    from custom_components.solar_energy_management.coordinator import (
+        guard_hand_back as ghb,
+    )
+    a = SimpleNamespace(_guard_stops={}, _guard_lower_fought={"links": time.time()})
+    blob = ghb.to_store(a)
+    b = SimpleNamespace(_guard_stops={})
+    ghb.from_store(b, blob)
+    assert "links" in b._guard_lower_fought
+    assert ghb.lower_held(b, "links") is True
+    assert "_lower_fought" not in b._guard_stops

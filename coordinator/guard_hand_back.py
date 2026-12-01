@@ -682,11 +682,25 @@ def lower_held(coord: Any, cid: Any, live: Any = None) -> bool:
     if at is not None and now - at < LOWER_FIGHT_HOLD_S:
         return True
     rec = _stops(coord).get(cid) if cid is not None else None
-    if not (isinstance(rec, dict) and rec.get("lowered")) or live is None:
+    if not isinstance(rec, dict):
         return False
+    if not rec.get("lowered"):
+        # the guard STOPPED this charger and has not handed it back: no
+        # lower current on top of a stop
+        return not float(rec.get("handed_back_at") or 0.0)
     for res in rec.get("restores") or ():
-        if (res.get("domain") in _NUMBER_DOMAINS and res.get("seen_left")
-                and _state_matches(live, res.get("left")) is False):
+        if res.get("domain") not in _NUMBER_DOMAINS:
+            continue
+        m = _state_matches(live, res.get("left"))
+        if m is True:
+            continue              # SEM's write shows on the box
+        if not res.get("seen_left"):
+            # SEM's write has not shown yet: a different value now could be
+            # the other app's — never lower on top of it, wait
+            return True
+        if m is False:
+            # it showed, and the box now reads something else: the other
+            # app set its current again — it wins
             if not isinstance(fought, dict):
                 fought = {}
                 coord._guard_lower_fought = fought
@@ -922,6 +936,12 @@ def to_store(coord: Any) -> Dict[str, Any]:
     tally = {c: int(n) for c, n in _failures(coord).items() if n}
     if tally:
         out["_failures"] = tally
+    # (#1420) the "other app set it again" hold-off survives a restart
+    fought = {c: float(t) for c, t in
+              (getattr(coord, "_guard_lower_fought", None) or {}).items()
+              if _f(t) is not None}
+    if fought:
+        out["_lower_fought"] = fought
     return out
 
 
@@ -934,6 +954,15 @@ def from_store(coord: Any, blob: Any) -> None:
             if isinstance(rec, dict):
                 _failures(coord).update(
                     {c: int(n) for c, n in rec.items() if isinstance(n, (int, float))})
+            continue
+        if cid == "_lower_fought":
+            if isinstance(rec, dict):
+                fought = getattr(coord, "_guard_lower_fought", None)
+                if not isinstance(fought, dict):
+                    fought = {}
+                    coord._guard_lower_fought = fought
+                fought.update({c: float(t) for c, t in rec.items()
+                               if _f(t) is not None})
             continue
         if isinstance(cid, str) and isinstance(rec, dict):
             book[cid] = dict(rec)
