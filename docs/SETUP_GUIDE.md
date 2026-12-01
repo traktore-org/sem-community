@@ -257,7 +257,7 @@ The scheduler charges the battery from the grid in cheap hours, before a day wit
 
 It needs price data and a battery that SEM can charge from the grid. Without a solar forecast, SEM counts solar as 0.
 
-If the cheap hours tonight are too few to fill the battery, SEM still charges in them.
+If the cheap hours tonight are too few to fill the battery, SEM charges only in them. It leaves out the rest, because it costs more than it saves. The plan says so.
 
 ### Battery charged by its operating mode or backup reserve
 
