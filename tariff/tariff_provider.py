@@ -501,6 +501,17 @@ class TariffProvider(ABC):
         UNKNOWN."""
         return None
 
+    def price_changes(self, start: datetime, end: datetime) -> List[datetime]:
+        """(#1456) The moments in ``(start, end)`` where ``get_price_at``
+        or the price level changes.
+
+        A planner prices a slot by its start. A slot that holds a change
+        is split there (``day_ledger.next_slot_end``), so no slot holds two
+        prices. Default: none. ``StaticTariffProvider`` changes only on the
+        whole hour, which every slot grid already has.
+        """
+        return []
+
     def get_rate_level_at(self, when: datetime) -> Optional[PriceLevel]:
         """(#1310) Which of the tariff's own rates an hour is at, as a level.
 
@@ -2402,6 +2413,40 @@ class DynamicTariffProvider(TariffProvider):
         if not prices:
             return datetime.min.replace(tzinfo=timezone.utc)
         return max(p.timestamp for p in prices) + self._detect_interval(prices)
+
+    def price_changes(self, start: datetime, end: datetime) -> List[datetime]:
+        """(#1456) Where the curve's price or level changes in
+        ``(start, end)``: a point that differs from the one before it, the
+        start of the first point, and the end of a point with no point
+        right after it (no price from there).
+
+        One pass over the list, read the way ``get_price_at`` reads it (a
+        point lasts one interval). On an hourly market in a time zone
+        whole hours from UTC every change is on the hour; a 15-minute
+        market, or an hourly one in a zone at a half-hour offset, changes
+        inside a planner's hour.
+        """
+        prices = self._read_prices_list()
+        if not prices:
+            return []
+        interval = self._detect_interval(prices)
+        out = set()
+        prev_end = prev_word = None
+        try:
+            for p in sorted(prices, key=lambda q: q.timestamp):
+                word = (p.price, p.level)
+                if prev_end is None or p.timestamp != prev_end:
+                    if prev_end is not None:
+                        out.add(prev_end)       # a gap: no price from here
+                    out.add(p.timestamp)
+                elif word != prev_word:
+                    out.add(p.timestamp)
+                prev_end, prev_word = p.timestamp + interval, word
+            if prev_end is not None:
+                out.add(prev_end)
+            return sorted(t for t in out if start < t < end)
+        except TypeError:   # naive vs aware: no change is known
+            return []
 
     def get_price_level_at(self, when: datetime) -> Optional[PriceLevel]:
         # The classified level of the series point covering ``when`` —

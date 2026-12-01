@@ -27,6 +27,7 @@ input arrives as a value or a callable.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 
 from .energy_planner import LedgerSlot
@@ -71,7 +72,8 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                     co2_at=None,
                     step_s: int = 3600,
                     export_known: bool = False,
-                    level_peak_at=None) -> list:
+                    level_peak_at=None,
+                    edges=()) -> list:
     """Tile ``[start, end)`` into day-shaped ``LedgerSlot``s.
 
     ``home_w_at(t)`` — expected home draw (the predictor's hourly profile
@@ -110,6 +112,10 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     start, or ``None`` when no CO2 source is configured. Carried on every
     slot the same way ``price_at`` is; a raising accessor degrades to an
     honestly-unknown CO2 figure rather than costing the slot.
+
+    ``edges`` (#1456) — where the price changes off the grid
+    (``tariff_edges``, sorted). A slot ends there, so a calendar's 06:30
+    change is not priced as the 06:00 hour.
     """
     rate_at = export_rate_fn(export_rate)
 
@@ -129,10 +135,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
         # PARTIAL first slot to the next boundary, then full steps — so
         # an interrupted run can continue NOW instead of pausing to the
         # next full hour.
-        aligned = align_to_step(t + timedelta(seconds=step_s), step_s)
-        if aligned <= t:
-            aligned = t + timedelta(seconds=step_s)
-        slot_end = min(aligned, end)
+        slot_end = next_slot_end(t, end, step_s, edges)
         hours = (slot_end - t).total_seconds() / 3600.0
         if hours <= 0:
             break
@@ -221,7 +224,7 @@ def _merge_windows(slots) -> list:
 
 def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
                      home_w_at, price_at, level_cheap_at, stamps_at,
-                     export_rate=0.0, rate_cheap_at=None) -> dict:
+                     export_rate=0.0, rate_cheap_at=None, edges=()) -> dict:
     """(#638 consolidation / #722) The NEXT energy day's books, previewed.
 
     tintinz's Today|Tomorrow idea (#722), adopted onto the one data path:
@@ -247,6 +250,7 @@ def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
         # on a sibling path. Carry it, so a future reader is right by
         # construction rather than by luck.
         export_rate=export_rate,
+        edges=edges,     # (#1456) a tariff change inside an hour
     )
     probe = day_start + (day_end - day_start) / 2
     try:
@@ -441,3 +445,56 @@ def align_to_step(t, step_s: int):
     floored = (into // step_s) * step_s if step_s < 3600 else 0
     return t.replace(minute=0, second=0, microsecond=0) + timedelta(
         seconds=floored)
+
+
+def tariff_edges(providers, start, end) -> list:
+    """(#1456) Where a price changes inside ``(start, end)``, sorted.
+
+    The slot grid is the market step from the hour (``market_step_s``).
+    A calendar or Schedule-helper tariff has no curve, so its step is an
+    hour, and a change at 06:30 sat inside the 06:00 slot, which took the
+    cheap price for the whole hour. Each provider names its own changes
+    (``price_changes``). ``providers`` is one provider or several: the
+    house tariff and a device's own tariff (#1417) both price slots.
+    A provider that cannot say adds none.
+
+    Each change is given in ``start``'s time zone. A slot ends at a change
+    and the next slot starts there, and a calendar reads the hour in the
+    moment's own zone: a UTC change from a price list made every later
+    slot read its rules in UTC (review).
+    """
+    if providers is None:
+        return []
+    if not isinstance(providers, (list, tuple, set)):
+        providers = [providers]
+    tz = getattr(start, "tzinfo", None)
+    out = set()
+    for prov in providers:
+        fn = getattr(prov, "price_changes", None)
+        if not callable(fn):
+            continue
+        try:
+            for t in fn(start, end) or ():
+                if isinstance(t, datetime) and start < t < end:
+                    out.add(t.astimezone(tz) if tz is not None else t)
+        except Exception:  # noqa: BLE001 — no change known, the grid only
+            continue
+    return sorted(out)
+
+
+def next_slot_end(t, end, step_s: int, edges=()):
+    """(#1456) The ONE rule for where a slot that starts at ``t`` ends.
+
+    The next market boundary (``align_to_step``; an odd ``t`` gives a
+    partial slot to it), never past ``end``, and never past a price change
+    in ``edges`` (sorted, ``tariff_edges``). A slot is priced by its start,
+    so a change inside it is a price nobody sees.
+    """
+    stop = align_to_step(t + timedelta(seconds=step_s), step_s)
+    if stop <= t:
+        stop = t + timedelta(seconds=step_s)
+    stop = min(stop, end)
+    i = bisect_right(edges, t)
+    if i < len(edges) and edges[i] < stop:
+        return edges[i]
+    return stop

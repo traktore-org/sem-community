@@ -7809,13 +7809,18 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                         and _ev_rate_kw > 0):
                                     # (#1308) only the hours that night can
                                     # charge in, as the night plan counts them
+                                    _w_end = window_charge_end(
+                                        _ev_deadline_dt, _night_start,
+                                        _night_end_dt,
+                                        bool(_pcfg.get("finish_by_departure")))
+                                    from .day_ledger import tariff_edges
                                     _afford = affordable_start(
-                                        _night_start,
-                                        window_charge_end(
-                                            _ev_deadline_dt, _night_start,
-                                            _night_end_dt,
-                                            bool(_pcfg.get("finish_by_departure"))),
-                                        _ev_remaining, _ev_rate_kw, _lvl)
+                                        _night_start, _w_end,
+                                        _ev_remaining, _ev_rate_kw, _lvl,
+                                        # (#1456) a change inside an hour
+                                        tariff_edges(getattr(
+                                            self, "_tariff_provider", None),
+                                            _night_start, _w_end))
                                     if _afford is not None and _afford > _night_start:
                                         _ev_wait_preview = True
                                         _ev_next_cheap_preview = _afford
@@ -12601,7 +12606,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             cons = self._predictor.predict_consumption_24h(start)
             sun = self._predictor.predict_solar_24h(start)
             price_at = getattr(self._tariff_provider, "get_price_at", None)
-            return bridge_slots(start, cons, sun, price_at)
+            # (#1456) an hour holding a price change is priced per part
+            from .day_ledger import tariff_edges
+            edges = tariff_edges(self._tariff_provider, start,
+                                 start + timedelta(hours=len(cons or [])))
+            return bridge_slots(start, cons, sun, price_at, edges)
         except Exception:  # noqa: BLE001 — no bridge is the safe answer
             return []
 
@@ -14251,9 +14260,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             day_kwh = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
         except Exception:  # noqa: BLE001 — no forecast, dark preview
             day_kwh = 0.0
-        from .day_ledger import rate_cheap_fn, tariff_price_at
+        from .day_ledger import rate_cheap_fn, tariff_edges, tariff_price_at
         from .price_view import PriceView
         prov = self._tariff_provider
+        # (#1456) where tomorrow's price changes inside an hour
+        _edges = tariff_edges(prov, day_start, day_end)
         # (#820) tomorrow's hours, read off the weekday profile
         _home_at_day = self._day_home_w_at(day_start)
         preview = tomorrow_preview(
@@ -14267,6 +14278,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             rate_cheap_at=rate_cheap_fn(prov),
             stamps_at=stamps_at,
             export_rate=self._export_rate_at(),   # (#924)
+            edges=_edges,
         )
         # (08-08: "forecast and home consumption is something we
         # already know") — the preview's real content is what tomorrow
@@ -14400,6 +14412,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # two different answers; the preview was the wrong one.
                     export_rate=self._export_rate_at(),
                     co2_at=lambda ts: self._co2_at(ts),
+                    # (#1456) the same slots tomorrow_preview read
+                    edges=_edges,
                 )
                 labels2 = {}
                 demands2 = []
@@ -15379,8 +15393,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # ONE set of accessors for EVERY planner surface (night slots,
             # day slots, the tomorrow preview) — a second copy is how a
             # parallel price path starts (day_ledger.tariff_price_at).
-            from .day_ledger import (align_to_step, market_step_s,
-                                     rate_cheap_fn, tariff_price_at)
+            from .day_ledger import (market_step_s, next_slot_end,
+                                     rate_cheap_fn, tariff_edges,
+                                     tariff_price_at)
             from .price_view import PriceView
             prov = self._tariff_provider
             _price_at = lambda ts: tariff_price_at(prov, ts)  # noqa: E731
@@ -15396,6 +15411,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # first quarter's price for the whole hour and hides sub-hour
             # cheap windows.
             _step_s = market_step_s(prov)
+            # (#1456) …and a slot ends where a price changes off that grid:
+            # a calendar's 06:30 off-peak end gave the 06:00 slot the cheap
+            # price for the whole hour. The house tariff and every demand's
+            # own tariff (#1417) price slots, so all of them split.
+            _edges = tariff_edges(
+                [prov] + [getattr(d.tariff, "provider", None)
+                          for d in demands
+                          if getattr(d, "tariff", None) is not None],
+                now.replace(microsecond=0), night_end)
 
             slots = []
             # Start AT the stamp (the 00:01 midnight-pause finding,
@@ -15453,16 +15477,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # is the tariff at a peak level
                     export_known=_export_known_of(self),
                     level_peak_at=lambda ts: PriceView(prov).at(ts).peak,
+                    edges=_edges,
                 ))
                 t = day_end
             while t < night_end:
                 # Align to market boundaries even after an off-grid
                 # day/night boundary (a 20:38 window open must not shift
-                # every slot to :38 — prices change on the market grid).
-                end = min(align_to_step(t + _td(seconds=_step_s), _step_s),
-                          night_end)
-                if end <= t:
-                    end = min(t + _td(seconds=_step_s), night_end)
+                # every slot to :38 — prices change on the market grid),
+                # and end at a price change off it (#1456).
+                end = next_slot_end(t, night_end, _step_s, _edges)
                 try:
                     co2 = _co2_at(t)
                 except Exception:  # noqa: BLE001 — no reading, honestly

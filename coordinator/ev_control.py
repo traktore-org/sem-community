@@ -734,6 +734,21 @@ class EVControlMixin:
         # own price flapping, and plan blocks do not flap — the packer's
         # min_run/min_gap quantization protects the contactor instead.
         now = dt_util.now()
+        _deadline_at = departure_for(
+            cfg, now, self.config,
+            calendar_next=_calendar_next_for(self, str(cfg.get("id") or "")))
+        # (#1456) where the tariff changes inside an hour, up to the later
+        # of the departure and a day and a half: the hold-through-dear-hours
+        # rule reads each part, not the hour's start. Only that rule reads
+        # them, and only in a cheap-hours mode.
+        _level_edges = ()
+        if tariff_optimized:
+            from .day_ledger import tariff_edges
+            _horizon = now + timedelta(hours=36)
+            if isinstance(_deadline_at, datetime) and _deadline_at > _horizon:
+                _horizon = _deadline_at
+            _level_edges = tariff_edges(
+                getattr(self, "_tariff_provider", None), now, _horizon)
         plan = plan_night_charge(
             now=now,
             remaining_to_min_kwh=remaining_to_min_kwh,
@@ -753,9 +768,8 @@ class EVControlMixin:
                 getattr(self, "_tariff_provider", None)).hold_level_at_fn(),  # (#1372, #1387)
             # (#1023) The next departure as a moment: a weekday's time may
             # be more than a day away.
-            deadline_at=departure_for(
-                cfg, now, self.config,
-                calendar_next=_calendar_next_for(self, str(cfg.get("id") or ""))),
+            deadline_at=_deadline_at,
+            level_edges=_level_edges,
             # (#1308) the charger's own switch; ``night_over`` says the
             # caller is in the gap after the night end.
             finish_by_departure=bool(cfg.get("finish_by_departure", False)),
