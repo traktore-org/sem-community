@@ -454,6 +454,17 @@ class EnergyPlan:
 # The packer
 # ---------------------------------------------------------------------------
 
+def tariff_slot_price(tariff, slot):
+    """(#812) A slot's price under a device's own tariff: the tariff's price
+    at the slot start, the house price where it has none (or no tariff).
+    (#1081) The one rule: the packer prices with it, and the heat cost
+    table shows the price the packer used."""
+    if tariff is None:
+        return slot.price
+    own = tariff.price_at(slot.start)
+    return slot.price if own is None else own
+
+
 def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
                peak_limit_w=0.0) -> EnergyPlan:
     """Pack every demand into the ledger, one-list priority first.
@@ -498,8 +509,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         if d.tariff is None:
             sun = _sun_grid(d, i)
             return s.price if sun is None else _blend(s, sun[1], d.min_power_w)
-        own = d.tariff.price_at(s.start)
-        return s.price if own is None else own
+        return tariff_slot_price(d.tariff, s)
 
     def _sun_grid(d, i):
         """(#1383) ``(grant_w, sun_w)`` when sun slot ``i`` is thinner than

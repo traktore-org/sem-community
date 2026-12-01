@@ -46,13 +46,31 @@ def chosen_slots(allocations: Iterable[Any], slots: List[Any],
     return out
 
 
+def _cheap_for(tariff: Any, slot: Any) -> bool:
+    """The cheap flag the packer used: the house tariff's word, or the
+    device's own tariff's (a fixed rate is never cheap)."""
+    if tariff is None:
+        return bool(slot.tariff_cheap)
+    try:
+        return bool(tariff.cheap_at(slot.start))
+    except Exception:  # noqa: BLE001 — an unreadable word is not cheap
+        return False
+
+
 def device_rows(slots: List[Any], cop_at: Optional[Callable],
-                chosen: Dict[Any, str]) -> List[list]:
+                chosen: Dict[Any, str], tariff: Any = None) -> List[list]:
     """``[[start, price, cop, heat_price, cheap, reason], ...]`` in time
-    order: every chosen slot, then the cheapest heat among the rest, capped."""
+    order: every chosen slot, then the cheapest heat among the rest, capped.
+    (#1081) ``tariff``: the device's own tariff (the demand's), so a row shows
+    the price the plan packed with — never the house price beside it."""
+    from .energy_planner import tariff_slot_price
     cand = []
     for s in slots:
-        price = _num(s.price, 4)
+        try:
+            raw = tariff_slot_price(tariff, s)
+        except Exception:  # noqa: BLE001 — an unreadable tariff reads as the house
+            raw = s.price
+        price = _num(raw, 4)
         if price is None:
             continue
         cop = _cop_of(cop_at, s.start)
@@ -62,7 +80,7 @@ def device_rows(slots: List[Any], cop_at: Optional[Callable],
                              c[3] if c[3] is not None else c[1]))
     keep = sorted(cand[:MAX_ROWS_PER_DEVICE], key=lambda c: c[0].start)
     return [[s.start.isoformat(timespec="minutes"), price,
-             _num(cop, 1), _num(heat, 3), 1 if s.tariff_cheap else 0,
+             _num(cop, 1), _num(heat, 3), 1 if _cheap_for(tariff, s) else 0,
              chosen.get(s.start)] for s, price, cop, heat in keep]
 
 
@@ -71,7 +89,8 @@ def build_heat_cost(slots: List[Any], entries: Iterable[Dict[str, Any]]
     """``{device_id: rows}`` for the entries given; ``{}`` when none."""
     out: Dict[str, List[list]] = {}
     for e in entries:
-        rows = device_rows(slots, e.get("cop_at"), e.get("chosen") or {})
+        rows = device_rows(slots, e.get("cop_at"), e.get("chosen") or {},
+                           e.get("tariff"))
         if rows:
             out[str(e["id"])] = rows
     return out

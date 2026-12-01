@@ -1171,7 +1171,13 @@ def _plan_heat_cost(controller, demands, allocations, ledger, cop_fn) -> dict:
                 return REASON_HEAT if _heat else REASON_LOAD
             chosen = chosen_slots(
                 [a for a in allocations if a.demand_id in mine], ledger, _why)
-            entries.append({"id": did, "cop_at": cop_at, "chosen": chosen})
+            # (#1081) the price the packer used: the device's own tariff,
+            # carried on its demands (load and comfort share it)
+            own = next((d.tariff for d in demands
+                        if d.id in mine and getattr(d, "tariff", None) is not None),
+                       None)
+            entries.append({"id": did, "cop_at": cop_at, "chosen": chosen,
+                            "tariff": own})
         except Exception:  # noqa: BLE001 — a diagnose row never costs a plan
             continue
     return build_heat_cost(ledger, entries)
