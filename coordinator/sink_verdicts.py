@@ -79,7 +79,7 @@ def house_keeps_pack(house_sink_enabled: bool, cheap: bool,
 
 def keeps_full_by_charge(adapter, config=None) -> bool:
     """(#1439) A pack SEM cannot cap but whose grid charge sets a target
-    number (a Powerwall's backup reserve): its charge settings can stay on
+    number (a backup reserve): its charge settings can stay on
     to keep it full. The charge path's own writes, nothing new."""
     if adapter is None or not getattr(adapter, "supports_forced_charge", False):
         return False

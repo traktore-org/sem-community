@@ -610,7 +610,7 @@ KEEP_FULL_STEP = 5.0
 
 def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     """(#1439) Keep the battery full until the cheap hours end, on a pack SEM
-    cannot cap: its grid charge's own settings stay on (a Powerwall's backup
+    cannot cap: its grid charge's own settings stay on (a backup
     reserve at the level the pack holds), so the house buys from the grid.
 
     Only while the coordinator says this pack is kept that way
