@@ -668,10 +668,13 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         ref, p = _cheap_ref_memo[d.id], _price(d, i)
         return price_no_dearer(p, ref)    # (#1372) the view's helper
 
-    def _eligible(d, i):
+    def _eligible(d, i, price_cap=True):
+        """May ``d`` use slot ``i``? ``price_cap=False`` (#1362) asks it
+        without the demand's price limit: a slot closed only by that limit
+        was passed over on price, so it still counts as a dearer choice."""
         if not _in_time(d, i):
             return False
-        if _too_dear(d, i):
+        if price_cap and _too_dear(d, i):
             return False
         if (d.needs_cheap_level and not _cheap(d, i)
                 and not (d.unpriced_ok and _price(d, i) is None)):
@@ -735,7 +738,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         if code == "cheapest_hours" and not any(
                 _price(d, j) is not None
                 and _rank_price(d, j) > _rank_price(d, i) + 1e-9
-                and _eligible(d, j)
+                and _eligible(d, j, price_cap=False)
                 and _grant(d, j) >= max(_W_EPS, float(d.min_power_w))
                 for j in idx):
             code = "no_cheaper_hour"   # (#1388) it had no choice, so no "cheapest"
@@ -1019,6 +1022,14 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
             note = (f"{unpriced} slot(s) unpriced — replans when the "
                     f"day-ahead series lands")
             codes = [("unpriced_slots", {"count": unpriced})]
+        elif (d.max_price is not None and need > 1e-9
+              and planned < need * FIT_EPS
+              and any(_too_dear(d, i) and _eligible(d, i, price_cap=False)
+                      and _grant(d, i) >= max(_W_EPS, float(d.min_power_w))
+                      for i in idx)):
+            # (#1362) only hours that cost more than it saves were left
+            note = "the rest costs more than it saves"
+            codes = [("costs_more_than_saves", {})]
         elif (d.needs_cheap_level and d.tariff is None and need > 1e-9
               and planned < need * FIT_EPS and not d.one_price_ok
               and any(ledger[i].tariff_cheap and not ledger[i].level_cheap

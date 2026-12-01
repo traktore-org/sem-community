@@ -423,6 +423,10 @@ class BatteryChargeScheduler:
                 hours_needed=hours_needed,
                 charge_power_w=self._config.battery_max_charge_power_w,
                 price_forced=True,
+                # (#1362) the charge is for the hours that pay to take power:
+                # a plan built from it, or from it restored after a restart
+                # (``price_forced`` is not saved), books no other hour
+                max_charge_price=0.0,
                 reason=f"Negative price ({current_price:.3f}/kWh) — charging to {target_soc:.0f}%",
                 evaluated_at=now,
             )
@@ -491,6 +495,10 @@ class BatteryChargeScheduler:
         # blind. The coordinator falls back to static config rates before
         # calling us, so this only fires when no rate is known at all
         # (previously a None rate crashed the division below).
+        # (#1362) a rate that is no finite number is no rate: a NaN passed
+        # the break-even below (every NaN compare is False)
+        off_peak_rate = _price_or_none(off_peak_rate)
+        peak_rate = _price_or_none(peak_rate)
         if off_peak_rate is None or peak_rate is None:
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_PROFITABLE,

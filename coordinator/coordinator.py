@@ -14413,6 +14413,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     if power <= 0:
                         continue
                     demands2.append(Demand(
+                        # DEMAND-KIND: the preview asks are load and ev only
                         id=did, kind=ask["kind"],
                         energy_kwh=float(ask["kwh"]),
                         max_power_w=power, min_power_w=power,

@@ -148,10 +148,30 @@ class TestTheVerdictCarriesTheBreakEven:
                 checked += 1
         assert checked > 500
 
-    def test_a_negative_price_charge_has_no_limit(self):
+    def test_a_negative_price_charge_books_only_hours_that_pay_to_take(self):
         d = _evaluate(_scheduler(), off=OFF, peak=1.156, price_now=-0.1)
         assert d.price_forced is True
-        assert d.max_charge_price is None
+        assert d.max_charge_price == 0.0
+
+    def test_a_negative_price_charge_restored_keeps_its_limit(self):
+        """``price_forced`` is not saved, so the restored verdict is plan
+        gated: its limit keeps the plan off the positive hours."""
+        d = _evaluate(_scheduler(), off=OFF, peak=1.156, price_now=-0.1)
+        sched = _scheduler()
+        restore_battery_verdict(sched, serialize_battery_verdict(d))
+        assert sched.decision.price_forced is False
+        assert sched.decision.max_charge_price == 0.0
+        night = _night([-0.05, OFF, OFF])
+        plan = pack_night([_battery(sched.decision.max_charge_price, kwh=3.0)],
+                          _ledger(night))
+        assert [a.start for a in plan.allocations] == [night[0].start]
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), "1.2", True])
+    def test_a_rate_that_is_no_number_is_no_rate(self, bad):
+        for off, peak in ((OFF, bad), (bad, 1.156)):
+            d = _evaluate(_scheduler(), off=off, peak=peak)
+            assert d.state is SchedulerState.NOT_PROFITABLE
+            assert d.max_charge_price is None
 
     def test_a_verdict_that_does_not_charge_has_no_limit(self):
         d = _evaluate(_scheduler(), off=1.2, peak=1.156)
@@ -231,6 +251,31 @@ class TestThePackerStopsAtTheLimit:
         r = next(r for r in plan.results if r.demand_id == "battery")
         assert r.status == "partial"
         assert r.planned_kwh == pytest.approx(8 * CHARGE_W / 1000.0, abs=0.01)
+
+    def test_the_plan_says_why_the_rest_is_left_out(self):
+        plan = pack_night([_battery(1.06)], _ledger(_night(G12W_NIGHT)))
+        r = plan.results[0]
+        assert r.note_codes == (("costs_more_than_saves", {}),)
+        assert r.note == "the rest costs more than it saves"
+
+    def test_the_blocks_still_say_cheapest_hours(self):
+        """A peak hour closed by the limit was passed over on price, so the
+        cheap blocks are the cheapest hours, not "no cheaper hour left"."""
+        plan = pack_night([_battery(1.06)], _ledger(_night(G12W_NIGHT)))
+        assert {a.code for a in plan.allocations} == {"cheapest_hours"}
+
+    def test_a_short_night_without_dear_hours_gives_no_price_note(self):
+        plan = pack_night([_battery(1.06)], _ledger(_night([OFF] * 3)))
+        r = plan.results[0]
+        assert r.status == "partial"
+        assert ("costs_more_than_saves", {}) not in r.note_codes
+
+    def test_a_night_that_fits_gives_no_price_note(self):
+        plan = pack_night([_battery(1.06, kwh=5.0)],
+                          _ledger(_night(G12W_NIGHT)))
+        r = plan.results[0]
+        assert r.status == "fits"
+        assert r.note_codes == ()
 
     def test_without_a_limit_the_peak_hours_are_still_used(self):
         """The old shape, so the test above cannot pass by accident."""
@@ -320,10 +365,21 @@ class TestTheReportersMonday:
         assert row["planned_kwh"] == pytest.approx(8 * CHARGE_W / 1000.0,
                                                    abs=0.05)
 
+    def test_the_card_gets_the_reason_and_the_cheapest_hours(self, monkeypatch):
+        plan = _stamp(monkeypatch, _scheduler())
+        row = next(d for d in plan["demands"] if d["id"] == "battery")
+        assert [n["code"] for n in row["notes"]] == ["costs_more_than_saves"]
+        reasons = {b.get("reason") for b in plan["blocks"]
+                   if b["id"] == "battery"}
+        assert reasons == {"cheapest_hours"}
+
     def test_a_night_that_fits_the_cheap_hours_is_unchanged(self, monkeypatch):
         plan = _stamp(monkeypatch, _scheduler(), soc=70.0)
         row = next(d for d in plan["demands"] if d["id"] == "battery")
         assert row["status"] == "fits"
+        assert not row.get("notes")
+        assert {b.get("reason") for b in plan["blocks"]
+                if b["id"] == "battery"} == {"cheapest_hours"}
 
 
 # ---------------------------------------------------------------------------
@@ -362,14 +418,21 @@ def test_the_simulator_night_stops_at_the_limit():
 # ---------------------------------------------------------------------------
 
 def _demand_calls(path):
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == "Demand"):
-            kw = {k.arg: k.value for k in node.keywords if k.arg}
-            kind = kw.get("kind")
-            if isinstance(kind, ast.Constant) and kind.value == "battery":
-                yield node, kw
+    """Every ``Demand(...)`` / ``x.Demand(...)`` call: (node, keywords,
+    the source lines it spans)."""
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        name = (f.id if isinstance(f, ast.Name)
+                else f.attr if isinstance(f, ast.Attribute) else None)
+        if name != "Demand":
+            continue
+        kw = {k.arg: k.value for k in node.keywords if k.arg}
+        span = "\n".join(lines[node.lineno - 2:node.end_lineno])
+        yield node, kw, span
 
 
 def test_every_battery_charge_demand_names_its_price_limit():
@@ -382,14 +445,26 @@ def test_every_battery_charge_demand_names_its_price_limit():
     for path in files:
         if "Demand(" not in path.read_text(encoding="utf-8"):
             continue
-        for node, kw in _demand_calls(path):
+        for node, kw, span in _demand_calls(path):
+            where = f"{path.relative_to(REPO)}:{node.lineno}"
+            kind = kw.get("kind")
+            if not isinstance(kind, ast.Constant):
+                # a kind read at run time could be a battery charge
+                assert "DEMAND-KIND:" in span, (
+                    f"{where}: a Demand kind that is not a literal needs a "
+                    "'# DEMAND-KIND: <why not a battery charge>' comment")
+                continue
+            if kind.value != "battery":
+                continue
             src = kw.get("source")
             if isinstance(src, ast.Constant) and src.value == "battery":
                 continue
-            found.append(f"{path.relative_to(REPO)}:{node.lineno}")
+            found.append(where)
             assert "max_price" in kw, (
-                f"{path.relative_to(REPO)}:{node.lineno} builds a battery "
-                "charge Demand with no max_price")
+                f"{where} builds a battery charge Demand with no max_price")
+            mp = kw["max_price"]
+            assert not (isinstance(mp, ast.Constant) and mp.value is None), (
+                f"{where}: max_price=None is no limit")
     # the coordinator's charge, its arbitrage shadow and the simulator's
     assert len(found) >= 3, found
 

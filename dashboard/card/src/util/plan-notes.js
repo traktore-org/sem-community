@@ -8,6 +8,7 @@
 export const PLAN_NOTE_CODES = [
     'no_night_window', 'no_block_fits', 'unpriced_slots', 'one_price_day',
     'waits_for_sun', 'no_cheap_window', 'cost_unknown',
+    'costs_more_than_saves',
 ];
 
 /** ``t`` maps a key to its text (the key itself when missing). */
