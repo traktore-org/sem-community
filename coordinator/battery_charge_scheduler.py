@@ -914,20 +914,34 @@ def bridge_slots(
     consumption_w: List[float],
     solar_w: List[float],
     price_at: Optional[Callable[[datetime], Optional[float]]],
+    edges=(),
 ) -> List[Tuple[Optional[float], float]]:
     """(#1377) (price, kWh) per hour from ``start`` until the sun covers the
     house. Empty when the sun profile is unknown: no profile, no bridge, so
-    nothing is bought on a guess."""
+    nothing is bought on a guess.
+
+    (#1456) An hour with a price change inside it (``edges``, sorted, from
+    ``day_ledger.tariff_edges``) gives one row per part, each with its share
+    of the hour's kWh. Priced at the hour's start, a peak that begins at
+    06:30 left half an hour of dear use out of the bridge."""
+    from .day_ledger import next_slot_end
     out: List[Tuple[Optional[float], float]] = []
     if not consumption_w or not solar_w:
         return out
     for i, (cons, sun) in enumerate(zip(consumption_w, solar_w, strict=False)):
         if sun > 0 and sun >= cons:
             break
-        price = price_at(start + timedelta(hours=i)) if price_at else None
         # only what the sun does not cover: in the hour it rises the battery
         # carries the gap, not the whole load (#1377 review)
-        out.append((price, max(0.0, cons - max(0.0, sun)) / 1000.0))
+        kwh = max(0.0, cons - max(0.0, sun)) / 1000.0
+        t = start + timedelta(hours=i)
+        hour_end = t + timedelta(hours=1)
+        while t < hour_end:
+            part_end = next_slot_end(t, hour_end, 3600, edges)
+            share = (part_end - t).total_seconds() / 3600.0
+            price = price_at(t) if price_at else None
+            out.append((price, kwh * share))
+            t = part_end
     return out
 
 
