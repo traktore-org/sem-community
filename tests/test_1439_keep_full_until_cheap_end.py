@@ -357,3 +357,127 @@ class TestCoordinatorWiring:
                     and getattr(c.func, "id", None) == "sink_verdicts"]
         assert verdicts and all(
             "keep_full" in {k.arg for k in c.keywords} for c in verdicts)
+
+
+# ── review 01.12: the next daylight, and the peak limit ───────────────────
+
+def _refill_coord(monkeypatch, *, now_h, now_m=0, remaining, tomorrow,
+                  home_w=500.0, cap=10.0, switch=True):
+    """A stand-in with what ``_keep_full_tonight`` and
+    ``_sun_refills_whole_pack`` read. Sun 08:00–17:00 today."""
+    import custom_components.solar_energy_management.coordinator.coordinator as mod
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+    day = datetime(2026, 12, 2, 0, 0)
+    c = SimpleNamespace(
+        _forecast_reader=SimpleNamespace(
+            available=True, forecast_data=SimpleNamespace(
+                forecast_remaining_today_kwh=remaining,
+                forecast_tomorrow_kwh=tomorrow)),
+        battery_capacity_kwh=cap,
+        config={"battery_reserve_soc": 20.0,
+                "battery_keep_full_to_cheap_end": switch},
+        _pacing_day_start=lambda: day.replace(hour=8),
+        _pacing_horizon_end=lambda: day.replace(hour=17),
+        _day_home_w_at=lambda start: (lambda t: home_w),
+    )
+    c._house_kwh_between = lambda a, b: SEMCoordinator._house_kwh_between(c, a, b)
+    c._sun_refills_whole_pack = (
+        lambda **kw: SEMCoordinator._sun_refills_whole_pack(c, **kw))
+    monkeypatch.setattr(mod.dt_util, "now",
+                        lambda: day.replace(hour=now_h, minute=now_m))
+    return SEMCoordinator._keep_full_tonight(c)
+
+
+class TestTheNextDaylight:
+    """Cheap 20:00–04:00. The coming day is dark, the day after is sunny.
+    Before midnight the coming day is "tomorrow"; after it, "today"."""
+
+    def test_dark_coming_day_holds_before_midnight(self, monkeypatch):
+        # 23:59 the evening before: tomorrow (dark) is the next daylight
+        assert _refill_coord(monkeypatch, now_h=23, now_m=59,
+                             remaining=0.0, tomorrow=0.5) is True
+
+    def test_dark_coming_day_still_holds_after_midnight(self, monkeypatch):
+        # 00:01: today (dark) is the next daylight; the sunny day after
+        # (now "tomorrow") must not end the hold before 04:00
+        for h, m in ((0, 1), (3, 59)):
+            assert _refill_coord(monkeypatch, now_h=h, now_m=m,
+                                 remaining=0.5, tomorrow=30.0) is True
+
+    def test_sunny_coming_day_after_midnight_does_not_hold(self, monkeypatch):
+        # the mirror: today sunny, the day after dark
+        assert _refill_coord(monkeypatch, now_h=0, now_m=1,
+                             remaining=30.0, tomorrow=0.5) is False
+
+    def test_sunny_coming_day_before_midnight_does_not_hold(self, monkeypatch):
+        assert _refill_coord(monkeypatch, now_h=23, now_m=59,
+                             remaining=0.0, tomorrow=30.0) is False
+
+    def test_the_peak_hold_reading_is_unchanged(self, monkeypatch):
+        """#970 keeps "the better of today's rest and tomorrow"."""
+        import custom_components.solar_energy_management.coordinator.coordinator as mod
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            SEMCoordinator,
+        )
+        day = datetime(2026, 12, 2, 0, 0)
+        c = SimpleNamespace(
+            _forecast_reader=SimpleNamespace(available=True, forecast_data=SimpleNamespace(
+                forecast_remaining_today_kwh=0.5, forecast_tomorrow_kwh=30.0)),
+            battery_capacity_kwh=10.0, config={"battery_reserve_soc": 20.0},
+            _pacing_day_start=lambda: day.replace(hour=8),
+            _pacing_horizon_end=lambda: day.replace(hour=17),
+            _day_home_w_at=lambda start: (lambda t: 500.0))
+        c._house_kwh_between = lambda a, b: SEMCoordinator._house_kwh_between(c, a, b)
+        monkeypatch.setattr(mod.dt_util, "now", lambda: day.replace(hour=0, minute=1))
+        assert SEMCoordinator._sun_refills_whole_pack(c) is True
+
+
+def _peak_view(adapter, hass, *, by_charge, house_w=6000.0, allowed_w=4000.0,
+               soc=None, level="cheap"):
+    keep_full = True
+    soc = float(hass.read(SOC)) if soc is None else soc
+    return BatteryView(
+        runtime=BatteryRuntime(battery_id="b1", last_known_soc=soc),
+        config={**CFG, "battery_max_discharge_power": 5000},
+        fleet=FleetContext(peak_slot_allowed_w=allowed_w, battery_count=1),
+        charging_state="idle", ev_charging=False, ev_connected=False,
+        home_consumption_w=house_w, scheduler_decision=_sched(),
+        sink_verdicts=_verdicts(level, keep_full=keep_full),
+        sem_forced_charge=forced_ops(adapter)[0] if adapter else False,
+        keep_full_by_charge=by_charge)
+
+
+class TestThePeakLimitWins:
+    """#1003: a held pack still covers what the meter may not buy."""
+
+    def test_the_cap_path_covers_the_peak(self):
+        d = decide_battery(_peak_view(None, _Hass(soc="100"), by_charge=False))
+        assert d.intent is BatteryIntent.LIMIT_DISCHARGE
+        assert d.discharge_limit_w == pytest.approx(2000.0)
+
+    def test_the_cap_path_under_the_limit_holds_at_zero(self):
+        d = decide_battery(_peak_view(None, _Hass(soc="100"), by_charge=False,
+                                      house_w=900.0))
+        assert d.intent is BatteryIntent.LIMIT_DISCHARGE
+        assert d.discharge_limit_w == 0.0
+        assert d.reason_code == RC.BATTERY_KEEP_FULL
+
+    async def test_the_charge_path_lets_go_over_the_limit(self):
+        hass = _Hass(soc="100")
+        a = _adapter(hass, _Store(), _Store())
+        held = decide_battery(_peak_view(a, hass, by_charge=True, house_w=900.0))
+        assert held.intent is BatteryIntent.FORCE_CHARGE
+        await actuate_battery(held, a)
+        assert hass.settings() == ("autonomous", "on", "100")
+        over = decide_battery(_peak_view(a, hass, by_charge=True))
+        assert over.intent is BatteryIntent.STOP_FORCE_CHARGE
+        await actuate_battery(over, a)
+        assert hass.settings() == ("self_consumption", "off", "20")
+
+    def test_a_pack_at_its_reserve_stays_held(self):
+        """No cover from a pack at its reserve (#1069): the hold stands."""
+        hass = _Hass(soc="20")
+        d = decide_battery(_peak_view(None, hass, by_charge=True, soc=20.0))
+        assert d.intent is BatteryIntent.FORCE_CHARGE

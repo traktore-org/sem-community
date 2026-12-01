@@ -10881,7 +10881,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if not bool(self.config.get("battery_keep_full_to_cheap_end", False)):
             return False
         try:
-            return keep_full_tonight(True, self._sun_refills_whole_pack())
+            return keep_full_tonight(
+                True, self._sun_refills_whole_pack(next_day_only=True))
         except Exception:  # noqa: BLE001 — no forecast to ask is "little sun"
             return keep_full_tonight(True, None)
 
@@ -10968,9 +10969,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 except Exception:  # noqa: BLE001 — a save must not end a cycle
                     pass
 
-    def _sun_refills_whole_pack(self) -> Optional[bool]:
+    def _sun_refills_whole_pack(self, next_day_only: bool = False) -> Optional[bool]:
         """(#970) Does the coming sun refill the pack from its reserve, after
         the house has taken its share? ``None``: no forecast to ask.
+
+        (#1439) ``next_day_only``: only the NEXT daylight counts — today's
+        rest before today's sunset (after midnight that is the whole coming
+        day), tomorrow's after it. The default keeps the better of the two,
+        which after midnight is the day AFTER the coming one.
 
         The better of what is left of today and tomorrow, each less the
         house's expected draw over those sun hours — the same hourly profile
@@ -10993,7 +10999,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             day = timedelta(days=1)
             nets = [tomorrow - self._house_kwh_between(sunrise + day, sunset + day)]
             if now < sunset:
-                nets.append(left - self._house_kwh_between(max(now, sunrise), sunset))
+                today = left - self._house_kwh_between(max(now, sunrise), sunset)
+                nets = [today] if next_day_only else nets + [today]
         except Exception:  # noqa: BLE001 — an estimate that fails refills nothing
             return False
         return max(nets) >= need

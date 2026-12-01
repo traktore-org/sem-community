@@ -627,13 +627,25 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     soc = rt.last_known_soc
     if not rt.available or soc is None:
         return None
-    target = max(float(reserve),
-                 math.floor(float(soc) / KEEP_FULL_STEP) * KEEP_FULL_STEP)
+    # (review 01.12) #1003 first: a meter over its limit takes the pack's
+    # cover. No hold then — the branch below caps the pack at the cover and
+    # the charge settings go back; a pack at its reserve covers nothing and
+    # stays held.
+    if peak_cover_floor_w(
+            view, 0.0, max(1, int(getattr(view.fleet, "battery_count", 1) or 1))) > 0.0:
+        return None
+    # Never above the level the pack holds now: the hold keeps, it does not
+    # buy. The night charge's target counts once the pack is there.
+    soc = float(soc)
+    target = math.floor(soc / KEEP_FULL_STEP) * KEEP_FULL_STEP
+    if soc >= float(reserve):
+        target = max(target, float(reserve))
     sched = view.scheduler_decision
     _st = getattr(sched, "state", None) if sched is not None else None
-    if getattr(_st, "value", _st) == "target_reached":
-        target = max(target, float(getattr(sched, "target_soc", 0.0) or 0.0))
-    target = min(100.0, target)
+    _goal = float(getattr(sched, "target_soc", 0.0) or 0.0) if sched is not None else 0.0
+    if getattr(_st, "value", _st) == "target_reached" and _goal <= soc:
+        target = max(target, _goal)
+    target = min(100.0, max(0.0, target))
     return BatteryDecision(
         battery_id=rt.battery_id,
         intent=BatteryIntent.FORCE_CHARGE,
@@ -684,6 +696,10 @@ def _cap_forced_charge(view, decision: BatteryDecision) -> BatteryDecision:
     """(#1069) Every FORCE_CHARGE answers to the limit — the peak guard sits
     above every mode of every device, a manual force charge included."""
     if decision.intent is not BatteryIntent.FORCE_CHARGE:
+        return decision
+    if decision.reason_code == RC.BATTERY_KEEP_FULL:
+        # (#1439) a keep-full hold never asks above the pack's own level, so
+        # it buys nothing; the peak limit answers it in the hold itself
         return decision
     room_w = forced_charge_room_w(view)
     if room_w is None or float(decision.charge_power_w) <= room_w:
