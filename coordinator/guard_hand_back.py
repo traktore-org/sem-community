@@ -267,7 +267,7 @@ def merge_stop(existing: Optional[Mapping[str, Any]],
     if new.get("restores") and not out.get("restores"):
         out["restores"] = list(new["restores"])
         out["undoable"] = bool(new.get("undoable"))
-    elif new.get("restores"):
+    elif new.get("restores") and (out.get("lowered") or new.get("lowered")):
         # (#1420) a stop after a lowering (or a second lowering): the FIRST
         # restore of an entity keeps the other party's value as its target;
         # SEM's newest write is what it left. A new entity (the stop's
