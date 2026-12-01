@@ -1121,7 +1121,7 @@ class ChargerReconciler:
         # (#1420) the guard's step-down on a box another app runs: actuate
         # lets exactly this cycle's write past the yield gate
         _dev = getattr(adapter, "_device", None)
-        self._guard_lower = bool(
+        guard_lower = bool(
             desired is DesiredState.CHARGE
             and getattr(_dev, "external_yield", False) is True
             and getattr(_dev, "phase_guard_override", False) is True)
@@ -1130,7 +1130,7 @@ class ChargerReconciler:
             # (#940) a peak emergency / VPP pause bypasses the min-ON floor
             safety_stop=bool(decision.safety_stop),
             sending=commands_leave(adapter),
-            guard_lower=self._guard_lower,
+            guard_lower=guard_lower,
         )
 
         # #548 actuation observability — record desired + actions + whether a
@@ -1228,10 +1228,12 @@ class ChargerReconciler:
             except Exception:  # the probe must never break actuation
                 pass
 
-        await self._apply_actions(actions, adapter, decision, power, now=now)
+        await self._apply_actions(actions, adapter, decision, power, now=now,
+                                  only_current=guard_lower)
 
     async def _apply_actions(self, actions, adapter, decision, power,
-                             now: Optional[float] = None) -> None:
+                             now: Optional[float] = None, *,
+                             only_current: bool = False) -> None:
         """Execute the reconcile actions. Extracted (#700) so the one-shot
         warning behaviour is testable against the real action loop.
 
@@ -1425,7 +1427,7 @@ class ChargerReconciler:
                 _LOGGER.info("reconcile(%s): START %dA — %s",
                              self.charger_id, action.amps, decision.reason)
             elif action.kind is ActionKind.WRITE_CURRENT:
-                if getattr(self, "_guard_lower", False):
+                if only_current:
                     # (#1420) the current only, on a box another app runs
                     await adapter.command_current(action.amps, only_current=True)
                 else:
