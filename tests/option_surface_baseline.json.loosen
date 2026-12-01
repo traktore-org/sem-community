@@ -3,3 +3,4 @@
 # RATCHET-LOOSENED: #970 to=224 — whether the battery is kept for the peak limit or spent on the house first is the user's tariff choice (capacity fee or not), not something SEM can read
 # RATCHET-LOOSENED: #1358 to=225 — the inverter's own discharge floor is a fact SEM must read, not a choice it can make
 # RATCHET-LOOSENED: #1081 to=226 — the heat meter is a fact SEM must read to learn the COP, not a choice it can make
+# RATCHET-LOOSENED: #1439 to=225 — whether a charged battery is kept full for the dear hours or spent on the house in the cheap ones, on a low-sun night, is the user's tariff and comfort choice, not something SEM can read

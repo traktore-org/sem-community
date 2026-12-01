@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Păstrează bateria pentru limita de putere"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Păstrează bateria plină până la finalul orelor ieftine"
+      },
       "ev_morning_window_enabled": {
         "name": "Fereastra de dimineață VE"
       },

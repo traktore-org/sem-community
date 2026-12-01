@@ -86,6 +86,8 @@ BATTERY_FEEDS_CAR = "battery_feeds_car"
 BATTERY_HOUSE_HELD = "battery_house_held"
 BATTERY_HOUSE_HELD_PEAK = "battery_house_held_peak"
 BATTERY_HOUSE_BLIND = "battery_house_blind"
+# (#1439) kept full until the cheap hours end: little sun is coming
+BATTERY_KEEP_FULL = "battery_keep_full"
 BATTERY_PEAK_HOLD = "battery_peak_hold"
 BATTERY_PEAK_HOLD_COVER = "battery_peak_hold_cover"
 BATTERY_CAR_NOT_ALLOWED = "battery_car_not_allowed"

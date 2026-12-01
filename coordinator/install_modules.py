@@ -403,6 +403,7 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "battery_may_export",
         "battery_house_sink_enabled",   # arc #921 (#879)
         "battery_peak_hold_enabled",    # (#970)
+        "battery_keep_full_to_cheap_end",   # (#1439)
     )),
     # (#996) Spending and pacing plan the battery against the forecast:
     # ``battery_spendable_kwh`` is the forecast budget, pacing runs only

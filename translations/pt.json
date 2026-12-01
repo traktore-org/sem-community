@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Guardar a bateria para o limite de potência"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Manter a bateria cheia até ao fim das horas baratas"
+      },
       "ev_morning_window_enabled": {
         "name": "Janela matinal do VE"
       },

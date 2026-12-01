@@ -31,6 +31,7 @@ Decision tree (precedence top-down):
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional
 
@@ -602,6 +603,53 @@ def peak_cover_floor_w(view: "BatteryView", limit_w: float, n: int,
 FORCED_CHARGE_STEP_W = 250.0
 
 
+#: (#1439) The level a pack is kept at moves in these steps (percent), so a
+#: charge level that wobbles never rewrites a cloud number every cycle.
+KEEP_FULL_STEP = 5.0
+
+
+def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
+    """(#1439) Keep the battery full until the cheap hours end, on a pack SEM
+    cannot cap: its grid charge's own settings stay on (a Powerwall's backup
+    reserve at the level the pack holds), so the house buys from the grid.
+
+    Only while the coordinator says this pack is kept that way
+    (``view.keep_full_by_charge``: the switch, little sun coming, no cap, a
+    target number) AND the house verdict holds the pack (a cheap hour). The
+    level: the night charge's target once it reached it, else the charge
+    level now, rounded down to ``KEEP_FULL_STEP``, never under the reserve.
+    No reading, no hold: an unknown level must not set a reserve."""
+    if not getattr(view, "keep_full_by_charge", False):
+        return None
+    _hv = (getattr(view, "sink_verdicts", None) or {}).get("house")
+    if _hv is None or getattr(_hv, "state", "") != "held":
+        return None
+    soc = rt.last_known_soc
+    if not rt.available or soc is None:
+        return None
+    target = max(float(reserve),
+                 math.floor(float(soc) / KEEP_FULL_STEP) * KEEP_FULL_STEP)
+    sched = view.scheduler_decision
+    _st = getattr(sched, "state", None) if sched is not None else None
+    if getattr(_st, "value", _st) == "target_reached":
+        target = max(target, float(getattr(sched, "target_soc", 0.0) or 0.0))
+    target = min(100.0, target)
+    return BatteryDecision(
+        battery_id=rt.battery_id,
+        intent=BatteryIntent.FORCE_CHARGE,
+        target_soc=target,
+        charge_power_w=FORCED_CHARGE_STEP_W,
+        duration_min=60,
+        # CAUSE: the house verdict is HELD this cycle (a cheap hour with the
+        # switch on and little sun coming) and `target` is the level above.
+        reason=(f"keep full until the cheap hours end — the grid charge's "
+                f"settings stay on at {target:.0f}%"),
+        reason_code=RC.BATTERY_KEEP_FULL,
+    )
+
+
+
+
 def forced_charge_room_w(view: "BatteryView"):
     """(#1069) The watts this battery may charge without the meter going over
     the limit, or ``None`` when no limit is configured.
@@ -798,6 +846,8 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
     # verdict, so letting it win here starved every branch under it.
     _charge_open = getattr(view, "sem_forced_charge", None) is not False
     _discharge_open = getattr(view, "sem_forced_discharge", None) is not False
+    # (#1439) a pack kept full by its charge settings, or None
+    _kf = _keep_full_by_charge(view, rt, reserve)
     if sched is not None:
         state = getattr(sched, "state", None)
         state_value = getattr(state, "value", state) if state is not None else None
@@ -839,6 +889,8 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                     )
                 nxt = getattr(gate, "next_block_start", None)
                 when = f" (opens {nxt:%H:%M})" if nxt else ""
+                if _kf is not None:
+                    return _kf
                 if _charge_open:
                     return BatteryDecision(
                         battery_id=rt.battery_id,
@@ -850,6 +902,8 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             else:
                 why = (getattr(gate, "reason", "") if gate is not None
                        else "no gate")
+                if _kf is not None:
+                    return _kf
                 if _charge_open:
                     return BatteryDecision(
                         battery_id=rt.battery_id,
@@ -984,6 +1038,10 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                         reason=f"arbitrage {state_value} → stop selling to grid",
                         reason_code=RC.BATTERY_SELL_STOP,
                     )
+            elif _kf is not None:
+                # (#1439) the charge reached its target in a cheap hour:
+                # its settings stay on, the pack is kept full
+                return _kf
             elif _charge_open:
                 return BatteryDecision(
                     battery_id=rt.battery_id,
@@ -1063,6 +1121,8 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             view.fleet, "peak_slot_allowed_w", None) is None:
         _held = False
     _ceiling = _peak_hold_target_w(_house_v) if _peak_hold else None
+    if _held and _kf is not None:
+        return _kf
     if _held:
         _f = view.fleet
         _allowed = getattr(_f, "peak_slot_allowed_w", None)
@@ -1107,6 +1167,9 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                     if _peak_hold else
                     f"house sink held — {getattr(_house_v, 'reason', '')}")
             _code = RC.BATTERY_PEAK_HOLD if _peak_hold else RC.BATTERY_HOUSE_HELD
+            if (not _peak_hold and getattr(_house_v, "reason_code", "")
+                    == RC.BATTERY_KEEP_FULL):
+                _code = RC.BATTERY_KEEP_FULL   # (#1439) its own sentence
             _stop = reserve_stops_peak_cover(view)
             if _stop is not None and cover_for_peak_w(
                     _allowed, max(0.0, float(view.home_consumption_w or 0.0)),

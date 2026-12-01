@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Keep the battery for the peak limit"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Keep the battery full until cheap hours end"
+      },
       "ev_morning_window_enabled": {
         "name": "Morning EV window"
       },

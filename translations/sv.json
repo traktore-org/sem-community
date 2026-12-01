@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Spara batteriet till effektgränsen"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Håll batteriet fullt tills de billiga timmarna är slut"
+      },
       "ev_morning_window_enabled": {
         "name": "Morgonfönster för elbilen"
       },

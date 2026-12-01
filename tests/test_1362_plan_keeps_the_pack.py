@@ -166,7 +166,8 @@ def test_every_plan_ledger_in_the_coordinator_reads_the_switch():
         kw = {k.arg: k for k in c.keywords}
         assert "house_sink_enabled" in kw, f"line {c.lineno}: no house_sink_enabled"
         assert ast.unparse(kw["house_sink_enabled"].value) == (
-            "plan_house_sink(self.config, getattr(self, '_battery_adapters', None))")
+            "plan_house_sink(self.config, getattr(self, '_battery_adapters', None), "
+            "keep_full=_keep_full_now(self))")
 
 
 # ── the cover and the loads under the hold ───────────────────────────────

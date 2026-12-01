@@ -126,6 +126,13 @@ SWITCH_TYPES = [
         entity_category=EntityCategory.CONFIG,
         icon="mdi:battery-lock",
     ),
+    # (#1439) Keep the battery full until the cheap hours end when little sun
+    # is coming. Default OFF; persisted.
+    SwitchEntityDescription(
+        key="battery_keep_full_to_cheap_end",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:battery-clock",
+    ),
     SwitchEntityDescription(
         key="ev_morning_window_enabled",
         entity_category=EntityCategory.CONFIG,

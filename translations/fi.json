@@ -1639,6 +1639,9 @@
       "battery_peak_hold_enabled": {
         "name": "Säästä akku tehorajaa varten"
       },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Pidä akku täynnä halpojen tuntien loppuun"
+      },
       "ev_morning_window_enabled": {
         "name": "Aamuikkuna sähköautolle"
       },

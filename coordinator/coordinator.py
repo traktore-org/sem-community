@@ -10872,6 +10872,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         dep = now.replace(hour=h, minute=m, second=0, microsecond=0)
         return dep if dep > now else dep + timedelta(days=1)
 
+    def _keep_full_tonight(self) -> bool:
+        """(#1439) "Keep the battery full until the cheap hours end" applies
+        now: the switch is on and the coming sun does not refill the pack.
+        One answer for the live house verdict and every plan ledger
+        (``sink_verdicts.keep_full_tonight``). Switch off: nothing is read."""
+        from .sink_verdicts import keep_full_tonight
+        if not bool(self.config.get("battery_keep_full_to_cheap_end", False)):
+            return False
+        try:
+            return keep_full_tonight(True, self._sun_refills_whole_pack())
+        except Exception:  # noqa: BLE001 — no forecast to ask is "little sun"
+            return keep_full_tonight(True, None)
+
     def _forecast_refills_pack(self) -> bool:
         """(#892) Will today's remaining forecast put back what a morning window
         takes? Conservative on purpose: an unknown forecast is False."""
@@ -12368,6 +12381,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # state rather than a stop that never lands.
                 sem_forced_charge=_forced[0],
                 sem_forced_discharge=_forced[1],
+                # (#1439) a pack kept full by its charge settings
+                keep_full_by_charge=_keeps_full_by_charge(
+                    self, adapter, _battery_cfg),
                 sem_stop_misses=(0 if self._observer_mode
                                  else stop_misses(adapter)),
                 grid_and_sun=_site,      # (#1179)
@@ -13807,7 +13823,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         #    path through the night: turning it on or off is a new night
         from .sink_verdicts import plan_house_sink
         sig.append(("keep_pack", plan_house_sink(
-            self.config, getattr(self, "_battery_adapters", None))))
+            self.config, getattr(self, "_battery_adapters", None),
+            keep_full=_keep_full_now(self))))
         return tuple(sig)
 
     def _energy_plan_load_windows(self, devices) -> dict:
@@ -14452,7 +14469,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     capacity_kwh=cap_kwh2,
                     # (#1362) the live hold's WHEN, as tonight's plan reads it
                     house_sink_enabled=plan_house_sink(
-                        self.config, getattr(self, "_battery_adapters", None)))
+                        self.config, getattr(self, "_battery_adapters", None),
+                        keep_full=_keep_full_now(self)))
                 plan2 = pack_night(
                     demands2, ledger2, floor_kwh=_floor2,
                     max_discharge_w=_md_w, peak_limit_w=_peak_w)
@@ -15524,7 +15542,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # keeps the pack there, so the walk does too — the card
                 # showed the battery feeding the house while SEM held it
                 house_sink_enabled=plan_house_sink(
-                    self.config, getattr(self, "_battery_adapters", None)))
+                    self.config, getattr(self, "_battery_adapters", None),
+                    keep_full=_keep_full_now(self)))
             # ── Arbitrage advice (#638, the last string) ────────────────
             # The advisor reads the SAME walked ledger the pack consumes
             # — prices on both horizons, the home's hour-by-hour grid
@@ -17294,6 +17313,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # (#970) keep the battery for the peak limit — own switch;
                 # nothing is read for it while the switch is off
                 **self._peak_hold_inputs(power),
+                # (#1439) keep it full until the cheap hours end — own switch
+                keep_full=_keep_full_now(self),
             )
             self._note_peak_hold(_verdicts.get("house"))
         except Exception:  # noqa: BLE001 — a verdict bug must not kill a cycle
@@ -20612,3 +20633,31 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _LOGGER.debug("Could not get load management data: %s", e)
 
         return lm_data
+
+
+def _keeps_full_by_charge(coord, adapter, cfg) -> bool:
+    """(#1439) This pack is kept full until the cheap hours end by its grid
+    charge's settings: the rule applies now, SEM cannot cap it at 0 W, and
+    its charge sets a target number. A pack SEM can cap keeps the #879
+    hold (``LIMIT_DISCHARGE 0 W``); this one has no other way."""
+    from .sink_verdicts import keeps_full_by_charge
+    try:
+        if not _keep_full_now(coord):
+            return False
+        gap_of = getattr(adapter, "discharge_limit_gap", None)
+        gap = gap_of(0.0) if callable(gap_of) else None
+        if not (isinstance(gap, str) and gap):
+            return False
+        return keeps_full_by_charge(adapter, cfg)
+    except Exception:  # noqa: BLE001 — a control that cannot say is not kept
+        return False
+
+
+def _keep_full_now(coord) -> bool:
+    """(#1439) ``coord._keep_full_tonight()``, or False on a stand-in that
+    has none (tests build coordinators from a few bound methods)."""
+    fn = getattr(coord, "_keep_full_tonight", None)
+    try:
+        return bool(fn()) if callable(fn) else False
+    except Exception:  # noqa: BLE001 — no answer keeps nothing
+        return False

@@ -58,7 +58,9 @@ class TestSEMSwitches:
                         "export_guard_enabled", "export_guard_override_external",
                         "battery_house_sink_enabled",
                         # #970 — keep the battery for the peak limit, default OFF
-                        "battery_peak_hold_enabled", "ev_morning_window_enabled",
+                        "battery_peak_hold_enabled",
+                        # #1439 — keep the battery full until cheap hours end, OFF
+                        "battery_keep_full_to_cheap_end", "ev_morning_window_enabled",
                         # #1083 — the Simulation tab, default OFF
                         "simulation_tab"]
 
