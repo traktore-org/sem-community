@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The Plan's sun label says what was made today** (#1458). It showed the forecast as "kWh today". Now it shows both, each with its word.
+
 # [2.4.0-beta.1] — 01.12.2026
 
 - 🚀 **The phase guard can lower a charger another app runs before it stops it** (#1420). Off by default; per charger, under More.
