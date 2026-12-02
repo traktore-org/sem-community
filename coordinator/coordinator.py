@@ -12677,7 +12677,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         cost = scheduler.charge_cost(float(off_peak))
         win = next_cheap_window(now, price_at, cost, open_before=trigger)
         if win is None:
-            scheduler._last_evaluation_date = now
+            scheduler.no_day_window(now)
+            self._shadow_energy_plan(scheduler, energy, power)
             return
         _start, end = win
         rows = []

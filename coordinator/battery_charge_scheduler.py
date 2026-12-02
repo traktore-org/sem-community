@@ -910,6 +910,17 @@ class BatteryChargeScheduler:
             now = dt_util.now()
         return not self._in_planning_window(now)
 
+    def no_day_window(self, now: datetime) -> SchedulerDecision:
+        """(#1362) The day window found no cheap hours before tonight: say so,
+        so a day verdict whose window has passed does not stay SCHEDULED."""
+        self._last_evaluation_date = now
+        self._decision = SchedulerDecision(
+            state=SchedulerState.NOT_NEEDED,
+            reason="No cheap day hours left before the night",
+            evaluated_at=now,
+        )
+        return self._decision
+
     def _day_window_start(self, now: datetime) -> datetime:
         """(#1362) Where the current day window opened: the end of the most
         recent night window."""

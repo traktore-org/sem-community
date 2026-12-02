@@ -191,6 +191,17 @@ class TestTheVerdict:
         assert d.state == SchedulerState.SCHEDULED
         assert d.target_soc == pytest.approx(21.0, abs=0.1)
 
+    def test_a_day_verdict_ends_when_its_window_has_passed(self):
+        """.175, 02.12: after the cheap window the scheduler still read
+        SCHEDULED until the night. No cheap hours left → not needed."""
+        s = _scheduler()
+        end, rows = _day_inputs(_g12w(), _at(12, 30), DARK)
+        assert _evaluate(s, rows, end).state == SchedulerState.SCHEDULED
+        d = s.no_day_window(_at(16))
+        assert d.state == SchedulerState.NOT_NEEDED
+        assert d.day_deadline is None
+        assert not s.should_trigger_evaluation(_at(16, 10))
+
     def test_a_night_verdict_has_no_day_deadline(self):
         s = _scheduler()
         d = s.evaluate(current_soc=0.0, forecast_tomorrow_kwh=0.0,
