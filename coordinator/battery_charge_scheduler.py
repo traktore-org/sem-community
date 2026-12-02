@@ -910,15 +910,24 @@ class BatteryChargeScheduler:
             now = dt_util.now()
         return not self._in_planning_window(now)
 
-    def no_day_window(self, now: datetime) -> SchedulerDecision:
-        """(#1362) The day window found no cheap hours before tonight: say so,
-        so a day verdict whose window has passed does not stay SCHEDULED."""
+    def no_day_window(self, now: datetime,
+                      switched_off: bool = False) -> SchedulerDecision:
+        """(#1362) End the day verdict: no cheap day hours are left before
+        tonight, or the day switch was turned off. NOT_NEEDED is a stop
+        state, so a running day charge stops on the next cycle and the
+        adapters put the user's settings back."""
         self._last_evaluation_date = now
+        if switched_off:
+            # CAUSE: the caller read the day switch (or the scheduler) off
+            # while a day verdict stood — that is all this states.
+            reason = "Day charge switched off"
+        else:
+            # CAUSE: the caller found no cheap run that ends before
+            # tonight's trigger — that is all this states.
+            reason = "No cheap day hours left before the night"
         self._decision = SchedulerDecision(
             state=SchedulerState.NOT_NEEDED,
-            # CAUSE: the caller found no cheap run before tonight's trigger
-            # (next_cheap_window() returned None) — that is all this states.
-            reason="No cheap day hours left before the night",
+            reason=reason,
             evaluated_at=now,
         )
         return self._decision
@@ -1064,6 +1073,66 @@ def next_cheap_window(
     return start, end
 
 
+def cheapest_price_before(
+    now: datetime,
+    price_at: Optional[Callable[[datetime], Optional[float]]],
+    open_before: datetime,
+    step_min: int = 15,
+) -> Optional[float]:
+    """(#1362) The lowest import price from ``now`` up to ``open_before``
+    (tonight's trigger): what the day charge would pay. None = no price
+    known in that span. Asked of the day itself, so a cheaper night does
+    not make the day's cheap hours look dear."""
+    if price_at is None:
+        return None
+    best = None
+    t = now.replace(second=0, microsecond=0)
+    while t < open_before:
+        try:
+            p = price_at(t)
+        except Exception:  # noqa: BLE001 — no price, no candidate
+            p = None
+        if isinstance(p, (int, float)) and not isinstance(p, bool) \
+                and math.isfinite(p):
+            best = p if best is None else min(best, p)
+        t += timedelta(minutes=step_min)
+    return best
+
+
+def forecast_sun_w(
+    start: datetime,
+    hours: int,
+    *,
+    now: datetime,
+    sunrise: datetime,
+    sunset: datetime,
+    left_today_kwh: float,
+    tomorrow_kwh: float,
+) -> List[float]:
+    """(#1362) The weather forecast's sun, W per hour from ``start``: what is
+    left of today spread over the rest of today's sine (the shape the day
+    ledger uses), tomorrow's total over tomorrow's. The same hours the
+    house draw list covers."""
+    from .day_ledger import expected_solar_kwh_between
+    day = timedelta(days=1)
+    # what the whole day must hold for ``left_today_kwh`` to be its rest
+    done = expected_solar_kwh_between(sunrise, max(now, sunrise), day_kwh=1.0,
+                                      sunrise=sunrise, sunset=sunset)
+    today_kwh = (left_today_kwh / (1.0 - done)) if done < 0.999 else 0.0
+    out: List[float] = []
+    for i in range(max(0, hours)):
+        t0 = start + timedelta(hours=i)
+        t1 = t0 + timedelta(hours=1)
+        kwh = 0.0
+        for k, total in ((0, today_kwh), (1, tomorrow_kwh)):
+            if total > 0:
+                kwh += expected_solar_kwh_between(
+                    max(t0, now), max(t1, now), day_kwh=total,
+                    sunrise=sunrise + k * day, sunset=sunset + k * day)
+        out.append(kwh * 1000.0)
+    return out
+
+
 def schedule_view_from_plan(plan, now) -> dict:
     """The ``battery_scheduler_schedule`` entity payload, read from the
     stamped joint plan's ``battery`` blocks.
@@ -1142,6 +1211,11 @@ def serialize_battery_verdict(decision) -> Optional[dict]:
         # (#1362) the plan built again after a restart keeps the limit
         "max_charge_price": _price_or_none(
             getattr(decision, "max_charge_price", None)),
+        # (#1362) a day verdict stays a day verdict across a restart
+        "day_deadline": (
+            decision.day_deadline.isoformat()
+            if isinstance(getattr(decision, "day_deadline", None), datetime)
+            else None),
         "evaluated_at": (
             decision.evaluated_at.isoformat()
             if getattr(decision, "evaluated_at", None) else None),
@@ -1170,6 +1244,10 @@ def restore_battery_verdict(scheduler, payload) -> None:
         evaluated_at = (
             datetime.fromisoformat(str(payload["evaluated_at"]))
             if payload.get("evaluated_at") else None)
+        # (#1362) absent (a night verdict, or saved before) = None
+        day_deadline = (
+            datetime.fromisoformat(str(payload["day_deadline"]))
+            if payload.get("day_deadline") else None)
         scheduler._decision = SchedulerDecision(
             state=SchedulerState.SCHEDULED,
             target_soc=float(payload.get("target_soc", 0.0) or 0.0),
@@ -1179,6 +1257,7 @@ def restore_battery_verdict(scheduler, payload) -> None:
             duration_min=int(payload.get("duration_min", 60) or 60),
             # (#1362) absent (saved before) or junk: no limit, as before
             max_charge_price=_price_or_none(payload.get("max_charge_price")),
+            day_deadline=day_deadline,
             reason="restored from the stamped plan (reboot)",
             evaluated_at=evaluated_at,
         )

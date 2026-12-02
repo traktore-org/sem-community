@@ -22,6 +22,7 @@ from custom_components.solar_energy_management.coordinator import coordinator as
 from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (
     BatteryChargeScheduler,
     SchedulerConfig,
+    SchedulerDecision,
     SchedulerState,
     bridge_slots,
     next_cheap_window,
@@ -261,3 +262,325 @@ def test_the_battery_demand_takes_the_day_deadline():
 
 def test_the_night_end_reset_keeps_a_day_verdict():
     assert _reads_day_deadline(coord_mod.SEMCoordinator._run_battery_pipeline)
+
+
+# ═══ Independent review (02.12): weekend, forecast, switch off, more cases ═══
+from types import SimpleNamespace  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
+from custom_components.solar_energy_management.coordinator.actuate_battery import (  # noqa: E402
+    actuate_battery,
+)
+from custom_components.solar_energy_management.coordinator.battery_adapters.charge_record import (  # noqa: E402
+    ForcedChargeRecord,
+)
+from custom_components.solar_energy_management.coordinator.battery_adapters.generic import (  # noqa: E402
+    GenericBatteryAdapter,
+)
+from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (  # noqa: E402
+    cheapest_price_before,
+    forecast_sun_w,
+    restore_battery_verdict,
+    serialize_battery_verdict,
+)
+from custom_components.solar_energy_management.coordinator.charger_types import (  # noqa: E402
+    BatteryIntent,
+    BatteryRuntime,
+    BatteryView,
+    FleetContext,
+)
+from custom_components.solar_energy_management.coordinator.decide_battery import (  # noqa: E402
+    decide_battery,
+    forced_ops,
+)
+from custom_components.solar_energy_management.coordinator.energy_plan_actuation import (  # noqa: E402
+    PlanGate,
+)
+from custom_components.solar_energy_management.coordinator.sink_verdicts import (  # noqa: E402
+    sink_verdicts,
+)
+from custom_components.solar_energy_management.tests.test_1362_hold_takes_no_grid import (  # noqa: E402,F401
+    MAINS, MODE, ONLY_SOLAR, SBU, SOURCE, SRC_SOLAR_FIRST, UTILITY, _Hass,
+    _Store, _no_dwell)
+from custom_components.solar_energy_management.tests.test_1362_night_charge_putback import (  # noqa: E402,F401
+    CHARGE, NORMAL, STOP, _no_cloud_wait, _packs, _run)
+
+
+class _Predictor:
+    def __init__(self, sun_w=0.0):
+        self.sun_w = sun_w
+
+    def predict_consumption_24h(self, start):
+        return [900.0] * 24
+
+    def predict_solar_24h(self, start):          # the learned profile
+        return [self.sun_w] * 24
+
+
+def _owner(prov, *, forecast=None, profile_sun=0.0, day_switch=True,
+           sunset="16:00"):
+    """A stand-in coordinator for ``_evaluate_day_window``: his tariff, his
+    house, a weather forecast or none."""
+    stamps = []
+    reader = SimpleNamespace(
+        available=forecast is not None,
+        forecast_data=None if forecast is None else SimpleNamespace(
+            forecast_remaining_today_kwh=forecast[0],
+            forecast_tomorrow_kwh=forecast[1]))
+    owner = SimpleNamespace(
+        _tariff_provider=prov, _predictor=_Predictor(profile_sun),
+        _forecast_reader=reader, _forecast_tracker=None,
+        config={"battery_day_cheap_charge": day_switch},
+        time_manager=SimpleNamespace(
+            get_sunrise_time=lambda: "07:30",
+            get_sunset_plus_10_time=lambda: sunset),
+        _shadow_energy_plan=lambda *a, **k: stamps.append(1))
+    owner.stamps = stamps
+    return owner
+
+
+@pytest.fixture
+def _fleet(monkeypatch):
+    monkeypatch.setattr(coord_mod, "_fleet_capacity_of", lambda *a: CAP)
+    monkeypatch.setattr(coord_mod, "_battery_floor_for", lambda *a: (0.0, ""))
+    monkeypatch.setattr(coord_mod, "intraday_forecast_on", lambda *a: False)
+
+
+def _day_eval(owner, now, soc=0.0):
+    s = _scheduler()
+    coord_mod.SEMCoordinator._evaluate_day_window(
+        owner, s, SimpleNamespace(battery_soc=soc), None, now)
+    return s.decision
+
+
+class TestTheWeekend:
+    """Finding 1: G12w is cheap all Saturday and Sunday; the cheap run from a
+    Sunday morning lasts into Monday 06:00. That is the night plan's — a day
+    charge must not buy what Sunday's sun would fill."""
+
+    def test_a_sunday_plans_no_day_charge(self, _fleet):
+        sunday = _at(10, day=6)
+        d = _day_eval(_owner(_g12w(), forecast=(12.0, 12.0)), sunday)
+        assert d.state == SchedulerState.NOT_NEEDED
+        assert d.day_deadline is None
+
+    def test_a_dark_sunday_plans_none_either(self, _fleet):
+        d = _day_eval(_owner(_g12w(), forecast=(0.0, 0.0)), _at(10, day=6))
+        assert d.state == SchedulerState.NOT_NEEDED
+
+    def test_the_weekday_window_still_plans(self, _fleet):
+        d = _day_eval(_owner(_g12w(), forecast=(0.0, 0.0)), _at(12, 30))
+        assert d.state == SchedulerState.SCHEDULED
+        assert d.day_deadline == _at(15)
+
+
+class TestTheForecast:
+    """Finding 2: the sun after the window is the weather forecast's, not
+    the learned profile; no forecast counts no sun."""
+
+    def test_the_forecast_spreads_what_is_left_of_today(self):
+        now = _at(12, 30)
+        w = forecast_sun_w(now, 24, now=now, sunrise=_at(7, 30),
+                           sunset=_at(16), left_today_kwh=4.0,
+                           tomorrow_kwh=0.0)
+        assert sum(w) / 1000.0 == pytest.approx(4.0, rel=1e-3)
+        assert all(x == 0.0 for x in w[4:])          # nothing after sunset
+
+    def test_tomorrows_sun_counts_from_tomorrows_sunrise(self):
+        now = _at(15)
+        w = forecast_sun_w(now, 26, now=now, sunrise=_at(7, 30),
+                           sunset=_at(16), left_today_kwh=0.0,
+                           tomorrow_kwh=6.0)
+        assert sum(w) / 1000.0 == pytest.approx(6.0, rel=1e-3)
+        assert w[0] == 0.0 and w[16] > 0                 # 07:00 tomorrow on
+
+    def test_a_dark_forecast_charges_though_the_profile_is_sunny(self, _fleet):
+        d = _day_eval(_owner(_g12w(), forecast=(0.0, 0.0), profile_sun=3000.0),
+                      _at(12, 30))
+        assert d.state == SchedulerState.SCHEDULED
+        assert d.deficit_kwh == pytest.approx(6.3, abs=0.01)
+
+    def test_a_sunny_afternoon_forecast_needs_less(self, _fleet):
+        dark = _day_eval(_owner(_g12w(), forecast=(0.0, 0.0)), _at(12, 30))
+        sunny = _day_eval(_owner(_g12w(), forecast=(4.0, 0.0)), _at(12, 30))
+        assert sunny.deficit_kwh < dark.deficit_kwh
+
+    def test_a_long_sunny_evening_covers_itself(self, _fleet):
+        """Summer: sun until 21:30, a big forecast — no grid charge."""
+        d = _day_eval(_owner(_g12w(), forecast=(30.0, 0.0), sunset="21:30"),
+                      _at(12, 30))
+        assert d.state == SchedulerState.NOT_NEEDED
+
+    def test_no_forecast_counts_no_sun(self, _fleet):
+        """The safe side: a kWh bought below break-even and not used tonight
+        stays in the pack for the night plan."""
+        d = _day_eval(_owner(_g12w(), forecast=None, profile_sun=3000.0),
+                      _at(12, 30))
+        assert d.state == SchedulerState.SCHEDULED
+        assert d.deficit_kwh == pytest.approx(6.3, abs=0.01)
+
+    def test_a_cheaper_night_does_not_close_the_day(self, _fleet):
+        """Info 4: the day's own cheapest price, not the next 12 h's."""
+        def price(ts):
+            if ts.hour >= 22 or ts.hour < 6:
+                return 0.40
+            return OFF if 13 <= ts.hour < 15 else PEAK
+        assert cheapest_price_before(_at(12, 30), price, _at(21)) == OFF
+        prov = SimpleNamespace(get_price_at=price)
+        d = _day_eval(_owner(prov, forecast=(0.0, 0.0)), _at(12, 30))
+        assert d.state == SchedulerState.SCHEDULED and d.day_deadline == _at(15)
+
+
+class TestSwitchedOff:
+    """Finding 3: off mid-charge ends the day verdict on the next cycle."""
+
+    async def test_the_next_cycle_ends_it(self, _fleet, monkeypatch):
+        owner = _owner(_g12w(), forecast=(0.0, 0.0))
+        s = _scheduler()
+        coord_mod.SEMCoordinator._evaluate_day_window(
+            owner, s, SimpleNamespace(battery_soc=0.0), None, _at(13, 10))
+        assert s.decision.state == SchedulerState.SCHEDULED
+        owner.config["battery_day_cheap_charge"] = False
+        owner._battery_charge_scheduler = s
+        owner.stamps.clear()
+        monkeypatch.setattr(coord_mod, "battery_soc_ready_for_plan",
+                            lambda *a: False)
+        monkeypatch.setattr(coord_mod.dt_util, "now", lambda: _at(13, 11))
+        await coord_mod.SEMCoordinator._maybe_run_scheduler_evaluation(
+            owner, SimpleNamespace(battery_soc=10.0), None)
+        assert s.decision.state == SchedulerState.NOT_NEEDED
+        assert s.decision.reason == "Day charge switched off"
+        assert owner.stamps            # the plan is stamped again
+
+    def test_a_stop_verdict_stops_a_running_charge(self):
+        d = decide_battery(_view(SchedulerState.NOT_NEEDED, forced=True))
+        assert d.intent == BatteryIntent.STOP_FORCE_CHARGE
+
+    async def test_the_stop_puts_both_selects_back(self):
+        hass = _Hass(mode=SBU, source=SRC_SOLAR_FIRST)
+        packs = _packs(hass)
+        await _run(hass, packs, [CHARGE, STOP, NORMAL])
+        assert (hass.read(MODE), hass.read(SOURCE)) == (SBU, SRC_SOLAR_FIRST)
+
+
+def _view(state, *, forced=False, in_block=True, held=False, cfg=None):
+    sched = SchedulerDecision(state=state, target_soc=21.0,
+                              charge_power_w=CHARGE_W, day_deadline=_at(15))
+    verdicts = sink_verdicts(
+        now=_at(13, 10), tariff_level="cheap", upcoming=None,
+        export_rate=None, export_rate_known=False, export_guard_enabled=False,
+        house_sink_enabled=held, morning_window_enabled=False, departure=None,
+        morning_hours=2.0, forecast_refills_pack=False,
+        pacing_horizon_end=None)
+    return BatteryView(
+        runtime=BatteryRuntime(battery_id="b1", last_known_soc=5.0),
+        config=cfg or {}, fleet=FleetContext(), charging_state="idle",
+        ev_charging=False, ev_connected=False, home_consumption_w=900.0,
+        scheduler_decision=sched, sink_verdicts=verdicts,
+        sem_forced_charge=forced,
+        plan_gate=PlanGate(covered=True, in_block=in_block,
+                           block_power_w=CHARGE_W))
+
+
+class TestOneInverterTwoPacks:
+    """Finding 5: his two packs on one inverter."""
+
+    async def test_a_day_charge_on_both_packs_and_back(self):
+        hass = _Hass(mode=SBU, source=SRC_SOLAR_FIRST)
+        packs = _packs(hass)
+        await _run(hass, packs, [CHARGE])
+        assert (hass.read(MODE), hass.read(SOURCE)) == (UTILITY, MAINS)
+        await _run(hass, packs, [STOP, NORMAL])
+        assert (hass.read(MODE), hass.read(SOURCE)) == (SBU, SRC_SOLAR_FIRST)
+
+    async def test_a_restart_mid_day_charge_puts_both_back(self):
+        hass = _Hass(mode=SBU, source=SRC_SOLAR_FIRST)
+        packs = _packs(hass)
+        await _run(hass, packs, [CHARGE])
+        hold_rec = ForcedChargeRecord(packs[0]._config["battery_hold_record"]._store)
+        charge_rec = ForcedChargeRecord(
+            packs[0]._config["forced_charge_record"]._store)
+        new = [GenericBatteryAdapter(hass, {
+            **packs[i]._config, "battery_hold_record": hold_rec,
+            "forced_charge_record": charge_rec}) for i in range(2)]
+        for a in new:
+            await a.async_adopt_hold()
+            await a.async_adopt_running_charge()
+        await _run(hass, new, [STOP, NORMAL])
+        assert (hass.read(MODE), hass.read(SOURCE)) == (SBU, SRC_SOLAR_FIRST)
+
+    def test_a_restart_keeps_the_day_verdict(self):
+        s = _scheduler()
+        end, rows = _day_inputs(_g12w(), _at(12, 30), DARK)
+        d = _evaluate(s, rows, end)
+        payload = serialize_battery_verdict(d)
+        fresh = _scheduler()
+        restore_battery_verdict(fresh, payload)
+        assert fresh.decision.state == SchedulerState.SCHEDULED
+        assert fresh.decision.day_deadline == _at(15)
+        assert fresh.decision.max_charge_price == d.max_charge_price
+
+    def test_a_night_verdict_restores_without_a_deadline(self):
+        payload = serialize_battery_verdict(SchedulerDecision(
+            state=SchedulerState.SCHEDULED, target_soc=50.0))
+        fresh = _scheduler()
+        restore_battery_verdict(fresh, payload)
+        assert fresh.decision.day_deadline is None
+
+    async def test_the_hold_and_a_day_charge_in_one_cycle_do_not_fight(self):
+        """13:00-15:00 the house sink holds AND a day charge is booked: the
+        charge wins every cycle, the selects are written once, not 20x."""
+        hass = _Hass(mode=SBU, source=SRC_SOLAR_FIRST)
+        packs = _packs(hass)
+        for _ in range(20):
+            for a, bid in zip(packs, ("b1", "b2"), strict=False):
+                v = _view(SchedulerState.SCHEDULED, held=True,
+                          forced=forced_ops(a)[0], cfg=a._config)
+                v.runtime.battery_id = bid
+                d = decide_battery(v)
+                assert d.intent == BatteryIntent.FORCE_CHARGE
+                await actuate_battery(d, a)
+        assert hass.read(SOURCE) == MAINS            # never "Only solar"
+        assert ONLY_SOLAR not in [o for _, o in hass.writes(SOURCE)]
+        assert len(hass.writes(MODE)) <= 1
+        assert len(hass.writes(SOURCE)) <= 1
+
+
+class TestDaylightSaving:
+    """Finding 5: the two days the clock moves (Warsaw)."""
+
+    @pytest.mark.parametrize("day", [datetime(2027, 3, 29), datetime(2027, 11, 1)],
+                             ids=["Monday after spring forward",
+                                  "Monday after fall back"])
+    def test_the_window_and_the_evening(self, day):
+        tz = ZoneInfo("Europe/Warsaw")
+
+        def at(h, m=0, d=0):
+            return datetime(day.year, day.month, day.day, h, m,
+                            tzinfo=tz) + timedelta(days=d)
+
+        def price(ts):
+            ts = ts.astimezone(tz)
+            cheap = 13 <= ts.hour < 15 or ts.hour >= 22 or ts.hour < 6
+            return OFF if cheap else PEAK
+
+        win = next_cheap_window(at(12, 30), price, COST, open_before=at(21))
+        assert win == (at(13), at(15))
+        rows = bridge_slots(at(15), [900.0] * 24, [0.0] * 24, price,
+                            through_sun=True, stop_price=COST)
+        assert sum(k for _, k in rows) == pytest.approx(7 * 0.9)
+
+    @pytest.mark.parametrize("day", [datetime(2027, 3, 28), datetime(2027, 10, 31)],
+                             ids=["spring forward", "fall back"])
+    def test_the_clock_change_day_itself(self, day):
+        """Sunday: G12w is cheap all day, so no day charge — and the
+        window search across the changed night does not fail."""
+        tz = ZoneInfo("Europe/Warsaw")
+        now = datetime(day.year, day.month, day.day, 10, tzinfo=tz)
+
+        def price(ts):
+            return OFF if ts.astimezone(tz).weekday() >= 5 else PEAK
+
+        win = next_cheap_window(now, price, COST,
+                                open_before=now.replace(hour=21))
+        assert win is not None and win[1] > now.replace(hour=21)

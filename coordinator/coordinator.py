@@ -12512,6 +12512,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if isinstance(_scfg, _SC):
             _scfg.day_charge_enabled = bool(
                 (self.config or {}).get("battery_day_cheap_charge", False))
+            # (#1362) Switched off while a day verdict stands: end it now, so
+            # a running day charge stops on the next cycle and the selects go
+            # back — the day window no longer runs to re-plan it.
+            if (not (_scfg.enabled and _scfg.day_charge_enabled)
+                    and isinstance(getattr(scheduler.decision, "day_deadline",
+                                           None), datetime)):
+                scheduler.no_day_window(now, switched_off=True)
+                self._shadow_energy_plan(scheduler, energy, power)
         if not battery_soc_ready_for_plan(self, power):
             log_on_change(
                 _LOGGER, "scheduler:soc_wait", logging.DEBUG,
@@ -12654,39 +12662,65 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     def _evaluate_day_window(self, scheduler, power, energy, now) -> None:
         """(#1362) A grid charge in the cheap DAY hours (a G12w 13:00-15:00).
 
-        The next cheap run before tonight's trigger, then the house's net
-        use in the dear hours after it up to the next cheap hour (sun
-        surplus counted as free), through the one ``evaluate()``. No cheap
-        run before the night → nothing to plan: the window just records
-        that it looked. Morning dear hours before the cheap run are not
-        counted — a charge at 13:00 cannot help 07:00."""
-        from .battery_charge_scheduler import bridge_slots, next_cheap_window
+        The day's cheapest price sets what a stored kWh costs; the next
+        cheap run that also ENDS before tonight's trigger is the window (a
+        weekend that stays cheap into the night is the night plan's). The
+        need: the house's draw in the dear hours after the window up to the
+        next cheap hour, less the weather forecast's sun in those hours
+        (its surplus counts as free). Sun inside the window is the plan's:
+        a sun slot is booked before a grid one. Through the one
+        ``evaluate()``. No such window → the day verdict ends.
+
+        No forecast → no sun is counted: the charge stays at or below the
+        break-even and a kWh not used tonight stays in the pack for the
+        night plan, so being wrong costs the round trip of that kWh, while
+        not charging costs the whole price gap. Morning dear hours before
+        the window are not counted — a charge at 13:00 cannot help 07:00."""
+        from .battery_charge_scheduler import (
+            bridge_slots, cheapest_price_before, forecast_sun_w,
+            next_cheap_window)
         prov = self._tariff_provider
         price_at = getattr(prov, "get_price_at", None)
-        off_peak = None
-        if hasattr(prov, "get_charge_window_rate"):
-            off_peak = prov.get_charge_window_rate(hours=2.0, within_hours=12)
-        if off_peak is None:
-            off_peak = _cfg_rate(self.config, "electricity_off_peak_rate",
-                                 "electricity_nt_rate", default=0.22)
         cfg = scheduler._config
         trigger = now.replace(hour=cfg.trigger_hour, minute=cfg.trigger_minute,
                               second=0, microsecond=0)
         if trigger <= now:
             trigger += timedelta(days=1)
-        cost = scheduler.charge_cost(float(off_peak))
-        win = next_cheap_window(now, price_at, cost, open_before=trigger)
-        if win is None:
+        off_peak = cheapest_price_before(now, price_at, trigger)
+        win = None
+        if off_peak is not None:
+            cost = scheduler.charge_cost(float(off_peak))
+            win = next_cheap_window(now, price_at, cost, open_before=trigger)
+        if win is None or win[1] > trigger:
             scheduler.no_day_window(now)
             self._shadow_energy_plan(scheduler, energy, power)
             return
         _start, end = win
         rows = []
+        forecast_ok = False
         try:
             from .day_ledger import tariff_edges
-            cons = self._predictor.predict_consumption_24h(end)
-            sun = self._predictor.predict_solar_24h(end)
-            edges = tariff_edges(prov, end, end + timedelta(hours=len(cons or [])))
+            cons = self._predictor.predict_consumption_24h(end) or []
+            reader = getattr(self, "_forecast_reader", None)
+            _fd = getattr(reader, "forecast_data", None)
+            sun = [0.0] * len(cons)
+            if (_fd is not None
+                    and getattr(reader, "available", False) is True):
+                tm = self.time_manager
+                sr_h, sr_m = (int(x) for x in tm.get_sunrise_time().split(":"))
+                ss_h, ss_m = (int(x) for x in
+                              tm.get_sunset_plus_10_time().split(":"))
+                sunrise = now.replace(hour=sr_h, minute=sr_m, second=0,
+                                      microsecond=0)
+                sunset = now.replace(hour=ss_h, minute=ss_m, second=0,
+                                     microsecond=0)
+                sun = forecast_sun_w(
+                    end, len(cons), now=now, sunrise=sunrise, sunset=sunset,
+                    left_today_kwh=plan_day_remaining_kwh(self),
+                    tomorrow_kwh=float(getattr(
+                        _fd, "forecast_tomorrow_kwh", 0.0) or 0.0))
+                forecast_ok = True
+            edges = tariff_edges(prov, end, end + timedelta(hours=len(cons)))
             rows = bridge_slots(end, cons, sun, price_at, edges,
                                 through_sun=True, stop_price=cost)
         except Exception:  # noqa: BLE001 — no bridge is the safe answer
@@ -12706,7 +12740,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             off_peak_rate=off_peak,
             peak_rate=peak if peak is not None else off_peak,
             tariff_provider=prov,
-            forecast_available=True,
+            forecast_available=forecast_ok,
             current_price=current_price,
             floor_soc=_battery_floor_for(self)[0],
             bridge_slots=rows,
