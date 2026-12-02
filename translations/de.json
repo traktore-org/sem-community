@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Batterie bis zum Ende der günstigen Stunden voll halten"
       },
+      "battery_day_cheap_charge": {
+        "name": "Batterie in günstigen Tagesstunden laden"
+      },
       "ev_morning_window_enabled": {
         "name": "Morgen-Fenster für das E-Auto"
       },

@@ -13,7 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Keep-full and peak holds read the real weather forecast** (#1439, #970). They saw no forecast and never let go on a sunny one.
+
 - 🐛 **The Plan's sun label says what was made today** (#1458). It showed the forecast as "kWh today". Now it shows both, each with its word.
+- 🚀 **The battery can charge in cheap day hours** (#1362). Off by default: for a G12w 13:00–15:00, sized for the dear evening.
 
 # [2.4.0-beta.1] — 01.12.2026
 

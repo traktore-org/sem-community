@@ -430,6 +430,13 @@ On **Devices** the battery shows three levels:
   battery anyway, nothing changes. A battery SEM cannot cap (a Tesla
   Powerwall) keeps its grid charge settings on until the cheap hours end; the
   backup reserve, mode and grid charging go back after.
+- **Charge the battery in cheap day hours** (off by default): for a tariff
+  with cheap hours in the day too (a Polish G12w: 13:00–15:00). Before those
+  hours, SEM sizes a grid charge for the dear hours after them, minus the sun
+  they get. A sunny afternoon needs none. It buys only in the cheap hours and
+  only where a stored kWh pays. The sun comes from the weather forecast. A day
+  that stays cheap into the night (a weekend) is left to the night charge.
+  Turning the switch off stops a running day charge.
 - **Morning EV window**: before departure, empties the battery into the car,
   down to the morning drain floor.
 

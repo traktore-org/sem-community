@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Garder la batterie pleine jusqu'à la fin des heures creuses"
       },
+      "battery_day_cheap_charge": {
+        "name": "Charger la batterie aux heures creuses de la journée"
+      },
       "ev_morning_window_enabled": {
         "name": "Fenêtre matinale VE"
       },

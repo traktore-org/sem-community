@@ -25,6 +25,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from custom_components.solar_energy_management.tests._forecast_real import real_reader
+
 from custom_components.solar_energy_management.coordinator import reason_codes as RC
 from custom_components.solar_energy_management.coordinator.actuate_battery import (
     actuate_battery,
@@ -563,11 +565,9 @@ def _coord(*, remaining, tomorrow, home_w, cap=10.0, available=True,
     )
     day = NOW.replace(hour=0, minute=0)
     c = SimpleNamespace(
-        _forecast_reader=(SimpleNamespace(
-            available=available,
-            forecast_data=SimpleNamespace(
-                forecast_remaining_today_kwh=remaining,
-                forecast_tomorrow_kwh=tomorrow)) if reader else None),
+        _forecast_reader=(real_reader(
+            available=available, remaining=remaining,
+            tomorrow=tomorrow) if reader else None),
         battery_capacity_kwh=cap, config={"battery_reserve_soc": 20.0},
         _pacing_day_start=lambda: day.replace(hour=8),
         _pacing_horizon_end=lambda: day.replace(hour=17),

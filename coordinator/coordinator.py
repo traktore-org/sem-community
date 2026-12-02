@@ -705,6 +705,15 @@ def intraday_forecast_on(owner) -> bool:
         CONF_INTRADAY_FORECAST, DEFAULT_INTRADAY_FORECAST))
 
 
+def available_forecast(owner):
+    """(#1362) The owner's forecast data when the reader has a forecast,
+    else None. Availability lives on the DATA (``ForecastData.available``):
+    ``ForecastReader`` itself has no ``available``, so a read of it there
+    answered "no forecast" on every real install."""
+    _fd = getattr(getattr(owner, "_forecast_reader", None), "forecast_data", None)
+    return _fd if getattr(_fd, "available", False) is True else None
+
+
 def plan_day_remaining_kwh(owner) -> float:
     """(#1068) What the plan's day slots believe is left today.
 
@@ -10998,9 +11007,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         the day ledgers price their surplus against (``_day_home_w_at``).
         A forecast that only covers the house refills nothing. A forecast
         that reads 0, or a day with no sun frame, is False: the hold stays."""
-        reader = getattr(self, "_forecast_reader", None)
-        _fd = getattr(reader, "forecast_data", None)
-        if reader is None or _fd is None or getattr(reader, "available", False) is not True:
+        # (#1362) availability is the data's word, not the reader's
+        _fd = available_forecast(self)
+        if _fd is None:
             return None
         cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
         sunrise, sunset = self._pacing_day_start(), self._pacing_horizon_end()
@@ -12466,8 +12475,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._last_battery_decisions[battery_id]["sale_power_written_by"] = writer_id
 
         # Reset scheduler when night ends — preserved from legacy
+        # (#1362) A verdict planned in the DAY window is the day's own: the
+        # night-end reset is for the night's verdict only.
         if (scheduler.enabled
                 and not self.time_manager.is_night_mode()
+                and not isinstance(getattr(scheduler.decision, "day_deadline", None),
+                                   datetime)
                 and scheduler.state.value not in ("idle", "not_needed", "not_profitable")):
             scheduler.reset()
         # (#955) The house's meter limit, after every battery had its say:
@@ -12501,6 +12514,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """
         scheduler = self._battery_charge_scheduler
         now = dt_util.now()
+        # (#1362) The day switch writes the running config in place; the
+        # scheduler's copy (built once at setup) follows it every cycle.
+        from .battery_charge_scheduler import SchedulerConfig as _SC
+        _scfg = getattr(scheduler, "_config", None)
+        if isinstance(_scfg, _SC):
+            _scfg.day_charge_enabled = bool(
+                (self.config or {}).get("battery_day_cheap_charge", False))
+            # (#1362) Switched off while a day verdict stands: end it now, so
+            # a running day charge stops on the next cycle and the selects go
+            # back — the day window no longer runs to re-plan it.
+            if (not (_scfg.enabled and _scfg.day_charge_enabled)
+                    and isinstance(getattr(scheduler.decision, "day_deadline",
+                                           None), datetime)):
+                scheduler.no_day_window(now, switched_off=True)
+                self._shadow_energy_plan(scheduler, energy, power)
         if not battery_soc_ready_for_plan(self, power):
             log_on_change(
                 _LOGGER, "scheduler:soc_wait", logging.DEBUG,
@@ -12533,6 +12561,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _LOGGER.info(
                     "Battery scheduler: re-plan triggered, will re-evaluate"
                 )
+            return
+
+        # (#1362) The DAY window (switch ``battery_day_cheap_charge``): the
+        # same evaluate(), fed the dear hours after the next cheap day window.
+        # ``is True``: a stand-in scheduler answers anything with a mock
+        if callable(getattr(scheduler, "in_day_window", None)) \
+                and scheduler.in_day_window(now) is True:
+            self._evaluate_day_window(scheduler, power, energy, now)
             return
 
         # (#819) Re-apply the chosen source each cycle so changing it on
@@ -12630,6 +12666,93 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
 
         # (#638 G3) SHADOW: the joint energy plan, computed + logged next
         # to the reactive planners it replaced.
+        self._shadow_energy_plan(scheduler, energy, power)
+
+    def _evaluate_day_window(self, scheduler, power, energy, now) -> None:
+        """(#1362) A grid charge in the cheap DAY hours (a G12w 13:00-15:00).
+
+        The day's cheapest price sets what a stored kWh costs; the next
+        cheap run that also ENDS before tonight's trigger is the window (a
+        weekend that stays cheap into the night is the night plan's). The
+        need: the house's draw in the dear hours after the window up to the
+        next cheap hour, less the weather forecast's sun in those hours
+        (its surplus counts as free). Sun inside the window is the plan's:
+        a sun slot is booked before a grid one. Through the one
+        ``evaluate()``. No such window → the day verdict ends.
+
+        No forecast → no sun is counted: the charge stays at or below the
+        break-even and a kWh not used tonight stays in the pack for the
+        night plan, so being wrong costs the round trip of that kWh, while
+        not charging costs the whole price gap. Morning dear hours before
+        the window are not counted — a charge at 13:00 cannot help 07:00."""
+        from .battery_charge_scheduler import (
+            bridge_slots, cheapest_price_before, forecast_sun_w,
+            next_cheap_window)
+        prov = self._tariff_provider
+        price_at = getattr(prov, "get_price_at", None)
+        cfg = scheduler._config
+        trigger = now.replace(hour=cfg.trigger_hour, minute=cfg.trigger_minute,
+                              second=0, microsecond=0)
+        if trigger <= now:
+            trigger += timedelta(days=1)
+        off_peak = cheapest_price_before(now, price_at, trigger)
+        win = None
+        if off_peak is not None:
+            cost = scheduler.charge_cost(float(off_peak))
+            win = next_cheap_window(now, price_at, cost, open_before=trigger)
+        if win is None or win[1] > trigger:
+            scheduler.no_day_window(now)
+            self._shadow_energy_plan(scheduler, energy, power)
+            return
+        _start, end = win
+        rows = []
+        forecast_ok = False
+        try:
+            from .day_ledger import tariff_edges
+            cons = self._predictor.predict_consumption_24h(end) or []
+            _fd = available_forecast(self)
+            sun = [0.0] * len(cons)
+            if _fd is not None:
+                tm = self.time_manager
+                sr_h, sr_m = (int(x) for x in tm.get_sunrise_time().split(":"))
+                ss_h, ss_m = (int(x) for x in
+                              tm.get_sunset_plus_10_time().split(":"))
+                sunrise = now.replace(hour=sr_h, minute=sr_m, second=0,
+                                      microsecond=0)
+                sunset = now.replace(hour=ss_h, minute=ss_m, second=0,
+                                     microsecond=0)
+                sun = forecast_sun_w(
+                    end, len(cons), now=now, sunrise=sunrise, sunset=sunset,
+                    left_today_kwh=plan_day_remaining_kwh(self),
+                    tomorrow_kwh=float(getattr(
+                        _fd, "forecast_tomorrow_kwh", 0.0) or 0.0))
+                forecast_ok = True
+            edges = tariff_edges(prov, end, end + timedelta(hours=len(cons)))
+            rows = bridge_slots(end, cons, sun, price_at, edges,
+                                through_sun=True, stop_price=cost)
+        except Exception:  # noqa: BLE001 — no bridge is the safe answer
+            rows = []
+        dear = [p for p, k in rows if k > 0 and p is not None and p > cost]
+        peak = max(dear) if dear else None
+        _set_cap = getattr(scheduler, "set_fleet_capacity_kwh", None)
+        if callable(_set_cap):
+            _set_cap(_fleet_capacity_of(self, power))
+        current_price = 0.0
+        if hasattr(prov, "get_current_import_rate"):
+            current_price = prov.get_current_import_rate()
+        scheduler.evaluate(
+            current_soc=power.battery_soc,
+            forecast_tomorrow_kwh=0.0,
+            expected_consumption_kwh=0.0,
+            off_peak_rate=off_peak,
+            peak_rate=peak if peak is not None else off_peak,
+            tariff_provider=prov,
+            forecast_available=forecast_ok,
+            current_price=current_price,
+            floor_soc=_battery_floor_for(self)[0],
+            bridge_slots=rows,
+            day_deadline=end,
+        )
         self._shadow_energy_plan(scheduler, energy, power)
 
     def _plan_bridge_slots(self, now, plan_day, plans_today: bool) -> list:
@@ -15142,6 +15265,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     for _bid in (_unable if _share > 0 else _unable[:1])]
                 plan_deficit = deficit * _share
                 batt_max_w = batt_max_w * _share
+            # (#1362) the day window's deadline, or None for a night verdict
+            _day_dl = getattr(dec, "day_deadline", None)
+            if not isinstance(_day_dl, datetime):
+                _day_dl = None
             if plan_deficit > 0.1:
                 try:
                     # The battery's drag-set slot in the ONE list (#576).
@@ -15155,8 +15282,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     source="grid",
                     # (#1311) A grid charge runs at night only: a priced day
                     # hour is closed to it, a sun hour stays open (the sun
-                    # fills the pack). Cheap day hours are #1073.
-                    sun_waits_until=plan_day_end,
+                    # fills the pack). (#1362) A verdict planned in the DAY
+                    # window is for the cheap day hours: no day wait, and
+                    # it must land before those hours end.
+                    sun_waits_until=(None if _day_dl is not None
+                                     else plan_day_end),
+                    deadline=_day_dl,
                     room_kwh=batt_room,
                     # (#1362) the scheduler's break-even, per hour: a deficit
                     # the cheap hours cannot hold is not bought at the peak

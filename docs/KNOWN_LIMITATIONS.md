@@ -84,3 +84,11 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | A counter drop over 0.1 kWh is shown as it is. It is a correction from the meter. | Nothing to do. |
 | Net cost can be negative on a day with export. | Normal: the grid paid you more than you paid. |
 | A hard crash, such as a power cut, can lose up to 5 minutes of counters. | They continue from the last save. |
+
+### Battery charge in cheap day hours (#1362)
+
+The day charge counts the sun the dear hours AFTER the cheap day window get.
+Sun that fills the battery BEFORE the window is not counted, so on a sunny
+morning the charge can be a little larger than needed. It still buys only in
+hours where a stored kWh pays. With no weather forecast, no sun is counted: the
+charge may be larger than needed, and what is left lowers the night charge.

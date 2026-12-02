@@ -23,6 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from custom_components.solar_energy_management.tests._forecast_real import real_reader
+
 from custom_components.solar_energy_management.coordinator import reason_codes as RC
 from custom_components.solar_energy_management.coordinator.actuate_battery import (
     actuate_battery,
@@ -371,10 +373,7 @@ def _refill_coord(monkeypatch, *, now_h, now_m=0, remaining, tomorrow,
     )
     day = datetime(2026, 12, 2, 0, 0)
     c = SimpleNamespace(
-        _forecast_reader=SimpleNamespace(
-            available=True, forecast_data=SimpleNamespace(
-                forecast_remaining_today_kwh=remaining,
-                forecast_tomorrow_kwh=tomorrow)),
+        _forecast_reader=real_reader(remaining=remaining, tomorrow=tomorrow),
         battery_capacity_kwh=cap,
         config={"battery_reserve_soc": 20.0,
                 "battery_keep_full_to_cheap_end": switch},
@@ -423,8 +422,7 @@ class TestTheNextDaylight:
         )
         day = datetime(2026, 12, 2, 0, 0)
         c = SimpleNamespace(
-            _forecast_reader=SimpleNamespace(available=True, forecast_data=SimpleNamespace(
-                forecast_remaining_today_kwh=0.5, forecast_tomorrow_kwh=30.0)),
+            _forecast_reader=real_reader(remaining=0.5, tomorrow=30.0),
             battery_capacity_kwh=10.0, config={"battery_reserve_soc": 20.0},
             _pacing_day_start=lambda: day.replace(hour=8),
             _pacing_horizon_end=lambda: day.replace(hour=17),

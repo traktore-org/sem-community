@@ -60,7 +60,9 @@ class TestSEMSwitches:
                         # #970 — keep the battery for the peak limit, default OFF
                         "battery_peak_hold_enabled",
                         # #1439 — keep the battery full until cheap hours end, OFF
-                        "battery_keep_full_to_cheap_end", "ev_morning_window_enabled",
+                        "battery_keep_full_to_cheap_end",
+                        # #1362 — grid-charge in cheap day hours, OFF
+                        "battery_day_cheap_charge", "ev_morning_window_enabled",
                         # #1083 — the Simulation tab, default OFF
                         "simulation_tab"]
 
