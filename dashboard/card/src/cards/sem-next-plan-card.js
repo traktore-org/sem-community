@@ -43,6 +43,8 @@ export function textWidth(text, font) {
 function chartFont(el) {
     try { return (globalThis.getComputedStyle && el ? getComputedStyle(el).fontFamily : '') || 'Roboto, sans-serif'; } catch (_) { return 'Roboto, sans-serif'; }
 }
+/** A chart chip's width: its bold text and the padding. */
+function chipWidth(text, el) { return textWidth(String(text), '700 10.5px ' + chartFont(el)) + 16; }
 
 /** null / '' is unknown, never 0 (Number(null) is 0). */
 export function knownNum(v) {
@@ -65,7 +67,7 @@ const IDS = ['sensor.sem_energy_plan', 'sensor.sem_forecast_tomorrow_kwh', 'sens
              'sensor.sem_tariff_price_level', 'sensor.sem_controllable_devices_count', 'switch.sem_energy_plan_actuation',
              'sensor.sem_charging_state', 'number.sem_expensive_price_threshold', 'select.sem_battery_mode',
              'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_spendable_kwh', 'switch.sem_battery_may_export', 'sensor.sem_forecast_trust_d1',
-             'sensor.sem_battery_power', 'sensor.sem_solar_power'];
+             'sensor.sem_battery_power', 'sensor.sem_solar_power', 'sensor.sem_daily_solar_energy'];
 const SHOWN_ROWS = 6;
 const KIND_COLOR = { ev: C.ev, battery_in: C.battery_in, battery_out: C.battery_out, grid: C.grid, load: C.home };
 const KIND_ICON = { ev: 'mdi:car-electric', battery_in: 'mdi:battery-charging', battery_out: 'mdi:home-battery', grid: 'mdi:transmission-tower', load: 'mdi:power-plug' };
@@ -487,16 +489,28 @@ class SEMNextPlanCard extends SEMNextBase {
     }
 
     /**
-     * (#1321) The peak's bubble says whose day it is and reads the day's forecast sensor, the
-     * figure the Now screen shows, so one number carries one label on every screen.
+     * (#1321) The peak's bubble says whose day it is, so one number carries one label on every screen.
+     * (#1458) "kWh today" is what the panels made, as on Now and Insights: the forecast has its
+     * own word. It said today's forecast as "kWh today", 10.0 where Now said 11.4. Tomorrow
+     * has only a forecast, and its day says so. The made figure uses Now's own words
+     * (next_kwh_today). A chip wider than `maxW` keeps the made half: a phone's lane is narrow.
      */
-    _sunChip(d, pk) {
+    _sunChip(d, pk, maxW = Infinity) {
         const off = dayOffset((pk.s + pk.e) / 2, +new Date(d.now), this._hass?.config?.time_zone);
-        const sensor = off === 0 ? this._num('sensor.sem_forecast_today_kwh') : (off === 1 ? this._num('sensor.sem_forecast_tomorrow_kwh') : null);
-        const kwh = sensor !== null && sensor > 0.05 ? sensor : d.sun.totalKwh;
+        const some = (v) => v !== null && v > 0.05;
+        if (off === 0) {
+            const made = this._num('sensor.sem_daily_solar_energy'), fc = this._num('sensor.sem_forecast_today_kwh');
+            const said = [made !== null ? this._tf('next_kwh_today', { kwh: this._fmt(made, 1) }) : '',
+                some(fc) ? this._tf('next_chip_forecast_kwh', { kwh: this._fmt(fc, 1) }) : ''].filter(Boolean);
+            const both = said.join(' · ');
+            if (said.length > 1 && chipWidth(both, this) > maxW) return said[0];
+            if (said.length) return both;
+        }
+        const sensor = off === 1 ? this._num('sensor.sem_forecast_tomorrow_kwh') : null;
+        const kwh = some(sensor) ? sensor : d.sun.totalKwh;
         if (!(kwh > 0.05)) return '';
-        const day = off === 0 ? 'next_when_today' : (off === 1 ? 'next_when_tomorrow' : '');
-        return day ? this._tf('next_chip_sun_day', { kwh: this._fmt(kwh, 1), day: this._t(day) }) : `${this._fmt(kwh, 1)} kWh`;
+        // the lane's own sum holds measured hours and forecast ones: only tomorrow's is one kind
+        return off === 1 ? this._tf('next_chip_sun_day', { kwh: this._fmt(kwh, 1), day: this._t('next_when_tomorrow') }) : `${this._fmt(kwh, 1)} kWh`;
     }
 
     /** The visible day's forecast total, when no hourly forecast exists. */
@@ -508,7 +522,7 @@ class SEMNextPlanCard extends SEMNextBase {
     _svgChip(x, y, text, fill, fg, minX, maxX, avoidX = null) {
         // (#1321) the chip's width from the real text width: a per-letter guess
         // was too narrow for bold digits and ran a chip into the card's edge
-        const w = textWidth(String(text), '700 10.5px ' + chartFont(this)) + 16;
+        const w = chipWidth(text, this);
         const right = maxX - w - 2;
         let cx = Math.max(minX, Math.min(right, x - w / 2));
         // (#1321) never across the now line: the label moves to its right
@@ -562,7 +576,8 @@ class SEMNextPlanCard extends SEMNextBase {
                     <path d="${line}" fill="none" stroke="${C.solar}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="${actual ? nothing : '4 3'}"></path>`);
             }
             const pk = d.sun.peak;
-            const chip = pk && this._sunChip(d, pk);
+            // (#1458) the chip may take 60 % of the lane, so it can still move off the now line
+            const chip = pk && this._sunChip(d, pk, 0.6 * W);
             if (chip) parts.push(this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, chip, C.solar, 'var(--sem-on-energy, #10161c)', 0, W, Number.isFinite(d.now) ? X(d.now) : null));
         } else {
             const kwh = this._sunFallbackKwh(d);

@@ -7507,3 +7507,13 @@ Refs #1362 #1377 #1388.
 **Sweep question:** when a walker asks a price once per slot, who said the price cannot change inside that slot?
 **Left open:** the card's price lane past the plan (`rate_runs`), the break-even rates (`_next_steps`) and the next change (`_find_next_transition`) read quarter hours, so a change at :10 is seen at :15 there. A plan stamped seconds before a change gets a slot of seconds, as at a grid boundary before.
 Refs #1362 #1377 #1417 #1456 #967.
+
+### 211. One label, two figures on two screens — the forecast said as what was made — GUARDED
+
+**What happens.** At 23:47 the Plan card's sun label read "10.0 kWh today". The panels made 11.4 kWh; 10.0 was the forecast. Now and Insights said 11.4 (#1458).
+**Root shape.** Several screens print the same words, "N kWh today", and each card picks its own sensor for them. #1321 wanted one number to carry one label on every screen. It gave the label the forecast sensor, on the belief that Now showed the forecast. Now shows what was made, and the forecast under its own word ("of forecast"). The label sat on a curve whose past hours are measured. Kin of class 191 (what SEM expects, shown as what happened).
+**Where it lives:** `dashboard/card/src/cards/sem-next-plan-card.js` `_sunChip` (**fixed**: today is `sem_daily_solar_energy` in Now's own words, `next_kwh_today`, and the forecast as "forecast N kWh"; tomorrow has only a forecast, and its day says so; with neither sensor, the lane's sum with no day word; on a narrow lane the made half stays and the forecast half goes). The card now draws again when `sem_daily_solar_energy` changes (class 127). Checked and right: the Now card's list and tiles, the Insights solar tile and forecast tab, the system diagram ("today" is made, "Forecast" is the forecast), the Plan tiles for tomorrow ("Forecast").
+**Guard:** `dashboard/card/test/1458-sun-chip-made.test.js` — the report drawn through the real chart (23:47, 11.4 made, 10.0 forecast); the morning, tomorrow, missing sensors; one test reads Now and Plan and asks that every "kWh today" is the same number; in all 16 languages the made half is the text Now shows; a phone-width lane. 7 of 8 fail on the old card.
+**Sweep question:** when two screens print the same words, do both read the same sensor for them?
+**Left open:** the system diagram's hand-written entity map shows `solar.forecast_remaining` as its "Forecast" figure for the day.
+Refs #1458 #1321.
