@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "在低价时段结束前保持电池满电"
       },
+      "battery_day_cheap_charge": {
+        "name": "在白天低价时段为电池充电"
+      },
       "ev_morning_window_enabled": {
         "name": "电动车晨间窗口"
       },

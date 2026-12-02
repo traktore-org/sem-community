@@ -133,6 +133,13 @@ SWITCH_TYPES = [
         entity_category=EntityCategory.CONFIG,
         icon="mdi:battery-clock",
     ),
+    # (#1362) Also grid-charge the battery in cheap DAY hours (a G12w
+    # 13:00-15:00) when the dear hours after them need it. Default OFF.
+    SwitchEntityDescription(
+        key="battery_day_cheap_charge",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:battery-charging-high",
+    ),
     SwitchEntityDescription(
         key="ev_morning_window_enabled",
         entity_category=EntityCategory.CONFIG,

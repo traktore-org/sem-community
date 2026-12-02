@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Keep the battery full until cheap hours end"
       },
+      "battery_day_cheap_charge": {
+        "name": "Charge the battery in cheap day hours"
+      },
       "ev_morning_window_enabled": {
         "name": "Morning EV window"
       },

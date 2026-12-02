@@ -97,6 +97,11 @@ class SchedulerDecision:
     cheapest hours; a deficit those hours could not hold went to the peak
     hours, and a G12w home charged at 21:30 at the peak price. None = no
     limit (a negative price, or a verdict saved before this field)."""
+    day_deadline: Optional[datetime] = None
+    """(#1362) Set only on a verdict planned in the DAY window (the switch
+    ``battery_day_cheap_charge``): the end of the cheap day hours the charge
+    is for. The plan books it before this time; the night-end reset keeps
+    it. None = a night verdict, exactly as before."""
     reason: str = ""
     evaluated_at: Optional[datetime] = None
 
@@ -163,6 +168,10 @@ class SchedulerConfig:
     # drift the way receding-horizon (MPC-style) schedulers do.
     replan_interval_min: int = 30
     planning_window_hours: int = 9
+    # (#1362) Also plan a grid charge in the cheap DAY hours (a G12w
+    # 13:00-15:00 window) — the rest of the day, from the night window's end
+    # to its trigger. Off by default: the day stays closed, as before.
+    day_charge_enabled: bool = False
 
     # Block-wise cheapest-window selection (#247): charge in one
     # contiguous block instead of scattered cheapest slots — avoids
@@ -232,6 +241,7 @@ class SchedulerConfig:
             trigger_minute=int(float(config.get("battery_precharge_trigger_minute", 0))),
             replan_interval_min=max(5, int(config.get("battery_replan_interval_min", 30))),
             planning_window_hours=max(1, min(24, int(config.get("battery_planning_window_hours", 9)))),
+            day_charge_enabled=bool(config.get("battery_day_cheap_charge", False)),
             prefer_consecutive_window=config.get("battery_prefer_consecutive_window", True),
             min_deficit_kwh=config.get("battery_min_deficit_kwh", 2.0),
             forecast_confidence=config.get("battery_forecast_confidence", 0.8),
@@ -352,6 +362,7 @@ class BatteryChargeScheduler:
         current_price: float = 0.0,
         floor_soc: float = 0.0,
         bridge_slots: Optional[List[Tuple[Optional[float], float]]] = None,
+        day_deadline: Optional[datetime] = None,
     ) -> SchedulerDecision:
         """Run the daily charge evaluation.
 
@@ -369,7 +380,11 @@ class BatteryChargeScheduler:
             floor_soc: The floor the plan reports (reserve / end of discharge)
             bridge_slots: (price, kWh) per hour from the window's end until
                 solar covers the load; the hours dearer than a charge are
-                what the battery must carry (#1377)
+                what the battery must carry (#1377). A negative kWh is sun
+                surplus that fills the pack for free (#1362 day window).
+            day_deadline: (#1362) a DAY-window plan: the end of the cheap day
+                hours this charge must land in. The pack is charged from where
+                it is (no night anchor) and the verdict carries the deadline.
 
         Returns:
             SchedulerDecision with the charge plan
@@ -382,10 +397,18 @@ class BatteryChargeScheduler:
         # the anchor: fresh prices/forecasts can still change the plan,
         # but charging progress must not inflate the target.
         window_start = self._window_start(now)
-        if self._window_anchor_at != window_start or self._window_anchor_soc is None:
-            self._window_anchor_soc = current_soc
-            self._window_anchor_at = window_start
-        anchor_soc = self._window_anchor_soc
+        if day_deadline is not None:
+            # (#1362) The day has no night anchor: the dear morning drains
+            # the pack before the cheap day hours, so the need is from where
+            # it is. The target does not move with the charge (the bridge
+            # need already subtracts the level it starts from).
+            anchor_soc = current_soc
+        else:
+            if (self._window_anchor_at != window_start
+                    or self._window_anchor_soc is None):
+                self._window_anchor_soc = current_soc
+                self._window_anchor_at = window_start
+            anchor_soc = self._window_anchor_soc
 
         # Capture the price-series fingerprint so should_replan() can
         # detect day-ahead price updates that arrive after this plan.
@@ -581,6 +604,7 @@ class BatteryChargeScheduler:
             hours_needed=hours_needed,
             charge_power_w=self._config.battery_max_charge_power_w,
             max_charge_price=self._max_charge_price(peak_rate),
+            day_deadline=day_deadline,
             reason=(
                 f"Charge {actual_charge_kwh:.1f} kWh "
                 f"({current_soc:.0f}% → {target_soc:.0f}%) "
@@ -610,9 +634,18 @@ class BatteryChargeScheduler:
         price never buys energy."""
         if not slots or off_peak_rate is None:
             return 0.0
-        cost = (off_peak_rate / self._config.roundtrip_efficiency
+        cost = self.charge_cost(off_peak_rate)
+        dear = sum(k for p, k in slots if k > 0 and p is not None and p > cost)
+        # (#1362) a negative row is sun surplus: it fills the pack for free.
+        # The night bridge stops at the sun and never has one.
+        free = -sum(k for _, k in slots if k < 0)
+        return max(0.0, dear - free)
+
+    def charge_cost(self, off_peak_rate: float) -> float:
+        """What one stored kWh costs at ``off_peak_rate``: the round trip
+        and the wear. An hour priced above it is one a charge beats."""
+        return (off_peak_rate / self._config.roundtrip_efficiency
                 + self._config.battery_cycle_cost * 2)
-        return sum(k for p, k in slots if p is not None and p > cost)
 
     def evaluate_arbitrage(
         self,
@@ -868,6 +901,21 @@ class BatteryChargeScheduler:
         start = self._window_start(now)
         return start <= now < start + timedelta(hours=self._config.planning_window_hours)
 
+    def in_day_window(self, now: Optional[datetime] = None) -> bool:
+        """(#1362) The day part, with the day switch on: the rest of the day
+        between the night window's end and its next trigger."""
+        if not (self._config.enabled and self._config.day_charge_enabled):
+            return False
+        if now is None:
+            now = dt_util.now()
+        return not self._in_planning_window(now)
+
+    def _day_window_start(self, now: datetime) -> datetime:
+        """(#1362) Where the current day window opened: the end of the most
+        recent night window."""
+        return self._window_start(now) + timedelta(
+            hours=self._config.planning_window_hours)
+
     def should_trigger_evaluation(self, now: Optional[datetime] = None) -> bool:
         """Check if it's time to run an evaluation.
 
@@ -889,15 +937,19 @@ class BatteryChargeScheduler:
         if now is None:
             now = dt_util.now()
 
-        if not self._in_planning_window(now):
+        if self._in_planning_window(now):
+            opened = self._window_start(now)
+        elif self.in_day_window(now):
+            opened = self._day_window_start(now)     # (#1362)
+        else:
             return False
 
         # Re-plan requested (or first run after startup) inside the window
         if self._last_evaluation_date is None:
             return True
 
-        # First evaluation of tonight's window
-        if self._last_evaluation_date < self._window_start(now):
+        # First evaluation of this window
+        if self._last_evaluation_date < opened:
             return True
 
         # Rolling re-evaluation within the window
@@ -915,6 +967,9 @@ def bridge_slots(
     solar_w: List[float],
     price_at: Optional[Callable[[datetime], Optional[float]]],
     edges=(),
+    *,
+    through_sun: bool = False,
+    stop_price: Optional[float] = None,
 ) -> List[Tuple[Optional[float], float]]:
     """(#1377) (price, kWh) per hour from ``start`` until the sun covers the
     house. Empty when the sun profile is unknown: no profile, no bridge, so
@@ -929,7 +984,18 @@ def bridge_slots(
     if not consumption_w or not solar_w:
         return out
     for i, (cons, sun) in enumerate(zip(consumption_w, solar_w, strict=False)):
-        if sun > 0 and sun >= cons:
+        if through_sun:
+            # (#1362) The day bridge walks the dear hours after a cheap day
+            # window up to the next cheap hour: a sun hour is not the end,
+            # its surplus is a free kWh for the pack (a negative row).
+            t0 = start + timedelta(hours=i)
+            p0 = price_at(t0) if price_at else None
+            if stop_price is not None and p0 is not None and p0 <= stop_price:
+                break
+            if sun > cons:
+                out.append((p0, -(sun - cons) / 1000.0))
+                continue
+        elif sun > 0 and sun >= cons:
             break
         # only what the sun does not cover: in the hour it rises the battery
         # carries the gap, not the whole load (#1377 review)
@@ -943,6 +1009,46 @@ def bridge_slots(
             out.append((price, kwh * share))
             t = part_end
     return out
+
+
+def next_cheap_window(
+    now: datetime,
+    price_at: Optional[Callable[[datetime], Optional[float]]],
+    cost: float,
+    *,
+    open_before: datetime,
+    step_min: int = 15,
+) -> Optional[Tuple[datetime, datetime]]:
+    """(#1362) The next run of cheap time (price at or below ``cost``, what a
+    stored kWh costs) that starts before ``open_before`` (tonight's trigger):
+    ``(start, end)``. ``start`` is ``now`` inside such a run. None = no such
+    run before the night (a flat tariff, a window already gone, no prices)."""
+    if price_at is None:
+        return None
+    step = timedelta(minutes=step_min)
+    t = now.replace(second=0, microsecond=0)
+    t -= timedelta(minutes=t.minute % step_min)
+
+    def cheap(ts):
+        try:
+            p = price_at(ts)
+        except Exception:  # noqa: BLE001 — no price, no cheap hour
+            return False
+        return p is not None and p <= cost
+
+    start = None
+    while t < open_before:
+        if cheap(t):
+            start = max(t, now)
+            break
+        t += step
+    if start is None:
+        return None
+    end = t + step
+    limit = t + timedelta(hours=24)
+    while end < limit and cheap(end):
+        end += step
+    return start, end
 
 
 def schedule_view_from_plan(plan, now) -> dict:

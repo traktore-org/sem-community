@@ -54,6 +54,7 @@ const SETTING_IDS = ['number.sem_electricity_import_rate', 'number.sem_electrici
                      'switch.sem_battery_may_export',
                      'number.sem_battery_max_discharge_power', 'number.sem_battery_morning_drain_floor_soc',
                      'switch.sem_battery_house_sink_enabled', 'switch.sem_battery_keep_full_to_cheap_end',
+                     'switch.sem_battery_day_cheap_charge',
                      'number.sem_battery_assist_max_power',
                      'number.sem_battery_assist_min_surplus', 'number.sem_ev_enable_delay_seconds',
                      'number.sem_ev_disable_delay_seconds', 'number.sem_heat_pump_boost_offset',

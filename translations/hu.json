@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Az akkumulátor tele tartása az olcsó órák végéig"
       },
+      "battery_day_cheap_charge": {
+        "name": "Akkumulátor töltése olcsó nappali órákban"
+      },
       "ev_morning_window_enabled": {
         "name": "Reggeli EV-ablak"
       },

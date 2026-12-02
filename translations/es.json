@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Mantener la batería llena hasta el final de las horas baratas"
       },
+      "battery_day_cheap_charge": {
+        "name": "Cargar la batería en horas baratas del día"
+      },
       "ev_morning_window_enabled": {
         "name": "Ventana matinal del VE"
       },

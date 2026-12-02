@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Håll batteriet fullt tills de billiga timmarna är slut"
       },
+      "battery_day_cheap_charge": {
+        "name": "Ladda batteriet under billiga timmar på dagen"
+      },
       "ev_morning_window_enabled": {
         "name": "Morgonfönster för elbilen"
       },

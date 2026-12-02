@@ -60,6 +60,7 @@ PERSISTED_FLAG_DEFAULTS: Final[Dict[str, bool]] = {
     "battery_house_sink_enabled": False,
     "battery_peak_hold_enabled": False,   # (#970)
     "battery_keep_full_to_cheap_end": False,   # (#1439)
+    "battery_day_cheap_charge": False,   # (#1362)
     "ev_morning_window_enabled": False,
     # (#1083) the Simulation tab ships hidden.
     "simulation_tab": False,

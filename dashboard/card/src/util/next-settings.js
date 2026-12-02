@@ -918,6 +918,8 @@ export function groups(states, t, ctx = {}) {
             ['battery_peak_hold', switchSlot(states, 'switch.sem_battery_peak_hold_enabled')],
             // (#1439) keep it full until the cheap hours end, on a low-sun night
             ['battery_keep_full', switchSlot(states, 'switch.sem_battery_keep_full_to_cheap_end')],
+            // (#1362) grid-charge in the cheap day hours (a G12w 13:00-15:00)
+            ['battery_day_charge', switchSlot(states, 'switch.sem_battery_day_cheap_charge')],
             ['next_more_protection', optSwitch(o, 'battery_discharge_protection_enabled', true)],
             ...batteryWiring(o, cur, batteryCount(states), states, t),
             ...batteryListItems(o, batteryCount(states), t),

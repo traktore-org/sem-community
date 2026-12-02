@@ -1642,6 +1642,9 @@
       "battery_keep_full_to_cheap_end": {
         "name": "Držet baterii plnou do konce levných hodin"
       },
+      "battery_day_cheap_charge": {
+        "name": "Nabíjet baterii v levných denních hodinách"
+      },
       "ev_morning_window_enabled": {
         "name": "Ranní okno pro EV"
       },

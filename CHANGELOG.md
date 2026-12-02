@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🚀 **The battery can charge in cheap day hours** (#1362). Off by default: for a G12w 13:00–15:00, sized for the dear evening.
+
 # [2.4.0-beta.1] — 01.12.2026
 
 - 🚀 **The phase guard can lower a charger another app runs before it stops it** (#1420). Off by default; per charger, under More.
