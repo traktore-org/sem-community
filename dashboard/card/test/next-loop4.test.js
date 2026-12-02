@@ -122,12 +122,13 @@ test('2: "not everything fits" names who is short and by how much', (tc) => {
     assert.equal(el._fitsNo(effectivePlan(PLAN)).split('|').slice(1).join('|'), 'Sim Charger 2|8.1|10.0');
 });
 
-test('3: the sun bubble reads the day forecast the Now screen reads, with its day named', () => {
-    const el = mount('sem-next-plan-card', { 'sensor.sem_forecast_today_kwh': S(10.4), 'sensor.sem_forecast_tomorrow_kwh': S(14.5) });
+test('3: the sun bubble reads the figures the Now screen reads, with its day named', () => {
+    const el = mount('sem-next-plan-card', { 'sensor.sem_daily_solar_energy': S(3.2), 'sensor.sem_forecast_today_kwh': S(10.4), 'sensor.sem_forecast_tomorrow_kwh': S(14.5) });
     el._tf = (k, p) => `${k}|${p.kwh}|${p.day}`;
     const noon = Date.parse('2026-11-18T12:00:00+01:00');
     const today = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon - 18e5, e: noon + 18e5 });
-    assert.match(today, /next_chip_sun_day\|10\.4\|/);
+    // (#1458) "kWh today" is what was made; the forecast has its own word
+    assert.match(today, /^next_chip_sun_day\|3\.2\|.* · next_chip_forecast_kwh\|10\.4\|/);
     const tmw = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon + 864e5 - 18e5, e: noon + 864e5 + 18e5 });
     assert.match(tmw, /\|14\.5\|/);
 });

@@ -65,7 +65,7 @@ const IDS = ['sensor.sem_energy_plan', 'sensor.sem_forecast_tomorrow_kwh', 'sens
              'sensor.sem_tariff_price_level', 'sensor.sem_controllable_devices_count', 'switch.sem_energy_plan_actuation',
              'sensor.sem_charging_state', 'number.sem_expensive_price_threshold', 'select.sem_battery_mode',
              'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_spendable_kwh', 'switch.sem_battery_may_export', 'sensor.sem_forecast_trust_d1',
-             'sensor.sem_battery_power', 'sensor.sem_solar_power'];
+             'sensor.sem_battery_power', 'sensor.sem_solar_power', 'sensor.sem_daily_solar_energy'];
 const SHOWN_ROWS = 6;
 const KIND_COLOR = { ev: C.ev, battery_in: C.battery_in, battery_out: C.battery_out, grid: C.grid, load: C.home };
 const KIND_ICON = { ev: 'mdi:car-electric', battery_in: 'mdi:battery-charging', battery_out: 'mdi:home-battery', grid: 'mdi:transmission-tower', load: 'mdi:power-plug' };
@@ -487,16 +487,25 @@ class SEMNextPlanCard extends SEMNextBase {
     }
 
     /**
-     * (#1321) The peak's bubble says whose day it is and reads the day's forecast sensor, the
-     * figure the Now screen shows, so one number carries one label on every screen.
+     * (#1321) The peak's bubble says whose day it is, so one number carries one label on every screen.
+     * (#1458) "kWh today" is what the panels made, as on Now and Insights: the forecast has its
+     * own word. It said today's forecast as "kWh today", 10.0 where Now said 11.4. Tomorrow
+     * has only a forecast, and its day says so.
      */
     _sunChip(d, pk) {
         const off = dayOffset((pk.s + pk.e) / 2, +new Date(d.now), this._hass?.config?.time_zone);
-        const sensor = off === 0 ? this._num('sensor.sem_forecast_today_kwh') : (off === 1 ? this._num('sensor.sem_forecast_tomorrow_kwh') : null);
-        const kwh = sensor !== null && sensor > 0.05 ? sensor : d.sun.totalKwh;
+        const some = (v) => v !== null && v > 0.05;
+        if (off === 0) {
+            const made = this._num('sensor.sem_daily_solar_energy'), fc = this._num('sensor.sem_forecast_today_kwh');
+            const said = [made !== null ? this._tf('next_chip_sun_day', { kwh: this._fmt(made, 1), day: this._t('next_when_today') }) : '',
+                some(fc) ? this._tf('next_chip_forecast_kwh', { kwh: this._fmt(fc, 1) }) : ''].filter(Boolean);
+            if (said.length) return said.join(' · ');
+        }
+        const sensor = off === 1 ? this._num('sensor.sem_forecast_tomorrow_kwh') : null;
+        const kwh = some(sensor) ? sensor : d.sun.totalKwh;
         if (!(kwh > 0.05)) return '';
-        const day = off === 0 ? 'next_when_today' : (off === 1 ? 'next_when_tomorrow' : '');
-        return day ? this._tf('next_chip_sun_day', { kwh: this._fmt(kwh, 1), day: this._t(day) }) : `${this._fmt(kwh, 1)} kWh`;
+        // the lane's own sum holds measured hours and forecast ones: only tomorrow's is one kind
+        return off === 1 ? this._tf('next_chip_sun_day', { kwh: this._fmt(kwh, 1), day: this._t('next_when_tomorrow') }) : `${this._fmt(kwh, 1)} kWh`;
     }
 
     /** The visible day's forecast total, when no hourly forecast exists. */
