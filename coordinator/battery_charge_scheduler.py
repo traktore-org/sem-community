@@ -916,6 +916,8 @@ class BatteryChargeScheduler:
         self._last_evaluation_date = now
         self._decision = SchedulerDecision(
             state=SchedulerState.NOT_NEEDED,
+            # CAUSE: the caller found no cheap run before tonight's trigger
+            # (next_cheap_window() returned None) — that is all this states.
             reason="No cheap day hours left before the night",
             evaluated_at=now,
         )
