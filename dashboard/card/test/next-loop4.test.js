@@ -128,7 +128,7 @@ test('3: the sun bubble reads the figures the Now screen reads, with its day nam
     const noon = Date.parse('2026-11-18T12:00:00+01:00');
     const today = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon - 18e5, e: noon + 18e5 });
     // (#1458) "kWh today" is what was made; the forecast has its own word
-    assert.match(today, /^next_chip_sun_day\|3\.2\|.* · next_chip_forecast_kwh\|10\.4\|/);
+    assert.match(today, /^next_kwh_today\|3\.2\|.* · next_chip_forecast_kwh\|10\.4\|/);
     const tmw = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon + 864e5 - 18e5, e: noon + 864e5 + 18e5 });
     assert.match(tmw, /\|14\.5\|/);
 });

@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { mount, S, text } from './card-harness.js';
 
-const EN = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8')).en;
+const WORDS = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+const EN = WORDS.en;
 const HOUR = 3600e3;
 // the report: 23:47 in Zurich, 11.4 kWh made, 10.0 kWh forecast, 9.9 kWh tomorrow
 const AT = Date.parse('2026-12-02T23:47:00+01:00');
@@ -19,10 +20,10 @@ const REPORT = {
     'sensor.sem_forecast_tomorrow_kwh': S(9.9), 'sensor.sem_solar_power': S(0, W),
 };
 
-/** the card with the real English words */
-function card(tag, states) {
+/** the card with the real words of one language (English by default) */
+function card(tag, states, words = EN) {
     const el = mount(tag, states);
-    el._t = (k) => (k in EN ? EN[k] : k);
+    el._t = (k) => (k in words ? words[k] : (k in EN ? EN[k] : k));
     return el;
 }
 
@@ -98,4 +99,39 @@ test('one label, one number: every "kWh today" for the sun on Now and Plan is th
 test('the Plan card draws again when the made figure moves', () => {
     const el = card('sem-next-plan-card', REPORT);
     assert.ok(el._watchIds().includes('sensor.sem_daily_solar_energy'));
+});
+
+test('in every language the made half reads as the Now screen writes it', (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: AT });
+    const noon = Date.parse('2026-12-02T12:00:00+01:00');
+    for (const [lang, words] of Object.entries(WORDS)) {
+        const now = card('sem-next-now-card', REPORT, words);
+        const plan = card('sem-next-plan-card', REPORT, words);
+        const made = plan._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, { s: noon, e: noon + HOUR }).split(' · ')[0];
+        assert.ok(made.includes('11.4'), `${lang}: ${made}`);
+        assert.ok(text(now._ioList()).includes(made), `${lang}: Now does not say "${made}"`);
+    }
+});
+
+test('a narrow lane keeps the made half; the forecast half needs room', () => {
+    const el = card('sem-next-plan-card', REPORT);
+    const noon = Date.parse('2026-12-02T12:00:00+01:00');
+    const pk = { s: noon, e: noon + HOUR };
+    assert.equal(el._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, pk, 120), '11.4 kWh today');
+    assert.equal(el._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, pk, 400), '11.4 kWh today · forecast 10.0 kWh');
+    // the forecast alone is never cut away
+    const noMade = card('sem-next-plan-card', { 'sensor.sem_forecast_today_kwh': S(10.0) });
+    assert.equal(noMade._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, pk, 60), 'forecast 10.0 kWh');
+    // drawn on a phone: the lane passes its own limit
+    const phone = card('sem-next-plan-card', REPORT);
+    phone._w = 300;
+    phone._range = 'today';
+    phone._stats = madeHours();
+    phone._fc = {};
+    const prev = Date.now;
+    Date.now = () => AT;
+    try {
+        const d = phone._chartData(phone._plan());
+        assert.deepEqual(chips(text(phone._chartSvg(d, phone._plan()).svg)), ['11.4 kWh today']);
+    } finally { Date.now = prev; }
 });
