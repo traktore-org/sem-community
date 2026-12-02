@@ -304,6 +304,10 @@ from custom_components.solar_energy_management.tests.test_1362_hold_takes_no_gri
     _Store, _no_dwell)
 from custom_components.solar_energy_management.tests.test_1362_night_charge_putback import (  # noqa: E402,F401
     CHARGE, NORMAL, STOP, _no_cloud_wait, _packs, _run)
+from custom_components.solar_energy_management.tests._forecast_real import (  # noqa: E402
+    assert_real_shape,
+    real_reader,
+)
 
 
 class _Predictor:
@@ -322,11 +326,8 @@ def _owner(prov, *, forecast=None, profile_sun=0.0, day_switch=True,
     """A stand-in coordinator for ``_evaluate_day_window``: his tariff, his
     house, a weather forecast or none."""
     stamps = []
-    reader = SimpleNamespace(
-        available=forecast is not None,
-        forecast_data=None if forecast is None else SimpleNamespace(
-            forecast_remaining_today_kwh=forecast[0],
-            forecast_tomorrow_kwh=forecast[1]))
+    reader = (real_reader(available=False) if forecast is None
+              else real_reader(remaining=forecast[0], tomorrow=forecast[1]))
     owner = SimpleNamespace(
         _tariff_provider=prov, _predictor=_Predictor(profile_sun),
         _forecast_reader=reader, _forecast_tracker=None,
@@ -376,7 +377,27 @@ class TestTheWeekend:
 
 class TestTheForecast:
     """Finding 2: the sun after the window is the weather forecast's, not
-    the learned profile; no forecast counts no sun."""
+    the learned profile; no forecast counts no sun. Second review: read
+    from the REAL reader's shape — availability is on its data."""
+
+    def test_the_reader_shape_is_the_real_one(self):
+        assert_real_shape()
+
+    def test_the_real_reader_is_read_as_available(self):
+        owner = SimpleNamespace(_forecast_reader=real_reader(remaining=4.0))
+        assert coord_mod.available_forecast(owner) is not None
+        owner = SimpleNamespace(_forecast_reader=real_reader(available=False))
+        assert coord_mod.available_forecast(owner) is None
+        assert coord_mod.available_forecast(SimpleNamespace()) is None
+
+    def test_real_reader_sunny_evening_buys_less_or_nothing(self, _fleet):
+        dark = _day_eval(_owner(_g12w(), forecast=(0.0, 0.0),
+                                sunset="21:30"), _at(12, 30))
+        sunny = _day_eval(_owner(_g12w(), forecast=(30.0, 0.0),
+                                 sunset="21:30"), _at(12, 30))
+        assert dark.state == SchedulerState.SCHEDULED
+        assert sunny.state == SchedulerState.NOT_NEEDED or \
+            sunny.deficit_kwh < dark.deficit_kwh
 
     def test_the_forecast_spreads_what_is_left_of_today(self):
         now = _at(12, 30)

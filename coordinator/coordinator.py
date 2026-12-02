@@ -705,6 +705,15 @@ def intraday_forecast_on(owner) -> bool:
         CONF_INTRADAY_FORECAST, DEFAULT_INTRADAY_FORECAST))
 
 
+def available_forecast(owner):
+    """(#1362) The owner's forecast data when the reader has a forecast,
+    else None. Availability lives on the DATA (``ForecastData.available``):
+    ``ForecastReader`` itself has no ``available``, so a read of it there
+    answered "no forecast" on every real install."""
+    _fd = getattr(getattr(owner, "_forecast_reader", None), "forecast_data", None)
+    return _fd if getattr(_fd, "available", False) is True else None
+
+
 def plan_day_remaining_kwh(owner) -> float:
     """(#1068) What the plan's day slots believe is left today.
 
@@ -10998,9 +11007,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         the day ledgers price their surplus against (``_day_home_w_at``).
         A forecast that only covers the house refills nothing. A forecast
         that reads 0, or a day with no sun frame, is False: the hold stays."""
-        reader = getattr(self, "_forecast_reader", None)
-        _fd = getattr(reader, "forecast_data", None)
-        if reader is None or _fd is None or getattr(reader, "available", False) is not True:
+        # (#1362) availability is the data's word, not the reader's
+        _fd = available_forecast(self)
+        if _fd is None:
             return None
         cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
         sunrise, sunset = self._pacing_day_start(), self._pacing_horizon_end()
@@ -12701,11 +12710,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         try:
             from .day_ledger import tariff_edges
             cons = self._predictor.predict_consumption_24h(end) or []
-            reader = getattr(self, "_forecast_reader", None)
-            _fd = getattr(reader, "forecast_data", None)
+            _fd = available_forecast(self)
             sun = [0.0] * len(cons)
-            if (_fd is not None
-                    and getattr(reader, "available", False) is True):
+            if _fd is not None:
                 tm = self.time_manager
                 sr_h, sr_m = (int(x) for x in tm.get_sunrise_time().split(":"))
                 ss_h, ss_m = (int(x) for x in
