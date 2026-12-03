@@ -31,6 +31,16 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from custom_components.solar_energy_management.tests._coordinator_source import (  # (#1463)
+    CYCLE_STAGE_PREFIX,
+    cycle_source,
+)
+
+
+def cycle_tree_of(src: str):
+    """The ``_async_update_data`` of ``src`` with its steps inlined."""
+    return ast.parse(cycle_source(src)).body[0]
+
 ROOT = Path(__file__).resolve().parent.parent
 _NOT_PRODUCTION = {"tests", "scripts", "tools", "docs", "dashboard", "brand",
                    "translations", "__pycache__"}
@@ -71,6 +81,11 @@ DECLARED: dict[str, str] = {
     "coordinator/charger_reconciler.py::ChargerReconciler._retire_stand_down":
         "the memo starts at None, not False, so a fresh reconciler clears "
         "once on its first retire (#944); the Repair is non-persistent anyway",
+    "coordinator/coordinator.py::SEMCoordinator._async_update_data":
+        "not a Repair memo: _effective_states_per_charger is this cycle's "
+        "per-charger state, and _maybe_warn_soc_cap clears on the current "
+        "facts every cycle (a real SOC, no percent target, no car) and "
+        "raises while the charger's own decision charges (#1404)",
     "coordinator/coordinator.py::SEMCoordinator._check_phase_switch_values":
         "the first verdict of each coordinator lifetime that the values fit "
         "clears once (_phase_values_repair_reconciled), so a Repair raised "
@@ -297,11 +312,32 @@ def _gating_memos(fn, names) -> set[str]:
             for c in _guards(fn, call) for m in _state_of(c, derived) & written}
 
 
+def _with_the_cycle_inlined(path, src):
+    """(#1463) The cycle is a driver over ``_cycle_step_*`` methods. A memo
+    written in one step can gate a clear in a later one, which no single
+    step shows. So the steps are not judged one by one: the driver is
+    judged with every step inlined, exactly as the one method was."""
+    funcs = list(_functions(ast.parse(src)))
+    steps = [q for q, _fn in funcs
+             if q.rsplit(".", 1)[-1].startswith(CYCLE_STAGE_PREFIX)]
+    driver = next((q for q, _fn in funcs
+                   if q.rsplit(".", 1)[-1] == "_async_update_data"), None)
+    if not steps or driver is None:
+        return [(path, q, fn) for q, fn in funcs]
+    inlined = cycle_tree_of(src)
+    out = [(path, q, fn) for q, fn in funcs
+           if q not in steps and q != driver
+           and not q.startswith(tuple(s + "." for s in steps + [driver]))]
+    out.append((path, driver, inlined))
+    out.extend((path, f"{driver}.{q}", fn) for q, fn in _functions(inlined))
+    return out
+
+
 def memo_gated_sites(sources: dict[str, str], clears: set[str]) -> dict[str, set[str]]:
     """``{"path::Qual.name": memos}`` for every function whose Repair clear —
     direct, or through a thin wrapper — is guarded by a memo it writes."""
-    funcs = [(path, qual, fn) for path, src in sources.items()
-             for qual, fn in _functions(ast.parse(src))]
+    funcs = [entry for path, src in sources.items()
+             for entry in _with_the_cycle_inlined(path, src)]
     wrappers = {fn.name for _p, _q, fn in funcs
                 if _clear_calls(fn, clears) and not _gating_memos(fn, clears)
                 and sum(isinstance(n, ast.stmt) for n in _own_nodes(fn)) <= _THIN}
@@ -424,3 +460,32 @@ def test_the_detector_fires_on_every_shape_and_only_there():
 def test_the_detector_sees_the_tree():
     """A walker that silently parsed nothing would pass the guard above."""
     assert len(found_sites()) >= 10
+
+
+_CROSS_STEP = '''
+class C:
+    async def _async_update_data(self):
+        """Driver."""
+        self._cycle_step_mark()
+        await self._cycle_step_clear(True)
+
+    def _cycle_step_mark(self):
+        """Writes the memo."""
+        self._raised = True
+
+    async def _cycle_step_clear(self, ok):
+        """Clears behind it."""
+        if ok and self._raised:
+            clear_x(self.hass)
+'''
+
+
+def test_a_memo_written_in_one_step_gates_a_clear_in_another():
+    """(#1463) Judged one step at a time, neither step is memo-gated: one
+    writes, the other reads. The detector judges the cycle with its steps
+    inlined, as the one method was, so it still sees the gate."""
+    one_by_one = {q for q, fn in _functions(ast.parse(_CROSS_STEP))
+                  if _gating_memos(fn, {"clear_x"})}
+    assert not one_by_one, "premise: no single step shows the gate"
+    found = memo_gated_sites({"m.py": _CROSS_STEP}, {"clear_x"})
+    assert found == {"m.py::C._async_update_data": {"_raised"}}, found

@@ -55,10 +55,13 @@ def _stage_call(stmt: ast.stmt):
     return None
 
 
-def cycle_source() -> str:
-    """The cycle with every stage inlined, dedented like ``getsource``."""
+def cycle_source(source: str | None = None) -> str:
+    """The cycle with every stage inlined, dedented like ``getsource``.
+
+    ``source`` is a module text holding ``_async_update_data`` and its
+    stages (default: coordinator.py with its mixins)."""
     import textwrap
-    src = coordinator_source()
+    src = coordinator_source() if source is None else source
     lines = src.splitlines()
     tree = ast.parse(src)
     methods = {n.name: n for n in ast.walk(tree)
