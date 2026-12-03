@@ -372,11 +372,9 @@ def _session_charger_id(host: Any, dev: Any = None) -> Optional[str]:
     """(#1024) Which charger a session belongs to.
 
     ``dev`` is that charger's device, passed in by the per-charger loop
-    (#1462: no swap). Without it, the host's own device. A legacy install
-    with no per-charger devices has no id to give.
+    (#1462: no swap, and no fallback to the host's active pointer). A
+    legacy install with no per-charger devices has no id to give.
     """
-    if dev is None:
-        dev = getattr(host, "_ev_device", None)
     for cid, candidate in (getattr(host, "_ev_devices", None) or {}).items():
         if candidate is dev:
             return cid
@@ -394,8 +392,8 @@ def _charger_grid_rate(host: Any, dev: Any = None) -> Any:
     No own tariff, or none readable: the house rate, read as before.
     """
     house = getattr(getattr(host, "_energy_calculator", None), "_import_rate", 0.0)
-    if dev is None:
-        dev = getattr(host, "_ev_device", None)
+    # (#1462) the device it is given; none → the house rate, never the
+    # host's active pointer
     controller = getattr(host, "_surplus_controller", None)
     tariffs = getattr(controller, "device_tariffs", None)
     if dev is None or tariffs is None:
@@ -2306,8 +2304,7 @@ class EVControlMixin:
             # (#1462) THIS device's row, not the host's active pointer: the
             # session loop runs outside a PerChargerContext and passes each
             # charger in turn.
-            charger_cfg = self._charger_config_for(
-                ev if ev is not None else getattr(self, "_ev_device", None))
+            charger_cfg = self._charger_config_for(ev)
             cps = charger_cfg.get("ev_charging_power_sensor") if charger_cfg else None
             if cps and self.hass is not None:
                 # #641 — was an exact-case ``== "kW"``, so a template/MQTT
@@ -2319,15 +2316,40 @@ class EVControlMixin:
                     return value
         except (AttributeError, ValueError, TypeError):
             pass
-        # Fallback: ``power.ev_power`` is already in watts (normalized by
-        # sensor_reader). Correct for single-charger; for multi-charger
-        # it's the sum (over-counts but only matters when no per-charger
-        # sensor is configured — rare).
-        # FLEET-READ: documented fallback when no per-charger sensor is
-        # configured; in multi-charger setups this code path is only
-        # reached when this charger's row lacks an
-        # ``ev_charging_power_sensor`` entry (rare).
-        return float(getattr(power, "ev_power", 0.0) or 0.0)
+        devices = getattr(self, "_ev_devices", None) or {}
+        if len(devices) <= 1:
+            # Fallback: ``power.ev_power`` is already in watts (normalized
+            # by sensor_reader). With one charger it IS this charger's draw.
+            # FLEET-READ: one charger — the fleet sum is this charger's draw.
+            return float(getattr(power, "ev_power", 0.0) or 0.0)
+        # (#1462) Several chargers and no row sensor for this one (a renamed
+        # or removed id, a row without the key): the fleet sum is a
+        # sibling's draw, never this charger's. Its own reading, else 0.
+        return self._own_power_or_zero(ev, power)
+
+    def _own_power_or_zero(self, ev, power) -> float:
+        """(#1462) A fleet member's draw without a row sensor: the reader's
+        per-charger value for its id, else its device's own power entity,
+        else 0 W — logged once per charger, never the fleet sum."""
+        cid = getattr(ev, "device_id", None)
+        per = getattr(power, "ev_power_per_charger", None) or {}
+        if cid in per:
+            return float(per[cid] or 0.0)
+        eid = getattr(ev, "power_entity_id", None)
+        if eid and self.hass is not None:
+            try:
+                value = power_state_to_watts(self.hass.states.get(eid))
+            except (AttributeError, ValueError, TypeError):
+                value = None
+            if value is not None:
+                return value
+        logged = self.__dict__.setdefault("_charger_power_fallback_logged", set())
+        if cid not in logged:
+            logged.add(cid)
+            _LOGGER.warning(
+                "Charger %s has no power reading of its own (no settings row "
+                "or sensor); its draw reads 0 W, not the fleet total", cid)
+        return 0.0
 
     def _confirm_ev_connection(self, power: PowerReadings) -> None:
         """(#638) Answer the plug question ONCE, for the whole cycle.
