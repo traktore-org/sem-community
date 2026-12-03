@@ -42,6 +42,7 @@ from ..consts.states import ChargingState as _CS
 from . import reason_codes as RC
 from .watts_per_amp import amps_that_fit, predict_watts
 from .charger_types import (
+    assist_gate_open,
     ChargerDecision,
     ChargerIntent,
     ChargerView,
@@ -376,7 +377,7 @@ def _battery_assist_split(view: ChargerView) -> tuple[float, float]:
     # keeps one job — selling forecast surplus to the grid, where no device
     # mode carries the consent. The budget (spendable > 0, tonight's floor)
     # stays the SAFETY either way.
-    if surplus < f.battery_assist_min_surplus_w:
+    if not assist_gate_open(surplus, f.battery_assist_min_surplus_w):
         # (#892) a morning window the user opened is consent AND budget: the
         # pack is spent into the car on purpose, bounded by the drain floor
         # decide_battery enforces — so the solar gate does not apply.

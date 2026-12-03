@@ -1381,3 +1381,28 @@ def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
     if bp.soc_read is None:
         return bool(fleet_dark)
     return not bp.soc_read
+
+
+#: (arch audit) The battery-help minimum: spare sun the pack needs before it
+#: may help a car or a load. ``0`` = always allow; missing or null = default.
+ASSIST_MIN_SURPLUS_DEFAULT_W = 1200.0
+
+
+def assist_min_surplus_w(config) -> float:
+    """(arch audit) THE read of ``battery_assist_min_surplus``. Four places
+    read it by hand and disagreed: the load side turned a saved 0 into the
+    default, the charger side kept it, a saved null crashed ``float()``."""
+    raw = (config or {}).get("battery_assist_min_surplus")
+    if raw is None or raw == "":
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+
+
+def assist_gate_open(surplus_w: float, gate_w: float) -> bool:
+    """(arch audit) THE comparison: the pack may help at ``surplus >= gate``.
+    Each caller passes the surplus it owns (charger budget, decide, battery
+    clamp, load tier); the rule is written here once."""
+    return float(surplus_w or 0.0) >= float(gate_w or 0.0)

@@ -140,6 +140,7 @@ from .energy_reclaim import (
     car_may_be_charging, sustained_car_draw,
 )
 from .forecast_reader import ForecastData, ForecastReader
+from .charger_types import assist_min_surplus_w
 from .forecast_tracker import ForecastTracker
 from .ev_control import EVControlMixin
 from ..tariff import StaticTariffProvider, DynamicTariffProvider
@@ -12063,9 +12064,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # Solar gate for the unified discharge clamp (decide_battery):
             # below this much pure solar surplus the battery is off-limits
             # to the EV in any mode/time (0 = always allow).
-            battery_assist_min_surplus_w=float(
-                self.config.get("battery_assist_min_surplus", 1200)
-            ),
+            battery_assist_min_surplus_w=assist_min_surplus_w(self.config),
             # Buffer SoC = the self-consumption reserve floor. Below it the
             # battery is off-limits to the EV in EVERY zone (the discharge
             # clamp keys on it so Zone 1/2 protect the battery regardless of
@@ -17993,9 +17992,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 "battery_assist_max_power",
                 self.config.get("super_charger_power", 4500),
             ),
-            battery_assist_min_surplus_w=self.config.get(
-                "battery_assist_min_surplus", 1200
-            ),
+            battery_assist_min_surplus_w=assist_min_surplus_w(self.config),
             min_power_floor_w=min_power_floor_w,
             override_max_w=override_max_w,
         )
