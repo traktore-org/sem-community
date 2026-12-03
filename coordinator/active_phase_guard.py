@@ -7,6 +7,7 @@ threshold before EV control is authorised again.
 """
 from __future__ import annotations
 
+from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import math
 from typing import Any, Dict
@@ -330,7 +331,7 @@ class ActivePhaseGuard:
                 f"(headroom {available_increase_a:.2f}A)"
             ),
             reason_code=RC.CHARGER_PHASE_SLOW, reason_params={},
-            source="phase_guard", klass=1,   # (#1381) CommandClass.SAFETY
+            source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
         )
 
     def _step_down_yielded(self, decision: ChargerDecision, adapter: Any,
@@ -373,7 +374,7 @@ class ActivePhaseGuard:
                     f"the current of a charger another app runs to "
                     f"{int(target_a)} A"),
             reason_code=RC.CHARGER_PHASE_SLOW, reason_params={},
-            source="phase_guard", klass=1,   # (#1381) CommandClass.SAFETY
+            source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
         )
 
     def filter(self, decision: ChargerDecision, *, adapter: Any = None,
@@ -395,7 +396,7 @@ class ActivePhaseGuard:
             bridgeable=False,
             reason=f"phase guard: {reason} — immediate EV stop",
             reason_code=RC.CHARGER_PHASE_STOP, reason_params={},
-            source="phase_guard", klass=1,   # (#1381) CommandClass.SAFETY
+            source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
         )
 
     @staticmethod

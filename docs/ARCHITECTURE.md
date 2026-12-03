@@ -973,7 +973,11 @@ have: one order of precedence and one record of what SEM changed.
   the owner or is declared. `tests/test_charger_owner_s13_bypass_lint.py`
   requires every `resolve` step to name an owner `SRC_*` source and a
   `CommandClass`, lets nothing that can strengthen a charge run after the
-  safety gate, and keeps relabelling inside the owner. The load manager
+  safety gate, and keeps relabelling inside the owner. (#1462) The five
+  steps that stamp a decision outside the owner (phase guard, peak
+  emergency, VPP pause, plan skip, actuate's guard stop) name it with the
+  owner's `SRC_*` and `CommandClass`; a bare string or number fails the
+  lint. There is one charger pipeline: a single charger runs the fleet loop. The load manager
   refuses any write to an entity or service a charger owns (S7).
 - **Phase switch.** Goes through `device.send` (S6), so observer mode,
   the yield gate and the ledger cover it like any other write.

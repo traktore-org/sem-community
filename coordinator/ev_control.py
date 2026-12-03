@@ -368,21 +368,22 @@ def _power_on_offer_w(decision, charger_cfg: dict, config: dict,
     return offer
 
 
-def _session_charger_id(host: Any) -> Optional[str]:
-    """(#1024) Which charger the swapped-in session belongs to.
+def _session_charger_id(host: Any, dev: Any = None) -> Optional[str]:
+    """(#1024) Which charger a session belongs to.
 
-    Inside the per-charger loop ``host._ev_device`` is that charger's
-    device, so the id is the key it is stored under. A legacy install
+    ``dev`` is that charger's device, passed in by the per-charger loop
+    (#1462: no swap). Without it, the host's own device. A legacy install
     with no per-charger devices has no id to give.
     """
-    dev = getattr(host, "_ev_device", None)
+    if dev is None:
+        dev = getattr(host, "_ev_device", None)
     for cid, candidate in (getattr(host, "_ev_devices", None) or {}).items():
         if candidate is dev:
             return cid
     return getattr(dev, "device_id", None)
 
 
-def _charger_grid_rate(host: Any) -> Any:
+def _charger_grid_rate(host: Any, dev: Any = None) -> Any:
     """(#1417) What THIS charger's grid kWh cost now, per kWh.
 
     A charger may buy on its own tariff (a Messkonzept 12 cascade: the car
@@ -393,7 +394,8 @@ def _charger_grid_rate(host: Any) -> Any:
     No own tariff, or none readable: the house rate, read as before.
     """
     house = getattr(getattr(host, "_energy_calculator", None), "_import_rate", 0.0)
-    dev = getattr(host, "_ev_device", None)
+    if dev is None:
+        dev = getattr(host, "_ev_device", None)
     controller = getattr(host, "_surplus_controller", None)
     tariffs = getattr(controller, "device_tariffs", None)
     if dev is None or tariffs is None:
@@ -411,26 +413,26 @@ def _charger_grid_rate(host: Any) -> Any:
     return float(price)
 
 
-def _charger_meter_entity(host: Any, key: str) -> Optional[str]:
+def _charger_meter_entity(host: Any, key: str, dev: Any = None) -> Optional[str]:
     """(#1024) THIS charger's own meter entity for ``key``.
 
     Per-charger config first; the top-level keys belong to the primary
     charger only (the #639 convention), never to its siblings."""
     cfg = getattr(host, "config", None) or {}
     chargers = cfg.get("ev_chargers") or []
-    cid = _session_charger_id(host)
+    cid = _session_charger_id(host, dev)
     per = next((c for c in chargers if c.get("id") == cid), {}) or {}
     is_primary = not chargers or (chargers[0].get("id") == cid)
     return per.get(key) or (cfg.get(key) if is_primary else None)
 
 
-def _charger_meter_readings(host: Any):
+def _charger_meter_readings(host: Any, dev: Any = None):
     """(#1024) THIS charger's own meters, in kWh, or None when unknown or
     unreadable this cycle: (session counter, lifetime counter)."""
     from .units import energy_state_to_kwh
 
     def _read(key):
-        entity = _charger_meter_entity(host, key)
+        entity = _charger_meter_entity(host, key, dev)
         if not entity:
             return None
         hass = getattr(host, "hass", None)
@@ -442,12 +444,16 @@ def _charger_meter_readings(host: Any):
     return _read("ev_session_energy_sensor"), _read("ev_total_energy_sensor")
 
 
-def _finished_session_record(host: Any) -> dict:
+def _finished_session_record(host: Any, session: Any = None, dev: Any = None) -> dict:
     """(#1024) The stored shape of a finished session — everything the
     EV card's session list and the CSV export show."""
-    cid = _session_charger_id(host)
-    det = (getattr(host, "_ev_taper_detectors", None) or {}).get(cid)
-    if det is None:
+    cid = _session_charger_id(host, dev)
+    sd = session if session is not None else host._session_data
+    dets = getattr(host, "_ev_taper_detectors", None) or {}
+    det = dets.get(cid)
+    # (#1462) the host's primary detector only for a host with no per-charger
+    # detectors at all — never a sibling's answer for this charger
+    if det is None and not dets:
         try:
             det = host._ev_taper_detector
         except Exception:  # noqa: BLE001 — a bare double has no detector
@@ -455,17 +461,17 @@ def _finished_session_record(host: Any) -> dict:
     currency = getattr(getattr(getattr(host, "hass", None), "config", None),
                        "currency", None)
     return {
-        "timestamp": host._session_data.start_time,
+        "timestamp": sd.start_time,
         "end": dt_util.now().isoformat(),
         "charger_id": cid,
-        "energy_kwh": round(host._session_data.energy_kwh, 2),
-        "solar_share_pct": round(host._session_data.solar_share_pct, 1),
-        "cost": round(float(host._session_data.cost_chf or 0.0), 2),
+        "energy_kwh": round(sd.energy_kwh, 2),
+        "solar_share_pct": round(sd.solar_share_pct, 1),
+        "cost": round(float(sd.cost_chf or 0.0), 2),
         # (#1088) the session's grid CO2, kg
-        "co2_kg": round(float(getattr(host._session_data, "co2_kg", 0.0) or 0.0), 2),
+        "co2_kg": round(float(getattr(sd, "co2_kg", 0.0) or 0.0), 2),
         "currency": currency if isinstance(currency, str) else "",
-        "duration_min": round(host._session_data.duration_minutes, 1),
-        "energy_source": getattr(host._session_data, "energy_source", "sem_estimate"),
+        "duration_min": round(sd.duration_minutes, 1),
+        "energy_source": getattr(sd, "energy_source", "sem_estimate"),
         "taper_detected": bool(getattr(det, "full_detected", False)),
     }
 
@@ -533,6 +539,185 @@ def _phase_circuit_shared(host, cid: str, device, now: float) -> bool:
     return False
 
 
+
+def _track_session(host: Any, power: PowerReadings, power_flows: PowerFlows,
+                   plug_known: bool, *, dev: Any, session: Any,
+                   last_connected: bool, connected: bool):
+    """Track per-session energy, cost, and source attribution for ONE charger.
+
+    Runs every cycle. Detects session start (this charger's power > 50 W),
+    accumulates solar/grid/battery energy from power flows, calculates cost
+    and solar share. Session ends when this charger's car disconnects (data
+    kept for display). Returns ``(session, last_connected)``.
+
+    Args:
+        power: Current sensor readings.
+        power_flows: Instantaneous power flow split for this charger.
+        plug_known: (#1153) False for a charger with no plug sensor of
+            its own: its "no car" only means its draw stopped, so the
+            session is not ended on it.
+        dev, session, last_connected, connected: THIS charger's device,
+            session, plug state last cycle and confirmed plug state now.
+    """
+    update_interval = host.config.get("update_interval", DEFAULT_UPDATE_INTERVAL)
+    hours = update_interval / 3600.0
+
+    # Detect session end: EV was connected, now disconnected.
+    # (#753 / #638) ``connected`` is already the CONFIRMED
+    # answer — ``_confirm_ev_connection`` debounced it at the top of the
+    # cycle (never inside the boot warm-up: PROD 2026-08-11, a restart's
+    # warm-up 'unplug' finalized a 6 kWh session and restarted it at
+    # 1.6 kWh; and only after three consecutive disconnected cycles,
+    # absorbing the KEBA UDP blip family #35/#595). Debouncing again
+    # here would cost a real unplug six cycles and split the cycle's one
+    # answer back in two, which is the bug that moved it to the source.
+    # (#1153) Unknown is not gone: a charger with no plug sensor reads
+    # "no car" three cycles after its draw stops, which is a pause, not
+    # an unplug. Its session is not ended on it.
+    if last_connected and not connected and plug_known:
+        # Session ended — update lifetime stats and keep data for display
+        if session.active and session.energy_kwh > 0.1:
+            if host._storage:
+                host._storage.update_lifetime_ev_stats(
+                    session_energy=session.energy_kwh,
+                    solar_energy=session.solar_energy_kwh,
+                    grid_energy=session.grid_energy_kwh,
+                    battery_energy=session.battery_energy_kwh,
+                    cost=session.cost_chf,
+                )
+                _LOGGER.info(
+                    "Session ended: %.1fkWh (%.0f%% solar), lifetime: %s",
+                    session.energy_kwh,
+                    session.solar_share_pct,
+                    host._storage.get_lifetime_ev_stats(),
+                )
+        # (#1024) The session record — ONE writer, here, where the
+        # session ends with THIS charger's data passed in. It used to
+        # be written from ``_update_ev_intelligence`` on the fleet-wide
+        # disconnect with the primary's data, so a second charger's
+        # sessions were never recorded.
+        # Only a session that is still ACTIVE ends here. A finished
+        # session's data is kept for display, so gating on energy alone
+        # re-recorded it on every later plug + unplug without a charge —
+        # the old writer's bug, every August session stored twice.
+        if (session.active and session.energy_kwh > 0
+                and host._storage):
+            host._storage.add_session_to_history(
+                _finished_session_record(host, session, dev))
+        session.active = False
+        last_connected = False
+        return session, last_connected
+
+    last_connected = connected
+
+    # Detect session start: EV charging and no active session.
+    # v1.6.8: per-charger power. The per-charger loop passes THIS
+    # charger's device and session (#1462), so the start-detection
+    # threshold keys off THIS charger's draw, not the fleet sum.
+    this_power_w = host._this_charger_power(dev, power)
+    if this_power_w > 50 and not session.active:
+        session = SessionData(
+            active=True,
+            start_time=dt_util.now().isoformat(),
+        )
+
+    if not session.active:
+        return session, last_connected
+
+    # (#1024) The flows say how this cycle's draw SPLITS. They do not
+    # say how much it was: on PROD they covered 69–90 % of KEBA's own
+    # session meter. The total comes from the charger's meter
+    # (session_energy.step); the split is scaled up to it.
+    solar_increment = power_flows.solar_to_ev * hours / 1000.0
+    grid_increment = power_flows.grid_to_ev * hours / 1000.0
+    battery_increment = power_flows.battery_to_ev * hours / 1000.0
+
+    # Cost: direct grid at the current import rate, battery-sourced at
+    # what its stored energy cost to put in — the provenance pool's rate,
+    # the same one the battery savings price from. (#793: this increment
+    # was priced at ZERO, so a car charged off a grid-filled battery
+    # looked free while the grid purchase sat in the import cost.)
+    # (#1417) "The current import rate" is THIS charger's: its own
+    # tariff when it has one, else the house's.
+    import_rate = _charger_grid_rate(host, dev)
+    cost_increment = (
+        grid_increment * import_rate
+        + battery_increment * host._energy_calculator.ev_battery_cost_rate()
+    )
+
+    from .session_energy import seed_from_legacy, step as _session_step
+    sd = session
+    if not isinstance(getattr(sd, "meter", None), dict):
+        sd.meter = {}
+    if not sd.meter and sd.energy_kwh > 0:
+        seed_from_legacy(sd.meter, sd.energy_kwh, sd.solar_energy_kwh,
+                         sd.grid_energy_kwh, sd.battery_energy_kwh, sd.cost_chf)
+    session_kwh, lifetime_kwh = _charger_meter_readings(host, dev)
+    # (#1101) …less a lifetime step this cycle that no box drew, and
+    # without a rise the step check has not seen yet.
+    lifetime_entity = _charger_meter_entity(host, "ev_total_energy_sensor", dev)
+    not_drawn = getattr(host._energy_calculator,
+                        "ev_counter_step_not_drawn", None)
+    lifetime_skip = not_drawn(lifetime_entity) if not_drawn else None
+    judged = getattr(host._energy_calculator, "ev_counter_judged_kwh", None)
+    held = judged(lifetime_entity, lifetime_kwh) if judged else None
+    if isinstance(held, (int, float)) and not isinstance(held, bool):
+        lifetime_kwh = held
+    totals = _session_step(
+        sd.meter,
+        solar_kwh=solar_increment, grid_kwh=grid_increment,
+        battery_kwh=battery_increment, cost=cost_increment,
+        power_w=this_power_w, hours=hours,
+        session_meter_kwh=session_kwh, lifetime_meter_kwh=lifetime_kwh,
+        import_rate=import_rate, lifetime_skip=lifetime_skip,
+    )
+    sd.energy_kwh = totals.energy_kwh
+    sd.solar_energy_kwh = totals.solar_kwh
+    sd.grid_energy_kwh = totals.grid_kwh
+    sd.battery_energy_kwh = totals.battery_kwh
+    sd.cost_chf = totals.cost
+    sd.energy_source = totals.source
+    # (#1088) CO2 of the car's grid energy: this cycle's grid kWh at the
+    # grid's intensity now (the live reading when the CO2 soak flag is
+    # on, else the fixed average — the same rule as the CO2-avoided
+    # books). Energy-weighted: the session's grid kWh times the mean
+    # intensity over the kWh it drew, so a meter-corrected total keeps
+    # the right weight.
+    try:
+        kg_now = host._energy_calculator.grid_co2_kg_now()
+        if grid_increment > 0:
+            sd.meter["flow_co2_kg"] = sd.meter.get("flow_co2_kg", 0.0) + grid_increment * kg_now
+            sd.meter["flow_co2_grid_kwh"] = sd.meter.get("flow_co2_grid_kwh", 0.0) + grid_increment
+        g = sd.meter.get("flow_co2_grid_kwh", 0.0)
+        mean_kg = (sd.meter.get("flow_co2_kg", 0.0) / g) if g > 0 else kg_now
+        sd.co2_kg = round(max(0.0, float(sd.grid_energy_kwh or 0.0)) * mean_kg, 3)
+    except Exception:  # noqa: BLE001 — CO2 is reporting; never costs a session
+        pass
+
+    # Solar share
+    if session.energy_kwh > 0:
+        session.solar_share_pct = round(
+            session.solar_energy_kwh / session.energy_kwh * 100, 1
+        )
+
+    # Duration and average power
+    try:
+        from datetime import datetime
+        start = datetime.fromisoformat(session.start_time)
+        now = dt_util.now()
+        session.duration_minutes = round(
+            (now - start).total_seconds() / 60.0, 1
+        )
+    except (ValueError, TypeError):
+        pass
+
+    if session.duration_minutes > 0:
+        session.avg_power_w = round(
+            session.energy_kwh * 60000.0 / session.duration_minutes, 0
+        )
+    return session, last_connected
+
+
 class EVControlMixin:
     """EV control methods for SEMCoordinator.
 
@@ -550,7 +735,13 @@ class EVControlMixin:
         Returns the per-charger config from ev_chargers[] if available,
         otherwise an empty dict (caller falls back to global config).
         """
-        ev_device = getattr(self, '_ev_device', None)
+        return self._charger_config_for(getattr(self, '_ev_device', None))
+
+    def _charger_config_for(self, ev_device) -> dict:
+        """(#1462) The ev_chargers[] row of THIS device, else ``{}``.
+
+        Keyed on the device it is given, never on the host's active
+        pointer, so a loop over the chargers reads each one's own row."""
         if ev_device is None:
             return {}
         device_id = getattr(ev_device, 'device_id', None)
@@ -1947,25 +2138,12 @@ class EVControlMixin:
                         "OBSERVER · WOULD switch %s to %sp via %s.%s %s "
                         "(#804)", cid, r.issue_switch, domain, service, data)
                 else:
-                    _LOGGER.info(
-                        "#804 %s: switching to %sp via %s.%s %s",
-                        cid, r.issue_switch, domain, service, data)
-                    try:
-                        # OBSERVER-GATED: the phase switch is commanded from
-                        # the control loop, which sits above the device layer
-                        # and so cannot reach `ControllableDevice.send` (#855).
-                        # The `if self._observer_mode` branch above IS this
-                        # call's seam — keep them together, and never add an
-                        # un-gated hardware call beside it.
-                        await self.hass.services.async_call(
-                            domain, service, data, blocking=False)
-                        sent = True
-                        # (#1381 D25) booked only when it really went out
-                        if sent:
-                            planner.note_switched(now, at_rest=r.at_rest)
-                        _sent = True
-                    except Exception as e:  # noqa: BLE001 — surfaced, never fatal
-                        _refused = str(e) or type(e).__name__
+                    # (#1462) No seam, no write. Every charger device carries
+                    # ``send`` (the one hardware seam: observer, yield gate,
+                    # ledger); a raw service call here would skip the yield
+                    # gate and the ledger. A device without it is refused,
+                    # never written to.
+                    _refused = "no command seam"
 
         if (r.issue_switch is not None and not _sent and _refused is None
                 and not (bool(self._observer_mode)
@@ -2125,7 +2303,11 @@ class EVControlMixin:
                 and pcc.this_power_w is not None):
             return pcc.this_power_w
         try:
-            charger_cfg = self._get_active_charger_config()
+            # (#1462) THIS device's row, not the host's active pointer: the
+            # session loop runs outside a PerChargerContext and passes each
+            # charger in turn.
+            charger_cfg = self._charger_config_for(
+                ev if ev is not None else getattr(self, "_ev_device", None))
             cps = charger_cfg.get("ev_charging_power_sensor") if charger_cfg else None
             if cps and self.hass is not None:
                 # #641 — was an exact-case ``== "kW"``, so a template/MQTT
@@ -2143,7 +2325,7 @@ class EVControlMixin:
         # sensor is configured — rare).
         # FLEET-READ: documented fallback when no per-charger sensor is
         # configured; in multi-charger setups this code path is only
-        # reached when ``_get_active_charger_config`` lacks a
+        # reached when this charger's row lacks an
         # ``ev_charging_power_sensor`` entry (rare).
         return float(getattr(power, "ev_power", 0.0) or 0.0)
 
@@ -2197,175 +2379,31 @@ class EVControlMixin:
         power.ev_connected = fleet or any(confirmed_map.values())
 
     def _update_session_tracking(self, power: PowerReadings, power_flows: PowerFlows,
-                                 plug_known: bool = True) -> None:
-        """Track per-session energy, cost, and source attribution.
+                                 plug_known: bool = True, *, dev: Any = None,
+                                 session: Any = None, last_connected: Any = None,
+                                 connected: Any = None):
+        """Track one charger's session: see ``_track_session``.
 
-        Runs every cycle. Detects session start (ev_power > 50W), accumulates
-        solar/grid/battery energy from power flows, calculates cost and solar
-        share. Session ends when EV disconnects (data kept for display).
-
-        Args:
-            power: Current sensor readings (ev_power, ev_connected).
-            power_flows: Instantaneous power flow distribution (solar/grid/battery to EV).
-            plug_known: (#1153) False for a charger with no plug sensor of
-                its own: its "no car" only means its draw stopped, so the
-                session is not ended on it.
+        (#1462) The per-charger loop passes THIS charger's device, session,
+        last plug state and plug answer, and stores what comes back — no
+        swap of the host's fields or of the shared ``power`` flags. Called
+        without them (a single legacy charger, the tests' doubles), it uses
+        and writes back the host's own fields, as before.
         """
-        update_interval = self.config.get("update_interval", DEFAULT_UPDATE_INTERVAL)
-        hours = update_interval / 3600.0
-
-        # Detect session end: EV was connected, now disconnected.
-        # (#753 / #638) ``power.ev_connected`` is already the CONFIRMED
-        # answer — ``_confirm_ev_connection`` debounced it at the top of the
-        # cycle (never inside the boot warm-up: PROD 2026-08-11, a restart's
-        # warm-up 'unplug' finalized a 6 kWh session and restarted it at
-        # 1.6 kWh; and only after three consecutive disconnected cycles,
-        # absorbing the KEBA UDP blip family #35/#595). Debouncing again
-        # here would cost a real unplug six cycles and split the cycle's one
-        # answer back in two, which is the bug that moved it to the source.
-        # (#1153) Unknown is not gone: a charger with no plug sensor reads
-        # "no car" three cycles after its draw stops, which is a pause, not
-        # an unplug. Its session is not ended on it.
-        if self._last_ev_connected and not power.ev_connected and plug_known:
-            # Session ended — update lifetime stats and keep data for display
-            if self._session_data.active and self._session_data.energy_kwh > 0.1:
-                if self._storage:
-                    self._storage.update_lifetime_ev_stats(
-                        session_energy=self._session_data.energy_kwh,
-                        solar_energy=self._session_data.solar_energy_kwh,
-                        grid_energy=self._session_data.grid_energy_kwh,
-                        battery_energy=self._session_data.battery_energy_kwh,
-                        cost=self._session_data.cost_chf,
-                    )
-                    _LOGGER.info(
-                        "Session ended: %.1fkWh (%.0f%% solar), lifetime: %s",
-                        self._session_data.energy_kwh,
-                        self._session_data.solar_share_pct,
-                        self._storage.get_lifetime_ev_stats(),
-                    )
-            # (#1024) The session record — ONE writer, here, where the
-            # session ends with THIS charger's data swapped in. It used to
-            # be written from ``_update_ev_intelligence`` on the fleet-wide
-            # disconnect with the primary's data, so a second charger's
-            # sessions were never recorded.
-            # Only a session that is still ACTIVE ends here. A finished
-            # session's data is kept for display, so gating on energy alone
-            # re-recorded it on every later plug + unplug without a charge —
-            # the old writer's bug, every August session stored twice.
-            if (self._session_data.active and self._session_data.energy_kwh > 0
-                    and self._storage):
-                self._storage.add_session_to_history(
-                    _finished_session_record(self))
-            self._session_data.active = False
-            self._last_ev_connected = False
-            return
-
-        self._last_ev_connected = power.ev_connected
-
-        # Detect session start: EV charging and no active session.
-        # v1.6.8: per-charger power. ``_update_session_tracking`` is called
-        # from inside the per-charger loop in ``coordinator.py:970``, after
-        # ``self._session_data`` has been swapped to this charger's
-        # ``SessionData`` instance — so the start-detection threshold must
-        # also key off THIS charger's draw, not the fleet sum.
-        this_power_w = self._this_charger_power(self._ev_device, power)
-        if this_power_w > 50 and not self._session_data.active:
-            self._session_data = SessionData(
-                active=True,
-                start_time=dt_util.now().isoformat(),
-            )
-
-        if not self._session_data.active:
-            return
-
-        # (#1024) The flows say how this cycle's draw SPLITS. They do not
-        # say how much it was: on PROD they covered 69–90 % of KEBA's own
-        # session meter. The total comes from the charger's meter
-        # (session_energy.step); the split is scaled up to it.
-        solar_increment = power_flows.solar_to_ev * hours / 1000.0
-        grid_increment = power_flows.grid_to_ev * hours / 1000.0
-        battery_increment = power_flows.battery_to_ev * hours / 1000.0
-
-        # Cost: direct grid at the current import rate, battery-sourced at
-        # what its stored energy cost to put in — the provenance pool's rate,
-        # the same one the battery savings price from. (#793: this increment
-        # was priced at ZERO, so a car charged off a grid-filled battery
-        # looked free while the grid purchase sat in the import cost.)
-        # (#1417) "The current import rate" is THIS charger's: its own
-        # tariff when it has one, else the house's.
-        import_rate = _charger_grid_rate(self)
-        cost_increment = (
-            grid_increment * import_rate
-            + battery_increment * self._energy_calculator.ev_battery_cost_rate()
-        )
-
-        from .session_energy import seed_from_legacy, step as _session_step
-        sd = self._session_data
-        if not isinstance(getattr(sd, "meter", None), dict):
-            sd.meter = {}
-        if not sd.meter and sd.energy_kwh > 0:
-            seed_from_legacy(sd.meter, sd.energy_kwh, sd.solar_energy_kwh,
-                             sd.grid_energy_kwh, sd.battery_energy_kwh, sd.cost_chf)
-        session_kwh, lifetime_kwh = _charger_meter_readings(self)
-        # (#1101) …less a lifetime step this cycle that no box drew, and
-        # without a rise the step check has not seen yet.
-        lifetime_entity = _charger_meter_entity(self, "ev_total_energy_sensor")
-        not_drawn = getattr(self._energy_calculator,
-                            "ev_counter_step_not_drawn", None)
-        lifetime_skip = not_drawn(lifetime_entity) if not_drawn else None
-        judged = getattr(self._energy_calculator, "ev_counter_judged_kwh", None)
-        held = judged(lifetime_entity, lifetime_kwh) if judged else None
-        if isinstance(held, (int, float)) and not isinstance(held, bool):
-            lifetime_kwh = held
-        totals = _session_step(
-            sd.meter,
-            solar_kwh=solar_increment, grid_kwh=grid_increment,
-            battery_kwh=battery_increment, cost=cost_increment,
-            power_w=this_power_w, hours=hours,
-            session_meter_kwh=session_kwh, lifetime_meter_kwh=lifetime_kwh,
-            import_rate=import_rate, lifetime_skip=lifetime_skip,
-        )
-        sd.energy_kwh = totals.energy_kwh
-        sd.solar_energy_kwh = totals.solar_kwh
-        sd.grid_energy_kwh = totals.grid_kwh
-        sd.battery_energy_kwh = totals.battery_kwh
-        sd.cost_chf = totals.cost
-        sd.energy_source = totals.source
-        # (#1088) CO2 of the car's grid energy: this cycle's grid kWh at the
-        # grid's intensity now (the live reading when the CO2 soak flag is
-        # on, else the fixed average — the same rule as the CO2-avoided
-        # books). Energy-weighted: the session's grid kWh times the mean
-        # intensity over the kWh it drew, so a meter-corrected total keeps
-        # the right weight.
-        try:
-            kg_now = self._energy_calculator.grid_co2_kg_now()
-            if grid_increment > 0:
-                sd.meter["flow_co2_kg"] = sd.meter.get("flow_co2_kg", 0.0) + grid_increment * kg_now
-                sd.meter["flow_co2_grid_kwh"] = sd.meter.get("flow_co2_grid_kwh", 0.0) + grid_increment
-            g = sd.meter.get("flow_co2_grid_kwh", 0.0)
-            mean_kg = (sd.meter.get("flow_co2_kg", 0.0) / g) if g > 0 else kg_now
-            sd.co2_kg = round(max(0.0, float(sd.grid_energy_kwh or 0.0)) * mean_kg, 3)
-        except Exception:  # noqa: BLE001 — CO2 is reporting; never costs a session
-            pass
-
-        # Solar share
-        if self._session_data.energy_kwh > 0:
-            self._session_data.solar_share_pct = round(
-                self._session_data.solar_energy_kwh / self._session_data.energy_kwh * 100, 1
-            )
-
-        # Duration and average power
-        try:
-            from datetime import datetime
-            start = datetime.fromisoformat(self._session_data.start_time)
-            now = dt_util.now()
-            self._session_data.duration_minutes = round(
-                (now - start).total_seconds() / 60.0, 1
-            )
-        except (ValueError, TypeError):
-            pass
-
-        if self._session_data.duration_minutes > 0:
-            self._session_data.avg_power_w = round(
-                self._session_data.energy_kwh * 60000.0 / self._session_data.duration_minutes, 0
-            )
+        explicit = session is not None
+        if dev is None:
+            dev = getattr(self, "_ev_device", None)
+        if session is None:
+            session = self._session_data
+        if last_connected is None:
+            last_connected = self._last_ev_connected
+        if connected is None:
+            connected = power.ev_connected
+        session, last_connected = _track_session(
+            self, power, power_flows, plug_known,
+            dev=dev, session=session, last_connected=last_connected,
+            connected=bool(connected))
+        if not explicit:
+            self._session_data = session
+            self._last_ev_connected = last_connected
+        return session, last_connected

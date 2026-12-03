@@ -67,7 +67,8 @@ async def test_a_crash_after_the_stop_keeps_the_record_for_the_fresh_start():
 
 
 def test_every_record_change_flushes():
-    """Both cycle paths hand a changed record to the flush, not only to the
-    in-memory save."""
+    """The one charger loop (#1462) hands a changed record to the flush, not
+    only to the in-memory save: after each charger's cycle and after the
+    fleet step (two calls, plus the definition)."""
     src = inspect.getsource(SEMCoordinator)
-    assert len(re.findall(r"_flush_guard_stops\(", src)) >= 4
+    assert len(re.findall(r"_flush_guard_stops\(", src)) >= 3

@@ -32,6 +32,7 @@ model. Until then this is exercised only by its own tests.
 """
 from __future__ import annotations
 
+from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import replace
@@ -1774,7 +1775,7 @@ def decide(view: ChargerView) -> ChargerDecision:
                 # (#940) senior to the contactor's minimum ON: the peak
                 # defence is a guarantee, and it opens the relay this cycle.
                 safety_stop=True,
-                source="peak_emergency", klass=1,   # (#1381) CommandClass.SAFETY
+                source=_SRC.SRC_PEAK_EMERGENCY, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
                 reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
                 reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
             )

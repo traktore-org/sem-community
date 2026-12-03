@@ -263,7 +263,7 @@ def test_the_unplug_check_asks_this_charger_and_no_fleet_flag():
 
 
 def test_both_charger_paths_pass_their_charger_id():
-    """AST pin: the fleet loop and the one-charger branch both hand
+    """AST pin: the charger loop (#1462: the one pipeline) hands
     ``_now_car_gone`` the charger id. A call without it raises inside the
     loop's ``try`` and the Now is silently not applied."""
     import ast
@@ -273,7 +273,7 @@ def test_both_charger_paths_pass_their_charger_id():
     tree = ast.parse(Path(mod.__file__).read_text(encoding="utf-8"))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and getattr(n.func, "id", None) == "_now_car_gone"]
-    assert len(calls) == 2, len(calls)
+    assert len(calls) == 1, len(calls)
     for call in calls:
         assert len(call.args) == 4, ast.unparse(call)
         assert ast.unparse(call.args[3]) == "cid", ast.unparse(call)

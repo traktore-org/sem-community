@@ -423,8 +423,8 @@ async def test_a_drawing_charger_keeps_the_fleet_text():
 
 
 def test_the_coordinator_wires_every_step():
-    """Both charger paths record the stop and run the hand-back through the
-    owner; the state, the fleet text, the store and the restore all call in.
+    """The one charger path (#1462: a single charger runs the fleet loop)
+    records the stop and runs the hand-back through the owner; the state, the fleet text, the store and the restore all call in.
     Read from the syntax tree: calls, not spelling."""
     import ast
     import pathlib
@@ -432,7 +432,7 @@ def test_the_coordinator_wires_every_step():
                       / "coordinator" / "coordinator.py").read_text())
     names = [n.func.attr for n in ast.walk(tree)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
-    assert names.count("after_charger_cycle") == 2
-    assert names.count("fleet_step") == 2
+    assert names.count("after_charger_cycle") == 1
+    assert names.count("fleet_step") == 1
     for fn in ("effective_state", "fleet_state", "to_store", "from_store"):
         assert fn in names, fn

@@ -235,7 +235,7 @@ class TestTheCycleConfirmsBeforeItDecides:
             "the confirmation filters the cycle's own reading"
         assert confirm < src.index("_energy_plan_tick("), \
             "the plan tick (step 4.4) must see the confirmed answer"
-        assert confirm < src.index("_update_session_tracking("), \
+        assert confirm < src.index("_track_charger_sessions("), \
             "session tracking (step 4.5) must see the confirmed answer"
 
     def test_the_per_charger_swap_reads_the_confirmed_map(self):

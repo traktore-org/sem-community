@@ -460,7 +460,7 @@ _METER_BOTTOM = re.compile(
 _ALLOWED = {
     ("utils/helpers.py", "solar_share_pct"): (
         1, "the helper: total is the sum of the flows"),
-    ("coordinator/ev_control.py", "_update_session_tracking"): (
+    ("coordinator/ev_control.py", "_track_session"): (
         1, "session totals come from session_energy.step, which scales every "
            "flow by the same factor (#1024)"),
     ("coordinator/coordinator.py", "_lifetime_ev_shares"): (

@@ -115,7 +115,8 @@ def test_the_coordinator_keeps_the_order_it_always_had():
     chains = _chain_sources(tree)
     assert ["SRC_VPP_PAUSE", "SRC_PLAN_SKIP", "SRC_STABILITY",
             "SRC_PHASE_GUARD", "SRC_PHASE_SEQUENCER"] in chains
-    assert ["SRC_STABILITY", "SRC_PHASE_GUARD"] in chains   # single-charger path
+    # (#1462) one charger pipeline: the single-charger chain is gone
+    assert ["SRC_STABILITY", "SRC_PHASE_GUARD"] not in chains
 
 
 def test_note_trail_survives_a_bare_coordinator():

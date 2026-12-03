@@ -35,6 +35,7 @@ accounting) and is hass-free so both are unit-testable.
 """
 from __future__ import annotations
 
+from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -390,7 +391,7 @@ def vpp_pause_override(decision, paused: bool):
             # (#940) a dispatched grid event is not a preference — the stop
             # bypasses the contactor's minimum-ON floor.
             safety_stop=True,
-            source="vpp_pause", klass=1,   # (#1381) CommandClass.SAFETY
+            source=_SRC.SRC_VPP_PAUSE, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
             reason=f"VPP export pause — EV stopped for the event (#580) — {decision.reason}",
             reason_code=reason_codes.CHARGER_GRID_EVENT, reason_params={},
         )

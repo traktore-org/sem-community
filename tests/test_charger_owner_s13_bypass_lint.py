@@ -59,7 +59,9 @@ def _attr_chain(node) -> str:
 def test_every_step_names_its_source_and_class_from_the_owner():
     tree = ast.parse(COORD.read_text())
     calls = list(_resolve_calls(tree))
-    assert len(calls) == 2, "the fleet loop and the legacy single-charger branch"
+    # (#1462) one pipeline: the legacy single-charger branch is gone, so a
+    # single charger runs the fleet loop as a fleet of one
+    assert len(calls) == 1, "the fleet loop is the one charger pipeline"
     for call in calls:
         for step in call.args[1].elts:
             assert isinstance(step, ast.Tuple) and len(step.elts) == 3, ast.unparse(step)
@@ -161,10 +163,21 @@ def _owner_offences(tree) -> list:
     return sorted(set(out))
 
 
-def _relabels(tree) -> set:
-    """``(source)`` of every ``rewrite``/``replace`` call that sets a
-    decision's ``source`` or ``klass`` (a bare string, any alias)."""
-    out = set()
+def _owner_src_values() -> dict:
+    """``SRC_*`` name → value, read from the owner module's source."""
+    out = {}
+    for node in ast.parse(OWNER.read_text()).body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id.startswith("SRC_")
+                and isinstance(node.value, ast.Constant)):
+            out[node.targets[0].id] = node.value.value
+    return out
+
+
+def _relabel_calls(tree):
+    """Every ``rewrite``/``replace`` call that sets a decision's
+    ``source`` or ``klass``, as ``(node, source_expr, klass_expr)``."""
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -173,9 +186,35 @@ def _relabels(tree) -> set:
             continue
         kws = {k.arg: k.value for k in node.keywords if k.arg}
         if "source" in kws or "klass" in kws:
-            v = kws.get("source")
-            out.add(v.value if isinstance(v, ast.Constant) else ast.unparse(v) if v else "?")
+            yield node, kws.get("source"), kws.get("klass")
+
+
+def _relabels(tree) -> set:
+    """``(source)`` of every relabel: a bare string as written, an owner
+    ``SRC_*`` constant as its value (#1462), anything else unparsed."""
+    srcs = _owner_src_values()
+    out = set()
+    for _node, v, _k in _relabel_calls(tree):
+        if isinstance(v, ast.Constant):
+            out.add(v.value)
+        elif v is not None and _attr_chain(v).split(".")[-1] in srcs:
+            out.add(srcs[_attr_chain(v).split(".")[-1]])
+        else:
+            out.add(ast.unparse(v) if v is not None else "?")
     return out
+
+
+def _literal_precedence(tree) -> list:
+    """(#1462) Lines where a relabel spells its precedence itself: a bare
+    string ``source`` or a bare number ``klass``. Precedence names live in
+    the owner (``SRC_*``, ``CommandClass``) and nowhere else."""
+    bad = []
+    for node, v, k in _relabel_calls(tree):
+        if isinstance(v, ast.Constant) or isinstance(k, ast.Constant):
+            bad.append(node.lineno)
+        elif k is not None and ".CommandClass." not in "." + _attr_chain(k) + ".":
+            bad.append(node.lineno)
+    return bad
 
 
 def _package_files():
@@ -225,3 +264,24 @@ def test_the_lint_sees_every_fooling_form():
         assert _relabels(ast.parse(code)), name
     # and an honest file is clean
     assert _owner_offences(ast.parse("from .charger_owner import is_guard_stop\n")) == []
+
+def test_no_precedence_literal_outside_the_owner():
+    """(#1462) A step names its source and class with the owner's names
+    (``SRC_*``, ``CommandClass``), never with a string or number of its
+    own: a rename in the owner then reaches every step."""
+    offenders = []
+    for path, rel in _package_files():
+        if path in (OWNER, COORD):
+            continue
+        for line in _literal_precedence(ast.parse(path.read_text())):
+            offenders.append(f"{rel}:{line}")
+    assert offenders == [], offenders
+
+
+def test_the_literal_guard_sees_a_seeded_literal():
+    """The guard works: a bare string source and a bare number class are
+    caught; the owner's names pass."""
+    assert _literal_precedence(ast.parse("rewrite(d, source='phase_guard', klass=1)\n"))
+    assert _literal_precedence(ast.parse("rewrite(d, source=o.SRC_PHASE_GUARD, klass=1)\n"))
+    assert not _literal_precedence(ast.parse(
+        "rewrite(d, source=o.SRC_PHASE_GUARD, klass=o.CommandClass.SAFETY)\n"))

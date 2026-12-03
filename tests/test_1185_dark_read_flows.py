@@ -261,7 +261,8 @@ class TestTheCycleHandsTheBooksOver:
 
     def test_the_books_flows_reach_every_integral(self):
         uses = _uses(_cycle_tree(), "book_flows")
-        for target in ("integrate_energy_flows", "_update_session_tracking",
+        # (#1462) the session loop takes them through _track_charger_sessions
+        for target in ("integrate_energy_flows", "_track_charger_sessions",
                        "_update_battery_session_tracking",
                        "_record_demand_outcomes", "SEMData(power_flows=)"):
             assert target in uses, f"{target} gets no book flows: {uses}"
