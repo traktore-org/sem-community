@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The plan and the battery scheduler read the same sun** (#1461). A short forecast gap no longer splits them.
+- 🐛 **A battery-help minimum of 0 W now lets loads use the battery too** (#1461), as it already did for chargers.
+- 🐛 **Battery advice uses your wear cost setting** (#1461), not a hidden 0.05 per kWh.
+
 - 🐛 **Two chargers share the sun by their priority again** (#1459). The flow split read a priority nothing ever set.
 - 🐛 **One battery with a dark level no longer makes the other battery count as dark** (#1459).
 - 🐛 **Wallbox: the pause switch is found from the charger's current entity again** (#1459).

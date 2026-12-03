@@ -7528,3 +7528,9 @@ Refs #1458 #1321.
 
 **Rule:** a test of a field read builds the real class, or a fake whose field names are checked against it.
 
+## One fact, two readers — plan and live disagree (#1461)
+
+**Shape:** the same fact is worked out in more than one place, and the copies drift: the plan reads the last good forecast while the scheduler reads it again and sees none; one side turns a saved 0 into the default and the other keeps it; advice and the live break-even read two different wear settings.
+**Where it lived:** seven raw `forecast_data` reads and a second `read_forecast()` (coordinator); the balance formula in `types.py`, the #690 heal and the health check; `battery_assist_min_surplus` read in four places; `battery_cycle_cost` vs `battery_cycle_cost_per_kwh`; the grid sign flipped from outside the reader.
+**Fix:** one reader per fact — `available_forecast()`, `PowerReadings.balance_terms_w()`, `assist_min_surplus_w()`/`assist_gate_open()`, `SchedulerConfig.wear_per_kwh`, `SensorReader.flip_learned_grid_sign()`. AST tests keep each one single.
+
