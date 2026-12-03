@@ -2784,12 +2784,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     self._negative_balance_count = 0
                     return False
                 if getattr(self, "_sign_flip_attempted", False):
-                    self._sensor_reader._grid_sign_inverted = (
-                        not self._sensor_reader._grid_sign_inverted
-                    )
-                    self._sensor_reader._grid_sign_detected = getattr(
-                        self, "_sign_flip_detected_before", False
-                    )
+                    # (arch audit) the reader owns its sign; it puts it back
+                    self._sensor_reader.revert_learned_grid_sign(
+                        getattr(self, "_sign_flip_detected_before", False))
                     self._sign_flip_latched = True
                     self._sign_flip_attempted = False
                     self._negative_balance_count = 0
@@ -2811,17 +2808,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # reverted cleanly — the flip below stamps `_grid_sign_detected`,
                 # which is PERSISTED (#476), so a wrong guess would otherwise
                 # outlive the restart that might have healed it.
-                self._sign_flip_detected_before = bool(
-                    self._sensor_reader._grid_sign_detected
-                )
+                self._sign_flip_detected_before = (
+                    self._sensor_reader.flip_learned_grid_sign())
                 self._sign_flip_attempted = True
-                self._sensor_reader._grid_sign_inverted = not self._sensor_reader._grid_sign_inverted
-                self._sensor_reader._grid_sign_detected = True
                 _LOGGER.warning(
                     "Energy balance negative (%.0fW) for 3+ min — auto-correcting grid sign "
                     "(now %s). Solar=%.0fW Grid=%.0fW Battery=%.0fW",
                     raw_balance,
-                    "negated" if self._sensor_reader._grid_sign_inverted else "normal",
+                    "negated" if self._sensor_reader.grid_sign_negated else "normal",
                     power.solar_power, power.grid_power, power.battery_power,
                 )
                 self._negative_balance_count = 0

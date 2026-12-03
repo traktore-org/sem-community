@@ -29,6 +29,7 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
 )
 from custom_components.solar_energy_management.coordinator.sensor_reader import (
     PowerReadings,
+    SensorReader,
 )
 
 
@@ -56,6 +57,11 @@ class _Reader:
     def grid_sign_fixed(self):
         # (#1294) no meter model sets its sign
         return None
+
+    # (arch audit) the heal asks the reader to flip — the REAL methods
+    flip_learned_grid_sign = SensorReader.flip_learned_grid_sign
+    revert_learned_grid_sign = SensorReader.revert_learned_grid_sign
+    grid_sign_negated = SensorReader.grid_sign_negated
 
 
 def _coord(**cfg):

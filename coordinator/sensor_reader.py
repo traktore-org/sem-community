@@ -2368,6 +2368,27 @@ class SensorReader:
         self._brand_seed_done = False
         self._seed_first_miss.pop("grid", None)
 
+    def flip_learned_grid_sign(self) -> bool:
+        """(#690, arch audit) Flip the learned grid sign for the balance heal.
+
+        Returns the lock it had before, so a heal that does not fix the
+        balance can put it back with :meth:`revert_learned_grid_sign`. The
+        sign stays the reader's: nothing outside it writes these fields."""
+        before = bool(self._grid_sign_detected)
+        self._grid_sign_inverted = not self._grid_sign_inverted
+        self._grid_sign_detected = True
+        return before
+
+    def revert_learned_grid_sign(self, detected_before: bool) -> None:
+        """(#690) Undo :meth:`flip_learned_grid_sign`, lock included."""
+        self._grid_sign_inverted = not self._grid_sign_inverted
+        self._grid_sign_detected = bool(detected_before)
+
+    @property
+    def grid_sign_negated(self) -> bool:
+        """The learned grid sign: True when the reader negates the meter."""
+        return bool(self._grid_sign_inverted)
+
     def reset_sign_state(self) -> None:
         """Forget all sign-detection locks and re-learn from scratch.
 
