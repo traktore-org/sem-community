@@ -915,7 +915,7 @@ class TestTheDayPartOfTheHorizon:
         fake.time_manager = _DayCapableTime()
         if remaining_kwh is not None:
             fake._forecast_reader = SimpleNamespace(
-                forecast_data=SimpleNamespace(
+                forecast_data=SimpleNamespace(available=True, 
                     forecast_remaining_today_kwh=remaining_kwh))
         return fake
 
@@ -1336,7 +1336,7 @@ class TestTomorrowPreviewComposer:
         fake = _fake_self(devices=[])
         fake.time_manager = _DayCapableTime()
         fake._forecast_reader = SimpleNamespace(
-            forecast_data=SimpleNamespace(forecast_tomorrow_kwh=41.0))
+            forecast_data=SimpleNamespace(available=True, forecast_tomorrow_kwh=41.0))
         return fake
 
     def test_the_preview_composes(self):

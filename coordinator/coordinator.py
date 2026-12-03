@@ -2768,7 +2768,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
            on every 3-min window for the rest of the day.
         """
         # (arch audit) the one balance formula, on PowerReadings
-        raw_balance = power.balance_residual_w()
+        from .types import balance_terms
+        _in, _out = balance_terms(power)
+        raw_balance = _in - _out
         if raw_balance < -500:
             # Guard 1 (#690): an explicit user decision is not a fault to heal.
             if getattr(self._sensor_reader, "grid_sign_user_override", False):

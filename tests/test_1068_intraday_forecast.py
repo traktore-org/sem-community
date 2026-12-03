@@ -82,9 +82,9 @@ from custom_components.solar_energy_management.coordinator.coordinator import ( 
 def _coord(flag, remaining=7.1, tracker=None):
     c = SEMCoordinator.__new__(SEMCoordinator)
     c.config = {CONF_INTRADAY_FORECAST: True} if flag else {}
-    c._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+    c._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
         forecast_today_kwh=18.3, forecast_remaining_today_kwh=remaining,
-        forecast_tomorrow_kwh=22.1, available=True))
+        forecast_tomorrow_kwh=22.1))
     c._forecast_tracker = tracker or _tracker(18.3, 3.0, TZ_NOON)
     return c
 

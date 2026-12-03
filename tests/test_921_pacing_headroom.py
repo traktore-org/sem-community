@@ -23,7 +23,7 @@ def _fake(battery_verdict):
         time_manager=SimpleNamespace(get_sunrise_time=lambda: "07:00",
                                      get_sunset_plus_10_time=lambda: "19:40"),
         _forecast_reader=SimpleNamespace(
-            forecast_data=SimpleNamespace(forecast_today_kwh=30.0,
+            forecast_data=SimpleNamespace(available=True, forecast_today_kwh=30.0,
                                           forecast_remaining_today_kwh=20.0)),
         _tariff_provider=None,
         _sink_verdicts={"battery": battery_verdict},

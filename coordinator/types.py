@@ -89,6 +89,18 @@ class FleetEvPower(float):
         return f"FleetEvPower({float(self):.1f})"
 
 
+def balance_terms(power) -> tuple:
+    """(arch audit) THE two sides of the house energy balance:
+    ``(solar + import + discharge, ev + export + charge)``. The derive step,
+    the #690 sign heal and the health check all read them here, so the
+    formula is written once. A function of the readings, not only a method,
+    so any object with the six fields can be checked."""
+    energy_in = power.solar_power + power.grid_import_power + power.battery_discharge_power
+    # FLEET-READ: the whole-house balance needs the fleet EV total.
+    energy_out = power.ev_power + power.grid_export_power + power.battery_charge_power
+    return energy_in, energy_out
+
+
 @dataclass
 class PowerReadings:
     """Current power readings from sensors.
@@ -376,19 +388,13 @@ class PowerReadings:
         self.home_residual_clamped_w = max(0.0, -residual)
 
     def balance_terms_w(self) -> tuple:
-        """(arch audit) THE two sides of the house energy balance:
-        ``(solar + import + discharge, ev + export + charge)``. The derive
-        step, the #690 sign heal and the health check all read them here, so
-        the formula is written once."""
-        energy_in = self.solar_power + self.grid_import_power + self.battery_discharge_power
-        # FLEET-READ: the whole-house balance needs the fleet EV total.
-        energy_out = self.ev_power + self.grid_export_power + self.battery_charge_power
-        return energy_in, energy_out
+        """The two sides of the house energy balance (:func:`balance_terms`)."""
+        return balance_terms(self)
 
     def balance_residual_w(self) -> float:
         """The balance before the clamp: home is ``max(0, residual)``; a
         negative residual means the inputs do not add up."""
-        energy_in, energy_out = self.balance_terms_w()
+        energy_in, energy_out = balance_terms(self)
         return energy_in - energy_out
 
     # ─── arch/multi-inverter-battery-primary @property views ───
