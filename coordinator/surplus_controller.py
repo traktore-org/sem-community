@@ -1037,6 +1037,15 @@ class LoadIntent:
     #: merely off: a lower setpoint or the "blocked" signal. Layer 1 only
     #: says so; layer 3 sends it and takes it back when no intent asks.
     step_down: bool = False
+    #: (arch audit 3A) Layer 1's word that this STOP beats the minimum run
+    #: (the user's Off, a heater at its own stop/target, a Keep at run that
+    #: reached Keep at). Layer 3 only obeys it — the rule lives in
+    #: :func:`stop_beats_min_run`.
+    beats_min_run: bool = field(default=False, compare=False)
+    #: (arch audit 3A) The house price this cycle, as layer 1 read it. Layer
+    #: 3 stores it with a Keep at run that starts now (the run never goes on
+    #: into a dearer hour). Replaces the device fields layer 2 used to write.
+    price_now: Optional[float] = field(default=None, compare=False)
 
 
 def intent_record(intent: "LoadIntent") -> Dict[str, Any]:
@@ -1084,7 +1093,8 @@ def _num(value, default: float = 0.0) -> float:
     return float(default)
 
 
-def _start_refused(device, now: Optional[datetime] = None) -> bool:
+def _start_refused(device, now: Optional[datetime] = None, *,
+                   delay: bool = True) -> bool:
     """(#1335) Would ``can_activate`` refuse a start right now? Its
     read-only twin — ``can_activate`` starts the activation-delay clock, and
     the walk only asks. A load that cannot start this cycle takes nothing
@@ -1108,10 +1118,10 @@ def _start_refused(device, now: Optional[datetime] = None) -> bool:
                 and isinstance(last_off, datetime)
                 and (now - last_off).total_seconds() < min_off):
             return True
-        delay = getattr(device, "activation_delay_seconds", 0)
-        if isinstance(delay, (int, float)) and delay > 0:
+        wait = getattr(device, "activation_delay_seconds", 0) if delay else 0
+        if isinstance(wait, (int, float)) and wait > 0:
             since = getattr(device, "_surplus_since", None)
-            if not isinstance(since, datetime) or (now - since).total_seconds() < delay:
+            if not isinstance(since, datetime) or (now - since).total_seconds() < wait:
                 return True
     except Exception:  # noqa: BLE001 — unknown is not refused
         return False
@@ -1240,7 +1250,9 @@ def _away_heats_peek(device: "ControllableDevice") -> bool:
         return False
 
 
-def _goal_hour_holds(device, price_is_cheap: bool) -> bool:
+def _goal_hour_holds(device, price_is_cheap: bool,
+                     price_tag: Optional[str] = None,
+                     price_now: Optional[float] = None) -> bool:
     """(#1369) May a Keep at run go on this hour? In a cheap hour, or while
     the PRICE is no higher than the one it started on (a day with one
     price). Never into a dearer hour: a level word is not enough — two
@@ -1248,9 +1260,9 @@ def _goal_hour_holds(device, price_is_cheap: bool) -> bool:
     both read "normal". No price known = no."""
     if price_is_cheap:
         return True
-    if answer_for_level(getattr(device, "_cycle_price_tag", None)).peak:
+    if answer_for_level(price_tag).peak:
         return False
-    now = getattr(device, "_cycle_price", None)
+    now = price_now
     started = getattr(device, "_comfort_goal_price", None)
     real = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
     return real(now) and real(started) and now <= started + 1e-6
@@ -1360,7 +1372,58 @@ def _heater_full_w(device: "ControllableDevice") -> "Optional[float]":
 def compute_load_intent(
     device: "ControllableDevice",
     *,
+    price_tag: Optional[str] = None,
+    price_now: Optional[float] = None,
+    **kwargs,
+) -> "LoadIntent":
+    """(desired-state, phase 1) Layer 1 — see :func:`_compute_load_intent_core`
+    for the precedence walk. ``price_tag`` / ``price_now`` are this cycle's
+    price level word and house price (layer 2 passes them in; before the
+    audit it wrote them onto the device). The intent carries layer 1's two
+    derived facts layer 3 obeys: ``beats_min_run`` and ``price_now``."""
+    intent = _compute_load_intent_core(
+        device, price_tag=price_tag, price_now=price_now, **kwargs)
+    return stamp_intent(device, intent, price_now=price_now)
+
+
+def stop_beats_min_run(device: "ControllableDevice", intent: "LoadIntent") -> bool:
+    """(arch audit 3A; was inside ``reconcile_load``) Does this STOP beat
+    the minimum run? The user's Off or disabling the load does (#644,
+    #1335); so does a heater at its own stop or target — a thermostat
+    clicking off (#1369: a 30 min minimum carried a tank 2–3 °C past the
+    top) — and a bought Keep at run that reached Keep at (#1369). The
+    minimum PAUSE still holds the next start."""
+    if intent.on:
+        return False
+    if intent.code in (RC.LOAD_MODE_OFF, RC.LOAD_DISABLED):
+        return True
+    if not _is_heater(device):
+        return False
+    if intent.code in (RC.LOAD_STOP_CONDITION, RC.LOAD_LEGIONELLA_END,
+                       RC.LOAD_AT_TARGET):
+        return True
+    if getattr(device, "_comfort_goal_run", False) is True:
+        band = _heater_band(device)
+        return band is not None and band[1] is False
+    return False
+
+
+def stamp_intent(device: "ControllableDevice", intent: "LoadIntent", *,
+                 price_now: Optional[float] = None) -> "LoadIntent":
+    """(arch audit 3A) The facts layer 3 obeys, derived once by the deciding
+    layers: whether a stop beats the minimum run, and the cycle's price.
+    Layer 2 calls it again for an intent it replaced."""
+    from dataclasses import replace as _replace
+    return _replace(intent, beats_min_run=stop_beats_min_run(device, intent),
+                    price_now=price_now)
+
+
+def _compute_load_intent_core(
+    device: "ControllableDevice",
+    *,
     remaining_surplus_w: float,
+    price_tag: Optional[str] = None,
+    price_now: Optional[float] = None,
     tier1_headroom_w: float = 0.0,
     price_is_cheap: bool = False,
     peak_freeze: bool = False,
@@ -1473,7 +1536,7 @@ def compute_load_intent(
     _goal_goes_on = (active and getattr(device, "_comfort_goal_run", False) is True
                      and _goal_band is not None and _goal_band[0] == "willing"
                      and _goal_band[1]
-                     and _goal_hour_holds(device, price_is_cheap)
+                     and _goal_hour_holds(device, price_is_cheap, price_tag, price_now)
                      and _goal_may_buy(device))
     if (active and plan_hold and not _goal_goes_on
             and (getattr(device, "_batt_overnight_forced", False)
@@ -1767,7 +1830,7 @@ def compute_load_intent(
     if (active and band is not None and band[0] == "willing"
             and band[1]
             and getattr(device, "_comfort_goal_run", False) is True
-            and _goal_hour_holds(device, price_is_cheap) and _goal_may_buy(device)):
+            and _goal_hour_holds(device, price_is_cheap, price_tag, price_now) and _goal_may_buy(device)):
         return LoadIntent(True, _heater_claim(device, True, held), "cheap_grid",
                           "heats on to its keep-at temperature in the cheap hour",
                           RC.LOAD_COMFORT_GOAL)
@@ -1902,7 +1965,7 @@ def _apply_source_markers(device: "ControllableDevice", intent: LoadIntent) -> N
     _goal = bool(intent.on and intent.code == RC.LOAD_COMFORT_GOAL)
     if _goal and getattr(device, "_comfort_goal_run", False) is not True:
         # the price the run started on
-        device._comfort_goal_price = getattr(device, "_cycle_price", None)
+        device._comfort_goal_price = intent.price_now
     device._comfort_goal_run = _goal
 
 
@@ -1927,6 +1990,18 @@ def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
     hardware risk. This is why observer mode needs no separate ``observe_only``
     path — a clean layer cut makes it a one-line branch in the actuator.
     """
+    # (arch audit 3A) WOULD == live: the live seam holds a load its minimum
+    # run keeps on (unless layer 1 said the stop beats it) and refuses a
+    # start its read-only twin refuses — the observed line says the same.
+    if not intent.on and active and not (intent.beats_min_run
+                                         or device.can_deactivate() is not False):
+        intent = LoadIntent(True, float(device.get_current_consumption() or 0.0),
+                            None, "minimum run holds", RC.LOAD_MIN_RUN_HOLD)
+    elif intent.on and not active and _start_refused(device, delay=False):
+        # (the activation delay is left out: its clock only runs on the live
+        # path, which watch-only never takes)
+        intent = LoadIntent(False, 0.0, None, "start refused this cycle",
+                            intent.code)
     # (#764) Record the would-decision on the controller's standard surface
     # BEFORE the log lines — the surface can never drift from what the log
     # says. Optional: bare callers keep the pure behavior.
@@ -2182,24 +2257,11 @@ async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
         return consumed
 
     if not intent.on and active:
-        # (#1369) a heater at its own stop or target is a thermostat
-        # clicking off: it beats the minimum run too (the minimum pause still
-        # holds the next start). Before, a 30 min minimum carried a tank
-        # 2–3 °C past the top the user set.
-        heater_stop = (intent.code in (RC.LOAD_STOP_CONDITION, RC.LOAD_LEGIONELLA_END,
-                                       RC.LOAD_AT_TARGET)
-                       and _is_heater(device))
-        # (#1369) a bought Keep at run that reached Keep at stops there: the
-        # minimum run carried it 2–4 K further on bought power
-        if (not heater_stop and _is_heater(device)
-                and getattr(device, "_comfort_goal_run", False) is True):
-            _b = _heater_band(device)
-            heater_stop = _b is not None and _b[1] is False
-        if intent.code in (RC.LOAD_MODE_OFF, RC.LOAD_DISABLED) or heater_stop:
-            # (class-17 sibling / #644 / #1335) The user's own Off (or
-            # disabling the load) beats the minimum run: a deliberate command beats flicker protection.
-            # The anti-cycle rule lives here, so its one exception does too
-            # (the device's own deactivate gates on the unified clock).
+        if intent.beats_min_run:
+            # (arch audit 3A) Layer 1 decided this stop beats the minimum
+            # run (:func:`stop_beats_min_run`); the anti-cycle clock lives
+            # here, so clearing it does too (the device's own deactivate
+            # gates on the unified clock).
             device._last_activated = None
             _st = getattr(device, "_status", None)
             if _st is not None and hasattr(_st, "last_activated"):
@@ -2226,7 +2288,10 @@ async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
             # target (a run began while it heated on sun) gets the run's own
             # target written once.
             if getattr(device, "target_stale", False) is True:
-                await device.adjust_power(intent.power_w)
+                # (arch audit 3A) through the logged seam, like every re-tune
+                await _adjust_owned(device, intent.power_w,
+                                    reason_code=intent.code or intent.source
+                                    or RC.LOAD_ADJUST, text=intent.reason)
             _apply_source_markers(device, intent)
             return device.get_current_consumption()
         consumed = await _adjust_owned(
@@ -2859,6 +2924,7 @@ class SurplusController:
         # (#1102) What the walk took from the pool for each load: the deficit
         # stop below gives back exactly this when it stops one.
         spend: Dict[str, float] = {}
+        price_now: Dict[str, Optional[float]] = {}
         for device in devices:
             did = device.device_id
             # (#576) hand the reclaim back at the battery's slot
@@ -2870,14 +2936,17 @@ class SurplusController:
             # (#1369) this cycle's price level for the device, for the Keep
             # at run's "never into a dearer hour"
             _ans = answer_for_device(device, price_level)  # (#1372)
-            device._cycle_price_tag = ("cheap" if _ans.is_cheap else
-                                       "expensive" if _ans.peak else "normal")
-            # the house's price now; a device on its own tariff has no
-            # number here, so its run holds in its cheap hours only
-            device._cycle_price = (None if isinstance(getattr(device, "_tariff_level", None), str)
-                                   else getattr(self, "_import_price", None))
+            # (arch audit 3A) handed to layer 1 as inputs, not written on
+            # the device: the level word, and the house's price now — a
+            # device on its own tariff has no number here, so its run holds
+            # in its cheap hours only
+            price_tag = ("cheap" if _ans.is_cheap else
+                         "expensive" if _ans.peak else "normal")
+            price_now[did] = (None if isinstance(getattr(device, "_tariff_level", None), str)
+                              else getattr(self, "_import_price", None))
             intent = compute_load_intent(
-                device, remaining_surplus_w=remaining, tier1_headroom_w=tier1,
+                device, price_tag=price_tag, price_now=price_now[did],
+                remaining_surplus_w=remaining, tier1_headroom_w=tier1,
                 # (#812) the device's own tariff when it has one
                 price_is_cheap=_ans.is_cheap,
                 peak_freeze=peak_freeze,
@@ -2962,7 +3031,11 @@ class SurplusController:
                     self._say_min_run_holds(device, intents)
                     continue
                 self._stop_short(device, intents, spend, reason="no sun left")
-        return intents
+        # (arch audit 3A) an intent this walk replaced is re-stamped with
+        # layer 1's facts, so layer 3 only obeys what was decided here
+        by_id = {d.device_id: d for d in devices}
+        return {did: stamp_intent(by_id[did], it, price_now=price_now.get(did))
+                for did, it in intents.items()}
 
     @staticmethod
     def _say_min_run_holds(device, intents) -> None:

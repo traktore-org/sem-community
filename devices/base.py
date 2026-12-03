@@ -1238,6 +1238,21 @@ class ControllableDevice(SetpointMemoMixin, ABC):
                 entry["owed"] = False
         return out
 
+    def _refuse_start(self, path: str, why: str) -> float:
+        """(arch audit 3A) A start ``activate()`` refuses — never in silence.
+
+        Vacation, a tank at its target and an unsafe temperature are LAYER-1
+        reasons (``compute_load_intent`` stops for them with a reason code),
+        so a refusal here means layer 1 let a start through it should not
+        have. It is kept as a guard, and it says so once per cause."""
+        self._last_activation_path = path
+        log_on_change(
+            _LOGGER, f"refused_start:{getattr(self, 'device_id', '?')}",
+            logging.WARNING,
+            "%s refused a start layer 1 allowed (%s): %s",
+            getattr(self, "name", "load"), path, why)
+        return 0.0
+
     @abstractmethod
     async def activate(self, available_watts: float) -> float:
         """Activate device with available surplus power.

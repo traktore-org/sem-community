@@ -29,6 +29,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
     _activate_owned,
     _release_step_down,
     compute_load_intent,
+    _compute_load_intent_core,
     deactivate_devices,
     reconcile_load,
 )
@@ -434,6 +435,7 @@ class TestOnePlaceSwitches:
         assert calls(reconcile_load, "_release_step_down")
         assert calls(_release_step_down, "release_step_down")
         assert not calls(compute_load_intent, "step_down")
+        assert not calls(_compute_load_intent_core, "step_down")
         assert not calls(SurplusController._desired_intents, "step_down")
 
     def test_nothing_else_sends_a_step_down(self):

@@ -572,16 +572,16 @@ class TestSourceGuards:
         # (#1335) One engine: layer 1 decides start and stop alike from the
         # finish window; ``update`` no longer carries a pass of its own.
         assert "grid_top_up_defers_to_sun" not in _calls(_func("update"))
-        assert "grid_top_up_defers_to_sun" in _calls(_func("compute_load_intent"))
+        assert "grid_top_up_defers_to_sun" in _calls(_func("_compute_load_intent_core"))
 
     def test_the_intent_path_consults_it_too(self):
         assert "grid_top_up_defers_to_sun" in _calls(
-            _func("compute_load_intent"))
+            _func("_compute_load_intent_core"))
 
     def test_the_one_wrapper_is_the_only_door_to_the_window(self):
         # Every caller goes through grid_top_up_defers_to_sun, so the comfort
         # exemption cannot be forgotten at one of the three sites.
-        for name in ("update", "compute_load_intent"):
+        for name in ("update", "compute_load_intent", "_compute_load_intent_core"):
             assert "sun_can_still_finish" not in _calls(_func(name)), name
         assert "sun_can_still_finish" in _calls(
             _func("grid_top_up_defers_to_sun"))
