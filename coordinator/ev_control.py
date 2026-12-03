@@ -449,8 +449,11 @@ def _finished_session_record(host: Any, session: Any = None, dev: Any = None) ->
     EV card's session list and the CSV export show."""
     cid = _session_charger_id(host, dev)
     sd = session if session is not None else host._session_data
-    det = (getattr(host, "_ev_taper_detectors", None) or {}).get(cid)
-    if det is None:
+    dets = getattr(host, "_ev_taper_detectors", None) or {}
+    det = dets.get(cid)
+    # (#1462) the host's primary detector only for a host with no per-charger
+    # detectors at all — never a sibling's answer for this charger
+    if det is None and not dets:
         try:
             det = host._ev_taper_detector
         except Exception:  # noqa: BLE001 — a bare double has no detector
@@ -732,7 +735,13 @@ class EVControlMixin:
         Returns the per-charger config from ev_chargers[] if available,
         otherwise an empty dict (caller falls back to global config).
         """
-        ev_device = getattr(self, '_ev_device', None)
+        return self._charger_config_for(getattr(self, '_ev_device', None))
+
+    def _charger_config_for(self, ev_device) -> dict:
+        """(#1462) The ev_chargers[] row of THIS device, else ``{}``.
+
+        Keyed on the device it is given, never on the host's active
+        pointer, so a loop over the chargers reads each one's own row."""
         if ev_device is None:
             return {}
         device_id = getattr(ev_device, 'device_id', None)
@@ -2294,7 +2303,11 @@ class EVControlMixin:
                 and pcc.this_power_w is not None):
             return pcc.this_power_w
         try:
-            charger_cfg = self._get_active_charger_config()
+            # (#1462) THIS device's row, not the host's active pointer: the
+            # session loop runs outside a PerChargerContext and passes each
+            # charger in turn.
+            charger_cfg = self._charger_config_for(
+                ev if ev is not None else getattr(self, "_ev_device", None))
             cps = charger_cfg.get("ev_charging_power_sensor") if charger_cfg else None
             if cps and self.hass is not None:
                 # #641 — was an exact-case ``== "kW"``, so a template/MQTT
@@ -2312,7 +2325,7 @@ class EVControlMixin:
         # sensor is configured — rare).
         # FLEET-READ: documented fallback when no per-charger sensor is
         # configured; in multi-charger setups this code path is only
-        # reached when ``_get_active_charger_config`` lacks a
+        # reached when this charger's row lacks an
         # ``ev_charging_power_sensor`` entry (rare).
         return float(getattr(power, "ev_power", 0.0) or 0.0)
 

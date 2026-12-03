@@ -3886,6 +3886,118 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # detectors exist the getter still resolves the primary from them.
         self._ev_taper_detector_default = value
 
+    def _track_charger_sessions(self, power, book_flows) -> None:
+        """Step 4.5: each charger's session — energy, cost, source and its
+        record (#112, #1024). (#1462) One charger at a time, with THAT
+        charger's device, session and plug state passed in; nothing on the
+        host or on the shared ``power`` reading is swapped. A cycle with no
+        charger devices tracks the host's one session."""
+        if self._ev_devices:
+            # Collect per-charger power to proportionally attribute flows (#15)
+            charger_powers: Dict[str, float] = {}
+            for cid, ev_dev in self._ev_devices.items():
+                # (#643) canonical smoothed per-charger read — the raw
+                # entity blips to 0 mid-charge on UDP-polled chargers.
+                charger_powers[cid] = self._charger_power_w(cid, power, ev_dev)
+            total_charger_power = sum(charger_powers.values())
+
+            for cid, ev_dev in self._ev_devices.items():
+                if cid not in self._session_data_per_charger:
+                    self._session_data_per_charger[cid] = SessionData()
+                if cid not in self._last_ev_connected_per_charger:
+                    self._last_ev_connected_per_charger[cid] = False
+                # #351 M3 — prefer the flow_calculator's native
+                # priority-correct per-charger attribution
+                # (``book_flows.per_charger[cid]``) when populated.
+                # Higher-priority chargers got first claim on solar
+                # there; this re-proportionalisation by power share
+                # would otherwise mix the priority signal back out.
+                # Falls back to the proportional split when
+                # per_charger isn't populated (single-charger or
+                # missing per-charger power data).
+                pc_flows = (book_flows.per_charger or {}).get(cid)
+                if pc_flows is not None:
+                    from .types import PowerFlows as _PF
+                    charger_flows = _PF(
+                        solar_to_ev=pc_flows.solar_to_ev,
+                        grid_to_ev=pc_flows.grid_to_ev,
+                        battery_to_ev=pc_flows.battery_to_ev,
+                        solar_to_home=book_flows.solar_to_home,
+                        solar_to_battery=book_flows.solar_to_battery,
+                        solar_to_grid=book_flows.solar_to_grid,
+                        grid_to_home=book_flows.grid_to_home,
+                        grid_to_battery=book_flows.grid_to_battery,
+                        battery_to_home=book_flows.battery_to_home,
+                    )
+                elif total_charger_power > 0:
+                    # Legacy fallback — fraction of fleet (pre-Step 5
+                    # behaviour, kept for single-charger installs and
+                    # cases where per_charger wasn't populated).
+                    frac = charger_powers[cid] / total_charger_power
+                    from .types import PowerFlows as _PF
+                    charger_flows = _PF(
+                        solar_to_ev=book_flows.solar_to_ev * frac,
+                        grid_to_ev=book_flows.grid_to_ev * frac,
+                        battery_to_ev=book_flows.battery_to_ev * frac,
+                        solar_to_home=book_flows.solar_to_home,
+                        solar_to_battery=book_flows.solar_to_battery,
+                        solar_to_grid=book_flows.solar_to_grid,
+                        grid_to_home=book_flows.grid_to_home,
+                        grid_to_battery=book_flows.grid_to_battery,
+                        battery_to_home=book_flows.battery_to_home,
+                    )
+                else:
+                    charger_flows = book_flows
+                # (#1462) No swap: THIS charger's device, session, last
+                # plug state and plug answer are passed in, and what comes
+                # back is stored. The host's fields and the shared
+                # ``power`` flags are never overwritten, so nothing can be
+                # left behind if a step raises. (#1405) No car level is set
+                # here: nothing in session tracking reads one.
+                ev_chargers_cfg = self.config.get("ev_chargers", [])
+                charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
+                # (#846) the device's way back to the coordinator, so the
+                # adapter's amps↔watts conversions can consult the
+                # measured-W/A learner and the phase BELIEF.
+                try:
+                    ev_dev._coordinator = self
+                except Exception:  # noqa: BLE001
+                    pass
+                # Per-charger plug state (#193, #351 M7, #638, #1150): the
+                # reader's per-charger answer, CONFIRMED for this cycle by
+                # ``_confirm_ev_connection`` — not the fleet OR, so the
+                # session end fires on THIS charger's unplug while another
+                # car stays connected, and a charger with no plug sensor
+                # answers from its own draw.
+                from .ev_availability import charger_state, has_plug_sensor
+                connected_this_cid = charger_state(
+                    cid, power, self.config, "connected")
+                was_connected_this_cid = self._last_ev_connected_per_charger[cid]
+                # (#1153) a sensor-less charger's "no car" is no unplug
+                sess, now_connected = self._update_session_tracking(
+                    power, charger_flows,
+                    plug_known=(bool(connected_this_cid)
+                                or has_plug_sensor(charger_cfg, self.config)),
+                    dev=ev_dev,
+                    session=self._session_data_per_charger[cid],
+                    last_connected=was_connected_this_cid,
+                    connected=connected_this_cid,
+                )
+                self._session_data_per_charger[cid] = sess
+                self._last_ev_connected_per_charger[cid] = now_connected
+                self._reset_per_charger_estimate_state(
+                    cid, was_connected_this_cid, now_connected=now_connected)
+            # Primary charger session = first charger's session
+            primary_id = next(iter(self._ev_devices))
+            self._session_data = self._session_data_per_charger.get(
+                primary_id, self._session_data
+            )
+            self._last_ev_connected = self._last_ev_connected_per_charger.get(
+                primary_id, self._last_ev_connected
+            )
+        else:
+            self._update_session_tracking(power, book_flows)
+
     def _reset_per_charger_estimate_state(self, cid: str, was_connected: bool,
                                           now_connected: Optional[bool] = None) -> None:
         """#708 — clear THIS charger's energy-accounted-SOC anchor and
@@ -5375,112 +5487,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._energy_plan_tick(power, energy)
 
             # Step 4.5: Update session tracking (before charging decisions)
-            # Multi-charger (#112): track sessions for each charger
-            if self._ev_devices:
-                # Collect per-charger power to proportionally attribute flows (#15)
-                charger_powers: Dict[str, float] = {}
-                for cid, ev_dev in self._ev_devices.items():
-                    # (#643) canonical smoothed per-charger read — the raw
-                    # entity blips to 0 mid-charge on UDP-polled chargers.
-                    charger_powers[cid] = self._charger_power_w(cid, power, ev_dev)
-                total_charger_power = sum(charger_powers.values())
-
-                for cid, ev_dev in self._ev_devices.items():
-                    if cid not in self._session_data_per_charger:
-                        self._session_data_per_charger[cid] = SessionData()
-                    if cid not in self._last_ev_connected_per_charger:
-                        self._last_ev_connected_per_charger[cid] = False
-                    # #351 M3 — prefer the flow_calculator's native
-                    # priority-correct per-charger attribution
-                    # (``book_flows.per_charger[cid]``) when populated.
-                    # Higher-priority chargers got first claim on solar
-                    # there; this re-proportionalisation by power share
-                    # would otherwise mix the priority signal back out.
-                    # Falls back to the proportional split when
-                    # per_charger isn't populated (single-charger or
-                    # missing per-charger power data).
-                    pc_flows = (book_flows.per_charger or {}).get(cid)
-                    if pc_flows is not None:
-                        from .types import PowerFlows as _PF
-                        charger_flows = _PF(
-                            solar_to_ev=pc_flows.solar_to_ev,
-                            grid_to_ev=pc_flows.grid_to_ev,
-                            battery_to_ev=pc_flows.battery_to_ev,
-                            solar_to_home=book_flows.solar_to_home,
-                            solar_to_battery=book_flows.solar_to_battery,
-                            solar_to_grid=book_flows.solar_to_grid,
-                            grid_to_home=book_flows.grid_to_home,
-                            grid_to_battery=book_flows.grid_to_battery,
-                            battery_to_home=book_flows.battery_to_home,
-                        )
-                    elif total_charger_power > 0:
-                        # Legacy fallback — fraction of fleet (pre-Step 5
-                        # behaviour, kept for single-charger installs and
-                        # cases where per_charger wasn't populated).
-                        frac = charger_powers[cid] / total_charger_power
-                        from .types import PowerFlows as _PF
-                        charger_flows = _PF(
-                            solar_to_ev=book_flows.solar_to_ev * frac,
-                            grid_to_ev=book_flows.grid_to_ev * frac,
-                            battery_to_ev=book_flows.battery_to_ev * frac,
-                            solar_to_home=book_flows.solar_to_home,
-                            solar_to_battery=book_flows.solar_to_battery,
-                            solar_to_grid=book_flows.solar_to_grid,
-                            grid_to_home=book_flows.grid_to_home,
-                            grid_to_battery=book_flows.grid_to_battery,
-                            battery_to_home=book_flows.battery_to_home,
-                        )
-                    else:
-                        charger_flows = book_flows
-                    # (#1462) No swap: THIS charger's device, session, last
-                    # plug state and plug answer are passed in, and what comes
-                    # back is stored. The host's fields and the shared
-                    # ``power`` flags are never overwritten, so nothing can be
-                    # left behind if a step raises. (#1405) No car level is set
-                    # here: nothing in session tracking reads one.
-                    ev_chargers_cfg = self.config.get("ev_chargers", [])
-                    charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
-                    # (#846) the device's way back to the coordinator, so the
-                    # adapter's amps↔watts conversions can consult the
-                    # measured-W/A learner and the phase BELIEF.
-                    try:
-                        ev_dev._coordinator = self
-                    except Exception:  # noqa: BLE001
-                        pass
-                    # Per-charger plug state (#193, #351 M7, #638, #1150): the
-                    # reader's per-charger answer, CONFIRMED for this cycle by
-                    # ``_confirm_ev_connection`` — not the fleet OR, so the
-                    # session end fires on THIS charger's unplug while another
-                    # car stays connected, and a charger with no plug sensor
-                    # answers from its own draw.
-                    from .ev_availability import charger_state, has_plug_sensor
-                    connected_this_cid = charger_state(
-                        cid, power, self.config, "connected")
-                    was_connected_this_cid = self._last_ev_connected_per_charger[cid]
-                    # (#1153) a sensor-less charger's "no car" is no unplug
-                    sess, now_connected = self._update_session_tracking(
-                        power, charger_flows,
-                        plug_known=(bool(connected_this_cid)
-                                    or has_plug_sensor(charger_cfg, self.config)),
-                        dev=ev_dev,
-                        session=self._session_data_per_charger[cid],
-                        last_connected=was_connected_this_cid,
-                        connected=connected_this_cid,
-                    )
-                    self._session_data_per_charger[cid] = sess
-                    self._last_ev_connected_per_charger[cid] = now_connected
-                    self._reset_per_charger_estimate_state(
-                        cid, was_connected_this_cid, now_connected=now_connected)
-                # Primary charger session = first charger's session
-                primary_id = next(iter(self._ev_devices))
-                self._session_data = self._session_data_per_charger.get(
-                    primary_id, self._session_data
-                )
-                self._last_ev_connected = self._last_ev_connected_per_charger.get(
-                    primary_id, self._last_ev_connected
-                )
-            else:
-                self._update_session_tracking(power, book_flows)
+            # Multi-charger (#112): track sessions for each charger (#1462)
+            self._track_charger_sessions(power, book_flows)
 
             # Step 4.5: Battery session tracking. (#1185) The books' watts:
             # its total and its split by source come from the same read.

@@ -167,3 +167,63 @@ def test_the_loop_swap_guard_sees_a_seeded_swap():
         "    power.ev_connected = True\n"
     )
     assert _loop_swaps(ast.parse(seeded)) == [3, 4]
+
+
+# ── (#1462 review) a session is read from ITS device, never the host's ─────
+
+_PER_CHARGER_HELPERS = {"_this_charger_power", "_charger_grid_rate",
+                        "_charger_meter_readings", "_charger_meter_entity",
+                        "_finished_session_record"}
+
+
+def _host_pointer_reads(fn_node) -> list:
+    """Lines in ``fn_node`` that read the host's active-charger pointer:
+    ``…._ev_device`` or a call of ``_get_active_charger_config``."""
+    bad = []
+    for n in ast.walk(fn_node):
+        if isinstance(n, ast.Attribute) and n.attr == "_ev_device":
+            bad.append(n.lineno)
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "_get_active_charger_config"):
+            bad.append(n.lineno)
+    return sorted(set(bad))
+
+
+def _fn(tree, name):
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
+            return n
+    raise AssertionError(f"{name} not found")
+
+
+def test_the_session_body_reads_no_host_pointer():
+    """The session loop runs outside a PerChargerContext, so the host's
+    ``_ev_device`` is always the first charger there. ``_track_session``
+    must take every per-charger read from the ``dev`` it is given."""
+    tree = ast.parse((_ROOT / "coordinator" / "ev_control.py").read_text())
+    body = _fn(tree, "_track_session")
+    assert _host_pointer_reads(body) == []
+    for n in ast.walk(body):
+        if not isinstance(n, ast.Call):
+            continue
+        name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+        if name in _PER_CHARGER_HELPERS:
+            used = {ast.unparse(a) for a in n.args} | {ast.unparse(k.value) for k in n.keywords}
+            assert "dev" in used, f"line {n.lineno}: {ast.unparse(n)} must pass dev"
+    # the power read resolves the row from the device it is given
+    power = _fn(tree, "_this_charger_power")
+    assert not any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                   and c.func.attr == "_get_active_charger_config"
+                   for c in ast.walk(power))
+
+
+def test_the_session_loop_passes_each_charger_in():
+    tree = ast.parse(_COORD.read_text())
+    loop = _fn(tree, "_track_charger_sessions")
+    calls = [n for n in ast.walk(loop) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "_update_session_tracking"
+             and any(k.arg == "dev" for k in n.keywords)]
+    assert len(calls) == 1
+    kw = {k.arg: ast.unparse(k.value) for k in calls[0].keywords}
+    assert kw["dev"] == "ev_dev"
