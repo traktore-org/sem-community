@@ -7538,8 +7538,9 @@ Refs #1458 #1321.
 **Guard:** `tests/test_1460_arch_safety.py` (each path with real classes); `tests/test_charger_writer_inventory.py` — the adapter verbs and `actuate` counted in their own baseline, no listed verb the code lacks, and every `actuate()` call must pass `yielded=` (a seeded call without it fails).
 **Sweep question:** when a second path reaches a device, does it go through the seam that holds the gates, or around it? And does the seam ask what the device IS, or only what class it inherits?
 **Fixed since (#1463):** the act layers only act. Layer 1 decides which stops beat the minimum run (`stop_beats_min_run`) and reads the cycle price as an input; nothing writes the price on a device. `activate()` logs a refused start (`_refuse_start`). Both load manager restores ask `may_actuate`, so a load set to Off while shed stays off. Watch-only runs the live holds, for loads and for the battery. **Guard:** `tests/test_arch_3a_act_layers.py`, `tests/test_arch_3a_battery_would_equals_live.py`.
-**Left open:** the old charger swap and single-charger branch (#1462). The ledger restore with load management off (`OrphanRecovery._one`) has no load rows to ask; it restores what SEM shed, on purpose (#896).
-Refs #1460 #1463 #1079 #1443 #1445 #970 #1381.
+**Fixed since (#1462):** one loop for all chargers. Session tracking gets each charger's device, session and plug state passed in; nothing on the host or on the shared plug flags is swapped. The phase switch writes only through the device (`send` or `switch_phases`); a device without `send` is refused, never written raw. The single-charger pipeline is gone: one charger runs the loop alone. Every priority stamp uses the owner's `SRC_*` and `CommandClass` names. **Guard:** `tests/test_589_percharger_astguard.py` (no swap in a charger loop; nothing the session reaches reads the host's charger), `tests/test_1462_two_charger_sessions.py`, `tests/test_charger_writer_inventory.py` (a raw write fails the baseline), `tests/test_charger_owner_s13_bypass_lint.py` (one pipeline; no bare priority word).
+**Left open:** the ledger restore with load management off (`OrphanRecovery._one`) has no load rows to ask; it restores what SEM shed, on purpose (#896).
+Refs #1460 #1463 #1462 #1079 #1443 #1445 #970 #1381.
 
 ## One fact, two readers — plan and live disagree (#1461)
 
