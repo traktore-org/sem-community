@@ -135,7 +135,7 @@ class TestTheCarPaysItsOwnPrice:
             _charger_grid_rate,
         )
         h = _host(_device("car", entity=PRICE), hass=_hass({PRICE: -0.05}))
-        assert _charger_grid_rate(h) == pytest.approx(-0.05)
+        assert _charger_grid_rate(h, h._ev_device) == pytest.approx(-0.05)
         # …and a session cycle never books below 0 (session_energy.step),
         # as on a negative house price
         _tick(h, PowerFlows(grid_to_ev=2000.0))
@@ -319,11 +319,6 @@ async def test_a_real_setup_prices_each_charger_by_its_own_row(
     assert cheap in coord._surplus_controller._devices.values()
     house = coord._energy_calculator._import_rate
     assert house != pytest.approx(OWN)
-    saved = coord._ev_device
-    try:
-        coord._ev_device = cheap
-        assert _charger_grid_rate(coord) == pytest.approx(OWN)
-        coord._ev_device = plain
-        assert _charger_grid_rate(coord) == house
-    finally:
-        coord._ev_device = saved
+    # (#1462) the charger is passed in, never swapped onto the host
+    assert _charger_grid_rate(coord, cheap) == pytest.approx(OWN)
+    assert _charger_grid_rate(coord, plain) == house

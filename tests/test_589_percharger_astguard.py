@@ -171,24 +171,6 @@ def test_the_loop_swap_guard_sees_a_seeded_swap():
 
 # ── (#1462 review) a session is read from ITS device, never the host's ─────
 
-_PER_CHARGER_HELPERS = {"_this_charger_power", "_charger_grid_rate",
-                        "_charger_meter_readings", "_charger_meter_entity",
-                        "_finished_session_record"}
-
-
-def _host_pointer_reads(fn_node) -> list:
-    """Lines in ``fn_node`` that read the host's active-charger pointer:
-    ``…._ev_device`` or a call of ``_get_active_charger_config``."""
-    bad = []
-    for n in ast.walk(fn_node):
-        if isinstance(n, ast.Attribute) and n.attr == "_ev_device":
-            bad.append(n.lineno)
-        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                and n.func.attr == "_get_active_charger_config"):
-            bad.append(n.lineno)
-    return sorted(set(bad))
-
-
 def _fn(tree, name):
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
@@ -196,25 +178,110 @@ def _fn(tree, name):
     raise AssertionError(f"{name} not found")
 
 
-def test_the_session_body_reads_no_host_pointer():
-    """The session loop runs outside a PerChargerContext, so the host's
-    ``_ev_device`` is always the first charger there. ``_track_session``
-    must take every per-charger read from the ``dev`` it is given."""
-    tree = ast.parse((_ROOT / "coordinator" / "ev_control.py").read_text())
-    body = _fn(tree, "_track_session")
-    assert _host_pointer_reads(body) == []
-    for n in ast.walk(body):
-        if not isinstance(n, ast.Call):
+def _host_methods() -> dict:
+    """Every method the coordinator has (its own and its mixins'), by name,
+    as ``(FunctionDef, module path)`` — read from the source files of the
+    classes in ``SEMCoordinator``'s MRO that live in this package."""
+    import inspect
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+    out = {}
+    for cls in SEMCoordinator.__mro__:
+        try:
+            path = Path(inspect.getsourcefile(cls)).resolve()
+        except (TypeError, OSError):
             continue
-        name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
-        if name in _PER_CHARGER_HELPERS:
-            used = {ast.unparse(a) for a in n.args} | {ast.unparse(k.value) for k in n.keywords}
-            assert "dev" in used, f"line {n.lineno}: {ast.unparse(n)} must pass dev"
-    # the power read resolves the row from the device it is given
-    power = _fn(tree, "_this_charger_power")
-    assert not any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
-                   and c.func.attr == "_get_active_charger_config"
-                   for c in ast.walk(power))
+        if _ROOT not in path.parents:
+            continue
+        for node in ast.parse(path.read_text()).body:
+            if isinstance(node, ast.ClassDef) and node.name == cls.__name__:
+                for f in node.body:
+                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        out.setdefault(f.name, (f, path))
+    return out
+
+
+def _module_functions(path) -> dict:
+    return {n.name: n for n in ast.parse(path.read_text()).body
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def _pointer_reads(fn) -> list:
+    """Lines that read the host's active-charger pointer: ``x._ev_device``,
+    ``getattr(x, "_ev_device")`` or a call of ``_get_active_charger_config``."""
+    bad = []
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Attribute) and n.attr == "_ev_device":
+            bad.append(n.lineno)
+        elif isinstance(n, ast.Call):
+            f = n.func
+            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+            if name == "_get_active_charger_config":
+                bad.append(n.lineno)
+            if (name in ("getattr", "hasattr") and len(n.args) >= 2
+                    and isinstance(n.args[1], ast.Constant)
+                    and n.args[1].value == "_ev_device"):
+                bad.append(n.lineno)
+    return bad
+
+
+def _reachable_pointer_reads(start, start_path, methods) -> list:
+    """Walk the call graph from ``start``: ``self.``/``host.`` method calls
+    resolved against the coordinator's methods, and bare calls of module
+    functions in the same file. Every pointer read on the way is returned
+    as ``"<function>:<line>"``."""
+    seen, bad = set(), []
+    todo = [(start, start_path)]
+    while todo:
+        fn, path = todo.pop()
+        key = (str(path), fn.name, fn.lineno)
+        if key in seen:
+            continue
+        seen.add(key)
+        bad += [f"{fn.name}:{line}" for line in _pointer_reads(fn)]
+        mod = _module_functions(path)
+        for n in ast.walk(fn):
+            if not isinstance(n, ast.Call):
+                continue
+            f = n.func
+            if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                    and f.value.id in ("self", "host") and f.attr in methods):
+                todo.append(methods[f.attr])
+            elif isinstance(f, ast.Name) and f.id in mod:
+                todo.append((mod[f.id], path))
+    return bad
+
+
+def test_nothing_reachable_from_the_session_body_reads_the_host_pointer():
+    """(#1462) The session loop runs outside a PerChargerContext, so the
+    host's ``_ev_device`` is always the first charger there. Nothing
+    ``_track_session`` reaches — directly or through any helper or host
+    method, transitively — may read it; every per-charger read comes from
+    the ``dev`` it is given."""
+    path = _ROOT / "coordinator" / "ev_control.py"
+    start = _module_functions(path)["_track_session"]
+    assert _reachable_pointer_reads(start, path, _host_methods()) == []
+
+
+def test_the_call_graph_guard_sees_an_indirect_read(tmp_path):
+    """The guard works: a read two helpers deep is found."""
+    seeded = tmp_path / "seeded.py"
+    seeded.write_text(
+        "def _track_session(host, dev):\n"
+        "    return _middle(host)\n"
+        "def _middle(host):\n"
+        "    return host._rate()\n"
+        "class C:\n"
+        "    def _rate(self):\n"
+        "        return self._cfg()\n"
+        "    def _cfg(self):\n"
+        "        return self._get_active_charger_config()\n")
+    tree = ast.parse(seeded.read_text())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef))
+    methods = {f.name: (f, seeded) for f in cls.body}
+    start = _module_functions(seeded)["_track_session"]
+    assert _reachable_pointer_reads(start, seeded, methods) == ["_cfg:9"]
 
 
 def test_the_session_loop_passes_each_charger_in():

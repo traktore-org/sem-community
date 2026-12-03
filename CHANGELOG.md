@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A charger without its own power sensor reads 0 W, not the other chargers' total** (#1462). Its session no longer starts on a sibling's charge.
 - 🐛 **A load you set to Off while it was shed stays off** (#1463). A restore no longer switches it back on.
 - 🐛 **Watch-only shows the live holds** (#1463). A load its minimum run keeps on is no longer listed as stopping.
 
