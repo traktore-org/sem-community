@@ -14,15 +14,14 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
-_COORD = Path(__file__).resolve().parents[1] / "coordinator" / "coordinator.py"
+from ._coordinator_src import coordinator_source
 
 
 def _method_src(name: str) -> str:
-    text = _COORD.read_text()
+    text = coordinator_source()
     tree = ast.parse(text)
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
@@ -50,7 +49,7 @@ class TestEvFleetReadNoDoubleUpdate:
     def test_no_unconditional_fleet_taper_update(self):
         """Guard: the fleet `self._ev_taper_detector.update(power.ev_power ...)`
         must not sit directly in the method body (must be inside the elif)."""
-        text = _COORD.read_text()
+        text = coordinator_source()
         tree = ast.parse(text)
         method = next(
             n for n in ast.walk(tree)
@@ -184,9 +183,7 @@ class TestSurfaceBTaperNoSwap:
 
     def test_no_swap_reassignment_in_update_ev_intelligence(self):
         # Guard: the per-cycle swap must not come back.
-        import pathlib
-        coord = pathlib.Path(__file__).resolve().parents[1] / "coordinator" / "coordinator.py"
-        src = coord.read_text()
+        src = coordinator_source()
         assert "self._ev_taper_detector = self._ev_taper_detectors[primary_id]" not in src, (
             "the Surface-B per-cycle taper swap was reintroduced"
         )

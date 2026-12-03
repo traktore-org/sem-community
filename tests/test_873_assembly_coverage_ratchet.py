@@ -89,10 +89,24 @@ async def _executed_during_a_cycle() -> set[str]:
     # wrapper raises (``_resolve_battery_cycles() takes 2 positional
     # arguments but 3 were given``). ``inspect.isfunction`` over the class
     # __dict__ is exactly the instance-method set.
-    names = [n for n, v in vars(cls).items()
-             if not n.startswith("__") and inspect.isfunction(v)]
+    # (#1463) the battery and charger cycles moved to mixins unchanged; their
+    # methods are the coordinator's methods and are measured the same way.
+    from custom_components.solar_energy_management.coordinator.battery_cycle import (
+        BatteryCycleMixin,
+    )
+    from custom_components.solar_energy_management.coordinator.charger_cycle import (
+        ChargerCycleMixin,
+    )
+    owned = {n for n, v in vars(cls).items()
+             if not n.startswith("__") and inspect.isfunction(v)}
+    pool = {}
+    for klass in (ChargerCycleMixin, BatteryCycleMixin):
+        pool.update({n: v for n, v in vars(klass).items()
+                     if not n.startswith("__") and inspect.isfunction(v)})
+    pool.update({n: vars(cls)[n] for n in owned})
+    names = list(pool)
     for name in names:
-        original = vars(cls)[name]
+        original = pool[name]
         originals[name] = original
 
         def wrap(method_name, func):
@@ -114,7 +128,10 @@ async def _executed_during_a_cycle() -> set[str]:
         # Restore unconditionally: a wrapped class leaking out of this
         # helper would follow every later test in the session.
         for name, original in originals.items():
-            setattr(cls, name, original)
+            if name in owned:
+                setattr(cls, name, original)
+            else:
+                delattr(cls, name)
     return seen
 
 

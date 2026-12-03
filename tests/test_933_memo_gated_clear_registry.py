@@ -101,7 +101,7 @@ DECLARED: dict[str, str] = {
         "the entity a reflected write proves is cleared once per lifetime "
         "(last_verified_entity, _battery_write_reconciled, #933); only that "
         "entity, and not while another battery still misses there (#1124)",
-    "coordinator/coordinator.py::SEMCoordinator._run_battery_pipeline":
+    "coordinator/battery_cycle.py::BatteryCycleMixin._run_battery_pipeline":
         "the mode watch's first expected reading is a clear edge "
         "(BatteryModeWatch._settled, #933); a restart drops the "
         "non-persistent Repair, an options reload does not",

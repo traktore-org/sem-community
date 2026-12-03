@@ -621,7 +621,8 @@ def test_the_door_check_bites():
 def test_both_sale_splits_count_sale_surfaces():
     """The arbitrage sale and the forecast spend are shared out the same
     way; the pipeline test drives the first, this pins the second."""
-    src = (ROOT / "coordinator" / "coordinator.py").read_text()
+    from ._coordinator_src import coordinator_source
+    src = coordinator_source()
     fn = next(n for n in ast.walk(ast.parse(src))
               if isinstance(n, ast.AsyncFunctionDef)
               and n.name == "_run_battery_pipeline")

@@ -629,6 +629,7 @@ Reads Home Assistant and derives numbers. No decision, no write.
 | `coordinator/install_modules.py` | What this install has: one answer, three states (#923) |
 | `coordinator/control_entity.py` | Is the entity SEM is about to command actually there? (#824) |
 | `coordinator/battery_controls.py` | Which battery mode and reserve controls an install has (#523, #1071) |
+| `coordinator/battery_cycle.py` | `BatteryCycleMixin`: the battery cycle around `decide_battery` and `actuate_battery` (pipeline, end of the manual modes, battery sessions), moved from `coordinator.py` (#1463) |
 | `coordinator/battery_sensor_check.py` | Which battery sensors and controls SEM depends on, and their state (#1256) |
 | `coordinator/battery_mode_watch.py` | Watches the inverter's operating policy; never writes it (#845) |
 | `coordinator/battery_diag.py` | The battery half of the actuation truth (#983) |
@@ -716,6 +717,7 @@ Every charger command goes through the owner and `send()`; see *Charger command 
 | `coordinator/charger_owner.py` | The command owner: precedence (`SRC_*`, `CommandClass`), `resolve`, the ledger, timed claims (#1381) |
 | `coordinator/per_charger_context.py` | `PerChargerContext`: per-charger state, no swap (#589) |
 | `coordinator/ev_control.py` | Per-charger helpers: `_this_charger_power`, `_charger_config_for(dev)`, session tracking `_track_session` |
+| `coordinator/charger_cycle.py` | `ChargerCycleMixin`: the charging context, per-charger intelligence and the per-charger session loop `_track_charger_sessions`, moved from `coordinator.py` (#1462, #1463) |
 | `coordinator/charge_stability.py` | Hysteresis and smoothing between decide and act (#610) |
 | `coordinator/active_phase_guard.py` | The per-phase current guard: stop, or step down first (#1420) |
 | `coordinator/dual_phase_guard.py` | Observer for the grid and inverter phase lanes |
@@ -810,12 +812,13 @@ own. No code moved with this list; it names the next cuts:
 - `_shadow_energy_plan` (1,144), `_energy_plan_demand_signature` (275),
   `_energy_plan_tick` (183) and `_compose_tomorrow_preview` (292): plan
   assembly, which belongs next to `energy_planner.py`.
-- `_run_battery_pipeline` (769), `_finish_manual_battery_modes` (213) and
-  `_update_battery_session_tracking` (139): the battery cycle around
-  `decide_battery` and `actuate_battery`.
-- `_build_charging_context` (343), `_update_ev_intelligence` (319),
-  `_build_per_charger_intelligence` (112) and `_track_charger_sessions`
-  (111): charger work that could move to `ev_control.py`.
+- Moved out (#1463): the battery cycle (`_run_battery_pipeline`,
+  `_finish_manual_battery_modes`, `_update_battery_session_tracking`) is
+  `battery_cycle.py`; the charger work (`_build_charging_context`,
+  `_update_ev_intelligence`, `_build_per_charger_intelligence`,
+  `_track_charger_sessions`) is `charger_cycle.py`. Both are mixins of
+  `SEMCoordinator`, moved unchanged; `tests/test_coordinator_split_b.py`
+  keeps them out of `coordinator.py`.
 - `_send_notifications` (171): a call into `notifications.py` that still
   builds its own data.
 
