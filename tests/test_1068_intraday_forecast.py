@@ -84,7 +84,7 @@ def _coord(flag, remaining=7.1, tracker=None):
     c.config = {CONF_INTRADAY_FORECAST: True} if flag else {}
     c._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
         forecast_today_kwh=18.3, forecast_remaining_today_kwh=remaining,
-        forecast_tomorrow_kwh=22.1))
+        forecast_tomorrow_kwh=22.1, available=True))
     c._forecast_tracker = tracker or _tracker(18.3, 3.0, TZ_NOON)
     return c
 

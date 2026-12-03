@@ -528,7 +528,9 @@ def _build_rate_coordinator(provider, now, forecast_today=4.0, forecast_tomorrow
     forecast.forecast_tomorrow_kwh = forecast_tomorrow
     forecast.last_update = now - timedelta(hours=1)
     coord._forecast_reader = MagicMock()
-    coord._forecast_reader.read_forecast = MagicMock(return_value=forecast)
+    # (arch audit) the scheduler reads the cycle's forecast through
+    # available_forecast(): the reader's forecast_data, not a second read
+    coord._forecast_reader.forecast_data = forecast
 
     coord._forecast_tracker = MagicMock(correction_factor=1.0)
     coord._predictor = MagicMock()

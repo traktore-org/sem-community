@@ -206,7 +206,7 @@ class TestTheSupplySideReplans:
             forecast_data=SimpleNamespace(
                 forecast_today_kwh=today,
                 forecast_remaining_today_kwh=remaining,
-                forecast_tomorrow_kwh=tomorrow))
+                forecast_tomorrow_kwh=tomorrow, available=True))
         return c
 
     @staticmethod
