@@ -1,3 +1,4 @@
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 """#1362 — the plan keeps the pack where SEM keeps it.
 
 @matekogon (G12w, two batteries, "keep the battery in cheap hours" on): on
@@ -157,7 +158,7 @@ def test_every_plan_ledger_in_the_coordinator_reads_the_switch():
     """AST: each ``build_night_ledger`` call in the coordinator (tonight's
     plan, tomorrow's preview) passes ``house_sink_enabled`` from
     ``plan_house_sink`` — the switch and the battery modes, one reader."""
-    src = (PKG / "coordinator/coordinator.py").read_text()
+    src = coordinator_source()
     tree = ast.parse(src)
     calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call)
              and getattr(c.func, "id", None) == "build_night_ledger"]

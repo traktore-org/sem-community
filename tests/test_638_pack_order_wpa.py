@@ -27,6 +27,7 @@ from custom_components.solar_energy_management.coordinator.energy_planner import
 from custom_components.solar_energy_management.tests.synthetic_night import (
     PriceSlot, pack_flat_night,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 REPO = Path(__file__).resolve().parent.parent
 T0 = datetime(2026, 8, 5, 22, 0)
@@ -80,8 +81,7 @@ class TestPackOrderFollowsTheOneList:
         """Source scan: the negation WAS the bug — ban its shape outright.
         (All three Demand sites used ``priority=-...``; nothing else in the
         coordinator ever did.)"""
-        src = (REPO / "coordinator" / "coordinator.py").read_text(
-            encoding="utf-8")
+        src = coordinator_source()
         hits = [
             f"line {src.count(chr(10), 0, m.start()) + 1}: {m.group(0)}"
             for m in re.finditer(r"priority\s*=\s*-", src)
@@ -166,8 +166,7 @@ class TestStampWaitsForTheBattery:
     happens — PowerReadings defaults the float and raises the flag)."""
 
     def test_the_trigger_gates_on_soc_availability(self):
-        src = (REPO / "coordinator" / "coordinator.py").read_text(
-            encoding="utf-8")
+        src = coordinator_source()
         # (#1284) the rule lives in one function, which the night
         # scheduler asks too
         assert "_batt_ready = battery_soc_ready_for_plan(self, power)" in src
@@ -259,8 +258,7 @@ class TestWattsPerAmpSurvivesARestart:
         """Source scan (the ``_batt_ready`` precedent above): the restore
         must be wired into the same first-refresh block that restores the
         sign locks, or it exists but never runs."""
-        src = (REPO / "coordinator" / "coordinator.py").read_text(
-            encoding="utf-8")
+        src = coordinator_source()
         i = src.index("restore_sign_state")
         window = src[i:i + 1200]
         assert "_restore_ev_wpa" in window, (

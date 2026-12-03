@@ -26,6 +26,7 @@ from custom_components.solar_energy_management.coordinator.build_view import (
 from custom_components.solar_energy_management.coordinator.charger_types import (
     ChargerIntent,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 ROOT = Path(coord_mod.__file__).resolve().parents[1]
 HELP_OFF = "solar_plus_cheap"
@@ -93,7 +94,7 @@ def test_other_modes_still_end_a_session(monkeypatch):
 def test_the_plan_books_grid_in_sun_only_with_the_switch_off():
     """Plan == gate: the planner's ``grid_in_sun`` asks the same reader
     the live gate asks (``_battery_may_assist_ev``)."""
-    tree = ast.parse((ROOT / "coordinator" / "coordinator.py").read_text())
+    tree = ast.parse(coordinator_source())
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.keyword) and node.arg == "grid_in_sun":

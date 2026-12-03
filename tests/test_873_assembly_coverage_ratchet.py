@@ -89,10 +89,20 @@ async def _executed_during_a_cycle() -> set[str]:
     # wrapper raises (``_resolve_battery_cycles() takes 2 positional
     # arguments but 3 were given``). ``inspect.isfunction`` over the class
     # __dict__ is exactly the instance-method set.
-    names = [n for n, v in vars(cls).items()
-             if not n.startswith("__") and inspect.isfunction(v)]
-    for name in names:
-        original = vars(cls)[name]
+    # (#1463) plan assembly and analytics bookkeeping moved into mixins of
+    # SEMCoordinator; their methods are part of the cycle and are watched too.
+    from custom_components.solar_energy_management.coordinator.analytics_cycle import (
+        AnalyticsCycleMixin,
+    )
+    from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
+        EnergyPlanAssemblyMixin,
+    )
+    own = set(vars(cls))
+    methods: dict[str, object] = {}
+    for owner in (AnalyticsCycleMixin, EnergyPlanAssemblyMixin, cls):
+        methods.update({n: v for n, v in vars(owner).items()
+                        if not n.startswith("__") and inspect.isfunction(v)})
+    for name, original in methods.items():
         originals[name] = original
 
         def wrap(method_name, func):
@@ -114,7 +124,10 @@ async def _executed_during_a_cycle() -> set[str]:
         # Restore unconditionally: a wrapped class leaking out of this
         # helper would follow every later test in the session.
         for name, original in originals.items():
-            setattr(cls, name, original)
+            if name in own:
+                setattr(cls, name, original)
+            else:
+                delattr(cls, name)   # a mixin's method: inherit it again
     return seen
 
 

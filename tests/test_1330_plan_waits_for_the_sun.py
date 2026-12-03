@@ -41,6 +41,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
 from .test_638_shadow_mode import (  # noqa: F401 — fixtures come along
     _DayCapableTime, _fake_self, _power, _scheduler, freeze_targets,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 TZ = coord_mod.dt_util.DEFAULT_TIME_ZONE
 ROOT = Path(__file__).resolve().parent.parent
@@ -450,7 +451,7 @@ class TestOneReader:
 
     def _tree(self):
         return ast.parse(
-            (ROOT / "coordinator" / "coordinator.py").read_text(encoding="utf-8"))
+            coordinator_source())
 
     def test_every_load_demand_carries_its_start_limit(self):
         found = 0

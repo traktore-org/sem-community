@@ -21,6 +21,8 @@ One profile, every day-ledger consumer: ``_day_home_w_at()``.
 """
 from __future__ import annotations
 
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
+
 from datetime import datetime, timedelta
 
 import pytest
@@ -142,11 +144,7 @@ class TestOneProfileForEveryDayLedger:
 
     def test_every_day_ledger_site_uses_it(self):
         """Structural: no site may hand a day ledger a constant house."""
-        import inspect
-        from custom_components.solar_energy_management.coordinator import (
-            coordinator as cm,
-        )
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         assert "home_w_at=lambda t: flat_home" not in src, (
             "a flat night draw is not a day profile (#820)"
         )
