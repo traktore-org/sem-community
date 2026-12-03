@@ -7537,8 +7537,9 @@ Refs #1458 #1321.
 **Where it lives:** `coordinator/ev_control.py` `_police_opted_out_charger`, `devices/base.py` `send` (asks the device's ROLE, `is_charger`, set only where setup builds a charger — a load driven by amperes shares the charger's class; a lock is refused for every device), the charger-owned set built by setup where it builds the chargers (`publish_charger_owned`, with load management on or off, forgotten on unload), `features/load_management.py` `_legacy_switch` / `load_write_refusal` / `charger_fenced_targets` / `charger_owned_targets`, `features/shed_ledger.py` `OrphanRecovery._one` (the restore with load management off), `coordinator/actuate_export.py`, `coordinator/sink_verdicts.py` `peak_hold_keeps` (all **fixed**).
 **Guard:** `tests/test_1460_arch_safety.py` (each path with real classes); `tests/test_charger_writer_inventory.py` — the adapter verbs and `actuate` counted in their own baseline, no listed verb the code lacks, and every `actuate()` call must pass `yielded=` (a seeded call without it fails).
 **Sweep question:** when a second path reaches a device, does it go through the seam that holds the gates, or around it? And does the seam ask what the device IS, or only what class it inherits?
-**Left open:** decisions still made inside the act layers (`reconcile_load`, `actuate_battery`, `activate()`), restore paths without the opt-in check, and the old charger swap and single-charger branch — the audit's batch 3.
-Refs #1460 #1079 #1443 #1445 #970 #1381.
+**Fixed since (#1463):** the act layers only act. Layer 1 decides which stops beat the minimum run (`stop_beats_min_run`) and reads the cycle price as an input; nothing writes the price on a device. `activate()` logs a refused start (`_refuse_start`). Both load manager restores ask `may_actuate`, so a load set to Off while shed stays off. Watch-only runs the live holds, for loads and for the battery. **Guard:** `tests/test_arch_3a_act_layers.py`, `tests/test_arch_3a_battery_would_equals_live.py`.
+**Left open:** the old charger swap and single-charger branch (#1462). The ledger restore with load management off (`OrphanRecovery._one`) has no load rows to ask; it restores what SEM shed, on purpose (#896).
+Refs #1460 #1463 #1079 #1443 #1445 #970 #1381.
 
 ## One fact, two readers — plan and live disagree (#1461)
 
