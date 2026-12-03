@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Two chargers share the sun by their priority again** (#1459). The flow split read a priority nothing ever set.
+- 🐛 **One battery with a dark level no longer makes the other battery count as dark** (#1459).
+- 🐛 **Wallbox: the pause switch is found from the charger's current entity again** (#1459).
+- 🐛 **Diagnostics list the voltage and current pairs of PV strings; each charger shows its minutes to full** (#1459).
+
 - 🐛 **Keep-full and peak holds read the real weather forecast** (#1439, #970). They saw no forecast and never let go on a sunny one.
 
 - 🐛 **The Plan's sun label says what was made today** (#1458). It showed the forecast as "kWh today". Now it shows both, each with its word.

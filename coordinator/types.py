@@ -131,6 +131,11 @@ class PowerReadings:
     # empty (see ``flow_calculator.calculate_power_flows``). Drives the
     # per-charger flow attribution that closes the #316 family.
     ev_power_per_charger: "Dict[str, float]" = field(default_factory=dict)
+    #: Each charger's priority (lower = first claim on the sun) for the
+    #: per-charger flow split. Filled by the coordinator from the same
+    #: priority the reclaim gate uses; the flow split read it before this
+    #: field existed, so it always fell back to charger-id order.
+    ev_priority_per_charger: "Dict[str, int]" = field(default_factory=dict)
     #: (#1422) True for a charger whose own power sensor gave a number this
     #: cycle. A dark sensor's watts above are the reader's 0.0 (after the
     #: median), which is also what a stopped charger reads. A charger

@@ -7517,3 +7517,14 @@ Refs #1362 #1377 #1417 #1456 #967.
 **Sweep question:** when two screens print the same words, do both read the same sensor for them?
 **Left open:** the system diagram's hand-written entity map shows `solar.forecast_remaining` as its "Forecast" figure for the day.
 Refs #1458 #1321.
+
+## A test fake invents a field production never sets (#1459)
+
+**Shape:** production reads `getattr(x, "name", default)` (or `hasattr`) for a field the real class does not have and nothing in production writes. A test builds `x` as a `SimpleNamespace` or a `MagicMock` without `spec=` and sets the field, so the test passes while the code takes the default on every real install.
+
+**Found:** the forecast reader's `available` (02.12.2026: two battery holds never saw a forecast), then a review on 03.12.2026 found five more: the charger priority on `PowerReadings`, the per-unit SOC flag on `BatteryPower`, the Wallbox current entity, the PV V+I pairs in the diagnostics, and a charger's minutes to full.
+
+**Guard:** `tests/test_no_fake_only_attributes.py` scans every soft read and fails on a name nothing in production writes or defines (Home Assistant and stdlib fields excepted); the leftovers sit in `tests/fake_only_attributes_baseline.json`, which may only shrink. `tests/test_fake_only_fields_wired.py` and `tests/_forecast_real.py` build the real classes.
+
+**Rule:** a test of a field read builds the real class, or a fake whose field names are checked against it.
+

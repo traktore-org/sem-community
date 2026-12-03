@@ -1209,7 +1209,6 @@ class ChargerReconciler:
                             _hw = int(round(finite_float(_st.state)))
                         except (ValueError, TypeError):
                             _hw = None
-                _fs = getattr(_dev, "failsafe", getattr(_dev, "failsafe_mode", None))
                 _tags = []
                 if _hw is not None and int(_hw) != int(observed.setpoint_a):
                     _tags.append(f"BLIND_DRIFT(hw{int(_hw)}≠belief{observed.setpoint_a})")
@@ -1217,11 +1216,11 @@ class ChargerReconciler:
                     _tags.append(f"MIND_CHANGE(belief{observed.setpoint_a}≠desired{amps})")
                 _LOGGER.debug(
                     "EV-OFFER-PROBE(%s): desired=%dA believed=%dA hardware=%sA "
-                    "drawn=%.0fW charging=%s failsafe=%s actions=%s %s",
+                    "drawn=%.0fW charging=%s actions=%s %s",
                     self.charger_id, int(amps), int(observed.setpoint_a),
                     ("?" if _hw is None else int(_hw)),
                     float(getattr(power, "power_w", 0.0) or 0.0),
-                    observed.charging, _fs,
+                    observed.charging,
                     [a.kind.name + (f"@{a.amps}" if a.amps else "") for a in actions],
                     " ".join(_tags),
                 )

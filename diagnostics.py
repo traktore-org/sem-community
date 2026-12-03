@@ -586,26 +586,9 @@ async def async_get_config_entry_diagnostics(
             },
         }
 
-    # PV string discovery result (#379 triage support).
-    # The discover_pv_strings_from_registry result lives on
-    # ``coordinator._sensor_reader._pv_strings`` (direct-power form)
-    # AND ``coordinator._sensor_reader._pv_vi_pairs`` (V+I synthesis
-    # form). When a user reports "PV2 is empty in the dashboard", the
-    # gap is almost always either:
-    #   * Discovery returned empty → ``_pv_strings = {}``
-    #   * Discovery returned 1 entry → fallback to multi-inverter
-    #     didn't fire (would have produced N entries)
-    #   * Both populated correctly → bug is in the dashboard card
-    #     rendering (not in this layer)
-    pv_strings_info = {}
-    if reader:
-        pv_strings_info = {
-            "discovered_direct": dict(getattr(reader, "_pv_strings", {}) or {}),
-            "discovered_vi_pairs": {
-                k: list(v) for k, v in
-                (getattr(reader, "_pv_vi_pairs", None) or {}).items()
-            },
-        }
+    # PV string discovery result (#379 triage support): see
+    # ``pv_strings_diagnostics``.
+    pv_strings_info = pv_strings_diagnostics(reader) if reader else {}
 
     # Per-charger adapter state (#357 triage support).
     # Surface the brand the adapter resolved to + the brand-specific
@@ -1077,3 +1060,21 @@ async def async_get_config_entry_diagnostics(
         payload[key] = [scrub_text(line, _maps=log_maps)
                         for line in payload[key]]
     return scrub_payload(payload)
+
+def pv_strings_diagnostics(reader) -> dict:
+    """(#379) The discovered PV string sources, split by kind.
+
+    ``SensorReader._pv_strings`` holds both kinds in one dict: a direct power
+    sensor as a string, a voltage + current pair as a tuple. The diagnostics
+    read a ``_pv_vi_pairs`` field that never existed (only a test fake had
+    it), so the pairs always showed empty (a ruflo review, 03.12.2026).
+    When a user reports "PV2 is empty in the dashboard", this tells whether
+    discovery found nothing, found one entry, or found both."""
+    direct: dict = {}
+    pairs: dict = {}
+    for slot, source in (getattr(reader, "_pv_strings", None) or {}).items():
+        if isinstance(source, (tuple, list)):
+            pairs[slot] = list(source)
+        else:
+            direct[slot] = source
+    return {"discovered_direct": direct, "discovered_vi_pairs": pairs}

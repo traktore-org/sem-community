@@ -241,6 +241,14 @@ class BatteryPower:
     (#1170) ``SEMData.to_dict`` publishes this unit's power and status as
     None while it is False, so its entity shows no 0 W."""
 
+    soc_read: Optional[bool] = None
+    """This unit's OWN SOC sensor: True when it gave a level this cycle,
+    False when it is dark, None when the unit has no SOC sensor of its own
+    (then only the fleet flag can say). ``soc_pct`` is None in both of the
+    last two cases, so it cannot tell them apart. The coordinator read a
+    ``soc_unavailable`` field that never existed here; only test fakes had
+    it (a ruflo review, 03.12.2026)."""
+
 
 # ─────────────────────────────────────────────────────────────────
 # Per-device RUNTIME state (Group A + B of the arch follow-up)
@@ -1364,3 +1372,12 @@ def rewrite(decision, *, reason_code: str,
               else reason_params)
     return replace(decision, reason_code=reason_code,
                    reason_params=dict(params or {}), **changes)
+
+
+def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
+    """(#1167, #932) Is this battery's level unknown this cycle? Its own SOC
+    sensor answers when it has one, so one dark unit does not darken its
+    neighbour. A unit with no SOC sensor of its own follows the fleet flag."""
+    if bp.soc_read is None:
+        return bool(fleet_dark)
+    return not bp.soc_read

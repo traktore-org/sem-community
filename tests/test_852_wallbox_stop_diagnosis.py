@@ -24,7 +24,7 @@ def _adapter(**over):
     dev = MagicMock()
     dev.name = "Pulsar"
     dev.start_stop_entity = over.get("start_stop", None)
-    dev.charger_current_entity = over.get("current_entity", "number.pulsar_current")
+    dev.current_entity_id = over.get("current_entity", "number.pulsar_current")
     dev.charger_service_entity_id = None
     dev.hass = MagicMock()
     a = WallboxAdapter.__new__(WallboxAdapter)
@@ -70,7 +70,7 @@ class _LatchingPulsar:
         self.setpoint_a = 16
         self.enabled = True
         self.start_stop_entity = None
-        self.charger_current_entity = "input_number.sim_wb_current"
+        self.current_entity_id = "input_number.sim_wb_current"
         self.charger_service_entity_id = None
 
     @property
@@ -99,7 +99,7 @@ async def test_off_does_not_stop_a_latching_pulsar_without_a_pause_switch(
     a._device.name = box.name
     a._device.hass = box.hass
     a._device.start_stop_entity = None
-    a._device.charger_current_entity = box.charger_current_entity
+    a._device.current_entity_id = box.current_entity_id
     a._device.charger_service_entity_id = None
     a._pause_switch_entity = None
     a._pause_switch_searched = False

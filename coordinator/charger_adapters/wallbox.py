@@ -71,7 +71,7 @@ def _looks_like_wallbox(device: "CurrentControlDevice") -> bool:
     hass = getattr(device, "hass", None)
     for attr in (
         "charger_service_entity_id",
-        "charger_current_entity",
+        "current_entity_id",
         "start_stop_entity",
     ):
         eid = getattr(device, attr, None)
@@ -134,7 +134,7 @@ class WallboxAdapter(GenericAdapter):
         device_id: Optional[str] = None
         for attr in (
             "charger_service_entity_id",
-            "charger_current_entity",
+            "current_entity_id",
             "start_stop_entity",
         ):
             eid = getattr(self._device, attr, None)
@@ -161,7 +161,7 @@ class WallboxAdapter(GenericAdapter):
                 "ev_start_stop_entity to its switch.*_pause_resume "
                 "entity. (#852)",
                 self._device.name,
-                getattr(self._device, "charger_current_entity", None),
+                getattr(self._device, "current_entity_id", None),
                 getattr(self._device, "charger_service_entity_id", None),
                 getattr(self._device, "start_stop_entity", None),
             )

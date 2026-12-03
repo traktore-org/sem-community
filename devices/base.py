@@ -543,16 +543,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         device-side failsafe watchdog may trip. ``_set_current`` re-writes the
         same value at this cadence to keep the watchdog fed (#392). Brand-aware:
         KEBA's failsafe needs a faster refresh than the generic default.
-        ``_watchdog_refresh_override_s`` (set from config when present) wins, for
-        unusual failsafe settings."""
-        override = getattr(self, "_watchdog_refresh_override_s", None)
-        if override:
-            try:
-                val = float(override)
-                if val > 0:
-                    return val
-            except (TypeError, ValueError):
-                pass
+        (A per-device override was read here that no config ever set; a
+        ruflo review, 03.12.2026, removed it.)"""
         return _BRAND_WATCHDOG_REFRESH_S.get(
             self._brand_key(), DEFAULT_WRITE_HEARTBEAT_INTERVAL_S,
         )

@@ -3804,6 +3804,7 @@ class SensorReader:
                 readings.batteries[bid] = BatteryPower(
                     battery_id=bid, power_w=w, soc_pct=soc_val, name=entity,
                     power_read=raw_w is not None,
+                    soc_read=(soc_val is not None) if soc_entity else None,
                     capacity_kwh=self._unit_size_kwh(entity, idx),  # (#1306, #1373)
                 )
             # #553 — two-sensor pair units, bids continue after the combined
@@ -3834,6 +3835,7 @@ class SensorReader:
                         soc_val = s
                 readings.batteries[bid] = BatteryPower(
                     battery_id=bid, power_w=w, soc_pct=soc_val, name=p_to,
+                    soc_read=(soc_val is not None) if soc_entity else None,
                     # (#1167) one dark side is half a number
                     power_read=raw_to is not None and raw_from is not None,
                     capacity_kwh=self._unit_size_kwh(
