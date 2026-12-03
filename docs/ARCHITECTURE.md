@@ -625,6 +625,7 @@ Reads Home Assistant and derives numbers. No decision, no write.
 | `coordinator/forecast_reader.py` | Reads the solar forecast (Solcast, Forecast.Solar, Open-Meteo); every reader goes through `available_forecast()` |
 | `coordinator/forecast_tracker.py` | Forecast accuracy and the correction factor |
 | `coordinator/forecast_ledger.py` | The forecast record with a horizon, so day 2 can be judged (#778) |
+| `coordinator/analytics_cycle.py` | `AnalyticsCycleMixin`: the analytics phases of each cycle and the forecast-horizon records; moved out of `coordinator.py` (#1463) |
 | `coordinator/ledger_backfill.py` | Rebuilds the forecast record from HA statistics (#778) |
 | `coordinator/install_modules.py` | What this install has: one answer, three states (#923) |
 | `coordinator/control_entity.py` | Is the entity SEM is about to command actually there? (#824) |
@@ -656,6 +657,7 @@ Decides WHEN: one plan for the night and the day, shared with the live gates.
 | Module | Owns |
 |---|---|
 | `coordinator/energy_planner.py` | The Night Ledger and the joint energy packer; `tariff_slot_price` is its one price rule (#638) |
+| `coordinator/energy_plan_assembly.py` | `EnergyPlanAssemblyMixin`: builds the plan each cycle (`_shadow_energy_plan`, its demand signature, the plan tick, tomorrow's preview); moved out of `coordinator.py` (#1463) |
 | `coordinator/energy_plan_actuation.py` | Feeds the stamped plan into the existing live signals (#638) |
 | `coordinator/plan_verdict.py` | The plan's verdict for one device and one cycle |
 | `coordinator/plan_override.py` | One-off overrides: Skip, Now (#1085) |
@@ -800,16 +802,14 @@ See *Compute intent → reconcile (load side)*.
 
 ### What still lives in `coordinator.py`
 
-`coordinator/coordinator.py` has 20,734 lines and 336 methods (03.12.2026).
-It wires the cycle, but it still holds work that belongs in a module of its
-own. No code moved with this list; it names the next cuts:
+`coordinator/coordinator.py` has 17,394 lines and 333 methods (03.12.2026,
+was 20,734). Plan assembly moved to `energy_plan_assembly.py` and the
+analytics bookkeeping to `analytics_cycle.py`, as mixins. The moved code
+reads every coordinator-module name as `_c.<name>`, so lookups still go
+through `coordinator.py` at call time (`tests/test_1463_coordinator_split_a.py`
+keeps it that way). What still belongs in a module of its own:
 
 - `_async_update_data` (2,888 lines): the whole cycle in one method.
-- `_update_analytics_phases` (1,149) and `_record_forecast_horizons` (327):
-  forecast and analytics bookkeeping, a sense task.
-- `_shadow_energy_plan` (1,144), `_energy_plan_demand_signature` (275),
-  `_energy_plan_tick` (183) and `_compose_tomorrow_preview` (292): plan
-  assembly, which belongs next to `energy_planner.py`.
 - `_run_battery_pipeline` (769), `_finish_manual_battery_modes` (213) and
   `_update_battery_session_tracking` (139): the battery cycle around
   `decide_battery` and `actuate_battery`.
