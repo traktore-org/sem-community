@@ -1052,7 +1052,8 @@ class FlowCalculator:
             # configured surplus threshold (default 1200 W) the battery
             # is off-limits to the EV — a sunless evening/overnight
             # session must never drain the home battery into the car.
-            if raw_surplus < battery_assist_min_surplus_w:
+            from .charger_types import assist_gate_open
+            if not assist_gate_open(raw_surplus, battery_assist_min_surplus_w):
                 assist = 0.0
             net_w = raw_surplus + redirect + assist
             return EVBudget(

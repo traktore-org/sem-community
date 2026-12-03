@@ -1381,3 +1381,38 @@ def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
     if bp.soc_read is None:
         return bool(fleet_dark)
     return not bp.soc_read
+
+
+#: (arch audit) The battery-help minimum: spare sun the pack needs before it
+#: may help a car or a load. ``0`` = always allow; missing or null = default.
+ASSIST_MIN_SURPLUS_DEFAULT_W = 1200.0
+
+
+def assist_min_surplus_w(config, *, role: str) -> float:
+    """(arch audit) THE read of ``battery_assist_min_surplus``. Four places
+    read it by hand; a saved null crashed ``float()``.
+
+    ``role`` keeps the two documented meanings of a saved 0 apart:
+    ``"ev"`` — 0 means the car may take the pack at any surplus (the setting's
+    help text); ``"load"`` — a "Solar + battery" load has always read 0 as the
+    default, and keeps doing so, so no install's loads start draining the
+    pack because of this refactor. Missing or unreadable = the default."""
+    if role not in ("ev", "load"):
+        raise ValueError(f"assist_min_surplus_w: unknown role {role!r}")
+    raw = (config or {}).get("battery_assist_min_surplus")
+    if raw is None or raw == "":
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    try:
+        value = max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    if role == "load" and value <= 0.0:
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    return value
+
+
+def assist_gate_open(surplus_w: float, gate_w: float) -> bool:
+    """(arch audit) THE comparison: the pack may help at ``surplus >= gate``.
+    Each caller passes the surplus it owns (charger budget, decide, battery
+    clamp, load tier); the rule is written here once."""
+    return float(surplus_w or 0.0) >= float(gate_w or 0.0)

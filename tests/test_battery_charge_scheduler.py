@@ -98,7 +98,6 @@ def scheduler_config():
         forecast_confidence=0.8,
         max_target_soc=95.0,
         forecast_fallback_soc=70.0,
-        stale_forecast_hours=6,
         pessimism_weight=0.3,
         replan_soc_deviation_pct=5.0,
         replan_on_ev_change=True,
@@ -889,34 +888,6 @@ class TestForecastFallback:
         assert decision.state == SchedulerState.SCHEDULED
         assert decision.deficit_kwh == pytest.approx(12.0)
 
-    def test_stale_forecast_increases_pessimism(self, mock_hass, scheduler_config):
-        """Stale forecast (>6h) uses doubled pessimism weight."""
-        scheduler = BatteryChargeScheduler(mock_hass, scheduler_config)
-
-        decision_fresh = scheduler.evaluate(
-            current_soc=30.0,
-            forecast_tomorrow_kwh=15.0,
-            expected_consumption_kwh=12.0,
-            off_peak_rate=0.10,
-            peak_rate=0.30,
-            forecast_available=True,
-            forecast_age_hours=1.0,
-        )
-
-        scheduler.reset()
-
-        decision_stale = scheduler.evaluate(
-            current_soc=30.0,
-            forecast_tomorrow_kwh=15.0,
-            expected_consumption_kwh=12.0,
-            off_peak_rate=0.10,
-            peak_rate=0.30,
-            forecast_available=True,
-            forecast_age_hours=8.0,
-        )
-
-        assert decision_stale.deficit_kwh > decision_fresh.deficit_kwh
-
     def test_fresh_forecast_applies_pessimism_blend(self, mock_hass, scheduler_config):
         """More pessimism -> higher deficit."""
         scheduler_config.pessimism_weight = 0.0
@@ -1023,7 +994,10 @@ class TestSchedulerConfigExtended:
         assert config.enabled is True
         assert config.battery_cycle_cost == 0.067
         assert config.forecast_fallback_soc == 65.0
-        assert config.stale_forecast_hours == 8
+        from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (
+            stale_forecast_hours,
+        )
+        assert stale_forecast_hours({"battery_stale_forecast_hours": 8}) == 8
         assert config.pessimism_weight == 0.4
         assert config.replan_soc_deviation_pct == 10.0
         assert config.replan_on_ev_change is False

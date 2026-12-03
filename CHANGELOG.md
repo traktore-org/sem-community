@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **The export cut writes nothing while SEM yields to another party** (#1460), as the battery already did.
 - 🐛 **The plan keeps the battery where the peak hold keeps it** (#1460, #970). The Plan card showed the pack covering the house.
 - 🐛 **No load writes a charger's charge-mode select, phase switch, failsafe or start service** (#1460), on any write path.
+- 🐛 **The plan and the battery scheduler read the same sun** (#1461). A short forecast gap keeps the last forecast, for up to 6 h.
+- 🐛 **Battery advice uses the scheduler's wear cost** (#1461). It still needs 0.05 per kWh margin before it suggests a cycle.
+
 - 🐛 **Two chargers share the sun by their priority again** (#1459). The flow split read a priority nothing ever set.
 - 🐛 **One battery with a dark level no longer makes the other battery count as dark** (#1459).
 - 🐛 **Wallbox: the pause switch is found from the charger's current entity again** (#1459).

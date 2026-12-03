@@ -73,10 +73,11 @@ class TestTheOpportunity:
         A marginal case that pays at η=1.0 and loses at η=0.80: the buy
         price must sit BETWEEN η·sell (0.256) and sell (0.32)."""
         slots = [_slot(2, 0.28), _slot(7, 0.32)]
+        # (arch audit) margin 0: this test isolates the efficiency term
         lossless = _advice(slots, round_trip_efficiency=1.0,
-                           cycle_cost_per_kwh=0.0)
+                           cycle_cost_per_kwh=0.0, min_margin=0.0)
         lossy = _advice(slots, round_trip_efficiency=0.80,
-                        cycle_cost_per_kwh=0.0)
+                        cycle_cost_per_kwh=0.0, min_margin=0.0)
         assert lossless.opportunity is True
         assert lossy.opportunity is False
 

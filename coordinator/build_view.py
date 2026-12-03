@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from .charger_types import (
+    assist_min_surplus_w,
     ChargerEnergy,
     ChargerPower,
     ChargerView,
@@ -265,9 +266,7 @@ def build_charger_view(
             "battery_assist_max_power",
             config.get("super_charger_power", 4500),
         )),
-        battery_assist_min_surplus_w=float(config.get(
-            "battery_assist_min_surplus", 1200,
-        )),
+        battery_assist_min_surplus_w=assist_min_surplus_w(config, role="ev"),
         battery_may_assist_ev=_battery_may_assist_ev(config, charger_cfg),
         battery_spendable_kwh=float(
             getattr(fleet_state, "battery_spendable_kwh", 0.0) or 0.0),

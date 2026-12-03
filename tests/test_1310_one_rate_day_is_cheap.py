@@ -343,7 +343,7 @@ def _stamp_sunday(monkeypatch):
     monkeypatch.setattr(energy_planner, "build_night_ledger", _spy)
     fake = _fake_self(devices=[_fake_load()])
     fake.time_manager = _DayCapableTime()          # night 21:00-07:00
-    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
         forecast_remaining_today_kwh=20.0))
     fake._tariff_provider = _g12w()
     fixed = datetime(2026, 11, 8, 8, 0,
@@ -502,7 +502,7 @@ class TestTheGuard:
 def test_saturday_previews_sunday_as_one_cheap_window(monkeypatch):
     fake = _fake_self(devices=[_fake_load()])
     fake.time_manager = _DayCapableTime()      # sunrise 06:00, night 21:00
-    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
         forecast_tomorrow_kwh=0.0))
     fake._tariff_provider = _g12w()
     tz = coord_mod.dt_util.DEFAULT_TIME_ZONE

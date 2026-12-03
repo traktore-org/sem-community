@@ -7539,3 +7539,10 @@ Refs #1458 #1321.
 **Sweep question:** when a second path reaches a device, does it go through the seam that holds the gates, or around it? And does the seam ask what the device IS, or only what class it inherits?
 **Left open:** decisions still made inside the act layers (`reconcile_load`, `actuate_battery`, `activate()`), restore paths without the opt-in check, and the old charger swap and single-charger branch — the audit's batch 3.
 Refs #1460 #1079 #1443 #1445 #970 #1381.
+
+## One fact, two readers — plan and live disagree (#1461)
+
+**Shape:** the same fact is worked out in more than one place, and the copies drift: the plan reads the last good forecast while the scheduler reads it again and sees none; one side turns a saved 0 into the default and the other keeps it; advice and the live break-even read two different wear settings.
+**Where it lived:** seven raw `forecast_data` reads and a second `read_forecast()` (coordinator); the balance formula in `types.py`, the #690 heal and the health check; `battery_assist_min_surplus` read in four places (a saved 0: car any time, a load the default — kept apart by a role argument); `battery_cycle_cost` vs `battery_cycle_cost_per_kwh`; the grid sign flipped from outside the reader.
+**Fix:** one reader per fact — `available_forecast()`, `PowerReadings.balance_terms_w()`, `assist_min_surplus_w()`/`assist_gate_open()`, `SchedulerConfig.wear_per_kwh`, `SensorReader.flip_learned_grid_sign()`. AST tests keep each one single.
+

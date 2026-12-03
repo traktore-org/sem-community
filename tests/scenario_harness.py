@@ -48,6 +48,7 @@ grid_import_power, etc.) are filled in by the canonical SEM math. The
 when the scenario needs to model a stale or inflated home sensor.
 """
 from __future__ import annotations
+from types import SimpleNamespace
 
 import asyncio
 from dataclasses import dataclass, field
@@ -383,7 +384,9 @@ def _build_coordinator(scenario: Dict[str, Any]):
     forecast_stub = MagicMock()
     forecast_stub.available = True
     forecast_stub.forecast_remaining_today_kwh = 25.0
-    coord._cycle_forecast = forecast_stub
+    _fc = forecast_stub
+    # (arch audit) the cycle reads the forecast through available_forecast()
+    coord._forecast_reader = SimpleNamespace(forecast_data=_fc)
     coord._tariff_provider = None
     coord._tariff_pause_warned = False
     coord._daily_ev_per_charger = {}

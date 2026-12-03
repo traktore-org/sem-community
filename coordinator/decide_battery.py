@@ -36,7 +36,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Optional
 
 from . import reason_codes as RC
-from .charger_types import BatteryDecision, BatteryIntent, rewrite
+from .charger_types import BatteryDecision, BatteryIntent, assist_gate_open, rewrite
 from .peak_guard import cover_for_peak_w
 from .sink_verdicts import (
     peak_hold_state as _peak_hold_state,
@@ -1314,7 +1314,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             bool(cfg.get("battery_discharge_limit_caps_charge", False))
             and not _car_live and surplus_w > 0.0)
         if not _lift_two_sided and (
-                (surplus_w < gate_w and not spend_open)
+                (not assist_gate_open(surplus_w, gate_w) and not spend_open)
                 or below_buffer or not _assist_ok):
             # #531: split the home budget across the fleet — N batteries each
             # told to inject the FULL home load over-injects N× and leaks the

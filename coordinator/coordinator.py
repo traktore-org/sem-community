@@ -139,7 +139,8 @@ from .energy_reclaim import (
     reclaimable_battery_w, held_grid_import, sustained_import,
     car_may_be_charging, sustained_car_draw,
 )
-from .forecast_reader import ForecastReader
+from .forecast_reader import ForecastData, ForecastReader
+from .charger_types import assist_min_surplus_w
 from .forecast_tracker import ForecastTracker
 from .ev_control import EVControlMixin
 from ..tariff import StaticTariffProvider, DynamicTariffProvider
@@ -705,13 +706,47 @@ def intraday_forecast_on(owner) -> bool:
         CONF_INTRADAY_FORECAST, DEFAULT_INTRADAY_FORECAST))
 
 
-def available_forecast(owner):
+def available_forecast(owner, now=None):
     """(#1362) The owner's forecast data when the reader has a forecast,
     else None. Availability lives on the DATA (``ForecastData.available``):
     ``ForecastReader`` itself has no ``available``, so a read of it there
-    answered "no forecast" on every real install."""
+    answered "no forecast" on every real install.
+
+    (arch audit) The reader keeps its last good forecast when a read finds
+    no source, so a short blip gives every path the same sun. That last good
+    forecast is used only while it is younger than the scheduler's
+    ``stale_forecast_hours`` (default 6 h): past it — the integration removed
+    or dark — every reader (sensors, plan, live) sees no forecast. Nor one
+    read on an earlier local day: its "today" and "remaining today" are
+    yesterday's, so across midnight there is no forecast until a read
+    succeeds, never a wrong one."""
     _fd = getattr(getattr(owner, "_forecast_reader", None), "forecast_data", None)
-    return _fd if getattr(_fd, "available", False) is True else None
+    if getattr(_fd, "available", False) is not True:
+        return None
+    read_at = getattr(_fd, "last_update", None)
+    if isinstance(read_at, datetime):
+        from .battery_charge_scheduler import stale_forecast_hours
+        limit_h = stale_forecast_hours(getattr(owner, "config", None) or {})
+        _now = now or dt_util.now()
+        try:
+            age_s = (_now - read_at).total_seconds()
+            other_day = (dt_util.as_local(read_at).date()
+                         != dt_util.as_local(_now).date())
+        except (TypeError, ValueError):  # naive vs aware: cannot judge the age
+            return _fd
+        if age_s > limit_h * 3600.0 or other_day:
+            return None
+    return _fd
+
+
+def _wear_per_kwh(scheduler, config) -> float:
+    """(arch audit) The battery's wear per stored kWh, from the scheduler's
+    own config when it has one, else read from the options the same way."""
+    from .battery_charge_scheduler import SchedulerConfig
+    cfg = getattr(scheduler, "_config", None)
+    if isinstance(cfg, SchedulerConfig):
+        return cfg.wear_per_kwh
+    return SchedulerConfig.from_config(config or {}).wear_per_kwh
 
 
 def plan_day_remaining_kwh(owner) -> float:
@@ -722,8 +757,7 @@ def plan_day_remaining_kwh(owner) -> float:
     planned 0 W grid for the afternoon of a 4.3-kWh day because this read
     18 kWh worth of sky that never came. A module function, not a method,
     so the plan builder's test fakes reach it the same way the cycle does."""
-    _fd = getattr(getattr(owner, "_forecast_reader", None),
-                  "forecast_data", None)
+    _fd = available_forecast(owner)
     raw = float(getattr(_fd, "forecast_remaining_today_kwh", 0.0) or 0.0)
     if not intraday_forecast_on(owner):
         return raw
@@ -2757,11 +2791,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
            won't fix it. Revert that attempt and latch off rather than flip
            on every 3-min window for the rest of the day.
         """
-        energy_in = power.solar_power + power.grid_import_power + power.battery_discharge_power
-        # FLEET-READ: energy balance — needs fleet total EV draw because
-        # home_consumption is computed from the whole-house energy in/out.
-        energy_out = power.ev_power + power.grid_export_power + power.battery_charge_power
-        raw_balance = energy_in - energy_out
+        # (arch audit) the one balance formula, on PowerReadings
+        from .types import balance_terms
+        _in, _out = balance_terms(power)
+        raw_balance = _in - _out
         if raw_balance < -500:
             # Guard 1 (#690): an explicit user decision is not a fault to heal.
             if getattr(self._sensor_reader, "grid_sign_user_override", False):
@@ -2785,12 +2818,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     self._negative_balance_count = 0
                     return False
                 if getattr(self, "_sign_flip_attempted", False):
-                    self._sensor_reader._grid_sign_inverted = (
-                        not self._sensor_reader._grid_sign_inverted
-                    )
-                    self._sensor_reader._grid_sign_detected = getattr(
-                        self, "_sign_flip_detected_before", False
-                    )
+                    # (arch audit) the reader owns its sign; it puts it back
+                    self._sensor_reader.revert_learned_grid_sign(
+                        getattr(self, "_sign_flip_detected_before", False))
                     self._sign_flip_latched = True
                     self._sign_flip_attempted = False
                     self._negative_balance_count = 0
@@ -2812,17 +2842,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # reverted cleanly — the flip below stamps `_grid_sign_detected`,
                 # which is PERSISTED (#476), so a wrong guess would otherwise
                 # outlive the restart that might have healed it.
-                self._sign_flip_detected_before = bool(
-                    self._sensor_reader._grid_sign_detected
-                )
+                self._sign_flip_detected_before = (
+                    self._sensor_reader.flip_learned_grid_sign())
                 self._sign_flip_attempted = True
-                self._sensor_reader._grid_sign_inverted = not self._sensor_reader._grid_sign_inverted
-                self._sensor_reader._grid_sign_detected = True
                 _LOGGER.warning(
                     "Energy balance negative (%.0fW) for 3+ min — auto-correcting grid sign "
                     "(now %s). Solar=%.0fW Grid=%.0fW Battery=%.0fW",
                     raw_balance,
-                    "negated" if self._sensor_reader._grid_sign_inverted else "normal",
+                    "negated" if self._sensor_reader.grid_sign_negated else "normal",
                     power.solar_power, power.grid_power, power.battery_power,
                 )
                 self._negative_balance_count = 0
@@ -7676,12 +7703,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # Solar — read directly from the forecast reader's cached data
                 _peak_t = None
                 _solar_remaining = None
-                try:
-                    _fcd = self._forecast_reader.forecast_data
+                # (arch audit) through the one forecast read
+                _fcd = available_forecast(self)
+                if _fcd is not None:
                     _peak_t = _fcd.peak_time_today
                     _solar_remaining = _fcd.forecast_remaining_today_kwh
-                except AttributeError:
-                    pass
                 # Night window — get HH:MM endpoints, resolve to datetime.
                 # If we're past the window's start today, the next window opens
                 # tomorrow (handled by get_offset_time returning today's time
@@ -8683,8 +8709,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Forecast (Phase 0.3)
         forecast_data = ForecastSensorData()
         try:
-            forecast = self._cycle_forecast
-            if forecast.available:
+            # (arch audit) the one forecast read: the cycle's read when it
+            # answered, the last good forecast on a blip — every path the same
+            forecast = available_forecast(self)
+            if forecast is not None:
                 forecast_data.forecast_today_kwh = forecast.forecast_today_kwh
                 forecast_data.forecast_tomorrow_kwh = forecast.forecast_tomorrow_kwh
                 # (#884) The day-2 figure and WHY it is absent. Carried
@@ -8776,7 +8804,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # (e.g. today 70.8 kWh / remaining 35 kWh with almost nothing produced,
         # because the morning dampening factor sits near its 0.5 clamp floor).
         # The EV/battery control path re-derives its own dampened remaining from
-        # the raw ``_cycle_forecast`` (see _build_fleet_cycle_state), so it is
+        # the raw forecast (``available_forecast``, see _build_fleet_cycle_state), so it is
         # unaffected by keeping the display field raw.
         try:
             if forecast_data.forecast_available:
@@ -8803,7 +8831,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if forecast_sig != getattr(self, '_last_forecast_sig', ''):
                     self._last_forecast_sig = forecast_sig
                     self._cached_surplus_window = self._estimate_best_surplus_window(
-                        self._cycle_forecast, power, energy, dampened_remaining
+                        available_forecast(self), power, energy, dampened_remaining
                     )
                 forecast_data.best_surplus_window = getattr(self, '_cached_surplus_window', '')
         except (ValueError, TypeError, AttributeError) as e:
@@ -10927,7 +10955,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     def _forecast_refills_pack(self) -> bool:
         """(#892) Will today's remaining forecast put back what a morning window
         takes? Conservative on purpose: an unknown forecast is False."""
-        _fd = getattr(getattr(self, "_forecast_reader", None), "forecast_data", None)
+        _fd = available_forecast(self)
         remaining = getattr(_fd, "forecast_remaining_today_kwh", None)
         cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
         if remaining is None or cap <= 0:
@@ -11110,8 +11138,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             if (getattr(_bv, "state", "open") == "held" and _until is not None
                     and now < _until < sunset):
                 sunset = _until
-            _fd = getattr(getattr(self, "_forecast_reader", None),
-                          "forecast_data", None)
+            _fd = available_forecast(self)
             day_kwh = getattr(_fd, "forecast_today_kwh", None)
             if day_kwh is None:
                 day_kwh = getattr(_fd, "forecast_remaining_today_kwh", None)
@@ -12075,9 +12102,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # Solar gate for the unified discharge clamp (decide_battery):
             # below this much pure solar surplus the battery is off-limits
             # to the EV in any mode/time (0 = always allow).
-            battery_assist_min_surplus_w=float(
-                self.config.get("battery_assist_min_surplus", 1200)
-            ),
+            battery_assist_min_surplus_w=assist_min_surplus_w(self.config, role="ev"),
             # Buffer SoC = the self-consumption reserve floor. Below it the
             # battery is off-limits to the EV in EVERY zone (the discharge
             # clamp keys on it so Zone 1/2 protect the battery regardless of
@@ -12580,12 +12605,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._evaluate_day_window(scheduler, power, energy, now)
             return
 
-        # (#819) Re-apply the chosen source each cycle so changing it on
-        # the card takes effect without reloading the entry. Idempotent
-        # when unchanged, so this is a dict lookup on a normal cycle.
-        self._forecast_reader.set_preferred_source(
-            self.config.get("solar_forecast_source"))
-        forecast = self._forecast_reader.read_forecast()
+        # (arch audit, one reader per fact) The forecast the cycle already
+        # read, through the same helper the plan and the ledgers use. A
+        # second read here answered "offline" on a blip while the plan read
+        # the last good forecast, so the scheduler and the plan disagreed on
+        # the sun. A stale or yesterday's forecast reads as none.
+        forecast = available_forecast(self) or ForecastData()
         # Rolling horizon: evaluations after midnight plan for
         # *today's* solar day; the evening evaluation plans for tomorrow.
         forecast_tomorrow = 0.0
@@ -12599,10 +12624,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if plans_today
                 else forecast.forecast_tomorrow_kwh
             )
-        forecast_age = 0.0
-        if hasattr(forecast, "last_update") and forecast.last_update:
-            forecast_age = (now - forecast.last_update).total_seconds() / 3600
-
         correction = self._forecast_tracker.correction_factor
 
         # (#1377) The same span as the forecast above: the plan day. The
@@ -12667,7 +12688,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             tariff_provider=self._tariff_provider,
             correction_factor=correction,
             forecast_available=forecast.available,
-            forecast_age_hours=forecast_age,
             current_price=current_price,
             floor_soc=_floor_soc,
             bridge_slots=_bridge,
@@ -13901,8 +13921,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         #    flat and the plain #759 deadband applies — never worse than
         #    before, which is also how a frozen counter (#681) degrades.
         try:
-            _fd = getattr(getattr(self, "_forecast_reader", None),
-                          "forecast_data", None)
+            _fd = available_forecast(self)
             # (#1068) the SAME helper the day slots read — the anchor
             # watches what the plan reads.
             _rem = plan_day_remaining_kwh(self)
@@ -14302,8 +14321,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # The refill day's promise — dampened, first call wins. After
             # the tick, because the night→day flip happens inside it.
             try:
-                fc = self._cycle_forecast
-                if fc.available:
+                fc = available_forecast(self)
+                if fc is not None:
                     tr.set_forecast_kwh(float(
                         self._forecast_tracker.apply_dampening(
                             fc.forecast_today_kwh)))
@@ -14426,8 +14445,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if day_end <= day_start:
             return None
         try:
-            _fd = getattr(getattr(self, "_forecast_reader", None),
-                          "forecast_data", None)
+            _fd = available_forecast(self)
             day_kwh = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
         except Exception:  # noqa: BLE001 — no forecast, dark preview
             day_kwh = 0.0
@@ -15730,8 +15748,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             try:
                 from .arbitrage import arbitrage_advice
                 try:
-                    _fd2 = getattr(getattr(self, "_forecast_reader", None),
-                                   "forecast_data", None)
+                    _fd2 = available_forecast(self)
                     _tom = float(getattr(
                         _fd2, "forecast_tomorrow_kwh", 0.0) or 0.0)
                 except Exception:  # noqa: BLE001 — no forecast, no cap
@@ -15751,10 +15768,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     max_discharge_w=max_discharge_w,
                     round_trip_efficiency=float(self.config.get(
                         "battery_roundtrip_efficiency", 0.92) or 0.92),
-                    # No flow surface yet — an options-dict override until
-                    # the mode ships for real (post-1.8).
-                    cycle_cost_per_kwh=float(self.config.get(
-                        "battery_cycle_cost_per_kwh", 0.05) or 0.05),
+                    # (arch audit) the scheduler's own wear per stored kWh:
+                    # one setting, one break-even for advice and live.
+                    cycle_cost_per_kwh=_wear_per_kwh(scheduler, self.config),
                     tomorrow_free_kwh=_tomorrow_free,
                 )
                 _iso = lambda rows: [  # noqa: E731 — local shape adapter
@@ -17355,8 +17371,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Forecast (dampened solar remaining today).
         forecast_remaining = 0.0
         try:
-            forecast = self._cycle_forecast
-            if forecast.available:
+            forecast = available_forecast(self)
+            if forecast is not None:
                 forecast_remaining = self._forecast_tracker.apply_dampening(
                     forecast.forecast_remaining_today_kwh
                 )
@@ -17638,8 +17654,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # probe's whole design.
             expected_w = 0.0
             try:
-                forecast = self._cycle_forecast
-                if forecast.available:
+                forecast = available_forecast(self)
+                if forecast is not None:
                     expected_w = float(forecast.power_now_w)
             except Exception:  # noqa: BLE001
                 expected_w = 0.0
@@ -18025,9 +18041,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 "battery_assist_max_power",
                 self.config.get("super_charger_power", 4500),
             ),
-            battery_assist_min_surplus_w=self.config.get(
-                "battery_assist_min_surplus", 1200
-            ),
+            battery_assist_min_surplus_w=assist_min_surplus_w(self.config, role="ev"),
             min_power_floor_w=min_power_floor_w,
             override_max_w=override_max_w,
         )

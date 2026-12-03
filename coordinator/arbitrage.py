@@ -53,6 +53,14 @@ class ArbitrageAdvice:
     max_buy_price: Optional[float] = None
 
 
+#: (arch audit) The margin a buy-and-sell cycle must clear per stored kWh,
+#: on top of wear, before the advice recommends it. Wear is the battery's
+#: cost (the scheduler's ``battery_cycle_cost``); this is the advice's own
+#: bar. 0.05 is the threshold users saw before, when a hidden 0.05 wear key
+#: did both jobs.
+ADVICE_MIN_MARGIN_PER_KWH = 0.05
+
+
 def _no(reason: str) -> ArbitrageAdvice:
     return ArbitrageAdvice(opportunity=False, charge_kwh=0.0,
                            est_profit=0.0, reason=reason)
@@ -63,7 +71,7 @@ def arbitrage_advice(slots, *, soc_kwh: float, capacity_kwh: float,
                      round_trip_efficiency: float,
                      cycle_cost_per_kwh: float,
                      tomorrow_free_kwh: float = 0.0,
-                     min_margin: float = 0.0) -> ArbitrageAdvice:
+                     min_margin: float = None) -> ArbitrageAdvice:
     """Greedy, deterministic, explainable — the house discipline.
 
     Pair the most valuable discharge hours with the cheapest EARLIER
@@ -75,6 +83,8 @@ def arbitrage_advice(slots, *, soc_kwh: float, capacity_kwh: float,
     """
     eta = max(0.01, min(1.0, float(round_trip_efficiency)))
     wear = max(0.0, float(cycle_cost_per_kwh))
+    if min_margin is None:
+        min_margin = ADVICE_MIN_MARGIN_PER_KWH
 
     # A surplus slot (cap_override marks it) is the sun banking itself —
     # excluded from BOTH sides: not a buy, and its home draw is 0 anyway.

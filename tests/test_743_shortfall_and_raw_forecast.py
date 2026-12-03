@@ -107,9 +107,11 @@ class _GrantStub:
         self._sensor_reader = SimpleNamespace(
             detect_export_limit_entity=lambda _a: None,
         )
-        self._cycle_forecast = SimpleNamespace(
+        _fc = SimpleNamespace(
             available=True, power_now_w=power_now_w,
         )
+        # (arch audit) the cycle reads the forecast through available_forecast()
+        self._forecast_reader = SimpleNamespace(forecast_data=_fc)
         self._forecast_tracker = SimpleNamespace(
             apply_dampening=lambda kw: kw * dampening,
         )

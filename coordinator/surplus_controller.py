@@ -672,11 +672,12 @@ def build_battery_tier_context(
     from ..consts.core import (
         DEFAULT_BATTERY_ASSIST_MAX_POWER as _DEF_ASSIST,
         DEFAULT_BATTERY_BUFFER_SOC as _DEF_BUFFER,
-        DEFAULT_BATTERY_ASSIST_MIN_SURPLUS as _DEF_GATE,
     )
     buffer_soc = float(config.get("battery_buffer_soc", _DEF_BUFFER) or _DEF_BUFFER)
     reserve_soc = float(config.get("battery_priority_soc", 30) or 30)
-    solar_gate = float(config.get("battery_assist_min_surplus", _DEF_GATE) or _DEF_GATE)
+    # (arch audit) the one read; a load reads a saved 0 as the default
+    from .charger_types import assist_gate_open, assist_min_surplus_w
+    solar_gate = assist_min_surplus_w(config, role="load")
     # (#885/#878) The SAME effective floor the EV side uses — one function,
     # so the two consumers cannot disagree about how deep the pack may go.
     from .flow_calculator import _effective_assist_floor
@@ -687,7 +688,7 @@ def build_battery_tier_context(
     # must leave zero here, not a negative budget that reads as a credit.
     remaining = max(0.0, cap - max(0.0, float(assist_committed_w or 0.0)))
     above_floor = battery_soc is not None and battery_soc > effective_floor
-    assist_budget = remaining if (above_floor and true_surplus_w >= solar_gate) else 0.0
+    assist_budget = remaining if (above_floor and assist_gate_open(true_surplus_w, solar_gate)) else 0.0
     above_battery = (
         remaining
         if (above_floor and true_surplus_w + max(0.0, float(reclaim_w or 0.0))

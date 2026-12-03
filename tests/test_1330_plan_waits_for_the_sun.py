@@ -117,7 +117,7 @@ def _plan_at(monkeypatch, hour, dev, *, tariff=None, tm=None, sun_kwh=None,
     fake.time_manager = tm or _SunTime()
     fake._tariff_provider = tariff or _MiddayAndNightCheap()
     if sun_kwh is not None:
-        fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+        fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
             forecast_remaining_today_kwh=sun_kwh))
     fixed = _t(hour, day=day)
     monkeypatch.setattr(coord_mod.dt_util, "now", lambda *a, **k: fixed)

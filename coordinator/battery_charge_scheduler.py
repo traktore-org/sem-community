@@ -128,6 +128,42 @@ def _num(value, default: float) -> float:
         return float(default)
 
 
+#: (arch audit) How old a forecast may be before SEM stops using it.
+STALE_FORECAST_HOURS_DEFAULT = 6
+
+
+def stale_forecast_hours(config) -> float:
+    """(arch audit) THE read of ``battery_stale_forecast_hours``: the
+    scheduler's own staleness setting, also the age limit of the last good
+    forecast in ``available_forecast()`` — past it every reader sees none."""
+    raw = (config or {}).get("battery_stale_forecast_hours")
+    try:
+        return float(raw) if raw not in (None, "") and float(raw) > 0 \
+            else STALE_FORECAST_HOURS_DEFAULT
+    except (TypeError, ValueError):
+        return STALE_FORECAST_HOURS_DEFAULT
+
+
+def _half_cycle_cost(config) -> float:
+    """(arch audit) THE read of the battery wear setting (per half cycle).
+    ``battery_cycle_cost`` is the setting; an old ``battery_cycle_cost_per_kwh``
+    (per stored kWh, read only by the arbitrage advice) is carried over as
+    half of it, so nothing a user saved is lost."""
+    raw = config.get("battery_cycle_cost")
+    if raw is None or raw == "":
+        legacy = config.get("battery_cycle_cost_per_kwh")
+        if legacy is None or legacy == "":
+            return 0.0
+        try:
+            return max(0.0, float(legacy)) / 2
+        except (TypeError, ValueError):
+            return 0.0
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 @dataclass
 class SchedulerConfig:
     """Configuration for the battery charge scheduler."""
@@ -153,6 +189,13 @@ class SchedulerConfig:
     # NOT_PROFITABLE). New configs get 0.02 suggested in the form
     # (config_flow), where the value is visible before it applies.
     battery_cycle_cost: float = 0.0  # Cost per kWh throughput (half-cycle)
+
+    @property
+    def wear_per_kwh(self) -> float:
+        """(arch audit) THE wear cost of one stored kWh: a charge and a
+        discharge, two half cycles. The break-evens and the arbitrage advice
+        all read it here."""
+        return float(self.battery_cycle_cost or 0.0) * 2
 
     # Scheduling parameters
     trigger_hour: int = 21  # Hour the nightly planning window opens (0-23)
@@ -180,7 +223,6 @@ class SchedulerConfig:
 
     # Forecast fallback
     forecast_fallback_soc: float = 70.0  # Target SOC when forecast unavailable
-    stale_forecast_hours: int = 6  # Hours before forecast considered stale
     pessimism_weight: float = 0.3  # 0.0 = trust forecast, 1.0 = full pessimistic
 
     # Re-plan triggers
@@ -229,7 +271,7 @@ class SchedulerConfig:
             battery_min_soc=config.get("battery_min_soc", 5.0),
             battery_max_charge_power_w=config.get("battery_max_charge_power_w", 5000.0),
             roundtrip_efficiency=config.get("battery_roundtrip_efficiency", 0.92),
-            battery_cycle_cost=config.get("battery_cycle_cost", 0.0),
+            battery_cycle_cost=_half_cycle_cost(config),
             # int(float()) coercion is load-bearing (#493): the
             # options-flow NumberSelector stores floats (21.0) and
             # datetime.replace(hour=21.0) raises TypeError — killing the
@@ -247,7 +289,6 @@ class SchedulerConfig:
             forecast_confidence=config.get("battery_forecast_confidence", 0.8),
             max_target_soc=config.get("battery_max_target_soc", 95.0),
             forecast_fallback_soc=config.get("battery_forecast_fallback_soc", 70.0),
-            stale_forecast_hours=config.get("battery_stale_forecast_hours", 6),
             pessimism_weight=config.get("battery_pessimism_weight", 0.3),
             replan_soc_deviation_pct=config.get("battery_replan_soc_deviation", 5.0),
             replan_on_ev_change=config.get("battery_replan_on_ev_change", True),
@@ -358,7 +399,6 @@ class BatteryChargeScheduler:
         tariff_provider=None,
         correction_factor: float = 1.0,
         forecast_available: bool = True,
-        forecast_age_hours: float = 0.0,
         current_price: float = 0.0,
         floor_soc: float = 0.0,
         bridge_slots: Optional[List[Tuple[Optional[float], float]]] = None,
@@ -375,7 +415,6 @@ class BatteryChargeScheduler:
             tariff_provider: Optional DynamicTariffProvider for cheapest-hour scheduling
             correction_factor: Forecast correction factor from ForecastTracker
             forecast_available: Whether a solar forecast is available
-            forecast_age_hours: How old the forecast is (hours since last update)
             current_price: Current electricity price (for negative tariff detection)
             floor_soc: The floor the plan reports (reserve / end of discharge)
             bridge_slots: (price, kWh) per hour from the window's end until
@@ -462,14 +501,13 @@ class BatteryChargeScheduler:
             expected_consumption_kwh,
             correction_factor,
             forecast_available,
-            forecast_age_hours,
         )
 
         # Calculate energy deficit
         deficit_kwh = expected_consumption_kwh - effective_forecast
         _LOGGER.debug(
             "Battery scheduler evaluation: consumption=%.1f kWh, forecast=%.1f kWh "
-            "(raw=%.1f, correction=%.2f, confidence=%.0f%%, available=%s, age=%.1fh), "
+            "(raw=%.1f, correction=%.2f, confidence=%.0f%%, available=%s), "
             "deficit=%.1f kWh",
             expected_consumption_kwh,
             effective_forecast,
@@ -477,7 +515,6 @@ class BatteryChargeScheduler:
             correction_factor,
             self._config.forecast_confidence * 100,
             forecast_available,
-            forecast_age_hours,
             deficit_kwh,
         )
 
@@ -534,7 +571,7 @@ class BatteryChargeScheduler:
         # Break-even check: is grid charging profitable?
         # Include battery degradation cost: charge must save more than it wears
         effective_charge_cost = off_peak_rate / self._config.roundtrip_efficiency
-        cycle_cost = self._config.battery_cycle_cost * 2  # Full cycle = 2x half-cycle
+        cycle_cost = self._config.wear_per_kwh  # Full cycle = 2x half-cycle
         total_charge_cost = effective_charge_cost + cycle_cost
 
         if total_charge_cost >= peak_rate:
@@ -625,7 +662,7 @@ class BatteryChargeScheduler:
         price: ``p / efficiency + wear < peak_rate`` holds exactly when
         ``p < (peak_rate - wear) x efficiency``. A grid hour at or above
         this price loses money on every kWh it stores."""
-        wear = self._config.battery_cycle_cost * 2
+        wear = self._config.wear_per_kwh
         return float((peak_rate - wear) * self._config.roundtrip_efficiency)
 
     def _bridge_kwh(self, slots, off_peak_rate: Optional[float]) -> float:
@@ -645,7 +682,7 @@ class BatteryChargeScheduler:
         """What one stored kWh costs at ``off_peak_rate``: the round trip
         and the wear. An hour priced above it is one a charge beats."""
         return (off_peak_rate / self._config.roundtrip_efficiency
-                + self._config.battery_cycle_cost * 2)
+                + self._config.wear_per_kwh)
 
     def evaluate_arbitrage(
         self,
@@ -730,7 +767,7 @@ class BatteryChargeScheduler:
             )
         recharge_cost = (
             float(import_forecast_min) / cfg.roundtrip_efficiency
-            + cfg.battery_cycle_cost * 2
+            + cfg.wear_per_kwh
         )
         if export_rate <= recharge_cost:
             return _v(
@@ -763,13 +800,13 @@ class BatteryChargeScheduler:
         expected_consumption_kwh: float,
         correction_factor: float,
         forecast_available: bool,
-        forecast_age_hours: float,
     ) -> float:
-        """3-tier forecast fallback strategy.
+        """Forecast fallback strategy.
 
-        Tier 1 (primary): Fresh forecast available — apply correction + confidence + pessimism
-        Tier 2 (degraded): Forecast stale (>6h old) — use it but increase pessimism
-        Tier 3 (offline): No forecast — charge conservatively to fallback SOC
+        Fresh forecast available — apply correction + confidence + pessimism.
+        No forecast — charge conservatively to fallback SOC. (arch audit) A
+        stale forecast is no forecast: ``available_forecast()`` drops it past
+        ``stale_forecast_hours``, so no "stale but used" step remains.
         """
         conf = self._config
 
@@ -781,19 +818,6 @@ class BatteryChargeScheduler:
                 "Battery scheduler: no forecast available, using conservative fallback"
             )
             return 0.0
-
-        if forecast_age_hours > conf.stale_forecast_hours:
-            # Tier 2: Stale forecast — trust it less (double pessimism weight)
-            pessimism = min(1.0, conf.pessimism_weight * 2)
-            effective = forecast_tomorrow_kwh * correction_factor * (1.0 - pessimism) * conf.forecast_confidence
-            _LOGGER.info(
-                "Battery scheduler: stale forecast (%.1fh old), using degraded "
-                "confidence: %.1f kWh effective (raw=%.1f)",
-                forecast_age_hours,
-                effective,
-                forecast_tomorrow_kwh,
-            )
-            return effective
 
         # Tier 1: Fresh forecast — apply standard correction + pessimism blend
         # pessimism_weight 0.3 means: 70% forecast + 30% pessimistic (lower) estimate
