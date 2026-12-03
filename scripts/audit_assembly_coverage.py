@@ -93,8 +93,13 @@ def scan(root: pathlib.Path) -> list[tuple[int, str, list[str], int]]:
     Every file under ``tests/`` counts, not just ``test_*.py``:
     ``scenario_harness.py`` drives real coordinator methods.
     """
-    tree = ast.parse((root / "coordinator" / "coordinator.py").read_text())
-    spans, calls = _methods_and_calls(tree)
+    # (#1463) coordinator.py and the mixins split out of it are one class.
+    spans, calls = {}, {}
+    for part in ("coordinator.py", "energy_plan_assembly.py", "analytics_cycle.py"):
+        tree = ast.parse((root / "coordinator" / part).read_text())
+        part_spans, part_calls = _methods_and_calls(tree)
+        spans.update(part_spans)
+        calls.update(part_calls)
 
     blob = {p.name: p.read_text() for p in sorted((root / "tests").glob("*.py"))}
     roots: dict[str, list[str]] = {}

@@ -110,7 +110,7 @@ DECLARED: dict[str, str] = {
         "None, so a fresh coordinator sweeps once its first window is up "
         "(#1140); the sweep IS the answer for a Repair whose owner is gone, "
         "and an owner still here clears its own on its first verdict (#933)",
-    "coordinator/coordinator.py::SEMCoordinator._update_analytics_phases":
+    "coordinator/analytics_cycle.py::AnalyticsCycleMixin._update_analytics_phases":  # (#1463) moved
         "the relay and hot-water Repairs raise or clear on the current state "
         "every cycle; the memo only gates the once-per-lifetime orphan sweep",
     "coordinator/forecast_reader.py::ForecastReader._clear_no_forecast_repair":

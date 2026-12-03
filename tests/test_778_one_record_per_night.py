@@ -25,6 +25,7 @@ from custom_components.solar_energy_management.coordinator.measured_capacity imp
     expected_overnight_need,
     measured_capacity,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 
 def _night(date, drain, *, soc_start=90.0, soc_morning=60.0, trainable=True):
@@ -178,9 +179,7 @@ class TestTheProgressCountIsTheGateCount:
         assert expected_overnight_need(recs) is None
 
     def test_the_coordinator_publishes_the_usable_count(self):
-        from pathlib import Path
-        src = (Path(__file__).resolve().parent.parent
-               / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         assert '"nights_sealed": len(sealed)' not in src, (
             "the card still publishes the raw record count, which over-states "
             "progress toward a gate that counts distinct trainable nights")

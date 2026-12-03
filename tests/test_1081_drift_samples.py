@@ -23,6 +23,7 @@ from custom_components.solar_energy_management.features.device_registry import (
 from custom_components.solar_energy_management.tests.test_1081_preheat import (
     NOW, _learned, _tank,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 H0 = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
 
@@ -246,6 +247,7 @@ def test_no_planner_module_reads_the_rows():
             readers.append(p.relative_to(root).as_posix())
     assert set(readers) <= {
         "devices/base.py", "coordinator/drift_store.py",
-        "features/device_registry.py", "coordinator/coordinator.py"}
-    coord = (root / "coordinator" / "coordinator.py").read_text()
+        "features/device_registry.py", "coordinator/coordinator.py",
+        "coordinator/energy_plan_assembly.py"}  # (#1463) the plan tick records rows, as in coordinator.py before
+    coord = coordinator_source()
     assert "._drift_rows" not in coord and ".drift_summary" not in coord

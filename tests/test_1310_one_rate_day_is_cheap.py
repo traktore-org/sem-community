@@ -20,6 +20,8 @@ packer keep the day rule.
 """
 from __future__ import annotations
 
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
+
 import ast
 import textwrap
 from datetime import datetime, time, timedelta
@@ -467,13 +469,13 @@ class TestTheGuard:
     COORD = ROOT / "coordinator/coordinator.py"
 
     def test_every_published_builder_gets_the_rate_word(self):
-        src = self.COORD.read_text()
+        src = coordinator_source()
         assert len([c for n in ("build_day_slots", "tomorrow_preview")
                     for c in _calls(ast.parse(src), n)]) >= 3
         assert _gate_fed_builders(src) == []
 
     def test_every_stamped_slot_gets_the_rate_word(self):
-        src = self.COORD.read_text()
+        src = coordinator_source()
         assert list(_calls(ast.parse(src), "LedgerSlot"))
         assert _gate_fed_slots(src) == []
 

@@ -11,6 +11,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator.forecast_tracker import (
     ForecastTracker,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _NOW = ("custom_components.solar_energy_management.coordinator."
         "forecast_tracker.dt_util.now")
@@ -119,9 +120,7 @@ def test_both_day_readers_go_through_the_one_helper():
     """No second derivation: the slot builder and the signature both read
     the remaining via ``_plan_day_remaining_kwh`` (AST)."""
     import ast
-    from pathlib import Path
-    src = (Path(__file__).resolve().parents[1] / "coordinator"
-           / "coordinator.py").read_text()
+    src = coordinator_source()
     tree = ast.parse(src)
     fns = {n.name: n for n in ast.walk(tree)
            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
@@ -169,9 +168,7 @@ def test_the_775_branch_uses_it_only_under_the_flag():
     ``if intraday_forecast_on(self)``; its ``else`` restores the outgoing
     plan exactly as before (AST)."""
     import ast
-    from pathlib import Path
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "coordinator"
-                      / "coordinator.py").read_text())
+    tree = ast.parse(coordinator_source())
 
     def _calls(node, name):
         return any(isinstance(n, ast.Call)

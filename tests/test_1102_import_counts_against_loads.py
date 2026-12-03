@@ -27,6 +27,8 @@ cycle. It is now offered ``remaining`` alone.
 """
 from __future__ import annotations
 
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
+
 import ast
 from datetime import date
 from pathlib import Path
@@ -570,7 +572,7 @@ class TestCoordinatorWiringGuard:
     load ranked above a charger whenever the car imports)."""
 
     def setup_method(self):
-        self.tree = ast.parse(_COORD.read_text(encoding="utf-8"))
+        self.tree = ast.parse(coordinator_source())
 
     def _calls(self, name):
         return [n for n in ast.walk(self.tree)

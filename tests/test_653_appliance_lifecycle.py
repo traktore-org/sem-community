@@ -31,6 +31,7 @@ import pytest
 from custom_components.solar_energy_management.devices.appliance_scheduler import (
     ApplianceScheduler,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -68,7 +69,7 @@ class TestTheCycleTicksTheScheduler653:
         below can all pass while nothing runs the tick, which is precisely
         the state this issue found. Something has to assert the EDGE.
         """
-        src = (_ROOT / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         assert "self._tick_appliance_scheduler()" in src, (
             "the appliance scheduler tick is no longer called from the "
             "coordinator cycle — #653 regressed"
@@ -79,7 +80,7 @@ class TestTheCycleTicksTheScheduler653:
         """Order matters: a run that completed this cycle must have
         released its claim before the surplus controller allocates, or the
         phantom allocation survives one more cycle every time."""
-        src = (_ROOT / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         tick = src.index("self._tick_appliance_scheduler()")
         allocate = src.index("allocation = await self._surplus_controller.update(")
         assert tick < allocate
