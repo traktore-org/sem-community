@@ -66,7 +66,8 @@ The next 24 hours as one timeline.
 - The price line shows cheap and dear hours, in 15-minute steps if your tariff
   has them. The scale starts just below the cheapest price, so small steps show.
   The labels give the real prices.
-- The sun forecast is a curve.
+- The sun forecast is a curve. Its label shows what your panels made today and
+  the forecast, each with its own word.
 - Blocks show planned runs. Solid blocks are running. Dashed blocks are planned.
   Tap a block for its reason.
 - **Show timeline per device** opens one lane per charger and load.
