@@ -151,3 +151,103 @@ class TestTheWouldHistoryStaysOutOfLive:
         asyncio.run(AB.actuate_battery(_charge(3000), ad, observer=True))
         assert ad.last_intent is BatteryIntent.LIMIT_DISCHARGE
         assert ad.last_discharge_limit_w == 2000.0
+
+
+class _Shared(_Recording):
+    """Two of these on one limit entity: the adapter base holds back the
+    write of a battery whose limit another one writes (#1178)."""
+
+    def __init__(self, sent: list) -> None:
+        super().__init__()
+        self.sent = sent
+
+    async def command_limit_discharge(self, watts: float) -> None:
+        if self._limit_writer is None:
+            self.sent.append(("limit_discharge", float(watts)))
+            self._last_discharge_limit_w = float(watts)
+        self._last_intent = BatteryIntent.LIMIT_DISCHARGE
+
+
+def _limit_for(bid, w):
+    return BatteryDecision(battery_id=bid, intent=BatteryIntent.LIMIT_DISCHARGE,
+                           discharge_limit_w=float(w), reason=f"car {bid}")
+
+
+@pytest.mark.unit
+class TestASharedLimitHasOneWriterInWatchOnly:
+    def _cycle(self, observer, monkeypatch):
+        from custom_components.solar_energy_management.coordinator import (
+            battery_shared_limit as SL,
+        )
+        rows_seen: list = []
+
+        def _rec(log, decision, *, value_w=None, observer=False, verb=None):
+            if observer:
+                rows_seen.append((decision.battery_id, float(value_w)))
+        monkeypatch.setattr(AB, "record_battery", _rec)
+        sent: list = []
+        a, b = _Shared(sent), _Shared(sent)
+        rows = [("a", a, _limit_for("a", 2000)), ("b", b, _limit_for("b", 1000))]
+
+        async def _send(decision, adapter):
+            await AB.actuate_battery(decision, adapter, observer=observer)
+        asyncio.run(SL.actuate_batteries(rows, _send, observer=observer))
+        return sent, rows_seen
+
+    def test_watch_only_sends_what_live_sends(self, monkeypatch):
+        live_sent, _ = self._cycle(False, monkeypatch)
+        _, would = self._cycle(True, monkeypatch)
+        assert [w for _i, w in live_sent] == [w for _b, w in would]
+        assert len(would) == 1                 # one write to the one entity
+
+
+@pytest.mark.unit
+class TestAYieldedLiveCycleDropsTheWouldHistory:
+    def test_it_is_gone_after_a_yielded_cycle(self, monkeypatch):
+        monkeypatch.setattr(AB, "record_battery", lambda *a, **k: None)
+        ad = _Recording()
+        asyncio.run(AB.actuate_battery(_limit(2000), ad, observer=True))
+        assert isinstance(getattr(ad, "_would_history", None), dict)
+        asyncio.run(AB.actuate_battery(_limit(1500), ad, observer=False,
+                                       yielded=True))
+        assert getattr(ad, "_would_history", None) is None
+        assert ad.sent == []
+
+
+@pytest.mark.unit
+class TestTheStandingRowKeepsItsOwnReason:
+    def test_a_held_raise_shows_the_charge_in_force(self, monkeypatch):
+        monkeypatch.setattr(AB, "record_battery", lambda *a, **k: None)
+        shown: list = []
+
+        class _Ctl:
+            def publish_observer_decision(self, **kw):
+                shown.append((kw["action"], kw["power_w"], kw["reason"]))
+
+        ad = _Recording()
+        asyncio.run(AB.actuate_battery(_stop(), ad, observer=True,
+                                       controller=_Ctl()))
+        asyncio.run(AB.actuate_battery(_stop(), ad, observer=True,
+                                       controller=_Ctl()))
+        # the repeat sends nothing; the stop in force is shown with ITS reason
+        assert shown[-1] == ("stop_force_charge", 0.0, "no room")
+
+    def test_a_held_charge_never_borrows_the_new_reason(self, monkeypatch):
+        monkeypatch.setattr(AB, "record_battery", lambda *a, **k: None)
+        shown: list = []
+
+        class _Ctl:
+            def publish_observer_decision(self, **kw):
+                shown.append((kw["action"], kw["reason"], kw.get("reason_code")))
+
+        ad = _Recording()
+        asyncio.run(AB.actuate_battery(_stop(), ad, observer=True,
+                                       controller=_Ctl()))
+        slow = BatteryDecision(battery_id="b1", intent=BatteryIntent.FORCE_CHARGE,
+                               charge_power_w=250.0, target_soc=90.0,
+                               room_capped=True, reason="room again",
+                               reason_code="charge_capped")
+        asyncio.run(AB.actuate_battery(slow, ad, observer=True, controller=_Ctl()))
+        # held after the stop: the row is the stop, with the stop's reason
+        assert shown[-1][0] == "stop_force_charge"
+        assert shown[-1][1] == "no room"

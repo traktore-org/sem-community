@@ -319,7 +319,10 @@ what the battery should do; they need the history of what was SENT, which
 only this layer has. Watch-only runs the same steps on its own copy of
 that history (the would-history, `_would_view`) and withholds only the
 write, so its WOULD row is the command live would send, cycle by cycle; a
-live cycle drops the copy, so a switch never carries it into live. One
+live cycle drops the copy (a yielded one too), so a switch never carries
+it into live. A row that sends nothing shows the command in force with its
+own reason. Two batteries on one limit entity get the same one-writer
+election in watch-only as live (`_would_batteries`). One
 write sits outside the adapters on purpose:
 `restore_discharge_limit_on_startup` lifts a stale limit after a restart,
 also for a battery SEM no longer runs (no adapter left); it checks
