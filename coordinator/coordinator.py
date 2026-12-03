@@ -2756,11 +2756,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
            won't fix it. Revert that attempt and latch off rather than flip
            on every 3-min window for the rest of the day.
         """
-        energy_in = power.solar_power + power.grid_import_power + power.battery_discharge_power
-        # FLEET-READ: energy balance — needs fleet total EV draw because
-        # home_consumption is computed from the whole-house energy in/out.
-        energy_out = power.ev_power + power.grid_export_power + power.battery_charge_power
-        raw_balance = energy_in - energy_out
+        # (arch audit) the one balance formula, on PowerReadings
+        raw_balance = power.balance_residual_w()
         if raw_balance < -500:
             # Guard 1 (#690): an explicit user decision is not a fault to heal.
             if getattr(self._sensor_reader, "grid_sign_user_override", False):

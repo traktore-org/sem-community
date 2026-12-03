@@ -267,15 +267,9 @@ class HealthCheck:
         """
         violations: list[str] = []
 
-        supply = power.solar_power + power.grid_import_power + power.battery_discharge_power
-        demand = (
-            power.home_consumption_power
-            # FLEET-READ: whole-house energy balance check — needs the
-            # fleet EV total to validate supply ≈ demand.
-            + power.ev_power
-            + power.grid_export_power
-            + power.battery_charge_power
-        )
+        # (arch audit) the one balance formula, on PowerReadings
+        supply, _out = power.balance_terms_w()
+        demand = power.home_consumption_power + _out
         imbalance = abs(supply - demand)
         tolerance = balance_tolerance_w(power)
 
