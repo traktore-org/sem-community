@@ -156,3 +156,14 @@ def test_a_removed_integration_goes_unavailable_after_the_limit(monkeypatch):
     assert reader.read_forecast().available is False
     assert reader.forecast_data.available is True       # still the last good
     assert coord_mod.available_forecast(_owner(reader), now=NOW) is None
+
+
+def test_a_forecast_read_yesterday_does_not_answer_for_today():
+    # Source gone at 23:30, now 00:30: under 6 h old, but its "today" and
+    # "remaining today" are yesterday's. No forecast rather than a wrong one.
+    tz = timezone.utc
+    now = datetime(2026, 12, 3, 0, 30, tzinfo=tz)
+    owner = _owner(_reader_read_at(datetime(2026, 12, 2, 23, 30, tzinfo=tz)))
+    assert coord_mod.available_forecast(owner, now=now) is None
+    same_day = _owner(_reader_read_at(datetime(2026, 12, 3, 0, 5, tzinfo=tz)))
+    assert coord_mod.available_forecast(same_day, now=now) is not None

@@ -716,7 +716,10 @@ def available_forecast(owner, now=None):
     no source, so a short blip gives every path the same sun. That last good
     forecast is used only while it is younger than the scheduler's
     ``stale_forecast_hours`` (default 6 h): past it — the integration removed
-    or dark — every reader (sensors, plan, live) sees no forecast."""
+    or dark — every reader (sensors, plan, live) sees no forecast. Nor one
+    read on an earlier local day: its "today" and "remaining today" are
+    yesterday's, so across midnight there is no forecast until a read
+    succeeds, never a wrong one."""
     _fd = getattr(getattr(owner, "_forecast_reader", None), "forecast_data", None)
     if getattr(_fd, "available", False) is not True:
         return None
@@ -724,11 +727,14 @@ def available_forecast(owner, now=None):
     if isinstance(read_at, datetime):
         from .battery_charge_scheduler import stale_forecast_hours
         limit_h = stale_forecast_hours(getattr(owner, "config", None) or {})
+        _now = now or dt_util.now()
         try:
-            age_s = ((now or dt_util.now()) - read_at).total_seconds()
-        except TypeError:               # naive vs aware: cannot judge the age
+            age_s = (_now - read_at).total_seconds()
+            other_day = (dt_util.as_local(read_at).date()
+                         != dt_util.as_local(_now).date())
+        except (TypeError, ValueError):  # naive vs aware: cannot judge the age
             return _fd
-        if age_s > limit_h * 3600.0:
+        if age_s > limit_h * 3600.0 or other_day:
             return None
     return _fd
 
@@ -12603,7 +12609,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # read, through the same helper the plan and the ledgers use. A
         # second read here answered "offline" on a blip while the plan read
         # the last good forecast, so the scheduler and the plan disagreed on
-        # the sun. A stale forecast still shows in ``forecast_age`` below.
+        # the sun. A stale or yesterday's forecast reads as none.
         forecast = available_forecast(self) or ForecastData()
         # Rolling horizon: evaluations after midnight plan for
         # *today's* solar day; the evening evaluation plans for tomorrow.
@@ -12618,10 +12624,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if plans_today
                 else forecast.forecast_tomorrow_kwh
             )
-        forecast_age = 0.0
-        if hasattr(forecast, "last_update") and forecast.last_update:
-            forecast_age = (now - forecast.last_update).total_seconds() / 3600
-
         correction = self._forecast_tracker.correction_factor
 
         # (#1377) The same span as the forecast above: the plan day. The
@@ -12686,7 +12688,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             tariff_provider=self._tariff_provider,
             correction_factor=correction,
             forecast_available=forecast.available,
-            forecast_age_hours=forecast_age,
             current_price=current_price,
             floor_soc=_floor_soc,
             bridge_slots=_bridge,

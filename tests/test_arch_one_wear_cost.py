@@ -78,3 +78,14 @@ def test_the_coordinator_passes_no_margin_of_its_own():
     # one default, in the advice module; the caller does not restate it
     src = inspect.getsource(coord_mod)
     assert "min_margin=" not in src
+
+
+def test_the_scheduler_has_no_stale_forecast_step():
+    # The age limit lives in available_forecast(); the scheduler's own
+    # "stale but used" step could never be reached and is gone.
+    from custom_components.solar_energy_management.coordinator import (
+        battery_charge_scheduler as bcs,
+    )
+    src = inspect.getsource(bcs.BatteryChargeScheduler)
+    assert "forecast_age_hours" not in src
+    assert not hasattr(bcs.SchedulerConfig(), "stale_forecast_hours")

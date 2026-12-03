@@ -223,7 +223,6 @@ class SchedulerConfig:
 
     # Forecast fallback
     forecast_fallback_soc: float = 70.0  # Target SOC when forecast unavailable
-    stale_forecast_hours: int = STALE_FORECAST_HOURS_DEFAULT  # Hours before forecast considered stale
     pessimism_weight: float = 0.3  # 0.0 = trust forecast, 1.0 = full pessimistic
 
     # Re-plan triggers
@@ -290,7 +289,6 @@ class SchedulerConfig:
             forecast_confidence=config.get("battery_forecast_confidence", 0.8),
             max_target_soc=config.get("battery_max_target_soc", 95.0),
             forecast_fallback_soc=config.get("battery_forecast_fallback_soc", 70.0),
-            stale_forecast_hours=stale_forecast_hours(config),
             pessimism_weight=config.get("battery_pessimism_weight", 0.3),
             replan_soc_deviation_pct=config.get("battery_replan_soc_deviation", 5.0),
             replan_on_ev_change=config.get("battery_replan_on_ev_change", True),
@@ -401,7 +399,6 @@ class BatteryChargeScheduler:
         tariff_provider=None,
         correction_factor: float = 1.0,
         forecast_available: bool = True,
-        forecast_age_hours: float = 0.0,
         current_price: float = 0.0,
         floor_soc: float = 0.0,
         bridge_slots: Optional[List[Tuple[Optional[float], float]]] = None,
@@ -418,7 +415,6 @@ class BatteryChargeScheduler:
             tariff_provider: Optional DynamicTariffProvider for cheapest-hour scheduling
             correction_factor: Forecast correction factor from ForecastTracker
             forecast_available: Whether a solar forecast is available
-            forecast_age_hours: How old the forecast is (hours since last update)
             current_price: Current electricity price (for negative tariff detection)
             floor_soc: The floor the plan reports (reserve / end of discharge)
             bridge_slots: (price, kWh) per hour from the window's end until
@@ -505,14 +501,13 @@ class BatteryChargeScheduler:
             expected_consumption_kwh,
             correction_factor,
             forecast_available,
-            forecast_age_hours,
         )
 
         # Calculate energy deficit
         deficit_kwh = expected_consumption_kwh - effective_forecast
         _LOGGER.debug(
             "Battery scheduler evaluation: consumption=%.1f kWh, forecast=%.1f kWh "
-            "(raw=%.1f, correction=%.2f, confidence=%.0f%%, available=%s, age=%.1fh), "
+            "(raw=%.1f, correction=%.2f, confidence=%.0f%%, available=%s), "
             "deficit=%.1f kWh",
             expected_consumption_kwh,
             effective_forecast,
@@ -520,7 +515,6 @@ class BatteryChargeScheduler:
             correction_factor,
             self._config.forecast_confidence * 100,
             forecast_available,
-            forecast_age_hours,
             deficit_kwh,
         )
 
@@ -806,13 +800,13 @@ class BatteryChargeScheduler:
         expected_consumption_kwh: float,
         correction_factor: float,
         forecast_available: bool,
-        forecast_age_hours: float,
     ) -> float:
-        """3-tier forecast fallback strategy.
+        """Forecast fallback strategy.
 
-        Tier 1 (primary): Fresh forecast available — apply correction + confidence + pessimism
-        Tier 2 (degraded): Forecast stale (>6h old) — use it but increase pessimism
-        Tier 3 (offline): No forecast — charge conservatively to fallback SOC
+        Fresh forecast available — apply correction + confidence + pessimism.
+        No forecast — charge conservatively to fallback SOC. (arch audit) A
+        stale forecast is no forecast: ``available_forecast()`` drops it past
+        ``stale_forecast_hours``, so no "stale but used" step remains.
         """
         conf = self._config
 
@@ -824,19 +818,6 @@ class BatteryChargeScheduler:
                 "Battery scheduler: no forecast available, using conservative fallback"
             )
             return 0.0
-
-        if forecast_age_hours > conf.stale_forecast_hours:
-            # Tier 2: Stale forecast — trust it less (double pessimism weight)
-            pessimism = min(1.0, conf.pessimism_weight * 2)
-            effective = forecast_tomorrow_kwh * correction_factor * (1.0 - pessimism) * conf.forecast_confidence
-            _LOGGER.info(
-                "Battery scheduler: stale forecast (%.1fh old), using degraded "
-                "confidence: %.1f kWh effective (raw=%.1f)",
-                forecast_age_hours,
-                effective,
-                forecast_tomorrow_kwh,
-            )
-            return effective
 
         # Tier 1: Fresh forecast — apply standard correction + pessimism blend
         # pessimism_weight 0.3 means: 70% forecast + 30% pessimistic (lower) estimate

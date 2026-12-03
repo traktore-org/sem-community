@@ -569,7 +569,6 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
         peak_rate=peak,
         correction_factor=1.0,
         forecast_available=forecast is not None,
-        forecast_age_hours=0.0,
         # A negative price is answered hour by hour
         # (``negative_price_decision``): the evening's one price must not
         # stand for the whole night.
