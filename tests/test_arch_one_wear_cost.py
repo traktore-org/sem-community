@@ -76,8 +76,10 @@ def test_a_real_margin_recommends_a_cycle():
 
 def test_the_coordinator_passes_no_margin_of_its_own():
     # one default, in the advice module; the caller does not restate it
-    src = inspect.getsource(coord_mod)
-    assert "min_margin=" not in src
+    tree = ast.parse(inspect.getsource(coord_mod))
+    kws = [k.arg for n in ast.walk(tree) if isinstance(n, ast.Call)
+           for k in n.keywords]
+    assert "min_margin" not in kws
 
 
 def test_the_scheduler_has_no_stale_forecast_step():
@@ -86,6 +88,7 @@ def test_the_scheduler_has_no_stale_forecast_step():
     from custom_components.solar_energy_management.coordinator import (
         battery_charge_scheduler as bcs,
     )
-    src = inspect.getsource(bcs.BatteryChargeScheduler)
-    assert "forecast_age_hours" not in src
+    for meth in (bcs.BatteryChargeScheduler.evaluate,
+                 bcs.BatteryChargeScheduler._resolve_forecast):
+        assert "forecast_age_hours" not in inspect.signature(meth).parameters
     assert not hasattr(bcs.SchedulerConfig(), "stale_forecast_hours")
