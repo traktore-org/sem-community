@@ -40,10 +40,28 @@ LAYOUTS = Path(os.environ.get("SEM_REPLAY_LAYOUTS",
 PKG = "custom_components/solar_energy_management"
 
 
+def _prune_old_layouts(keep: Path, max_age_days: float = 2.0) -> None:
+    """One folder per worktree path is created and was never removed: 122
+    copies (13 GB) filled sem-dev's disk on 03.12.2026 and broke a gate run.
+    Drop layout folders untouched for max_age_days; never the one in use."""
+    import shutil
+    import time
+    if not LAYOUTS.is_dir():
+        return
+    cutoff = time.time() - max_age_days * 86400
+    for d in LAYOUTS.iterdir():
+        try:
+            if d.is_dir() and d != keep and d.stat().st_mtime < cutoff:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def layout(tree: Path, name: str) -> Path:
     # one folder per tree: two replays of different branches never share
     import hashlib
     root = LAYOUTS / f"{name}-{hashlib.sha1(str(tree).encode()).hexdigest()[:8]}"
+    _prune_old_layouts(keep=root)
     dst = root / PKG
     dst.mkdir(parents=True, exist_ok=True)
     subprocess.run(["rsync", "-a", "--delete", "--exclude=.git", "--exclude=node_modules",
