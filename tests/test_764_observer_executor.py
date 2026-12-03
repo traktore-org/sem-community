@@ -279,7 +279,9 @@ class TestTheBatterySeamCuts:
             _bdec(intent=BatteryIntent.LIMIT_DISCHARGE,
                   discharge_limit_w=800.0, reason="EV night protection"),
             _battery_adapter(), observer=True, controller=sc)
-        assert sc.observer_decisions["battery:b1"]["power_w"] == 800.0
+        # (arch audit 3A) the limit live would send: 800 W rounded UP to the
+        # 250 W step (#900), not the raw figure
+        assert sc.observer_decisions["battery:b1"]["power_w"] == 1000.0
 
     async def test_the_event_fires_on_the_edge_only(self):
         sc = _sc()

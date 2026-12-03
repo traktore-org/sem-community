@@ -316,8 +316,11 @@ quantising, its lower and follow dwells and the pack-floor hold (#900,
 #1066, #1173, #1179), and the capped charge's raise / restart dwell (#1069,
 #1439). Each is about how often a register is written (#538), not about
 what the battery should do; they need the history of what was SENT, which
-only this layer has. Watch-only sends nothing, so its WOULD row is the
-verdict itself. One write sits outside the adapters on purpose:
+only this layer has. Watch-only runs the same steps on its own copy of
+that history (the would-history, `_would_view`) and withholds only the
+write, so its WOULD row is the command live would send, cycle by cycle; a
+live cycle drops the copy, so a switch never carries it into live. One
+write sits outside the adapters on purpose:
 `restore_discharge_limit_on_startup` lifts a stale limit after a restart,
 also for a battery SEM no longer runs (no adapter left); it checks
 watch-only and the yield before it writes, like the seam.
