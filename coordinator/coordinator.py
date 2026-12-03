@@ -706,13 +706,31 @@ def intraday_forecast_on(owner) -> bool:
         CONF_INTRADAY_FORECAST, DEFAULT_INTRADAY_FORECAST))
 
 
-def available_forecast(owner):
+def available_forecast(owner, now=None):
     """(#1362) The owner's forecast data when the reader has a forecast,
     else None. Availability lives on the DATA (``ForecastData.available``):
     ``ForecastReader`` itself has no ``available``, so a read of it there
-    answered "no forecast" on every real install."""
+    answered "no forecast" on every real install.
+
+    (arch audit) The reader keeps its last good forecast when a read finds
+    no source, so a short blip gives every path the same sun. That last good
+    forecast is used only while it is younger than the scheduler's
+    ``stale_forecast_hours`` (default 6 h): past it — the integration removed
+    or dark — every reader (sensors, plan, live) sees no forecast."""
     _fd = getattr(getattr(owner, "_forecast_reader", None), "forecast_data", None)
-    return _fd if getattr(_fd, "available", False) is True else None
+    if getattr(_fd, "available", False) is not True:
+        return None
+    read_at = getattr(_fd, "last_update", None)
+    if isinstance(read_at, datetime):
+        from .battery_charge_scheduler import stale_forecast_hours
+        limit_h = stale_forecast_hours(getattr(owner, "config", None) or {})
+        try:
+            age_s = ((now or dt_util.now()) - read_at).total_seconds()
+        except TypeError:               # naive vs aware: cannot judge the age
+            return _fd
+        if age_s > limit_h * 3600.0:
+            return None
+    return _fd
 
 
 def _wear_per_kwh(scheduler, config) -> float:

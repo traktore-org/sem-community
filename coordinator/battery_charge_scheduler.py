@@ -128,6 +128,22 @@ def _num(value, default: float) -> float:
         return float(default)
 
 
+#: (arch audit) How old a forecast may be before SEM stops using it.
+STALE_FORECAST_HOURS_DEFAULT = 6
+
+
+def stale_forecast_hours(config) -> float:
+    """(arch audit) THE read of ``battery_stale_forecast_hours``: the
+    scheduler's own staleness setting, also the age limit of the last good
+    forecast in ``available_forecast()`` — past it every reader sees none."""
+    raw = (config or {}).get("battery_stale_forecast_hours")
+    try:
+        return float(raw) if raw not in (None, "") and float(raw) > 0 \
+            else STALE_FORECAST_HOURS_DEFAULT
+    except (TypeError, ValueError):
+        return STALE_FORECAST_HOURS_DEFAULT
+
+
 def _half_cycle_cost(config) -> float:
     """(arch audit) THE read of the battery wear setting (per half cycle).
     ``battery_cycle_cost`` is the setting; an old ``battery_cycle_cost_per_kwh``
@@ -207,7 +223,7 @@ class SchedulerConfig:
 
     # Forecast fallback
     forecast_fallback_soc: float = 70.0  # Target SOC when forecast unavailable
-    stale_forecast_hours: int = 6  # Hours before forecast considered stale
+    stale_forecast_hours: int = STALE_FORECAST_HOURS_DEFAULT  # Hours before forecast considered stale
     pessimism_weight: float = 0.3  # 0.0 = trust forecast, 1.0 = full pessimistic
 
     # Re-plan triggers
@@ -274,7 +290,7 @@ class SchedulerConfig:
             forecast_confidence=config.get("battery_forecast_confidence", 0.8),
             max_target_soc=config.get("battery_max_target_soc", 95.0),
             forecast_fallback_soc=config.get("battery_forecast_fallback_soc", 70.0),
-            stale_forecast_hours=config.get("battery_stale_forecast_hours", 6),
+            stale_forecast_hours=stale_forecast_hours(config),
             pessimism_weight=config.get("battery_pessimism_weight", 0.3),
             replan_soc_deviation_pct=config.get("battery_replan_soc_deviation", 5.0),
             replan_on_ev_change=config.get("battery_replan_on_ev_change", True),

@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
-- 🐛 **The plan and the battery scheduler read the same sun** (#1461). A short forecast gap no longer splits them.
-- 🐛 **Battery advice now uses the scheduler's wear cost** (#1461), not a hidden 0.05 per kWh. Unset means no wear cost.
+- 🐛 **The plan and the battery scheduler read the same sun** (#1461). A short forecast gap keeps the last forecast, for up to 6 h.
+- 🐛 **Battery advice uses the scheduler's wear cost** (#1461). It still needs 0.05 per kWh margin before it suggests a cycle.
 
 - 🐛 **Two chargers share the sun by their priority again** (#1459). The flow split read a priority nothing ever set.
 - 🐛 **One battery with a dark level no longer makes the other battery count as dark** (#1459).

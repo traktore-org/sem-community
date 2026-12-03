@@ -104,3 +104,55 @@ def test_no_production_file_reads_the_forecast_around_the_helper():
                 continue
             bad.append(f"{rel}:{node.lineno}")
     assert bad == [], bad
+
+
+# ── the last good forecast has an age limit ──────────────────────────
+from datetime import datetime, timedelta, timezone
+
+from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (
+    stale_forecast_hours,
+)
+from custom_components.solar_energy_management.coordinator.forecast_reader import (
+    ForecastData, ForecastReader,
+)
+
+NOW = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+
+def _reader_read_at(at):
+    r = ForecastReader.__new__(ForecastReader)
+    r._last_data = ForecastData(available=True, source="open_meteo",
+                                forecast_remaining_today_kwh=8.0,
+                                last_update=at)
+    return r
+
+
+def test_the_age_limit_is_the_schedulers_stale_forecast_setting():
+    assert stale_forecast_hours({}) == 6
+    assert stale_forecast_hours({"battery_stale_forecast_hours": 2}) == 2
+
+
+def test_a_blip_of_a_few_minutes_keeps_the_last_good_forecast():
+    owner = _owner(_reader_read_at(NOW - timedelta(minutes=5)))
+    fd = coord_mod.available_forecast(owner, now=NOW)
+    assert fd is not None and fd.forecast_remaining_today_kwh == 8.0
+
+
+def test_dark_past_the_limit_is_no_forecast_for_every_reader():
+    owner = _owner(_reader_read_at(NOW - timedelta(hours=6, minutes=1)))
+    assert coord_mod.available_forecast(owner, now=NOW) is None
+    owner.config = {"battery_stale_forecast_hours": 8}
+    assert coord_mod.available_forecast(owner, now=NOW) is not None
+
+
+def test_a_removed_integration_goes_unavailable_after_the_limit(monkeypatch):
+    # The reader keeps its last good data when no source answers; the age
+    # limit is what turns a removed integration into "no forecast".
+    reader = _reader_read_at(NOW - timedelta(hours=7))
+    reader._source = None
+    reader._last_unit_conversion_count = 0
+    reader._last_read_path = ""
+    monkeypatch.setattr(ForecastReader, "detect_source", lambda self: None)
+    assert reader.read_forecast().available is False
+    assert reader.forecast_data.available is True       # still the last good
+    assert coord_mod.available_forecast(_owner(reader), now=NOW) is None
