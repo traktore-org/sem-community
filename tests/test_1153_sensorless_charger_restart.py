@@ -295,7 +295,7 @@ class TestTheSessionIsNotEndedOnAnUnknown:
 
     def test_the_coordinator_passes_the_plug_test(self):
         from .ast_contracts import call_kwargs, calls
-        loop = SEMCoordinator._async_update_data
+        loop = SEMCoordinator._track_charger_sessions   # (#1462) the session loop
         assert calls(loop, "has_plug_sensor")
         per_charger = [kw for kw in call_kwargs(loop, "_update_session_tracking") if kw]
         assert per_charger and all("plug_known" in kw for kw in per_charger)

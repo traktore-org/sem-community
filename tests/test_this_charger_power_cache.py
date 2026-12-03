@@ -35,8 +35,8 @@ def _make_mixin(state_value=None, state_unit="W"):
 
     Provides ``self.hass.states.get(entity_id)`` returning a fake state
     with ``state`` and ``attributes`` so the legacy HA-read path works.
-    Provides ``_get_active_charger_config`` returning a config dict
-    pointing at the fake sensor.
+    Provides ``_charger_config_for`` returning a config dict pointing at
+    the fake sensor.
     """
     mx = EVControlMixin.__new__(EVControlMixin)
 
@@ -50,7 +50,8 @@ def _make_mixin(state_value=None, state_unit="W"):
         hass.states.get.return_value = state
     mx.hass = hass
 
-    mx._get_active_charger_config = MagicMock(
+    # (#1462) the read takes the row of the device it is given
+    mx._charger_config_for = MagicMock(
         return_value={"ev_charging_power_sensor": "sensor.fake_charger_power"},
     )
     mx._current_pcc = None
