@@ -51,8 +51,10 @@ def over_cap(source: str, caps: dict) -> dict:
 
 def test_the_driver_stages_and_steps_stay_under_their_caps():
     source = COORDINATOR.read_text(encoding="utf-8")
-    assert "async def _async_update_data" in source, "premise: the driver is here"
-    assert "def _charger_step_decide" in source, "premise: the steps are here"
+    names = {n.name for n in ast.walk(ast.parse(source))
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    assert {"_async_update_data", "_charger_step_decide"} <= names, (
+        "premise: the driver and the steps are in coordinator.py")
     over = over_cap(source, _caps())
     assert not over, (
         f"over the size cap (lines, cap): {over}. Cut the method into named "

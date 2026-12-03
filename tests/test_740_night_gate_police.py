@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -217,9 +216,10 @@ class TestTheGateCallsThePolice:
     its `continue` — the fix is structural, not a test-side emulation."""
 
     def test_the_night_gate_polices_before_continue(self):
-        src = Path(__file__).resolve().parent.parent.joinpath(
-            "coordinator", "coordinator.py",
-        ).read_text()
+        # (#1463) the gate is the ``_charger_step_night_gate`` step now; the
+        # cycle read with its steps inlined has the loop's ``continue`` back
+        from ._coordinator_source import cycle_source
+        src = cycle_source()
         gate = re.search(
             # (#1402) the gate asks ``_night_gate_skips``, which also sees a
             # one-off Start now
