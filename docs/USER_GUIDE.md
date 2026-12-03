@@ -645,6 +645,7 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
   Choose to yield (SEM writes nothing while the steering indicator is on) or
   to keep control and get a Repair when SEM sees writes it did not make.
   If you yield and pick no indicator, SEM always yields.
+  If your battery yields, the export guard writes nothing to the inverter too.
   The one exception to yielding: if a phase is over its limit and the phase guard
   enforces, SEM stops that charger. A charger that draws nothing is left
   alone. One whose power sensor is unavailable is stopped. SEM switches it
