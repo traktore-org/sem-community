@@ -127,6 +127,11 @@ async def _executed_during_a_cycle() -> set[str]:
 
     try:
         await run_cycle(WIRED, _sensors(6000, 2000, 1500, 100), sealed_nights())
+        # (#1463) …and one cycle with a charger. WIRED configures none, so
+        # ``if self._ev_devices:`` never fired here and the per-charger
+        # steps (decide, the owner's chain, act) were counted as "ran" only
+        # because their stage was entered. A real charger runs them.
+        await _one_charger_cycle()
     finally:
         # Restore unconditionally: a wrapped class leaking out of this
         # helper would follow every later test in the session.
@@ -136,6 +141,28 @@ async def _executed_during_a_cycle() -> set[str]:
             else:
                 delattr(cls, name)   # a mixin's method: inherit it again
     return seen
+
+
+async def _one_charger_cycle() -> None:
+    """One real cycle with one charger on sun, plugged in, sun to spare."""
+    from .cycle_rig import CycleRig
+    cid = "garage"
+    rig = CycleRig(config=dict(WIRED), chargers=[{
+        "id": cid, "name": cid, "ev_min_current": 6, "ev_max_current": 16,
+        "ev_phases": 3, "ev_voltage": 230,
+        "ev_current_control_entity": f"number.{cid}_current",
+        "ev_connected_sensor": f"binary_sensor.{cid}_connected",
+        "ev_power_sensor": f"sensor.{cid}_power",
+        "ev_charging_power_sensor": f"sensor.{cid}_power",
+        "charge_mode": "solar_only", "priority": 1,
+        "ev_target_type": "kwh", "daily_ev_target": 10,
+    }])
+    for eid, val in {**_sensors(9000, 4000, 0, 100, ev=0),
+                     f"binary_sensor.{cid}_connected": "on",
+                     f"sensor.{cid}_power": 0,
+                     f"number.{cid}_current": 6}.items():
+        rig.hass.states.set(eid, val)
+    await rig.coord._async_update_data()
 
 
 def _directly_called() -> set[str]:
@@ -186,6 +213,10 @@ async def test_the_main_cycle_and_what_it_drives_are_executed():
     that cycle drives. Thirteen test files mentioned it before #873; all of
     them via ``inspect.getsource``."""
     ran = await _executed_during_a_cycle()
+    for name in ("_charger_step_fleet_start", "_charger_step_targets",
+                 "_charger_step_decide", "_charger_step_owner_chain",
+                 "_charger_step_state", "_charger_step_act"):
+        assert name in ran, f"{name} did not execute during a charger cycle"
     for name in ("_async_update_data", "_update_analytics_phases",
                  "_update_ev_intelligence", "_build_charging_context",
                  "_build_system_status", "_record_forecast_horizons"):

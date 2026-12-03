@@ -814,8 +814,11 @@ keeps it that way). What still belongs in a module of its own:
 
 - Split (#1463): `_async_update_data` was the whole cycle in one method
   (2,888 lines). It is now a 77-line driver over 15 `_cycle_step_*`
-  methods (see "The cycle"). The largest steps, `_cycle_step_chargers`
-  (938 lines) and `_cycle_step_enrich_plan` (424), are the next cuts.
+  methods (see "The cycle"). The charger stage was cut next: 158 lines
+  over seven `_charger_step_*` steps. The largest stage left is
+  `_cycle_step_enrich_plan` (424). Size caps keep them cut
+  (`tests/test_1463_cycle_size_guard.py`: driver 120, stage 440, charger
+  step 220, shrink-only).
 - Moved out (#1463): the battery cycle (`_run_battery_pipeline`,
   `_finish_manual_battery_modes`, `_update_battery_session_tracking`) is
   `battery_cycle.py`; the charger work (`_build_charging_context`,
@@ -855,6 +858,22 @@ steps inlined back into one body give the same syntax tree as the old method.
 Structure tests read the cycle that way (`cycle_source()` in
 `tests/_coordinator_source.py`); `tests/test_1463_cycle_stages.py` pins the
 order and the driver's size.
+
+`_cycle_step_chargers` is itself a short loop over named steps, cut the same
+way (a pure move, the same syntax tree when inlined, #1463):
+
+| Step | Runs | What it does |
+|---|---|---|
+| `_charger_step_fleet_start` | once, before the loop | night targets, the fleet's shared budgets for this cycle, the charger order |
+| `_charger_step_night_gate` | per charger, before its context | True when this charger's mode opts it out of the night; it is still policed. The loop then `continue`s. |
+| `_charger_step_targets` | per charger, in `with pcc:` | SOC floor and ceiling, the night plan and its need |
+| `_charger_step_decide` | per charger, in `with pcc:` | adapter, reconciler, the view and `decide()` |
+| `_charger_step_owner_chain` | per charger, in `with pcc:` | the charger owner's chain: VPP pause, plan skip, stability, phase guard, phase sequencer |
+| `_charger_step_state` | per charger, in `with pcc:` | the shown strategy and state, night bookkeeping, the plan record |
+| `_charger_step_act` | per charger, in `with pcc:` | `actuate` through the reconciler and the books for what this charger takes |
+
+Every per-charger step is told its charger (`cid`); the context stays in the
+loop, so every step that ran inside `with pcc:` still does.
 
 ---
 

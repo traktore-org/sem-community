@@ -1,0 +1,1 @@
+# RATCHET-LOOSENED: #1463 to=19 — the charger stage split into per-charger steps (pure move, AST-identical when inlined): the decide step returns the imported ``actuate`` function, the stage hands it to the act step, which calls it. Still ONE call of ``actuate``; the two extra counts are the same name passed between steps, not a new caller.

@@ -189,6 +189,19 @@ and now lives on `ChargerDecision` (produced by `decide()`) via
 
 ---
 
+## The decide-and-act loop in steps (#1463)
+
+`_cycle_step_chargers` runs one loop over the chargers. Its body is named
+steps, each told which charger (`cid`) and handed the values it reads:
+`_charger_step_night_gate` (before the context; True = skip this charger),
+then inside `with pcc:` `_charger_step_targets`, `_charger_step_decide`,
+`_charger_step_owner_chain`, `_charger_step_state`, `_charger_step_act`.
+The context stays in the loop, so it still owns the swap for every step. A
+step never sets `_ev_device`, `_session_data`, `_last_ev_connected` or the
+plug flags on `power` itself (`tests/test_589_percharger_astguard.py`,
+`test_no_charger_step_swaps_host_fields_or_power_flags`). A new per-charger
+rule goes into the step it belongs to, not into the loop body.
+
 ## How to add a new per-charger field
 
 1. **Durable across cycles?** Add a field on `PerChargerState`. If

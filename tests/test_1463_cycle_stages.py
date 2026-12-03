@@ -16,6 +16,7 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
 )
 from custom_components.solar_energy_management.tests._coordinator_source import (
+    CHARGER_STEP_PREFIX,
     CYCLE_STAGE_PREFIX,
     _stage_call,
     cycle_source,
@@ -58,8 +59,9 @@ def _stmts(fn):
                 yield from block
 
 
-def _called_stages(fn) -> list:
-    return [name for stmt in _stmts(fn) if (name := _stage_call(stmt))]
+def _called_stages(fn, prefix=CYCLE_STAGE_PREFIX) -> list:
+    return [name for stmt in _stmts(fn)
+            if (name := _stage_call(stmt)) and name.startswith(prefix)]
 
 
 def test_the_driver_is_short():
@@ -113,9 +115,80 @@ def test_the_inlined_cycle_is_one_function_with_no_stage_calls():
     assert isinstance(tree, ast.AsyncFunctionDef)
     assert tree.name == "_async_update_data"
     assert not _called_stages(tree)
+    assert not _called_stages(tree, CHARGER_STEP_PREFIX)
     src = cycle_source()
     # reading order survives the inlining
     assert (src.index("read_power()") < src.index("calculate_power_flows(")
             < src.index("_track_charger_sessions(") < src.index("SEMData(")
             < src.index("sem_data.to_dict()")
             < src.index('result["plan_overrides"]'))
+
+
+#: (#1463) The charger stage's steps, in the order they run. The first runs
+#: once before the loop; the rest run once per charger, the night gate
+#: before the charger's context opens and the others inside it.
+CHARGER_STEPS = (
+    "_charger_step_fleet_start",
+    "_charger_step_night_gate",
+    "_charger_step_targets",
+    "_charger_step_decide",
+    "_charger_step_owner_chain",
+    "_charger_step_state",
+    "_charger_step_act",
+)
+IN_CONTEXT = CHARGER_STEPS[2:]
+
+
+def _charger_stage() -> ast.AsyncFunctionDef:
+    return ast.parse(textwrap.dedent(
+        inspect.getsource(SEMCoordinator._cycle_step_chargers))).body[0]
+
+
+def test_the_charger_stage_calls_every_step_once_in_order():
+    assert _called_stages(_charger_stage(), CHARGER_STEP_PREFIX) == list(CHARGER_STEPS)
+
+
+def test_every_charger_step_is_called_by_the_charger_stage_only():
+    defined = {name for name in dir(SEMCoordinator)
+               if name.startswith(CHARGER_STEP_PREFIX)}
+    assert defined == set(CHARGER_STEPS)
+    for name in dir(SEMCoordinator):
+        if name == "_cycle_step_chargers" or name.startswith("__"):
+            continue
+        member = getattr(SEMCoordinator, name, None)
+        if not inspect.isfunction(member):
+            continue
+        tree = ast.parse(textwrap.dedent(inspect.getsource(member))).body[0]
+        assert not _called_stages(tree, CHARGER_STEP_PREFIX), (
+            f"{name} calls a charger step")
+
+
+def test_the_per_charger_steps_run_inside_the_charger_context():
+    """Every step that ran in ``with pcc:`` before the split still does:
+    the context swaps in THIS charger's state (docs/MULTI_CHARGER.md)."""
+    loop = next(n for n in ast.walk(_charger_stage()) if isinstance(n, ast.For))
+    ctx = next(n for n in loop.body if isinstance(n, ast.With))
+    assert ast.unparse(ctx.items[0].context_expr) == "pcc"
+    assert _called_stages(ctx, CHARGER_STEP_PREFIX) == list(IN_CONTEXT)
+    gate = [n for n in loop.body if isinstance(n, ast.If)]
+    assert len(gate) == 1 and isinstance(gate[0].body[0], ast.Continue)
+    assert _stage_call(gate[0]) == "_charger_step_night_gate"
+
+
+def test_every_per_charger_step_is_told_which_charger():
+    """A per-charger step names its charger explicitly: it gets ``cid``."""
+    for name in CHARGER_STEPS[1:]:
+        args = [a.arg for a in ast.parse(textwrap.dedent(inspect.getsource(
+            getattr(SEMCoordinator, name)))).body[0].args.args]
+        assert "cid" in args, name
+
+
+def test_the_night_gate_answers_skip_or_go_only():
+    """The gate replaced a ``continue`` in the loop: it returns True where
+    the loop skipped this charger, False at its end, and nothing else."""
+    fn = ast.parse(textwrap.dedent(inspect.getsource(
+        SEMCoordinator._charger_step_night_gate))).body[0]
+    rets = sorted((n for n in ast.walk(fn) if isinstance(n, ast.Return)),
+                  key=lambda n: n.lineno)
+    assert [r.value.value for r in rets] == [True, False]
+    assert isinstance(fn.body[-1], ast.Return)

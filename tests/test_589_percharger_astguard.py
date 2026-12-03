@@ -147,6 +147,61 @@ def _loop_swaps(tree) -> list:
     return sorted(set(bad))
 
 
+def _swap_lines(scope) -> list:
+    """Lines in ``scope`` that assign a host one-charger field or a shared
+    plug flag on ``power``."""
+    bad = []
+    for node in ast.walk(scope):
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            targets = [node.target]
+        for t in targets:
+            for el in (t.elts if isinstance(t, ast.Tuple) else [t]):
+                if not isinstance(el, ast.Attribute):
+                    continue
+                base = el.value.id if isinstance(el.value, ast.Name) else ""
+                if base == "self" and el.attr in _SWAPPED_HOST:
+                    bad.append(el.lineno)
+                if base == "power" and el.attr in _SWAPPED_POWER:
+                    bad.append(el.lineno)
+    return bad
+
+
+def _charger_step_swaps(tree) -> list:
+    """(#1463) The charger stage's loop runs its ``_charger_step_*`` steps
+    one charger at a time, inside ``PerChargerContext`` — the one owner of
+    the swap. A step body is per-charger code outside the loop's own text,
+    so it is checked by name: no step may set the host's one-charger fields
+    or the shared plug flags itself."""
+    bad = []
+    for fn in ast.walk(tree):
+        if (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and fn.name.startswith("_charger_step_")):
+            bad += [f"{fn.name}:{ln}" for ln in _swap_lines(fn)]
+    return sorted(set(bad))
+
+
+def test_no_charger_step_swaps_host_fields_or_power_flags():
+    tree = ast.parse((_ROOT / "coordinator" / "coordinator.py").read_text())
+    names = {n.name for n in ast.walk(tree)
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    assert "_charger_step_targets" in names, "premise: the steps exist"
+    assert _charger_step_swaps(tree) == []
+
+
+def test_the_charger_step_guard_sees_a_seeded_swap():
+    seeded = (
+        "class C:\n"
+        "    async def _charger_step_targets(self, cid, power, ev_dev):\n"
+        "        self._ev_device = ev_dev\n"
+        "        power.ev_connected = True\n"
+    )
+    assert _charger_step_swaps(ast.parse(seeded)) == [
+        "_charger_step_targets:3", "_charger_step_targets:4"]
+
+
 def test_no_per_charger_loop_swaps_host_fields_or_power_flags():
     """(#1462) The session-tracking loop swapped ``_ev_device``,
     ``_session_data``, ``_last_ev_connected`` and ``power.ev_connected``
