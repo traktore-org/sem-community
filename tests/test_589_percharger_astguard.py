@@ -109,3 +109,61 @@ class TestSwapSurfaceLocked:
         }
         missing = _MIGRATED_FIELDS - fields
         assert not missing, f"PerChargerState is missing migrated field(s): {sorted(missing)}"
+
+
+# ── (#1462) no swap in the coordinator's per-charger loops either ─────────
+
+#: Host fields that hold ONE charger's state and the shared plug flags on
+#: the fleet ``power`` reading. A loop over the chargers must pass a
+#: charger's values in, never overwrite these for the length of one step.
+_SWAPPED_HOST = {"_ev_device", "_session_data", "_last_ev_connected"}
+_SWAPPED_POWER = {"ev_connected", "ev_charging"}
+
+
+def _loop_swaps(tree) -> list:
+    """Lines inside a ``for`` over ``…_ev_devices…`` that assign one of the
+    host's one-charger fields or the shared plug flags on ``power``."""
+    bad = []
+    for loop in ast.walk(tree):
+        if not isinstance(loop, (ast.For, ast.AsyncFor)):
+            continue
+        if "_ev_devices" not in ast.unparse(loop.iter):
+            continue
+        for node in ast.walk(loop):
+            targets = []
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+                targets = [node.target]
+            for t in targets:
+                for el in (t.elts if isinstance(t, ast.Tuple) else [t]):
+                    if not isinstance(el, ast.Attribute):
+                        continue
+                    base = el.value.id if isinstance(el.value, ast.Name) else ""
+                    if base == "self" and el.attr in _SWAPPED_HOST:
+                        bad.append(el.lineno)
+                    if base == "power" and el.attr in _SWAPPED_POWER:
+                        bad.append(el.lineno)
+    return sorted(set(bad))
+
+
+def test_no_per_charger_loop_swaps_host_fields_or_power_flags():
+    """(#1462) The session-tracking loop swapped ``_ev_device``,
+    ``_session_data``, ``_last_ev_connected`` and ``power.ev_connected``
+    with no ``finally``: an error mid-step left the fleet flags set to one
+    charger. Every loop over the chargers passes the values in instead."""
+    offenders = []
+    for path in (_ROOT / "coordinator").glob("*.py"):
+        for line in _loop_swaps(ast.parse(path.read_text())):
+            offenders.append(f"{path.name}:{line}")
+    assert offenders == [], offenders
+
+
+def test_the_loop_swap_guard_sees_a_seeded_swap():
+    seeded = (
+        "for cid, dev in self._ev_devices.items():\n"
+        "    saved = self._ev_device\n"
+        "    self._ev_device = dev\n"
+        "    power.ev_connected = True\n"
+    )
+    assert _loop_swaps(ast.parse(seeded)) == [3, 4]

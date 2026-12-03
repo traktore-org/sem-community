@@ -147,7 +147,15 @@ annotation at all — the lint only flags reads inside `ev_control.py`.
 `coordinator/per_charger_context.py` ([source](../coordinator/per_charger_context.py)):
 
 The #589 swap retirement (v1.7.5) **deleted the snapshot/restore
-mechanism entirely.** Per-charger state now lives in exactly two places:
+mechanism entirely.** (#1462) The last swap outside the context — session
+tracking's save-and-restore of `_ev_device`, `_session_data`,
+`_last_ev_connected` and the shared `power.ev_connected` — is gone too:
+the loop passes THIS charger's device, session, last plug state and plug
+answer into `_update_session_tracking` and stores what comes back.
+`tests/test_589_percharger_astguard.py` fails on any assignment to those
+host fields or plug flags inside a loop over `_ev_devices`. A single
+charger runs the same loop as a fleet of one; the separate single-charger
+pipeline is deleted. Per-charger state now lives in exactly two places:
 
 1. **Durable fields** — on `PerChargerState`, one instance per charger in
    `coord._pcc_store[cid]`, held by the active context **by reference**:

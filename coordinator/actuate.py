@@ -17,6 +17,7 @@ sensor readings beyond what's on the :class:`ChargerPower` argument.
 """
 from __future__ import annotations
 
+from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import time
 
@@ -175,7 +176,7 @@ async def _actuate(
         # not hold it. The send seam lets only this cycle's stop through; the
         # failsafe stays unarmed, so the other party's session is not ended.
         decision = rewrite(decision, reason_code=RC.CHARGER_PHASE_STOP,
-                           safety_stop=True, source="phase_guard", klass=1)
+                           safety_stop=True, source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY)
     # (#1420) The guard's lower current instead of the stop: the decision
     # goes out as it is — the reconciler writes the current only (no
     # session, no switch), and the ledger owes it back like the stop.
