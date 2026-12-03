@@ -128,6 +128,26 @@ def _num(value, default: float) -> float:
         return float(default)
 
 
+def _half_cycle_cost(config) -> float:
+    """(arch audit) THE read of the battery wear setting (per half cycle).
+    ``battery_cycle_cost`` is the setting; an old ``battery_cycle_cost_per_kwh``
+    (per stored kWh, read only by the arbitrage advice) is carried over as
+    half of it, so nothing a user saved is lost."""
+    raw = config.get("battery_cycle_cost")
+    if raw is None or raw == "":
+        legacy = config.get("battery_cycle_cost_per_kwh")
+        if legacy is None or legacy == "":
+            return 0.0
+        try:
+            return max(0.0, float(legacy)) / 2
+        except (TypeError, ValueError):
+            return 0.0
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 @dataclass
 class SchedulerConfig:
     """Configuration for the battery charge scheduler."""
@@ -153,6 +173,13 @@ class SchedulerConfig:
     # NOT_PROFITABLE). New configs get 0.02 suggested in the form
     # (config_flow), where the value is visible before it applies.
     battery_cycle_cost: float = 0.0  # Cost per kWh throughput (half-cycle)
+
+    @property
+    def wear_per_kwh(self) -> float:
+        """(arch audit) THE wear cost of one stored kWh: a charge and a
+        discharge, two half cycles. The break-evens and the arbitrage advice
+        all read it here."""
+        return float(self.battery_cycle_cost or 0.0) * 2
 
     # Scheduling parameters
     trigger_hour: int = 21  # Hour the nightly planning window opens (0-23)
@@ -229,7 +256,7 @@ class SchedulerConfig:
             battery_min_soc=config.get("battery_min_soc", 5.0),
             battery_max_charge_power_w=config.get("battery_max_charge_power_w", 5000.0),
             roundtrip_efficiency=config.get("battery_roundtrip_efficiency", 0.92),
-            battery_cycle_cost=config.get("battery_cycle_cost", 0.0),
+            battery_cycle_cost=_half_cycle_cost(config),
             # int(float()) coercion is load-bearing (#493): the
             # options-flow NumberSelector stores floats (21.0) and
             # datetime.replace(hour=21.0) raises TypeError — killing the
@@ -534,7 +561,7 @@ class BatteryChargeScheduler:
         # Break-even check: is grid charging profitable?
         # Include battery degradation cost: charge must save more than it wears
         effective_charge_cost = off_peak_rate / self._config.roundtrip_efficiency
-        cycle_cost = self._config.battery_cycle_cost * 2  # Full cycle = 2x half-cycle
+        cycle_cost = self._config.wear_per_kwh  # Full cycle = 2x half-cycle
         total_charge_cost = effective_charge_cost + cycle_cost
 
         if total_charge_cost >= peak_rate:
@@ -625,7 +652,7 @@ class BatteryChargeScheduler:
         price: ``p / efficiency + wear < peak_rate`` holds exactly when
         ``p < (peak_rate - wear) x efficiency``. A grid hour at or above
         this price loses money on every kWh it stores."""
-        wear = self._config.battery_cycle_cost * 2
+        wear = self._config.wear_per_kwh
         return float((peak_rate - wear) * self._config.roundtrip_efficiency)
 
     def _bridge_kwh(self, slots, off_peak_rate: Optional[float]) -> float:
@@ -645,7 +672,7 @@ class BatteryChargeScheduler:
         """What one stored kWh costs at ``off_peak_rate``: the round trip
         and the wear. An hour priced above it is one a charge beats."""
         return (off_peak_rate / self._config.roundtrip_efficiency
-                + self._config.battery_cycle_cost * 2)
+                + self._config.wear_per_kwh)
 
     def evaluate_arbitrage(
         self,
@@ -730,7 +757,7 @@ class BatteryChargeScheduler:
             )
         recharge_cost = (
             float(import_forecast_min) / cfg.roundtrip_efficiency
-            + cfg.battery_cycle_cost * 2
+            + cfg.wear_per_kwh
         )
         if export_rate <= recharge_cost:
             return _v(

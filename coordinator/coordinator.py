@@ -715,6 +715,16 @@ def available_forecast(owner):
     return _fd if getattr(_fd, "available", False) is True else None
 
 
+def _wear_per_kwh(scheduler, config) -> float:
+    """(arch audit) The battery's wear per stored kWh, from the scheduler's
+    own config when it has one, else read from the options the same way."""
+    from .battery_charge_scheduler import SchedulerConfig
+    cfg = getattr(scheduler, "_config", None)
+    if isinstance(cfg, SchedulerConfig):
+        return cfg.wear_per_kwh
+    return SchedulerConfig.from_config(config or {}).wear_per_kwh
+
+
 def plan_day_remaining_kwh(owner) -> float:
     """(#1068) What the plan's day slots believe is left today.
 
@@ -15724,10 +15734,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     max_discharge_w=max_discharge_w,
                     round_trip_efficiency=float(self.config.get(
                         "battery_roundtrip_efficiency", 0.92) or 0.92),
-                    # No flow surface yet — an options-dict override until
-                    # the mode ships for real (post-1.8).
-                    cycle_cost_per_kwh=float(self.config.get(
-                        "battery_cycle_cost_per_kwh", 0.05) or 0.05),
+                    # (arch audit) the scheduler's own wear per stored kWh:
+                    # one setting, one break-even for advice and live.
+                    cycle_cost_per_kwh=_wear_per_kwh(scheduler, self.config),
                     tomorrow_free_kwh=_tomorrow_free,
                 )
                 _iso = lambda rows: [  # noqa: E731 — local shape adapter
