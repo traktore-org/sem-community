@@ -184,7 +184,10 @@ async def test_a_legacy_plug_goes_out_through_the_one_seam():
 
 from custom_components.solar_energy_management.features.load_management import (  # noqa: E402
     LoadManagementCoordinator,
+    charger_owned,
     charger_owned_targets,
+    forget_charger_owned,
+    publish_charger_owned,
 )
 
 
@@ -204,7 +207,40 @@ def _fence_lm():
     return lm
 
 
+def _wallbox(hass):
+    """The charger as setup builds it: a real device with its own fields."""
+    wb = CurrentControlDevice(
+        hass=hass, device_id="wb", name="Wallbox", priority=5, min_current=6,
+        max_current=16, phases=3, voltage=230.0,
+        current_entity_id="number.wb_current",
+        power_entity_id="sensor.wb_power")
+    wb.is_charger = True
+    wb.start_stop_entity = "switch.wb_charging"
+    wb.start_service = "wallbox.resume"
+    wb.charge_mode_entity = "select.wb_mode"
+    wb.stop_entity = "button.wb_stop"
+    wb.energy_entity_id = "number.wb_energy_target"
+    return wb
+
+
+#: the charger's settings row, as setup reads it: its phase switch lives
+#: only here, never on the device
+_WB_ROW = {"ev_phase_switch_entity": "switch.wb_phases",
+           "ev_charger_service": "keba.set_current"}
+
+
+def _setup_chargers(hass, *devices, entry_id="e1", row=None):
+    """What setup does where it builds the chargers (load management or not)."""
+    from custom_components.solar_energy_management.features.load_management import (
+        charger_wiring_targets,
+    )
+    cfg = _WB_ROW if row is None else row
+    return publish_charger_owned(hass, entry_id, devices,
+                                 extra=charger_wiring_targets(cfg.get))
+
+
 async def _register(lm):
+    _setup_chargers(lm.hass, _wallbox(lm.hass))
     return await lm.register_ev_charger(
         current_control_entity="number.wb_current",
         power_entity="sensor.wb_power",
@@ -212,7 +248,6 @@ async def _register(lm):
         start_stop_entity="switch.wb_charging",
         start_stop_service="wallbox.resume",
         charge_mode_entity="select.wb_mode",
-        owned_targets=["switch.wb_phases", "number.wb_failsafe"],
     )
 
 
@@ -221,13 +256,16 @@ async def _register(lm):
     ("select", "select_option", {"entity_id": "select.wb_mode", "option": "x"}),
     ("wallbox", "resume", {}),
     ("switch", "turn_off", {"entity_id": "switch.wb_phases"}),
-    ("number", "set_value", {"entity_id": "number.wb_failsafe", "value": 0}),
+    ("button", "press", {"entity_id": "button.wb_stop"}),
+    ("number", "set_value", {"entity_id": "number.wb_energy_target", "value": 0}),
+    ("keba", "set_current", {"current": 6}),
     ("switch", "turn_off", {"entity_id": ["switch.pool", "switch.wb_charging"]}),
 ])
 async def test_the_load_manager_writes_no_charger_target(domain, service, data):
     """The fence used to claim the switch/power/service/start_stop/status
     entity only: the charge-mode select, the start/stop service, the phase
-    switch and the failsafe passed, and a list of entities passed too."""
+    switch, the stop button and the energy target passed, and a list of
+    entities passed too."""
     lm = _fence_lm()
     assert await _register(lm) is True
     assert await lm._send("pool", domain, service, data) is False
@@ -253,7 +291,7 @@ async def test_a_surplus_load_writes_no_charger_target_through_send():
 async def test_the_charger_still_writes_its_own_targets():
     lm = _fence_lm()
     assert await _register(lm) is True
-    wb = _charger(lm.hass, charge_mode_entity="select.wb_mode")
+    wb = _charger(lm.hass)
     assert await wb.send("select", "select_option",
                          {"entity_id": "select.wb_mode", "option": "x"}) is True
 
@@ -449,42 +487,22 @@ async def test_a_load_driven_by_amperes_is_fenced_like_any_load():
 
 
 def _charger(hass, **extra):
-    wb = CurrentControlDevice(
-        hass=hass, device_id="wb", name="Wallbox", priority=5, min_current=6,
-        max_current=16, phases=3, voltage=230.0,
-        current_entity_id="number.wb_current")
-    wb.is_charger = True          # what setup marks on the device it builds
+    wb = _wallbox(hass)
     for k, v in extra.items():
         setattr(wb, k, v)
     return wb
 
 
-def test_a_charger_may_not_open_a_door_lock():
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    wb = _charger(hass, start_stop_entity="lock.wb_cable")
-    assert asyncio.run(wb.send("lock", "unlock",
-                               {"entity_id": "lock.front_door"})) is False
-    assert asyncio.run(wb.send("lock", "unlock", {})) is False
-    hass.services.async_call.assert_not_awaited()
-
-
-def test_a_charger_may_use_a_lock_its_own_config_names():
-    """The only lock a charger writes is one its own settings name (here its
-    start/stop entity); read by id from the device, never by domain."""
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    wb = _charger(hass, start_stop_entity="lock.wb_cable")
-    assert asyncio.run(wb.send("lock", "unlock",
-                               {"entity_id": "lock.wb_cable"})) is True
-
-
-def test_a_charger_with_no_cable_lock_writes_no_lock():
+@pytest.mark.parametrize("payload", [
+    {"entity_id": "lock.front_door"}, {"entity_id": "lock.wb_cable"}, {}])
+def test_a_charger_writes_no_lock(payload):
+    """No charger setting names a lock, so the old "cable lock" exception
+    never fired; a lock is refused for a charger like for any device."""
     hass = MagicMock()
     hass.services.async_call = AsyncMock()
     wb = _charger(hass)
-    assert asyncio.run(wb.send("lock", "unlock",
-                               {"entity_id": "lock.wb_cable"})) is False
+    assert asyncio.run(wb.send("lock", "unlock", payload)) is False
+    hass.services.async_call.assert_not_awaited()
 
 
 def _orphan(hass, entity):
@@ -517,6 +535,8 @@ async def test_the_shed_ledger_restore_asks_the_load_rules(entity, monkeypatch):
     rec = _orphan(hass, entity)
     await rec._one("x", rec.ledger.records["x"])
     hass.services.async_call.assert_not_awaited()
+    # a refused write is not a restore: the record stays
+    rec.ledger.async_drop.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -530,3 +550,61 @@ async def test_the_shed_ledger_still_restores_an_ordinary_plug(monkeypatch):
     rec = _orphan(hass, "switch.pool")
     await rec._one("x", rec.ledger.records["x"])
     hass.services.async_call.assert_awaited_once()
+
+
+# -- Review round 2: the fence holds with load management off ----------------
+
+@pytest.mark.asyncio
+async def test_with_load_management_off_a_load_cannot_write_the_wallbox():
+    """The set used to be published by the load manager only: with load
+    management off it was empty, and nothing was fenced."""
+    hass = MagicMock()
+    hass.data = {}
+    hass.services.async_call = AsyncMock()
+    _setup_chargers(hass, _wallbox(hass))          # no load manager at all
+    load = _banded_load(hass)
+    assert await load.send("switch", "turn_off",
+                           {"entity_id": "switch.wb_charging"}) is False
+    assert await load.send("select", "select_option",
+                           {"entity_id": "select.wb_mode", "option": "x"}) is False
+    hass.services.async_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_with_load_management_off_the_ledger_restores_no_charger_entity(
+        monkeypatch):
+    from custom_components.solar_energy_management.features import shed_ledger
+    hass = MagicMock()
+    hass.data = {}
+    hass.services.async_call = AsyncMock()
+    _setup_chargers(hass, _wallbox(hass))
+    monkeypatch.setattr(shed_ledger, "resolve", lambda rec, state: (
+        shed_ledger.RESTORE, ("switch", "turn_on",
+                              {"entity_id": "switch.wb_charging"})))
+    rec = _orphan(hass, "switch.wb_charging")
+    await rec._one("x", rec.ledger.records["x"])
+    hass.services.async_call.assert_not_awaited()
+    rec.ledger.async_drop.assert_not_awaited()
+
+
+def test_a_charger_added_or_removed_updates_the_set():
+    """Adding or removing a charger reloads the entry; setup publishes the
+    set again, whole, and unload forgets it."""
+    hass = MagicMock()
+    hass.data = {}
+    wb = _wallbox(hass)
+    second = CurrentControlDevice(
+        hass=hass, device_id="go", name="go-e", priority=5, min_current=6,
+        max_current=16, phases=3, voltage=230.0,
+        current_entity_id="number.go_current")
+    second.is_charger = True
+    _setup_chargers(hass, wb)
+    assert "number.go_current" not in charger_owned(hass)
+    assert "switch.wb_phases" in charger_owned(hass)        # from its settings
+    _setup_chargers(hass, wb, second)                       # added
+    assert "number.go_current" in charger_owned(hass)
+    _setup_chargers(hass, second, row={})                   # first removed
+    assert "switch.wb_charging" not in charger_owned(hass)
+    assert "number.go_current" in charger_owned(hass)
+    forget_charger_owned(hass, "e1")                        # unloaded
+    assert charger_owned(hass) == frozenset()

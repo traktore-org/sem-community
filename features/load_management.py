@@ -202,10 +202,11 @@ def repair_ladder(
 
 
 #: (#1460) Per hass: ``{entry_id: frozenset}`` of every entity and service a
-#: registered charger owns. Published by the load manager when a charger
-#: registers, read by ``ControllableDevice.send()`` so a surplus load is fenced
-#: the same way as a load-manager row. Its own key, so code that treats
-#: ``hass.data[DOMAIN]`` values as coordinators is unaffected.
+#: charger owns. Published by setup where it builds the chargers
+#: (``publish_charger_owned``), with load management on or off; read by the
+#: load manager's fence, ``ControllableDevice.send()`` and the shed ledger's
+#: restore. Its own key, so code that treats ``hass.data[DOMAIN]`` values as
+#: coordinators is unaffected.
 CHARGER_OWNED_KEY = f"{DOMAIN}_charger_owned"
 
 #: Attribute names of a charger device that hold an entity id or a service.
@@ -225,6 +226,47 @@ def charger_owned_targets(device: Any) -> frozenset:
         if name == "entity_id" or name.endswith(_OWNED_SUFFIXES):
             out.add(value.strip())
     return frozenset(out)
+
+
+def charger_wiring_targets(read) -> frozenset:
+    """(#1460) The entities and services a charger's own settings name
+    (``CHARGER_WIRING_KEYS``: its phase switch, start/stop services, …),
+    read through setup's per-charger reader. Some of them live only in the
+    settings, never on the device."""
+    from ..hardware_detection import CHARGER_WIRING_KEYS
+    out = set()
+    for key in CHARGER_WIRING_KEYS:
+        try:
+            value = read(key)
+        except Exception:  # noqa: BLE001 — an unreadable key names nothing
+            continue
+        if isinstance(value, str) and "." in value and " " not in value.strip():
+            out.add(value.strip())
+    return frozenset(out)
+
+
+def publish_charger_owned(hass: Any, entry_id: str, devices,
+                          extra=()) -> frozenset:
+    """(#1460) THE charger-owned set for one SEM entry, built where setup
+    builds its chargers (``__init__.py``), with load management on or off:
+    every target each charger device carries plus ``extra`` (what the
+    chargers' settings name, ``charger_wiring_targets``). Replaced whole on
+    every setup, so a charger added or removed (both reload the entry) is
+    in or out at once. Returns the set published."""
+    owned: set = set(t for t in (extra or ()) if isinstance(t, str) and t)
+    for dev in devices or ():
+        owned.update(charger_owned_targets(dev))
+    book = getattr(hass, "data", None)
+    if isinstance(book, dict):
+        book.setdefault(CHARGER_OWNED_KEY, {})[entry_id] = frozenset(owned)
+    return frozenset(owned)
+
+
+def forget_charger_owned(hass: Any, entry_id: str) -> None:
+    """(#1460) The entry is unloaded: its chargers own nothing any more."""
+    book = getattr(hass, "data", None)
+    if isinstance(book, dict):
+        (book.get(CHARGER_OWNED_KEY) or {}).pop(entry_id, None)
 
 
 def charger_owned(hass: Any) -> frozenset:
@@ -639,13 +681,11 @@ class LoadManagementCoordinator:
                     ent = info.get(key)
                     if ent:
                         claimed.add(ent)
-                # (#1460) everything else the charger device carries: its
-                # phase switch, failsafe, energy target, …
-                for ent in info.get("owned_targets") or ():
-                    if isinstance(ent, str) and ent:
-                        claimed.add(ent)
         except Exception:  # pragma: no cover - defensive
             return claimed
+        # (#1460) …and everything setup's chargers own (phase switch,
+        # failsafe, energy target, services): the one published set
+        claimed.update(charger_owned(self.hass))
         return claimed
 
     async def register_ev_charger(
@@ -661,7 +701,6 @@ class LoadManagementCoordinator:
         status_entity: str = None,
         start_stop_service: str = None,
         charge_mode_entity: str = None,
-        owned_targets=None,
     ):
         """Register EV charger as a load management device.
 
@@ -687,9 +726,6 @@ class LoadManagementCoordinator:
                 when it is started and stopped by service.
             charge_mode_entity: (#1148) the charge-mode select SEM starts and
                 stops it with, if any.
-            owned_targets: (#1460) every other entity and service the charger
-                device carries (``charger_owned_targets``), so no load row
-                ever writes one.
 
         (#1148) A charger with no current control — SEM only starts and stops
         it, by switch, button, service or charge mode — is registered too, with
@@ -822,14 +858,11 @@ class LoadManagementCoordinator:
                 # duplicate row. Kept even when None so the key always exists.
                 "start_stop_entity": start_stop_entity,
                 "status_entity": status_entity,
-                # (#1460) fenced too: the start/stop service, the charge-mode
-                # select and every other target the charger device carries
+                # (#1460) fenced too: the start/stop service and the
+                # charge-mode select
                 "start_stop_service": start_stop_service,
                 "charge_mode_entity": charge_mode_entity,
-                "owned_targets": sorted(
-                    t for t in (owned_targets or ()) if isinstance(t, str) and t),
             }
-            self._publish_charger_owned()
 
             # Save configuration
             await self._save_device_configuration()
@@ -2352,17 +2385,6 @@ class LoadManagementCoordinator:
                 "it (#1381)", domain, service, ", ".join(hit))
             return True
         return False
-
-    def _publish_charger_owned(self) -> None:
-        """(#1460) Hand what this entry's chargers own to the device send
-        seam (``charger_owned``), so a surplus load is fenced like a row of
-        this load manager. Never raises."""
-        try:
-            entry_id = getattr(self.config_entry, "entry_id", None) or "default"
-            book = self.hass.data.setdefault(CHARGER_OWNED_KEY, {})
-            book[entry_id] = frozenset(self._charger_claimed_entities())
-        except Exception:  # noqa: BLE001 — a fence that cannot publish is not a crash
-            _LOGGER.debug("charger fence publish failed", exc_info=True)
 
     async def _legacy_switch(self, device_id: str, device_info: dict,
                              verb: str) -> bool:

@@ -3041,6 +3041,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
 
         # Build charger config list from config + auto-discovery
         ev_chargers_config = list(full_config.get("ev_chargers") or [])
+        _charger_wiring: set = set()     # (#1460) the charger fence, below
 
         # Auto-discover if no chargers configured — only on an install that
         # never had a charger list. (#1054) Once charger refs exist, an empty
@@ -3321,6 +3322,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                                      if k in charger_cfg})
             coordinator._surplus_controller.register_device(ev_device)
             coordinator._ev_devices[charger_id] = ev_device
+            # (#1460) what this charger's own settings name (its phase
+            # switch lives only there), for the charger fence below
+            from .features.load_management import charger_wiring_targets
+            _charger_wiring.update(charger_wiring_targets(_cfg))
             # (#935) The park debt has to outlive the process that took it —
             # see `_remember_parked`. One store per entry, every charger in
             # it; adopted just below, once, when they are all built.
@@ -3374,9 +3379,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
             # own ``load_device_<id>`` entry in self._devices instead of
             # all chargers colliding on a hardcoded ``ev_charger`` key).
             if coordinator._load_manager:
-                from .features.load_management import (
-                    charger_owned_targets as _charger_owned_targets,
-                )
                 await coordinator._load_manager.register_ev_charger(
                     current_control_entity=ev_current_entity,
                     power_entity=ev_power_entity,
@@ -3403,10 +3405,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                         or getattr(ev_device, "stop_service", None)),
                     charge_mode_entity=(
                         getattr(ev_device, "charge_mode_entity", None) or None),
-                    # (#1460) every other entity and service the charger
-                    # device carries, so no load writes one
-                    owned_targets=_charger_owned_targets(ev_device),
                 )
+
+        # (#1460) What the chargers own, built here where they are built —
+        # with load management on or off. No load, no restore and no load
+        # manager writes one of these. Replaced whole on every setup.
+        from .features.load_management import publish_charger_owned
+        publish_charger_owned(hass, entry.entry_id,
+                              coordinator._ev_devices.values(),
+                              extra=_charger_wiring)
 
         # Backward compat: _ev_device points to primary (first) charger
         if coordinator._ev_devices:
@@ -3648,6 +3655,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         _LOGGER.error("Failed to setup platforms: %s", err, exc_info=True)
         # Cleanup coordinator data
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        from .features.load_management import forget_charger_owned
+        forget_charger_owned(hass, entry.entry_id)        # (#1460)
         await _async_end_store(coordinator, "failed setup")   # (#1209)
         raise ConfigEntryNotReady(f"Platform setup failed: {err}") from err
 
@@ -4452,6 +4461,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             await _async_end_store(coordinator, "unload")
 
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        from .features.load_management import forget_charger_owned
+        forget_charger_owned(hass, entry.entry_id)        # (#1460)
 
         # Remove all registered services (quality scale: config-entry-unloading)
         for service_name in (

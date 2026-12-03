@@ -212,8 +212,7 @@ class DeviceStatus:
 
 
 def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
-                           service: str = "",
-                           own_targets: frozenset = frozenset()) -> bool:
+                           service: str = "") -> bool:
     """(#1443, #1460) Does this send reach a security device?
 
     The load manager's one predicate, :func:`is_security_control`, asked for
@@ -222,25 +221,18 @@ def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
     #1460 this judged only entities, so an SG-Ready service saved as
     ``alarm_control_panel.*`` with no entity went out.
 
-    ``own_targets``: a charger's own entities (``charger_owned_targets``).
-    A lock service goes out only when every entity it names is one of them —
-    a cable lock its own settings name, by id. Any other lock, and a lock
-    service that names no entity, is refused.
+    A lock service is refused for every device, a charger too: no charger
+    setting names a lock, so a "cable lock" exception would never fire.
     Never raises: an unreadable registry decides nothing about entities.
     """
     try:
         from ..features.load_device_discovery import (
-            LOCK_DOMAIN, is_security_control, is_security_service,
+            is_security_control, is_security_service,
         )
-        from ..features.load_management import _named_entities
     except Exception:  # noqa: BLE001
         return False
     full = f"{domain}.{service}" if domain else ""
-    if domain == LOCK_DOMAIN:
-        named = _named_entities(payload)
-        if not (named and own_targets and set(named) <= set(own_targets)):
-            return True
-    elif full and is_security_service(full):
+    if full and is_security_service(full):
         return True
     if hass is None:
         return False
@@ -1133,18 +1125,14 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         withheld. Returns True when the command actually went to hardware.
         """
         payload = dict(data or {})
-        # (#1443) A camera, an alarm panel or a siren is never written by SEM,
-        # whoever configured the entity (a heat-pump relay field saved before
-        # the options flow checked it). Judged by the device's own domains —
-        # a lock is not refused here: a charger's cable lock is a charger's.
+        # (#1443, #1460) A camera, an alarm panel, a siren or a lock is never
+        # written by SEM, whoever configured the entity (a heat-pump relay
+        # field saved before the options flow checked it): by the service
+        # domain and by every entity named, the load manager's one rule.
         _is_charger = getattr(self, "is_charger", False) is True
-        _own = frozenset()
-        if _is_charger:
-            from ..features.load_management import charger_owned_targets
-            _own = charger_owned_targets(self)
         if _names_security_entity(
                 getattr(self, "hass", None), payload,
-                domain=domain, service=service, own_targets=_own):
+                domain=domain, service=service):
             log_on_change(
                 _LOGGER, f"security:send:{getattr(self, 'device_id', '')}:{domain}.{service}",
                 logging.WARNING,
