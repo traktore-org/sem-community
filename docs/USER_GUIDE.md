@@ -875,6 +875,7 @@ Install a forecast integration: Solcast, Forecast.Solar, Open-Meteo or Helios.
 SEM finds it. Choose the source with the forecast row under **System**.
 
 - With two or more, SEM scores each one against your real yield, after scaling.
+- If the forecast drops out, SEM keeps the last one for up to 6 hours, never past the day it was read.
 - **PV health** (`sensor.sem_pv_health`) compares the last seven days of yield with the
   forecast. Green 85 % or more, yellow 65 to 85 %, orange 40 to 65 %, red under 40 %.
   It shows `unknown` until three days are in.
