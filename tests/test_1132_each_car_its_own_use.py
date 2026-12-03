@@ -28,6 +28,7 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
 from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
     EVTaperDetector,
 )
+from ._coordinator_src import coordinator_source
 
 _CONFIG = {
     "ev_battery_capacity_kwh": 60, "daily_ev_target": 10,
@@ -139,9 +140,8 @@ def test_the_per_charger_rollover_feeds_the_car_s_day():
     """The closing bucket — this car's own EV day — is what is learned.
     Source pin: the rollover branch calls ``observe_car_ev`` before it
     zeroes the bucket."""
-    import inspect
     import textwrap
-    src = textwrap.dedent(inspect.getsource(SEMCoordinator))
+    src = textwrap.dedent(coordinator_source())
     branch = src[src.index("if self._daily_ev_per_charger_date.get(cid) != ev_day:"):]
     observe = branch.index("observe_car_ev(")
     reset = branch.index("self._daily_ev_per_charger[cid] = 0.0")

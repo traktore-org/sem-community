@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import ast
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -58,6 +57,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
     decide_battery,
     forced_ops,
 )
+from ._coordinator_src import coordinator_source
 
 TARGET = "number.soc_upper_limit"
 SWITCH = "switch.force_charge"
@@ -706,8 +706,7 @@ class TestCoordinatorWiring:
         """The pipeline asks every adapter — built, rebuilt or cached —
         before ``forced_ops`` reads its flags, and never only outside
         observer mode: adoption reads, the decision then sends nothing."""
-        src = (Path(__file__).resolve().parent.parent
-               / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         tree = ast.parse(src)
         parent = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
 

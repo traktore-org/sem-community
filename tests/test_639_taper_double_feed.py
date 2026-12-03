@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
 )
+from ._coordinator_src import coordinator_source
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -14,7 +15,7 @@ class TestFleetBlockGate639:
     def test_fleet_update_energy_gated_on_no_ev_devices(self):
         """Shape guard (the audit's lint suggestion): the fleet update_energy
         block must carry the legacy-only gate, mirroring #589 W2/W3."""
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         # scope to the block that calls _ev_taper_detector.update_energy
         blk = re.search(
             r'if hasattr\(energy, "daily_ev"\)([^\n]*)\n(?:.*\n){0,25}?.*_ev_taper_detector\.update_energy',

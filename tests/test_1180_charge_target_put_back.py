@@ -36,6 +36,7 @@ from custom_components.solar_energy_management.coordinator.charger_types import 
     BatteryDecision,
     BatteryIntent,
 )
+from ._coordinator_src import coordinator_source
 
 TARGET = "number.soc_upper_limit"
 SWITCH = "switch.force_charge"
@@ -737,9 +738,7 @@ class TestCoordinatorWiring:
         """The self-heal rebuild used the bare per-battery config, so an
         upgraded adapter had no record: a restart then saved SEM's 60."""
         import ast
-        from pathlib import Path
-        src = (Path(__file__).resolve().parent.parent
-               / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         bad, found = [], 0
         for n in ast.walk(ast.parse(src)):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", "") == "adapter_for"

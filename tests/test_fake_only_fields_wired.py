@@ -15,6 +15,7 @@ from custom_components.solar_energy_management.coordinator.types import PowerRea
 from custom_components.solar_energy_management.coordinator.charger_types import BatteryPower
 from custom_components.solar_energy_management.coordinator.flow_calculator import FlowCalculator
 from custom_components.solar_energy_management.coordinator.coordinator import SEMCoordinator
+from ._coordinator_src import coordinator_source
 
 
 def _fields(cls):
@@ -111,13 +112,12 @@ def test_the_diagnostics_list_the_v_i_pairs_from_the_reader():
 
 def test_minutes_to_full_reads_each_chargers_own_taper_result():
     import ast
-    import inspect
     from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
         EVTaperDetector,
     )
     # the method the old read asked for does not exist on the real detector
     assert not hasattr(EVTaperDetector, "get_taper_data")
-    tree = ast.parse(inspect.getsource(SEMCoordinator))
+    tree = ast.parse(coordinator_source())
     names = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)}
     names |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
     assert "get_taper_data" not in names

@@ -109,6 +109,10 @@ class TestTheOffendersAreGated:
     def _src(self, rel: str) -> str:
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
+        if rel == "coordinator/coordinator.py":
+            # (#1463) the coordinator and the mixins its cycle moved to
+            from ._coordinator_src import coordinator_source
+            return coordinator_source()
         return (root / rel).read_text()
 
     def test_the_delayed_save_heartbeat_is_gone(self) -> None:

@@ -18,7 +18,6 @@ Plus the startup-restore gap the reporter surfaced: only the GLOBAL
 discharge entity was restored to max after a restart, never the
 per-battery ones.
 """
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -29,6 +28,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 from custom_components.solar_energy_management.coordinator.actuate_battery import (
     restore_discharge_limit_on_startup,
 )
+from ._coordinator_src import coordinator_source
 
 
 # ---------------------------------------------------------------------------
@@ -107,8 +107,7 @@ def test_coordinator_wires_the_effective_count():
     configured rows. Source pin: FleetContext.battery_count comes from
     ``effective_battery_count`` over the per-battery configs, and the
     old ``len(power.batteries)`` computation is gone."""
-    src = (Path(__file__).resolve().parent.parent
-           / "coordinator" / "coordinator.py").read_text()
+    src = coordinator_source()
     assert "effective_battery_count(" in src
     assert "battery_count=_eff_battery_count" in src
     assert 'battery_count=max(1, len(getattr(power, "batteries"' not in src

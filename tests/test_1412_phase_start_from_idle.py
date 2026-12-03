@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -42,6 +41,7 @@ from custom_components.solar_energy_management.coordinator.ev_phase_sequencer im
 from custom_components.solar_energy_management.coordinator.ev_phases import (
     switch_values_problem,
 )
+from ._coordinator_src import coordinator_source
 
 
 def _hold(planner, start, seconds, surplus_w, believed=None, idle=True):
@@ -449,7 +449,7 @@ class TestEveryViewIsBuiltWithTheActivePhases:
     again. Every ``build_charger_view`` call in the coordinator passes it."""
 
     def test_each_call_passes_active_phases(self):
-        tree = ast.parse(inspect.getsource(coordinator_mod))
+        tree = ast.parse(coordinator_source())
         calls = [n for n in ast.walk(tree)
                  if isinstance(n, ast.Call)
                  and getattr(n.func, "id", "") == "build_charger_view"]

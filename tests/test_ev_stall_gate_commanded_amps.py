@@ -15,6 +15,8 @@ top of every per-charger decide-loop.
 """
 from __future__ import annotations
 
+from ._coordinator_src import coordinator_source
+
 
 
 def _stall_gate(*, ev_connected, ev_charging, ev_power_w,
@@ -105,10 +107,7 @@ class TestCoordinatorGateStaysAligned:
         gate on ``self._last_commanded_amps_fleet``. Asserting the source
         text rather than calling the method keeps the test free of the
         coordinator's heavy init."""
-        import pathlib
-        coord_src = pathlib.Path(
-            __file__,
-        ).resolve().parent.parent.joinpath("coordinator/coordinator.py").read_text()
+        coord_src = coordinator_source()
 
         # The gate string we care about — both halves on the same logical
         # ``if`` block. Substring search is enough because the formatting
@@ -119,17 +118,11 @@ class TestCoordinatorGateStaysAligned:
         )
 
     def test_reset_at_top_of_per_charger_loop_present(self):
-        import pathlib
-        coord_src = pathlib.Path(
-            __file__,
-        ).resolve().parent.parent.joinpath("coordinator/coordinator.py").read_text()
+        coord_src = coordinator_source()
         assert "self._last_commanded_amps_fleet = 0" in coord_src
 
     def test_update_after_decision_present(self):
-        import pathlib
-        coord_src = pathlib.Path(
-            __file__,
-        ).resolve().parent.parent.joinpath("coordinator/coordinator.py").read_text()
+        coord_src = coordinator_source()
         assert (
             "decision.commanded_amps > self._last_commanded_amps_fleet"
             in coord_src

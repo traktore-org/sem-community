@@ -30,6 +30,7 @@ from custom_components.solar_energy_management.coordinator.forecast_sell import 
     evaluate_forecast_sell,
     forecast_sell_blocks,
 )
+from ._coordinator_src import coordinator_source
 
 TZ = timezone.utc
 NOW = datetime(2026, 8, 27, 17, 0, tzinfo=TZ)
@@ -251,22 +252,16 @@ class TestDecideBatteryActsOnTheSpendVerdict:
 
 class TestTheCoordinatorWiring:
     def test_the_kill_switch_guards_the_spend_gate_too(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator as cm
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         assert "forecast_sell_gate(" in src
         i = src.index("forecast_sell_gate(")
         guard = src[max(0, i - 600):i]
         assert "_energy_plan_actuation" in guard, "#758: a kill switch some callers ask is not a kill switch"
 
     def test_the_plan_carries_the_spend_blocks_besides_arbitrages(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator as cm
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         assert src.count('"forecast_sell":') >= 2, "both the packed and the quiet plan must carry it"
 
     def test_the_view_hands_decide_the_spend_gate(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator as cm
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         assert "forecast_sell=_fsell" in src

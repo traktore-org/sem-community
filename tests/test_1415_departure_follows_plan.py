@@ -30,7 +30,6 @@ from __future__ import annotations
 import ast
 import math
 from datetime import datetime, timedelta
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
@@ -75,6 +74,7 @@ from custom_components.solar_energy_management.coordinator.watts_per_amp import 
 )
 
 from .ast_contracts import call_sites
+from ._coordinator_src import coordinator_source
 
 AMS = ZoneInfo("Europe/Amsterdam")
 DAY = datetime(2026, 11, 23, tzinfo=AMS)
@@ -637,9 +637,7 @@ def test_what_caps_the_car(peak_w, config, capped):
 def test_each_site_says_whether_the_car_is_capped():
     """Both coordinator sites hand the helper the coordinator's own word;
     the default (capped) would switch the wait off for everyone."""
-    root = Path(__file__).resolve().parent.parent
-    tree = ast.parse((root / "coordinator" / "coordinator.py").read_text(
-        encoding="utf-8"))
+    tree = ast.parse(coordinator_source())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and getattr(n.func, "id", "") == "apply_ev_overlay"]
     assert len(calls) >= 2
@@ -893,15 +891,15 @@ def test_only_the_helper_calls_the_overlay():
     assert direct and all(f.endswith("energy_plan_actuation.py")
                           for f, _ in direct), direct
     helper = [(f, n) for f, n, _ in call_sites("apply_ev_overlay")]
-    assert len([f for f, _ in helper if f.endswith("coordinator.py")]) >= 2
+    # (#1463) the coordinator and the mixins its cycle moved to
+    coord = ("coordinator.py", "battery_cycle.py", "charger_cycle.py")
+    assert len([f for f, _ in helper if f.endswith(coord)]) >= 2
 
 
 def test_each_site_overlays_the_plan_it_just_computed():
     """The plan handed to the helper is the one the same function got from
     ``_compute_night_plan`` — never another charger's or a context copy."""
-    root = Path(__file__).resolve().parent.parent
-    tree = ast.parse((root / "coordinator" / "coordinator.py").read_text(
-        encoding="utf-8"))
+    tree = ast.parse(coordinator_source())
     seen = 0
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):

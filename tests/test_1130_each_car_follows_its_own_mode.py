@@ -27,6 +27,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 )
 
 from .test_solar_plus_battery_is_the_permission import _bview
+from ._coordinator_src import coordinator_source
 
 HOUSE_W = 1000.0
 B_ASSIST_W = 2500.0
@@ -103,9 +104,5 @@ class TestTheBatteryFeedsOnlyTheCarsThatMayUseIt:
 @pytest.mark.unit
 class TestTheCoordinatorWiresIt:
     def test_the_battery_view_carries_it(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import (
-            coordinator as cm,
-        )
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         assert "ev_pack_shared_w=self._ev_pack_shared_w(power)" in src
