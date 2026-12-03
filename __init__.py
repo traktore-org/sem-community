@@ -2901,6 +2901,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     _LOGGER.debug("Battery controls: %s",
                   ", ".join(coordinator.battery_control_slugs) or "one global")
 
+    # (#1460) The charger fence before anything can write a load: load
+    # management (its restore of shed loads) and the first refresh run
+    # before the chargers are built below. Published from the charger
+    # settings now; replaced by the full set once the devices exist.
+    from .features.load_management import (
+        charger_config_targets, publish_charger_owned,
+    )
+    publish_charger_owned(
+        hass, entry.entry_id, (), extra=charger_config_targets(full_config))
+
     # (#1106) Load management BEFORE the first refresh: the first data set
     # is what every entity shows until the next cycle, and without the load
     # manager the billed monthly peak defaulted to 0.0 kW for ~10 s after
@@ -3410,7 +3420,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         # (#1460) What the chargers own, built here where they are built —
         # with load management on or off. No load, no restore and no load
         # manager writes one of these. Replaced whole on every setup.
-        from .features.load_management import publish_charger_owned
         publish_charger_owned(hass, entry.entry_id,
                               coordinator._ev_devices.values(),
                               extra=_charger_wiring)

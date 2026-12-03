@@ -608,3 +608,56 @@ def test_a_charger_added_or_removed_updates_the_set():
     assert "number.go_current" in charger_owned(hass)
     forget_charger_owned(hass, "e1")                        # unloaded
     assert charger_owned(hass) == frozenset()
+
+
+# -- Review round 3: the set exists before anything can restore a load -------
+
+from pathlib import Path  # noqa: E402
+
+_PKG = Path(__file__).resolve().parent.parent
+
+
+def test_setup_publishes_the_set_before_load_management_and_the_first_refresh():
+    """Load management initialises, and the first refresh runs, before setup
+    builds the chargers. A restore in that gap saw no charger-owned set."""
+    src = (_PKG / "__init__.py").read_text(encoding="utf-8")
+    early = src.index("publish_charger_owned(\n        hass, entry.entry_id, (),")
+    assert early < src.index("await coordinator.async_initialize_load_management(entry)")
+    assert early < src.index("await coordinator.async_config_entry_first_refresh()")
+
+
+@pytest.mark.asyncio
+async def test_a_restore_during_setup_writes_no_charger_target(monkeypatch):
+    """The set setup publishes from the charger settings alone, before any
+    charger device exists: an old shed record naming the wallbox's phase
+    switch is not restored."""
+    from custom_components.solar_energy_management.features import shed_ledger
+    from custom_components.solar_energy_management.features.load_management import (
+        charger_config_targets,
+    )
+    hass = MagicMock()
+    hass.data = {}
+    hass.services.async_call = AsyncMock()
+    config = {"ev_chargers": [{"id": "wb", **_WB_ROW,
+                               "ev_start_stop_entity": "switch.wb_charging"}]}
+    publish_charger_owned(hass, "e1", (), extra=charger_config_targets(config))
+    for entity in ("switch.wb_phases", "switch.wb_charging"):
+        monkeypatch.setattr(shed_ledger, "resolve", lambda rec, state, e=entity: (
+            shed_ledger.RESTORE, ("switch", "turn_on", {"entity_id": e})))
+        rec = _orphan(hass, entity)
+        await rec._one("x", rec.ledger.records["x"])
+        hass.services.async_call.assert_not_awaited()
+        rec.ledger.async_drop.assert_not_awaited()
+
+
+def test_charger_config_targets_reads_every_row_and_the_flat_keys():
+    from custom_components.solar_energy_management.features.load_management import (
+        charger_config_targets,
+    )
+    cfg = {"ev_start_stop_entity": "switch.flat_charging",
+           "ev_chargers": [{"ev_phase_switch_entity": "switch.a_phases"},
+                           {"ev_charge_mode_start": "Fast",
+                            "ev_current_control_entity": "number.b_current"}]}
+    got = charger_config_targets(cfg)
+    assert {"switch.flat_charging", "switch.a_phases", "number.b_current"} <= got
+    assert "Fast" not in got

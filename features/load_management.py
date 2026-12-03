@@ -245,6 +245,19 @@ def charger_wiring_targets(read) -> frozenset:
     return frozenset(out)
 
 
+def charger_config_targets(config: Any) -> frozenset:
+    """(#1460) What every charger in the SEM settings names — each charger
+    row and the flat keys (the first charger's) — before any charger device
+    exists. Setup publishes this first, ahead of load management and the
+    first refresh; a stale flat key only fences more, never less."""
+    cfg = config if isinstance(config, Mapping) else {}
+    out = set(charger_wiring_targets(cfg.get))
+    for row in cfg.get("ev_chargers") or ():
+        if isinstance(row, Mapping):
+            out.update(charger_wiring_targets(row.get))
+    return frozenset(out)
+
+
 def publish_charger_owned(hass: Any, entry_id: str, devices,
                           extra=()) -> frozenset:
     """(#1460) THE charger-owned set for one SEM entry, built where setup
