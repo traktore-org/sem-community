@@ -151,7 +151,10 @@ mechanism entirely.** (#1462) The last swap outside the context — session
 tracking's save-and-restore of `_ev_device`, `_session_data`,
 `_last_ev_connected` and the shared `power.ev_connected` — is gone too:
 the loop passes THIS charger's device, session, last plug state and plug
-answer into `_update_session_tracking` and stores what comes back.
+answer into `ev_control._track_session` (called from
+`_track_charger_sessions`) and stores what comes back. Every per-charger
+read on that path resolves the charger from the device it is given
+(`_charger_config_for(dev)`), never from the host's `_ev_device` pointer.
 `tests/test_589_percharger_astguard.py` fails on any assignment to those
 host fields or plug flags inside a loop over `_ev_devices`. A single
 charger runs the same loop as a fleet of one; the separate single-charger
@@ -281,12 +284,18 @@ structurally stronger.
 
 ## Tests that pin the invariant
 
-- `tests/test_per_charger_context.py` — unit tests for the swap mechanism.
+- `tests/test_per_charger_context.py` — unit tests for the context manager.
 - `tests/scenarios/2026-05-29_multi_charger_split.yaml` — Phase B.5
-  multi-charger budget distribution (RienduPre's Growatt + Wallbox setup).
-- v1.6.8 will add `tests/test_ev_control_fleet_reads.py` — AST walk that
-  fails CI if any `power.ev_power` read inside a per-charger loop is
-  missing the `# FLEET-READ:` annotation.
+  multi-charger budget distribution (a Growatt + Wallbox setup).
+- `tests/test_ev_control_fleet_reads.py` — AST walk that fails CI if a
+  `power.ev_power` read in `ev_control.py` is outside `_this_charger_power`
+  and has no `# FLEET-READ:` annotation.
+- `tests/test_589_percharger_astguard.py` — fails on a host-field or plug-flag
+  assignment inside a loop over `_ev_devices`, and on a host-pointer read in
+  session tracking.
+- `tests/test_1462_two_charger_sessions.py` — the real loop with two real
+  chargers: each session reads its own charger, and a restart keeps each
+  charger's own energy.
 
 ---
 

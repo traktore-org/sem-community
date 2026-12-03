@@ -48,8 +48,10 @@ This document covers the internal architecture of Solar Energy Management (SEM) 
 >   replaces the old night-only / `hold_solar` triggers (#537).
 > - **Spare-sun budget path** — `decide.battery_assist_budget_w` +
 >   `flow_calculator.calculate_canonical_ev_budget` gate battery-assist on real solar
->   surplus; config key `battery_assist_min_surplus` (default 1200 W) is plumbed via
->   `FleetContext.battery_assist_min_surplus_w`.
+>   surplus. The config key `battery_assist_min_surplus` (default 1200 W) is read in
+>   one place, `charger_types.assist_min_surplus_w(config, role=)` (#1461): a saved 0
+>   means "any sun" for the car (`role="ev"`) and the 1200 W default for loads
+>   (`role="load"`).
 > - Hysteresis stability (`coordinator/charge_stability.py`) sits between `decide()`
 >   and the reconciler; per-battery views/decisions feed the canonical EV budget.
 
@@ -423,9 +425,17 @@ the shapes they prevent are bug classes 92–96.
   with no Mode is off. Charger rows are governed by the charge mode.
 - The old pattern discovery is gone. Its stored `load_device_*` rows (not a
   charger's) are not loaded; one Repair (`old_found_loads_removed`) names them.
-- `load_device_discovery.is_security_entity` is the one security rule: an
-  entity whose HA device carries a `camera`, `alarm_control_panel`, `lock` or
-  `siren` entity. The registry skips such devices, control auto-pairing never
+- `load_device_discovery.is_security_control` is the one security rule
+  (#1443, #1460): an entity whose HA device carries a `camera`,
+  `alarm_control_panel`, `lock` or `siren` entity, or a service in one of
+  those domains. `devices/base.py` `send()`, the load manager's `_send` and
+  the shed ledger's restore all ask it. A lock service is refused for every
+  device, chargers included.
+- The charger fence (#1445, #1460): setup builds the set of every entity and
+  service a charger owns (`publish_charger_owned`, from the charger settings
+  before load management starts, then from the built devices) and drops it on
+  unload. `send()`, `_send` and the shed ledger refuse a load write to it,
+  with load management on or off (`load_write_refusal`). The registry skips such devices, control auto-pairing never
   picks their switches, and `register_surplus_device` /
   `set_device_control_mapping` refuse them. The card's pickers mirror it.
 - `_shed_plan` holds (`held:too_small`) when everything sheddable covers less
@@ -528,6 +538,24 @@ call, it's docking at the wrong layer.** Decisions produce intents; only
 stop a running device" bug class (BUG_CLASSES #17) structurally impossible — the
 stop path *is* the intent, not a separate branch someone can forget.
 
+### One reader per fact (#1461, #1460)
+
+Plan and live must read the same fact in the same cycle. Each of these is
+read in one place:
+
+- **Sun forecast:** `coordinator.available_forecast()`. It uses the last good
+  forecast for at most `stale_forecast_hours` (default 6 h) and never one read
+  on an earlier day. An AST test fails on any other read of the forecast data.
+- **Grid sign:** learned and flipped only in `SensorReader`
+  (`flip_learned_grid_sign`, `revert_learned_grid_sign`).
+- **House balance:** `types.balance_terms()`, used by the derive step, the
+  heal and the health check. The clamp stays: the house never reads `unknown`.
+- **Battery-help minimum:** `charger_types.assist_min_surplus_w(config, role=)`.
+- **Battery wear cost:** the scheduler's `wear_per_kwh`; the arbitrage advice
+  keeps its own minimum margin (0.05 per kWh).
+- **Peak hold (#970):** `sink_verdicts.peak_hold_keeps`, for the plan and the
+  live hold.
+
 ### Invariant suite — the safety net
 
 `tests/test_step8_invariants.py` pins 233 architectural contracts
@@ -561,54 +589,237 @@ Still deferred: per-string-to-destination attribution (#312).
 
 ## Coordinator Module Structure
 
-```
-coordinator/
-├── coordinator.py          — SEMCoordinator (DataUpdateCoordinator, 10s loop)
-├── sensor_reader.py        — SensorReader (reads HA sensors → PowerReadings)
-├── energy_calculator.py    — EnergyCalculator (power → energy integration)
-├── flow_calculator.py      — FlowCalculator (power/energy flow distribution)
-├── charger_types.py        — Frozen per-device types (ChargerPower, ChargerDecision,
-│                             InverterRuntime, BatteryRuntime, BatteryDecision, …)
-├── charger_adapters/       — Per-brand EV-charger control surface (KEBA, Generic)
-├── battery_adapters/       — Per-brand battery control surface (Huawei, GoodWe, Generic)
-├── decide.py               — Pure decide(view) → ChargerDecision (5 ModeStrategy classes)
-├── decide_battery.py       — Pure decide_battery(view) → BatteryDecision
-├── decide_export.py        — Pure decide_export(fleet) → ExportDecision (#955)
-├── actuate.py              — Thin delegation of ChargerDecision to ChargerReconciler
-├── actuate_battery.py      — Intent dispatch onto BatteryControlAdapter
-├── actuate_export.py       — The house's meter limit: one write, one observer key
-├── export_guard.py         — ExportGuard tracker: hysteresis both ways, refusal
-│                             as a state, "last, not first" (#955)
-├── sink_verdicts.py        — One OPEN/HELD/CLOSED verdict per sink, per cycle;
-│                             never a price in the balance layer (arc #921)
-├── power_control.py        — Unit-safe battery power setpoint writes (#702):
-│                             fail-closed validation + W↔kW conversion; rejects
-│                             current/percent/unitless-unknown/out-of-range controls
-├── build_view.py           — Builds ChargerView from PowerReadings + config
-├── charge_stability.py     — Stability filter between decide() and actuate():
-│                             median smoothing, enable/disable delays, start-kick
-│                             ladder, full-car backoff (#610), restart-safe timers
-├── charger_reconciler.py   — Desired-vs-observed charger convergence (#392);
-│                             minimum commands, enable-switch backoff
-├── device_reconciler.py    — Observe-only reconcile for generic surplus devices
-├── per_charger_context.py  — PerChargerContext/PerChargerState — per-charger state
-│                             via property dispatch; swap surface fully retired (#589)
-├── ev_control.py           — EVControlMixin: per-charger helpers (this-charger power,
-│                             config resolution) under the FLEET-READ lint
-├── battery_charge_scheduler.py — Cheap-window battery charging + (deactivated)
-│                             export arbitrage (#523/#533)
-├── cycle_trace.py          — Perception/trace layer: cross-checks, sign-contradiction
-│                             audits, health alarms (#589/#590, docs/SEM_TRACE.md)
-├── vpp_dispatch.py         — Grid/VPP event dispatch, observer-first (#580)
-├── charging_control.py     — ChargingStateMachine (legacy; produces sensor display
-│                             state, no longer authoritative for control)
-├── ev_taper_detector.py    — EVTaperDetector (taper detection, virtual SOC, skip logic)
-├── surplus_controller.py   — SurplusController (multi-device surplus routing)
-├── forecast_reader.py      — ForecastReader (Solcast / Forecast.Solar)
-├── notifications.py        — NotificationManager (KEBA display + mobile/REST/webhook)
-├── storage.py              — SEMStorage (persistent state)
-└── types.py                — Fleet dataclasses (PowerReadings, SessionData, SEMData, …)
-```
+Every production module under `coordinator/`, `features/` and `devices/`, by
+the layer it belongs to: sense → plan → decide → act → adapter. A module
+reads or writes only what its layer allows. `tests/test_architecture_doc_lists_modules.py`
+fails when a module is missing here or a listed file no longer exists.
+
+### The host
+
+The cycle runs here. It wires the layers together.
+
+| Module | Owns |
+|---|---|
+| `coordinator/coordinator.py` | `SEMCoordinator`: the 10 s cycle, setup of the per-cycle inputs, and the calls into every layer below |
+| `coordinator/types.py` | Fleet dataclasses (`PowerReadings`, `SessionData`, `SEMData`) and the one house balance, `balance_terms()` |
+| `coordinator/charger_types.py` | Per-device types (`ChargerPower`, `ChargerDecision`, `BatteryDecision`, …) and the battery-help minimum per role, `assist_min_surplus_w(config, role=)` |
+
+### Sense: read and derive
+
+Reads Home Assistant and derives numbers. No decision, no write.
+
+| Module | Owns |
+|---|---|
+| `coordinator/sensor_reader.py` | Reads the HA sensors into `PowerReadings`; the one place a grid sign is learned and flipped (`flip_learned_grid_sign`) |
+| `coordinator/grid_sign.py` | Which grid-sign rule wins (#1303) |
+| `coordinator/units.py` | Turns an HA state into a number SEM trusts (`finite_float`, units) |
+| `coordinator/energy_rate_deriver.py` | A live power signal from an energy counter (#600) |
+| `coordinator/phase_current_discovery.py` | Finds direct per-phase grid current sensors |
+| `coordinator/house_meter.py` | The house as the inverter measures it; shown, not used (#891) |
+| `coordinator/recorder_history.py` | The one place SEM reads HA's recorder |
+| `coordinator/energy_calculator.py` | Power to energy: the day, month and year counters, costs and the counter holds |
+| `coordinator/flow_calculator.py` | Power and energy flows between solar, grid, battery, house and each charger |
+| `coordinator/flow_invariant.py` | Conservation of energy as an evidence check (#778) |
+| `coordinator/baseload_window.py` | The live base load as a short mean (#1394) |
+| `coordinator/session_energy.py` | How much a charging session delivered and from where (#1024) |
+| `coordinator/forecast_reader.py` | Reads the solar forecast (Solcast, Forecast.Solar, Open-Meteo); every reader goes through `available_forecast()` |
+| `coordinator/forecast_tracker.py` | Forecast accuracy and the correction factor |
+| `coordinator/forecast_ledger.py` | The forecast record with a horizon, so day 2 can be judged (#778) |
+| `coordinator/ledger_backfill.py` | Rebuilds the forecast record from HA statistics (#778) |
+| `coordinator/install_modules.py` | What this install has: one answer, three states (#923) |
+| `coordinator/control_entity.py` | Is the entity SEM is about to command actually there? (#824) |
+| `coordinator/battery_controls.py` | Which battery mode and reserve controls an install has (#523, #1071) |
+| `coordinator/battery_sensor_check.py` | Which battery sensors and controls SEM depends on, and their state (#1256) |
+| `coordinator/battery_mode_watch.py` | Watches the inverter's operating policy; never writes it (#845) |
+| `coordinator/battery_diag.py` | The battery half of the actuation truth (#983) |
+| `coordinator/battery_provenance.py` | Where the energy in the battery came from and what it cost (#770) |
+| `coordinator/measured_capacity.py` | What one percent of this battery is worth, measured (#778) |
+| `coordinator/night_backfill.py` | Rebuilds the battery's night history from statistics (#815) |
+| `coordinator/sign_audit.py` | Sensor-contradiction audits (#589, #661) |
+| `coordinator/cycle_trace.py` | The layered trace: cross-checks and health alarms |
+| `coordinator/health_check.py` | Periodic checks that the numbers add up |
+| `coordinator/watts_per_amp.py` | Measured watts per amp: SEM checks the result of its own command (#846) |
+| `coordinator/wpa_replay.py` | A cold watts-per-amp learner replays SEM's own history (#846) |
+| `coordinator/ev_taper_detector.py` | Taper detection, the car's estimated SOC and battery health |
+| `coordinator/cop_learner.py` | A heat pump's COP learned from its heat meter (#1081) |
+| `coordinator/comfort_drift.py` | How fast a room or tank drifts, so comfort can be planned (#638) |
+| `coordinator/drift_store.py` | Drift samples kept across a restart; record only (#1081) |
+| `coordinator/demand_outcome.py` | Records what each planned demand really got (#755) |
+| `coordinator/demand_learner.py` | Per-demand behaviour learned from that record (#755) |
+| `coordinator/demand_review.py` | What the record has to say (#755) |
+| `coordinator/self_consumption.py` | Self-consumption, predicted (#755) |
+
+### Plan: one packer
+
+Decides WHEN: one plan for the night and the day, shared with the live gates.
+
+| Module | Owns |
+|---|---|
+| `coordinator/energy_planner.py` | The Night Ledger and the joint energy packer; `tariff_slot_price` is its one price rule (#638) |
+| `coordinator/energy_plan_actuation.py` | Feeds the stamped plan into the existing live signals (#638) |
+| `coordinator/plan_verdict.py` | The plan's verdict for one device and one cycle |
+| `coordinator/plan_override.py` | One-off overrides: Skip, Now (#1085) |
+| `coordinator/today_plan.py` | Today's plan as the card shows it (#282) |
+| `coordinator/day_ledger.py` | The day as ledger slots (#638) |
+| `coordinator/price_view.py` | One place decides what a cheap hour is (#1372) |
+| `coordinator/price_signal.py` | A price level is a comparison of two prices (#994) |
+| `coordinator/device_tariff.py` | A device on its own tariff and meter (#812, #1417) |
+| `coordinator/heat_cost.py` | What a kWh of heat costs: price ÷ COP (#1081) |
+| `coordinator/heat_cost_view.py` | Heat cost per slot for the Diagnose view (#1081) |
+| `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |
+| `coordinator/battery_charge_scheduler.py` | When and how much the battery charges from the grid, night and cheap day hours (#6, #1362) |
+| `coordinator/battery_night.py` | The battery's night, written down (#800) |
+| `coordinator/charge_pacing.py` | Paces the battery's daytime fill to land full at day's end (#820) |
+| `coordinator/refill_estimate.py` | What tomorrow can put back after its own claims (#778) |
+| `coordinator/spendable_budget.py` | How much of the battery is surplus tonight (#778) |
+| `coordinator/planning_phase.py` | Which of three states the forecast budget is in (#778) |
+| `coordinator/forecast_sell.py` | The spend trigger for a sunny tomorrow (#778) |
+| `coordinator/arbitrage.py` | The shadow arbitrage advisor; advice only (#638) |
+| `coordinator/budget_backtest.py` | Replays past nights through the budget (#778) |
+| `coordinator/departure.py` | When a charger's car leaves: one answer (#1023) |
+| `coordinator/ev_tariff_planner.py` | Night EV charge: deadline and tariff timing |
+| `coordinator/ev_night_targets.py` | Night targets and the solar budget for the cars (#629) |
+| `coordinator/ev_soc_need.py` | How many kWh to reach the car's SOC target (#708) |
+| `coordinator/demand_labels.py` | The names a plan demand is shown under (#1053) |
+
+### Decide: pure verdicts
+
+One verdict per device per cycle. No hardware, no clock writes.
+
+| Module | Owns |
+|---|---|
+| `coordinator/decide.py` | `decide(view) → ChargerDecision`: the charger strategies |
+| `coordinator/decide_battery.py` | `decide_battery(view) → BatteryDecision`: the one battery verdict |
+| `coordinator/decide_export.py` | `decide_export(fleet) → ExportDecision` (#955) |
+| `coordinator/build_view.py` | Builds a charger's `ChargerView` from the cycle's data |
+| `coordinator/sink_verdicts.py` | One OPEN/HELD/CLOSED verdict per sink; `peak_hold_keeps` is the peak hold's one predicate for plan and live (#921, #970) |
+| `coordinator/soc_grace.py` | Which SOC a consumer may use on a dark cycle (#934) |
+| `coordinator/energy_reclaim.py` | Battery-charge power that can be reclaimed for loads (#576) |
+| `coordinator/battery_boost.py` | Battery boost: the house battery into the car for one charge (#1025) |
+| `coordinator/charge_pause.py` | A timed pause of a charger (#980) |
+| `coordinator/ev_availability.py` | Is this car available to charge? |
+| `coordinator/ev_phases.py` | The phase model; pure (#804) |
+| `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
+| `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
+| `coordinator/curtailment.py` | The curtailment probe for export-limited systems (#743) |
+| `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
+| `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |
+| `coordinator/vpp_dispatch.py` | Grid and VPP event dispatch (#580) |
+| `coordinator/surplus_availability.py` | The surplus signal for user automations (#559) |
+
+### Chargers: owner, per-charger state, act, adapters
+
+Every charger command goes through the owner and `send()`; see *Charger command owner* and `docs/MULTI_CHARGER.md`.
+
+| Module | Owns |
+|---|---|
+| `coordinator/charger_owner.py` | The command owner: precedence (`SRC_*`, `CommandClass`), `resolve`, the ledger, timed claims (#1381) |
+| `coordinator/per_charger_context.py` | `PerChargerContext`: per-charger state, no swap (#589) |
+| `coordinator/ev_control.py` | Per-charger helpers: `_this_charger_power`, `_charger_config_for(dev)`, session tracking `_track_session` |
+| `coordinator/charge_stability.py` | Hysteresis and smoothing between decide and act (#610) |
+| `coordinator/active_phase_guard.py` | The per-phase current guard: stop, or step down first (#1420) |
+| `coordinator/dual_phase_guard.py` | Observer for the grid and inverter phase lanes |
+| `coordinator/guard_hand_back.py` | Hands a charger back after a guard stop or step-down (#1381) |
+| `coordinator/ev_phase_sequencer.py` | The phase-switch sequencer and planner (#804) |
+| `coordinator/charging_control.py` | The charging state shown in the UI; display only, not control |
+| `coordinator/actuate.py` | `actuate(decision, adapter, power, reconciler, yielded=)`: hands a decision to the reconciler |
+| `coordinator/charger_reconciler.py` | Desired versus observed: the minimum commands to converge (#392) |
+| `coordinator/charger_adapters/__init__.py` | Picks the adapter for a charger brand |
+| `coordinator/charger_adapters/base.py` | The charger adapter contract: commands to entities, no decisions |
+| `coordinator/charger_adapters/generic.py` | Wallbox, Easee, go-e, OCPP and the rest by role |
+| `coordinator/charger_adapters/keba.py` | KEBA P30 quirks |
+| `coordinator/charger_adapters/wallbox.py` | Wallbox pause/resume switch (#357) |
+| `coordinator/charger_adapters/status_enum.py` | Cross-brand charger status classifier (#548) |
+
+### Battery and export: act and adapters
+
+Execute the verdict. Write damping needs the send history, so it lives here; watch-only runs the same steps on its own copy.
+
+| Module | Owns |
+|---|---|
+| `coordinator/actuate_battery.py` | Dispatches a `BatteryDecision`; dwell, pack-floor hold and charge calming on the send history; watch-only on the would-history |
+| `coordinator/battery_shared_limit.py` | One discharge-limit entity, several batteries: one writer, live and watch-only (#1178) |
+| `coordinator/power_control.py` | Unit-safe battery power writes (#702) |
+| `coordinator/actuate_export.py` | The export limit at the meter: one write, honours the yield (#955, #1460) |
+| `coordinator/battery_adapters/__init__.py` | Picks the battery adapter |
+| `coordinator/battery_adapters/base.py` | The battery adapter contract |
+| `coordinator/battery_adapters/generic.py` | Brand-agnostic battery adapter |
+| `coordinator/battery_adapters/huawei.py` | Huawei SUN2000 + LUNA2000 |
+| `coordinator/battery_adapters/deye.py` | Deye hybrid inverters |
+| `coordinator/battery_adapters/deye_schedule.py` | Compiles Deye's six-slot time-of-use schedule |
+| `coordinator/battery_adapters/deye_snapshot_store.py` | Keeps Deye's schedule snapshot across a restart (#709) |
+| `coordinator/battery_adapters/goodwe.py` | GoodWe inverters |
+| `coordinator/battery_adapters/force_charge.py` | Forced grid charge per brand (#624) |
+| `coordinator/battery_adapters/charge_record.py` | The forced charges SEM started, kept across a restart (#1181) |
+| `coordinator/battery_adapters/charge_select.py` | A grid charge started by a select (#1346) |
+| `coordinator/battery_adapters/charge_target.py` | The pack's charge-target number, put back after a charge (#1180) |
+| `coordinator/battery_adapters/hold_select.py` | A battery held by a select (#1362) |
+
+### Loads: the three layers
+
+See *Compute intent → reconcile (load side)*.
+
+| Module | Owns |
+|---|---|
+| `coordinator/surplus_controller.py` | Layer 1 `compute_load_intent`, layer 2 `_desired_intents`, layer 3 `reconcile_load` |
+| `coordinator/device_reconciler.py` | Desired versus observed for generic surplus devices |
+| `features/load_management.py` | Peak and phase shedding and restore; `_send`, `load_write_refusal` and the charger fence (`publish_charger_owned`, built in setup) |
+| `features/load_device_discovery.py` | Finds loads; `is_security_control` is the one security rule (entity and service domain) |
+| `features/device_registry.py` | The unified device registry |
+| `features/device_axes.py` | The two axes of a device row; `may_actuate` is the one permission check (#780, #1419) |
+| `features/phase_shed.py` | A phase over its limit sheds loads too (#1048) |
+| `features/shed_ledger.py` | What SEM switched off, kept on disk and put back through the same refusal rule (#896) |
+| `features/host_guard.py` | Does a switch power the network or HA itself? (#896) |
+| `devices/base.py` | `ControllableDevice`; `send()` is the one write seam: observer, yield, ledger, security and the charger fence |
+| `devices/heat_pump_controller.py` | Heat pump SG-Ready control |
+| `devices/hot_water_controller.py` | Hot water: temperature, Keep at, Legionella |
+| `devices/power_setpoint.py` | A load controlled by a watt setpoint (#880) |
+| `devices/held_power.py` | The power a load holds, not one reading of it (#1067) |
+| `devices/setpoint_memo.py` | A unit's setpoint before SEM moved it, and the way back (#1081) |
+| `devices/tank_goal.py` | One goal object for a hot water tank (#1369) |
+| `devices/temperature.py` | One owner for which temperature a device reads (#1380) |
+| `devices/appliance_scheduler.py` | Deadline-based appliance runs |
+
+### Storage, records and the user surface
+
+| Module | Owns |
+|---|---|
+| `coordinator/storage.py` | Persistent state |
+| `coordinator/day_tag_store.py` | Tags each finished day for the replay (#1083) |
+| `coordinator/simulation_job.py` | The Simulation tab's replay job (#1083) |
+| `coordinator/decision_log.py` | Why a device's command changed (#1084) |
+| `coordinator/reason_codes.py` | Stable reason codes (#1174) |
+| `coordinator/hints.py` | Short hints when something is off (#1019) |
+| `coordinator/notifications.py` | Notifications (charger display, mobile, webhook) |
+| `coordinator/repair_issues.py` | HA Repairs |
+| `coordinator/old_mode_names.py` | Old charge-mode names in the user's automations (#1381) |
+| `coordinator/publish_diag.py` | The System tab's diagnostics summary (#625) |
+| `coordinator/retention.py` | Retention for SEM's own short-lived entities (#829) |
+| `coordinator/distance_units.py` | Distance units for vehicle range |
+| `features/dashboard_generator.py` | Builds the dashboard |
+
+### What still lives in `coordinator.py`
+
+`coordinator/coordinator.py` has 20,734 lines and 336 methods (03.12.2026).
+It wires the cycle, but it still holds work that belongs in a module of its
+own. No code moved with this list; it names the next cuts:
+
+- `_async_update_data` (2,888 lines): the whole cycle in one method.
+- `_update_analytics_phases` (1,149) and `_record_forecast_horizons` (327):
+  forecast and analytics bookkeeping, a sense task.
+- `_shadow_energy_plan` (1,144), `_energy_plan_demand_signature` (275),
+  `_energy_plan_tick` (183) and `_compose_tomorrow_preview` (292): plan
+  assembly, which belongs next to `energy_planner.py`.
+- `_run_battery_pipeline` (769), `_finish_manual_battery_modes` (213) and
+  `_update_battery_session_tracking` (139): the battery cycle around
+  `decide_battery` and `actuate_battery`.
+- `_build_charging_context` (343), `_update_ev_intelligence` (319),
+  `_build_per_charger_intelligence` (112) and `_track_charger_sessions`
+  (111): charger work that could move to `ev_control.py`.
+- `_send_notifications` (171): a call into `notifications.py` that still
+  builds its own data.
+
+### The cycle
 
 The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-second update loop. Each cycle:
 
@@ -616,7 +827,7 @@ The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-
 2. Calculates energy integration (`EnergyCalculator`)
 3. Calculates costs & performance
 4. Calculates power flows (`FlowCalculator`)
-5. Updates session tracking
+5. Updates session tracking, one charger at a time (`_track_charger_sessions`)
 6. Calculates energy flows (daily Sankey totals)
 7. Builds charging context and updates charging state machine
 8. Executes EV control (night / solar / Min+PV)
@@ -1467,7 +1678,9 @@ the crawler found for every unconfirmed matrix row.
 
 ### Session energy from the charger's meter (#1024)
 
-`ev_control._update_session_tracking` is the one writer of a session record.
+`ev_control._track_session` is the one writer of a session record. The
+coordinator calls it once per charger (`_track_charger_sessions`) with that
+charger's device and session (#1462).
 The total is the charger's session counter, else the rise of its lifetime
 counter, else this charger's own measured power. The power flows give only
 the split into solar, grid and battery, scaled to that total, and the cost
