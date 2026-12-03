@@ -675,9 +675,9 @@ def build_battery_tier_context(
     )
     buffer_soc = float(config.get("battery_buffer_soc", _DEF_BUFFER) or _DEF_BUFFER)
     reserve_soc = float(config.get("battery_priority_soc", 30) or 30)
-    # (arch audit) the one read: a saved 0 means "always allow" here too
+    # (arch audit) the one read; a load reads a saved 0 as the default
     from .charger_types import assist_gate_open, assist_min_surplus_w
-    solar_gate = assist_min_surplus_w(config)
+    solar_gate = assist_min_surplus_w(config, role="load")
     # (#885/#878) The SAME effective floor the EV side uses — one function,
     # so the two consumers cannot disagree about how deep the pack may go.
     from .flow_calculator import _effective_assist_floor

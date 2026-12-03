@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+from pathlib import Path
 from types import SimpleNamespace
 
 from custom_components.solar_energy_management.coordinator import coordinator as coord_mod
@@ -64,3 +65,42 @@ def test_the_coordinator_reads_the_forecast_in_one_place():
     assert "forecast_data" in helper
     # one read per cycle (the cycle's own ``_cycle_forecast``), no second one
     assert len(reads) == 1, f"read_forecast() called at lines {reads}"
+
+
+PKG = Path(__file__).resolve().parents[1]
+
+
+def _production_files():
+    for path in sorted(PKG.rglob("*.py")):
+        rel = path.relative_to(PKG).as_posix()
+        if rel.startswith(("tests/", "analytics/")):
+            continue
+        yield rel, ast.parse(path.read_text(encoding="utf-8"))
+
+
+def test_no_production_file_reads_the_forecast_around_the_helper():
+    """Every sun read goes through ``available_forecast()``: no raw
+    ``forecast_data`` read and no read of the cycle's ``_cycle_forecast``
+    anywhere but the helper itself (the reader's own file defines them)."""
+    helper_lines = set()
+    src = inspect.getsource(coord_mod.available_forecast)
+    start = inspect.getsourcelines(coord_mod.available_forecast)[1]
+    helper_lines = set(range(start, start + src.count("\n") + 1))
+    bad = []
+    for rel, tree in _production_files():
+        if rel == "coordinator/forecast_reader.py":
+            continue
+        for node in ast.walk(tree):
+            is_read = (
+                (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load)
+                 and node.attr in ("forecast_data", "_cycle_forecast"))
+                or (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "getattr" and len(node.args) >= 2
+                    and isinstance(node.args[1], ast.Constant)
+                    and node.args[1].value in ("forecast_data", "_cycle_forecast")))
+            if not is_read:
+                continue
+            if rel == "coordinator/coordinator.py" and node.lineno in helper_lines:
+                continue
+            bad.append(f"{rel}:{node.lineno}")
+    assert bad == [], bad

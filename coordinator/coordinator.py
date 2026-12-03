@@ -8685,8 +8685,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Forecast (Phase 0.3)
         forecast_data = ForecastSensorData()
         try:
-            forecast = self._cycle_forecast
-            if forecast.available:
+            # (arch audit) the one forecast read: the cycle's read when it
+            # answered, the last good forecast on a blip — every path the same
+            forecast = available_forecast(self)
+            if forecast is not None:
                 forecast_data.forecast_today_kwh = forecast.forecast_today_kwh
                 forecast_data.forecast_tomorrow_kwh = forecast.forecast_tomorrow_kwh
                 # (#884) The day-2 figure and WHY it is absent. Carried
@@ -8778,7 +8780,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # (e.g. today 70.8 kWh / remaining 35 kWh with almost nothing produced,
         # because the morning dampening factor sits near its 0.5 clamp floor).
         # The EV/battery control path re-derives its own dampened remaining from
-        # the raw ``_cycle_forecast`` (see _build_fleet_cycle_state), so it is
+        # the raw forecast (``available_forecast``, see _build_fleet_cycle_state), so it is
         # unaffected by keeping the display field raw.
         try:
             if forecast_data.forecast_available:
@@ -8805,7 +8807,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if forecast_sig != getattr(self, '_last_forecast_sig', ''):
                     self._last_forecast_sig = forecast_sig
                     self._cached_surplus_window = self._estimate_best_surplus_window(
-                        self._cycle_forecast, power, energy, dampened_remaining
+                        available_forecast(self), power, energy, dampened_remaining
                     )
                 forecast_data.best_surplus_window = getattr(self, '_cached_surplus_window', '')
         except (ValueError, TypeError, AttributeError) as e:
@@ -12076,7 +12078,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # Solar gate for the unified discharge clamp (decide_battery):
             # below this much pure solar surplus the battery is off-limits
             # to the EV in any mode/time (0 = always allow).
-            battery_assist_min_surplus_w=assist_min_surplus_w(self.config),
+            battery_assist_min_surplus_w=assist_min_surplus_w(self.config, role="ev"),
             # Buffer SoC = the self-consumption reserve floor. Below it the
             # battery is off-limits to the EV in EVERY zone (the discharge
             # clamp keys on it so Zone 1/2 protect the battery regardless of
@@ -14300,8 +14302,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # The refill day's promise — dampened, first call wins. After
             # the tick, because the night→day flip happens inside it.
             try:
-                fc = self._cycle_forecast
-                if fc.available:
+                fc = available_forecast(self)
+                if fc is not None:
                     tr.set_forecast_kwh(float(
                         self._forecast_tracker.apply_dampening(
                             fc.forecast_today_kwh)))
@@ -17333,8 +17335,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Forecast (dampened solar remaining today).
         forecast_remaining = 0.0
         try:
-            forecast = self._cycle_forecast
-            if forecast.available:
+            forecast = available_forecast(self)
+            if forecast is not None:
                 forecast_remaining = self._forecast_tracker.apply_dampening(
                     forecast.forecast_remaining_today_kwh
                 )
@@ -17616,8 +17618,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # probe's whole design.
             expected_w = 0.0
             try:
-                forecast = self._cycle_forecast
-                if forecast.available:
+                forecast = available_forecast(self)
+                if forecast is not None:
                     expected_w = float(forecast.power_now_w)
             except Exception:  # noqa: BLE001
                 expected_w = 0.0
@@ -18003,7 +18005,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 "battery_assist_max_power",
                 self.config.get("super_charger_power", 4500),
             ),
-            battery_assist_min_surplus_w=assist_min_surplus_w(self.config),
+            battery_assist_min_surplus_w=assist_min_surplus_w(self.config, role="ev"),
             min_power_floor_w=min_power_floor_w,
             override_max_w=override_max_w,
         )

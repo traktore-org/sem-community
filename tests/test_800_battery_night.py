@@ -261,8 +261,10 @@ class TestCoordinatorWiring:
         )
         h.setup_presence = {Module.BATTERY: Presence.PRESENT}
         h.time_manager = SimpleNamespace(is_night_mode=lambda: night["v"])
-        h._cycle_forecast = SimpleNamespace(
+        _fc = SimpleNamespace(
             available=True, forecast_today_kwh=28.0)
+        # (arch audit) the cycle reads the forecast through available_forecast()
+        h._forecast_reader = SimpleNamespace(forecast_data=_fc)
         h._forecast_tracker = SimpleNamespace(
             apply_dampening=lambda kwh: kwh * 0.9)
         h._storage = MagicMock()
@@ -457,7 +459,9 @@ class TestCoordinatorPersistsEveryCycle:
         )
         h.setup_presence = {Module.BATTERY: Presence.PRESENT}
         h.time_manager = SimpleNamespace(is_night_mode=lambda: True)
-        h._cycle_forecast = SimpleNamespace(available=False)
+        _fc = SimpleNamespace(available=False)
+        # (arch audit) the cycle reads the forecast through available_forecast()
+        h._forecast_reader = SimpleNamespace(forecast_data=_fc)
         h._forecast_tracker = SimpleNamespace(apply_dampening=lambda k: k)
         h._storage = MagicMock()
         h._storage.get_battery_night_state.return_value = {}
@@ -536,7 +540,9 @@ class TestTheNightActuallyReachesDisk:
         )
         h.setup_presence = {Module.BATTERY: Presence.PRESENT}
         h.time_manager = SimpleNamespace(is_night_mode=lambda: True)
-        h._cycle_forecast = SimpleNamespace(available=False)
+        _fc = SimpleNamespace(available=False)
+        # (arch audit) the cycle reads the forecast through available_forecast()
+        h._forecast_reader = SimpleNamespace(forecast_data=_fc)
         h._forecast_tracker = SimpleNamespace(apply_dampening=lambda k: k)
         h._storage = MagicMock()
         h._storage.get_battery_night_state.return_value = {}
@@ -583,7 +589,9 @@ class TestVerdictRefreshOnPhaseFlip:
         h.setup_presence = {Module.BATTERY: Presence.PRESENT}
         h._in_night = True
         h.time_manager = SimpleNamespace(is_night_mode=lambda: h._in_night)
-        h._cycle_forecast = SimpleNamespace(available=False)
+        _fc = SimpleNamespace(available=False)
+        # (arch audit) the cycle reads the forecast through available_forecast()
+        h._forecast_reader = SimpleNamespace(forecast_data=_fc)
         h._forecast_tracker = SimpleNamespace(apply_dampening=lambda k: k)
         h._storage = MagicMock()
         h._storage.get_battery_night_state.return_value = {}
