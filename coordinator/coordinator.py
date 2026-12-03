@@ -18639,14 +18639,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     )
                     # this charger's own minutes-to-full for its sensor block
                     self.__dict__.setdefault("_last_taper_per_charger", {})[cid] = _td
-                else:
-                    self.__dict__.setdefault("_last_taper_per_charger", {}).pop(cid, None)
                     # #589 (EV W2/W3): keep the primary's OWN taper result so we
                     # don't re-feed the fleet sum into the primary detector below
                     # (that false-anchored the primary's SOC on another charger's
                     # power). Its own per-charger power is the correct input.
                     if cid == primary_id:
                         primary_taper_data = _td
+                else:
+                    # no car, no draw: no minutes to full for this charger
+                    self.__dict__.setdefault("_last_taper_per_charger", {}).pop(cid, None)
 
                 # Per-charger energy update (#318). Without this every
                 # per-charger detector keeps ``_energy_since_full=0`` so

@@ -105,3 +105,22 @@ def test_the_diagnostics_list_the_v_i_pairs_from_the_reader():
     assert out["discovered_direct"] == {"pv1_power": "sensor.inv_pv1_power"}
     assert out["discovered_vi_pairs"] == {
         "pv2": ["sensor.inv_pv2_voltage", "sensor.inv_pv2_current"]}
+
+
+# -- 5. minutes to full per charger ---------------------------------------------
+
+def test_minutes_to_full_reads_each_chargers_own_taper_result():
+    import ast
+    import inspect
+    from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
+        EVTaperDetector,
+    )
+    # the method the old read asked for does not exist on the real detector
+    assert not hasattr(EVTaperDetector, "get_taper_data")
+    tree = ast.parse(inspect.getsource(SEMCoordinator))
+    names = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)}
+    names |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    assert "get_taper_data" not in names
+    stores = [n for n in ast.walk(tree) if isinstance(n, ast.Constant)
+              and n.value == "_last_taper_per_charger"]
+    assert stores, "each charger's taper result is kept for its block"
