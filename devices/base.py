@@ -216,8 +216,8 @@ def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
     """(#1443, #1460) Does this send reach a security device?
 
     The load manager's one predicate, :func:`is_security_control`, asked for
-    this call: the service DOMAIN (a camera, an alarm panel, a siren — and a
-    lock, unless ``lock_is_own``) and every entity the payload names. Before
+    this call: the service DOMAIN (a camera, an alarm panel, a siren, a
+    lock) and every entity the payload names. Before
     #1460 this judged only entities, so an SG-Ready service saved as
     ``alarm_control_panel.*`` with no entity went out.
 
