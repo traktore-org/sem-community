@@ -143,20 +143,6 @@ def test_send_refuses_a_lock_service_for_a_load():
     hass.services.async_call.assert_not_awaited()
 
 
-def test_send_still_sends_a_charger_cable_lock():
-    """A charger's cable lock is the charger's (the comment in send()): the
-    lock rule stays a load rule."""
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    dev = CurrentControlDevice(
-        hass=hass, device_id="wb", name="Wallbox", priority=5, min_current=6,
-        max_current=16, phases=3, voltage=230.0,
-        current_entity_id="number.wb_current")
-    sent = asyncio.run(dev.send("lock", "unlock", {"entity_id": "lock.wb_cable"}))
-    assert sent is True
-    hass.services.async_call.assert_awaited_once()
-
-
 def test_send_still_sends_an_ordinary_switch():
     dev, hass = _switch_device()
     sent = asyncio.run(dev.send("switch", "turn_on", {"entity_id": "switch.hp_sg1"}))
@@ -267,10 +253,7 @@ async def test_a_surplus_load_writes_no_charger_target_through_send():
 async def test_the_charger_still_writes_its_own_targets():
     lm = _fence_lm()
     assert await _register(lm) is True
-    wb = CurrentControlDevice(
-        hass=lm.hass, device_id="wb", name="Wallbox", priority=5,
-        min_current=6, max_current=16, phases=3, voltage=230.0,
-        current_entity_id="number.wb_current")
+    wb = _charger(lm.hass, charge_mode_entity="select.wb_mode")
     assert await wb.send("select", "select_option",
                          {"entity_id": "select.wb_mode", "option": "x"}) is True
 
@@ -435,3 +418,115 @@ def test_plan_peak_hold_is_off_with_its_switch():
     # a pack SEM leaves to the inverter is not held live, so not planned
     assert plan_peak_hold({"battery_peak_hold_enabled": True,
                            "battery_mode": "off"}) is False
+
+
+# -- Review round 1: the role, not the class; the cable lock by id; the ledger -
+
+from custom_components.solar_energy_management.devices.base import (  # noqa: E402
+    BandedCurrentLoad,
+)
+
+
+def _banded_load(hass):
+    return BandedCurrentLoad(
+        hass=hass, device_id="heater", name="Heater", priority=5,
+        min_current=6, max_current=16, phases=1, voltage=230.0,
+        current_entity_id="number.heater_current")
+
+
+@pytest.mark.asyncio
+async def test_a_load_driven_by_amperes_is_fenced_like_any_load():
+    """A banded load subclasses the charger's class. ``send()`` judged "is a
+    charger" by class, so it skipped the fence and the lock rule."""
+    lm = _fence_lm()
+    assert await _register(lm) is True
+    dev = _banded_load(lm.hass)
+    assert await dev.send("switch", "turn_off",
+                          {"entity_id": "switch.wb_charging"}) is False
+    assert await dev.send("lock", "unlock",
+                          {"entity_id": "lock.front_door"}) is False
+    lm.hass.services.async_call.assert_not_awaited()
+
+
+def _charger(hass, **extra):
+    wb = CurrentControlDevice(
+        hass=hass, device_id="wb", name="Wallbox", priority=5, min_current=6,
+        max_current=16, phases=3, voltage=230.0,
+        current_entity_id="number.wb_current")
+    wb.is_charger = True          # what setup marks on the device it builds
+    for k, v in extra.items():
+        setattr(wb, k, v)
+    return wb
+
+
+def test_a_charger_may_not_open_a_door_lock():
+    hass = MagicMock()
+    hass.services.async_call = AsyncMock()
+    wb = _charger(hass, start_stop_entity="lock.wb_cable")
+    assert asyncio.run(wb.send("lock", "unlock",
+                               {"entity_id": "lock.front_door"})) is False
+    assert asyncio.run(wb.send("lock", "unlock", {})) is False
+    hass.services.async_call.assert_not_awaited()
+
+
+def test_a_charger_may_use_a_lock_its_own_config_names():
+    """The only lock a charger writes is one its own settings name (here its
+    start/stop entity); read by id from the device, never by domain."""
+    hass = MagicMock()
+    hass.services.async_call = AsyncMock()
+    wb = _charger(hass, start_stop_entity="lock.wb_cable")
+    assert asyncio.run(wb.send("lock", "unlock",
+                               {"entity_id": "lock.wb_cable"})) is True
+
+
+def test_a_charger_with_no_cable_lock_writes_no_lock():
+    hass = MagicMock()
+    hass.services.async_call = AsyncMock()
+    wb = _charger(hass)
+    assert asyncio.run(wb.send("lock", "unlock",
+                               {"entity_id": "lock.wb_cable"})) is False
+
+
+def _orphan(hass, entity):
+    from custom_components.solar_energy_management.features.shed_ledger import (
+        OrphanRecovery,
+    )
+    rec = OrphanRecovery.__new__(OrphanRecovery)
+    rec.hass = hass
+    rec._observer = lambda: False
+    rec.ledger = SimpleNamespace(records={"x": {"entity": entity}},
+                                 async_drop=AsyncMock())
+    return rec
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["siren.garden", "switch.wb_charging"])
+async def test_the_shed_ledger_restore_asks_the_load_rules(entity, monkeypatch):
+    """With load management off, the ledger puts a shed load back on its own.
+    Its write skipped the security rule and the charger fence."""
+    from custom_components.solar_energy_management.features import shed_ledger
+    hass = MagicMock()
+    hass.data = {}
+    hass.services.async_call = AsyncMock()
+    lm = _fence_lm()
+    lm.hass = hass
+    assert await _register(lm) is True
+    monkeypatch.setattr(shed_ledger, "resolve", lambda rec, state: (
+        shed_ledger.RESTORE, (entity.split(".")[0], "turn_on",
+                              {"entity_id": entity})))
+    rec = _orphan(hass, entity)
+    await rec._one("x", rec.ledger.records["x"])
+    hass.services.async_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_shed_ledger_still_restores_an_ordinary_plug(monkeypatch):
+    from custom_components.solar_energy_management.features import shed_ledger
+    hass = MagicMock()
+    hass.data = {}
+    hass.services.async_call = AsyncMock()
+    monkeypatch.setattr(shed_ledger, "resolve", lambda rec, state: (
+        shed_ledger.RESTORE, ("switch", "turn_on", {"entity_id": "switch.pool"})))
+    rec = _orphan(hass, "switch.pool")
+    await rec._one("x", rec.ledger.records["x"])
+    hass.services.async_call.assert_awaited_once()

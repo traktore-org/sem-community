@@ -3262,6 +3262,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 charger_service_entity_id=ev_service_entity,
                 current_entity_id=ev_current_entity,
             )
+            # (#1460) the role the send seam asks: a charger, not a load
+            ev_device.is_charger = True
             ev_device.needs_pilot_cycle = _cfg("ev_charger_needs_cycle", False)
             # #546 — failsafe: managed-neutralize by default — SEM arms a LONG
             # non-tripping persisted failsafe that overwrites the box's short

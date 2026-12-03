@@ -249,6 +249,36 @@ def _named_entities(data: Any) -> list:
     return [str(e).strip() for e in items if isinstance(e, str) and "." in e]
 
 
+def charger_fenced_targets(claimed: Any, domain: str, service: str,
+                           data: Any) -> list:
+    """(#1381 S7, #1460) THE charger fence: what this write names that a
+    charger owns — each entity in the payload, or the service itself. Empty
+    = the write may go. One rule for the load manager's ``_send``, the device
+    send seam and the shed ledger's restore."""
+    owned = set(claimed or ())
+    hit = [e for e in _named_entities(data) if e in owned]
+    if not hit and f"{domain}.{service}" in owned:
+        hit = [f"{domain}.{service}"]
+    return hit
+
+
+def load_write_refusal(hass: Any, domain: str, service: str, data: Any,
+                       claimed: Any) -> str:
+    """(#1443, #1460) Why a write to a LOAD may not go out — ``"security"``
+    (a camera, alarm panel, siren or lock: by service domain and by every
+    entity named), ``"charger"`` (a charger owns a target) — or ``""``.
+    The load manager's ``_send`` and the shed ledger's restore (which runs
+    with load management off) ask this one rule."""
+    from .load_device_discovery import is_security_control
+    if is_security_control(
+            hass, {"service": f"{domain}.{service}", "data": dict(data or {})},
+            chosen=True):
+        return "security"
+    if charger_fenced_targets(claimed, domain, service, data):
+        return "charger"
+    return ""
+
+
 class LoadManagementCoordinator:
     """Coordinate load management based on target peak limits."""
 
@@ -2312,15 +2342,14 @@ class LoadManagementCoordinator:
         entity or service. THE one fence: ``_send`` and the legacy switch path
         both ask it before anything goes out, so no load row reaches a charger.
         Logs once per device."""
-        claimed = self._charger_claimed_entities()
         # (#1460) every entity the call names — a list too, not one string
-        hit = [e for e in _named_entities(data) if e in claimed]
-        if hit or f"{domain}.{service}" in claimed:
+        hit = charger_fenced_targets(
+            self._charger_claimed_entities(), domain, service, data)
+        if hit:
             log_on_change(
                 _LOGGER, f"lm:charger-write:{device_id}", logging.WARNING,
                 "Load management will not write %s.%s to %s: a charger owns "
-                "it (#1381)", domain, service,
-                ", ".join(hit) or f"{domain}.{service}")
+                "it (#1381)", domain, service, ", ".join(hit))
             return True
         return False
 
@@ -2363,12 +2392,10 @@ class LoadManagementCoordinator:
         the peak shed, the phase guard, a restore. True = it went out."""
         # (#1443) A security device is never a load: a camera, an alarm panel,
         # a siren or a lock answers to nobody here — judged on the service
-        # domain and on every entity the call names, by the one predicate.
-        from .load_device_discovery import is_security_control
-        if is_security_control(
-                self.hass,
-                {"service": f"{domain}.{service}", "data": dict(data or {})},
-                chosen=True):
+        # domain and on every entity the call names, by the one rule the
+        # shed ledger's restore asks too (#1460). The charger fence comes
+        # after the observer withhold, below, so a dry run still shows it.
+        if load_write_refusal(self.hass, domain, service, data, ()) == "security":
             log_on_change(
                 _LOGGER, f"lm:security-write:{device_id}", logging.WARNING,
                 "Load management will not write %s.%s: a security device is "
