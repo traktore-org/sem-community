@@ -158,7 +158,8 @@ SWITCH = "number.wallbox_phase_threshold"
 
 def _host(cfg_over=None, observer=False, number_range=(0.0, 32.0)):
     h = SimpleNamespace()
-    h._phase_switch_tick = ev_control.EVControlMixin._phase_switch_tick.__get__(h)
+    from ._phase_seam import bind_tick  # (#1462) the device's one seam
+    bind_tick(h)
     h._observer_mode = observer
     h._surplus_controller = None
     h.config = {}
@@ -452,7 +453,9 @@ class TestEveryViewIsBuiltWithTheActivePhases:
         calls = [n for n in ast.walk(tree)
                  if isinstance(n, ast.Call)
                  and getattr(n.func, "id", "") == "build_charger_view"]
-        assert len(calls) >= 3
+        # (#1462) the fleet loop and the primary view; the single-charger
+        # branch is gone
+        assert len(calls) >= 2
         missing = [c.lineno for c in calls
                    if "active_phases" not in {k.arg for k in c.keywords}]
         assert missing == [], f"build_charger_view without active_phases: {missing}"

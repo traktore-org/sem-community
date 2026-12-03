@@ -541,7 +541,8 @@ def test_coordinator_wires_one_cycle_evaluation_and_both_actuation_paths():
         and isinstance(node.func, ast.Name)
         and node.func.id == "filter_charger_decision"
     ]
-    assert len(calls) == 2
+    # (#1462) one charger pipeline: a single charger runs the fleet loop
+    assert len(calls) == 1
     for call in calls:
         assert [ast.unparse(arg) for arg in call.args] == ["self", "decision"]
         keywords = {item.arg: ast.unparse(item.value) for item in call.keywords}
@@ -574,8 +575,9 @@ def test_coordinator_wires_one_cycle_evaluation_and_both_actuation_paths():
         and isinstance(node.func, ast.Name)
         and node.func.id == "actuate"
     ]
-    assert len(actuations) == 2
-    assert len(calls) == len(actuations) == 2
+    # (#1462) one charger pipeline: one guard filter, one actuate
+    assert len(actuations) == 1
+    assert len(calls) == len(actuations) == 1
     assert max(call.lineno for call in updates) < min(call.lineno for call in calls)
     guard_lines = sorted(call.lineno for call in calls)
     actuation_lines = sorted(call.lineno for call in actuations)
