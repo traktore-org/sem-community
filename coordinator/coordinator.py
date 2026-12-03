@@ -1739,6 +1739,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # (#1127) charger_id=None: the primary's car (ev_chargers[0]).
         self._ev_taper_detector_default = EVTaperDetector(config, charger_id=None)  # Primary fallback
         self._ev_taper_detectors: Dict[str, EVTaperDetector] = {}  # Per-charger (#112)
+        self._last_taper_per_charger: Dict[str, Any] = {}  # each charger's last taper result
         # (P3, 13.08) The energy plan tick holds off until the device
         # runtime restore has run — a cold-world demand signature must not
         # invalidate a warm restored stamp. Flipped in
@@ -2142,6 +2143,18 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         seed = int(getattr(dev, "priority", 3) or 3)
         reg = getattr(self, "_device_registry", None)
         return reg.priority_for(cid, seed=seed) if reg is not None else seed
+
+    def _attach_charger_priorities(self, power) -> None:
+        """Give the per-charger flow split each charger's priority, the one
+        ``_ev_priority_for`` already answers for the reclaim gate. Without it
+        the split fell back to charger-id order (a ruflo review, 03.12.2026:
+        the field was only ever set by test fakes)."""
+        per = getattr(power, "ev_power_per_charger", None) or {}
+        if not per:
+            return
+        power.ev_priority_per_charger = {
+            cid: SEMCoordinator._ev_priority_for(self, cid) for cid in per
+        }
 
     def _ev_watts_per_amp(self, cid: str, cfg: dict, power=None) -> float:
         """(#638) This charger's real watts-per-amp: measured when known,
@@ -5261,6 +5274,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # any time the battery had been overnight-grid-charged
             # (raw ``daily_grid_import`` includes the battery-bound
             # slice; the flow attribution doesn't).
+            self._attach_charger_priorities(power)
             power_flows = self._flow_calculator.calculate_power_flows(power)
 
             # Step 2b: Calculate energy from power integration. The
@@ -11768,7 +11782,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from .battery_shared_limit import actuate_batteries
         from .charger_types import (
             BatteryIntent, BatteryRuntime, BatteryView,
-            FleetContext,
+            FleetContext, unit_soc_dark,
         )
         from .decide_battery import (
             decide_battery, effective_battery_count, forced_ops,
@@ -12139,9 +12153,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if power.batteries:
             for battery_id, bp in power.batteries.items():
                 soc_seen[battery_id] = bool(
-                    bp.soc_pct is not None
-                    and not getattr(bp, "soc_unavailable", False)
-                    and not getattr(bp, "unavailable", False))
+                    bp.soc_pct is not None and bp.soc_read is not False)
                 power_seen[battery_id] = getattr(bp, "power_read", False) is True
                 battery_items.append((battery_id, BatteryRuntime(
                     battery_id=battery_id,
@@ -12154,11 +12166,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # reading carries one, else the fleet's — never a bare
                     # True, which is what let a multi-battery install sell
                     # through a dark SOC. decide_battery gates the sell on it.
-                    available=not bool(
-                        getattr(bp, "soc_unavailable", False)
-                        or getattr(bp, "unavailable", False)
-                        or getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — the sell gates ask this (#932)
-                    ),
+                    available=not unit_soc_dark(
+                        bp, getattr(power, "battery_soc_unavailable", False)),  # DARK-SOC: action — the sell gates ask this (#932)
                     name=bp.name or battery_id,
                     # (#1179) the limit's floor rule reads only readings
                     soc_read=soc_seen[battery_id],
@@ -18628,6 +18637,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         charger_power, charger_setpoint, charger_connected, now,
                         charger_offering=self._charger_offering(cid),
                     )
+                    # this charger's own minutes-to-full for its sensor block
+                    self.__dict__.setdefault("_last_taper_per_charger", {})[cid] = _td
+                else:
+                    self.__dict__.setdefault("_last_taper_per_charger", {}).pop(cid, None)
                     # #589 (EV W2/W3): keep the primary's OWN taper result so we
                     # don't re-feed the fleet sum into the primary detector below
                     # (that false-anchored the primary's SOC on another charger's
@@ -18865,7 +18878,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             else:
                 soc = detector.get_virtual_soc(per_charger_vehicle_soc)
 
-            taper_data = detector.get_taper_data() if hasattr(detector, 'get_taper_data') else None
+            # (a ruflo review, 03.12.2026) the detector never had a
+            # ``get_taper_data``; this charger's last update result has it.
+            taper_data = (getattr(self, "_last_taper_per_charger", None) or {}).get(cid)
 
             # (#440) Per-charger skip-decision latch removed alongside the
             # skip-decision wiring — charge mode is the sole authority

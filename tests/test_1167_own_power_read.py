@@ -205,7 +205,8 @@ class TestThePipeline:
 
     async def test_a_unit_without_the_flag_is_no_reading(self, monkeypatch):
         power = _two()
-        power.batteries["b1"] = SimpleNamespace(
+        # the real class with its flag left at the default (no answer)
+        power.batteries["b1"] = BatteryPower(
             battery_id="b1", power_w=0.0, soc_pct=95.0, capacity_kwh=0.0,
             name="b1")
         seen = await _pipeline(monkeypatch, power)

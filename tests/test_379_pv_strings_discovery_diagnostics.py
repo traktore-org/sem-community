@@ -3,7 +3,7 @@
 The diagnostics dump's new ``pv_strings_discovery`` top-level block
 (shipped in v1.7.0-beta.6) captures the result of
 ``_sensor_reader._pv_strings`` (direct power) and
-``_pv_vi_pairs`` (V+I synthesis). When a user reports "PV2 is
+its V+I pairs (tuples in ``_pv_strings``). When a user reports "PV2 is
 empty" (#379), this block is the triage signal:
 
   * empty dict → discovery missed entirely; entity-naming pattern
@@ -86,7 +86,6 @@ class Test379PVStringsDiscovery:
             "pv1_power": "sensor.inverter_pv1_power",
             "pv2_power": "sensor.inverter_pv2_power",
         }
-        reader._pv_vi_pairs = {}
         reader._split_grid_discovery = None
         _diag_coordinator._sensor_reader = reader
         _diag_entry.runtime_data = _diag_coordinator
@@ -113,8 +112,8 @@ class Test379PVStringsDiscovery:
         but no power sensor. Diagnostics surfaces the discovered
         V+I tuples as lists (JSON-friendly)."""
         reader = MagicMock()
-        reader._pv_strings = {}
-        reader._pv_vi_pairs = {
+        # the reader keeps V+I pairs in the same dict, as tuples
+        reader._pv_strings = {
             "pv1": ("sensor.inverter_pv1_voltage", "sensor.inverter_pv1_current"),
             "pv2": ("sensor.inverter_pv2_voltage", "sensor.inverter_pv2_current"),
         }
@@ -144,7 +143,6 @@ class Test379PVStringsDiscovery:
         anything in their HA registry."""
         reader = MagicMock()
         reader._pv_strings = {}
-        reader._pv_vi_pairs = {}
         reader._split_grid_discovery = None
         _diag_coordinator._sensor_reader = reader
         _diag_entry.runtime_data = _diag_coordinator

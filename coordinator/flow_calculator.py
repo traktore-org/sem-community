@@ -598,10 +598,10 @@ class FlowCalculator:
         # equal fraction).
         if power.ev_power_per_charger:
             # Sort chargers by priority (lower = higher priority).
-            # Falls back to dict-insertion order if priority dict
-            # not provided — preserves v1.6.9 behaviour on single-
+            # Falls back to charger-id order when the coordinator gave
+            # no priority — preserves v1.6.9 behaviour on single-
             # charger setups.
-            priorities = getattr(power, "ev_priority_per_charger", None) or {}
+            priorities = power.ev_priority_per_charger or {}
             sorted_cids = sorted(
                 power.ev_power_per_charger.keys(),
                 key=lambda c: (priorities.get(c, 999), c),
