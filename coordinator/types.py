@@ -387,10 +387,6 @@ class PowerReadings:
         # Zero on a healthy system; sustained non-zero IS the bug.
         self.home_residual_clamped_w = max(0.0, -residual)
 
-    def balance_terms_w(self) -> tuple:
-        """The two sides of the house energy balance (:func:`balance_terms`)."""
-        return balance_terms(self)
-
     def balance_residual_w(self) -> float:
         """The balance before the clamp: home is ``max(0, residual)``; a
         negative residual means the inputs do not add up."""
