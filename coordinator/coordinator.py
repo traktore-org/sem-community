@@ -14624,7 +14624,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # (#1362) the live hold's WHEN, as tonight's plan reads it
                     house_sink_enabled=plan_house_sink(
                         self.config, getattr(self, "_battery_adapters", None),
-                        keep_full=_keep_full_now(self)))
+                        keep_full=_keep_full_now(self)),
+                    # (#970, #1460) …and the live peak hold
+                    peak_hold=_plan_peak_hold(self, soc_seed, cap_kwh2))
                 plan2 = pack_night(
                     demands2, ledger2, floor_kwh=_floor2,
                     max_discharge_w=_md_w, peak_limit_w=_peak_w)
@@ -15671,6 +15673,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 except Exception:  # noqa: BLE001 — no reading, honestly
                     co2 = None
                 gate_cheap = bool(_cheap_at(t))
+                try:
+                    # (#1460) the tariff's peak word, as a day slot carries
+                    # it: the plan's peak hold yields to a dear hour
+                    _dear = bool(PriceView(prov).at(t).peak)
+                except Exception:  # noqa: BLE001 — unread is not dear
+                    _dear = False
                 slots.append(LedgerSlot(
                     start=t, end=end,
                     price=_price_at(t),
@@ -15679,6 +15687,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                   else bool(_rate_cheap_at(t))),
                     home_w=_home_at(t),
                     co2=co2,
+                    import_peak=_dear,
                 ))
                 t = end
             if not slots:
@@ -15705,7 +15714,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # showed the battery feeding the house while SEM held it
                 house_sink_enabled=plan_house_sink(
                     self.config, getattr(self, "_battery_adapters", None),
-                    keep_full=_keep_full_now(self)))
+                    keep_full=_keep_full_now(self)),
+                # (#970, #1460) the live peak hold, as the walk reads it
+                peak_hold=_plan_peak_hold(self, soc_kwh, cap_kwh))
             # ── Arbitrage advice (#638, the last string) ────────────────
             # The advisor reads the SAME walked ledger the pack consumes
             # — prices on both horizons, the home's hour-by-hour grid
@@ -17013,6 +17024,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # cycle, like the chargers' withheld log: it answers "what would SEM
         # send NOW", never what it once considered.
         _rows: list = []
+        _yielded = self.external_yielding("battery")
         refused = await actuate_export(
             decision, self._export_control_adapter(),
             observer=self._observer_mode,
@@ -17020,11 +17032,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # (#764) the roster is swept every cycle; a held cut has to keep
             # saying so or it is retired while it is still being held.
             standing=getattr(guard, "state", None),
-            withheld=_rows)
+            withheld=_rows,
+            # (#1460) the inverter's yield, as on the battery path
+            yielded=_yielded)
         self._export_withheld = _rows
         if refused and guard is not None:
             guard.report_refused(refused)   # a refusal is a state (#925)
-        elif decision.intent is not ExportIntent.NONE and not self._observer_mode:
+        elif (decision.intent is not ExportIntent.NONE
+              and not self._observer_mode and not _yielded):
+            # (#1460) a yielded cycle wrote nothing, so it claims no cut
             # The store remembers the cut across a restart; only a REAL write
             # may claim it (#936: observer leaves the house exactly as found).
             persist = getattr(self, "_export_guard_persist", None)
@@ -20820,6 +20836,32 @@ def _keeps_full_by_charge(coord, adapter, cfg) -> bool:
         return keeps_full_by_charge(adapter, cfg)
     except Exception:  # noqa: BLE001 — a control that cannot say is not kept
         return False
+
+
+def _plan_peak_hold(coord, soc_kwh, cap_kwh) -> Optional[dict]:
+    """(#970, #1460) The live peak hold's inputs for the plan's walk
+    (``build_night_ledger(peak_hold=…)``), or ``None`` while the switch is
+    off or the fleet cannot be held. The pack level is the walk's start; the
+    quarter hour's import budget is a live-only check. A module function,
+    like ``_keep_full_now``, so a hand-built coordinator reads ``None``."""
+    from .sink_verdicts import plan_peak_hold
+    try:
+        if not plan_peak_hold(getattr(coord, "config", None),
+                              getattr(coord, "_battery_adapters", None)):
+            return None
+        cap = float(cap_kwh or 0.0)
+        return {
+            "target_w": coord._peak_hold_target_w(),
+            "pack_soc": (float(soc_kwh) / cap * 100.0) if cap > 0 else None,
+            "release_soc": float(
+                coord.config.get("battery_buffer_soc", DEFAULT_BATTERY_BUFFER_SOC)
+                or DEFAULT_BATTERY_BUFFER_SOC),
+            "sun_refills_pack": coord._sun_refills_whole_pack(),
+            "released": coord._peak_hold_was_released(),
+        }
+    except Exception:  # noqa: BLE001 — a plan without the hold, as before
+        _LOGGER.debug("peak hold for the plan failed", exc_info=True)
+        return None
 
 
 def _keep_full_now(coord) -> bool:

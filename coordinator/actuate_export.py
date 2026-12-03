@@ -47,7 +47,8 @@ async def actuate_export(decision: "ExportDecision",
                          observer: bool = False,
                          controller=None,
                          standing: Optional[str] = None,
-                         withheld: Optional[list] = None) -> Optional[str]:
+                         withheld: Optional[list] = None,
+                         yielded: bool = False) -> Optional[str]:
     """Apply this cycle's export decision. See the module docstring.
 
     ``withheld`` (observer only): a list the caller owns for THIS cycle; the
@@ -72,6 +73,16 @@ async def actuate_export(decision: "ExportDecision",
         return None
 
     watts = float(decision.watts or 0.0)
+    if yielded and not observer:
+        # (#1079, #1460) Another party steers the inverter and the user said
+        # SEM yields: nothing is written, as on the battery path. Not a
+        # refusal — the cut was not tried. Observer mode, when on, still
+        # takes its own path below.
+        log_on_change(
+            _LOGGER, f"yield:{OBSERVER_KEY}", logging.INFO,
+            "YIELD · the inverter is steered by another party, SEM "
+            "withholds %s", decision.intent.value)
+        return None
     if observer:
         # (#764) the decision still ran for real; this seam only records the
         # command it WOULD send, under its own key.

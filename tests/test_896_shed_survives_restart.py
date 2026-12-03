@@ -65,8 +65,19 @@ def lm(mock_hass):
     c.seen_at_write = []
     mock_hass.states.get = MagicMock(side_effect=lambda e: c.states.get(e))
 
+    # (#1460) A legacy row's shed goes out through the load manager's
+    # ``_send``, the one seam, so it reaches this service call too. Its
+    # turn_off is kept apart in ``c.sheds`` (with the disk as it was just
+    # before the write): ``c.calls`` stays what these tests ask about, the
+    # writes that put a load back.
+    c.sheds = []
+
     async def call(domain, service, data, blocking=False):
-        c.calls.append((domain, service, data["entity_id"]))
+        if service == "turn_off":
+            c.seen_at_write.append(copy.deepcopy(c.disk.data))  # disk BEFORE the write
+            c.sheds.append((domain, service, data["entity_id"]))
+        else:
+            c.calls.append((domain, service, data["entity_id"]))
         c.states[data["entity_id"]] = _state("on" if service == "turn_on" else "off")
     mock_hass.services.async_call = AsyncMock(side_effect=call)
 
@@ -163,7 +174,7 @@ async def test_observer_records_and_writes_nothing(lm):
     lm._device_discovery.turn_off_device = AsyncMock(return_value=True)
     await lm._shed_device("fridge", "EMERGENCY")
     assert lm._ledger.records == {} and lm.disk.data is None
-    assert lm.calls == []
+    assert lm.calls == [] and lm.sheds == []
 
 
 @pytest.mark.asyncio
@@ -263,7 +274,7 @@ async def test_a_live_shed_is_left_to_the_running_manager(lm):
 
 @pytest.mark.asyncio
 async def test_failed_shed_leaves_no_record(lm):
-    lm._device_discovery.turn_off_device = AsyncMock(return_value=False)
+    lm.hass.services.async_call = AsyncMock(side_effect=RuntimeError("switch down"))
     assert await lm._shed_device("fridge", "EMERGENCY") is False
     assert lm._ledger.records == {}
 

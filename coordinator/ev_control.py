@@ -1350,10 +1350,15 @@ class EVControlMixin:
             plug_known=_connected or has_plug_sensor(charger_cfg, _config),
             power_known=charger_power_known(cid, power),     # (#1422)
         )
+        # (#1460) The yield goes in like on the main path: actuate() stamps
+        # it on the device every call, so a call without it erased the yield
+        # and the stop below went out to a charger another party steers.
+        _yields = getattr(self, "external_yielding", None)
         await actuate(
             decision, adapter, cp, reconciler,
             observer=self._observer_mode,
             controller=self._surplus_controller,
+            yielded=bool(callable(_yields) and _yields(f"charger:{cid}")),
         )
 
     async def _phase_switch_tick(self, cid: str, charger_cfg: dict,

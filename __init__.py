@@ -3372,6 +3372,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
             # own ``load_device_<id>`` entry in self._devices instead of
             # all chargers colliding on a hardcoded ``ev_charger`` key).
             if coordinator._load_manager:
+                from .features.load_management import (
+                    charger_owned_targets as _charger_owned_targets,
+                )
                 await coordinator._load_manager.register_ev_charger(
                     current_control_entity=ev_current_entity,
                     power_entity=ev_power_entity,
@@ -3398,6 +3401,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                         or getattr(ev_device, "stop_service", None)),
                     charge_mode_entity=(
                         getattr(ev_device, "charge_mode_entity", None) or None),
+                    # (#1460) every other entity and service the charger
+                    # device carries, so no load writes one
+                    owned_targets=_charger_owned_targets(ev_device),
                 )
 
         # Backward compat: _ev_device points to primary (first) charger

@@ -1,0 +1,20 @@
+{
+ "total": 18,
+ "sites": {
+  "coordinator/charger_adapters/base.py::command_park_off::command_disable": 1,
+  "coordinator/charger_adapters/generic.py::command_current::command_idle": 1,
+  "coordinator/charger_adapters/generic.py::command_max::command_current": 1,
+  "coordinator/charger_adapters/keba.py::command_current::command_idle": 1,
+  "coordinator/charger_adapters/keba.py::command_max::command_current": 1,
+  "coordinator/charger_adapters/wallbox.py::command_current::command_current": 1,
+  "coordinator/charger_adapters/wallbox.py::command_disable::command_disable": 1,
+  "coordinator/charger_adapters/wallbox.py::command_idle::command_idle": 1,
+  "coordinator/charger_adapters/wallbox.py::command_max::command_max": 1,
+  "coordinator/charger_reconciler.py::_apply_actions::command_current": 3,
+  "coordinator/charger_reconciler.py::_apply_actions::command_disable": 1,
+  "coordinator/charger_reconciler.py::_apply_actions::command_park_off": 1,
+  "coordinator/charger_reconciler.py::_apply_actions::ensure_enabled": 1,
+  "coordinator/coordinator.py::_async_update_data::actuate": 2,
+  "coordinator/ev_control.py::_police_opted_out_charger::actuate": 1
+ }
+}

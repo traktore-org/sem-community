@@ -2,7 +2,8 @@
 
 A load row with no ``control`` dict (an old discovered plug) used to be shed
 and restored by ``load_device_discovery.turn_off_device`` / ``turn_on_device``,
-a raw service call. That skipped the charger-entity fence in ``_send``: a plug
+a raw service call. Since #1460 it goes out through the load manager's
+``_send``, the one seam. That skipped the charger-entity fence in ``_send``: a plug
 row whose switch was the wallbox's own enable switch (#748) got turned off
 by a peak shed. Now the fence runs before ANY load write.
 """
@@ -84,10 +85,11 @@ async def test_legacy_row_on_a_wallbox_switch_is_not_restored():
 async def test_an_ordinary_legacy_plug_is_still_shed_and_restored():
     lm = _lm()
     assert await lm._shed_device(PLUG, "EMERGENCY") is True
-    lm._device_discovery.turn_off_device.assert_awaited_once()
     lm._devices[PLUG]["_pre_shed_was_on"] = True
     await lm._restore_device(PLUG)
-    lm._device_discovery.turn_on_device.assert_awaited_once()
+    sent = [c.args[:3] for c in lm.hass.services.async_call.await_args_list]
+    assert sent == [("switch", "turn_off", {"entity_id": PLUG_SWITCH}),
+                    ("switch", "turn_on", {"entity_id": PLUG_SWITCH})]
 
 
 @pytest.mark.asyncio
@@ -95,5 +97,5 @@ async def test_observer_mode_still_withholds_the_legacy_write():
     lm = _lm()
     lm._observer_mode = True
     assert await lm._shed_device(PLUG, "EMERGENCY") is False
-    lm._device_discovery.turn_off_device.assert_not_awaited()
+    lm.hass.services.async_call.assert_not_awaited()
     assert lm.withheld_commands

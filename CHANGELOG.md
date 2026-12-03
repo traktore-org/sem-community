@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A charger SEM yields to gets no night stop** (#1460). The night check no longer erases the yield before it writes.
+- 🐛 **No load gets a service on an alarm panel, siren, camera or lock** (#1460), whichever path writes it.
+- 🐛 **The export cut writes nothing while SEM yields to another party** (#1460), as the battery already did.
+- 🐛 **The plan keeps the battery where the peak hold keeps it** (#1460, #970). The Plan card showed the pack covering the house.
+- 🐛 **No load writes a charger's charge-mode select, phase switch, failsafe or start service** (#1460), on any write path.
 - 🐛 **Two chargers share the sun by their priority again** (#1459). The flow split read a priority nothing ever set.
 - 🐛 **One battery with a dark level no longer makes the other battery count as dark** (#1459).
 - 🐛 **Wallbox: the pause switch is found from the charger's current entity again** (#1459).

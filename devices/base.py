@@ -211,20 +211,35 @@ class DeviceStatus:
     activation_count: int = 0
 
 
-def _names_security_entity(hass: Any, payload: dict) -> bool:
-    """(#1443) Does this service payload name an entity of a camera, alarm
-    panel or siren device? Never raises: an unreadable registry decides
-    nothing here (the load manager's own seam judges loads separately)."""
+def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
+                           service: str = "", lock_is_own: bool = False) -> bool:
+    """(#1443, #1460) Does this send reach a security device?
+
+    The load manager's one predicate, :func:`is_security_control`, asked for
+    this call: the service DOMAIN (a camera, an alarm panel, a siren — and a
+    lock, unless ``lock_is_own``) and every entity the payload names. Before
+    #1460 this judged only entities, so an SG-Ready service saved as
+    ``alarm_control_panel.*`` with no entity went out.
+
+    ``lock_is_own``: the device is a charger, whose cable lock is its own —
+    its lock service is judged by its entity, not refused for its domain.
+    Never raises: an unreadable registry decides nothing about entities.
+    """
+    try:
+        from ..features.load_device_discovery import (
+            LOCK_DOMAIN, is_security_control, is_security_service,
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    full = f"{domain}.{service}" if domain else ""
+    judge_domain = bool(full) and not (lock_is_own and domain == LOCK_DOMAIN)
+    if judge_domain and is_security_service(full):
+        return True
     if hass is None:
         return False
-    raw = payload.get("entity_id")
-    entities = raw if isinstance(raw, (list, tuple)) else [raw]
+    control = {"entity_id": payload.get("entity_id")}
     try:
-        from ..features.load_device_discovery import is_security_entity
-        return any(
-            isinstance(e, str) and "." in e
-            and is_security_entity(hass, e, chosen=True)
-            for e in entities)
+        return is_security_control(hass, control, chosen=True)
     except Exception:  # noqa: BLE001
         return False
 
@@ -1109,13 +1124,31 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # whoever configured the entity (a heat-pump relay field saved before
         # the options flow checked it). Judged by the device's own domains —
         # a lock is not refused here: a charger's cable lock is a charger's.
-        if _names_security_entity(getattr(self, "hass", None), payload):
+        if _names_security_entity(
+                getattr(self, "hass", None), payload,
+                domain=domain, service=service,
+                lock_is_own=isinstance(self, CurrentControlDevice)):
             log_on_change(
                 _LOGGER, f"security:send:{getattr(self, 'device_id', '')}:{domain}.{service}",
                 logging.WARNING,
                 "SEM will not send %s.%s to a security device (#1443)",
                 domain, service)
             return False
+        # (#1381 S7, #1460) A charger is written by the charger owner only.
+        # The load manager fenced its own rows; a surplus load writes here,
+        # so the same claimed set is asked here for every device that is not
+        # a charger.
+        if not isinstance(self, CurrentControlDevice):
+            from ..features.load_management import _named_entities, charger_owned
+            owned = charger_owned(getattr(self, "hass", None))
+            hit = [e for e in _named_entities(payload) if e in owned]
+            if hit or f"{domain}.{service}" in owned:
+                log_on_change(
+                    _LOGGER, f"charger-fence:send:{getattr(self, 'device_id', '')}",
+                    logging.WARNING,
+                    "SEM will not send %s.%s to %s: a charger owns it (#1381)",
+                    domain, service, ", ".join(hit) or f"{domain}.{service}")
+                return False
         # (#1039) A select takes the option it LISTS, never the label HA
         # shows for it (``max_charge``, not "Max charge"). Mapped here, before
         # the observer record, so what SEM WOULD send is what it would send.
