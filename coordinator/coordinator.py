@@ -17024,7 +17024,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # cycle, like the chargers' withheld log: it answers "what would SEM
         # send NOW", never what it once considered.
         _rows: list = []
-        _yielded = self.external_yielding("battery")
+        _ask = getattr(self, "external_yielding", None)
+        _yielded = bool(callable(_ask) and _ask("battery"))
         refused = await actuate_export(
             decision, self._export_control_adapter(),
             observer=self._observer_mode,
