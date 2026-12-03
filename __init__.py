@@ -2901,6 +2901,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     _LOGGER.debug("Battery controls: %s",
                   ", ".join(coordinator.battery_control_slugs) or "one global")
 
+    # (#1460) The charger fence before anything can write a load: load
+    # management (its restore of shed loads) and the first refresh run
+    # before the chargers are built below. Published from the charger
+    # settings now; replaced by the full set once the devices exist.
+    from .features.load_management import (
+        charger_config_targets, publish_charger_owned,
+    )
+    publish_charger_owned(
+        hass, entry.entry_id, (), extra=charger_config_targets(full_config))
+
     # (#1106) Load management BEFORE the first refresh: the first data set
     # is what every entity shows until the next cycle, and without the load
     # manager the billed monthly peak defaulted to 0.0 kW for ~10 s after
@@ -3041,6 +3051,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
 
         # Build charger config list from config + auto-discovery
         ev_chargers_config = list(full_config.get("ev_chargers") or [])
+        _charger_wiring: set = set()     # (#1460) the charger fence, below
 
         # Auto-discover if no chargers configured — only on an install that
         # never had a charger list. (#1054) Once charger refs exist, an empty
@@ -3262,6 +3273,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 charger_service_entity_id=ev_service_entity,
                 current_entity_id=ev_current_entity,
             )
+            # (#1460) the role the send seam asks: a charger, not a load
+            ev_device.is_charger = True
             ev_device.needs_pilot_cycle = _cfg("ev_charger_needs_cycle", False)
             # #546 — failsafe: managed-neutralize by default — SEM arms a LONG
             # non-tripping persisted failsafe that overwrites the box's short
@@ -3319,6 +3332,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                                      if k in charger_cfg})
             coordinator._surplus_controller.register_device(ev_device)
             coordinator._ev_devices[charger_id] = ev_device
+            # (#1460) what this charger's own settings name (its phase
+            # switch lives only there), for the charger fence below
+            from .features.load_management import charger_wiring_targets
+            _charger_wiring.update(charger_wiring_targets(_cfg))
             # (#935) The park debt has to outlive the process that took it —
             # see `_remember_parked`. One store per entry, every charger in
             # it; adopted just below, once, when they are all built.
@@ -3399,6 +3416,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                     charge_mode_entity=(
                         getattr(ev_device, "charge_mode_entity", None) or None),
                 )
+
+        # (#1460) What the chargers own, built here where they are built —
+        # with load management on or off. No load, no restore and no load
+        # manager writes one of these. Replaced whole on every setup.
+        publish_charger_owned(hass, entry.entry_id,
+                              coordinator._ev_devices.values(),
+                              extra=_charger_wiring)
 
         # Backward compat: _ev_device points to primary (first) charger
         if coordinator._ev_devices:
@@ -3640,6 +3664,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         _LOGGER.error("Failed to setup platforms: %s", err, exc_info=True)
         # Cleanup coordinator data
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        from .features.load_management import forget_charger_owned
+        forget_charger_owned(hass, entry.entry_id)        # (#1460)
         await _async_end_store(coordinator, "failed setup")   # (#1209)
         raise ConfigEntryNotReady(f"Platform setup failed: {err}") from err
 
@@ -4444,6 +4470,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             await _async_end_store(coordinator, "unload")
 
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        from .features.load_management import forget_charger_owned
+        forget_charger_owned(hass, entry.entry_id)        # (#1460)
 
         # Remove all registered services (quality scale: config-entry-unloading)
         for service_name in (

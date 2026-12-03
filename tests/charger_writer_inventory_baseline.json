@@ -1,5 +1,5 @@
 {
- "total": 135,
+ "total": 133,
  "sites": {
   "__init__.py::_async_register_phase_services::async_call": 4,
   "__init__.py::_async_register_services::async_call": 4,
@@ -95,8 +95,6 @@
   "devices/power_setpoint.py::deactivate::send": 1,
   "devices/setpoint_memo.py::sp_send_capped::send": 1,
   "devices/setpoint_memo.py::sp_write_target::send": 1,
-  "features/load_device_discovery.py::turn_off_device::async_call": 1,
-  "features/load_device_discovery.py::turn_on_device::async_call": 1,
   "features/load_management.py::_send::async_call": 1,
   "features/shed_ledger.py::_one::async_call": 1,
   "switch.py::_arm_plan_execution::async_call": 1,

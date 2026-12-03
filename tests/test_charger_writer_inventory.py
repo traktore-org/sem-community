@@ -28,11 +28,22 @@ EXT_BASELINE = ROOT / "tests" / "charger_writer_inventory_ext_baseline.json"
 #: Verbs that reach a charger: the one seam, the adapter verbs below it, the
 #: device's own writes, and a raw service call.
 VERBS = frozenset({
-    "send", "switch_phases", "_send_phase_shape", "set_current",
+    "send", "switch_phases", "_send_phase_shape",
     "_set_current", "start_session", "stop_session", "park_off",
     "arm_failsafe", "arm_failsafe_off", "release_to_user", "async_call",
-    "command_start", "command_stop", "command_set_current", "press_resume",
 })
+
+#: (#1460) The adapter verbs below the reconciler, and ``actuate`` itself.
+#: The first list named verbs that do not exist (``command_start``,
+#: ``command_stop``, ``command_set_current``, ``press_resume``) and missed
+#: the real ones, so a second caller of ``actuate`` — the night-gate police
+#: pass that dropped the yield — was invisible here. Counted in their own
+#: baseline, so the first one is not loosened.
+ADAPTER_VERBS = frozenset({
+    "command_current", "command_idle", "command_max", "command_disable",
+    "command_park_off", "ensure_enabled", "actuate",
+})
+ADAPTER_BASELINE = ROOT / "tests" / "charger_writer_inventory_adapter_baseline.json"
 
 
 #: (2.3.0 review) Writers the first list could not see: the entity-object
@@ -89,7 +100,7 @@ def _is_services(node) -> bool:
         isinstance(node, ast.Name) and node.id == "services")
 
 
-def sites(verbs=None, dynamic: bool = False) -> Counter:
+def sites(verbs=None, dynamic: bool = False, names: bool = False) -> Counter:
     """``{"file::function::verb": count}`` for every REFERENCE to a verb —
     a call, a bound method kept in a name (``fn = dev.send``), or a
     ``getattr(x, "send")`` (also ``"sen" + "d"``) — not only a direct call.
@@ -109,6 +120,10 @@ def sites(verbs=None, dynamic: bool = False) -> Counter:
             if isinstance(node, ast.Attribute) and node.attr in verbs \
                     and isinstance(node.ctx, ast.Load):
                 verb = node.attr
+            elif (names and isinstance(node, ast.Name) and node.id in verbs
+                  and isinstance(node.ctx, ast.Load)):
+                # (#1460) a bare function such as ``actuate(...)``
+                verb = node.id
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                   and node.func.id == "getattr" and len(node.args) >= 2):
                 name = _const_str(node.args[1])
@@ -124,6 +139,10 @@ def sites(verbs=None, dynamic: bool = False) -> Counter:
 
 def ext_sites() -> Counter:
     return sites(EXT_VERBS, dynamic=True)
+
+
+def adapter_sites() -> Counter:
+    return sites(ADAPTER_VERBS, names=True)
 
 
 def _baseline() -> dict:
@@ -174,6 +193,11 @@ if __name__ == "__main__":  # regenerate: python tests/test_charger_writer_inven
         {"total": sum(e.values()), "sites": dict(sorted(e.items()))},
         indent=1) + "\n", encoding="utf-8")
     print(f"{sum(e.values())} extended sites written")
+    a = adapter_sites()
+    ADAPTER_BASELINE.write_text(json.dumps(
+        {"total": sum(a.values()), "sites": dict(sorted(a.items()))},
+        indent=1) + "\n", encoding="utf-8")
+    print(f"{sum(a.values())} adapter sites written")
 
 
 def test_the_scan_covers_the_files_the_first_list_missed():
@@ -271,3 +295,91 @@ def test_a_service_call_named_at_run_time_is_seen(tmp_path, monkeypatch):
     assert ext_sites() == {f"mod.py::f::{DYNAMIC}": 1}
     # the folded name is a plain async_call, which the main inventory counts
     assert sites() == {"mod.py::f::async_call": 1}
+
+
+# ── (#1460) the adapter verbs and the yield on every actuate() call ──
+
+def _adapter_baseline() -> dict:
+    return json.loads(ADAPTER_BASELINE.read_text(encoding="utf-8"))
+
+
+def test_no_new_adapter_verb_site():
+    """A new caller of an adapter verb or of ``actuate`` is a new way to
+    command a charger past the decision chain. Put it behind the owner."""
+    known = _adapter_baseline()["sites"]
+    grown = {k: v for k, v in adapter_sites().items() if v > known.get(k, 0)}
+    assert not grown, (
+        f"new adapter-verb call sites: {grown}. Route them through the "
+        "charger owner, or add them to the adapter baseline with a "
+        "RATCHET-LOOSENED declaration.")
+
+
+def test_adapter_baseline_is_not_stale():
+    live = adapter_sites()
+    stale = {k: v for k, v in _adapter_baseline()["sites"].items()
+             if live.get(k, 0) < v}
+    assert not stale, f"the adapter baseline lists sites that are gone: {stale}"
+
+
+def test_adapter_baseline_total_matches_its_sites():
+    data = _adapter_baseline()
+    assert data["total"] == sum(data["sites"].values())
+
+
+def test_adapter_baseline_only_shrinks():
+    from .ratchet_guard import assert_not_loosened
+    assert_not_loosened(ADAPTER_BASELINE, lambda d: d["total"],
+                        "adapter charger writer inventory")
+
+
+def test_the_first_list_names_no_verb_the_code_lacks():
+    """The verbs a list guards must exist: a guard on a name nobody calls
+    guards nothing (the four dead verbs of the first list)."""
+    names = set()
+    for path in charger_path_files():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.add(node.name)
+    missing = sorted((VERBS | ADAPTER_VERBS) - names - {"async_call"})
+    assert not missing, f"verbs no production function defines: {missing}"
+
+
+def _actuate_calls_without_yield(files) -> list[str]:
+    out = []
+    for path in files:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            name = f.id if isinstance(f, ast.Name) else (
+                f.attr if isinstance(f, ast.Attribute) else None)
+            if name == "actuate" and not any(
+                    k.arg == "yielded" for k in node.keywords):
+                out.append(f"{path.name}:{node.lineno}")
+    return out
+
+
+def test_every_actuate_call_carries_the_yield():
+    """``actuate`` stamps the yield on the device on EVERY call. A call
+    without ``yielded=`` erases it, and the next write goes to a charger
+    another party steers (#1460: the night-gate police pass)."""
+    assert _actuate_calls_without_yield(charger_path_files()) == []
+
+
+def test_a_seeded_actuate_without_the_yield_is_caught(tmp_path):
+    src = tmp_path / "mod.py"
+    src.write_text(
+        "async def police(decision, adapter, cp, rec):\n"
+        "    await actuate(decision, adapter, cp, rec, observer=False)\n")
+    assert _actuate_calls_without_yield([src]) == ["mod.py:2"]
+
+
+def test_a_seeded_second_actuate_caller_is_counted(tmp_path, monkeypatch):
+    src = tmp_path / "mod.py"
+    src.write_text(
+        "async def police(d, a, p, r):\n"
+        "    await actuate(d, a, p, r, yielded=False)\n")
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    monkeypatch.setitem(globals(), "charger_path_files", lambda: [src])
+    assert adapter_sites() == {"mod.py::police::actuate": 1}

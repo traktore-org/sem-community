@@ -215,6 +215,23 @@ class OrphanRecovery:
                 _LOGGER.warning("Restoring %s from a shed record %s old",
                                 rec.get("entity"), age)
             domain, service, data = call
+            # (#1443, #1460) The load manager's write rule, here too: this
+            # restore runs when load management is off, and it skipped the
+            # security rule and the charger fence. A refused write is not a
+            # restore: the record stays (a fixed setting may let it go out
+            # later), and the refusal is logged once.
+            from .load_management import charger_owned, load_write_refusal
+            why = load_write_refusal(self.hass, domain, service, data,
+                                     charger_owned(self.hass))
+            if why:
+                from ..utils.log_gate import log_on_change
+                log_on_change(
+                    _LOGGER, f"ledger:refused:{device_id}", logging.WARNING,
+                    "Not restoring %s from the shed ledger: %s",
+                    rec.get("entity"),
+                    "a security device is never a load" if why == "security"
+                    else "a charger owns it")
+                return
             import asyncio
             try:
                 await asyncio.wait_for(self.hass.services.async_call(

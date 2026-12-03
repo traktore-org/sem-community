@@ -211,20 +211,34 @@ class DeviceStatus:
     activation_count: int = 0
 
 
-def _names_security_entity(hass: Any, payload: dict) -> bool:
-    """(#1443) Does this service payload name an entity of a camera, alarm
-    panel or siren device? Never raises: an unreadable registry decides
-    nothing here (the load manager's own seam judges loads separately)."""
+def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
+                           service: str = "") -> bool:
+    """(#1443, #1460) Does this send reach a security device?
+
+    The load manager's one predicate, :func:`is_security_control`, asked for
+    this call: the service DOMAIN (a camera, an alarm panel, a siren — and a
+    lock, unless ``lock_is_own``) and every entity the payload names. Before
+    #1460 this judged only entities, so an SG-Ready service saved as
+    ``alarm_control_panel.*`` with no entity went out.
+
+    A lock service is refused for every device, a charger too: no charger
+    setting names a lock, so a "cable lock" exception would never fire.
+    Never raises: an unreadable registry decides nothing about entities.
+    """
+    try:
+        from ..features.load_device_discovery import (
+            is_security_control, is_security_service,
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    full = f"{domain}.{service}" if domain else ""
+    if full and is_security_service(full):
+        return True
     if hass is None:
         return False
-    raw = payload.get("entity_id")
-    entities = raw if isinstance(raw, (list, tuple)) else [raw]
+    control = {"entity_id": payload.get("entity_id")}
     try:
-        from ..features.load_device_discovery import is_security_entity
-        return any(
-            isinstance(e, str) and "." in e
-            and is_security_entity(hass, e, chosen=True)
-            for e in entities)
+        return is_security_control(hass, control, chosen=True)
     except Exception:  # noqa: BLE001
         return False
 
@@ -238,6 +252,12 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     The surplus controller iterates devices by priority, allocating surplus
     to each device that meets its minimum threshold.
     """
+
+    #: (#1460) This device is a car charger: set True only where setup builds
+    #: one (``__init__.py``). The send seam asks this ROLE, never the class:
+    #: a load driven by amperes (``BandedCurrentLoad``) shares the charger's
+    #: class and must still be fenced like any load.
+    is_charger: bool = False
 
     # (#812) The device's own tariff — none set = the house tariff. Set by
     # ``coordinator.device_tariff.apply_tariff`` (heat pump config row, or a
@@ -1105,17 +1125,38 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         withheld. Returns True when the command actually went to hardware.
         """
         payload = dict(data or {})
-        # (#1443) A camera, an alarm panel or a siren is never written by SEM,
-        # whoever configured the entity (a heat-pump relay field saved before
-        # the options flow checked it). Judged by the device's own domains —
-        # a lock is not refused here: a charger's cable lock is a charger's.
-        if _names_security_entity(getattr(self, "hass", None), payload):
+        # (#1443, #1460) A camera, an alarm panel, a siren or a lock is never
+        # written by SEM, whoever configured the entity (a heat-pump relay
+        # field saved before the options flow checked it): by the service
+        # domain and by every entity named, the load manager's one rule.
+        _is_charger = getattr(self, "is_charger", False) is True
+        if _names_security_entity(
+                getattr(self, "hass", None), payload,
+                domain=domain, service=service):
             log_on_change(
                 _LOGGER, f"security:send:{getattr(self, 'device_id', '')}:{domain}.{service}",
                 logging.WARNING,
                 "SEM will not send %s.%s to a security device (#1443)",
                 domain, service)
             return False
+        # (#1381 S7, #1460) A charger is written by the charger owner only.
+        # The load manager fenced its own rows; a surplus load writes here,
+        # so the same claimed set is asked here for every device that is not
+        # a charger.
+        if not _is_charger:
+            from ..features.load_management import (
+                charger_fenced_targets, charger_owned,
+            )
+            hit = charger_fenced_targets(
+                charger_owned(getattr(self, "hass", None)), domain, service,
+                payload)
+            if hit:
+                log_on_change(
+                    _LOGGER, f"charger-fence:send:{getattr(self, 'device_id', '')}",
+                    logging.WARNING,
+                    "SEM will not send %s.%s to %s: a charger owns it (#1381)",
+                    domain, service, ", ".join(hit))
+                return False
         # (#1039) A select takes the option it LISTS, never the label HA
         # shows for it (``max_charge``, not "Max charge"). Mapped here, before
         # the observer record, so what SEM WOULD send is what it would send.

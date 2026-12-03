@@ -110,6 +110,23 @@ def plan_house_sink(config, adapters=None, keep_full: bool = False) -> bool:
     sink = bool(cfg.get("battery_house_sink_enabled", False))
     if not (sink or keep_full):
         return False
+    return _fleet_holds(cfg, adapters, keep_full=keep_full)
+
+
+def plan_peak_hold(config, adapters=None) -> bool:
+    """(#970, #1460) Does the plan keep the pack for the peak limit? The
+    switch is on and the fleet can be held the way the house sink is
+    (``_fleet_holds``): a pack SEM leaves to the inverter, drives by hand or
+    cannot cap is not held live, so it is not planned held."""
+    cfg = config or {}
+    if not bool(cfg.get("battery_peak_hold_enabled", False)):
+        return False
+    return _fleet_holds(cfg, adapters, keep_full=False)
+
+
+def _fleet_holds(cfg, adapters, *, keep_full: bool) -> bool:
+    """Every battery's mode reaches the live hold and every battery SEM has
+    a control for can take a 0 W limit (or, keeping full, set a target)."""
     one = cfg.get("battery_mode") or "auto"
     modes = cfg.get("battery_modes")
     if not isinstance(modes, (list, tuple)) or not modes:
@@ -205,6 +222,25 @@ def peak_hold_target_w(verdict: Any) -> Optional[float]:
         return None
 
 
+def peak_hold_keeps(*, dear: bool, target_w: Optional[float],
+                    pack_soc: Optional[float], release_soc: float,
+                    sun_refills_pack: Optional[bool], released: bool) -> bool:
+    """(#970, #1460) THE peak-hold rule, for both readers: the live house
+    verdict below and the plan's battery walk (``build_night_ledger``). The
+    plan ignored the hold, so the Plan card showed the pack covering the
+    house while SEM kept it and the house bought.
+
+    Keeps the pack: a limit is set, the hour is not dear, the pack level was
+    read, and the pack is not high with the coming sun (or no forecast)
+    to let it go. The live verdict also needs this quarter hour's import
+    budget; a plan slot has none yet, so that is a live-only check."""
+    if target_w is None or float(target_w) <= 0.0 or dear or pack_soc is None:
+        return False
+    mark = float(release_soc) - (PEAK_HOLD_RELEASE_BAND_SOC if released else 0.0)
+    return not (float(pack_soc) >= mark
+                and (sun_refills_pack is None or sun_refills_pack is True))
+
+
 def peak_hold_verdict(*, level: str, target_w: Optional[float],
                       allowance_known: bool, pack_soc: Optional[float], release_soc: float,
                       sun_refills_pack: Optional[bool], released: bool) -> SinkVerdict:
@@ -233,15 +269,19 @@ def peak_hold_verdict(*, level: str, target_w: Optional[float],
         return SinkVerdict("house", OPEN,
                            "battery level not read — not holding on a guess",
                            reason_params={"peak_hold": "unread"})
-    mark = float(release_soc) - (PEAK_HOLD_RELEASE_BAND_SOC if released else 0.0)
-    if float(pack_soc) >= mark and sun_refills_pack is None:
-        # No forecast to wait for: a pack above its buffer is spendable.
-        return SinkVerdict(
-            "house", OPEN,
-            f"battery at {float(pack_soc):.0f}%, above its buffer, and no "
-            "solar forecast to wait for — the pack covers the house",
-            reason_params={"peak_hold": "released"})
-    if float(pack_soc) >= mark and sun_refills_pack is True:
+    if not peak_hold_keeps(
+            dear=False, target_w=target_w, pack_soc=pack_soc,
+            release_soc=release_soc, sun_refills_pack=sun_refills_pack,
+            released=released):
+        # (#1460) the one rule above let it go: a high pack, and the sun
+        # refills it or there is no forecast to wait for
+        if sun_refills_pack is None:
+            # No forecast to wait for: a pack above its buffer is spendable.
+            return SinkVerdict(
+                "house", OPEN,
+                f"battery at {float(pack_soc):.0f}%, above its buffer, and no "
+                "solar forecast to wait for — the pack covers the house",
+                reason_params={"peak_hold": "released"})
         return SinkVerdict(
             "house", OPEN,
             f"battery at {float(pack_soc):.0f}% and the coming sun refills it "

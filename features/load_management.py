@@ -201,6 +201,139 @@ def repair_ladder(
     return warning, emergency
 
 
+#: (#1460) Per hass: ``{entry_id: frozenset}`` of every entity and service a
+#: charger owns. Published by setup where it builds the chargers
+#: (``publish_charger_owned``), with load management on or off; read by the
+#: load manager's fence, ``ControllableDevice.send()`` and the shed ledger's
+#: restore. Its own key, so code that treats ``hass.data[DOMAIN]`` values as
+#: coordinators is unaffected.
+CHARGER_OWNED_KEY = f"{DOMAIN}_charger_owned"
+
+#: Attribute names of a charger device that hold an entity id or a service.
+_OWNED_SUFFIXES = ("_entity", "_entity_id", "_service")
+
+
+def charger_owned_targets(device: Any) -> frozenset:
+    """(#1460) Every entity id and service a charger device carries, whatever
+    the brand calls the field: the attributes named ``entity_id`` or ending
+    in ``_entity``, ``_entity_id`` or ``_service`` whose value names one.
+    Read from the real device, so a new charger field is fenced without a
+    second list to keep."""
+    out = set()
+    for name, value in (getattr(device, "__dict__", None) or {}).items():
+        if not isinstance(value, str) or "." not in value:
+            continue
+        if name == "entity_id" or name.endswith(_OWNED_SUFFIXES):
+            out.add(value.strip())
+    return frozenset(out)
+
+
+def charger_wiring_targets(read) -> frozenset:
+    """(#1460) The entities and services a charger's own settings name
+    (``CHARGER_WIRING_KEYS``: its phase switch, start/stop services, …),
+    read through setup's per-charger reader. Some of them live only in the
+    settings, never on the device."""
+    from ..hardware_detection import CHARGER_WIRING_KEYS
+    out = set()
+    for key in CHARGER_WIRING_KEYS:
+        try:
+            value = read(key)
+        except Exception:  # noqa: BLE001 — an unreadable key names nothing
+            continue
+        if isinstance(value, str) and "." in value and " " not in value.strip():
+            out.add(value.strip())
+    return frozenset(out)
+
+
+def charger_config_targets(config: Any) -> frozenset:
+    """(#1460) What every charger in the SEM settings names — each charger
+    row and the flat keys (the first charger's) — before any charger device
+    exists. Setup publishes this first, ahead of load management and the
+    first refresh; a stale flat key only fences more, never less."""
+    cfg = config if isinstance(config, Mapping) else {}
+    out = set(charger_wiring_targets(cfg.get))
+    for row in cfg.get("ev_chargers") or ():
+        if isinstance(row, Mapping):
+            out.update(charger_wiring_targets(row.get))
+    return frozenset(out)
+
+
+def publish_charger_owned(hass: Any, entry_id: str, devices,
+                          extra=()) -> frozenset:
+    """(#1460) THE charger-owned set for one SEM entry, built where setup
+    builds its chargers (``__init__.py``), with load management on or off:
+    every target each charger device carries plus ``extra`` (what the
+    chargers' settings name, ``charger_wiring_targets``). Replaced whole on
+    every setup, so a charger added or removed (both reload the entry) is
+    in or out at once. Returns the set published."""
+    owned: set = set(t for t in (extra or ()) if isinstance(t, str) and t)
+    for dev in devices or ():
+        owned.update(charger_owned_targets(dev))
+    book = getattr(hass, "data", None)
+    if isinstance(book, dict):
+        book.setdefault(CHARGER_OWNED_KEY, {})[entry_id] = frozenset(owned)
+    return frozenset(owned)
+
+
+def forget_charger_owned(hass: Any, entry_id: str) -> None:
+    """(#1460) The entry is unloaded: its chargers own nothing any more."""
+    book = getattr(hass, "data", None)
+    if isinstance(book, dict):
+        (book.get(CHARGER_OWNED_KEY) or {}).pop(entry_id, None)
+
+
+def charger_owned(hass: Any) -> frozenset:
+    """(#1460) What every charger of every SEM entry owns. Empty when nothing
+    was published (no charger, or a test ``hass`` without data)."""
+    data = getattr(hass, "data", None)
+    if not isinstance(data, dict):
+        return frozenset()
+    book = data.get(CHARGER_OWNED_KEY)
+    if not isinstance(book, dict):
+        return frozenset()
+    out: set = set()
+    for owned in book.values():
+        out.update(owned or ())
+    return frozenset(out)
+
+
+def _named_entities(data: Any) -> list:
+    """Every entity id a service payload names (a string or a list)."""
+    raw = (data or {}).get("entity_id") if isinstance(data, Mapping) else None
+    items = raw if isinstance(raw, (list, tuple)) else [raw]
+    return [str(e).strip() for e in items if isinstance(e, str) and "." in e]
+
+
+def charger_fenced_targets(claimed: Any, domain: str, service: str,
+                           data: Any) -> list:
+    """(#1381 S7, #1460) THE charger fence: what this write names that a
+    charger owns — each entity in the payload, or the service itself. Empty
+    = the write may go. One rule for the load manager's ``_send``, the device
+    send seam and the shed ledger's restore."""
+    owned = set(claimed or ())
+    hit = [e for e in _named_entities(data) if e in owned]
+    if not hit and f"{domain}.{service}" in owned:
+        hit = [f"{domain}.{service}"]
+    return hit
+
+
+def load_write_refusal(hass: Any, domain: str, service: str, data: Any,
+                       claimed: Any) -> str:
+    """(#1443, #1460) Why a write to a LOAD may not go out — ``"security"``
+    (a camera, alarm panel, siren or lock: by service domain and by every
+    entity named), ``"charger"`` (a charger owns a target) — or ``""``.
+    The load manager's ``_send`` and the shed ledger's restore (which runs
+    with load management off) ask this one rule."""
+    from .load_device_discovery import is_security_control
+    if is_security_control(
+            hass, {"service": f"{domain}.{service}", "data": dict(data or {})},
+            chosen=True):
+        return "security"
+    if charger_fenced_targets(claimed, domain, service, data):
+        return "charger"
+    return ""
+
+
 class LoadManagementCoordinator:
     """Coordinate load management based on target peak limits."""
 
@@ -554,12 +687,18 @@ class LoadManagementCoordinator:
                 for key in (
                     "switch_entity", "power_entity", "charger_service",
                     "start_stop_entity", "status_entity",
+                    # (#1460) the start/stop service and the charge-mode
+                    # select it is started and stopped with
+                    "start_stop_service", "charge_mode_entity",
                 ):
                     ent = info.get(key)
                     if ent:
                         claimed.add(ent)
         except Exception:  # pragma: no cover - defensive
             return claimed
+        # (#1460) …and everything setup's chargers own (phase switch,
+        # failsafe, energy target, services): the one published set
+        claimed.update(charger_owned(self.hass))
         return claimed
 
     async def register_ev_charger(
@@ -732,6 +871,10 @@ class LoadManagementCoordinator:
                 # duplicate row. Kept even when None so the key always exists.
                 "start_stop_entity": start_stop_entity,
                 "status_entity": status_entity,
+                # (#1460) fenced too: the start/stop service and the
+                # charge-mode select
+                "start_stop_service": start_stop_service,
+                "charge_mode_entity": charge_mode_entity,
             }
 
             # Save configuration
@@ -2245,32 +2388,36 @@ class LoadManagementCoordinator:
         entity or service. THE one fence: ``_send`` and the legacy switch path
         both ask it before anything goes out, so no load row reaches a charger.
         Logs once per device."""
-        claimed = self._charger_claimed_entities()
-        target = str((data or {}).get("entity_id") or "")
-        if target in claimed or f"{domain}.{service}" in claimed:
+        # (#1460) every entity the call names — a list too, not one string
+        hit = charger_fenced_targets(
+            self._charger_claimed_entities(), domain, service, data)
+        if hit:
             log_on_change(
                 _LOGGER, f"lm:charger-write:{device_id}", logging.WARNING,
                 "Load management will not write %s.%s to %s: a charger owns "
-                "it (#1381)", domain, service, target or f"{domain}.{service}")
+                "it (#1381)", domain, service, ", ".join(hit))
             return True
         return False
 
     async def _legacy_switch(self, device_id: str, device_info: dict,
                              verb: str) -> bool:
-        """(2.3.0 review) Shed or restore a legacy row (no ``control`` dict) by
-        its switch. Same gates as ``_send`` — observer withhold, then the
-        charger fence — before discovery's own service call. True = it went
-        out."""
-        entity = device_info.get("switch_entity")
-        if self._withheld(device_id, verb, entity):
+        """(2.3.0 review, #1460) Shed or restore a legacy row (no ``control``
+        dict) by its switch. It goes out through ``_send``, the one seam:
+        the security rule, the observer withhold and the charger fence. Before
+        #1460 this path called discovery's own service call and skipped the
+        security rule. True = it went out."""
+        entity = str(device_info.get("switch_entity") or "")
+        if "." not in entity:
+            _LOGGER.warning("Cannot %s %s: no switch entity configured",
+                            verb.replace("_", " "), device_id)
             return False
-        if entity and self._charger_fenced(
-                device_id, str(entity).split(".")[0], verb,
-                {"entity_id": entity}):
+        try:
+            return await self._send(
+                device_id, entity.split(".", 1)[0], verb, {"entity_id": entity})
+        except Exception as err:  # noqa: BLE001 — a failed switch is not a crash
+            _LOGGER.error("Failed to %s %s: %s", verb.replace("_", " "),
+                          entity, err)
             return False
-        helper = (self._device_discovery.turn_off_device if verb == "turn_off"
-                  else self._device_discovery.turn_on_device)
-        return await helper(device_info)
 
     async def _send(self, device_id: str, domain: str, service: str,
                     data: dict) -> bool:
@@ -2280,12 +2427,10 @@ class LoadManagementCoordinator:
         the peak shed, the phase guard, a restore. True = it went out."""
         # (#1443) A security device is never a load: a camera, an alarm panel,
         # a siren or a lock answers to nobody here — judged on the service
-        # domain and on every entity the call names, by the one predicate.
-        from .load_device_discovery import is_security_control
-        if is_security_control(
-                self.hass,
-                {"service": f"{domain}.{service}", "data": dict(data or {})},
-                chosen=True):
+        # domain and on every entity the call names, by the one rule the
+        # shed ledger's restore asks too (#1460). The charger fence comes
+        # after the observer withhold, below, so a dry run still shows it.
+        if load_write_refusal(self.hass, domain, service, data, ()) == "security":
             log_on_change(
                 _LOGGER, f"lm:security-write:{device_id}", logging.WARNING,
                 "Load management will not write %s.%s: a security device is "

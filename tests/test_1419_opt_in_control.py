@@ -246,6 +246,8 @@ def lm(mock_hass):
         MD.return_value = disc
         c = LoadManagementCoordinator(mock_hass, entry)
     c._device_discovery = disc
+    # (#1460) a legacy row is switched through ``_send``, the one seam
+    mock_hass.services.async_call = AsyncMock()
     c._live = {}
     disc.get_device_current_state = MagicMock(
         side_effect=lambda info: c._live.get(

@@ -65,6 +65,9 @@ def lm(mock_hass, config_entry_lm):
         MockStore.return_value = mock_store
 
         coordinator = LoadManagementCoordinator(mock_hass, config_entry_lm)
+        # (#1460) a legacy row is switched through the load manager's
+        # ``_send``, the one seam: the service call is awaited
+        mock_hass.services.async_call = AsyncMock()
         # Replace the store that was created in __init__
         coordinator._store = mock_store
         coordinator._device_discovery = mock_discovery
