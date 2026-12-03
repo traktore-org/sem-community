@@ -42,6 +42,12 @@ from typing import Callable, Iterable, Optional
 
 
 def _tree_of(fn: Callable) -> ast.AST:
+    # (#1463) The cycle is a short driver over ``_cycle_step_*`` stages; a
+    # question about "the cycle" is asked of the driver with its stages
+    # inlined, so a call that moved into a stage is still found.
+    if getattr(fn, "__qualname__", "") == "SEMCoordinator._async_update_data":
+        from ._coordinator_source import cycle_source
+        return ast.parse(cycle_source())
     return ast.parse(textwrap.dedent(inspect.getsource(fn)))
 
 

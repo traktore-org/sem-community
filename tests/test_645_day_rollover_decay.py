@@ -31,6 +31,7 @@ from custom_components.solar_energy_management.coordinator import SEMCoordinator
 from custom_components.solar_energy_management.coordinator.storage import (
     SEMStorage,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 def _coord(last_decay):
@@ -247,12 +248,8 @@ class TestRestore645:
 @pytest.mark.unit
 class TestRestoreIsWiredBeforeTheRollover645:
     def test_restore_runs_before_the_rollover_check(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import (
-            coordinator as mod,
-        )
 
-        src = inspect.getsource(mod.SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "self._restore_last_decay_date()" in src
         # Restore must come BEFORE the rollover check in the same method,
         # otherwise the first cycle adopts today and the missed day is lost.
@@ -261,12 +258,8 @@ class TestRestoreIsWiredBeforeTheRollover645:
     def test_the_tracker_date_no_longer_gates_the_decay(self):
         """The whole point: the hour-bucket rollover and the decay are two
         separate decisions now."""
-        import inspect
-        from custom_components.solar_energy_management.coordinator import (
-            coordinator as mod,
-        )
 
-        src = inspect.getsource(mod.SEMCoordinator._async_update_data)
+        src = cycle_source()
         tracker_branch = src[src.index("if self._tracker_date != today_date:"):]
         tracker_branch = tracker_branch[: tracker_branch.index("_run_due_daily_decay")]
         assert "_apply_daily_taper_decay" not in tracker_branch, (

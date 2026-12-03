@@ -32,6 +32,7 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
 from custom_components.solar_energy_management.coordinator.ev_availability import (
     plan_connectivity,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 class TestPlanConnectivity:
@@ -238,8 +239,7 @@ class TestTheStampPrecedesTheDecisions:
     that reads it."""
 
     def test_source_order(self):
-        import inspect
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         tick = src.index("_energy_plan_tick(")
         ev_chain = src.index("Step 4.5")
         assert tick < ev_chain, (
@@ -249,8 +249,7 @@ class TestTheStampPrecedesTheDecisions:
         )
 
     def test_the_inline_trigger_block_is_gone(self):
-        import inspect
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_shadow_energy_plan(" not in src, (
             "the trigger body must live only in _energy_plan_tick — two "
             "copies is the drift invitation this extraction removes"

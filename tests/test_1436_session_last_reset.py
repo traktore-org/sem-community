@@ -63,6 +63,7 @@ from custom_components.solar_energy_management.tests.test_1432_device_day_last_r
     _ha_sum,
     _total_keys,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_tree  # (#1463)
 
 UTC = timezone.utc
 T0 = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
@@ -448,11 +449,7 @@ def test_no_saved_battery_session_keeps_a_new_one():
 
 
 def test_the_cycle_saves_and_the_first_update_restores_the_battery_session():
-    tree = ast.parse(SENSOR_PY.parent.joinpath(
-        "coordinator", "coordinator.py").read_text())
-    fn = next(n for n in ast.walk(tree)
-              if isinstance(n, ast.AsyncFunctionDef)
-              and n.name == "_async_update_data")
+    fn = cycle_tree()  # (#1463) the cycle with its stages inlined
     calls = [n.func.attr for n in ast.walk(fn)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
     order = [c for c in calls if c in (

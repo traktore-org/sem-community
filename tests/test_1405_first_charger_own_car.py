@@ -326,7 +326,10 @@ class TestNoDetectorIsFedTheMainSettingDirectly:
         sensors (five), and the no-charger-list estimate (one). A new
         read — a local copy included — must say whose car it means; use
         ``_own_vehicle_soc(cid)`` for a charger."""
-        allowed = {"_async_update_data": 6, "_update_ev_intelligence": 1}
+        # (#1463) the cycle's six: one in the charger stage, five in the
+        # vehicle enrichment stage.
+        allowed = {"_cycle_step_chargers": 1, "_cycle_step_enrich_vehicle": 5,
+                   "_update_ev_intelligence": 1}
         tree = ast.parse(textwrap.dedent(inspect.getsource(SEMCoordinator)))
         counts: dict = {}
         for fn in tree.body[0].body:

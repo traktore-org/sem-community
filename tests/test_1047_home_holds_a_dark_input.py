@@ -49,6 +49,7 @@ from custom_components.solar_energy_management.tests.ast_contracts import (
     _callee_name,
     reads_flag,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 GRACE = SENSOR_DARK_READ_GRACE_S
 
@@ -381,7 +382,7 @@ class TestTheHoldListensToEveryFlagThatBlanksAnInput:
         write of home, before anything that publishes it or the gap."""
         first = {}
         tree = ast.parse(textwrap.dedent(
-            inspect.getsource(SEMCoordinator._async_update_data)))
+            cycle_source()))
         for n in ast.walk(tree):
             if isinstance(n, ast.Call):
                 name = _callee_name(n)

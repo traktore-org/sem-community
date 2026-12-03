@@ -32,6 +32,7 @@ from custom_components.solar_energy_management.tariff.calendar_provider import (
 from custom_components.solar_energy_management.tariff.tariff_provider import (
     PriceLevel,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPER = "schedule.octopus_ht"
@@ -298,11 +299,8 @@ class TestReadingTheWeek:
     def test_the_coordinator_calls_this_hook_by_name(self):
         """The cycle reaches the provider through ``getattr`` on a name; a
         rename on either side would silently stop the week being read."""
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
         tree = ast.parse(textwrap.dedent(
-            inspect.getsource(SEMCoordinator._async_update_data)))
+            cycle_source()))
         names = {n.value for n in ast.walk(tree)
                  if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         assert "async_refresh_service_prices" in names

@@ -442,7 +442,7 @@ _KNOWN_WRITERS = {
         "every slot the same value, at setup",
     ("__init__.py", "_migrate_legacy_arbitrage_mode"):
         "each slot's value changed in place, read and written at once",
-    ("coordinator/coordinator.py", "_async_update_data"):
+    ("coordinator/coordinator.py", "_cycle_step_start"):
         "a one-call config for the start-up restore, never saved",
     ("diagnostics.py", "async_get_config_entry_diagnostics"):
         "a copy for the download, never saved",

@@ -71,11 +71,6 @@ DECLARED: dict[str, str] = {
     "coordinator/charger_reconciler.py::ChargerReconciler._retire_stand_down":
         "the memo starts at None, not False, so a fresh reconciler clears "
         "once on its first retire (#944); the Repair is non-persistent anyway",
-    "coordinator/coordinator.py::SEMCoordinator._async_update_data":
-        "not a Repair memo: _effective_states_per_charger is this cycle's "
-        "per-charger state, and _maybe_warn_soc_cap clears on the current "
-        "facts every cycle (a real SOC, no percent target, no car) and "
-        "raises while the charger's own decision charges (#1404)",
     "coordinator/coordinator.py::SEMCoordinator._check_phase_switch_values":
         "the first verdict of each coordinator lifetime that the values fit "
         "clears once (_phase_values_repair_reconciled), so a Repair raised "

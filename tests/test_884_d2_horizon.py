@@ -32,6 +32,7 @@ from custom_components.solar_energy_management.coordinator.forecast_reader impor
 from custom_components.solar_energy_management.coordinator.forecast_ledger import (
     ForecastLedger,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 class TestTheReaderAsksForDayTwo:
@@ -132,11 +133,7 @@ class TestTheStateSurvivesTheAllowlist:
         `result[...] = _pe.get(...)`, key by key. Both had to be edited, and
         finding that took two deploys — the field read None on the rig with
         no error anywhere."""
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         for key in ("forecast_d1_state", "forecast_d2_state", "forecast_d2_path"):
             assert f'result["{key}"] = _pe.get("{key}")' in src, (
                 f"{key} never leaves the planning-evidence dict"

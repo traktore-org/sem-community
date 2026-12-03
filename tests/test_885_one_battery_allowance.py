@@ -24,6 +24,7 @@ from __future__ import annotations
 from custom_components.solar_energy_management.coordinator.surplus_controller import (
     build_battery_tier_context,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 CFG = {
     "battery_assist_max_power": 5000.0,
@@ -445,11 +446,7 @@ class TestTheDecisionCarriesItsOwnAssist:
         )
 
     def test_the_coordinator_reads_it_instead_of_recomputing(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert 'getattr(decision, "assist_w", 0.0)' in src, (
             "must read the share the decision reported"
         )
@@ -464,11 +461,7 @@ class TestTheCoordinatorSpendsItInOrder:
     loop actually consults it before offering the pack."""
 
     def test_the_loop_reserves_for_higher_ranked_loads(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_tier1_reserved_w(" in src, (
             "the charger loop never asks what outranks it — chargers still "
             "drain the pack before the load pass runs"
@@ -480,11 +473,7 @@ class TestTheCoordinatorSpendsItInOrder:
     def test_the_reservation_rides_the_same_seam_as_the_accumulator(self):
         """One netting seam, not two: the charger's potential is reduced by
         seniors' draws AND higher-ranked loads' reservations together."""
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         i = src.index("assist_committed_w=(")
         window = src[i:i + 500]
         assert "_assist_committed_w_per_cycle" in window
@@ -623,11 +612,7 @@ class TestThePeakSlotCascadeIsPerCharger:
         )
 
     def test_the_loop_threads_it(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "peak_committed_w=float(" in src, (
             "the per-charger loop never passes it, so every charger sees 0"
         )
@@ -754,11 +739,7 @@ class TestAChargerIsNeverReservedForAsALoad:
         assert self._batt([charger], exclude={"keba_fa87f74cd3"}) == 0.0
 
     def test_the_loop_passes_every_charger_id(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_charger_ids = set((self._ev_devices or {}).keys())" in src, (
             "the loop does not collect the charger ids"
         )

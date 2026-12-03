@@ -16,7 +16,6 @@ time), so the sweep runs in the cycle, once a full window of reads is in.
 from __future__ import annotations
 
 import ast
-import inspect
 import textwrap
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,6 +45,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
 from custom_components.solar_energy_management.devices.base import (
     CurrentControlDevice,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 REPAIR_ISSUES_PY = (
     Path(__file__).resolve().parent.parent / "coordinator" / "repair_issues.py")
@@ -547,7 +547,7 @@ def test_every_cycle_sweeps_after_it_reads():
     """Deleting the call leaves every test above green — so pin it: the
     cycle calls the sweep after its first read, outside any ``if``."""
     tree = ast.parse(textwrap.dedent(
-        inspect.getsource(SEMCoordinator._async_update_data)))
+        cycle_source()))
     for node in ast.walk(tree):
         for field in ("body", "orelse", "finalbody"):
             block = getattr(node, field, None)

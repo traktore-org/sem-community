@@ -17,7 +17,6 @@ loop, real ``decide()``; only the day clock is set.
 from __future__ import annotations
 
 import ast
-import inspect
 import textwrap
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -38,6 +37,7 @@ from custom_components.solar_energy_management.coordinator.notifications import 
 )
 
 from .test_1403_full_power_state import _charger, _day_rig
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 def _capture_notices(rig):
@@ -462,7 +462,7 @@ class TestTheRepairDoesNotFollowTheClouds:
 
 
 def _loop_source() -> str:
-    return textwrap.dedent(inspect.getsource(SEMCoordinator._async_update_data))
+    return textwrap.dedent(cycle_source())
 
 
 class TestTheCallReadsTheDecision:

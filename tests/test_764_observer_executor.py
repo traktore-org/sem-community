@@ -47,6 +47,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
     SurplusController,
 )
 from custom_components.solar_energy_management.utils.log_gate import reset_log_gate
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 @pytest.fixture(autouse=True)
@@ -451,7 +452,7 @@ class TestTheSurfaceIsARosterNotALedger:
     def test_the_cycle_sweeps_the_surface(self):
         """The sweep only works if the cycle actually calls it, once, after
         every family has had its say."""
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "retire_unpublished_observer_decisions" in src, (
             "nothing sweeps the WOULD surface — stale rows will accumulate"
         )
@@ -468,18 +469,18 @@ _COORD_DIR = Path(
 class TestTheGateMoved:
 
     def test_the_multi_charger_loop_is_not_gated_on_observer(self):
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "if self._ev_devices and not self._observer_mode:" not in src
         assert "if self._ev_devices:" in src
 
     def test_the_legacy_charger_branch_is_gone(self):
         """(#1462) A single charger runs the fleet loop; there is no
         separate single-charger branch left to gate on observer."""
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "elif self._ev_device" not in src
 
     def test_the_battery_pipeline_is_not_gated_on_observer(self):
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert not re.search(
             r"if not self\._observer_mode:\s*\n\s*try:\s*\n\s*"
             r"await self\._run_battery_pipeline",
@@ -491,7 +492,7 @@ class TestTheGateMoved:
         """#536 — a stale ``commanded_current`` drove HA-TEST's real KEBA
         through an external bridge automation. Observing must publish
         "not commanding", and that is independent of the seam."""
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert re.search(
             r"if self\._observer_mode:\s*\n\s*self\._zero_charger_setpoints\(\)",
             src,
@@ -510,7 +511,7 @@ class TestTheGateMoved:
         the fleet's night budget must read the commitment off the decision
         — otherwise every lower-priority charger sees phantom headroom and
         a two-charger simulation is fiction."""
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "commanded_power_w(" in src
 
 

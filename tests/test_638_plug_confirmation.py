@@ -226,6 +226,9 @@ class TestTheCycleConfirmsBeforeItDecides:
 
     def _src(self, name):
         import inspect
+        if name == "_async_update_data":  # (#1463) the cycle with its stages inlined
+            from ._coordinator_source import cycle_source
+            return cycle_source()
         return inspect.getsource(getattr(SEMCoordinator, name))
 
     def test_the_confirmation_runs_before_any_consumer(self):

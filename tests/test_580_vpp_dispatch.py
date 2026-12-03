@@ -23,6 +23,7 @@ from custom_components.solar_energy_management.coordinator.vpp_dispatch import (
 from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 NOW = datetime(2026, 7, 18, 14, 0, 0)
 
@@ -332,8 +333,7 @@ class TestCoordinatorWiring:
         # Structural guard: _async_update_data invokes the dispatch hook
         # before the charging context is built (the veto must land in the
         # same cycle it was decided).
-        import inspect
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_run_vpp_dispatch" in src
         assert src.index("_run_vpp_dispatch") < src.index(
             "charging_context = self._build_charging_context"

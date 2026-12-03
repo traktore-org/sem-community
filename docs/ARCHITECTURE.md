@@ -804,7 +804,7 @@ See *Compute intent → reconcile (load side)*.
 
 ### What still lives in `coordinator.py`
 
-`coordinator/coordinator.py` has 15,381 lines and 323 methods (03.12.2026,
+`coordinator/coordinator.py` has 15,456 lines and 338 methods (03.12.2026,
 was 20,734). Plan assembly moved to `energy_plan_assembly.py`, the
 analytics bookkeeping to `analytics_cycle.py`, the battery cycle to
 `battery_cycle.py` and the charger work to `charger_cycle.py`, as mixins. The moved code
@@ -812,7 +812,10 @@ reads every coordinator-module name as `_c.<name>`, so lookups still go
 through `coordinator.py` at call time (`tests/test_1463_coordinator_split_a.py`
 keeps it that way). What still belongs in a module of its own:
 
-- `_async_update_data` (2,888 lines): the whole cycle in one method.
+- Split (#1463): `_async_update_data` was the whole cycle in one method
+  (2,888 lines). It is now a 77-line driver over 15 `_cycle_step_*`
+  methods (see "The cycle"). The largest steps, `_cycle_step_chargers`
+  (938 lines) and `_cycle_step_enrich_plan` (424), are the next cuts.
 - Moved out (#1463): the battery cycle (`_run_battery_pipeline`,
   `_finish_manual_battery_modes`, `_update_battery_session_tracking`) is
   `battery_cycle.py`; the charger work (`_build_charging_context`,
@@ -826,20 +829,32 @@ keeps it that way). What still belongs in a module of its own:
 
 ### The cycle
 
-The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-second update loop. Each cycle:
+The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a
+10-second update loop. `_async_update_data` is a short driver. It calls these
+steps in order and passes each step's results to the next as arguments; no
+step keeps a local on `self` for a later step.
 
-1. Reads sensors (`SensorReader`)
-2. Calculates energy integration (`EnergyCalculator`)
-3. Calculates costs & performance
-4. Calculates power flows (`FlowCalculator`)
-5. Updates session tracking, one charger at a time (`_track_charger_sessions`)
-6. Calculates energy flows (daily Sankey totals)
-7. Builds charging context and updates charging state machine
-8. Executes EV control (night / solar / Min+PV)
-9. Applies battery discharge protection
-10. Runs load management
-11. Reads forecast, tariff, surplus, PV analytics, energy assistant, utility signals
-12. Builds `SEMData`, sends notifications, persists to storage
+| Step | What it does |
+|---|---|
+| `_cycle_step_start` | loads storage once, sweeps memos, applies plan overrides, first-cycle health check, observer and external-control sync. Runs outside the guarded `try`. |
+| `_cycle_step_read` | forecast, shed signal, vehicle SOC, power sensors (`SensorReader`), plug confirmation, held house value |
+| `_cycle_step_derive` | power flows (`FlowCalculator`), energy (`EnergyCalculator`), booked readings, energy flows, costs, performance |
+| `_cycle_step_track` | plan tick, per-charger and battery sessions, EV intelligence |
+| `_cycle_step_charging_context` | export guard, charging context and state machine, phase guard |
+| `_cycle_step_chargers` | decide and act for every charger, one at a time (`docs/MULTI_CHARGER.md`) |
+| `_cycle_step_battery_and_loads` | battery pipeline, phase guard for loads, load manager |
+| `_cycle_step_snapshot` | status, load data, battery cycles, forecast/tariff/surplus data, `SEMData` |
+| `_cycle_step_after_snapshot` | trace, health checks, notifications, storage save |
+| `_cycle_step_core_result` | the core result dict |
+| `_cycle_step_enrich_*` | chargers, vehicle, battery, plan, daily keys |
+
+The driver keeps the core/enrichment boundary: after `_cycle_step_core_result`
+it sets `core_result`, so a failure in an enrichment step publishes the core
+data instead of failing the whole update. The split was a pure move: the
+steps inlined back into one body give the same syntax tree as the old method.
+Structure tests read the cycle that way (`cycle_source()` in
+`tests/_coordinator_source.py`); `tests/test_1463_cycle_stages.py` pins the
+order and the driver's size.
 
 ---
 

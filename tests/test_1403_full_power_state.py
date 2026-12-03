@@ -17,10 +17,8 @@ loop, real ``decide()``; only the day clock is set.
 from __future__ import annotations
 
 import ast
-import inspect
 import json
 import os
-import textwrap
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -36,9 +34,6 @@ from custom_components.solar_energy_management.consts.states import (
 from custom_components.solar_energy_management.coordinator import plan_override as po
 from custom_components.solar_energy_management.coordinator.charger_types import (
     ChargerIntent,
-)
-from custom_components.solar_energy_management.coordinator.coordinator import (
-    SEMCoordinator,
 )
 from custom_components.solar_energy_management.coordinator.decide import (
     SOLAR_STATE_BY_INTENT,
@@ -179,8 +174,8 @@ class TestTheRule:
     def test_the_loop_uses_the_rule(self):
         """AST pin: the day branch of the per-charger loop calls the rule
         and names no battery-assist state of its own."""
-        src = textwrap.dedent(inspect.getsource(
-            SEMCoordinator._async_update_data))
+        from ._coordinator_source import cycle_source  # (#1463) stages inlined
+        src = cycle_source()
         tree = ast.parse(src)
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and getattr(n.func, "id", None) == "solar_state_from_decision"]

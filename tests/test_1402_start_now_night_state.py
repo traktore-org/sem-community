@@ -44,6 +44,7 @@ from custom_components.solar_energy_management.coordinator.ev_tariff_planner imp
 )
 
 from .cycle_rig import CycleRig
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 WIRED = {
     "solar_production_sensor": "sensor.solar",
@@ -352,7 +353,7 @@ class TestTheGate:
 
 def _cycle_tree():
     return ast.parse(textwrap.dedent(
-        inspect.getsource(SEMCoordinator._async_update_data)))
+        cycle_source()))
 
 
 def _kw_name(call, name):

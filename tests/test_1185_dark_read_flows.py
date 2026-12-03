@@ -44,6 +44,7 @@ from custom_components.solar_energy_management.tests.test_1177_dark_read_integra
     _row,
     clock,  # noqa: F401 — the frozen-noon fixture
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 GRACE = SENSOR_DARK_READ_GRACE_S
 RATE = 0.30
@@ -217,11 +218,8 @@ class TestTheBooksSplitTheHeldWatts:
 # ── the coordinator hands the books' flows over ────────────────────────────
 
 def _cycle_tree():
-    from custom_components.solar_energy_management.coordinator.coordinator import (
-        SEMCoordinator,
-    )
     return ast.parse(textwrap.dedent(
-        inspect.getsource(SEMCoordinator._async_update_data)))
+        cycle_source()))
 
 
 def _uses(tree, name):

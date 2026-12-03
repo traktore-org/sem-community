@@ -41,6 +41,7 @@ from custom_components.solar_energy_management.coordinator.wpa_replay import (
     run_replay,
     samples_from_history,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 NOMINAL_3P = 690.0
 
@@ -297,9 +298,7 @@ class TestItIsPersistedAndReplayedAtBoot:
         assert b.watts_per_amp("c1", 3, 16) == pytest.approx(626.25)
 
     def test_the_coordinator_restores_at_boot_and_persists_each_cycle(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator as cm
-        src = inspect.getsource(cm.SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_wpa_learner.restore(self._storage.get_wpa_learner_state())" in src
         assert "set_wpa_learner_state(self._wpa_learner.as_state())" in src
         assert "_schedule_wpa_replay()" in src
@@ -334,7 +333,5 @@ class TestItIsPersistedAndReplayedAtBoot:
         assert c.hass.tasks == []
 
     def test_the_report_is_published_beside_the_table(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator as cm
-        src = inspect.getsource(cm.SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert 'result["ev_watts_per_amp_replay"]' in src

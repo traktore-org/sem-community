@@ -33,6 +33,7 @@ from custom_components.solar_energy_management.coordinator.demand_review import 
     review_night,
     review_share,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -227,10 +228,7 @@ class TestTheCoordinatorKeepsItAvailable:
         """It must outlive the plan. ``energy_plan`` empties out when there
         is nothing to plan — which is precisely the daytime hours in which a
         user reads last night's verdict."""
-        import inspect
-        from custom_components.solar_energy_management.coordinator \
-            .coordinator import SEMCoordinator
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert '"energy_plan_review"' in src
 
 

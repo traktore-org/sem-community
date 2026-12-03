@@ -29,6 +29,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator.flow_calculator import (
     battery_assist_potential_w,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 MAX = 4500.0
 BUFFER = 70.0
@@ -241,7 +242,7 @@ class TestTheFloorSurvivesAFleet:
         from custom_components.solar_energy_management.coordinator.coordinator import (
             SEMCoordinator,
         )
-        cycle = inspect.getsource(SEMCoordinator._async_update_data)
+        cycle = cycle_source()
         assert "self._assist_committed_w_per_cycle = 0.0" in cycle, (
             "never reset — it would grow without bound across cycles"
         )
@@ -268,11 +269,7 @@ class TestTheFloorSurvivesAFleet:
     def test_it_resets_beside_its_siblings(self):
         """A per-cycle accumulator that survives a cycle starves every
         charger after the first."""
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         i = src.index("self._solar_committed_w_per_cycle = 0.0")
         window = src[i:i + 700]
         assert "self._assist_committed_w_per_cycle = 0.0" in window, (

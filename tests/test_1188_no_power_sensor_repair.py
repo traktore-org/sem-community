@@ -29,15 +29,13 @@ from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.coordinator import (
     repair_issues as ri,
 )
-from custom_components.solar_energy_management.coordinator.coordinator import (
-    SEMCoordinator,
-)
 from custom_components.solar_energy_management.coordinator.sensor_reader import (
     SensorReader,
 )
 from custom_components.solar_energy_management.ha_energy_reader import (
     EnergyDashboardConfig,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 _ROOT = Path(__file__).resolve().parents[1]
 MONO = "time.monotonic"
@@ -384,7 +382,7 @@ async def test_it_is_raised_once_not_every_cycle(hass):
 
 def test_the_cycle_reports_after_its_first_read():
     """Deleting the one call site would leave every test above green."""
-    src = textwrap.dedent(inspect.getsource(SEMCoordinator._async_update_data))
+    src = textwrap.dedent(cycle_source())
     tree = ast.parse(src)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and getattr(n.func, "attr", None) == "report_unsourced_power"]

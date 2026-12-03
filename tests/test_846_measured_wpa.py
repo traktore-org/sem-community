@@ -43,6 +43,7 @@ from custom_components.solar_energy_management.coordinator.watts_per_amp import 
     MIN_SAMPLES,
     WattsPerAmpLearner,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 NOMINAL_3P = 3 * 230.0      # 690 W/A
 NOMINAL_1P = 1 * 230.0      # 230 W/A
@@ -378,7 +379,7 @@ class TestTheGatesAreRealNotVacuous:
         import inspect
         from custom_components.solar_energy_management.coordinator import coordinator as cm
         assert "_feed_wpa_learner" not in inspect.getsource(cm.SEMCoordinator._trace_ev)
-        src = inspect.getsource(cm.SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_feed_wpa_learner(cid, ev_dev, charger_power" in src
         feeder = inspect.getsource(cm.SEMCoordinator._feed_wpa_learner)
         code = "\n".join(l.split("#", 1)[0] for l in feeder.split("\n"))

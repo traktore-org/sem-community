@@ -45,6 +45,7 @@ from custom_components.solar_energy_management.features.phase_shed import (
 from custom_components.solar_energy_management.load_management import (
     LoadManagementCoordinator,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_tree  # (#1463)
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT_A = 23.0
@@ -513,10 +514,7 @@ def test_it_runs_after_the_chargers_and_before_the_peak():
     """Step order in the cycle: the guard is evaluated (7.5a), the chargers
     filtered, then the loads (7.5a2) — before the peak's restore reads the
     hold (7.5b)."""
-    src = (ROOT / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
-              and n.name == "_async_update_data")
+    fn = cycle_tree()  # (#1463) the cycle with its stages inlined
     lines = {}
     for n in ast.walk(fn):
         if isinstance(n, ast.Call):

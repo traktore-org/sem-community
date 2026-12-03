@@ -23,6 +23,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from custom_components.solar_energy_management.coordinator import SEMCoordinator
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 def _det(last_full=1000.0, daily_target=10):
@@ -170,7 +171,7 @@ class TestDecayIsWiredIntoTheRollover648:
         import inspect
         from custom_components.solar_energy_management.coordinator import coordinator as mod
 
-        update_src = inspect.getsource(mod.SEMCoordinator._async_update_data)
+        update_src = cycle_source()
         assert "self._run_due_daily_decay(now_time, today_date, power)" in update_src
         due_src = inspect.getsource(mod.SEMCoordinator._run_due_daily_decay)
         assert "self._apply_daily_taper_decay(now_time, power)" in due_src

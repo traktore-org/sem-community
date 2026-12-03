@@ -238,9 +238,6 @@ class TestTheCoordinatorRecordsADeclineNotAFull:
         exists even when actuation is withheld. A read with no writer is dead
         (#915), so pin the writer too."""
         from custom_components.solar_energy_management.tests import ast_contracts
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
         assert ast_contracts.reads_attribute(
             self._fn(), "self", "_last_commanded_amps_per_charger"), (
             "the declined-start check must read the decided offer, not the "
@@ -249,10 +246,8 @@ class TestTheCoordinatorRecordsADeclineNotAFull:
         # target, which assigns_attribute (attribute targets only) can't see —
         # walk for it directly so a dead read (#915) is still caught.
         import ast as _ast
-        import inspect as _inspect
-        import textwrap as _tw
-        tree = _ast.parse(_tw.dedent(_inspect.getsource(
-            SEMCoordinator._async_update_data)))
+        from ._coordinator_source import cycle_source  # (#1463) stages inlined
+        tree = _ast.parse(cycle_source())
         writes = [
             n for n in _ast.walk(tree)
             if isinstance(n, _ast.Assign)

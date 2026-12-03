@@ -34,6 +34,7 @@ from custom_components.solar_energy_management.coordinator.demand_outcome import
 from custom_components.solar_energy_management.coordinator.energy_plan_actuation import (
     PlanGate,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import cycle_source  # (#1463)
 
 
 UTC = timezone.utc
@@ -243,8 +244,7 @@ class TestTheRecorderRunsInTheCycle:
     beside the plan it measures."""
 
     def test_the_record_is_taken_after_the_decisions(self):
-        import inspect
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_record_demand_outcomes(" in src, (
             "the cycle must feed the outcome recorder — otherwise the plan's "
             "third number is still never written down")
@@ -254,8 +254,7 @@ class TestTheRecorderRunsInTheCycle:
             "previous cycle's actuation against this cycle's plan")
 
     def test_the_record_is_restored_at_boot(self):
-        import inspect
-        src = inspect.getsource(SEMCoordinator._async_update_data)
+        src = cycle_source()
         assert "_restore_demand_outcomes(" in src, (
             "a reboot mid-night that keeps the plan but loses the actuals "
             "produces a night whose 'took N kWh' starts at the reboot")
