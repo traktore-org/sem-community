@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _COORD = _ROOT / "coordinator" / "coordinator.py"
@@ -55,7 +56,7 @@ def _display_assignments(fn: ast.AST) -> list[ast.Assign]:
 
 class TestDisplayRemainingStaysRaw:
     def test_display_field_assigned_exactly_once(self):
-        tree = ast.parse(_COORD.read_text())
+        tree = ast.parse(coordinator_source())
         fn = _method(tree, "_update_analytics_phases")
         assigns = _display_assignments(fn)
         assert len(assigns) == 1, (
@@ -69,7 +70,7 @@ class TestDisplayRemainingStaysRaw:
         )
 
     def test_sole_assignment_is_the_raw_reader_value(self):
-        tree = ast.parse(_COORD.read_text())
+        tree = ast.parse(coordinator_source())
         fn = _method(tree, "_update_analytics_phases")
         assigns = _display_assignments(fn)
         assert assigns, "expected one display assignment (see sibling test)"

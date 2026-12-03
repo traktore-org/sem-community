@@ -14,6 +14,7 @@ from custom_components.solar_energy_management.coordinator.measured_capacity imp
     capacity_progress,
     measured_capacity,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 #: PROD's sealed nights on 26.08, verbatim shape.
 PROD_NIGHTS = [
@@ -50,8 +51,6 @@ def test_progress_and_verdict_agree_once_the_verdict_exists():
 
 
 def test_the_coordinator_publishes_progress_not_zero():
-    import inspect
-    from custom_components.solar_energy_management.coordinator import coordinator as cm
-    src = inspect.getsource(cm)
+    src = coordinator_source()
     assert "capacity_progress(sealed)" in src
     assert '"battery_capacity_samples": 0 if cap is None else cap.samples' not in src

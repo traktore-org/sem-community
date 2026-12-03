@@ -30,7 +30,7 @@ from custom_components.solar_energy_management.coordinator.forecast_sell import 
     evaluate_forecast_sell,
     forecast_sell_blocks,
 )
-from ._coordinator_src import coordinator_source
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 TZ = timezone.utc
 NOW = datetime(2026, 8, 27, 17, 0, tzinfo=TZ)

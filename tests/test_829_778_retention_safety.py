@@ -24,6 +24,7 @@ from pathlib import Path
 from custom_components.solar_energy_management.coordinator.retention import (
     purgeable_entities,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _PKG = Path(__file__).resolve().parent.parent
 
@@ -114,7 +115,7 @@ class TestPublishedPrecision:
     """
 
     def test_trust_is_rounded_where_it_is_published(self):
-        src = (_PKG / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         assert '"forecast_trust_d1": _round_or_none(led.trust(1), 3)' in src, (
             "forecast trust is published raw again — a ratio at full float "
             "precision churns a row per cycle for digits nobody can act on")
@@ -125,7 +126,7 @@ class TestPublishedPrecision:
         1.0; a rounding helper that turned it into 0.0 would be worse than
         the precision it fixes."""
         import re
-        src = (_PKG / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         body = re.search(r"def _round_or_none\(value, digits\):.*?\n\n", src,
                          re.DOTALL).group(0)
         assert "None if value is None" in body

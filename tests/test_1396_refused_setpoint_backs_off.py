@@ -288,7 +288,7 @@ def test_the_coordinator_raises_and_clears_it():
     from custom_components.solar_energy_management.tests.ast_contracts import call_sites
     for fn in ("raise_legionella_above_unit_max", "clear_legionella_above_unit_max"):
         files = {str(p).rsplit("/", 1)[-1] for p, *_ in call_sites(fn)}
-        assert "coordinator.py" in files, fn
+        assert files & {"coordinator.py", "analytics_cycle.py"}, fn  # (#1463)
 
 
 # ── final review: one wait per purpose; direct writes are never raised ──────

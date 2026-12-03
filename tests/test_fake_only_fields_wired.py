@@ -15,7 +15,7 @@ from custom_components.solar_energy_management.coordinator.types import PowerRea
 from custom_components.solar_energy_management.coordinator.charger_types import BatteryPower
 from custom_components.solar_energy_management.coordinator.flow_calculator import FlowCalculator
 from custom_components.solar_energy_management.coordinator.coordinator import SEMCoordinator
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 def _fields(cls):

@@ -28,7 +28,7 @@ from custom_components.solar_energy_management.coordinator.ev_taper_detector imp
     CHARGE_EFFICIENCY,
     EVTaperDetector,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 CAPACITY = 85.0          # reporter's pack

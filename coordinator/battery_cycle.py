@@ -1,38 +1,27 @@
-"""The battery cycle around ``decide_battery`` and ``actuate_battery``.
+"""The battery cycle around ``decide_battery`` and ``actuate_battery``: the
+per-cycle battery pipeline, the end of the manual battery modes and the
+battery session tracking.
 
-Moved out of ``coordinator.py`` unchanged (#1463, audit batch: shrink the
-coordinator): the per-cycle battery pipeline, the end of the manual battery
-modes, and the battery session tracking. ``SEMCoordinator`` mixes this in,
-the same pattern as ``EVControlMixin`` (``ev_control.py``), so ``self`` is
-the coordinator and every call site and test patch works as before.
-
-Module helpers that stay in ``coordinator.py`` (a stall clock tests move, the
-keep-full check, the session idle count) are read through ``_cm`` at call
-time, so patching them there still reaches this code.
+Moved out of ``coordinator.py`` as a pure move (#1463): the method bodies
+are unchanged except that every name they used from ``coordinator.py``'s
+module namespace is read as ``_c.<name>``. That keeps each lookup going
+through coordinator.py at call time, exactly as before, so behaviour, log
+names and tests that patch coordinator-module attributes stay the same.
+Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
-import logging
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Dict
+from typing import TYPE_CHECKING
 
-from homeassistant.util import dt as dt_util
-
-from ..consts.battery_modes import DEFAULT_BATTERY_MODE, reserve_soc_of
 from ..utils.helpers import solar_share_pct
-from ..utils.log_gate import log_on_change
-from . import coordinator as _cm
-from .battery_controls import has_per_battery_controls
+from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
-from .ev_availability import operational_ev_connected
-from .install_modules import Module, Presence, presence_of
-from .types import BatterySessionData, PowerFlows, PowerReadings
 
-if TYPE_CHECKING:  # names used only in annotations, as in coordinator.py (#786)
+if TYPE_CHECKING:  # annotations only (strings under __future__)
+    from typing import Dict
+
     from .battery_adapters.base import BatteryControlAdapter
-
-# The coordinator's own logger: the moved code logs exactly as before.
-_LOGGER = logging.getLogger(__name__.rsplit(".", 1)[0] + ".coordinator")
+    from .types import PowerFlows, PowerReadings
 
 
 class BatteryCycleMixin:
@@ -97,7 +86,7 @@ class BatteryCycleMixin:
         streaks = getattr(self, "_manual_done_streaks", None)
         if not isinstance(streaks, dict):
             streaks = self._manual_done_streaks = {}
-        per_battery = has_per_battery_controls(self, count)
+        per_battery = _c.has_per_battery_controls(self, count)
         if per_battery and count < 2:
             # A cold start runs one synthetic battery on the fleet level
             # while the per-battery selects own each unit: no unit's level
@@ -115,9 +104,9 @@ class BatteryCycleMixin:
         adapters = adapters if isinstance(adapters, dict) else {}
         # Observer sends nothing, so nothing was asked of the pack.
         commands = not bool(getattr(self, "_observer_mode", False))
-        now_s = _cm._manual_stall_clock()
+        now_s = _c._manual_stall_clock()
         from . import plan_override as _po
-        _ov_now = dt_util.now()
+        _ov_now = _c.dt_util.now()
         _ovs = getattr(self, "_plan_overrides", None)
         _ovs = _ovs if isinstance(_ovs, dict) else {}
         new_stalls: dict = {}
@@ -187,13 +176,13 @@ class BatteryCycleMixin:
             if stalled:
                 stalled_ids.add(battery_id)
             done.append((mode, manual_mode_done(
-                mode, soc, soc_read=is_read, reserve=reserve_soc_of(cfg),
+                mode, soc, soc_read=is_read, reserve=_c.reserve_soc_of(cfg),
                 charge_stalled=stalled and mode == "force_charge",
                 sale_stalled=stalled and mode == "force_discharge")))
             if by_override:
                 okey = ("override", battery_id)
                 if manual_mode_done("force_charge", soc, soc_read=is_read,
-                                    reserve=reserve_soc_of(cfg),
+                                    reserve=_c.reserve_soc_of(cfg),
                                     charge_stalled=stalled):
                     n_ov = streaks.get(okey, (None, 0))[1] + 1
                     if n_ov >= BATTERY_SOC_STEP_CONFIRM_READS:
@@ -203,7 +192,7 @@ class BatteryCycleMixin:
                         if self._storage is not None:
                             self._storage.set_plan_overrides(
                                 _po.serialize(self._plan_overrides))
-                        _LOGGER.info(
+                        _c._LOGGER.info(
                             "Battery %s: forced charge finished at %s%% — "
                             "plan override ended (#1085)", battery_id, soc)
                     else:
@@ -230,14 +219,14 @@ class BatteryCycleMixin:
             if key is None:
                 persist_global_option(
                     self.hass, self.config_entry, self, "battery_mode",
-                    DEFAULT_BATTERY_MODE)
+                    _c.DEFAULT_BATTERY_MODE)
             else:
                 slugs = getattr(self, "battery_control_slugs", None)
                 n = max(count, len(slugs) if isinstance(slugs, tuple) else 0)
                 persist_per_battery_option(
                     self.hass, self.config_entry, self, key, "battery_modes",
-                    DEFAULT_BATTERY_MODE, n)
-            _LOGGER.info(
+                    _c.DEFAULT_BATTERY_MODE, n)
+            _c._LOGGER.info(
                 "Battery %s: %s finished at %s%s — mode back to %s (#1131)",
                 "all" if key is None else battery_items[key][0], mode,
                 ", ".join(f"{float(battery_items[i][1].last_known_soc):.0f}%"
@@ -247,7 +236,7 @@ class BatteryCycleMixin:
                   " (the pack sent no more, #1165)")
                  if any(battery_items[i][0] in stalled_ids for i in members)
                  else ""),
-                DEFAULT_BATTERY_MODE)
+                _c.DEFAULT_BATTERY_MODE)
             for i in members:
                 self._manual_charge_stalls.pop(battery_items[i][0], None)
                 self._manual_sale_stalls.pop(battery_items[i][0], None)
@@ -289,7 +278,7 @@ class BatteryCycleMixin:
         # auto-detected from a loaded inverter integration would act blind —
         # "limit discharge 0 W, SoC unknown", seen live on .175 with the
         # battery removed. PRESENT and UNKNOWN run exactly as before.
-        if presence_of(self).get(Module.BATTERY) is Presence.ABSENT:
+        if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
             self._last_battery_decisions = {}
             return
         from .actuate_battery import actuate_battery
@@ -317,7 +306,7 @@ class BatteryCycleMixin:
             try:
                 await self._maybe_run_scheduler_evaluation(power, energy)
             except Exception as e:  # noqa: BLE001
-                _LOGGER.warning(
+                _c._LOGGER.warning(
                     "Battery scheduler evaluate failed: %s", e, exc_info=True,
                 )
 
@@ -369,7 +358,7 @@ class BatteryCycleMixin:
                             self.hass, _mode_ent,
                             mode=str(_watch.last_mode),
                             expected=", ".join(sorted(_watch.expected or [])))
-                        _LOGGER.warning(
+                        _c._LOGGER.warning(
                             "#845 battery operating mode '%s' is not the "
                             "expected %s — SEM's plans assume "
                             "self-consumption; observing only",
@@ -378,11 +367,11 @@ class BatteryCycleMixin:
                         clear_battery_operating_mode_unexpected(
                             self.hass, _mode_ent)
                         if _watch.recovered:    # (#933) not a first verdict
-                            _LOGGER.info(
+                            _c._LOGGER.info(
                                 "#845 battery operating mode back to '%s' — "
                                 "repair cleared", _watch.last_mode)
         except Exception:  # noqa: BLE001 — a watch never costs a cycle
-            _LOGGER.debug("battery mode watch skipped", exc_info=True)
+            _c._LOGGER.debug("battery mode watch skipped", exc_info=True)
 
         _charge_active = (
             scheduler_decision is not None and scheduler_decision.should_charge
@@ -435,7 +424,7 @@ class BatteryCycleMixin:
             # the battery could absorb — storing free solar avoids a future
             # ~retail import, worth far more than the export price.
             if arb_signals.storable:
-                _LOGGER.debug(
+                _c._LOGGER.debug(
                     "Arbitrage held: %0.0f W storable solar surplus — "
                     "charge-first (#531)", arb_signals.storable_surplus_w,
                 )
@@ -475,7 +464,7 @@ class BatteryCycleMixin:
                     ):
                         scheduler_decision = _arb
             except Exception as e:  # noqa: BLE001
-                _LOGGER.warning("Export arbitrage evaluate failed: %s", e)
+                _c._LOGGER.warning("Export arbitrage evaluate failed: %s", e)
 
         # (#638 C6) The plan's WHEN for the arbitrage sell, computed once
         # per cycle and fleet-split — decide_battery receives the per-
@@ -491,7 +480,7 @@ class BatteryCycleMixin:
         if getattr(self, "_energy_plan_actuation", False):
             from .energy_plan_actuation import arbitrage_sell_gate
             _sell_in, _sell_total_w = arbitrage_sell_gate(
-                getattr(self, "_energy_plan_shadow", None), dt_util.now())
+                getattr(self, "_energy_plan_shadow", None), _c.dt_util.now())
         _arb_sell = (_sell_in, _sell_total_w / _sale_count)
 
         # (#778) The forecast-led SPEND — same discipline, own switch, own
@@ -502,7 +491,7 @@ class BatteryCycleMixin:
         if _spend_on and getattr(self, "_energy_plan_actuation", False):
             from .energy_plan_actuation import forecast_sell_gate
             _fsell_in, _fsell_total_w = forecast_sell_gate(
-                getattr(self, "_energy_plan_shadow", None), dt_util.now())
+                getattr(self, "_energy_plan_shadow", None), _c.dt_util.now())
         _fsell = (_fsell_in, _fsell_total_w / _fsale_count)
         _sell_status = None
         if _spend_on:
@@ -531,7 +520,7 @@ class BatteryCycleMixin:
                 except Exception:  # noqa: BLE001 — unreadable is a state, not 0
                     _xr, _xr_known = None, False
                 _fs = evaluate_forecast_sell(
-                    dt_util.now(), enabled=True, in_block=_fsell_in,
+                    _c.dt_util.now(), enabled=True, in_block=_fsell_in,
                     block_w=_fsell[1],
                     spendable_kwh=float(
                         _pe0.get("battery_spendable_kwh") or 0.0),
@@ -547,7 +536,7 @@ class BatteryCycleMixin:
                 if _fs.state.value == "discharging_arbitrage":
                     scheduler_decision = _fs
                     if not getattr(self, "_forecast_sell_active", False):
-                        _LOGGER.info("#778 forecast spend OPEN: %s", _fs.reason)
+                        _c._LOGGER.info("#778 forecast spend OPEN: %s", _fs.reason)
                     self._forecast_sell_active = True
                     _sell_status = "selling"
                 elif getattr(self, "_forecast_sell_active", False):
@@ -562,7 +551,7 @@ class BatteryCycleMixin:
                     if not _night_charging:
                         scheduler_decision = _fs
                     self._forecast_sell_active = False
-                    _LOGGER.info("#778 forecast spend CLOSED: %s", _fs.reason)
+                    _c._LOGGER.info("#778 forecast spend CLOSED: %s", _fs.reason)
             _fs_blocks = ((getattr(self, "_energy_plan_shadow", None) or {})
                           .get("forecast_sell") or {}).get("blocks") or []
             if _sell_status is None and _fs_blocks:
@@ -753,8 +742,8 @@ class BatteryCycleMixin:
         except Exception as err:  # noqa: BLE001 — a mode write must not end a cycle
             # (#762/#1092-class) a persistent fault here logged a full
             # traceback every cycle; log_on_change makes it a transition.
-            log_on_change(
-                _LOGGER, "manual_battery_mode_finish_failed", logging.WARNING,
+            _c.log_on_change(
+                _c._LOGGER, "manual_battery_mode_finish_failed", _c.logging.WARNING,
                 "ending a finished manual battery mode failed (#1131): %s", err,
             )
 
@@ -793,11 +782,11 @@ class BatteryCycleMixin:
                 if not self._observer_mode:
                     recovered = await adapter.async_recover_pending()
                     if not recovered:
-                        _LOGGER.warning(
+                        _c._LOGGER.warning(
                             "Battery %s: startup recovery blocked active control: %s",
                             battery_id, getattr(adapter, "last_error", "unknown error"),
                         )
-                _LOGGER.info(
+                _c._LOGGER.info(
                     "Battery %s: %s (forced-discharge support=%s)",
                     battery_id, type(adapter).__name__,
                     getattr(adapter, "supports_forced_discharge", "n/a"),
@@ -806,7 +795,7 @@ class BatteryCycleMixin:
                         and type(adapter).__name__ == "GenericBatteryAdapter"
                         and auto_brand(self.hass, {}) is not None):
                     # (#1183) say why a fleet battery is not the brand's
-                    _LOGGER.info(
+                    _c._LOGGER.info(
                         "Battery %s: none of its own entities (%s) belong to "
                         "%s, so SEM drives it as a generic battery (#1183)",
                         battery_id,
@@ -843,7 +832,7 @@ class BatteryCycleMixin:
                             adapter._orphan_guard = self._battery_orphan_guard
                         self._battery_adapters[battery_id] = adapter
                         self._adopt_pending_export_prior(battery_id, adapter)
-                        _LOGGER.info(
+                        _c._LOGGER.info(
                             "Battery %s: upgraded GenericBatteryAdapter → %s "
                             "(brand integration finished loading)",
                             battery_id, type(adapter).__name__,
@@ -864,9 +853,9 @@ class BatteryCycleMixin:
             try:
                 from . import plan_override as _po
                 _battery_cfg = _po.apply_to_battery_config(
-                    self._plan_overrides, battery_id, _battery_cfg, dt_util.now())
+                    self._plan_overrides, battery_id, _battery_cfg, _c.dt_util.now())
             except Exception:  # noqa: BLE001 — a bad override is no override
-                _LOGGER.debug("plan override read skipped for %s", battery_id,
+                _c._LOGGER.debug("plan override read skipped for %s", battery_id,
                               exc_info=True)
             view = BatteryView(
                 runtime=runtime,
@@ -904,7 +893,7 @@ class BatteryCycleMixin:
                 # Same operational gate as the charging context: a legacy flat
                 # sensor with no registered charger must not make the battery
                 # hold discharge protection for a phantom EV.
-                ev_connected=operational_ev_connected(
+                ev_connected=_c.operational_ev_connected(
                     self._ev_devices, getattr(power, "ev_connected", False)
                 ),
                 home_consumption_w=float(
@@ -935,7 +924,7 @@ class BatteryCycleMixin:
                 sem_forced_charge=_forced[0],
                 sem_forced_discharge=_forced[1],
                 # (#1439) a pack kept full by its charge settings
-                keep_full_by_charge=_cm._keeps_full_by_charge(
+                keep_full_by_charge=_c._keeps_full_by_charge(
                     self, adapter, _battery_cfg),
                 sem_stop_misses=(0 if self._observer_mode
                                  else stop_misses(adapter)),
@@ -947,8 +936,8 @@ class BatteryCycleMixin:
             # (#762) transition-gated: 1423 identical lines per steady
             # day on .175. An unchanged intent is silent; every change
             # (and each edge of a flap) logs.
-            log_on_change(
-                _LOGGER, f"decide_battery:{battery_id}", logging.DEBUG,
+            _c.log_on_change(
+                _c._LOGGER, f"decide_battery:{battery_id}", _c.logging.DEBUG,
                 "decide_battery(%s) → intent=%s :: %s",
                 battery_id, decision.intent.value, decision.reason,
             )
@@ -1003,7 +992,7 @@ class BatteryCycleMixin:
         if (scheduler.enabled
                 and not self.time_manager.is_night_mode()
                 and not isinstance(getattr(scheduler.decision, "day_deadline", None),
-                                   datetime)
+                                   _c.datetime)
                 and scheduler.state.value not in ("idle", "not_needed", "not_profitable")):
             scheduler.reset()
         # (#955) The house's meter limit, after every battery had its say:
@@ -1013,7 +1002,7 @@ class BatteryCycleMixin:
         try:
             await self._apply_export_decision(fleet)
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Export guard FAILED this cycle — no export cap is being "
+            _c._LOGGER.warning("Export guard FAILED this cycle — no export cap is being "
                             "applied (#955)", exc_info=True)
         finally:
             # The card reads the TRACKER, so it must be refreshed even when the
@@ -1048,7 +1037,7 @@ class BatteryCycleMixin:
         rebalanced through 0 W during the sunset transition (#405).
         """
         POWER_THRESHOLD = 200.0
-        IDLE_CYCLES_TO_END = _cm.BATTERY_SESSION_IDLE_CYCLES
+        IDLE_CYCLES_TO_END = _c.BATTERY_SESSION_IDLE_CYCLES
         OPPOSITE_CYCLES_TO_FLIP = 3
 
         charging = power.battery_charge_power > POWER_THRESHOLD
@@ -1074,7 +1063,7 @@ class BatteryCycleMixin:
             if self._battery_session_opposite_count >= OPPOSITE_CYCLES_TO_FLIP:
                 session.active = False
                 self._battery_session_opposite_count = 0
-                _LOGGER.debug(
+                _c._LOGGER.debug(
                     "Battery session ended (direction flip after %d cycles): %s, %.2f kWh, %d min",
                     OPPOSITE_CYCLES_TO_FLIP,
                     session.session_type,
@@ -1096,7 +1085,7 @@ class BatteryCycleMixin:
                 if self._battery_session_idle_count >= IDLE_CYCLES_TO_END:
                     session.active = False
                     self._battery_session_opposite_count = 0
-                    _LOGGER.debug(
+                    _c._LOGGER.debug(
                         "Battery session ended (idle): %s, %.2f kWh, %d min",
                         session.session_type, session.energy_kwh, session.duration_minutes,
                     )
@@ -1119,13 +1108,13 @@ class BatteryCycleMixin:
         # microseconds (548 MW on a 5.5 kW battery), and every later one
         # was (n+1)/n too high.
         if not session.active:
-            self._battery_session = BatterySessionData(
+            self._battery_session = _c.BatterySessionData(
                 active=True,
                 session_type=current_type,
-                start_time=(dt_util.now() - timedelta(seconds=interval_s)).isoformat(),
+                start_time=(_c.dt_util.now() - _c.timedelta(seconds=interval_s)).isoformat(),
             )
             session = self._battery_session
-            _LOGGER.debug("Battery session started: %s", current_type)
+            _c._LOGGER.debug("Battery session started: %s", current_type)
 
         if session.session_type == "charge":
             total_increment = (power.battery_charge_power * hours) / 1000.0
@@ -1153,9 +1142,9 @@ class BatteryCycleMixin:
         # Update duration and average power
         if session.start_time:
             try:
-                start = dt_util.parse_datetime(session.start_time)
+                start = _c.dt_util.parse_datetime(session.start_time)
                 if start:
-                    elapsed = (dt_util.now() - start).total_seconds() / 60.0
+                    elapsed = (_c.dt_util.now() - start).total_seconds() / 60.0
                     session.duration_minutes = max(0, elapsed)
                     if session.duration_minutes > 0:
                         session.avg_power_w = (session.energy_kwh * 60000) / session.duration_minutes

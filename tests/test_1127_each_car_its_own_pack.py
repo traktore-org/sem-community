@@ -222,8 +222,10 @@ def _detector_constructions():
             n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for scope in scopes:   # outer first, so the innermost function wins
             for node in ast.walk(scope):
-                if not (isinstance(node, ast.Call)
-                        and getattr(node.func, "id", None) == "EVTaperDetector"):
+                # (#1463) a mixin reads it as ``_c.EVTaperDetector``
+                callee = getattr(node.func, "id", None) or getattr(
+                    node.func, "attr", None)
+                if not (isinstance(node, ast.Call) and callee == "EVTaperDetector"):
                     continue
                 kw = next((k.value for k in node.keywords
                            if k.arg == "charger_id"), None)

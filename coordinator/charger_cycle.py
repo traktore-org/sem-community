@@ -1,39 +1,26 @@
 """Charger work of the cycle: the charging context, the per-charger
 intelligence and the per-charger session loop.
 
-Moved out of ``coordinator.py`` unchanged (#1462, #1463, audit batch: shrink
-the coordinator). A sibling of ``ev_control.py`` rather than more lines in it
-(it already has 2,400): ``SEMCoordinator`` mixes this in like
-``EVControlMixin``, so ``self`` is the coordinator and every per-charger read
-still names its charger (``docs/MULTI_CHARGER.md``).
-
-``_thin_sun_of`` stays a ``coordinator.py`` module function (it has other
-callers there) and is read through ``_cm`` at call time.
+Moved out of ``coordinator.py`` as a pure move (#1462, #1463): the method
+bodies are unchanged except that every name they used from
+``coordinator.py``'s module namespace is read as ``_c.<name>``. That keeps
+each lookup going through coordinator.py at call time, exactly as before.
+Every per-charger read still names its charger (``docs/MULTI_CHARGER.md``).
+Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
-import logging
-from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING
 
-from homeassistant.util import dt as dt_util
-
-from ..const import DEFAULT_MAX_CHARGING_CURRENT, STATE_UNAVAILABLE, STATE_UNKNOWN
-from ..utils.log_gate import log_on_change
-from . import coordinator as _cm
+from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
 from .charging_control import ChargingContext
-from .ev_availability import operational_ev_connected, operational_night_target
-from .ev_taper_detector import EVTaperDetector
-from .plan_verdict import verdict_from_night_plan
-from .types import PowerReadings, SessionData
-from .units import finite_float
+from .ev_availability import operational_night_target
 
-if TYPE_CHECKING:  # names used only in annotations, as in coordinator.py (#786)
-    from .types import EVIntelligenceData
+if TYPE_CHECKING:  # annotations only (strings under __future__)
+    from typing import Any, Dict, Optional
 
-# The coordinator's own logger: the moved code logs exactly as before.
-_LOGGER = logging.getLogger(__name__.rsplit(".", 1)[0] + ".coordinator")
+    from .types import EVIntelligenceData, PowerReadings
 
 
 class ChargerCycleMixin:
@@ -56,7 +43,7 @@ class ChargerCycleMixin:
 
             for cid, ev_dev in self._ev_devices.items():
                 if cid not in self._session_data_per_charger:
-                    self._session_data_per_charger[cid] = SessionData()
+                    self._session_data_per_charger[cid] = _c.SessionData()
                 if cid not in self._last_ev_connected_per_charger:
                     self._last_ev_connected_per_charger[cid] = False
                 # #351 M3 — prefer the flow_calculator's native
@@ -281,13 +268,13 @@ class ChargerCycleMixin:
                                  * float(_primary_cfg.get("ev_voltage") or 230)),
                     min_amps=int(_primary_cfg.get("ev_min_current") or 6),
                     max_amps=int(_primary_cfg.get("ev_max_current")
-                                   or DEFAULT_MAX_CHARGING_CURRENT),
+                                   or _c.DEFAULT_MAX_CHARGING_CURRENT),
                     # (#1415) a peak limit or a phase guard: no departure wait
                     rate_capped=self._ev_rate_capped(),
                 )
             except Exception:  # noqa: BLE001 — overlay must never break the
                 # night path; a crash equals "no plan", the safe direction.
-                _LOGGER.debug("#638 G4 primary EV overlay skipped",
+                _c._LOGGER.debug("#638 G4 primary EV overlay skipped",
                               exc_info=True)
             deadline_amps = night_plan.deadline_amps
             deadline_active = night_plan.deadline_active
@@ -318,7 +305,7 @@ class ChargerCycleMixin:
             # (#1412) the phases SEM set or measured
             active_phases=self._active_phases_for(
                 _primary_cfg.get("id") or "ev_charger", _primary_cfg),
-            thin_sun=_cm._thin_sun_of(                   # (#1411)
+            thin_sun=_c._thin_sun_of(                   # (#1411)
                 self, _primary_cfg.get("id") or "ev_charger", _primary_cfg),
             charger_cfg=_primary_cfg,
             mode=self._effective_charge_mode_for(_primary_cfg),
@@ -330,7 +317,7 @@ class ChargerCycleMixin:
             # Computed above so the primary view's decide() sees the
             # same wait-for-cheap and deadline-floor info the
             # multi-charger loop downstream gets.
-            plan=verdict_from_night_plan(night_plan),
+            plan=_c.verdict_from_night_plan(night_plan),
             deadline_amps=deadline_amps,
             departure_floor=bool(getattr(night_plan, "to_departure", False)) if night_plan else False,
             top_up_amps=int(getattr(night_plan, "top_up_amps", 0) or 0) if night_plan else 0,
@@ -428,7 +415,7 @@ class ChargerCycleMixin:
             min_power_floor_w = self.config.get("ev_min_current", 6) * _phase_v
         elif canonical_strategy == EVBudgetStrategy.NOW:
             override_max_w = self.config.get(
-                "ev_max_current", DEFAULT_MAX_CHARGING_CURRENT) * _phase_v
+                "ev_max_current", _c.DEFAULT_MAX_CHARGING_CURRENT) * _phase_v
 
         ev_budget_obj = self._flow_calculator.calculate_canonical_ev_budget(
             power,
@@ -456,8 +443,8 @@ class ChargerCycleMixin:
         # once #545 shipped + closed — the chicken-and-egg is fixed.)
 
         # (#762) transition-gated — 1792 identical idle lines per day.
-        log_on_change(
-            _LOGGER, "charging_strategy", logging.DEBUG,
+        _c.log_on_change(
+            _c._LOGGER, "charging_strategy", _c.logging.DEBUG,
             "Charging strategy: %s — %s",
             strategy, reason,
         )
@@ -468,7 +455,7 @@ class ChargerCycleMixin:
         # are already populated and consumed below.
 
         return ChargingContext(
-            ev_connected=operational_ev_connected(self._ev_devices, power.ev_connected),
+            ev_connected=_c.operational_ev_connected(self._ev_devices, power.ev_connected),
             ev_charging=bool(self._ev_devices) and power.ev_charging,
             battery_soc=power.battery_soc,
             battery_too_low=battery_too_low,
@@ -506,7 +493,7 @@ class ChargerCycleMixin:
         """
         from .types import EVIntelligenceData, EVTaperData
 
-        now = dt_util.now()
+        now = _c.dt_util.now()
         interval_hours = self.update_interval.total_seconds() / 3600
 
         # #589 (EV W2/W3): the PRIMARY charger's own per-charger taper result,
@@ -519,7 +506,7 @@ class ChargerCycleMixin:
             for cid, ev_dev in self._ev_devices.items():
                 if cid not in self._ev_taper_detectors:
                     # (#1127) its own car's size and target, not the flat copy
-                    self._ev_taper_detectors[cid] = EVTaperDetector(
+                    self._ev_taper_detectors[cid] = _c.EVTaperDetector(
                         self.config, charger_id=cid)
                     # Restore state if available
                     if self._storage:
@@ -572,14 +559,14 @@ class ChargerCycleMixin:
                 # (#1146) The sensors' day is the calendar day: it starts
                 # at local midnight, before the EV-day check below.
                 self._charger_calendar_day_roll(
-                    cid, dt_util.now().date().isoformat())
+                    cid, _c.dt_util.now().date().isoformat())
                 if self._daily_ev_per_charger_date.get(cid) != ev_day:
                     # (#1132) The bucket closing is this car's own EV day:
                     # learn it, so its away-day estimate drops by its own
                     # use, not by every car's.
                     if self._daily_ev_per_charger_date.get(cid) is not None:
                         self._predictor.observe_car_ev(
-                            dt_util.now() - timedelta(days=1), cid,
+                            _c.dt_util.now() - _c.timedelta(days=1), cid,
                             self._daily_ev_per_charger.get(cid, 0.0))
                     # (#1146) …and today's kWh stay on the calendar day.
                     self._charger_calendar_day_carry(cid)
@@ -646,7 +633,7 @@ class ChargerCycleMixin:
                     if _dc >= 18:  # ~3 min of 0 W while connected and offered
                         _pcdet = self._ev_taper_detectors[cid]
                         if not _pcdet.declined_start:
-                            _LOGGER.info(
+                            _c._LOGGER.info(
                                 "Charger %s: start declined — connected, %d A "
                                 "offered, 0 W for 3+ min; recorded as declined, "
                                 "not full (#1011)", cid, int(charger_setpoint),
@@ -712,7 +699,7 @@ class ChargerCycleMixin:
                 hw_state = self.hass.states.get(ev_total_entity)
                 if hw_state and hw_state.state not in ("unknown", "unavailable"):
                     try:
-                        hw_total = finite_float(hw_state.state)
+                        hw_total = _c.finite_float(hw_state.state)
                     except (ValueError, TypeError):
                         pass
             self._ev_taper_detector.update_energy(ev_increment, hw_total)
@@ -752,12 +739,12 @@ class ChargerCycleMixin:
                 # name.
                 det = self._ev_taper_detector
                 if not det.declined_start:
-                    _LOGGER.info(
+                    _c._LOGGER.info(
                         "EV start declined: car connected, %d A offered, 0 W "
                         "for 3+ min — recorded as declined, not as full (#1011)",
                         int(self._last_commanded_amps_fleet),
                     )
-                det.note_declined_start(dt_util.now().isoformat())
+                det.note_declined_start(_c.dt_util.now().isoformat())
                 self._full_stall_count = 0
         else:
             self._full_stall_count = 0
@@ -784,9 +771,9 @@ class ChargerCycleMixin:
             # the moving-but-wrong value it replaced. The stall→full anchor
             # below sets this for the same reason.
             self._ev_taper_detector._soc_anchored = True
-            self._ev_taper_detector.set_anchor("session", dt_util.now().isoformat())  # (#1011)
+            self._ev_taper_detector.set_anchor("session", _c.dt_util.now().isoformat())  # (#1011)
             estimated_soc = session_soc
-            _LOGGER.warning(
+            _c._LOGGER.warning(
                 "SOC self-healed: was 0%% after %.1f kWh session → %.0f%%",
                 self._session_data.energy_kwh, session_soc,
             )
@@ -835,11 +822,11 @@ class ChargerCycleMixin:
             soc_state = None
             if per_charger_soc_entity:
                 soc_state = self.hass.states.get(per_charger_soc_entity)
-                if soc_state and soc_state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                if soc_state and soc_state.state not in (_c.STATE_UNKNOWN, _c.STATE_UNAVAILABLE):
                     try:
-                        per_charger_vehicle_soc = finite_float(soc_state.state)
+                        per_charger_vehicle_soc = _c.finite_float(soc_state.state)
                     except (ValueError, TypeError):
-                        _LOGGER.debug("Vehicle SOC %s not numeric: %r (#259)", per_charger_soc_entity, soc_state.state)
+                        _c._LOGGER.debug("Vehicle SOC %s not numeric: %r (#259)", per_charger_soc_entity, soc_state.state)
 
             # If we have no real SOC and the detector has no calibration data,
             # the virtual 100% default is misleading — return None so the sensor
@@ -883,7 +870,7 @@ class ChargerCycleMixin:
                 soc_last, _seen_at = _seen
                 soc_last_at = _seen_at.isoformat()
                 soc_age_min = round(
-                    (dt_util.utcnow() - _seen_at).total_seconds() / 60
+                    (_c.dt_util.utcnow() - _seen_at).total_seconds() / 60
                 )
 
             result[cid] = {

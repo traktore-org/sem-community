@@ -656,7 +656,7 @@ class TestEveryWriterAsks:
         assert hass.writes_to(LIMIT) == []
 
     def test_the_pipeline_sends_through_the_one_writer_dispatch(self):
-        from ._coordinator_src import coordinator_source
+        from ._coordinator_source import coordinator_source
         tree = ast.parse(coordinator_source())
         fn = next(n for n in ast.walk(tree)
                   if isinstance(n, ast.AsyncFunctionDef)

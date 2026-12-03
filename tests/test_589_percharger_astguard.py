@@ -285,7 +285,7 @@ def test_the_call_graph_guard_sees_an_indirect_read(tmp_path):
 
 
 def test_the_session_loop_passes_each_charger_in():
-    from ._coordinator_src import coordinator_source
+    from ._coordinator_source import coordinator_source
     tree = ast.parse(coordinator_source())
     loop = _fn(tree, "_track_charger_sessions")
     calls = [n for n in ast.walk(loop) if isinstance(n, ast.Call)

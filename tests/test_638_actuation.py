@@ -288,7 +288,7 @@ class TestEverySiteThatComputesANightPlanAppliesTheOverlay:
 
     def test_overlay_count_matches_plan_count(self):
 
-        from ._coordinator_src import coordinator_source
+        from ._coordinator_source import coordinator_source
         src = coordinator_source()
         plans = src.count("self._compute_night_plan(")
         overlays = src.count("ev_overlay(")

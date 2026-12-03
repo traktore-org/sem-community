@@ -502,7 +502,7 @@ class TestTheAssistant:
         assert sale.to_dict()[score] > old_rule.to_dict()[score]
 
     def test_the_cycle_hands_the_battery_part_over(self):
-        values = [kw.value for call in _calls("coordinator/coordinator.py", "analyze")
+        values = [kw.value for call in _calls("coordinator/analytics_cycle.py", "analyze")  # (#1463) moved
                   for kw in call.keywords if kw.arg == "daily_battery_export_kwh"]
         assert len(values) == 1
         assert isinstance(values[0], ast.Attribute)

@@ -56,6 +56,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
 )
 from custom_components.solar_energy_management.coordinator.plan_verdict import PlanVerdict
 from custom_components.solar_energy_management.devices.base import DeviceControlMode
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _SC = Path(__file__).resolve().parent.parent / "coordinator" / "surplus_controller.py"
 
@@ -587,8 +588,7 @@ class TestSourceGuards:
             _func("grid_top_up_defers_to_sun"))
 
     def test_the_coordinator_feeds_the_window_from_the_time_manager(self):
-        coord = Path(__file__).resolve().parent.parent / "coordinator" / "coordinator.py"
-        tree = ast.parse(coord.read_text(encoding="utf-8"))
+        tree = ast.parse(coordinator_source())
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
                     and node.func.attr == "update" \

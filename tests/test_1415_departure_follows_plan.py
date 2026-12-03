@@ -74,7 +74,7 @@ from custom_components.solar_energy_management.coordinator.watts_per_amp import 
 )
 
 from .ast_contracts import call_sites
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 AMS = ZoneInfo("Europe/Amsterdam")
 DAY = datetime(2026, 11, 23, tzinfo=AMS)

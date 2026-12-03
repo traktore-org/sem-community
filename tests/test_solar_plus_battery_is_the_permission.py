@@ -27,7 +27,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 )
 
 from .test_decide import _view as _decide_view
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 def _sunless(mode, *, switch, spendable=1.7, soc=92.0):

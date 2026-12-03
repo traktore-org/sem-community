@@ -28,7 +28,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 from custom_components.solar_energy_management.coordinator.actuate_battery import (
     restore_discharge_limit_on_startup,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 # ---------------------------------------------------------------------------

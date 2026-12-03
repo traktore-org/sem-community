@@ -48,6 +48,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
     solar_bounded_surplus,
 )
 from custom_components.solar_energy_management.devices.base import DeviceControlMode
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _COORD = Path(__file__).resolve().parent.parent / "coordinator" / "coordinator.py"
 
@@ -377,7 +378,7 @@ class TestCoordinatorWiringGuard:
     fails here, before it fails on somebody's pool pump."""
 
     def setup_method(self):
-        self.tree = ast.parse(_COORD.read_text(encoding="utf-8"))
+        self.tree = ast.parse(coordinator_source())
         self.calls = _surplus_block_calls(self.tree)
 
     def _enclosing_function(self, target: ast.AST) -> ast.AST:

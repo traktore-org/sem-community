@@ -41,7 +41,7 @@ from custom_components.solar_energy_management.coordinator.ev_phase_sequencer im
 from custom_components.solar_energy_management.coordinator.ev_phases import (
     switch_values_problem,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 def _hold(planner, start, seconds, surplus_w, believed=None, idle=True):

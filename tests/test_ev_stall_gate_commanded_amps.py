@@ -15,7 +15,7 @@ top of every per-charger decide-loop.
 """
 from __future__ import annotations
 
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 

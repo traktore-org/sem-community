@@ -19,6 +19,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator.curtailment import (
     marks_day_curtailed,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 
 @pytest.mark.unit
@@ -34,11 +35,7 @@ class TestThePoisonedSamplePredicate:
 @pytest.mark.unit
 class TestTheTrackerSkipsCurtailedDays:
     def test_the_update_gate_is_wired(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            SEMCoordinator,
-        )
-        src = inspect.getsource(SEMCoordinator)
+        src = coordinator_source()
         assert "_curtailment_day" in src
         assert "marks_day_curtailed" in src
         # The gate sits ON the tracker update call.

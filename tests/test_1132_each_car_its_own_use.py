@@ -28,7 +28,7 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
 from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
     EVTaperDetector,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 _CONFIG = {
     "ev_battery_capacity_kwh": 60, "daily_ev_target": 10,

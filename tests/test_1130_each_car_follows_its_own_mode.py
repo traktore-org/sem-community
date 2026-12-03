@@ -27,7 +27,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 )
 
 from .test_solar_plus_battery_is_the_permission import _bview
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 HOUSE_W = 1000.0
 B_ASSIST_W = 2500.0

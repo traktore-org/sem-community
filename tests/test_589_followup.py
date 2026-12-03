@@ -17,7 +17,7 @@ import ast
 from unittest.mock import MagicMock, patch
 
 
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 def _method_src(name: str) -> str:

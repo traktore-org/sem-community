@@ -23,7 +23,7 @@ import ast
 
 import pytest
 
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 def _method_node(name: str) -> ast.FunctionDef:

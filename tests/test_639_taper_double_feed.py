@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 

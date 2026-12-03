@@ -194,7 +194,7 @@ def test_the_battery_side_allows_the_boost_floor():
 def _kwargs_of(path, callee):
     if path == "coordinator/coordinator.py":
         # (#1463) the coordinator and the mixins its cycle moved to
-        from ._coordinator_src import coordinator_source
+        from ._coordinator_source import coordinator_source
         tree = ast.parse(coordinator_source())
     else:
         tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))

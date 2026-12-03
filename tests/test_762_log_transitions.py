@@ -111,7 +111,7 @@ class TestTheOffendersAreGated:
         root = Path(__file__).resolve().parents[1]
         if rel == "coordinator/coordinator.py":
             # (#1463) the coordinator and the mixins its cycle moved to
-            from ._coordinator_src import coordinator_source
+            from ._coordinator_source import coordinator_source
             return coordinator_source()
         return (root / rel).read_text()
 

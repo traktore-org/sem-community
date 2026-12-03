@@ -22,7 +22,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 RI = ("custom_components.solar_energy_management.coordinator.repair_issues"
       ".{}_battery_platform_pinned_generic")

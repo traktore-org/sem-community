@@ -36,7 +36,7 @@ from custom_components.solar_energy_management.coordinator.charger_types import 
     BatteryDecision,
     BatteryIntent,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 TARGET = "number.soc_upper_limit"
 SWITCH = "switch.force_charge"

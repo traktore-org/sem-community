@@ -70,7 +70,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 from custom_components.solar_energy_management.coordinator.sink_verdicts import (
     HELD, SinkVerdict,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 ROOT = Path(__file__).resolve().parents[1]
 NO_LIMIT = BatteryControlAdapter.NO_DISCHARGE_LIMIT_ERROR

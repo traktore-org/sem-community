@@ -33,6 +33,7 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
 from custom_components.solar_energy_management.coordinator.energy_plan_actuation import (
     arbitrage_sell_gate, forecast_sell_gate, plan_gate,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 TZ = timezone(timedelta(hours=2))
 DAY = datetime(2026, 10, 24, tzinfo=TZ)
@@ -420,8 +421,7 @@ def test_a_running_sale_still_ends():
 
 def test_the_plan_tells_the_builder_a_sale_runs():
     """``_shadow_energy_plan`` passes ``selling`` from the live sale flag."""
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "coordinator"
-                      / "coordinator.py").read_text())
+    tree = ast.parse(coordinator_source())
     build = next(n for n in ast.walk(tree)
                  if isinstance(n, ast.FunctionDef)
                  and n.name == "_shadow_energy_plan")

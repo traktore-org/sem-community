@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 from custom_components.solar_energy_management.coordinator.demand_outcome import (
     battery_draw,
 )
-from ._coordinator_src import coordinator_source
+from ._coordinator_source import coordinator_source
 
 
 # ── 3. A dead sensor is not a measurement of zero ────────────────────────────

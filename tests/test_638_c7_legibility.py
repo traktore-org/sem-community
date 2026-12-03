@@ -31,6 +31,7 @@ from .test_638_shadow_mode import (  # noqa: F401 — fixtures by name
     _scheduler,
     freeze_targets,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 
 @pytest.mark.unit
@@ -322,7 +323,7 @@ class TestEveryLeftOutLoadIsNamed:
         import pathlib
         import re
         root = pathlib.Path(__file__).resolve().parent.parent
-        src = (root / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         codes = set(re.findall(r'"why": "([a-z_]+)"', src))
         codes |= set(re.findall(r'_left_out\([a-z_]+, "([a-z_]+)"\)', src))
         # (#1053) the EV rows are built in demand_labels.ev_not_scheduled
