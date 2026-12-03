@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A load you set to Off while it was shed stays off** (#1463). A restore no longer switches it back on.
+- 🐛 **Watch-only shows the live holds** (#1463). A load its minimum run keeps on is no longer listed as stopping.
+
 - 🐛 **A charger SEM yields to gets no night stop** (#1460). The night check no longer erases the yield before it writes.
 - 🐛 **No load gets a service on an alarm panel, siren, camera or lock** (#1460), whichever path writes it.
 - 🐛 **The export cut writes nothing while SEM yields to another party** (#1460), as the battery already did.

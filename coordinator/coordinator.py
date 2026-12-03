@@ -12502,7 +12502,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         _sale_writers: dict = {}
         _writers = await actuate_batteries(
             _cycle_rows, _send, observer=self._observer_mode,
-            inputs_degraded=_degraded, sale_writers=_sale_writers)
+            inputs_degraded=_degraded, sale_writers=_sale_writers,
+            controller=self._surplus_controller)
         for battery_id, writer_id in _writers.items():
             self._last_battery_decisions[battery_id]["limit_written_by"] = writer_id
         for battery_id, writer_id in _sale_writers.items():   # (#1182)

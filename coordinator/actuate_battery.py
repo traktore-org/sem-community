@@ -395,6 +395,64 @@ def _set(adapter, attr: str, value) -> None:
         pass
 
 
+#: (arch audit 3A) What the write-damping steps below remember of what was
+#: SENT. Watch-only runs the same steps on its own copy of these (the
+#: would-history), so its rows follow exactly what live would send; live
+#: never reads that copy.
+_SEND_HISTORY = (
+    "last_intent", "last_discharge_limit_w", "_limit_lower_streak",
+    "_limit_follows", "_limit_rise", "_pack_floor", "_floor_held",
+    "_room_stopped", "_capped_charge_w", "_capped_raise_streak",
+    # the command in force, as it would have gone out (its own reason)
+    "_sent_decision",
+)
+
+
+class _WouldView:
+    """(arch audit 3A) The adapter as watch-only's damping steps see it: the
+    send history comes from (and goes to) the would-history; every other
+    read passes through. Nothing is ever written to the adapter."""
+
+    def __init__(self, adapter, store: dict) -> None:
+        object.__setattr__(self, "_adapter", adapter)
+        object.__setattr__(self, "_store", store)
+
+    def __getattr__(self, name):
+        if name in _SEND_HISTORY:
+            return self._store.get(name)
+        return getattr(self._adapter, name)
+
+    def __setattr__(self, name, value) -> None:
+        if name in _SEND_HISTORY:
+            self._store[name] = value
+
+
+def _would_view(adapter) -> "_WouldView":
+    """(arch audit 3A) Watch-only's view of ``adapter``. The would-history
+    starts as a copy of the live send history when watch-only begins, and a
+    live cycle drops it (:func:`_dispatch_battery`), so a mode switch never
+    carries it into live."""
+    store = getattr(adapter, "_would_history", None)
+    if not isinstance(store, dict):
+        store = {}
+        for k in _SEND_HISTORY:
+            v = getattr(adapter, k, None)
+            # only a real remembered value is copied (a stand-in that
+            # answers every name is no history)
+            store[k] = v if isinstance(v, (BatteryIntent, int, float, tuple)) else None
+        _set(adapter, "_would_history", store)
+    return _WouldView(adapter, store)
+
+
+def _observe_standing(view, controller) -> None:
+    """(arch audit 3A) A watch-only cycle that would send nothing keeps the
+    command in force on the observer roster (it is swept every cycle) —
+    that command with its OWN reason, never paired with this cycle's."""
+    standing = getattr(view, "_sent_decision", None)
+    if isinstance(standing, tuple) and len(standing) == 2:
+        _observe(standing[0], controller=controller, action=standing[1])
+
+
 def _note_protection_cycle(adapter) -> None:
     """(#1066) NORMAL / LIMIT_DISCHARGE went out while a forced op SEM started
     is still not seen to stop — decide_battery yielded to protection this
@@ -501,6 +559,10 @@ async def _dispatch_battery(
     # nothing), with the watts it sends. Recording only. (#1413) A forced
     # charge or sale is noted after its command, from the answer.
     _log = log_of(controller)
+    if not observer:
+        # (arch audit 3A) every live cycle drops watch-only's copy — a
+        # yielded one too, so the next watch-only starts from live again
+        _set(adapter, "_would_history", None)
     # (#1164) What this battery was asked to charge at, as SENT: the FORCE_CHARGE
     # branch below sets it once its command goes out. Every other path — a
     # stop, a held stop after no room, observer, another intent — asks for
@@ -532,33 +594,28 @@ async def _dispatch_battery(
                 decision.battery_id, decision.intent.value,
             )
             return
+    # (arch audit 3A) Watch-only runs the SAME steps as live — the blind-cycle
+    # hold, the limit's damping, the capped charge's dwell — on its own
+    # would-history, and withholds only the write. Its row is the command
+    # live would send. A live cycle drops the would-history.
+    h = adapter
     if observer:
-        _set(adapter, "_limit_rise", None)   # (#1173) a wait is for real cycles
-        _would_w = {
-            BatteryIntent.FORCE_CHARGE: decision.charge_power_w,
-            BatteryIntent.FORCE_DISCHARGE: decision.discharge_power_w,
-            BatteryIntent.LIMIT_DISCHARGE: quantise_discharge_limit_w(
-                decision.discharge_limit_w, -1.0),
-        }.get(decision.intent)
-        # (#1427) Only what the adapter can send is listed. (A control with
-        # a floor, #1158, is listed at the watts asked, not at its floor.) A limit it
-        # cannot write says so; a forced op it cannot run is no row at all,
-        # as the live branch below drops it.
-        _gap = unsent_why(decision, adapter, _would_w or 0.0)
-        if _gap is not None:
-            if decision.intent is not BatteryIntent.LIMIT_DISCHARGE:
-                log_on_change(
-                    _LOGGER, f"observer:battery:{decision.battery_id}",
-                    logging.INFO, "OBSERVER · %s cannot %s — %s",
-                    decision.battery_id, decision.intent.value, _gap)
-                return
-            decision = _no_limit(decision, _gap)
-            record_battery(_log, decision, observer=True, verb=NO_LIMIT_VERB)
-            _observe(decision, controller=controller, action=NO_LIMIT_VERB)
-            return
-        record_battery(_log, decision, value_w=_would_w, observer=True)
-        _observe(decision, controller=controller)
-        return
+        h = _would_view(adapter)
+        _set(adapter, "_limit_rise", None)   # (#1173) live's wait is for real cycles
+    if observer and decision.intent is not BatteryIntent.LIMIT_DISCHARGE:
+        # (#1179) the would-history learns its floor again too
+        h._pack_floor = None
+        h._floor_held = False
+
+    def _would(row, *, value_w=None, verb=None, action=None, sent=None):
+        """Watch-only: record the row and move the would-history as the
+        command would have (``sent``: the intent it would leave in force)."""
+        record_battery(_log, row, value_w=value_w, observer=True,
+                       **({"verb": verb} if verb else {}))
+        _observe(row, controller=controller, action=action)
+        if sent is not None:
+            h.last_intent = sent
+            h._sent_decision = (row, action)
 
     # (#818) A cycle that cannot see must not flip the EV protection
     # clamp. LIMIT_DISCHARGE engages when solar surplus sits below the
@@ -571,16 +628,21 @@ async def _dispatch_battery(
     # between them. Force charge/discharge, OFF, arbitrage and the
     # scheduler are decided from SOC, the plan or the user's own mode,
     # and pass through a dark cycle untouched.
-    if held_on_blind_cycle(decision, adapter, inputs_degraded):
+    if held_on_blind_cycle(decision, h, inputs_degraded):
         log_on_change(
             _LOGGER, f"degraded:{decision.battery_id}", logging.DEBUG,
             "actuate_battery(%s): inputs degraded — holding %s, not "
             "flipping to %s on a blind cycle",
-            decision.battery_id, adapter.last_intent, decision.intent,
+            decision.battery_id, h.last_intent, decision.intent,
         )
+        if observer:
+            _observe_standing(h, controller)
         return
 
     if decision.intent is BatteryIntent.OFF:
+        if observer:
+            _would(decision, sent=BatteryIntent.OFF)
+            return
         record_battery(_log, decision)
         await adapter.command_off()
         log_on_change(   # (#762) transition-gated
@@ -591,6 +653,13 @@ async def _dispatch_battery(
         return
 
     if decision.intent is BatteryIntent.NORMAL:
+        if observer:
+            # command_normal writes the pack's maximum as its limit
+            _max = getattr(adapter, "_max_discharge_w", None)
+            if isinstance(_max, (int, float)) and not isinstance(_max, bool):
+                h.last_discharge_limit_w = float(_max)
+            _would(decision, sent=BatteryIntent.NORMAL)
+            return
         record_battery(_log, decision)
         await adapter.command_normal()
         _note_protection_cycle(adapter)
@@ -606,38 +675,38 @@ async def _dispatch_battery(
         # register follows the load's trend and not the fridge.
         # (#1173) A 0 W limit is a limit: ``or -1.0`` read it as none, so
         # the next one went out at once whatever it was (class 105).
-        _last = getattr(adapter, "last_discharge_limit_w", None)
+        _last = getattr(h, "last_discharge_limit_w", None)
         last_w = -1.0 if _last is None else float(_last)
         limit_w = quantise_discharge_limit_w(decision.discharge_limit_w, last_w)
         # Lowering waits for the drop to persist; raising never waits.
         # (#1066) …and the wait is for a limit already in force. Coming from
         # NORMAL the anchor is the pack's MAX, so the first cap read as a
         # "lowering" and the pack fed a newly plugged-in car for six cycles.
-        streak = int(getattr(adapter, "_limit_lower_streak", 0) or 0)
-        _in_force = getattr(adapter, "last_intent", None) is BatteryIntent.LIMIT_DISCHARGE
+        streak = int(getattr(h, "_limit_lower_streak", 0) or 0)
+        _in_force = getattr(h, "last_intent", None) is BatteryIntent.LIMIT_DISCHARGE
         # (#1173) …except a limit that follows the house: it rises only to
         # a level the house has held — when the limit in force is one too.
         # Out of a target (the 0 W hold, a cover) the clamp lands at once.
-        _following = getattr(adapter, "_limit_follows", None) is True
+        _following = getattr(h, "_limit_follows", None) is True
         if (decision.follows_load is True and _following and _in_force
                 and last_w >= 0 and limit_w > last_w):
-            limit_w = _settled_rise_w(decision.discharge_limit_w, last_w, adapter)
+            limit_w = _settled_rise_w(decision.discharge_limit_w, last_w, h)
             streak = 0
         elif last_w >= 0 and limit_w < last_w and _in_force:
-            _set(adapter, "_limit_rise", None)
+            _set(h, "_limit_rise", None)
             streak += 1
             if streak < DISCHARGE_LIMIT_LOWER_DWELL_CYCLES:
                 limit_w = last_w
         else:
-            _set(adapter, "_limit_rise", None)
+            _set(h, "_limit_rise", None)
             streak = 0
         # (#1179) A pack at its floor cannot use a higher limit: the rise
         # stays unsent. A fall still goes out by the rule above.
-        _floor_soc = _pack_at_floor(decision, adapter, last_w, _in_force)
+        _floor_soc = _pack_at_floor(decision, h, last_w, _in_force)
         if _floor_soc is not None and limit_w > last_w:
             limit_w = last_w
-        if (_floor_soc is not None) != (getattr(adapter, "_floor_held", False) is True):
-            _set(adapter, "_floor_held", _floor_soc is not None)
+        if (_floor_soc is not None) != (getattr(h, "_floor_held", False) is True):
+            _set(h, "_floor_held", _floor_soc is not None)
             if _floor_soc is not None:
                 _LOGGER.info(
                     "actuate_battery(%s): the pack sends nothing at %.0f%% — "
@@ -647,14 +716,31 @@ async def _dispatch_battery(
                 _LOGGER.info(
                     "actuate_battery(%s): the discharge limit follows the "
                     "house again (#1179)", decision.battery_id)
-        try:
-            adapter._limit_lower_streak = streak
-        except Exception:  # noqa: BLE001 — a read-only stub is not a failure
-            pass
+        _set(h, "_limit_lower_streak", streak)
         # (#1427) the row says what goes out: no cap when the adapter has
         # none for these watts. The command still runs; its brand writer
         # sets ``last_error`` and records no limit.
         _gap = unsent_why(decision, adapter, limit_w)
+        if observer and isinstance(getattr(adapter, "_limit_writer", None), str):
+            # (#1178) another battery writes this shared limit this cycle:
+            # live holds this one's write back, so watch-only sends nothing
+            # for it either; it takes the writer's limit after the cycle
+            # (``battery_shared_limit``).
+            h.last_intent = BatteryIntent.LIMIT_DISCHARGE
+            h._limit_follows = False
+            return
+        if observer:
+            if _gap is None:
+                h.last_discharge_limit_w = limit_w
+                _would(rewrite(decision, reason_code=decision.reason_code or "",
+                               discharge_limit_w=limit_w),
+                       value_w=limit_w, sent=BatteryIntent.LIMIT_DISCHARGE)
+            else:
+                h.last_discharge_limit_w = -1.0
+                _would(_no_limit(decision, _gap), verb=NO_LIMIT_VERB,
+                       action=NO_LIMIT_VERB, sent=BatteryIntent.LIMIT_DISCHARGE)
+            h._limit_follows = decision.follows_load is True and _gap is None
+            return
         if _gap is None:
             record_battery(_log, decision, value_w=limit_w)
         else:
@@ -673,10 +759,14 @@ async def _dispatch_battery(
         return
 
     if decision.intent is BatteryIntent.FORCE_CHARGE:
-        decision = _calm_capped_charge(decision, adapter)
-        if decision is None:
-            await _settle_charge_target(adapter)   # (#1180) nothing goes out
+        calmed = _calm_capped_charge(decision, h)
+        if calmed is None:
+            if observer:
+                _observe_standing(h, controller)
+            else:
+                await _settle_charge_target(adapter)   # (#1180) nothing goes out
             return
+        decision = calmed
         if unsent_why(decision, adapter) is not None:   # (#1427) one rule
             log_on_change(   # (#762) once per episode, not per cycle
                 _LOGGER, f"actuate:{decision.battery_id}", logging.WARNING,
@@ -684,6 +774,10 @@ async def _dispatch_battery(
                 "charge — decision dropped (%s)",
                 decision.battery_id, decision.reason,
             )
+            return
+        if observer:
+            _would(decision, value_w=decision.charge_power_w,
+                   sent=BatteryIntent.FORCE_CHARGE)
             return
         error_before = getattr(adapter, "last_error", None)
         ret = await adapter.command_force_charge(
@@ -716,15 +810,20 @@ async def _dispatch_battery(
         if decision.room_capped:
             # (#1069 review) stopped for no room: once is enough. The
             # scheduler keeps asking every cycle; the stop is not re-sent.
-            if (getattr(adapter, "_room_stopped", False)
-                    and getattr(adapter, "last_intent", None)
+            if (getattr(h, "_room_stopped", False)
+                    and getattr(h, "last_intent", None)
                     is BatteryIntent.STOP_FORCE_CHARGE):
                 # (#1439) no room again: the restart dwell starts over
-                _set(adapter, "_capped_raise_streak", 0)
+                _set(h, "_capped_raise_streak", 0)
+                if observer:
+                    _observe_standing(h, controller)
                 return
-            _set(adapter, "_room_stopped", True)
-        _set(adapter, "_capped_charge_w", None)
-        _set(adapter, "_capped_raise_streak", 0)
+            _set(h, "_room_stopped", True)
+        _set(h, "_capped_charge_w", None)
+        _set(h, "_capped_raise_streak", 0)
+        if observer:
+            _would(decision, sent=BatteryIntent.STOP_FORCE_CHARGE)
+            return
         record_battery(_log, decision)
         ret = await adapter.command_stop_force_charge()
         _note_forced_op(adapter, "_sem_forced_charge", ret,
@@ -742,6 +841,10 @@ async def _dispatch_battery(
                 "discharge — arbitrage decision dropped (%s)",
                 decision.battery_id, decision.reason,
             )
+            return
+        if observer:
+            _would(decision, value_w=decision.discharge_power_w,
+                   sent=BatteryIntent.FORCE_DISCHARGE)
             return
         error_before = getattr(adapter, "last_error", None)
         ret = await adapter.command_force_discharge(
@@ -771,6 +874,9 @@ async def _dispatch_battery(
         return
 
     if decision.intent is BatteryIntent.STOP_FORCE_DISCHARGE:
+        if observer:
+            _would(decision, sent=BatteryIntent.STOP_FORCE_DISCHARGE)
+            return
         record_battery(_log, decision)
         ret = await adapter.command_stop_force_discharge()
         _note_forced_op(adapter, "_sem_forced_discharge", ret,

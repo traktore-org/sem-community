@@ -310,6 +310,24 @@ intents (`NORMAL`, `LIMIT_DISCHARGE`, `FORCE_CHARGE`,
 that pre-v1.7.0 lived alongside is preserved verbatim — it
 produces the `SchedulerDecision` that feeds `BatteryView.scheduler_decision`.
 
+`actuate_battery` sends the verdict and damps the WRITES, nothing else — the
+battery's twin of the load side's min_on / min_off: the discharge limit's
+quantising, its lower and follow dwells and the pack-floor hold (#900,
+#1066, #1173, #1179), and the capped charge's raise / restart dwell (#1069,
+#1439). Each is about how often a register is written (#538), not about
+what the battery should do; they need the history of what was SENT, which
+only this layer has. Watch-only runs the same steps on its own copy of
+that history (the would-history, `_would_view`) and withholds only the
+write, so its WOULD row is the command live would send, cycle by cycle; a
+live cycle drops the copy (a yielded one too), so a switch never carries
+it into live. A row that sends nothing shows the command in force with its
+own reason. Two batteries on one limit entity get the same one-writer
+election in watch-only as live (`_would_batteries`). One
+write sits outside the adapters on purpose:
+`restore_discharge_limit_on_startup` lifts a stale limit after a restart,
+also for a battery SEM no longer runs (no adapter left); it checks
+watch-only and the yield before it writes, like the seam.
+
 ### Decide → actuate → adapter (export side, #955)
 
 The house's grid tie is its own control axis, not a battery intent. A
@@ -448,7 +466,13 @@ tests, and the anti-cycle all come for free.
 - **Layer 1 writes no device state.** A release (Mode Off on an adopted load)
   rides the intent (`release=True`); the force markers and the comfort-floor
   memory are derived from the intent by layer 3. Layer 2 keeps only the
-  Tier-1 battery bookkeeping (#885).
+  Tier-1 battery bookkeeping (#885); the cycle's price reaches layer 1 as
+  an input (`price_tag`, `price_now`), not as a field on the device.
+- **Layer 1 also decides when a stop beats the minimum run** (the user's
+  Off, a heater at its stop or target, a Keep at run that reached Keep at:
+  `stop_beats_min_run`). The intent carries the answer (`beats_min_run`);
+  layer 2 re-stamps every intent it replaced (`stamp_intent`), and layer 3
+  only obeys it — it keeps the min_on / min_off clocks, not the rule.
 - **Layer 2 owns the whole-set rules:** the priority walk (each load books
   what it is expected to draw — a watt setpoint what it is sent, a running
   load its measured draw; a paid or own run only the sun that is left), the
@@ -458,10 +482,16 @@ tests, and the anti-cycle all come for free.
 - **A device never switches itself.** The Legionella check only keeps the
   run's state; layer 1 starts it (`runs_without_surplus`) and stops it
   (`own_run_ending`). Vacation, a tank at its target and a dead temperature
-  sensor are layer-1 reasons, so `activate()` never refuses in silence.
+  sensor are layer-1 reasons. `activate()` keeps them only as a guard
+  behind layer 1, and a refusal there goes through `_refuse_start`, which
+  logs it — never in silence. Picking FORCE_ON or BOOST from the commanded
+  watts is translation, like an adapter's, not a decision.
 - **Layer 3 is the single seam.** `reconcile_load(device, intent, observer=)`
   is the *only* function that flips a load. Observer mode is one branch inside
-  it: log the command it would send (`WOULD ACTIVATE …`), actuate nothing. There
+  it: log the command it would send (`WOULD ACTIVATE …`), actuate nothing. The
+  WOULD line follows the live seam's own holds (a minimum run that keeps the
+  load on, a start refused this cycle; the activation delay is left out, its
+  clock runs on the live path only). There
   is **no separate `observe_only` path** — a clean layer cut makes observation a
   one-flag branch, so HA-TEST gets the full real decision trace with zero
   hardware risk. (The existence of a parallel "observe" implementation was the
@@ -486,6 +516,9 @@ same seam: the teardown (`deactivate_devices` — it must work with no
 controller left, reads the same ownership rule `sem_started`), and the load
 manager's shed/restore of peak-only and unregistered loads (one `_send` that
 withholds for observer mode and a yield, like `ControllableDevice.send()`).
+A restore — the shed list's or the ledger's after a restart — asks the same
+opt-in as every write (`may_actuate`): a load the user set to Off while it
+was shed stays off and its record is dropped.
 Every device write — the heat pump's SG-Ready contacts included — goes through
 `send()`, so observer mode holds whatever the caller.
 

@@ -277,6 +277,51 @@ async def _settle_setpoint(ads: dict, ranked: list, record) -> str:
     return writer
 
 
+async def _would_batteries(rows: list, send, *, inputs_degraded: bool,
+                           controller=None) -> None:
+    """(arch audit 3A) Watch-only's twin of :func:`actuate_batteries`: the
+    same election — one writer per shared limit, the best wish first — on
+    each battery's would-history, so two batteries on one limit entity show
+    what live sends: the writer's limit, once. Writes nothing. (Watch-only
+    assumes every write lands, so the fallback to the next writer when a
+    sale does not go out is not needed here.)"""
+    from .actuate_battery import _observe_standing, _would_view
+    rows = packs_judged_together(rows)
+    ads = {bid: ad for bid, ad, _ in rows}
+    views = {bid: _would_view(ad) for bid, ad in ads.items()}
+    wishes = {bid: wish_of(d, views[bid], inputs_degraded=inputs_degraded)
+              for bid, _ad, d in rows}
+    groups = [(m, r) for m, r in shared_groups(
+        (bid, limit_entity(ad), wishes[bid]) for bid, ad, _ in rows) if r]
+    top = {bid: ranked[0] for members, ranked in groups for bid in members}
+    try:
+        for bid, ad, decision in rows:
+            writer_id = top.get(bid)
+            _set(ad, "_limit_writer",
+                 writer_id if writer_id not in (None, bid) else None)
+            await send(decision, ad)
+    finally:
+        for ad in ads.values():
+            _set(ad, "_limit_writer", None)
+    for bid, writer_id in top.items():
+        if bid == writer_id:
+            continue
+        mine, theirs = views[bid], views[writer_id]
+        # the writer's record of the entity, as :func:`follow_writer` does
+        mine.last_discharge_limit_w = theirs.last_discharge_limit_w
+        if (theirs.last_intent is not _LIMIT
+                and mine.last_intent is _LIMIT):
+            mine.last_intent = None
+        # the command in force on this battery's entity is the writer's
+        sent = theirs._sent_decision
+        if isinstance(sent, tuple) and len(sent) == 2:
+            from .charger_types import rewrite
+            mine._sent_decision = (
+                rewrite(sent[0], reason_code=sent[0].reason_code or "",
+                        battery_id=bid), sent[1])
+        _observe_standing(mine, controller)
+
+
 async def actuate_batteries(
     rows: list,
     send: Callable[..., Awaitable[None]],
@@ -284,6 +329,7 @@ async def actuate_batteries(
     observer: bool = False,
     inputs_degraded: bool = False,
     sale_writers: Optional[dict] = None,
+    controller=None,
 ) -> dict:
     """Send every battery's decision, one writer per shared limit and per
     shared sale power entity (#1182).
@@ -294,13 +340,15 @@ async def actuate_batteries(
     battery wrote; ``sale_writers``, when given, is filled the same way for
     the sale power.
 
-    Observer sends nothing, so nothing is shared out. The writer is marked
-    on each adapter only while the cycle's commands run: a command sent
-    outside the cycle (the unload hand-back, #936) is never held back.
+    Observer sends nothing; it runs the same election on its would-history
+    (:func:`_would_batteries`), so watch-only shows one writer per shared
+    limit as live sends it. The writer is marked on each adapter only while
+    the cycle's commands run: a command sent outside the cycle (the unload
+    hand-back, #936) is never held back.
     """
     if observer:
-        for _, ad, decision in rows:
-            await send(decision, ad)
+        await _would_batteries(rows, send, inputs_degraded=inputs_degraded,
+                               controller=controller)
         return {}
     rows = packs_judged_together(rows)
     ads = {bid: ad for bid, ad, _ in rows}

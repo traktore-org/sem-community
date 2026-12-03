@@ -976,17 +976,14 @@ class HotWaterController(SwitchDevice):
         """
         if (self.vacation and not self.vacation_dhw_surplus
                 and not self.comfort_away_heats(self.is_active)):
-            # (#1344) the too-cold limit is the one run away leaves
-            self._last_activation_path = "vacation_blocked"
-            return 0.0
+            # (#1344) the too-cold limit is the one run away leaves. Layer 1
+            # stops for vacation; this is the guard behind it, never silent.
+            return self._refuse_start("vacation_blocked", "vacation is on")
         if not self.is_temperature_safe():
-            _LOGGER.info(
-                "Hot water at %.1f°C — target %.1f°C reached, skipping",
-                self.get_current_temperature() or 0,
-                self._active_target_temp(),
-            )
-            self._last_activation_path = "blocked_unsafe"
-            return 0.0
+            return self._refuse_start(
+                "blocked_unsafe",
+                f"tank at {self.get_current_temperature() or 0:.1f} °C, "
+                f"target {self._active_target_temp():.1f} °C")
 
         # Use appropriate control method based on entity type
         if self._entity_domain == "water_heater":

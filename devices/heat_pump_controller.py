@@ -337,9 +337,11 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         running boost on the vacation transition.
         """
         if self.vacation and not self.comfort_away_heats(self.is_active):
-            # (#1344) the too-cold limit is the one run away leaves
-            self._last_activation_path = "vacation_blocked"
-            return 0.0
+            # (#1344) the too-cold limit is the one run away leaves. Layer 1
+            # stops for vacation; this is the guard behind it, never silent.
+            return self._refuse_start("vacation_blocked", "vacation is on")
+        # (arch audit 3A) Not a decision: the commanded power maps to the
+        # relay state, as an adapter maps a command to its entity.
         if available_watts >= self.force_on_threshold:
             target_state = SGReadyState.FORCE_ON
             self._last_activation_path = "force_on"

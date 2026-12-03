@@ -2067,6 +2067,13 @@ class LoadManagementCoordinator:
         if info is not None and self._peak_managed_elsewhere(info):
             await self._ledger.async_drop(device_id)
             return "dropped"
+        # (arch audit 3A) SEM control was turned off since the shed: Off means
+        # off, so the record is dropped with no write.
+        if info is not None and not may_actuate(info):
+            await self._ledger.async_drop(device_id)
+            _LOGGER.info("Not restoring %s: SEM control is off for it now",
+                         info.get("friendly_name", device_id))
+            return "dropped"
         # A device missing from the roster (removed since, or not rebuilt yet)
         # is no reason to drop: the record holds the entity and the prior
         # state, and an off load is worse than a stale record.
@@ -2714,6 +2721,16 @@ class LoadManagementCoordinator:
         if self._peak_managed_elsewhere(device_info):
             self._devices_shed = [d for d in self._devices_shed if d != device_id]
             await self._ledger.async_drop(device_id)
+            return
+
+        # (arch audit 3A) SEM control was turned off for this load while it
+        # was shed: Off means off — SEM writes nothing more, not even the
+        # restore. The same one opt-in check every write path asks.
+        if not may_actuate(device_info):
+            self._devices_shed = [d for d in self._devices_shed if d != device_id]
+            await self._ledger.async_drop(device_id)
+            _LOGGER.info("Not restoring %s: SEM control is off for it now",
+                         device_info.get("friendly_name", device_id))
             return
 
         # Check anti-flicker constraint
