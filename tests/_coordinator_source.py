@@ -13,7 +13,8 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 COORDINATOR_FILES = tuple(
     PKG / "coordinator" / name
-    for name in ("coordinator.py", "energy_plan_assembly.py", "analytics_cycle.py"))
+    for name in ("coordinator.py", "energy_plan_assembly.py", "analytics_cycle.py",
+                 "battery_cycle.py", "charger_cycle.py"))
 
 
 # The mixins read every coordinator-module name as ``_c.<name>`` (so a patch

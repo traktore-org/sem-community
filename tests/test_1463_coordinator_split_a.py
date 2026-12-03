@@ -22,6 +22,12 @@ MOVED = {
         "_energy_plan_tick", "_compose_tomorrow_preview"}),
     "analytics_cycle.py": ("AnalyticsCycleMixin", {
         "_update_analytics_phases", "_record_forecast_horizons"}),
+    "battery_cycle.py": ("BatteryCycleMixin", {
+        "_finish_manual_battery_modes", "_run_battery_pipeline",
+        "_update_battery_session_tracking"}),
+    "charger_cycle.py": ("ChargerCycleMixin", {
+        "_track_charger_sessions", "_build_charging_context",
+        "_update_ev_intelligence", "_build_per_charger_intelligence"}),
 }
 
 

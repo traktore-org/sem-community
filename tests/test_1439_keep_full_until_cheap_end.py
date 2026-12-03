@@ -343,9 +343,8 @@ class TestCoordinatorWiring:
         """AST: the battery view's flag comes from ``_keeps_full_by_charge``
         and every plan ledger passes ``keep_full=self._keep_full_tonight()``."""
         import ast
-        from pathlib import Path
-        src = (Path(__file__).resolve().parents[1]
-               / "coordinator" / "coordinator.py").read_text()
+        from ._coordinator_source import coordinator_source
+        src = coordinator_source()
         tree = ast.parse(src)
         views = [c for c in ast.walk(tree) if isinstance(c, ast.Call)
                  and getattr(c.func, "id", None) == "BatteryView"]

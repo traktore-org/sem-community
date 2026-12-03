@@ -89,7 +89,7 @@ async def _executed_during_a_cycle() -> set[str]:
     # wrapper raises (``_resolve_battery_cycles() takes 2 positional
     # arguments but 3 were given``). ``inspect.isfunction`` over the class
     # __dict__ is exactly the instance-method set.
-    # (#1463) plan assembly and analytics bookkeeping moved into mixins of
+    # (#1463) plan assembly, analytics, the battery cycle and the charger work moved into mixins of
     # SEMCoordinator; their methods are part of the cycle and are watched too.
     from custom_components.solar_energy_management.coordinator.analytics_cycle import (
         AnalyticsCycleMixin,
@@ -97,9 +97,16 @@ async def _executed_during_a_cycle() -> set[str]:
     from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
         EnergyPlanAssemblyMixin,
     )
+    from custom_components.solar_energy_management.coordinator.battery_cycle import (
+        BatteryCycleMixin,
+    )
+    from custom_components.solar_energy_management.coordinator.charger_cycle import (
+        ChargerCycleMixin,
+    )
     own = set(vars(cls))
     methods: dict[str, object] = {}
-    for owner in (AnalyticsCycleMixin, EnergyPlanAssemblyMixin, cls):
+    for owner in (AnalyticsCycleMixin, EnergyPlanAssemblyMixin,
+                  BatteryCycleMixin, ChargerCycleMixin, cls):
         methods.update({n: v for n, v in vars(owner).items()
                         if not n.startswith("__") and inspect.isfunction(v)})
     for name, original in methods.items():

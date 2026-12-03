@@ -287,10 +287,9 @@ class TestEverySiteThatComputesANightPlanAppliesTheOverlay:
     """
 
     def test_overlay_count_matches_plan_count(self):
-        from pathlib import Path
 
-        import custom_components.solar_energy_management.coordinator.coordinator as m
-        src = Path(m.__file__).read_text()
+        from ._coordinator_source import coordinator_source
+        src = coordinator_source()
         plans = src.count("self._compute_night_plan(")
         overlays = src.count("ev_overlay(")
         assert plans >= 2, "expected both known night-plan sites"

@@ -331,6 +331,8 @@ _ALLOWED = {
     # the coordinator reads it; the stall rule, the flow, the reload list,
     # diagnostics, the lexicon and the install modules' evidence only NAME it
     "coordinator/coordinator.py", "coordinator/decide_battery.py",
+    # (#1463) the battery cycle moved out of coordinator.py, unchanged
+    "coordinator/battery_cycle.py",
     "config_flow.py", "__init__.py",
     "diagnostics.py", "consts/role_lexicon.py",
     "coordinator/install_modules.py",

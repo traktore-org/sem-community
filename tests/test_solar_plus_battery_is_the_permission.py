@@ -27,6 +27,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 )
 
 from .test_decide import _view as _decide_view
+from ._coordinator_source import coordinator_source
 
 
 def _sunless(mode, *, switch, spendable=1.7, soc=92.0):
@@ -108,9 +109,7 @@ class TestTheBatterySideReadsTheSameConsent:
 @pytest.mark.unit
 class TestTheCoordinatorDerivesIt:
     def test_the_battery_view_is_built_with_the_fleet_consent(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator as cm
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         assert "ev_wants_pack=" in src and "_ev_wants_pack(" in src
 
     def test_helper_answers_from_mode_and_connection(self):

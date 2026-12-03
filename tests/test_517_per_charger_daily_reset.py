@@ -20,19 +20,18 @@ regression can't silently return.
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import pytest
 
-_COORD = Path(__file__).resolve().parents[1] / "coordinator" / "coordinator.py"
+from ._coordinator_source import coordinator_source
 
 
 def _method_node(name: str) -> ast.FunctionDef:
-    tree = ast.parse(_COORD.read_text())
+    tree = ast.parse(coordinator_source())
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
             return node
-    raise AssertionError(f"{name} not found in coordinator.py")
+    raise AssertionError(f"{name} not found in the coordinator or its mixins")
 
 
 def _is_per_charger_daily_reset(node: ast.AST) -> bool:
