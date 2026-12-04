@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { bucketsFor, bucketValues, fetchPeriodFor } from '../src/util/next-history.js';
 import { startOfDayInHaTz } from '../src/util/time-zone.js';
+import { chartWindow } from '../src/util/next-plan-chart.js';
 import { mount, S } from './card-harness.js';
 
 const FMT = new Map();
@@ -49,12 +50,25 @@ function dayRows(from, to, tz, val) {
 }
 
 const ZONES = [undefined, 'Europe/Paris', 'America/Los_Angeles', 'Asia/Kolkata', 'Australia/Sydney'];
+/** A home zone whose day starts at another time than the test runner's. */
+const FAR = ['Asia/Kolkata', 'America/Los_Angeles'].find((z) => midnight(2026, 12, 1, z) !== midnight(2026, 12, 1, undefined));
+/** The home's wall clock at `ms` as an ISO text with no offset, as session rows start. */
+const localIso = (ms, tz) => new Date(ms).toLocaleString('sv-SE', { timeZone: tz, hourCycle: 'h23' }).replace(' ', 'T');
 
 test('startOfDayInHaTz finds the day start on a clock-change day too', () => {
     // Sydney, 5 April 2026: clocks go back at 03:00, so midnight is still +11
     assert.equal(startOfDayInHaTz(new Date('2026-04-05T12:00:00Z'), 'Australia/Sydney').getTime(), midnight(2026, 4, 5, 'Australia/Sydney'));
     assert.equal(startOfDayInHaTz(new Date('2026-10-04T12:00:00Z'), 'Australia/Sydney').getTime(), midnight(2026, 10, 4, 'Australia/Sydney'));
     assert.equal(startOfDayInHaTz(new Date('2026-09-06T12:00:00Z'), 'America/Santiago').getTime(), midnight(2026, 9, 6, 'America/Santiago'));
+});
+
+test('the Plan chart\'s day starts by the same rule, also when midnight comes twice', () => {
+    // Havana, 1 November 2026: clocks go back at 01:00 to 00:00; the day starts at the first 00:00
+    for (const [tz, y, m, d] of [['America/Havana', 2026, 11, 1], ['Australia/Sydney', 2026, 4, 5], ['America/Santiago', 2026, 9, 6], ['Asia/Kolkata', 2026, 12, 4]]) {
+        const at = midnight(y, m, d, tz) + 13 * 3600e3;
+        assert.equal(chartWindow(at, 'today', tz).start, midnight(y, m, d, tz), `${tz} today`);
+        assert.equal(chartWindow(at, 'tomorrow', tz).start, midnight(y, m, d + 1, tz), `${tz} tomorrow`);
+    }
 });
 
 test('the report: December\'s year bar is the month view\'s 220 kWh, not 17 November to 4 December', () => {
@@ -140,7 +154,7 @@ test('a row before the window or at its end is left out; the last day of a month
     assert.equal(sum(bars), 8);
 });
 
-test('month rows of a mean land in their own month; hour rows in their own hour', () => {
+test('month rows of a mean land in their own month', () => {
     const tz = 'Asia/Kolkata';
     const now = new Date(midnight(2026, 12, 4, tz) + 14 * 3600e3);
     const year = bucketsFor('year', now, { tz });
@@ -148,15 +162,26 @@ test('month rows of a mean land in their own month; hour rows in their own hour'
     const months = [1, 2, 3, 11, 12].map((m) => ({ start: midnight(2026, m, 1, tz), mean: m * 10 }));
     const v = bucketValues(months, year, 'mean');
     assert.deepEqual([v[0], v[1], v[2], v[3], v[10], v[11]], [10, 20, 30, null, 110, 120]);
-    const day = bucketsFor('yesterday', now, { tz });
-    const t0 = day.start.getTime();
-    const hours = [0, 1, 23].map((h) => ({ start: t0 + h * 3600e3, mean: h + 1 }));
-    const hv = bucketValues(hours, day, 'mean');
-    assert.deepEqual([hv[0], hv[1], hv[2], hv[23]], [1, 2, null, 24]);
+});
+
+test('hour rows start on UTC hours: in :30 and :45 zones every row counts once and no hour is skipped', () => {
+    // the recorder's hour rows start on whole UTC hours; the fetch asks from the home's midnight
+    for (const [tz, full] of [['Europe/Paris', true], ['Asia/Kolkata', true], ['Australia/Adelaide', true], ['Asia/Kathmandu', false]]) {
+        const now = new Date(midnight(2026, 12, 4, tz) + 2 * 3600e3);
+        const day = bucketsFor('yesterday', now, { tz });
+        assert.equal(fetchPeriodFor(day, 'daysum'), 'hour');
+        const rows = [];
+        for (let t = Math.ceil(day.start.getTime() / 3600e3) * 3600e3; t < day.end.getTime(); t += 3600e3) rows.push({ start: t, mean: 1 });
+        const v = bucketValues(rows, day, 'daysum');
+        assert.equal(sum(v), rows.length, `${tz}: a row lost or counted twice`);
+        if (full) assert.deepEqual(v, new Array(24).fill(1), tz);
+        const m = bucketValues(rows.map((r, i) => ({ start: r.start, mean: i })), day, 'mean');
+        if (full) assert.equal(m.filter((x) => x === null).length, 0, `${tz}: an hour left empty`);
+    }
 });
 
 test('the Insights card names the home\'s day on hover and picks sessions by the home\'s dates', () => {
-    const tz = 'Asia/Kolkata';                       // the browser in this test runs in another zone
+    const tz = FAR;
     const el = mount('sem-next-insights-card', { 'switch.sem_observer_mode': S('off') });
     el.hass = { ...el.hass, config: { ...el.hass.config, time_zone: tz } };
     const now = new Date(midnight(2026, 12, 4, tz) + 14 * 3600e3);
@@ -166,17 +191,19 @@ test('the Insights card names the home\'s day on hover and picks sessions by the
     el._hover = 1;
     assert.equal(el._hoverLabel(b), '2');
     el._chargers = ['1'];
+    const dec1 = midnight(2026, 12, 1, tz), jan1 = midnight(2027, 1, 1, tz);
     el._sess = { 1: { rows: [
-        { timestamp: '2026-11-30T23:30:00+05:30', energy_kwh: 1 },
-        { timestamp: '2026-12-01T00:10:00+05:30', energy_kwh: 2 },
-        { timestamp: '2026-12-31T23:50:00+05:30', energy_kwh: 3 },
-        { timestamp: '2027-01-01T00:05:00+05:30', energy_kwh: 4 },
+        { timestamp: localIso(dec1 - 30 * 60e3, tz), energy_kwh: 1 },
+        { timestamp: localIso(dec1 + 10 * 60e3, tz), energy_kwh: 2 },
+        { timestamp: localIso(jan1 - 10 * 60e3, tz), energy_kwh: 3 },
+        { timestamp: localIso(jan1 + 5 * 60e3, tz), energy_kwh: 4 },
     ] } };
+    assert.equal(el._sess[1].rows[1].timestamp.slice(0, 10), '2026-12-01');
     assert.deepEqual(el._sessionsIn(b).map((r) => r.energy_kwh), [2, 3]);
 });
 
 test('the Now card\'s sparklines start at the home\'s midnight', async () => {
-    const tz = 'Asia/Kolkata';                       // the browser in this test runs in another zone
+    const tz = FAR;
     const el = mount('sem-next-now-card', { 'sensor.sem_solar_power': S(1200) });
     const asked = [];
     el.hass = { ...el.hass, config: { ...el.hass.config, time_zone: tz }, callWS: async (m) => { asked.push(m); return {}; } };

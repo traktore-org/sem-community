@@ -152,12 +152,15 @@ export function diffCumulative(values) {
  * amount, like today's forecast: a month is the sum of its days). A bucket
  * nobody wrote is null, so a chart can tell "0" from "not yet".
  *
- * (#1464) A row counts in the bucket that holds its middle (its period is
- * the one fetchPeriodFor asked for), so a day row is in its own month.
+ * (#1464) A row that starts inside the window counts once, in the bucket
+ * that holds its middle (its period is the one fetchPeriodFor asked for), so
+ * a day row is in its own month.
  */
 export function bucketValues(points, buckets, kind = 'total') {
     const n = buckets.starts.length;
-    const half = HALF_ROW[fetchPeriodFor(buckets, kind)] || 0;
+    // a middle right on a bucket edge (an hour row in a :30 zone) stays in
+    // the earlier bucket, where the row starts
+    const half = Math.max(0, (HALF_ROW[fetchPeriodFor(buckets, kind)] || 0) - 1);
     const endMs = buckets.spanEnd instanceof Date ? buckets.spanEnd.getTime() : Number(buckets.spanEnd);
     const sums = new Array(n).fill(null), counts = new Array(n).fill(0);
     const rows = (points || [])
@@ -174,7 +177,10 @@ export function bucketValues(points, buckets, kind = 'total') {
     rows.forEach((r, i) => {
         const v = Number(vals[i]);
         if (!Number.isFinite(v)) return;
-        const idx = bucketIndex(r.t + half, buckets.starts, endMs);
+        // a row that starts inside the window always counts: one that ends
+        // past it (a :45 zone's last hour) stays in the last bucket
+        if (bucketIndex(r.t, buckets.starts, endMs) < 0) return;
+        const idx = bucketIndex(Math.min(r.t + half, endMs - 1), buckets.starts, endMs);
         if (idx < 0) return;
         sums[idx] = (sums[idx] || 0) + v;
         counts[idx] += 1;

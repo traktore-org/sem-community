@@ -29,10 +29,16 @@ export function startOfDayInHaTz(now, haTz) {
 }
 
 /** Minutes the zone is ahead of UTC at `ms` (DST-aware via Intl); the browser's zone when `tz` is unset or unknown. */
+const _offsetFmt = new Map();
 export function zoneOffsetMin(ms, tz) {
     try {
-        const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23',
-            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const key = tz || '';
+        let f = _offsetFmt.get(key);
+        if (!f) {
+            f = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23',
+                year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            _offsetFmt.set(key, f);
+        }
         const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
         const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
         return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60e3);
