@@ -656,7 +656,9 @@ class TestTheRecord:
         adapter = _Life(hass, _Counting(), _Store()).generic()
         for _ in range(20):
             await actuate_battery(_charge_decision(), adapter)
-        assert _Counting.saves == 1
+        # the name before the start, (#1465) the charge's kind once it
+        # landed; nothing on the 19 repeats
+        assert _Counting.saves == 2
 
 
 class _FakeStore:

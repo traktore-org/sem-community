@@ -649,6 +649,7 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
         # blocks, a manual Force charge after Auto): the select path writes
         # no lower target, so taken over it ran on to its own target. It
         # is stopped first; the hold starts from the level next cycle.
+        # (#1465) After a restart the kind comes from SEM's saved record.
         return None
     target = min(100.0, max(0.0, target))
     # (#1439 r2, class 204) Nothing above the reserve to keep: the pack's

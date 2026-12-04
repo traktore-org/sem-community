@@ -28,7 +28,13 @@ charge turned it on:
   the option it showed BEFORE SEM changed it, under ``prior``, saved with
   the name and dropped with it: the stop writes it back, in any lifetime;
 * a record that cannot be read names nothing: SEM cannot tell its own
-  charge from the user's, so it stops none. The next start writes over it.
+  charge from the user's, so it stops none. The next start writes over it;
+* (#1465) each battery's charge kind is kept under ``hold``: the keep-full
+  hold (True) or another charge (False), as the last charge that landed
+  says. It goes when the battery's last name goes, so a kind never
+  outlives the charge it describes. After a restart the hold reads it: a
+  night charge adopted in the gap between two plan blocks is stopped, not
+  taken over (the select path writes no lower target).
 
 ONE record per config entry, keyed by the entity: packs behind one
 inverter share its work mode select, and the switch key is not per
@@ -66,6 +72,10 @@ class ForcedChargeRecord:
         #: (#1346) entity → when SEM changed it (epoch seconds): a record
         #: older than two days is not acted on after a restart
         self._since: dict[str, float] = {}
+        #: (#1465) battery → its running charge is the keep-full hold
+        #: (True) or another charge (False). Only while the battery has a
+        #: name in ``_running``.
+        self._hold: dict[str, bool] = {}
         #: (#1362) entity → when a hold on it was refused (epoch seconds)
         self._refused: dict[str, float] = {}
         #: (#1362) entity → [day, writes SEM made to it that day]
@@ -112,6 +122,44 @@ class ForcedChargeRecord:
             else:
                 owners.discard(battery_id)
             return False
+
+    async def note_kind(self, battery_id: str, is_hold: bool) -> None:
+        """(#1465) The charge that landed for this battery is the keep-full
+        hold (True) or another charge (False). Saved only when it changes,
+        and only while the record names the battery: a kind with no charge
+        has nothing to describe."""
+        battery_id = str(battery_id or "")
+        async with self._lock:
+            await self._load()
+            if not self._names(battery_id):
+                return
+            was = self._hold.get(battery_id)
+            if was is bool(is_hold):
+                return
+            self._hold[battery_id] = bool(is_hold)
+            if not await self._save():
+                # (review) not on disk: the next note tries again
+                if was is None:
+                    self._hold.pop(battery_id, None)
+                else:
+                    self._hold[battery_id] = was
+
+    async def kind_of(self, battery_id: str) -> "bool | None":
+        """(#1465) The kind saved for this battery's running charge: True
+        the hold, False another charge, None not known."""
+        battery_id = str(battery_id or "")
+        async with self._lock:
+            await self._load()
+            if not self._names(battery_id):
+                return None
+            return self._hold.get(battery_id)
+
+    def _names(self, battery_id: str) -> bool:
+        return any(battery_id in owners for owners in self._running.values())
+
+    def _drop_kinds(self) -> None:
+        """(#1465) A battery with no name left has no charge: its kind goes."""
+        self._hold = {b: k for b, k in self._hold.items() if self._names(b)}
 
     async def refuse(self, entity_id: str) -> None:
         """(#1362) A hold on this select was refused: kept across a restart."""
@@ -324,6 +372,11 @@ class ForcedChargeRecord:
                        if e in self._prior and isinstance(t, (int, float))
                        and not isinstance(t, bool)}
         self._load_hold_limits(record)
+        kinds = record.get("hold", {})              # (#1465) a hint only
+        self._hold = {b: k for b, k in (
+            kinds.items() if isinstance(kinds, dict) else ())
+            if isinstance(b, str) and isinstance(k, bool)}
+        self._drop_kinds()
         if self._running:
             _LOGGER.info("Battery: SEM started a forced charge on %s and has "
                          "not seen it stop (#1181)",
@@ -357,10 +410,13 @@ class ForcedChargeRecord:
                           and not isinstance(r[2], bool)}
 
     async def _save(self) -> bool:
+        self._drop_kinds()          # (#1465) never outlives the names
         if self._store is None:
             return True
         try:
             record: dict = {"running": self.snapshot()}
+            if self._hold:
+                record["hold"] = dict(self._hold)
             if self._prior:         # (#1346) old files stay as they were
                 record["prior"] = dict(self._prior)
                 if self._option:

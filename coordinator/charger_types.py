@@ -569,8 +569,9 @@ class BatteryView:
     #: known — SEM's reserve stands in.
     keep_full_floor_pct: Optional[float] = None
     #: (#1439 r3) The forced charge SEM runs on this pack is the keep-full
-    #: hold (True) or another charge (False); None: none, or not known
-    #: (a restart). From what landed (``actuate_battery``).
+    #: hold (True) or another charge (False); None: none landed. From what
+    #: landed (``actuate_battery``); after a restart (#1465) from the kind
+    #: saved with SEM's record of the charge, False when none was saved.
     forced_charge_is_hold: Optional[bool] = None
     #: (#1066) What SEM knows about a forced charge / discharge on this
     #: battery, one per direction (:func:`decide_battery.forced_ops`):

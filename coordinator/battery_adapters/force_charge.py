@@ -207,6 +207,15 @@ class BatteryChargeAdapter(ABC):
         charge? A brand that sends something first says no."""
         return True
 
+    async def note_kind(self, is_hold: bool) -> None:
+        """(#1465) The charge that landed is the keep-full hold or another
+        charge: saved with this battery's names, for the next lifetime."""
+        await self.charge_record.note_kind(self._battery(), is_hold)
+
+    async def kind_of(self) -> "bool | None":
+        """(#1465) The kind saved for this battery's charge, or None."""
+        return await self.charge_record.kind_of(self._battery())
+
     async def _note_stopped(self, readable: bool = True) -> None:
         """(#1181) The actuator is back: it leaves the record. Not when it
         could not be read before the stop: HA drops a call to an entity it
