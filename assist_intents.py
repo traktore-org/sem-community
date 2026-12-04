@@ -41,8 +41,9 @@ or inert" bar the rest of this branch holds to.
 from __future__ import annotations
 
 import logging
+import math
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import voluptuous as vol
@@ -524,14 +525,34 @@ def minutes_until_clock(text: str, now: datetime) -> Optional[int]:
         hour = 0
     if hour > 23 or minute > 59:
         return None
-    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if end.timestamp() <= now.timestamp():
-        end = (now + timedelta(days=1)).replace(
-            hour=hour, minute=minute, second=0, microsecond=0)
     # (#1467) real time, not wall clock: across a clock change the same-zone
-    # subtraction is an hour off (the end would be 08:00, not 07:00)
-    minutes = int(round((end.timestamp() - now.timestamp()) / 60))
+    # subtraction is an hour off (the end would be 08:00, not 07:00). The
+    # card's nextZonedClock keeps the same rule: where the clock goes back,
+    # the second 02:30 still counts today; where it skips 02:30, a time asked
+    # for before the jump ends just after it (03:30), after the jump tomorrow.
+    t0 = now.timestamp()
+
+    def _at(days: int, fold: int) -> datetime:
+        return (now + timedelta(days=days)).replace(
+            hour=hour, minute=minute, second=0, microsecond=0, fold=fold)
+
+    today = [e for e in (_at(0, 0), _at(0, 1)) if _wall_exists(e)]
+    later = [e for e in today if e.timestamp() > t0]
+    if later:
+        end = later[0]
+    elif not today and (now.hour, now.minute) < (hour, minute):
+        end = _at(0, 0)
+    else:
+        end = _at(1, 0)
+    # up, not to the nearest: at 21:30:40 the nearest minute ends at 06:59:40
+    minutes = math.ceil((end.timestamp() - t0) / 60)
     return max(1, min(minutes, MAX_OVERRIDE_MINUTES))
+
+
+def _wall_exists(at: datetime) -> bool:
+    """(#1467) The clock reads ``at`` once or twice that day, not skipped by a change."""
+    back = at.astimezone(timezone.utc).astimezone(at.tzinfo)
+    return back.timetuple()[:5] == at.timetuple()[:5]
 
 
 def _which_charger_or_say(response, coordinator, name) -> Optional[str]:

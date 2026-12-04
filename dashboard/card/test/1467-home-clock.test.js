@@ -58,6 +58,14 @@ test('Now until 07:00 counts to the home\'s 07:00, not the browser\'s', () => {
     assert.equal(minutesUntil('nonsense', NOW, 'Asia/Kolkata'), null);
 });
 
+test('the minutes round up: the end is never before the asked time', () => {
+    // 21:30:40 in Zurich: 07:00 is 9 h 29 min 20 s away; 569 minutes would end at 06:59:40
+    const now = Date.parse('2026-12-04T20:30:40Z');
+    const mins = minutesUntil('07:00', now, 'Europe/Zurich');
+    assert.equal(mins, 570);
+    assert.equal(wall(now + mins * 60e3, 'Europe/Zurich').hm, '07:00');
+});
+
 test('across a clock change the minutes are real minutes', () => {
     // Zurich, 28 March 22:00: the clock jumps an hour that night, 07:00 is 8 h away, not 9
     assert.equal(minutesUntil('07:00', Date.parse('2026-03-28T21:00:00Z'), 'Europe/Zurich'), 8 * 60);
@@ -84,7 +92,7 @@ test('the next clock time matches the oracle in zones far from the runner\'s', (
                     const got = nextClock(hm, new Date(from), tz);
                     assert.equal(got && got.getTime(), want, `${tz} from ${iso} to ${hm}`);
                     const mins = minutesUntil(hm, from, tz);
-                    assert.equal(mins, Math.max(1, Math.min(1440, Math.round((want - from) / 60e3))), `${tz} minutes ${hm}`);
+                    assert.equal(mins, Math.max(1, Math.min(1440, Math.ceil((want - from) / 60e3))), `${tz} minutes ${hm}`);
                     checked++;
                 }
             }
@@ -105,6 +113,31 @@ test('a time a clock change skips moves on; a time that comes twice is the first
     for (const [tz, y, m, d] of [['America/Santiago', 2026, 8, 6], ['America/Havana', 2026, 10, 1], ['Asia/Kathmandu', 2026, 11, 4], ['Europe/Zurich', 2026, 9, 25]]) {
         assert.equal(zonedClock(y, m, d, 0, 0, tz), zonedDayStart(y, m, d, tz), `${tz} ${y}-${m + 1}-${d}`);
     }
+});
+
+/**
+ * The hour a clock change skips or repeats, from inside it. The voice test
+ * (tests/test_1467_until_home_clock.py) holds the same table: the card and
+ * the voice command give the same minutes.
+ */
+const CHANGE_HOUR = [
+    // Zurich, 25 October, 02:10 on the second pass: the second 02:30 is 20 minutes on
+    ['2026-10-25T01:10:00Z', '02:30', 20],
+    // 02:50 on the first pass: the clock reads 02:30 again 40 minutes on
+    ['2026-10-25T00:50:00Z', '02:30', 40],
+    // 29 March, 03:10, after the jump: 02:30 was skipped today, so it is tomorrow's
+    ['2026-03-29T01:10:00Z', '02:30', 23 * 60 + 20],
+    // 01:00, before the jump: 02:30 is skipped, so the charge ends just after it, at 03:30
+    ['2026-03-29T00:00:00Z', '02:30', 90],
+];
+
+test('inside the hour a clock change skips or repeats, the next time is the next one the clock shows', () => {
+    for (const [iso, hm, mins] of CHANGE_HOUR) assert.equal(minutesUntil(hm, Date.parse(iso), 'Europe/Zurich'), mins, `${iso} → ${hm}`);
+    // Lord Howe goes back half an hour at 02:00 on 5 April: at 01:50 (second pass) 01:45 is tomorrow's, 01:55 is 5 min on
+    const lh = 'Australia/Lord_Howe', second = Date.parse('2026-04-04T15:20:00Z');
+    assert.equal(wall(second, lh).hm, '01:50');
+    assert.equal(minutesUntil('01:55', second, lh), 5);
+    assert.equal(wall(nextClock('01:45', new Date(second), lh).getTime(), lh).ymd, '2026-04-06');
 });
 
 // ── the card: the shown time and the typed time are one clock ────────────
@@ -221,12 +254,17 @@ test('Plan: the day of the fallback sun total turns at the home\'s noon', () => 
 
 // ── the guard: no card reads the browser's clock or calendar ─────────────
 
-// A clock or a day read with these is the browser's, not the home's.
-const BROWSER_CLOCK = /\.(?:get|set)(?:Hours|Minutes|Date|Day|Month|FullYear)\(|\.to(?:Date|Time)String\(|new Date\([^()`'"]*,[^()]*\)/;
-const LOCALE_DATE = /\.toLocale(?:Date|Time)String\(/;
+// A clock or a day read with these is the browser's, not the home's: Date's
+// local fields, a local Date built from parts, a clock text with no zone, the
+// browser's offset.
+const BROWSER_CLOCK = /\.(?:get|set)(?:Hours|Minutes|Date|Day|Month|FullYear)\(|\.to(?:Date|Time)String\(|new Date\([^()`'"]*,[^()]*\)|getTimezoneOffset\(|(?:Date\.parse|new Date)\(\s*[`'"][^`'"]*T\d{2}:\d{2}(?::\d{2})?[`'"]\s*\)/;
+// These format in the browser's zone unless they are given one.
+const LOCALE_DATE = /\.toLocale(?:Date|Time)?String\(|Intl\.DateTimeFormat\(/;
 // Fallbacks that run only when Intl refuses the zone; each is the browser's zone on purpose.
 const ALLOWED = new Set([
     "util/next-time.js:        hour = d.getHours();",
+    "util/next-time.js:            f = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });",
+    "util/time-zone.js:        return -new Date(ms).getTimezoneOffset();",
     "util/why-rows.js:    try { return d.toLocaleDateString('en-CA', { timeZone: tz || undefined }); } catch (_e) { return d.toDateString(); }",
     // `opts` carries timeZone on the line above
     "util/why-rows.js:    try { time = d.toLocaleTimeString(lang, opts); } catch (_e) { time = d.toLocaleTimeString([], opts); }",
@@ -258,7 +296,8 @@ test('no card reads the browser\'s clock or calendar', () => {
     assert.deepEqual(bad, []);
     // the scan sees the shapes it is for
     for (const s of ['at.setHours(7, 0, 0, 0);', 'd.getDate()', 'new Date().toDateString()', 'new Date(y, m, d)',
-        'x.getMinutes()', 'd.setMonth(1)']) assert.ok(BROWSER_CLOCK.test(s), s);
-    assert.ok(LOCALE_DATE.test("d.toLocaleDateString(lang, { weekday: 'short' })"));
-    for (const s of ['new Date(Date.UTC(y, m, d))', 'd.getUTCDate()', 'new Date(ms)', "new Date(`${m}-15T12:00:00Z`)"]) assert.equal(BROWSER_CLOCK.test(s), false, s);
+        'x.getMinutes()', 'd.setMonth(1)', 'new Date().getTimezoneOffset()', "Date.parse('2026-12-05T07:00')",
+        'new Date(`${day}T07:00:00`)']) assert.ok(BROWSER_CLOCK.test(s), s);
+    for (const s of ["d.toLocaleDateString(lang, { weekday: 'short' })", 'd.toLocaleString()', "new Intl.DateTimeFormat('en', { hour: '2-digit' })"]) assert.ok(LOCALE_DATE.test(s), s);
+    for (const s of ['new Date(Date.UTC(y, m, d))', 'd.getUTCDate()', 'new Date(ms)', "new Date(`${m}-15T12:00:00Z`)", "Date.parse('2026-12-05T07:00:00+01:00')"]) assert.equal(BROWSER_CLOCK.test(s), false, s);
 });

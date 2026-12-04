@@ -71,6 +71,15 @@ export function zonedDayStart(y, m, d, tz) {
     return zonedDate(t, tz).d === new Date(utc).getUTCDate() ? t : guess;
 }
 
+/** (#1467) Every moment the home's clock reads y-m-d hh:mm, earliest first: two where the clock goes back, none where it skips. */
+function zonedClockHits(y, m, d, hh, mm, tz) {
+    const wall = Date.UTC(y, m, d, hh, mm);
+    // the offsets a day either side: one of them is the one in force at that wall time
+    const before = zoneOffsetMin(wall - 864e5, tz), after = zoneOffsetMin(wall + 864e5, tz);
+    return [...new Set([before, after])].map((o) => wall - o * 60e3)
+        .filter((t) => t + zoneOffsetMin(t, tz) * 60e3 === wall).sort((a, b) => a - b);
+}
+
 /**
  * (#1467) The moment the home's clock reads y-m-d hh:mm, as ms (`m` from 0;
  * overflow rolls as in Date.UTC). A time that comes twice on a clock-change
@@ -78,25 +87,30 @@ export function zonedDayStart(y, m, d, tz) {
  * 02:30 on the day the clock jumps from 02:00 to 03:00 is 03:30.
  */
 export function zonedClock(y, m, d, hh, mm, tz) {
+    const hits = zonedClockHits(y, m, d, hh, mm, tz);
     const wall = Date.UTC(y, m, d, hh, mm);
-    // the offsets a day either side: one of them is the one in force at that wall time
-    const before = zoneOffsetMin(wall - 864e5, tz), after = zoneOffsetMin(wall + 864e5, tz);
-    const hits = [before, after].map((o) => wall - o * 60e3)
-        .filter((t) => t + zoneOffsetMin(t, tz) * 60e3 === wall);
-    return hits.length ? Math.min(...hits) : wall - before * 60e3;
+    return hits.length ? hits[0] : wall - zoneOffsetMin(wall - 864e5, tz) * 60e3;
 }
 
 /**
- * (#1467) The next moment after `refMs` when the home's clock reads 'HH:MM':
+ * (#1467) The next moment after `refMs` when the home's clock reads 'HH:MM',
  * on the home's day of `refMs`, else on its next day. Null when `hhmm` is not
  * a clock time. A time typed in the card means the home's clock, as every
  * time the card shows does (#1321) and as the voice command reads one.
+ * Where the clock goes back, the second 02:30 still counts today. Where it
+ * skips 02:30, a time asked for before the jump ends just after it (03:30),
+ * and one asked for after the jump is tomorrow's.
  */
 export function nextZonedClock(hhmm, refMs, tz) {
     const c = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
     if (!c) return null;
     const h = Number(c[1]), mi = Number(c[2]);
     const { y, m, d } = zonedDate(refMs, tz);
-    const today = zonedClock(y, m, d, h, mi, tz);
-    return today > refMs ? today : zonedClock(y, m, d + 1, h, mi, tz);
+    const hits = zonedClockHits(y, m, d, h, mi, tz);
+    const next = hits.find((t) => t > refMs);
+    if (next !== undefined) return next;
+    const refWall = refMs + zoneOffsetMin(refMs, tz) * 60e3;
+    const refMin = Math.floor((((refWall % 864e5) + 864e5) % 864e5) / 60e3);
+    if (!hits.length && refMin < h * 60 + mi) return zonedClock(y, m, d, h, mi, tz);
+    return zonedClock(y, m, d + 1, h, mi, tz);
 }

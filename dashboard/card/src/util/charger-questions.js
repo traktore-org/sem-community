@@ -37,7 +37,8 @@ export function minutesUntil(hhmm, now = Date.now(), tz) {
     const nowMs = now instanceof Date ? now.getTime() : Number(now);
     const at = nextZonedClock(hhmm, nowMs, tz);
     if (at === null) return null;
-    return Math.max(1, Math.min(1440, Math.round((at - nowMs) / 60000)));
+    // up, not to the nearest: at 21:30:40, 07:00 rounded is 06:59:40 and the card then says "until 06:59"
+    return Math.max(1, Math.min(1440, Math.ceil((at - nowMs) / 60000)));
 }
 
 /** The text key of a charge mode's name. */

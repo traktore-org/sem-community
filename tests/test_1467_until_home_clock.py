@@ -9,7 +9,9 @@ minutes, as ``set_override`` does.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
@@ -47,6 +49,52 @@ def test_minutes_until_a_clock_time_are_real_minutes(now, until, minutes):
     # the end those minutes give is the time asked for on the home's clock
     end = datetime.fromtimestamp(now.timestamp() + minutes * 60, ZRH)
     assert end.strftime("%H:%M") == ("03:30" if until == "02:30" else until)
+
+
+def test_the_minutes_round_up_so_the_end_is_the_time_asked_for():
+    now = datetime(2026, 12, 4, 21, 30, 40, tzinfo=ZRH)
+    minutes = minutes_until_clock("07:00", now)
+    assert minutes == 570
+    end = datetime.fromtimestamp(now.timestamp() + minutes * 60, ZRH)
+    assert end.strftime("%H:%M") == "07:00"
+
+
+# The hour a clock change skips or repeats, from inside it: the same table as
+# CHANGE_HOUR in dashboard/card/test/1467-home-clock.test.js, so the card and
+# the voice command give the same minutes.
+CHANGE_HOUR = [
+    ("2026-10-25T01:10:00+00:00", "02:30", 20),          # 02:10, second pass
+    ("2026-10-25T00:50:00+00:00", "02:30", 40),          # 02:50, first pass
+    ("2026-03-29T01:10:00+00:00", "02:30", 23 * 60 + 20),  # 03:10, after the jump
+    ("2026-03-29T00:00:00+00:00", "02:30", 90),          # 01:00, before the jump
+]
+
+
+@pytest.mark.parametrize("utc, until, minutes", CHANGE_HOUR)
+def test_inside_a_clock_change_hour_voice_and_card_agree(utc, until, minutes):
+    now = datetime.fromisoformat(utc).astimezone(ZRH)
+    assert minutes_until_clock(until, now) == minutes
+
+
+def _arith(text: str) -> int:
+    """'23 * 60 + 20' → 1400 (sums of products of whole numbers only)."""
+    total = 0
+    for term in text.split("+"):
+        product = 1
+        for factor in term.split("*"):
+            product *= int(factor.strip())
+        total += product
+    return total
+
+
+def test_the_card_holds_the_same_table():
+    card = (Path(__file__).resolve().parents[1] / "dashboard" / "card" / "test"
+            / "1467-home-clock.test.js").read_text(encoding="utf-8")
+    table = card[card.index("const CHANGE_HOUR = ["):]
+    table = table[:table.index("];")]
+    rows = re.findall(r"\['(\S+?)Z', '(\d\d:\d\d)', ([\d\s*+]+)\]", table)
+    got = [(iso + "+00:00", until, _arith(expr)) for iso, until, expr in rows]
+    assert got == CHANGE_HOUR
 
 
 @pytest.fixture(autouse=True)
