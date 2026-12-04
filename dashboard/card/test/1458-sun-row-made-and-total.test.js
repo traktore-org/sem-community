@@ -77,3 +77,18 @@ test('a phone lane too narrow for two chips: one chip at the peak, the made half
 test('the card watches the remaining-today forecast, so the total moves with it', () => {
     assert.ok(card(BASE)._watchIds().includes('sensor.sem_forecast_remaining_today_kwh'));
 });
+
+test('on a phone both chips stay inside the plot, with the same margin on both sides', (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: AT });
+    for (const w of [320, 390]) {
+        const el = card(BASE, w);
+        const d = el._chartData(el._plan());
+        const { lay } = el._chartSvg(d, el._plan());
+        const c = chipsAt(el);
+        assert.ok(c.length >= 1, `${w}: a chip is drawn`);
+        for (const [txt, x, cw] of c) {
+            assert.ok(x >= 8 - 0.01, `${w}: "${txt}" starts ${x}, inside the left margin`);
+            assert.ok(x + cw <= lay.W - 8 + 0.01, `${w}: "${txt}" ends ${x + cw}, past the right margin of ${lay.W}`);
+        }
+    }
+});

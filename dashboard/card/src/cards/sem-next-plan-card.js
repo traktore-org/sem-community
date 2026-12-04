@@ -43,6 +43,8 @@ export function textWidth(text, font) {
 function chartFont(el) {
     try { return (globalThis.getComputedStyle && el ? getComputedStyle(el).fontFamily : '') || 'Roboto, sans-serif'; } catch (_) { return 'Roboto, sans-serif'; }
 }
+/** (#1458) The inner margin the two sun-row chips keep from the plot's left and right edges. */
+export const SUN_CHIP_MARGIN = 8;
 /** A chart chip's width: its bold text and the padding. */
 function chipWidth(text, el) { return textWidth(String(text), '700 10.5px ' + chartFont(el)) + 16; }
 
@@ -611,8 +613,10 @@ class SEMNextPlanCard extends SEMNextBase {
             // (#1458) made so far ends where today's sun starts, the day's total starts where it ends:
             // the sun hump between them. Two chips that would touch become one at the peak.
             const lw = two?.left ? chipWidth(two.left, this) : 0, rw = two?.right ? chipWidth(two.right, this) : 0;
-            const leftAt = two?.left ? Math.max(0, two.leftX - lw - 4) : 0;
-            const rightAt = two?.right ? Math.min(W - rw - 2, two.rightX + 4) : 0;
+            // both chips keep the same inner margin from the plot's edges (a phone's plot ends at the card)
+            const M = SUN_CHIP_MARGIN;
+            const leftAt = two?.left ? Math.max(M, two.leftX - lw - 4) : 0;
+            const rightAt = two?.right ? Math.min(W - rw - M, two.rightX + 4) : 0;
             const apart = two?.left && (!two.right || leftAt + lw + 8 <= rightAt);
             if (apart) {
                 parts.push(this._svgChip(leftAt + lw / 2, sy0 - 24, two.left, C.solar, onSun, 0, W));
@@ -620,7 +624,9 @@ class SEMNextPlanCard extends SEMNextBase {
             } else {
                 const chip = two ? [two.left, two.right].filter(Boolean).join(' · ') : (pk && this._sunChip(d, pk, 0.6 * W));
                 const fit = two && chipWidth(chip, this) > 0.9 * W ? two.left : chip;
-                if (fit) parts.push(this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, 0, W, nowX));
+                // the made-and-total chip keeps the same margin; the old peak chip keeps its own place
+                if (fit) parts.push(two ? this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, M, W - M + 2, nowX)
+                    : this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, 0, W, nowX));
             }
         } else {
             const kwh = this._sunFallbackKwh(d);
