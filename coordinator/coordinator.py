@@ -15345,14 +15345,27 @@ def _keeps_full_by_charge(coord, adapter, cfg) -> bool:
         return False
 
 
+def _forced_charge_is_hold(adapter) -> Optional[bool]:
+    """(#1439 r3) ``actuate_battery``'s note: the forced charge in force is
+    the keep-full hold (True), another charge (False), or not known."""
+    v = getattr(adapter, "_charge_is_hold", None) if adapter is not None else None
+    return v if isinstance(v, bool) else None
+
+
 def _keep_full_floor(coord, adapter, cfg) -> Optional[float]:
     """(#1439 r2) The battery's own reserve on the number the keep-full
     hold writes: the user's value, or the one SEM saved while it holds the
-    number (``ChargeTargetHold.user_value``). None when not known, and
-    while the switch is off (nothing is read then). Reads only."""
+    number (``ChargeTargetHold.user_value``). Only on a select setup (a
+    Powerwall: the number is its backup reserve); on a switch setup the
+    number is often an upper limit, so SEM's reserve stands. None when not
+    known, and while the switch is off (nothing is read then). Reads
+    only."""
     try:
         if not bool((getattr(coord, "config", None) or {}).get(
                 "battery_keep_full_to_cheap_end", False)):
+            return None
+        from .battery_adapters.charge_select import select_setup
+        if not select_setup(cfg or {}):
             return None
         entity = str((cfg or {}).get("battery_target_soc_entity") or "").strip()
         hold = getattr(getattr(adapter, "_charge_adapter", None),

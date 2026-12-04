@@ -40,6 +40,7 @@ from custom_components.solar_energy_management.coordinator.battery_charge_schedu
     SchedulerState,
 )
 from custom_components.solar_energy_management.coordinator.coordinator import (
+    _forced_charge_is_hold,
     _keep_full_floor,
 )
 from custom_components.solar_energy_management.coordinator.charger_types import (
@@ -109,7 +110,8 @@ async def _cycle(adapter, hass, level, *, sched, gate=None, cfg=CFG):
         sink_verdicts=_verdicts(level, keep_full=keep_full),
         sem_forced_charge=forced_ops(adapter)[0],
         keep_full_by_charge=kept,
-        keep_full_floor_pct=_keep_full_floor(_ON, adapter, cfg))
+        keep_full_floor_pct=_keep_full_floor(_ON, adapter, cfg),
+        forced_charge_is_hold=_forced_charge_is_hold(adapter))
     d = decide_battery(view)
     await actuate_battery(d, adapter)
     return d
@@ -294,6 +296,54 @@ class TestTheNightChargeAfterAHold:
         assert not [c for c in hass.calls[n:] if c[0] == "number"]
 
 
+class TestNotTheHold:
+    """Review r2, HIGH: the hold took over any charge SEM ran in a cheap
+    hour, and the select path writes no lower target: the night charge ran
+    on through the gap between its blocks, and a manual Force charge ran on
+    to 100 % after Auto."""
+
+    async def test_the_gap_between_blocks_stops_the_charge_then_holds(self):
+        hass = _powerwall("43")
+        a = _adapter(hass, _Store(), _Store())
+        await _cycle(a, hass, "cheap", sched=_scheduled(), gate=OPEN_BLOCK)
+        assert hass.settings() == ("autonomous", "on", "100")
+        hass.put(SOC, "62")                  # the block ends at 62 %
+        d = await _cycle(a, hass, "cheap", sched=_scheduled(), gate=LATER_BLOCK)
+        assert d.intent is BatteryIntent.STOP_FORCE_CHARGE
+        assert hass.settings() == ("autonomous", "off", "0")
+        d = await _cycle(a, hass, "cheap", sched=_scheduled(), gate=LATER_BLOCK)
+        assert d.intent is BatteryIntent.FORCE_CHARGE
+        assert hass.settings() == ("autonomous", "on", "60")
+        await _cycle(a, hass, "cheap", sched=_scheduled(), gate=OPEN_BLOCK)
+        assert hass.read(RESERVE) == "100"   # the next block raises it
+
+    async def test_a_manual_charge_is_not_run_on_after_auto(self):
+        hass = _powerwall("50")
+        a = _adapter(hass, _Store(), _Store())
+        nn = _sched(SchedulerState.NOT_NEEDED, 0.0)
+        manual = {**CFG, "battery_mode": "force_charge"}
+        d = await _cycle(a, hass, "cheap", sched=nn, cfg=manual)
+        assert d.intent is BatteryIntent.FORCE_CHARGE
+        assert hass.settings() == ("autonomous", "on", "100")
+        d = await _cycle(a, hass, "cheap", sched=nn)       # back to Auto
+        assert d.intent is not BatteryIntent.FORCE_CHARGE
+        assert hass.settings() == ("autonomous", "off", "0")
+        await _cycle(a, hass, "cheap", sched=nn)
+        assert hass.settings() == ("autonomous", "on", "50")
+
+    async def test_a_charge_that_reached_its_target_is_kept_as_it_is(self):
+        hass = _powerwall("43")
+        a = _adapter(hass, _Store(), _Store())
+        await _cycle(a, hass, "cheap", sched=_scheduled(), gate=OPEN_BLOCK)
+        hass.put(SOC, "100")
+        n = len(hass.calls)
+        for _ in range(3):
+            d = await _cycle(a, hass, "cheap", sched=_sched())
+            assert d.intent is BatteryIntent.FORCE_CHARGE
+        assert hass.settings() == ("autonomous", "on", "100")
+        assert len(hass.calls) == n
+
+
 class TestOneAttempt:
     async def test_a_rising_target_is_written_once(self):
         hass = _powerwall("30")
@@ -380,6 +430,30 @@ class TestWiring:
             assert "keep_full_floor_pct" in kw
             assert "_keep_full_floor" in ast.unparse(
                 kw["keep_full_floor_pct"].value)
+
+    def test_the_view_gets_the_charge_kind_from_the_adapter(self):
+        import ast
+        from ._coordinator_source import coordinator_source
+        tree = ast.parse(coordinator_source())
+        views = [c for c in ast.walk(tree) if isinstance(c, ast.Call)
+                 and getattr(c.func, "id", None) == "BatteryView"]
+        assert views
+        for c in views:
+            kw = {k.arg: k for k in c.keywords}
+            assert "_forced_charge_is_hold" in ast.unparse(
+                kw["forced_charge_is_hold"].value)
+
+    def test_a_switch_setup_keeps_sems_reserve(self):
+        """Review r2: on a switch setup the number is often an upper limit
+        (100): it is not read as the battery's reserve."""
+        class _Hold:
+            def user_value(self, entity):
+                return 100.0
+        adapter = SimpleNamespace(_charge_adapter=SimpleNamespace(
+            target_hold=_Hold()))
+        switch_cfg = {"battery_force_charge_switch": PERMIT,
+                      "battery_target_soc_entity": RESERVE}
+        assert _keep_full_floor(_ON, adapter, switch_cfg) is None
 
     def test_switch_off_reads_nothing(self):
         asked = []

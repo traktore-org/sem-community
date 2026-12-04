@@ -639,8 +639,17 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     sched = view.scheduler_decision
     _st = getattr(sched, "state", None) if sched is not None else None
     _goal = float(getattr(sched, "target_soc", 0.0) or 0.0) if sched is not None else 0.0
-    if getattr(_st, "value", _st) == "target_reached" and _goal <= soc:
+    _reached = getattr(_st, "value", _st) == "target_reached" and _goal <= soc
+    if _reached:
         target = max(target, _goal)
+    _standing = getattr(view, "sem_forced_charge", None) is True
+    if (_standing and getattr(view, "forced_charge_is_hold", None) is False
+            and not _reached):
+        # (#1439 r3) Another charge runs (the night block between two
+        # blocks, a manual Force charge after Auto): the select path writes
+        # no lower target, so taken over it ran on to its own target. It
+        # is stopped first; the hold starts from the level next cycle.
+        return None
     target = min(100.0, max(0.0, target))
     # (#1439 r2, class 204) Nothing above the reserve to keep: the pack's
     # own reserve keeps it already. A hold "at 0 %" wrote the reserve it
@@ -657,8 +666,7 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
         # a level that wobbles across one step must not stop and start it
         # (each flip is three cloud writes). The select path writes no
         # lower target, so the reserve in force stays.
-        if not (getattr(view, "sem_forced_charge", None) is True
-                and soc > floor):
+        if not (_standing and soc > floor):
             return None
         target = floor
     return BatteryDecision(

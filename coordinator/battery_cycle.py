@@ -929,6 +929,7 @@ class BatteryCycleMixin:
                     self, adapter, _battery_cfg),
                 keep_full_floor_pct=_c._keep_full_floor(
                     self, adapter, _battery_cfg),
+                forced_charge_is_hold=_c._forced_charge_is_hold(adapter),
                 sem_stop_misses=(0 if self._observer_mode
                                  else stop_misses(adapter)),
                 grid_and_sun=_site,      # (#1179)

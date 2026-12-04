@@ -568,6 +568,10 @@ class BatteryView:
     #: A level at or under it is no hold. None: not kept that way, or not
     #: known — SEM's reserve stands in.
     keep_full_floor_pct: Optional[float] = None
+    #: (#1439 r3) The forced charge SEM runs on this pack is the keep-full
+    #: hold (True) or another charge (False); None: none, or not known
+    #: (a restart). From what landed (``actuate_battery``).
+    forced_charge_is_hold: Optional[bool] = None
     #: (#1066) What SEM knows about a forced charge / discharge on this
     #: battery, one per direction (:func:`decide_battery.forced_ops`):
     #: ``None`` — unknown (a fresh adapter; one from a prior instance may
