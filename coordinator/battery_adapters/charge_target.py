@@ -78,6 +78,10 @@ class _Target:
     #: (``landed_sem``) one of SEM's values
     landed_at: Optional[float] = None
     landed_sem: bool = False
+    #: (#1439 r2) the value SEM wrote last in this hold: the one in force.
+    #: ``sent`` can carry values of an earlier hold (a put-back still in
+    #: memory), so its highest is not what the number holds now
+    last: Optional[float] = None
 
 
 def _as_number(raw) -> Optional[float]:
@@ -176,6 +180,12 @@ class ChargeTargetHold:
             grows = not any(abs(value - v) < 0.5 for v in new.sent)
             if grows:
                 new.sent = [*new.sent, value]
+            # (#1439 r2) the value in force. Saved with the next new value,
+            # not on its own: two packs asking 100 and 60 would save every
+            # cycle (#1180 review). A record a step behind costs at most one
+            # write of a value the number holds already, after a restart.
+            was_last = new.last
+            new.last = value
             if new is not t or grows:
                 # saved BEFORE the write: the record must describe a number
                 # that may already carry SEM's value (#949). No record, no
@@ -190,6 +200,8 @@ class ChargeTargetHold:
                         self._targets[entity_id] = old
                     if grows and new is old:
                         new.sent = new.sent[:-1]
+                    if new is old:
+                        new.last = was_last             # (#1439 r2)
                     self._say(entity_id, logging.WARNING,
                               "Battery: SEM could not save the value of %s — "
                               "it does not write its charge target there "
@@ -346,6 +358,37 @@ class ChargeTargetHold:
         age = self._wall() - t.landed_at
         return not 0.0 <= age < self.LANDED_KEEP_S
 
+    async def in_force(self, entity_id: str) -> Optional[float]:
+        """(#1439 r2) The value SEM wrote last in the hold that stands now.
+        None: SEM holds none there, a record from before this was kept, or
+        the number reads a value set by hand since (never written over)."""
+        entity_id = str(entity_id or "")
+        async with self._lock:
+            await self._adopt()
+            t = self._targets.get(entity_id)
+            if t is None or not t.held or t.last is None:
+                return None
+            read = self._read(entity_id)
+            if read is not None:
+                tol = self._tol(entity_id)
+                if not any(abs(read - v) < tol for v in t.sent) and not (
+                        t.prior is not None and abs(read - t.prior) < tol):
+                    return None
+            return t.last
+
+    def user_value(self, entity_id: str) -> Optional[float]:
+        """(#1439 r2) The value the user has on this number, as far as SEM
+        can tell: the saved one while SEM holds the number or remembers a
+        put-back, else what it reads. None: not read yet or unreadable.
+        Reads only; no lock (no await)."""
+        entity_id = str(entity_id or "")
+        if not self._adopted or self._blind or not entity_id:
+            return None
+        t = self._targets.get(entity_id)
+        if t is not None and (t.held or t.pending or t.landed_at is not None):
+            return t.prior
+        return self._read(entity_id)
+
     def readable(self, entity_id: str) -> bool:
         """(#1377) Does the number give a value now? ``write`` writes none
         that does not: the old value could not be put back."""
@@ -449,7 +492,8 @@ class ChargeTargetHold:
                 held=raw.get("held") is True,
                 pending=raw.get("pending") is True,
                 landed_at=_as_number(raw.get("landed_at")),      # (#1426)
-                landed_sem=raw.get("landed_sem") is True)        # (#1429)
+                landed_sem=raw.get("landed_sem") is True,        # (#1429)
+                last=_as_number(raw.get("last")))                # (#1439)
             if t.held or t.pending:
                 t.landed_at, t.landed_sem = None, False
             elif t.landed_at is None:
@@ -474,6 +518,7 @@ class ChargeTargetHold:
         data = {"entities": {
             e: {"prior": t.prior, "sent": list(t.sent), "held": t.held,
                 "pending": t.pending,
+                **({"last": t.last} if t.last is not None else {}),  # (#1439)
                 **({"landed_at": t.landed_at}
                    if t.landed_at is not None else {}),       # (#1426)
                 **({"landed_sem": True}

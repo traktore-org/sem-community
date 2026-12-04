@@ -429,7 +429,8 @@ On **Devices** the battery shows three levels:
   the battery stays full for the dear hours. When the sun will refill the
   battery anyway, nothing changes. A battery SEM cannot cap (a Tesla
   Powerwall) keeps its grid charge settings on until the cheap hours end; the
-  backup reserve, mode and grid charging go back after.
+  backup reserve, mode and grid charging go back after. A battery at or under
+  its reserve has nothing to keep, so SEM changes nothing on it.
 - **Charge the battery in cheap day hours** (off by default): for a tariff
   with cheap hours in the day too (a Polish G12w: 13:00–15:00). Before those
   hours, SEM sizes a grid charge for the dear hours after them, minus the sun

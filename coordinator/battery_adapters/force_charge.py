@@ -1100,6 +1100,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             refused = await self._check_permit(entity)
             if refused is not None:
                 return refused
+            await self._raise_target(command)               # (#1439 r2)
         elif self._join_needs_writes():
             # (#1377) The option was set by someone else, but where a permit
             # switch or a charge target is set up, the option alone is a
@@ -1114,6 +1115,27 @@ class GenericChargeAdapter(BatteryChargeAdapter):
     def _join_needs_writes(self) -> bool:
         return bool(permit_switch(self.config)
                     or self.config.get("battery_target_soc_entity", ""))
+
+    async def _raise_target(self, command: ChargeCommand) -> None:
+        """(#1439 r2, class 177) SEM's charge runs and asks a higher target
+        than the one in force: the higher one is written. The start writes
+        the target once, and every later cycle found the select showing the
+        option and wrote nothing. So a hold kept at 40 % from 20:00 stayed
+        at 40 % when the night charge to 100 % began at 23:00, and no charge
+        ran. A lower target is not written: the charge ends by its stop,
+        and a level that settles never steps the reserve down."""
+        target = str(self.config.get("battery_target_soc_entity", "") or "")
+        if not target:
+            return
+        try:
+            in_force = await self.target_hold.in_force(target)
+            want = int(command.target_soc)
+            if in_force is None or want <= in_force:
+                return
+            if await self.target_hold.write(target, want):
+                self._sel_unset_at = None          # (#1413) it wrote
+        except Exception:  # noqa: BLE001 — the charge runs at the old target
+            _LOGGER.debug("charge target not raised", exc_info=True)
 
     async def _join_with_permit_and_target(
             self, entity: str, command: ChargeCommand) -> ChargeStatus:

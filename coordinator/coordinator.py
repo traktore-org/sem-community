@@ -15345,6 +15345,42 @@ def _keeps_full_by_charge(coord, adapter, cfg) -> bool:
         return False
 
 
+def _forced_charge_is_hold(adapter) -> Optional[bool]:
+    """(#1439 r3) ``actuate_battery``'s note: the forced charge in force is
+    the keep-full hold (True), another charge (False), or not known."""
+    v = getattr(adapter, "_charge_is_hold", None) if adapter is not None else None
+    return v if isinstance(v, bool) else None
+
+
+def _keep_full_floor(coord, adapter, cfg) -> Optional[float]:
+    """(#1439 r2) The battery's own reserve on the number the keep-full
+    hold writes: the user's value, or the one SEM saved while it holds the
+    number (``ChargeTargetHold.user_value``). Only on a select setup (the
+    number is the pack's backup reserve there); on a switch setup the
+    number is often an upper limit, so SEM's reserve stands. None when not
+    known, and while the switch is off (nothing is read then). Reads
+    only."""
+    try:
+        if not bool((getattr(coord, "config", None) or {}).get(
+                "battery_keep_full_to_cheap_end", False)):
+            return None
+        from .battery_adapters.charge_select import select_setup
+        if not select_setup(cfg or {}):
+            return None
+        entity = str((cfg or {}).get("battery_target_soc_entity") or "").strip()
+        hold = getattr(getattr(adapter, "_charge_adapter", None),
+                       "target_hold", None)
+        user_value = getattr(hold, "user_value", None)
+        if not entity or not callable(user_value):
+            return None
+        value = user_value(entity)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value) if math.isfinite(value) else None
+    except Exception:  # noqa: BLE001 — not known: SEM's reserve stands in
+        return None
+
+
 def _plan_peak_hold(coord, soc_kwh, cap_kwh) -> Optional[dict]:
     """(#970, #1460) The live peak hold's inputs for the plan's walk
     (``build_night_ledger(peak_hold=…)``), or ``None`` while the switch is

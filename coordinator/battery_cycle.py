@@ -923,9 +923,13 @@ class BatteryCycleMixin:
                 # state rather than a stop that never lands.
                 sem_forced_charge=_forced[0],
                 sem_forced_discharge=_forced[1],
-                # (#1439) a pack kept full by its charge settings
+                # (#1439) a pack kept full by its charge settings, and
+                # (r2) the reserve of its own that already keeps it
                 keep_full_by_charge=_c._keeps_full_by_charge(
                     self, adapter, _battery_cfg),
+                keep_full_floor_pct=_c._keep_full_floor(
+                    self, adapter, _battery_cfg),
+                forced_charge_is_hold=_c._forced_charge_is_hold(adapter),
                 sem_stop_misses=(0 if self._observer_mode
                                  else stop_misses(adapter)),
                 grid_and_sun=_site,      # (#1179)

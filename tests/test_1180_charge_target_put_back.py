@@ -221,7 +221,8 @@ class TestAcrossARestart:
         hass.services.async_call = spy
         await _charge(_generic(hass, ChargeTargetHold(hass, store, configured=(TARGET,))))
         assert seen[0]["entities"][TARGET] == {
-            "prior": 100.0, "sent": [60.0], "held": True, "pending": False}
+            "prior": 100.0, "sent": [60.0], "held": True, "pending": False,
+            "last": 60.0}                         # (#1439) the value in force
 
     async def test_without_the_record_the_bug_comes_back(self):
         """Vacuity check: a hold with NO store saves SEM's own 60 after the
