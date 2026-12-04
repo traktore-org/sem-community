@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 - 🐛 **Keep the battery full: an empty battery no longer turns grid charging on** (#1439). A later night charge still ends on time.
+- 🐛 **Keep the battery full: after a restart, a night charge no longer runs on between its planned hours** (#1465).
 
 # [2.4.0-beta.2] — 03.12.2026
 - 🚀 **Plan: today's sun shows what was made so far, and the day's total by evening** (#1458). Without a forecast, only the made figure.

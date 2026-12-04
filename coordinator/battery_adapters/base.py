@@ -390,6 +390,11 @@ class BatteryControlAdapter(ABC):
     #: the unload hand-back stopped it).
     _sem_forced_charge: "Optional[bool]" = None
     _sem_forced_discharge: "Optional[bool]" = None
+    #: (#1439 r3) The forced charge in force is the keep-full hold (True)
+    #: or another charge (False); None: none landed. Written by
+    #: ``actuate_battery._note_hold_or_charge`` and, for a charge adopted
+    #: after a restart (#1465), by :meth:`async_adopt_running_charge`.
+    _charge_is_hold: "Optional[bool]" = None
     #: (#1066) cycles in a row a stop has not landed while a flag is True
     _sem_stop_misses: int = 0
 
@@ -961,6 +966,7 @@ class BatteryControlAdapter(ABC):
                 self._sem_forced_charge = False
             if adopted:
                 self._sem_forced_charge = True
+                self._charge_is_hold = await self._adopted_kind(charge)
                 # An Off or a stop recorded before the charge could be seen
                 # (its actuator not loaded yet) no longer says what the pack
                 # was last told: without this, Off stays silent and the
@@ -970,6 +976,35 @@ class BatteryControlAdapter(ABC):
                     self._last_intent = None
         except Exception:  # noqa: BLE001 — a record never costs a cycle
             _LOGGER.debug("forced charge not adopted", exc_info=True)
+
+    @staticmethod
+    async def _adopted_kind(charge) -> bool:
+        """(#1465) The kind of a charge adopted after a restart, as the
+        record saved it. The keep-full hold may take over only its own
+        charge or one that reached its target: the select path writes no
+        lower target, so a night charge taken over in the gap between two
+        plan blocks ran on to its 100 %. A kind not saved (a record from
+        before #1465, a save that failed) is not known to be the hold:
+        False, so the hold stops the charge first and starts from the
+        level on the next cycle."""
+        kind_of = getattr(charge, "kind_of", None)
+        try:
+            kind = await kind_of() if kind_of is not None else None
+        except Exception:  # noqa: BLE001 — a record never costs a cycle
+            kind = None
+        return kind if isinstance(kind, bool) else False
+
+    async def async_note_charge_kind(self, is_hold: bool) -> None:
+        """(#1465) Save the kind of the charge that landed with SEM's
+        record of it, so the next lifetime knows it. Never raises."""
+        note = getattr(getattr(self, "_charge_adapter", None), "note_kind",
+                       None)
+        if note is None:
+            return
+        try:
+            await note(bool(is_hold))
+        except Exception:  # noqa: BLE001 — the charge runs regardless
+            _LOGGER.debug("charge kind not saved", exc_info=True)
 
     async def _stop_own_charge(self) -> bool:
         """(#1181) A forced charge SEM started, stopped by the hand-back.

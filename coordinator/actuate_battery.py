@@ -283,19 +283,23 @@ def _pack_at_floor(decision, adapter, last_w: float, in_force: bool):
     return None
 
 
-def _note_hold_or_charge(adapter, decision) -> None:
+async def _note_hold_or_charge(adapter, decision) -> None:
     """(#1439 r3) The forced charge that landed: the keep-full hold, or a
     charge (the night block, a manual Force charge, a negative price).
     ``decide_battery`` lets the hold go on only from itself or from a
     charge that reached its target; any other charge is stopped first, as
     the select path writes no lower target and it would run on to its own.
-    Unknown (None) after a restart: the old rule."""
+    (#1465) Saved with SEM's record of the charge: after a restart the
+    adopted charge keeps its kind (``async_adopt_running_charge``)."""
     if (getattr(adapter, "_sem_forced_charge", None) is True
             and getattr(adapter, "last_error", None) is None
             and getattr(adapter, "last_intent", None)
             is BatteryIntent.FORCE_CHARGE):
-        _set(adapter, "_charge_is_hold",
-             decision.reason_code == RC.BATTERY_KEEP_FULL)
+        is_hold = decision.reason_code == RC.BATTERY_KEEP_FULL
+        _set(adapter, "_charge_is_hold", is_hold)
+        from .battery_adapters.base import BatteryControlAdapter
+        if isinstance(adapter, BatteryControlAdapter):   # never raises
+            await adapter.async_note_charge_kind(is_hold)
 
 
 def _note_forced_op(adapter, attr: str, ret, landed_intent, value: bool) -> None:
@@ -802,7 +806,7 @@ async def _dispatch_battery(
         )
         _note_forced_op(adapter, "_sem_forced_charge", ret,
                         BatteryIntent.FORCE_CHARGE, True)
-        _note_hold_or_charge(adapter, decision)        # (#1439 r3)
+        await _note_hold_or_charge(adapter, decision)  # (#1439 r3, #1465)
         # (#1413) the row from the answer, not before the command
         _record_forced_start(_log, decision, adapter, ret,
                              decision.charge_power_w,
