@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    bucketsFor, fetchPeriodFor, nearestIndex, diffCumulative, bucketValues, sunCurve,
+    bucketsFor, fetchPeriodFor, bucketIndex, diffCumulative, bucketValues, sunCurve,
     smooth, stackModel, lineModel, fetchSeries, clearSeriesCache,
 } from '../src/util/next-history.js';
 
@@ -56,11 +56,15 @@ test('a counter that resets gives its increments, the reset hour its own value',
     assert.deepEqual(diffCumulative(['x', 2]), [0, 2]);
 });
 
-test('nearestIndex snaps a row to its bucket and refuses rows outside the window', () => {
+test('bucketIndex finds the bucket that holds a time and refuses times outside the window', () => {
     const starts = [0, 3600e3, 7200e3];
-    assert.equal(nearestIndex(3600e3 + 60e3, starts), 1);
-    assert.equal(nearestIndex(-3000e3, starts), -1);
-    assert.equal(nearestIndex(NaN, starts), -1);
+    assert.equal(bucketIndex(3600e3 + 60e3, starts, 10800e3), 1);
+    assert.equal(bucketIndex(3600e3 - 60e3, starts, 10800e3), 0);   // (#1464) not the nearest start
+    assert.equal(bucketIndex(0, starts, 10800e3), 0);
+    assert.equal(bucketIndex(10800e3 - 1, starts, 10800e3), 2);
+    assert.equal(bucketIndex(10800e3, starts, 10800e3), -1);
+    assert.equal(bucketIndex(-3000e3, starts, 10800e3), -1);
+    assert.equal(bucketIndex(NaN, starts, 10800e3), -1);
 });
 
 test('bucketValues: hour rows of a daily counter become per-hour energy; day rows add into a month', () => {

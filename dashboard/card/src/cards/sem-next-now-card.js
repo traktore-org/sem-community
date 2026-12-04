@@ -353,7 +353,8 @@ class SEMNextNowCard extends SEMNextBase {
         const now = Date.now();
         if (now - this._histAt < HIST_EVERY_MS) return;
         this._histAt = now;
-        const start = new Date(); start.setHours(0, 0, 0, 0);
+        // (#1464) today is the home's day, not the browser's
+        const start = new Date(chartWindow(now, 'today', this._hass.config?.time_zone).start);
         const msg = { type: 'recorder/statistics_during_period', start_time: start.toISOString(), end_time: new Date().toISOString(),
                       statistic_ids: ids, period: 'hour', types: ['mean'], units: { power: 'W' } };
         let stats = null;

@@ -9,24 +9,15 @@
 
 import { planIdName, planIdParts } from './plan-ids.js';
 import { battHouseRuns, houseSegments } from './plan-facts.js';
+import { zoneOffsetMin } from './time-zone.js';
 
 const HOUR = 3600e3;
 const CELL = 15 * 60e3;
 
 export const RANGES = ['today', 'next', 'tomorrow'];
 
-/** Minutes the zone is ahead of UTC at `ms` (DST-aware via Intl). */
-export function zoneOffsetMin(ms, tz) {
-    try {
-        const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23',
-            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-        const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
-        return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60e3);
-    } catch (e) {
-        return -new Date(ms).getTimezoneOffset();
-    }
-}
+/** Minutes the zone is ahead of UTC at `ms` (one copy, in time-zone.js since #1464). */
+export { zoneOffsetMin };
 
 /** 00:00 of the home's day containing `ms`, plus `days`, as ms. */
 export function zonedMidnight(ms, tz, days = 0) {

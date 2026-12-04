@@ -19,6 +19,7 @@ import { SEMNextBase, html, svg, nothing, nextCss, NEXT_COLORS as C } from '../b
 import { semDefineCard, semDiscoverPVStrings } from '../base/sem-shared.js';
 import { splitParts } from '../util/next-split.js';
 import { bucketsFor, fetchSeries, fetchPeriodFor, bucketValues, stackModel, lineModel, sunCurve } from '../util/next-history.js';
+import { zonedDate, zonedYmd } from '../util/time-zone.js';
 import { monthTotals, rowsForMonth, sessionRowView, shiftMonth, sessionMonth } from '../util/sessions.js';
 import { downloadBase64 } from '../util/download.js';
 import { providerName, trustConsequence } from '../util/forecast-evidence.js';
@@ -307,7 +308,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         const i = this._hover;
         if (i < 0 || i >= b.n) return '';
         if (b.period === 'hour') return `${String(i).padStart(2, '0')}:00`;
-        return b.labels[i] || String(new Date(b.starts[i]).getDate());
+        return b.labels[i] || String(zonedDate(b.starts[i], this._hass?.config?.time_zone).d);
     }
 
     // ── Energy ──
@@ -499,7 +500,9 @@ class SEMNextInsightsCard extends SEMNextBase {
     }
 
     _sessionsIn(b) {
-        const from = ymd(b.start), to = ymd(new Date(b.spanEnd.getTime() - 1));
+        // (#1464) session times are the home's clock: compare the home's dates
+        const tz = this._hass?.config?.time_zone;
+        const from = zonedYmd(b.start.getTime(), tz), to = zonedYmd(b.spanEnd.getTime() - 1, tz);
         const out = [];
         for (const cid of this._chargers) for (const r of this._sess[cid]?.rows || []) {
             const d = String(r.timestamp || '').slice(0, 10);
