@@ -20,6 +20,7 @@ import { semDefineCard } from '../base/sem-shared.js';
 import { nowLead, repeatsNextBlock } from '../util/next-lead.js';
 import { batteryFacts, batteryNeedText } from '../util/next-battery-line.js';
 import { deadlineLabel } from '../util/next-time.js';
+import { zonedYmd } from '../util/time-zone.js';
 import { powerBar } from '../util/next-power-bar.js';
 import { todayRows } from '../util/next-today-rows.js';
 import { priceLevelKey, isAbsence, tariffKind } from '../util/price-level.js';
@@ -694,12 +695,11 @@ class SEMNextNowCard extends SEMNextBase {
         const cars = this._chargers.filter((cid) => this._str(`binary_sensor.sem_charger_${cid}_connected`) !== 'off')
             .map((cid) => ({ cid, name: this._chargerName(cid) }));
         const rows = todayRows(this._attrs('sensor.sem_charging_state'), { now: this._tick || Date.now(), carPresent: this._anyCarConnected(),
-            plan: effectivePlan(this._attrs('sensor.sem_energy_plan')), cars, multi: this._chargers.length > 1 });
-        const lang = this._hass?.language || 'en';
+            plan: effectivePlan(this._attrs('sensor.sem_energy_plan')), cars, multi: this._chargers.length > 1, tz: this._hass?.config?.time_zone });
         const when = (r) => {
             const t = this._hhmm(new Date(r.when));
             if (r.day === 1) return `${this._t('tomorrow')} ${t}`;
-            if (r.day >= 2) return `${new Date(r.when).toLocaleDateString(lang, { weekday: 'short' })} ${t}`;
+            if (r.day >= 2) return `${this._weekdayOf()(r.when)} ${t}`;
             return t;
         };
         const body = rows.length
@@ -863,13 +863,13 @@ class SEMNextNowCard extends SEMNextBase {
         const unit = a.temperature_unit || '°C';
         const temp = a.temperature != null ? `${Math.round(a.temperature)} ${unit}` : '';
         const value = [temp, cond ? this._t(cond.key) : ''].filter(Boolean).join(' · ');
-        const lang = this._hass?.language || 'en';
-        const today = new Date().toDateString();
-        const days = (this._fc || []).filter((f) => f && f.datetime && new Date(f.datetime).toDateString() !== today).slice(0, 4);
+        // (#1467) the days and their names on the home's calendar
+        const tz = this._hass?.config?.time_zone, today = zonedYmd(Date.now(), tz), weekday = this._weekdayOf();
+        const days = (this._fc || []).filter((f) => f && f.datetime && zonedYmd(Date.parse(f.datetime), tz) !== today).slice(0, 4);
         const sub = days.length ? html`<span class="fc">${days.map((f) => {
             const c = WEATHER[f.condition] || null;
             const t = f.temperature != null ? `${Math.round(f.temperature)} ${unit}` : '';
-            return html`<span>${new Date(f.datetime).toLocaleDateString(lang, { weekday: 'short' })} ${t}${c ? this._icon(c.icon, 's') : nothing}</span>`;
+            return html`<span>${weekday(Date.parse(f.datetime))} ${t}${c ? this._icon(c.icon, 's') : nothing}</span>`;
         })}</span>` : '';
         return this._row(cond ? cond.icon : 'mdi:weather-partly-cloudy', this._t('next_weather'), value, sub, { onClick: () => this._moreInfo(id) });
     }

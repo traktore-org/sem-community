@@ -782,7 +782,7 @@ class SEMNextDevicesCard extends SEMNextBase {
                     onTap: () => this._editDialog({ title: this._lbl('next_row_peak_level'), kind: 'number', value: q.kw,
                         min: PEAK_KW.min, max: PEAK_KW.max, step: PEAK_KW.slider, unit: 'kW', onCommit: (v) => send(true, v) }) }));
             }
-            const slot = uncapped ? null : slotStatus({ targetKw: limit, usedKwh: peakE.attributes?.peak_slot_used_kwh, allowedW: peakE.attributes?.peak_slot_allowed_w });
+            const slot = uncapped ? null : slotStatus({ targetKw: limit, usedKwh: peakE.attributes?.peak_slot_used_kwh, allowedW: peakE.attributes?.peak_slot_allowed_w, tz: this._hass?.config?.time_zone });
             if (slot) sent.push(this._tf('next_sent_slot', { used: this._fmt(slot.usedKwh, 2), budget: this._fmt(slot.budgetKwh, 2) }));
         }
         const month = this._kwSensorW('sensor.sem_monthly_consecutive_peak');

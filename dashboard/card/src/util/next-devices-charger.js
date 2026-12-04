@@ -14,15 +14,16 @@ import { effectivePlan, kwhAhead } from './plan-facts.js';
 import { weekdaySummary } from './next-devices.js';
 import { monthTotals, rowsForMonth } from './sessions.js';
 import { rowText } from './next-settings.js';
+import { zonedYmd } from './time-zone.js';
 import { CHARGER_TEXT, CHARGE_MODES, NOW_ENDS, minutesUntil, chargeModeKey, targetEntities, upToShown, knownCapacity, capacityUnset, chargerTargetBar, chargerModeItems } from './charger-questions.js';
 
 const LATE = [0, 15, 30, 45, 60, 90, 120];
 const FLOORS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-function thisMonth() {
-    const d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+/** (#1467) The home's month, 'YYYY-MM': session rows start on the home's clock. */
+function thisMonth(tz) {
+    return zonedYmd(Date.now(), tz).slice(0, 7);
 }
 
 /** The phase count the backend knows for this charger, or null. */
@@ -91,7 +92,7 @@ export function chargerBody(card, row) {
         if (key === 'block') writeMode('now');
         else if (key === 'full') writeMode('always_max');
         else card._editDialog({ title: t('next_now_end_time'), ...card._timeEdit('nowend:' + cid, { value: nowUntil,
-            onCommit: (v) => { const mins = minutesUntil(v); if (mins) card._callService('solar_energy_management', 'plan_override', { device_id: cid, action: 'force', minutes: mins, user_now: true, fixed_end: true }); } }) });
+            onCommit: (v) => { const mins = minutesUntil(v, Date.now(), card._hass?.config?.time_zone); if (mins) card._callService('solar_energy_management', 'plan_override', { device_id: cid, action: 'force', minutes: mins, user_now: true, fixed_end: true }); } }) });
     };
     const nowEndKey = mode !== 'now' ? '' : (nowUntil ? 'time' : 'full');
     // (#1321) ONE control for the mode, as the battery has: Off first, then the modes in the shared order
@@ -351,7 +352,7 @@ export function chargerBody(card, row) {
     }
     const sess = (card._sess || {})[cid];
     if (sess && Array.isArray(sess.rows)) {
-        const m = monthTotals(rowsForMonth(sess.rows, thisMonth()));
+        const m = monthTotals(rowsForMonth(sess.rows, thisMonth(card._hass?.config?.time_zone)));
         rows.push(card._row('mdi:chart-bar', t('next_this_month'), tf('next_n_sessions', { n: m.count }) + ' · ' + card._kwh(m.kwh),
             html`${tf('next_sun_pct', { pct: m.solarPct })}${m.cost === null ? '' : ' · ' + card._money(m.cost)} · ${card._val(t('sessions_xlsx'), () => card._downloadXlsx(cid))}`, { more: true }));
     } else {

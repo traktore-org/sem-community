@@ -15,20 +15,26 @@
  * what the rest of it may average.
  */
 
+import { hhmmIn } from './next-time.js';
+
 /** Length of a billing slot in minutes — the utility bills :00/:15/:30/:45. */
 export const SLOT_MIN = 15;
 
-/** The clock-aligned billing slot containing `date`, as `{start, end, elapsedS}`. */
+/**
+ * The clock-aligned billing slot containing `date`, as `{start, end, elapsedS}`.
+ * Every zone's offset is whole quarter hours, so the slot edges are the same
+ * moments on every clock (#1467: no browser clock needed).
+ */
 export function slotWindow(date = new Date()) {
-    const start = new Date(date);
-    start.setMinutes(Math.floor(start.getMinutes() / SLOT_MIN) * SLOT_MIN, 0, 0);
+    const ms = date instanceof Date ? date.getTime() : Number(date);
+    const start = new Date(Math.floor(ms / (SLOT_MIN * 60_000)) * SLOT_MIN * 60_000);
     const end = new Date(start.getTime() + SLOT_MIN * 60_000);
-    return { start, end, elapsedS: Math.max(0, (date - start) / 1000) };
+    return { start, end, elapsedS: Math.max(0, (ms - start.getTime()) / 1000) };
 }
 
-/** `HH:MM` in the viewer's locale, zero-padded. */
-export function hhmm(date) {
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+/** `HH:MM` on the home's clock (`tz`, #1467), zero-padded. */
+export function hhmm(date, tz) {
+    return hhmmIn(date, tz);
 }
 
 /**
@@ -51,7 +57,7 @@ export function slotBudgetKwh(targetKw) {
  * is clamped to [0, 1] — a slot already over budget shows a full bar, not a
  * bar wider than its box.
  */
-export function slotStatus({ targetKw, usedKwh, allowedW, now = new Date() }) {
+export function slotStatus({ targetKw, usedKwh, allowedW, now = new Date(), tz }) {
     const budget = slotBudgetKwh(targetKw);
     if (budget === null) return null;
     // null/undefined mean "not published" — never coerced to 0, which would
@@ -61,7 +67,7 @@ export function slotStatus({ targetKw, usedKwh, allowedW, now = new Date() }) {
     const { start, end } = slotWindow(now);
     const allowed = allowedW == null ? NaN : Number(allowedW);
     return {
-        label: `${hhmm(start)}–${hhmm(end)}`,
+        label: `${hhmm(start, tz)}–${hhmm(end, tz)}`,
         usedKwh: used,
         budgetKwh: budget,
         fraction: Math.max(0, Math.min(1, used / budget)),

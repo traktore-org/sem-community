@@ -66,7 +66,6 @@ const SOLAR_IDS = ['monthly_solar_yield_energy', 'yearly_solar_yield_energy', 'p
                    'lifetime_ev_sessions', 'forecast_tomorrow_kwh', 'forecast_source', 'forecast_trust_d1', 'forecast_trust_d2',
                    'pv_performance_vs_forecast', 'battery_dynamic_floor_pct', 'battery_soc'];
 const flowId = (src, sink) => `${S}flow_${src}_to_${sink}_energy`;
-const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** (#1321) The Insights tab is remembered per user, like the Plan range. */
 export const INSIGHTS_TAB_KEY = 'sem-next-insights-tab';
@@ -157,7 +156,8 @@ class SEMNextInsightsCard extends SEMNextBase {
         // Ask for history only when the period, the tab, the day or the set of
         // entities changed; the setter runs on every state change.
         const need = this._needs();
-        const key = [this._period, this._tab, ymd(new Date()), need.total.join(','), need.mean.join(',')].join('|');
+        // (#1467) the home's day: a new day on the home's calendar asks again
+        const key = [this._period, this._tab, zonedYmd(Date.now(), hass.config?.time_zone), need.total.join(','), need.mean.join(',')].join('|');
         if (key !== this._needKey) { this._needKey = key; this._load(); }
     }
     get hass() { return this._hass; }
@@ -512,8 +512,9 @@ class SEMNextInsightsCard extends SEMNextBase {
     }
     async _loadSessions(cid) {
         if (!this._hass?.callWS) return;
-        const now = new Date();
-        this._sess = { ...this._sess, [cid]: { rows: [], loading: true, month: this._sess[cid]?.month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}` } };
+        // (#1467) the home's month: session rows start on the home's clock
+        const month = this._sess[cid]?.month || zonedYmd(Date.now(), this._hass?.config?.time_zone).slice(0, 7);
+        this._sess = { ...this._sess, [cid]: { rows: [], loading: true, month } };
         let rows = [];
         try {
             const res = await this._hass.callWS({ type: 'solar_energy_management/session_history', charger_id: cid });
@@ -534,12 +535,11 @@ class SEMNextInsightsCard extends SEMNextBase {
     _sessionsCard() {
         const cid = this._sessCid;
         const st = this._sess[cid] || { rows: [], loading: true };
-        const now = new Date();
-        const month = st.month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const month = st.month || zonedYmd(Date.now(), this._hass?.config?.time_zone).slice(0, 7);
         const rows = rowsForMonth(st.rows, month);
         const tot = monthTotals(rows);
         const months = new Set((st.rows || []).map(sessionMonth).filter(Boolean));
-        const label = (() => { try { return new Date(`${month}-15T12:00:00`).toLocaleDateString(this._hass?.language || 'en', { month: 'long', year: 'numeric' }); } catch (_e) { return month; } })();
+        const label = (() => { try { return new Date(`${month}-15T12:00:00Z`).toLocaleDateString(this._hass?.language || 'en', { month: 'long', year: 'numeric', timeZone: 'UTC' }); } catch (_e) { return month; } })();
         const setMonth = (d) => { this._sess = { ...this._sess, [cid]: { ...st, month: shiftMonth(month, d) } }; };
         const extra = this._chargers.length > 1 ? this._seg(this._chargers.map((c) => ({ key: c, label: this._chargerName(c) })), cid, (k) => { this._sessCid = k; }, { small: true }) : nothing;
         const body = st.loading ? this._hint('next_loading')

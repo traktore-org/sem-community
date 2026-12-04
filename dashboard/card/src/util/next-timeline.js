@@ -9,6 +9,8 @@
  */
 
 import { fmtNum } from './next-number.js';
+import { hhmmIn } from './next-time.js';
+import { nextZonedClock } from './time-zone.js';
 
 export const LANE_COLORS = {
     sun: 'var(--energy-solar-color, #ff9800)', price: 'var(--energy-grid-return-color, #8353d1)',
@@ -17,15 +19,15 @@ export const LANE_COLORS = {
 };
 
 const HOUR_MS = 3600e3;
+const QUARTER_MS = 900e3;
 
-/** 'HH:MM' on the day of `ref` (a Date), the next day when it is already past. */
-export function nextClock(hhmm, ref) {
-    const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
-    if (!m) return null;
-    const d = new Date(ref.getTime());
-    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
-    if (d.getTime() <= ref.getTime()) d.setDate(d.getDate() + 1);
-    return d;
+/**
+ * 'HH:MM' on the day of `ref` (a Date), the next day when it is already past.
+ * (#1467) On the home's clock and calendar (`tz`), as the card shows times.
+ */
+export function nextClock(hhmm, ref, tz) {
+    const t = nextZonedClock(hhmm, ref.getTime(), tz);
+    return t === null ? null : new Date(t);
 }
 
 function frac(ms, start, span) {
@@ -35,7 +37,9 @@ function frac(ms, start, span) {
 /**
  * laneModel({ now: Date, plan: attributes, chargers: [{id, name}],
  *             loads: [{id, name}], nightStart: 'HH:MM', nightEnd: 'HH:MM',
- *             forecastTomorrowKwh, forecastTodayKwh, hours })
+ *             forecastTomorrowKwh, forecastTodayKwh, hours, tz })
+ * `tz` is the home's zone (hass.config.time_zone): the clock times and the
+ * hour ticks are the home's.
  */
 export function laneModel(o) {
     const now = o.now instanceof Date ? o.now : new Date(o.now || Date.now());
@@ -49,19 +53,19 @@ export function laneModel(o) {
         return ce > cs ? [frac(cs, start, span), frac(ce, start, span)] : null;
     };
 
-    // Hour ticks on whole hours, every 3 h.
+    // Hour ticks on the home's whole hours, every 3 h (#1467). Every zone's
+    // offset is whole quarter hours, so its whole hours fall on a quarter hour.
     const ticks = [];
-    const first = new Date(start); first.setMinutes(0, 0, 0);
-    for (let t = first.getTime() + HOUR_MS; t <= end; t += HOUR_MS) {
-        const d = new Date(t);
-        if (d.getHours() % 3 === 0) ticks.push({ x: frac(t, start, span), label: String(d.getHours()).padStart(2, '0') + ':00' });
+    for (let t = Math.floor(start / QUARTER_MS) * QUARTER_MS + QUARTER_MS; t <= end; t += QUARTER_MS) {
+        const label = hhmmIn(t, o.tz);
+        if (label.endsWith(':00') && Number(label.slice(0, 2)) % 3 === 0) ticks.push({ x: frac(t, start, span), label });
     }
 
     // Sun: the next daylight span from the night window (end = sunrise or
     // the morning cap, start = sunset + the user's offset).
     let sun = null;
-    const sunUp = nextClock(o.nightEnd, now);
-    const sunDown = nextClock(o.nightStart, now);
+    const sunUp = nextClock(o.nightEnd, now, o.tz);
+    const sunDown = nextClock(o.nightStart, now, o.tz);
     if (sunUp && sunDown) {
         let up = sunUp.getTime(), down = sunDown.getTime();
         if (down < up) up = start;          // daylight now: the sun is up until nightStart

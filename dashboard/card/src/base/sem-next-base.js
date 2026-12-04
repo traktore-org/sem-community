@@ -615,7 +615,9 @@ export class SEMNextBase extends SEMLitBase {
     }
     _weekdayOf() {
         const lang = this._hass?.language || 'en', tz = this._hass?.config?.time_zone;
-        return (ms) => { try { return new Date(ms).toLocaleDateString(lang, { weekday: 'short', timeZone: tz || undefined }); } catch (e) { return ''; } };
+        // (#1467) a zone Intl does not know falls back to the browser's, as hhmmIn does
+        const name = (ms, timeZone) => new Date(ms).toLocaleDateString(lang, { weekday: 'short', timeZone });
+        return (ms) => { try { return name(ms, tz || undefined); } catch (e) { try { return name(ms, undefined); } catch (_e) { return ''; } } };
     }
     /** 12 s · 4 min · 2 h */
     _ago(iso, nowMs = Date.now()) {

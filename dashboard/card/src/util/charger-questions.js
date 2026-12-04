@@ -9,6 +9,7 @@
 
 import { strategyWords } from './next-strategy-reason.js';
 import { targetModel } from './next-devices.js';
+import { nextZonedClock } from './time-zone.js';
 
 /** The text keys every card uses for the charger's settings. */
 export const CHARGER_TEXT = {
@@ -26,14 +27,18 @@ export const CHARGE_MODES = ['sun', 'sun_tariff', 'now', 'off'];
 /** (#1381) The ends a Now can have: the plan's next block, a time, full. */
 export const NOW_ENDS = ['block', 'time', 'full'];
 
-/** (#1381) Minutes from `now` to a "HH:MM" today or, if past, tomorrow. */
-export function minutesUntil(hhmm, now = new Date()) {
-    const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
-    if (!m) return null;
-    const at = new Date(now);
-    at.setHours(Number(m[1]), Number(m[2]), 0, 0);
-    if (at <= now) at.setDate(at.getDate() + 1);
-    return Math.max(1, Math.min(1440, Math.round((at - now) / 60000)));
+/**
+ * (#1381) Minutes from `now` to a "HH:MM" today or, if past, tomorrow.
+ * (#1467) The time is on the home's clock (`tz`, hass.config.time_zone), as
+ * the card shows it: a phone in another zone ends the charge at the home's
+ * 07:00, not its own.
+ */
+export function minutesUntil(hhmm, now = Date.now(), tz) {
+    const nowMs = now instanceof Date ? now.getTime() : Number(now);
+    const at = nextZonedClock(hhmm, nowMs, tz);
+    if (at === null) return null;
+    // up, not to the nearest: at 21:30:40, 07:00 rounded is 06:59:40 and the card then says "until 06:59"
+    return Math.max(1, Math.min(1440, Math.ceil((at - nowMs) / 60000)));
 }
 
 /** The text key of a charge mode's name. */
