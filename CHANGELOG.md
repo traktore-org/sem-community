@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > prose-paragraph style they were written in.
 
 # [Unreleased]
+- 🐛 **Keep the battery full: an empty battery no longer turns grid charging on** (#1439). A night charge that starts later still raises the reserve.
 
 # [2.4.0-beta.2] — 03.12.2026
 - 🚀 **Plan: today's sun shows what was made so far, and the day's total by evening** (#1458). Without a forecast, only the made figure.

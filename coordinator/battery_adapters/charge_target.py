@@ -346,6 +346,17 @@ class ChargeTargetHold:
         age = self._wall() - t.landed_at
         return not 0.0 <= age < self.LANDED_KEEP_S
 
+    async def in_force(self, entity_id: str) -> Optional[float]:
+        """(#1439 r2) The highest value SEM wrote to this number in the hold
+        that stands now, or None when SEM holds none there. A running select
+        charge only ever raises its target, so this is the one in force."""
+        async with self._lock:
+            await self._adopt()
+            t = self._targets.get(str(entity_id or ""))
+            if t is None or not t.held or not t.sent:
+                return None
+            return max(t.sent)
+
     def readable(self, entity_id: str) -> bool:
         """(#1377) Does the number give a value now? ``write`` writes none
         that does not: the old value could not be put back."""

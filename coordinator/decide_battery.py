@@ -617,8 +617,9 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     (``view.keep_full_by_charge``: the switch, little sun coming, no cap, a
     target number) AND the house verdict holds the pack (a cheap hour). The
     level: the night charge's target once it reached it, else the charge
-    level now, rounded down to ``KEEP_FULL_STEP``, never under the reserve.
-    No reading, no hold: an unknown level must not set a reserve."""
+    level now, rounded down to ``KEEP_FULL_STEP``. A level at or under the
+    reserve is no hold: there is nothing to keep. No reading, no hold: an
+    unknown level must not set a reserve."""
     if not getattr(view, "keep_full_by_charge", False):
         return None
     _hv = (getattr(view, "sink_verdicts", None) or {}).get("house")
@@ -635,14 +636,19 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     # buy. The night charge's target counts once the pack is there.
     soc = float(soc)
     target = math.floor(soc / KEEP_FULL_STEP) * KEEP_FULL_STEP
-    if soc >= float(reserve):
-        target = max(target, float(reserve))
     sched = view.scheduler_decision
     _st = getattr(sched, "state", None) if sched is not None else None
     _goal = float(getattr(sched, "target_soc", 0.0) or 0.0) if sched is not None else 0.0
     if getattr(_st, "value", _st) == "target_reached" and _goal <= soc:
         target = max(target, _goal)
     target = min(100.0, max(0.0, target))
+    if target <= float(reserve):
+        # (#1439 r2, class 204) Nothing above the reserve to keep: the
+        # reserve keeps the pack already. A hold "at 0 %" wrote the reserve
+        # it had and turned the grid charge switch on — a grid charge
+        # permit for nothing, put back only at the first dear hour. A level
+        # under the reserve would have lowered the user's reserve.
+        return None
     return BatteryDecision(
         battery_id=rt.battery_id,
         intent=BatteryIntent.FORCE_CHARGE,
