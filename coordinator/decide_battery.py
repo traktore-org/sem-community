@@ -642,13 +642,25 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
     if getattr(_st, "value", _st) == "target_reached" and _goal <= soc:
         target = max(target, _goal)
     target = min(100.0, max(0.0, target))
-    if target <= float(reserve):
-        # (#1439 r2, class 204) Nothing above the reserve to keep: the
-        # reserve keeps the pack already. A hold "at 0 %" wrote the reserve
-        # it had and turned the grid charge switch on — a grid charge
-        # permit for nothing, put back only at the first dear hour. A level
-        # under the reserve would have lowered the user's reserve.
-        return None
+    # (#1439 r2, class 204) Nothing above the reserve to keep: the pack's
+    # own reserve keeps it already. A hold "at 0 %" wrote the reserve it
+    # had and turned the grid charge switch on — a grid charge permit for
+    # nothing, put back only at the first dear hour. A level under the
+    # reserve lowered the user's reserve. The reserve is the battery's own
+    # number (the value SEM puts back); SEM's setting stands in when that
+    # is not known.
+    _own = getattr(view, "keep_full_floor_pct", None)
+    floor = (float(_own) if isinstance(_own, (int, float))
+             and not isinstance(_own, bool) else float(reserve))
+    if target <= floor:
+        # A hold that stands is kept while the pack is above the reserve:
+        # a level that wobbles across one step must not stop and start it
+        # (each flip is three cloud writes). The select path writes no
+        # lower target, so the reserve in force stays.
+        if not (getattr(view, "sem_forced_charge", None) is True
+                and soc > floor):
+            return None
+        target = floor
     return BatteryDecision(
         battery_id=rt.battery_id,
         intent=BatteryIntent.FORCE_CHARGE,

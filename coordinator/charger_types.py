@@ -563,6 +563,11 @@ class BatteryView:
     #: charge's own settings: the switch is on, little sun is coming, SEM
     #: cannot cap it, and its charge sets a target number. False = as before.
     keep_full_by_charge: bool = False
+    #: (#1439 r2) The battery's own reserve on the number that hold writes
+    #: (the user's value; SEM's saved one while SEM holds it), in percent.
+    #: A level at or under it is no hold. None: not kept that way, or not
+    #: known — SEM's reserve stands in.
+    keep_full_floor_pct: Optional[float] = None
     #: (#1066) What SEM knows about a forced charge / discharge on this
     #: battery, one per direction (:func:`decide_battery.forced_ops`):
     #: ``None`` — unknown (a fresh adapter; one from a prior instance may
