@@ -133,10 +133,16 @@ class ForcedChargeRecord:
             await self._load()
             if not self._names(battery_id):
                 return
-            if self._hold.get(battery_id) is bool(is_hold):
+            was = self._hold.get(battery_id)
+            if was is bool(is_hold):
                 return
             self._hold[battery_id] = bool(is_hold)
-            await self._save()
+            if not await self._save():
+                # (review) not on disk: the next note tries again
+                if was is None:
+                    self._hold.pop(battery_id, None)
+                else:
+                    self._hold[battery_id] = was
 
     async def kind_of(self, battery_id: str) -> "bool | None":
         """(#1465) The kind saved for this battery's running charge: True
@@ -404,9 +410,9 @@ class ForcedChargeRecord:
                           and not isinstance(r[2], bool)}
 
     async def _save(self) -> bool:
+        self._drop_kinds()          # (#1465) never outlives the names
         if self._store is None:
             return True
-        self._drop_kinds()          # (#1465) never outlives the names
         try:
             record: dict = {"running": self.snapshot()}
             if self._hold:

@@ -77,6 +77,7 @@ class TestRestartInTheNightBlock:
         await _cycle(_adapter(hass, rec, hold), hass, "cheap", sched=nn,
                      cfg=manual)
         assert hass.settings() == ("autonomous", "on", "100")
+        assert _saved(rec)["hold"] == {"b1": False}
         b = _adapter(hass, rec, hold)                    # HA restarts
         d = await _cycle(b, hass, "cheap", sched=nn)     # back to Auto
         assert d.intent is not BatteryIntent.FORCE_CHARGE
@@ -142,6 +143,47 @@ class TestRestartInTheHold:
         assert hass.settings() == ("autonomous", "on", "40")
 
 
+class TestBeforeTheWrite:
+    async def test_another_charge_is_on_disk_before_its_write(self):
+        """Review: the hold runs (True on disk) and the night block opens.
+        "Another charge" is saved before the write that raises the reserve,
+        so a restart before it lands never reads a running hold."""
+        rec, hold = _Store(), _Store()
+        hass = _powerwall("43")
+        a = _adapter(hass, rec, hold)
+        await _cycle(a, hass, "cheap", sched=_scheduled(), gate=LATER_BLOCK)
+        assert _saved(rec)["hold"] == {"b1": True}
+        seen = []
+        start = a.command_force_charge
+
+        async def _spy(*args, **kw):
+            seen.append(_saved(rec).get("hold"))
+            return await start(*args, **kw)
+
+        a.command_force_charge = _spy
+        await _cycle(a, hass, "cheap", sched=_scheduled(), gate=OPEN_BLOCK)
+        assert seen == [{"b1": False}]
+        assert hass.read(RESERVE) == "100"
+        assert a._charge_is_hold is False
+
+    async def test_watch_only_saves_no_kind(self):
+        from custom_components.solar_energy_management.coordinator.actuate_battery import (
+            actuate_battery,
+        )
+        from custom_components.solar_energy_management.coordinator.charger_types import (
+            BatteryDecision,
+        )
+        rec, hold = _Store(), _Store()
+        hass = _powerwall("43")
+        a = _adapter(hass, rec, hold)
+        d = BatteryDecision(battery_id="b1", intent=BatteryIntent.FORCE_CHARGE,
+                            target_soc=100.0, charge_power_w=5000.0,
+                            duration_min=60, reason="plan")
+        await actuate_battery(d, a, observer=True)
+        assert rec.raw is None
+        assert not hass.calls
+
+
 class TestTheRecord:
     async def test_the_kind_round_trips(self):
         store = _Store()
@@ -191,6 +233,34 @@ class TestTheRecord:
         for _ in range(3):
             await r.note_kind("b1", True)
         assert store.saves == n + 1
+
+    async def test_a_failed_save_is_tried_again(self):
+        class _Flaky(_Store):
+            fail = False
+
+            async def async_save(self, data):
+                if self.fail:
+                    raise OSError("disk")
+                await super().async_save(data)
+
+        store = _Flaky()
+        r = ForcedChargeRecord(store)
+        assert await r.started("select.mode", "b1")
+        await r.note_kind("b1", True)
+        store.fail = True
+        await r.note_kind("b1", False)
+        assert await r.kind_of("b1") is True             # as on disk
+        store.fail = False
+        await r.note_kind("b1", False)
+        assert await ForcedChargeRecord(store).kind_of("b1") is False
+
+    async def test_no_store_drops_the_kind_with_the_name(self):
+        r = ForcedChargeRecord()
+        assert await r.started("select.mode", "b1")
+        await r.note_kind("b1", True)
+        await r.stopped("select.mode")
+        assert await r.started("select.mode", "b1")
+        assert await r.kind_of("b1") is None
 
     async def test_a_damaged_kind_is_not_known(self):
         store = _Store()

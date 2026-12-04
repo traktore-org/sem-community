@@ -297,9 +297,15 @@ async def _note_hold_or_charge(adapter, decision) -> None:
             is BatteryIntent.FORCE_CHARGE):
         is_hold = decision.reason_code == RC.BATTERY_KEEP_FULL
         _set(adapter, "_charge_is_hold", is_hold)
-        from .battery_adapters.base import BatteryControlAdapter
-        if isinstance(adapter, BatteryControlAdapter):   # never raises
-            await adapter.async_note_charge_kind(is_hold)
+        await _save_charge_kind(adapter, is_hold)
+
+
+async def _save_charge_kind(adapter, is_hold: bool) -> None:
+    """(#1465) The kind on disk, beside SEM's record of the charge. Never
+    raises; saves only while the record names the battery, on a change."""
+    from .battery_adapters.base import BatteryControlAdapter
+    if isinstance(adapter, BatteryControlAdapter):
+        await adapter.async_note_charge_kind(is_hold)
 
 
 def _note_forced_op(adapter, attr: str, ret, landed_intent, value: bool) -> None:
@@ -798,6 +804,12 @@ async def _dispatch_battery(
             _would(decision, value_w=decision.charge_power_w,
                    sent=BatteryIntent.FORCE_CHARGE)
             return
+        if decision.reason_code != RC.BATTERY_KEEP_FULL:
+            # (#1465 review) Not the hold: "another charge" is on disk
+            # before the write that raises the target, so a restart before
+            # it lands never reads a running hold. Memory keeps what runs
+            # until it lands; a first start has no name yet and saves none.
+            await _save_charge_kind(adapter, False)
         error_before = getattr(adapter, "last_error", None)
         ret = await adapter.command_force_charge(
             decision.target_soc,
