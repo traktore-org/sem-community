@@ -180,10 +180,13 @@ class ChargeTargetHold:
             grows = not any(abs(value - v) < 0.5 for v in new.sent)
             if grows:
                 new.sent = [*new.sent, value]
+            # (#1439 r2) the value in force. Saved with the next new value,
+            # not on its own: two packs asking 100 and 60 would save every
+            # cycle (#1180 review). A record a step behind costs at most one
+            # write of a value the number holds already, after a restart.
             was_last = new.last
-            moved = was_last is None or abs(value - was_last) >= 0.5
-            new.last = value                            # (#1439 r2)
-            if new is not t or grows or moved:
+            new.last = value
+            if new is not t or grows:
                 # saved BEFORE the write: the record must describe a number
                 # that may already carry SEM's value (#949). No record, no
                 # write — the next lifetime would take SEM's value for the
