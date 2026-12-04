@@ -154,13 +154,18 @@ export function diffCumulative(values) {
  *
  * (#1464) A row that starts inside the window counts once, in the bucket
  * that holds its middle (its period is the one fetchPeriodFor asked for), so
- * a day row is in its own month.
+ * a day row is in its own month. A counter's hour row that ends past the
+ * window is left out: its last state is the next day's.
  */
 export function bucketValues(points, buckets, kind = 'total') {
     const n = buckets.starts.length;
     // a middle right on a bucket edge (an hour row in a :30 zone) stays in
     // the earlier bucket, where the row starts
-    const half = Math.max(0, (HALF_ROW[fetchPeriodFor(buckets, kind)] || 0) - 1);
+    const rowPeriod = fetchPeriodFor(buckets, kind);
+    const half = Math.max(0, (HALF_ROW[rowPeriod] || 0) - 1);
+    // a counter's hour row is read at its end: one that ends past the window
+    // (the last hour in a :30 or :45 zone) holds the next day after the reset
+    const readAtEnd = kind === 'total' && rowPeriod === 'hour' ? HOUR : 0;
     const endMs = buckets.spanEnd instanceof Date ? buckets.spanEnd.getTime() : Number(buckets.spanEnd);
     const sums = new Array(n).fill(null), counts = new Array(n).fill(0);
     const rows = (points || [])
@@ -177,9 +182,9 @@ export function bucketValues(points, buckets, kind = 'total') {
     rows.forEach((r, i) => {
         const v = Number(vals[i]);
         if (!Number.isFinite(v)) return;
-        // a row that starts inside the window always counts: one that ends
-        // past it (a :45 zone's last hour) stays in the last bucket
-        if (bucketIndex(r.t, buckets.starts, endMs) < 0) return;
+        // a row that starts inside the window counts: a mean that ends past
+        // it (a :45 zone's last hour) stays in the last bucket
+        if (bucketIndex(r.t, buckets.starts, endMs) < 0 || r.t + readAtEnd > endMs) return;
         const idx = bucketIndex(Math.min(r.t + half, endMs - 1), buckets.starts, endMs);
         if (idx < 0) return;
         sums[idx] = (sums[idx] || 0) + v;

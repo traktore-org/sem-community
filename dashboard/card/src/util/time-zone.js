@@ -28,8 +28,9 @@ export function startOfDayInHaTz(now, haTz) {
     return new Date(zonedDayStart(y, m, d, haTz));
 }
 
+const _offsetFmt = new Map();   // one formatter per zone ('' = the browser's)
+
 /** Minutes the zone is ahead of UTC at `ms` (DST-aware via Intl); the browser's zone when `tz` is unset or unknown. */
-const _offsetFmt = new Map();
 export function zoneOffsetMin(ms, tz) {
     try {
         const key = tz || '';

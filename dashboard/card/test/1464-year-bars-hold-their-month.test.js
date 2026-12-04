@@ -180,6 +180,25 @@ test('hour rows start on UTC hours: in :30 and :45 zones every row counts once a
     }
 });
 
+test('a counter\'s hour rows: yesterday never takes energy counted after its midnight', () => {
+    // a daily counter that resets at the home's midnight; each hour row's state is read at its end
+    for (const tz of ['Europe/Paris', 'Asia/Kolkata', 'Australia/Adelaide', 'Asia/Kathmandu']) {
+        const now = new Date(midnight(2026, 12, 4, tz) + 2 * 3600e3);
+        const day = bucketsFor('yesterday', now, { tz });
+        const d0 = day.start.getTime(), d1 = day.end.getTime();
+        const rows = [];
+        for (let t = Math.ceil(d0 / 3600e3) * 3600e3; t < d1; t += 3600e3) rows.push({ start: t, end: t + 3600e3 });
+        // 1 kW all of yesterday, then a car at 11 kW from midnight
+        const kwh = (end) => (end <= d1 ? (end - d0) / 3600e3 : 11 * (end - d1) / 3600e3);
+        const v = bucketValues(rows.map((r) => ({ start: r.start, state: kwh(r.end) })), day, 'total');
+        const lastEnd = Math.max(...rows.map((r) => r.end).filter((e) => e <= d1));
+        assert.ok(Math.abs(sum(v) - (lastEnd - d0) / 3600e3) < 1e-9, `${tz}: yesterday ${sum(v)} kWh`);
+        // an idle day: nothing, whatever the car does after midnight
+        const idle = bucketValues(rows.map((r) => ({ start: r.start, state: r.end <= d1 ? 0 : kwh(r.end) })), day, 'total');
+        assert.equal(sum(idle), 0, tz);
+    }
+});
+
 test('the Insights card names the home\'s day on hover and picks sessions by the home\'s dates', () => {
     const tz = FAR;
     const el = mount('sem-next-insights-card', { 'switch.sem_observer_mode': S('off') });
