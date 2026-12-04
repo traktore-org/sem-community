@@ -2593,7 +2593,8 @@
     "next_view_flow": "Tok",
     "battery_keep_full": "Držet baterii plnou do konce levných hodin",
     "battery_day_charge": "Nabíjet baterii v levných denních hodinách",
-    "why_reason_battery_keep_full": "Proud ze sítě je levný a přijde málo slunce, proto baterie zůstane plná do konce levných hodin."
+    "why_reason_battery_keep_full": "Proud ze sítě je levný a přijde málo slunce, proto baterie zůstane plná do konce levných hodin.",
+    "next_sun_by_evening": "{kwh} kWh do večera"
   },
   "da": {
     "/year": "/år",
@@ -5189,7 +5190,8 @@
     "next_view_flow": "Flow",
     "battery_keep_full": "Hold batteriet fuldt til de billige timer slutter",
     "battery_day_charge": "Oplad batteriet i billige timer om dagen",
-    "why_reason_battery_keep_full": "Strøm fra nettet er billig, og der kommer lidt sol, så batteriet forbliver fuldt til de billige timer slutter."
+    "why_reason_battery_keep_full": "Strøm fra nettet er billig, og der kommer lidt sol, så batteriet forbliver fuldt til de billige timer slutter.",
+    "next_sun_by_evening": "{kwh} kWh i aften"
   },
   "de": {
     "/year": "/Jahr",
@@ -7785,7 +7787,8 @@
     "next_view_flow": "Fluss",
     "battery_keep_full": "Batterie bis zum Ende der günstigen Stunden voll halten",
     "battery_day_charge": "Batterie in günstigen Tagesstunden laden",
-    "why_reason_battery_keep_full": "Netzstrom ist günstig und es kommt wenig Sonne, darum bleibt die Batterie bis zum Ende der günstigen Stunden voll."
+    "why_reason_battery_keep_full": "Netzstrom ist günstig und es kommt wenig Sonne, darum bleibt die Batterie bis zum Ende der günstigen Stunden voll.",
+    "next_sun_by_evening": "{kwh} kWh bis abends"
   },
   "en": {
     "/year": "/year",
@@ -10381,7 +10384,8 @@
     "next_view_flow": "Flow",
     "battery_keep_full": "Keep the battery full until cheap hours end",
     "battery_day_charge": "Charge the battery in cheap day hours",
-    "why_reason_battery_keep_full": "Grid power is cheap and little sun is coming, so the battery stays full until the cheap hours end."
+    "why_reason_battery_keep_full": "Grid power is cheap and little sun is coming, so the battery stays full until the cheap hours end.",
+    "next_sun_by_evening": "{kwh} kWh by evening"
   },
   "es": {
     "/year": "/año",
@@ -12977,7 +12981,8 @@
     "next_view_flow": "Flujo",
     "battery_keep_full": "Mantener la batería llena hasta el final de las horas baratas",
     "battery_day_charge": "Cargar la batería en horas baratas del día",
-    "why_reason_battery_keep_full": "La red es barata ahora y llega poco sol, así que la batería sigue llena hasta el final de las horas baratas."
+    "why_reason_battery_keep_full": "La red es barata ahora y llega poco sol, así que la batería sigue llena hasta el final de las horas baratas.",
+    "next_sun_by_evening": "{kwh} kWh al anochecer"
   },
   "fi": {
     "/year": "/vuosi",
@@ -15573,7 +15578,8 @@
     "next_view_flow": "Virtaus",
     "battery_keep_full": "Pidä akku täynnä halpojen tuntien loppuun",
     "battery_day_charge": "Lataa akku päivän halvoilla tunneilla",
-    "why_reason_battery_keep_full": "Verkkosähkö on halpaa ja aurinkoa tulee vähän, joten akku pysyy täynnä halpojen tuntien loppuun."
+    "why_reason_battery_keep_full": "Verkkosähkö on halpaa ja aurinkoa tulee vähän, joten akku pysyy täynnä halpojen tuntien loppuun.",
+    "next_sun_by_evening": "{kwh} kWh iltaan mennessä"
   },
   "fr": {
     "/year": "/an",
@@ -18169,7 +18175,8 @@
     "next_view_flow": "Flux",
     "battery_keep_full": "Garder la batterie pleine jusqu'à la fin des heures creuses",
     "battery_day_charge": "Charger la batterie aux heures creuses de la journée",
-    "why_reason_battery_keep_full": "Le courant du réseau est bon marché et peu de soleil arrive, donc la batterie reste pleine jusqu'à la fin des heures creuses."
+    "why_reason_battery_keep_full": "Le courant du réseau est bon marché et peu de soleil arrive, donc la batterie reste pleine jusqu'à la fin des heures creuses.",
+    "next_sun_by_evening": "{kwh} kWh ce soir"
   },
   "hu": {
     "/year": "/év",
@@ -20765,7 +20772,8 @@
     "next_view_flow": "Áramlás",
     "battery_keep_full": "Az akkumulátor tele tartása az olcsó órák végéig",
     "battery_day_charge": "Akkumulátor töltése olcsó nappali órákban",
-    "why_reason_battery_keep_full": "A hálózati áram olcsó, és kevés nap jön, ezért az akkumulátor az olcsó órák végéig tele marad."
+    "why_reason_battery_keep_full": "A hálózati áram olcsó, és kevés nap jön, ezért az akkumulátor az olcsó órák végéig tele marad.",
+    "next_sun_by_evening": "estig {kwh} kWh"
   },
   "it": {
     "/year": "/anno",
@@ -23361,7 +23369,8 @@
     "next_view_flow": "Flusso",
     "battery_keep_full": "Tenere la batteria piena fino alla fine delle ore economiche",
     "battery_day_charge": "Carica la batteria nelle ore economiche del giorno",
-    "why_reason_battery_keep_full": "La corrente di rete costa poco e arriva poco sole, quindi la batteria resta piena fino alla fine delle ore economiche."
+    "why_reason_battery_keep_full": "La corrente di rete costa poco e arriva poco sole, quindi la batteria resta piena fino alla fine delle ore economiche.",
+    "next_sun_by_evening": "{kwh} kWh a sera"
   },
   "nl": {
     "/year": "/jaar",
@@ -25957,7 +25966,8 @@
     "next_view_flow": "Stroom",
     "battery_keep_full": "Batterij vol houden tot de goedkope uren voorbij zijn",
     "battery_day_charge": "Batterij laden in goedkope daguren",
-    "why_reason_battery_keep_full": "Netstroom is goedkoop en er komt weinig zon, dus de batterij blijft vol tot de goedkope uren voorbij zijn."
+    "why_reason_battery_keep_full": "Netstroom is goedkoop en er komt weinig zon, dus de batterij blijft vol tot de goedkope uren voorbij zijn.",
+    "next_sun_by_evening": "{kwh} kWh tegen de avond"
   },
   "no": {
     "/year": "/år",
@@ -28553,7 +28563,8 @@
     "next_view_flow": "Flyt",
     "battery_keep_full": "Hold batteriet fullt til de billige timene er over",
     "battery_day_charge": "Lad batteriet i billige timer på dagtid",
-    "why_reason_battery_keep_full": "Strøm fra nettet er billig og det kommer lite sol, så batteriet holdes fullt til de billige timene er over."
+    "why_reason_battery_keep_full": "Strøm fra nettet er billig og det kommer lite sol, så batteriet holdes fullt til de billige timene er over.",
+    "next_sun_by_evening": "{kwh} kWh i kveld"
   },
   "pl": {
     "/year": "/rok",
@@ -31149,7 +31160,8 @@
     "next_view_flow": "Przepływ",
     "battery_keep_full": "Trzymaj baterię pełną do końca tanich godzin",
     "battery_day_charge": "Ładuj baterię w tanich godzinach w dzień",
-    "why_reason_battery_keep_full": "Prąd z sieci jest tani, a słońca będzie mało, więc bateria zostaje pełna do końca tanich godzin."
+    "why_reason_battery_keep_full": "Prąd z sieci jest tani, a słońca będzie mało, więc bateria zostaje pełna do końca tanich godzin.",
+    "next_sun_by_evening": "do wieczora {kwh} kWh"
   },
   "pt": {
     "/year": "/ano",
@@ -33745,7 +33757,8 @@
     "next_view_flow": "Fluxo",
     "battery_keep_full": "Manter a bateria cheia até ao fim das horas baratas",
     "battery_day_charge": "Carregar a bateria nas horas baratas do dia",
-    "why_reason_battery_keep_full": "A rede está barata e vem pouco sol, por isso a bateria fica cheia até ao fim das horas baratas."
+    "why_reason_battery_keep_full": "A rede está barata e vem pouco sol, por isso a bateria fica cheia até ao fim das horas baratas.",
+    "next_sun_by_evening": "{kwh} kWh ao fim do dia"
   },
   "ro": {
     "/year": "/an",
@@ -36341,7 +36354,8 @@
     "next_view_flow": "Flux",
     "battery_keep_full": "Păstrează bateria plină până la finalul orelor ieftine",
     "battery_day_charge": "Încarcă bateria în orele ieftine din timpul zilei",
-    "why_reason_battery_keep_full": "Curentul din rețea este ieftin și vine puțin soare, deci bateria rămâne plină până la finalul orelor ieftine."
+    "why_reason_battery_keep_full": "Curentul din rețea este ieftin și vine puțin soare, deci bateria rămâne plină până la finalul orelor ieftine.",
+    "next_sun_by_evening": "{kwh} kWh până seara"
   },
   "sv": {
     "/year": "/år",
@@ -38937,7 +38951,8 @@
     "next_view_flow": "Flöde",
     "battery_keep_full": "Håll batteriet fullt tills de billiga timmarna är slut",
     "battery_day_charge": "Ladda batteriet under billiga timmar på dagen",
-    "why_reason_battery_keep_full": "Nätström är billig och lite sol kommer, så batteriet hålls fullt tills de billiga timmarna är slut."
+    "why_reason_battery_keep_full": "Nätström är billig och lite sol kommer, så batteriet hålls fullt tills de billiga timmarna är slut.",
+    "next_sun_by_evening": "{kwh} kWh till kvällen"
   },
   "zh": {
     "/year": "/年",
@@ -41533,6 +41548,7 @@
     "next_view_flow": "流向",
     "battery_keep_full": "在低价时段结束前保持电池满电",
     "battery_day_charge": "在白天低价时段为电池充电",
-    "why_reason_battery_keep_full": "电网电价低且阳光不足，所以电池在低价时段结束前保持满电。"
+    "why_reason_battery_keep_full": "电网电价低且阳光不足，所以电池在低价时段结束前保持满电。",
+    "next_sun_by_evening": "傍晚前 {kwh} kWh"
   }
 }

@@ -43,6 +43,8 @@ export function textWidth(text, font) {
 function chartFont(el) {
     try { return (globalThis.getComputedStyle && el ? getComputedStyle(el).fontFamily : '') || 'Roboto, sans-serif'; } catch (_) { return 'Roboto, sans-serif'; }
 }
+/** (#1458) The inner margin the two sun-row chips keep from the plot's left and right edges. */
+export const SUN_CHIP_MARGIN = 8;
 /** A chart chip's width: its bold text and the padding. */
 function chipWidth(text, el) { return textWidth(String(text), '700 10.5px ' + chartFont(el)) + 16; }
 
@@ -67,7 +69,8 @@ const IDS = ['sensor.sem_energy_plan', 'sensor.sem_forecast_tomorrow_kwh', 'sens
              'sensor.sem_tariff_price_level', 'sensor.sem_controllable_devices_count', 'switch.sem_energy_plan_actuation',
              'sensor.sem_charging_state', 'number.sem_expensive_price_threshold', 'select.sem_battery_mode',
              'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_spendable_kwh', 'switch.sem_battery_may_export', 'sensor.sem_forecast_trust_d1',
-             'sensor.sem_battery_power', 'sensor.sem_solar_power', 'sensor.sem_daily_solar_energy'];
+             'sensor.sem_battery_power', 'sensor.sem_solar_power', 'sensor.sem_daily_solar_energy',
+             'sensor.sem_forecast_remaining_today_kwh'];
 const SHOWN_ROWS = 6;
 const KIND_COLOR = { ev: C.ev, battery_in: C.battery_in, battery_out: C.battery_out, grid: C.grid, load: C.home };
 const KIND_ICON = { ev: 'mdi:car-electric', battery_in: 'mdi:battery-charging', battery_out: 'mdi:home-battery', grid: 'mdi:transmission-tower', load: 'mdi:power-plug' };
@@ -519,6 +522,32 @@ class SEMNextPlanCard extends SEMNextBase {
         return this._num(tomorrow ? 'sensor.sem_forecast_tomorrow_kwh' : 'sensor.sem_forecast_today_kwh');
     }
 
+    /**
+     * (#1458) Today's sun row, as the reporter asked: what was made so far at the left of today's sun,
+     * in Now's own words ("kWh today"), and the day's total (made + the forecast for the rest of
+     * today) at its end. The same two sensors
+     * as Now's "made today" and "still to come today". No forecast for the rest of today: only
+     * the made half, never a total that guesses. The sun done for today, or nothing made known:
+     * null, and the peak chip says what it said before (the made figure, the forecast by its word).
+     * → { left, right, leftX, rightX } (right may be null) or null
+     */
+    _sunTodayChips(d, X) {
+        const made = this._num('sensor.sem_daily_solar_energy');
+        if (made === null) return null;
+        const tz = this._hass?.config?.time_zone, now = +new Date(d.now);
+        const today = d.sun.points.filter((p) => p.kw > 0 && dayOffset((p.s + p.e) / 2, now, tz) === 0);
+        if (!today.length) return null;
+        const rem = this._num('sensor.sem_forecast_remaining_today_kwh');
+        const madeTxt = this._fmt(made, 1);
+        // the sun is done for today: the made figure is the day's, and the peak chip says it
+        if ((rem !== null && rem < 0.05) || now >= today[today.length - 1].e) return null;
+        return {
+            left: this._tf('next_kwh_today', { kwh: madeTxt }),
+            right: rem === null ? null : this._tf('next_sun_by_evening', { kwh: this._fmt(made + rem, 1) }),
+            leftX: X(today[0].s), rightX: X(today[today.length - 1].e),
+        };
+    }
+
     _svgChip(x, y, text, fill, fg, minX, maxX, avoidX = null) {
         // (#1321) the chip's width from the real text width: a per-letter guess
         // was too narrow for bold digits and ran a chip into the card's edge
@@ -577,8 +606,28 @@ class SEMNextPlanCard extends SEMNextBase {
             }
             const pk = d.sun.peak;
             // (#1458) the chip may take 60 % of the lane, so it can still move off the now line
-            const chip = pk && this._sunChip(d, pk, 0.6 * W);
-            if (chip) parts.push(this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, chip, C.solar, 'var(--sem-on-energy, #10161c)', 0, W, Number.isFinite(d.now) ? X(d.now) : null));
+            const nowX = Number.isFinite(d.now) ? X(d.now) : null;
+            const onSun = 'var(--sem-on-energy, #10161c)';
+            const peakToday = pk && dayOffset((pk.s + pk.e) / 2, +new Date(d.now), this._hass?.config?.time_zone) === 0;
+            const two = peakToday ? this._sunTodayChips(d, X) : null;
+            // (#1458) made so far ends where today's sun starts, the day's total starts where it ends:
+            // the sun hump between them. Two chips that would touch become one at the peak.
+            const lw = two?.left ? chipWidth(two.left, this) : 0, rw = two?.right ? chipWidth(two.right, this) : 0;
+            // both chips keep the same inner margin from the plot's edges (a phone's plot ends at the card)
+            const M = SUN_CHIP_MARGIN;
+            const leftAt = two?.left ? Math.max(M, two.leftX - lw - 4) : 0;
+            const rightAt = two?.right ? Math.min(W - rw - M, two.rightX + 4) : 0;
+            const apart = two?.left && (!two.right || leftAt + lw + 8 <= rightAt);
+            if (apart) {
+                parts.push(this._svgChip(leftAt + lw / 2, sy0 - 24, two.left, C.solar, onSun, 0, W));
+                if (two.right) parts.push(this._svgChip(rightAt + rw / 2, sy0 - 24, two.right, C.solar, onSun, 0, W));
+            } else {
+                const chip = two ? [two.left, two.right].filter(Boolean).join(' · ') : (pk && this._sunChip(d, pk, 0.6 * W));
+                const fit = two && chipWidth(chip, this) > 0.9 * W ? two.left : chip;
+                // the made-and-total chip keeps the same margin; the old peak chip keeps its own place
+                if (fit) parts.push(two ? this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, M, W - M + 2, nowX)
+                    : this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, 0, W, nowX));
+            }
         } else {
             const kwh = this._sunFallbackKwh(d);
             const text = kwh !== null ? this._tf('next_chip_forecast_kwh', { kwh: this._fmt(kwh, 1) }) : this._t('next_sun_none');

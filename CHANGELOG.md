@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 # [2.4.0-beta.2] — 03.12.2026
+- 🚀 **Plan: today's sun shows what was made so far, and the day's total by evening** (#1458). Without a forecast, only the made figure.
 
 - 🐛 **A charger without its own power sensor reads 0 W, not the other chargers' total** (#1462). Its session no longer starts on a sibling's charge.
 - 🐛 **A load you set to Off while it was shed stays off** (#1463). A restore no longer switches it back on.
