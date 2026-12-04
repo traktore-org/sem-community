@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > prose-paragraph style they were written in.
 
 # [Unreleased]
+
+# [2.4.0-beta.3] — 04.12.2026
 - 🐛 **Keep the battery full: an empty battery no longer turns grid charging on** (#1439). A later night charge still ends on time.
 - 🐛 **Keep the battery full: after a restart, a night charge no longer runs on between its planned hours** (#1465).
 - 🐛 **Insights, year view: each month's bar now holds only that month's days** (#1464). Before, the 17th to the 31st went into the next month.
