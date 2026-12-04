@@ -15355,8 +15355,8 @@ def _forced_charge_is_hold(adapter) -> Optional[bool]:
 def _keep_full_floor(coord, adapter, cfg) -> Optional[float]:
     """(#1439 r2) The battery's own reserve on the number the keep-full
     hold writes: the user's value, or the one SEM saved while it holds the
-    number (``ChargeTargetHold.user_value``). Only on a select setup (a
-    Powerwall: the number is its backup reserve); on a switch setup the
+    number (``ChargeTargetHold.user_value``). Only on a select setup (the
+    number is the pack's backup reserve there); on a switch setup the
     number is often an upper limit, so SEM's reserve stands. None when not
     known, and while the switch is off (nothing is read then). Reads
     only."""
