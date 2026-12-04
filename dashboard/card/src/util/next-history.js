@@ -17,7 +17,7 @@
  * midnight: a bucket's last `state` is the counter at the end of it. Per
  * day that is the day's total; per hour the hours are differenced.
  */
-import { startOfDayInHaTz } from './time-zone.js';
+import { zonedDate, zonedDayStart } from './time-zone.js';
 import { fmtNum } from './next-number.js';
 
 export const PERIOD_KEYS = ['day', 'yesterday', 'week', 'month', 'year'];
@@ -25,16 +25,18 @@ const HOUR = 3600e3;
 const CACHE_MS = 5 * 60e3;
 
 const pad = (n) => String(n).padStart(2, '0');
-const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-const addDays = (d, n) => { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; };
+/** (#1464) Half a recorder row, by the row's period: a row counts where its middle is. */
+const HALF_ROW = { hour: HOUR / 2, day: 12 * HOUR, month: 14 * 24 * HOUR };
 
+/** A calendar date's name, read from the date itself, not from any zone. */
+const calendarNoon = (y, m, d) => new Date(Date.UTC(y, m, d, 12));
 function dayName(d, lang) {
-    try { return d.toLocaleDateString(lang || 'en', { weekday: 'short' }); }
-    catch (_e) { return d.toLocaleDateString('en', { weekday: 'short' }); }
+    try { return d.toLocaleDateString(lang || 'en', { weekday: 'short', timeZone: 'UTC' }); }
+    catch (_e) { return d.toLocaleDateString('en', { weekday: 'short', timeZone: 'UTC' }); }
 }
 function monthName(d, lang) {
-    try { return d.toLocaleDateString(lang || 'en', { month: 'short' }); }
-    catch (_e) { return d.toLocaleDateString('en', { month: 'short' }); }
+    try { return d.toLocaleDateString(lang || 'en', { month: 'short', timeZone: 'UTC' }); }
+    catch (_e) { return d.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }); }
 }
 
 /**
@@ -45,53 +47,59 @@ function monthName(d, lang) {
  * `end` stops at now so a fetch never asks for the future; `spanEnd` is the
  * period's real end. `starts` are bucket start times in ms. A label is ''
  * where the axis stays quiet.
+ *
+ * (#1464) Days, weeks, months and the year follow the home's calendar
+ * (`tz`, Home Assistant's zone), as the recorder's day and month rows do. A
+ * browser in another zone gets the same buckets.
  */
 export function bucketsFor(period, now = new Date(), o = {}) {
-    const today0 = startOfDayInHaTz(now, o.tz);
+    const tz = o.tz;
+    const t = zonedDate(now.getTime(), tz);
+    const day = (d, m = t.m, y = t.y) => zonedDayStart(y, m, d, tz);
     const starts = [], labels = [];
     let start, spanEnd, bucket, hi = -1;
     if (period === 'day' || period === 'yesterday') {
-        start = period === 'day' ? today0 : addDays(today0, -1);
-        spanEnd = addDays(start, 1);
+        const d0 = period === 'day' ? t.d : t.d - 1;
+        start = day(d0);
+        spanEnd = day(d0 + 1);
         bucket = 'hour';
         for (let h = 0; h < 24; h++) {
-            starts.push(start.getTime() + h * HOUR);
+            starts.push(start + h * HOUR);
             labels.push(h % 6 === 0 ? pad(h) : '');
         }
-        if (period === 'day') hi = Math.max(0, Math.min(23, Math.floor((now.getTime() - start.getTime()) / HOUR)));
+        if (period === 'day') hi = Math.max(0, Math.min(23, Math.floor((now.getTime() - start) / HOUR)));
     } else if (period === 'week') {
-        const dow = today0.getDay() || 7;
-        start = addDays(today0, -(dow - 1));
-        spanEnd = addDays(start, 7);
+        const d0 = t.d - ((t.dow || 7) - 1);
         bucket = 'day';
         for (let i = 0; i < 7; i++) {
-            const d = addDays(start, i);
-            starts.push(d.getTime());
-            labels.push(dayName(d, o.lang));
-            if (sameDay(d, today0)) hi = i;
+            starts.push(day(d0 + i));
+            labels.push(dayName(calendarNoon(t.y, t.m, d0 + i), o.lang));
         }
+        hi = t.d - d0;
+        start = starts[0];
+        spanEnd = day(d0 + 7);
     } else if (period === 'month') {
-        start = new Date(today0.getTime()); start.setDate(1);
-        spanEnd = new Date(start.getTime()); spanEnd.setMonth(spanEnd.getMonth() + 1);
+        const n = new Date(Date.UTC(t.y, t.m + 1, 0)).getUTCDate();
         bucket = 'day';
-        const n = Math.round((spanEnd.getTime() - start.getTime()) / 864e5);
         for (let i = 0; i < n; i++) {
-            const d = addDays(start, i);
-            starts.push(d.getTime());
+            starts.push(day(i + 1));
             labels.push(i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : '');
-            if (sameDay(d, today0)) hi = i;
         }
+        hi = t.d - 1;
+        start = starts[0];
+        spanEnd = day(1, t.m + 1);
     } else {
-        start = new Date(today0.getTime()); start.setMonth(0, 1);
-        spanEnd = new Date(start.getTime()); spanEnd.setFullYear(spanEnd.getFullYear() + 1);
         bucket = 'month';
         for (let m = 0; m < 12; m++) {
-            const d = new Date(start.getTime()); d.setMonth(m);
-            starts.push(d.getTime());
-            labels.push(monthName(d, o.lang));
-            if (m === today0.getMonth()) hi = m;
+            starts.push(day(1, m));
+            labels.push(monthName(calendarNoon(t.y, m, 1), o.lang));
         }
+        hi = t.m;
+        start = starts[0];
+        spanEnd = day(1, 0, t.y + 1);
     }
+    start = new Date(start);
+    spanEnd = new Date(spanEnd);
     const end = spanEnd.getTime() > now.getTime() ? new Date(now.getTime()) : spanEnd;
     return { period: bucket, start, end, spanEnd, starts, labels, highlightIndex: hi, n: starts.length };
 }
@@ -101,16 +109,20 @@ export function fetchPeriodFor(buckets, kind) {
     return (kind === 'total' || kind === 'daysum') && buckets.period === 'month' ? 'day' : buckets.period;
 }
 
-/** Index of the bucket whose start is nearest to `ts`, or -1 outside the window. */
-export function nearestIndex(ts, starts) {
-    if (!starts.length || !Number.isFinite(ts)) return -1;
-    let best = 0, dist = Math.abs(ts - starts[0]);
-    for (let i = 1; i < starts.length; i++) {
-        const d = Math.abs(ts - starts[i]);
-        if (d < dist) { best = i; dist = d; }
+/**
+ * (#1464) Index of the bucket that holds `ts`, or -1 outside the window.
+ * `starts` rise; the last bucket ends at `endMs`. Never the nearest start:
+ * in a year that put the 17th to the 31st into the next month.
+ */
+export function bucketIndex(ts, starts, endMs) {
+    if (!starts.length || !Number.isFinite(ts) || ts < starts[0] || !(ts < endMs)) return -1;
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= ts) lo = mid;
+        else hi = mid - 1;
     }
-    const step = starts.length > 1 ? starts[1] - starts[0] : HOUR;
-    return dist <= step * 0.75 ? best : -1;
+    return lo;
 }
 
 /**
@@ -139,9 +151,22 @@ export function diffCumulative(values) {
  * a bucket; kind 'daysum' adds up day means (a value that holds one day's
  * amount, like today's forecast: a month is the sum of its days). A bucket
  * nobody wrote is null, so a chart can tell "0" from "not yet".
+ *
+ * (#1464) A row that starts inside the window counts once, in the bucket
+ * that holds its middle (its period is the one fetchPeriodFor asked for), so
+ * a day row is in its own month. A counter's hour row that ends past the
+ * window is left out: its last state is the next day's.
  */
 export function bucketValues(points, buckets, kind = 'total') {
     const n = buckets.starts.length;
+    // a middle right on a bucket edge (an hour row in a :30 zone) stays in
+    // the earlier bucket, where the row starts
+    const rowPeriod = fetchPeriodFor(buckets, kind);
+    const half = Math.max(0, (HALF_ROW[rowPeriod] || 0) - 1);
+    // a counter's hour row is read at its end: one that ends past the window
+    // (the last hour in a :30 or :45 zone) holds the next day after the reset
+    const readAtEnd = kind === 'total' && rowPeriod === 'hour' ? HOUR : 0;
+    const endMs = buckets.spanEnd instanceof Date ? buckets.spanEnd.getTime() : Number(buckets.spanEnd);
     const sums = new Array(n).fill(null), counts = new Array(n).fill(0);
     const rows = (points || [])
         .map((p) => ({ t: typeof p.start === 'number' ? p.start : Date.parse(p.start), p }))
@@ -157,7 +182,10 @@ export function bucketValues(points, buckets, kind = 'total') {
     rows.forEach((r, i) => {
         const v = Number(vals[i]);
         if (!Number.isFinite(v)) return;
-        const idx = nearestIndex(r.t, buckets.starts);
+        // a row that starts inside the window counts: a mean that ends past
+        // it (a :45 zone's last hour) stays in the last bucket
+        if (bucketIndex(r.t, buckets.starts, endMs) < 0 || r.t + readAtEnd > endMs) return;
+        const idx = bucketIndex(Math.min(r.t + half, endMs - 1), buckets.starts, endMs);
         if (idx < 0) return;
         sums[idx] = (sums[idx] || 0) + v;
         counts[idx] += 1;

@@ -9,34 +9,20 @@
 
 import { planIdName, planIdParts } from './plan-ids.js';
 import { battHouseRuns, houseSegments } from './plan-facts.js';
+import { zoneOffsetMin, zonedDate, zonedDayStart } from './time-zone.js';
 
 const HOUR = 3600e3;
 const CELL = 15 * 60e3;
 
 export const RANGES = ['today', 'next', 'tomorrow'];
 
-/** Minutes the zone is ahead of UTC at `ms` (DST-aware via Intl). */
-export function zoneOffsetMin(ms, tz) {
-    try {
-        const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23',
-            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-        const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
-        return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60e3);
-    } catch (e) {
-        return -new Date(ms).getTimezoneOffset();
-    }
-}
+/** Minutes the zone is ahead of UTC at `ms` (one copy, in time-zone.js since #1464). */
+export { zoneOffsetMin };
 
-/** 00:00 of the home's day containing `ms`, plus `days`, as ms. */
+/** The first moment of the home's day containing `ms`, plus `days`, as ms (one rule: time-zone.js, #1464). */
 export function zonedMidnight(ms, tz, days = 0) {
-    const off = zoneOffsetMin(ms, tz);
-    const local = new Date(ms + off * 60e3);
-    let guess = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + days) - off * 60e3;
-    // across a DST change the offset at the target differs: one correction is enough
-    const off2 = zoneOffsetMin(guess, tz);
-    if (off2 !== off) guess += (off - off2) * 60e3;
-    return guess;
+    const t = zonedDate(ms, tz);
+    return zonedDayStart(t.y, t.m, t.d + days, tz);
 }
 
 /** The hour of the day (0–23) at `ms` in the home's zone. */
