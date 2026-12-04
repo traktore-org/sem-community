@@ -8,6 +8,8 @@
  * (ESTIMATED).
  */
 
+import { zonedYmd } from './time-zone.js';
+
 /** One glyph per tag. `negative` prices share the cheap glyph. */
 export const TAG_GLYPH = {
     sunny: '☀️', mixed: '⛅', grey: '☁️', car: '🚗', cheap: '💸', negative: '💸', gap: '⚠️',
@@ -89,14 +91,14 @@ export function monthPeriod(days, month) {
     return spanOf(stored(days).filter(d => d.slice(0, 7) === month));
 }
 
+/** (#1467) `today` is the home's date, 'YYYY-MM-DD': the stored days are the home's days. */
 function isoMinusDays(today, n) {
-    const d = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-    d.setUTCDate(d.getUTCDate() - n);
-    return d.toISOString().slice(0, 10);
+    const [y, m, d] = String(today).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10);
 }
 
-/** A quick period: the stored days of the last N days before today. */
-export function periodOf(days, pick, today = new Date()) {
+/** A quick period: the stored days of the last N days before today (the home's date, 'YYYY-MM-DD'). */
+export function periodOf(days, pick, today = zonedYmd(Date.now())) {
     const n = LAST_N[pick];
     if (!n) return null;
     const from = isoMinusDays(today, n);
@@ -105,7 +107,7 @@ export function periodOf(days, pick, today = new Date()) {
 }
 
 /** The quick period the period equals, or null. */
-export function activePeriod(days, period, today = new Date()) {
+export function activePeriod(days, period, today = zonedYmd(Date.now())) {
     if (!period) return null;
     for (const pick of PERIOD_PICKS) {
         const p = periodOf(days, pick, today);

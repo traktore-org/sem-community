@@ -19,11 +19,9 @@
  * local midnight when ``haTz`` is missing or malformed.
  */
 export function startOfDayInHaTz(now, haTz) {
-    if (!haTz) {
-        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    }
     // (#1464) one rule for a day's start: the offset AT midnight, not at a
-    // probe hours later (on a clock-change day that was an hour off)
+    // probe hours later (on a clock-change day that was an hour off).
+    // (#1467) No zone reads the browser's zone through the same rule.
     const { y, m, d } = zonedDate(now.getTime(), haTz);
     return new Date(zonedDayStart(y, m, d, haTz));
 }
@@ -71,4 +69,34 @@ export function zonedDayStart(y, m, d, tz) {
     const guess = utc - zoneOffsetMin(utc, tz) * 60e3;
     const t = utc - zoneOffsetMin(guess, tz) * 60e3;
     return zonedDate(t, tz).d === new Date(utc).getUTCDate() ? t : guess;
+}
+
+/**
+ * (#1467) The moment the home's clock reads y-m-d hh:mm, as ms (`m` from 0;
+ * overflow rolls as in Date.UTC). A time that comes twice on a clock-change
+ * day is the first one. A time the change skips moves on by the skipped span:
+ * 02:30 on the day the clock jumps from 02:00 to 03:00 is 03:30.
+ */
+export function zonedClock(y, m, d, hh, mm, tz) {
+    const wall = Date.UTC(y, m, d, hh, mm);
+    // the offsets a day either side: one of them is the one in force at that wall time
+    const before = zoneOffsetMin(wall - 864e5, tz), after = zoneOffsetMin(wall + 864e5, tz);
+    const hits = [before, after].map((o) => wall - o * 60e3)
+        .filter((t) => t + zoneOffsetMin(t, tz) * 60e3 === wall);
+    return hits.length ? Math.min(...hits) : wall - before * 60e3;
+}
+
+/**
+ * (#1467) The next moment after `refMs` when the home's clock reads 'HH:MM':
+ * on the home's day of `refMs`, else on its next day. Null when `hhmm` is not
+ * a clock time. A time typed in the card means the home's clock, as every
+ * time the card shows does (#1321) and as the voice command reads one.
+ */
+export function nextZonedClock(hhmm, refMs, tz) {
+    const c = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+    if (!c) return null;
+    const h = Number(c[1]), mi = Number(c[2]);
+    const { y, m, d } = zonedDate(refMs, tz);
+    const today = zonedClock(y, m, d, h, mi, tz);
+    return today > refMs ? today : zonedClock(y, m, d + 1, h, mi, tz);
 }

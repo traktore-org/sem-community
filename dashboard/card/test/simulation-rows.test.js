@@ -19,7 +19,7 @@ const DAYS = [
     D('2026-10-10', ['sunny', 'car', 'negative']),
     D('2026-10-12', ['grey']),
 ];
-const TODAY = new Date(2026, 9, 14);
+const TODAY = '2026-10-14';
 
 test('every tag has its glyph', () => {
     assert.deepEqual(TAG_GLYPH, {

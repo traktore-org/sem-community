@@ -278,6 +278,7 @@ class SEMNextPlanCard extends SEMNextBase {
             forecastTomorrowKwh: this._num('sensor.sem_forecast_tomorrow_kwh'),
             forecastTodayKwh: this._num('sensor.sem_forecast_today_kwh'),
             noteText: (d) => this._noteText(d),
+            tz: this._hass?.config?.time_zone,
         });
     }
 
@@ -518,7 +519,8 @@ class SEMNextPlanCard extends SEMNextBase {
 
     /** The visible day's forecast total, when no hourly forecast exists. */
     _sunFallbackKwh(d) {
-        const tomorrow = this._range === 'tomorrow' || (this._range === 'next' && new Date(d.now).getHours() >= 12);
+        // (#1467) the home's hour, not the browser's
+        const tomorrow = this._range === 'tomorrow' || (this._range === 'next' && Number(this._hhmm(new Date(d.now)).slice(0, 2)) >= 12);
         return this._num(tomorrow ? 'sensor.sem_forecast_tomorrow_kwh' : 'sensor.sem_forecast_today_kwh');
     }
 

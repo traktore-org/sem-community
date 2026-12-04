@@ -525,9 +525,12 @@ def minutes_until_clock(text: str, now: datetime) -> Optional[int]:
     if hour > 23 or minute > 59:
         return None
     end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if end <= now:
-        end += timedelta(days=1)
-    minutes = int(round((end - now).total_seconds() / 60))
+    if end.timestamp() <= now.timestamp():
+        end = (now + timedelta(days=1)).replace(
+            hour=hour, minute=minute, second=0, microsecond=0)
+    # (#1467) real time, not wall clock: across a clock change the same-zone
+    # subtraction is an hour off (the end would be 08:00, not 07:00)
+    minutes = int(round((end.timestamp() - now.timestamp()) / 60))
     return max(1, min(minutes, MAX_OVERRIDE_MINUTES))
 
 
@@ -617,12 +620,14 @@ class ChargeNowUntilIntent(intent.IntentHandler):
                 "Charging now, until the car is full." + _watch_only_note(coordinator))
             return response
         from homeassistant.util import dt as dt_util
-        minutes = minutes_until_clock(until, dt_util.now())
+        now = dt_util.now()
+        minutes = minutes_until_clock(until, now)
         if minutes is None:
             response.async_set_speech("Say a time, such as 7 o'clock, or say full.")
             return response
         coordinator.start_user_now(charger_id, minutes, fixed_end=True)
-        end = (dt_util.now() + timedelta(minutes=minutes)).strftime("%H:%M")
+        # (#1467) through UTC: a wall-clock add says 08:00 across a clock change
+        end = dt_util.as_local(dt_util.as_utc(now) + timedelta(minutes=minutes)).strftime("%H:%M")
         response.response_type = intent.IntentResponseType.ACTION_DONE
         response.async_set_speech(f"Charging now, until {end}." + _watch_only_note(coordinator))
         return response
