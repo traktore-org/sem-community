@@ -75,7 +75,8 @@ The next 24 hours as one timeline.
 - **Per device**: **Skip** and **Charge now** for a car (full power until the
   plan's next block), **Back to plan** while one runs, and **Sell** for the battery.
 - **Expected**: cost, savings, and the battery level at the end of the plan.
-- **Decisions today**: the log with a device filter. **Replan** runs the planner again.
+- **Decisions today**: the log with a device filter. Each charge start has its own
+  row and time. **Replan** runs the planner again.
 
 On a phone the timeline fits the width. It never scrolls sideways.
 
