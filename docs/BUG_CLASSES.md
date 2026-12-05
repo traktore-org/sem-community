@@ -7574,3 +7574,14 @@ Refs #1464 #1467 #1321 #450.
 **Sweep question:** where a clock time or a day becomes a moment, whose zone is it — and is it the zone the screen shows?
 **Left open:** a "Now until" on the day the clock goes back can be 25 hours away; the 24-hour cap ends it an hour early. The override's own cap is 24 hours.
 Refs #1467 #1464 #1321 #1431 #450.
+
+### 215. An estimate decides — a guessed "full" outlives the plug-in that made it — GUARDED
+
+**What happens.** PROD 04.–05.12.2026: SEM stopped a 3.2 kW night charge itself ("target reached"). At the next restart the history scan called that stop a full charge and wrote SOC 100 %. The car stayed plugged in past midnight (so the daily decay never ran), was driven to 15 % and plugged in again. The plan skipped it as full all day, nothing was offered, and the meter could never prove it wrong.
+**Root shape.** A guess stood in for a fact. A power curve cannot tell a car's taper from SEM stepping the current down (a 16→12→8→6 A surplus ramp looks the same) without a car SOC — no rule on the curve, and no stop word in SEM's decision text, closes that.
+**The rule.** "Full" as a decision comes only from this plug-in's own evidence: the car's live taper (`_full_detected`, cleared at unplug, kept across a restart of up to 30 min) or a real SOC reading this plug-in. The restart scan sets ONLY the shown estimate (`taper_curve` and SEM's `taper_detected: false` record keep that estimate honest). A dark sensor leans on the estimate only after a real reading this plug-in (`_resolve_charger_soc`).
+**Where it lives:** `ev_taper_detector.py` `still_full`, `taper_curve`, `async_seed_from_history`, `_sem_said_no_taper`, `get_state`/`restore_state` (**fixed**); `coordinator.py` `_resolve_charger_soc` and the scan's call (**fixed**).
+**Guard:** `tests/test_1470_full_needs_real_evidence.py` — PROD's 04.12 shape after a restart; a seeded 100 % (a real taper curve AND a SEM ramp) never makes the car full in `still_full`, `plan_car_fullness`, `_plan_car_full` or `_resolve_charger_soc`; a live taper this plug-in is full; unplug and replug; a short and a long restart; a car with a sensor unchanged.
+**Sweep question:** does a decision read a value SEM only guessed — and could a curve, a text or a restored number stand in for what the car itself said?
+**Left open:** an unplug and replug inside a restart of under 30 minutes keeps the old plug-in's "full"; the next unplug clears it.
+Refs #1470 #756 #774 #1011 #440.

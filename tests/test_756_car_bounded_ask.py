@@ -31,9 +31,14 @@ from .test_638_shadow_mode import (  # noqa: F401 — fixtures come along
 
 
 def _detector(anchored: bool, since_full: float) -> EVTaperDetector:
+    """(#1470) A car WITH a real SOC reading this plug-in — the case where
+    the anchored deficit still decides "full". A sensorless estimate no
+    longer does (see test_1470_full_needs_real_evidence)."""
     det = EVTaperDetector({"ev_battery_capacity": 52.0})
     det._soc_anchored = anchored
     det._energy_since_full = since_full
+    det._soc_anchor_value = 100.0 - since_full / 52.0 * 100.0
+    det._anchor_kind = "sensor"
     return det
 
 
@@ -192,7 +197,10 @@ class TestEagerPerChargerRestore:
             }},
         })
         assert "keba" in c._ev_taper_detectors
-        assert c._ev_taper_detectors["keba"].still_full is True
+        # (#1470) the estimate comes back warm; "full" does not — a
+        # restored anchor is not this plug-in's evidence.
+        assert c._ev_taper_detectors["keba"]._soc_anchored is True
+        assert c._ev_taper_detectors["keba"].still_full is False
 
     def test_a_warm_detector_is_never_clobbered(self) -> None:
         from custom_components.solar_energy_management.coordinator.coordinator import (

@@ -9794,6 +9794,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         try:
             seed_result = await self._ev_taper_detector.async_seed_from_history(
                 self.hass, ev_power_entity, days=60,
+                # (#1470) SEM's own live verdicts outrank the restart scan
+                session_records=self._storage.get_session_history(),
             )
             if not seed_result:
                 return
@@ -12512,8 +12514,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     return finite_float(st.state)
                 except (ValueError, TypeError):
                     pass
+        # (#1470) a dark sensor may lean on the estimate only when a REAL
+        # reading anchored it in this plug-in. A restored or taper-guessed
+        # anchor is display only: an estimate must not set a car's need.
         det = (getattr(self, "_ev_taper_detectors", {}) or {}).get(cid)
-        if det is not None and getattr(det, "_soc_anchored", False):
+        if (det is not None and getattr(det, "_soc_anchored", False)
+                and getattr(det, "_soc_anchor_value", None) is not None
+                and getattr(det, "anchor_kind", None) == "sensor"):
             return det.get_virtual_soc(None)
         return None
 
