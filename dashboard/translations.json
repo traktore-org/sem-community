@@ -9127,7 +9127,7 @@
     "why_reason_charger_deadline": "The car must be ready in time, so it charges now.",
     "why_reason_charger_top_up": "The car charges from the grid up to its minimum.",
     "why_reason_charger_sun_plus_grid": "The sun is too thin for the car alone. Sun plus grid now costs less than the grid later, so the car charges at its minimum.",
-    "why_reason_charger_no_cheaper_hour": "No later hour is cheaper and the sun will not cover the need, so the car charges now at its minimum.",
+    "why_reason_charger_no_cheaper_hour": "No later hour is cheaper and the sun will not cover it, so the car charges now.",
     "why_reason_charger_no_night": "This mode does not charge at night.",
     "why_reason_charger_peak_pause": "The house is near its power limit, so the car pauses.",
     "why_reason_charger_peak_slow": "The house is near its power limit, so the car charges more slowly.",

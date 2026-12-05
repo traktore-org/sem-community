@@ -1568,6 +1568,8 @@ def _no_cheaper_hour_top_up(view: "ChargerView",
         commanded_amps=(grid.commanded_amps
                         if getattr(view, "departure_floor", False)
                         else min_amps),
+        # CAUSE: no_cheaper_hour_verdict fired — waiting_gains_nothing compared
+        # t.import_now with t.cheapest_later, both read above (not unknown)
         reason=(f"{grid.reason} — no cheaper hour before the deadline: "
                 f"{float(t.import_now):.3f}/kWh now, cheapest later "
                 f"{float(t.cheapest_later):.3f}/kWh"),
