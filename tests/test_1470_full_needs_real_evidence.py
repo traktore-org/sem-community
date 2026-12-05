@@ -9,8 +9,9 @@ again; the anchor survived the unplug, the plan skipped the car as full, and
 nothing was offered — so the meter could never prove it wrong.
 
 Three rules, each pinned here:
-1. The restart scan anchors "full" only on a real taper curve (the live
-   detector's rule) and never over SEM's own "no taper" record.
+1. The restart scan sets ONLY the shown estimate. A power curve cannot tell
+   a car's taper from SEM stepping the current down without a car SOC, so
+   no decision reads what it anchors (pinned in TestASeededAnchorNeverDecides).
 2. Without a real SOC reading this plug-in, only the car's own taper this
    plug-in makes it "full"; an unplug ends that. The carried-over estimate
    stays for the display and the daily decay. With a sensor nothing changes.
@@ -73,7 +74,7 @@ def _real_taper_shape():
     return pts
 
 
-async def _seed(det, points, records=None, veto=None):
+async def _seed(det, points, records=None):
     with patch(
         "custom_components.solar_energy_management.coordinator."
         "recorder_history.read_states",
@@ -81,7 +82,7 @@ async def _seed(det, points, records=None, veto=None):
     ):
         return await det.async_seed_from_history(
             _hass(), "sensor.keba_p30_charging_power", days=60,
-            session_records=records, decision_veto=veto)
+            session_records=records)
 
 
 class TestTheTaperCurve:
@@ -145,20 +146,6 @@ class TestTheRestartScan:
         await _seed(det, _real_taper_shape(), records=[record])
         assert det._last_full_timestamp is None
         assert det.still_full is False
-
-    @pytest.mark.asyncio
-    async def test_sems_own_stop_decision_vetoes_a_taper_shape(self) -> None:
-        """Still plugged in after a restart: no session record yet, but SEM's
-        decision history at the stop says "target reached"."""
-        det = _det()
-        await _seed(det, _real_taper_shape(), veto=AsyncMock(return_value=True))
-        assert det._last_full_timestamp is None
-
-    @pytest.mark.asyncio
-    async def test_the_car_stopping_while_sem_offered_anchors(self) -> None:
-        det = _det()
-        await _seed(det, _real_taper_shape(), veto=AsyncMock(return_value=False))
-        assert det._last_full_timestamp is not None
 
     @pytest.mark.asyncio
     async def test_a_record_that_saw_the_taper_does_not_block_it(self) -> None:
@@ -288,3 +275,48 @@ class TestARestartKeepsThisPlugInsEvidence:
         det2.restore_state(state)
         assert det2.still_full is False
         assert det2.declined_start is False
+
+
+class TestASeededAnchorNeverDecides:
+    """(#1470, second review) Whatever curve or text the restart scan saw,
+    its anchor is display only: the plan books the car and no reader of a
+    decision calls it full. Only a live taper in THIS plug-in is full."""
+
+    @pytest.mark.asyncio
+    async def test_a_seeded_100_never_makes_the_car_full(self) -> None:
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            SEMCoordinator,
+        )
+        det = _det()
+        await _seed(det, _real_taper_shape())   # the scan anchors 100 %
+        assert det._soc_anchored is True and det.estimated_soc == 100.0
+        assert det.still_full is False
+        assert plan_car_fullness(det) is None
+        kwh = SimpleNamespace(
+            config={"ev_chargers": [{"id": "car", "daily_ev_target": 15.0}]},
+            _ev_taper_detectors={"car": det}, _charger_adapters={},
+            _charger_power_w=lambda cid, power: None)
+        assert SEMCoordinator._plan_car_full(kwh, "car", None) is None
+        dark = SimpleNamespace(
+            hass=SimpleNamespace(states=SimpleNamespace(
+                get=lambda eid: SimpleNamespace(state="unavailable"))),
+            _ev_taper_detectors={"car": det})
+        for cfg in ({}, {"vehicle_soc_entity": "sensor.car_soc"}):
+            assert SEMCoordinator._resolve_charger_soc(dark, "car", cfg) is None
+
+    @pytest.mark.asyncio
+    async def test_a_sem_ramp_seeded_as_full_still_decides_nothing(self) -> None:
+        """A 16→12→8→6 A surplus ramp passes the curve rule — and still
+        changes no decision."""
+        ramp = [(0, 0.0), (1, 11.0)] + [(1 + i, 11.0) for i in range(1, 30)]
+        ramp += [(31, 8.3), (33, 5.5), (35, 4.1), (37, 4.1), (39, 0.0)]
+        det = _det()
+        await _seed(det, ramp)
+        assert det.still_full is False
+        assert plan_car_fullness(det) is None
+
+    def test_a_live_taper_this_plug_in_is_full(self) -> None:
+        det = _det()
+        det._full_detected = True
+        assert det.still_full is True
+        assert plan_car_fullness(det) is True

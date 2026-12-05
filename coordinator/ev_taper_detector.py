@@ -1019,7 +1019,6 @@ class EVTaperDetector:
         ev_power_entity: Optional[str],
         days: int = 60,
         session_records: Optional[List[Dict[str, Any]]] = None,
-        decision_veto: Optional[Any] = None,
     ) -> Optional[Dict[str, Any]]:
         """Seed EV intelligence from recorder history on startup.
 
@@ -1149,19 +1148,6 @@ class EVTaperDetector:
 
         # Find last full charge from history
         full_sessions = [s for s in sessions if s["is_full"]]
-        if full_sessions and decision_veto is not None:
-            # (#1470) SEM's own decision at the stop: a stop SEM made
-            # (target reached, peak, pause, …) is not a full car — and when
-            # the decision history cannot tell, the scan does not anchor.
-            kept = []
-            for sess in full_sessions:
-                try:
-                    vetoed = await decision_veto(sess["end"])
-                except Exception:  # noqa: BLE001 — cannot tell = no anchor
-                    vetoed = True
-                if not vetoed:
-                    kept.append(sess)
-            full_sessions = kept
         if full_sessions:
             latest_full = full_sessions[-1]
             latest_full_ts = latest_full["end"].isoformat()
@@ -1410,8 +1396,13 @@ class EVTaperDetector:
         rising again in between, the last one below the taper share of the
         session peak. A flat tail after the last step is allowed — the car
         can sit at its floor for minutes before it stops. Fewer points than
-        that show no curve: no opinion, so no "full". SEM's own decisions at
-        the stop are checked separately (``decision_veto`` in the scan).
+        that show no curve: no opinion, so no "full".
+
+        (#1470) DISPLAY ONLY. A power curve cannot tell a car's taper from
+        SEM stepping the current down (a 16→12→8→6 A surplus ramp passes
+        this too) without a car SOC — so what the restart scan anchors with
+        it only sets the shown estimate. No decision reads it: ``still_full``
+        and ``_resolve_charger_soc`` need this plug-in's own evidence.
 
         ``points`` are (elapsed_minutes, power_w), oldest first, for the last
         charging stretch (up to 20 minutes)."""
