@@ -323,7 +323,13 @@ def _thin_sun_of(host: Any, cid: str, charger_cfg: Any):
     return result if isinstance(result, ThinSun) else None
 
 
-def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
+#: (#1469) Plan block reasons that are NOT a plain grid charge: the sun,
+#: the sun plus the grid (the thin-sun rule's own blocks) and the battery.
+_NOT_GRID_BLOCK = frozenset({"solar", "sun_plus_grid", "from_battery"})
+
+
+def _thin_sun_block_state(plan: Any, cid: str, now: datetime,
+                          grid: bool = False) -> tuple:
     """(#1411) ``(in_block, near, end)`` — is a "spare sun plus grid" block
     of this charger open in the stamped plan right now (and when does it
     end), and is one open or opening within the next slot
@@ -347,7 +353,13 @@ def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
         in_block = near = False
         block_end = None
         for b in plan.get("blocks") or ():
-            if b.get("id") != f"ev:{cid}" or b.get("reason") != "sun_plus_grid":
+            if b.get("id") != f"ev:{cid}":
+                continue
+            if grid:
+                # (#1469) a plain grid block: any reason but sun / battery
+                if b.get("reason") in _NOT_GRID_BLOCK:
+                    continue
+            elif b.get("reason") != "sun_plus_grid":
                 continue
             start = datetime.fromisoformat(str(b.get("start")))
             end = datetime.fromisoformat(str(b.get("end")))
@@ -9231,6 +9243,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             started = _thin_sun_started(self, cid)
             in_block, block_near, _end = _thin_sun_block_state(
                 getattr(self, "_energy_plan_shadow", None), cid, now)
+            # (#1469) the same plan, read for a plain grid block now
+            grid_now, grid_near, _gend = _thin_sun_block_state(
+                getattr(self, "_energy_plan_shadow", None), cid, now,
+                grid=True)
             block_s = _thin_sun_min_block_s(self)
             import_now = tariff_price_at(prov, now)
             cheapest = refs.cheapest_after(now)
@@ -9264,6 +9280,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 sun_mean_w=_thin_sun_sun_mean(self, cid, now),
                 price_blind_share=price_blind_share,
                 min_block_s=block_s,
+                grid_block_now=grid_now,
+                grid_block_near=grid_near,
             )
         except Exception:  # noqa: BLE001 — a rule input must never cost a cycle
             return None

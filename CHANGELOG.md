@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > prose-paragraph style they were written in.
 
 # [Unreleased]
+- 🚀 **Sun + tariff: the car charges now when no later hour is cheaper** (#1469). On one price with little sun it no longer waits for night.
 - 🐛 **Charger "Now until" a time ends at the home's time, not the phone's** (#1467). Voice charging now ends on time on clock-change nights.
 
 # [2.4.0-beta.3] — 04.12.2026

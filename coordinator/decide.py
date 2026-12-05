@@ -53,7 +53,7 @@ from .charger_types import (
 from .energy_reclaim import ev_reclaims_battery_charge
 from .thin_sun import (
     PACK_FEEDS_CAR_BELOW_BUFFER_W, PACK_FEEDS_CAR_W, PACK_GATE_RUN_EXTRA_W,
-    blended_price, thin_sun_verdict,
+    blended_price, no_cheaper_hour_verdict, thin_sun_verdict,
 )
 from .price_view import (  # (#1372) one place judges a price level
     NOT_CHEAP_LEVELS as _NOT_CHEAP_LEVELS,  # noqa: F401 (#994 test)
@@ -1314,7 +1314,9 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
     2. a peak (dear) hour starts no grid charge: the sun answer stands;
     3. a cheap hour tops the "At least" up from the grid (#856), the sun
        winning whenever it offers more;
-    4. a thin sun hour may take the rest from the grid (#1411).
+    4. a thin sun hour may take the rest from the grid (#1411);
+    5. (#1469) help off only: no hour before the deadline is cheaper and
+       the plan booked a grid block now → charge at the minimum now.
     """
     f = view.fleet
     floor = _deadline_floor(view, mode_name, base)
@@ -1354,7 +1356,14 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
                 and solar.intent is ChargerIntent.CHARGE_AT_AMPS):
             return solar
         return grid
-    return _thin_sun_top_up(view, base) or base
+    thin = _thin_sun_top_up(view, base)
+    if thin is not None and thin.intent is not ChargerIntent.IDLE:
+        return thin
+    if mode_name == "solar_plus_cheap":
+        now_charge = _no_cheaper_hour_top_up(view, thin or base)
+        if now_charge is not None:
+            return now_charge
+    return thin or base
 
 
 #: (#1440) The thin-sun rule's "no" → the sentence the charger shows. Asked
@@ -1499,6 +1508,70 @@ def _thin_sun_top_up(view: "ChargerView",
         reason=(f"{grid.reason} — thin sun {_cw(sun_w)}W + grid: "
                 f"{priced}{held}"),
         reason_code=RC.CHARGER_SUN_PLUS_GRID,
+        reason_params={},
+    )
+
+
+def _no_cheaper_hour_top_up(view: "ChargerView",
+                            solar: "ChargerDecision") -> "Optional[ChargerDecision]":
+    """(#1469) Sun + tariff by day, battery help off: the plan booked the
+    car's grid share in a block open NOW because no hour before its
+    deadline is cheaper (``thin_sun.waiting_gains_nothing``). Waiting buys
+    nothing, so charge at the minimum now — the part the forecast sun covers
+    the packer already left to the sun. None, and the caller's answer
+    stands, everywhere else.
+
+    Only lifts an IDLE (sun that charges by itself is never traded for the
+    grid). The top-up is the shared seam (``night_top_up_decision``): plan
+    hold, the floor met and the deadline sizing apply as at night. The hard
+    limits are the thin-sun rule's: the peak limit shedding, the pack
+    feeding the car, the pack free to feed it.
+    """
+    if solar.intent is not ChargerIntent.IDLE:
+        return None
+    t = getattr(view, "thin_sun", None)
+    if t is None:
+        return None
+    f = view.fleet
+    cfg = view.config if isinstance(view.config, dict) else {}
+    min_amps = effective_min_amps(cfg, SolarOnlyMode.MIN_AMPS_FALLBACK)
+    drawing = bool(view.power.charging and view.power.power_w > 100.0)
+    hard = None
+    if (getattr(f, "peak_state", "normal") or "normal") in ("shedding", "emergency"):
+        hard = "peak_limit"
+    elif drawing:
+        _fed_w = float(f.battery_discharge_w or 0.0) - float(f.home_w or 0.0)
+        _below = (getattr(f, "battery_soc_known", True)
+                  and float(f.battery_soc) < float(f.buffer_soc))
+        if _fed_w > (PACK_FEEDS_CAR_BELOW_BUFFER_W if _below else PACK_FEEDS_CAR_W):
+            hard = "battery_pays"
+    sun_w = max(0.0, float(self_consumption_surplus_w(view)))
+    _gate_w = float(getattr(f, "battery_assist_min_surplus_w", 0.0) or 0.0)
+    fires, why = no_cheaper_hour_verdict(
+        t, need_kwh=view.target_kwh, running=drawing,
+        pack_could_pay=(not _assist_blocked_why(f) and sun_w >= _gate_w),
+        hard=hard)
+    if not fires:
+        return None
+    grid = night_top_up_decision(view, solar.mode or "solar_plus_cheap",
+                                 phase="day (no cheaper hour)")
+    if grid.intent is not ChargerIntent.CHARGE_AT_AMPS:
+        if grid.intent is ChargerIntent.IDLE and grid.reason_code:
+            return replace(solar, reason=grid.reason,
+                           reason_code=grid.reason_code,
+                           reason_params=dict(grid.reason_params or {}))
+        return None
+    return replace(
+        grid,
+        # at the minimum, like a thin-sun session; a real deadline by day
+        # (*Finish by departure*) keeps the floor it computed
+        commanded_amps=(grid.commanded_amps
+                        if getattr(view, "departure_floor", False)
+                        else min_amps),
+        reason=(f"{grid.reason} — no cheaper hour before the deadline: "
+                f"{float(t.import_now):.3f}/kWh now, cheapest later "
+                f"{float(t.cheapest_later):.3f}/kWh"),
+        reason_code=RC.CHARGER_NO_CHEAPER_HOUR,
         reason_params={},
     )
 

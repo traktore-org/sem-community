@@ -1,0 +1,250 @@
+"""#1469 — Sun + tariff: charge now when waiting gains nothing.
+
+On one price with little sun the car waited for the night window, though
+no later hour was cheaper. The packer already booked the car's grid share
+NOW (cheapest hours first, a tie to the earlier hour) and the charger
+refused it — plan and charger disagreed. The live step now acts in that
+block, at the minimum, only while no hour before the deadline is cheaper.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from custom_components.solar_energy_management.coordinator import reason_codes as RC
+from custom_components.solar_energy_management.coordinator.decide import (
+    ChargerIntent, decide,
+)
+from custom_components.solar_energy_management.coordinator.energy_planner import (
+    Demand, LedgerSlot, build_night_ledger, pack_night,
+)
+from custom_components.solar_energy_management.coordinator.thin_sun import (
+    ThinSun, no_cheaper_hour_verdict, refs_from_ledger, waiting_gains_nothing,
+)
+
+TZ = ZoneInfo("Europe/Zurich")
+MIN_W = 4140.0
+SUN_KINDS = {"solar", "sun_plus_grid", "from_battery"}
+
+
+def _t(h, m=0):
+    return datetime(2026, 12, 5, h, m, tzinfo=TZ)
+
+
+def _ledger(*, day=0.30, night=None, sun=(), export=0.06):
+    """12:00–17:00 day hours (``sun``: {hour: spare W}), 20:00–24:00 night."""
+    sun = dict(sun)
+    out = []
+    for h in range(12, 17):
+        t = _t(h)
+        if sun.get(h, 0) > 0:
+            out.append(LedgerSlot(start=t, end=t + timedelta(hours=1),
+                                  price=export, level_cheap=True,
+                                  cap_override_w=float(sun[h]),
+                                  import_price=day, export_known=True))
+        else:
+            out.append(LedgerSlot(start=t, end=t + timedelta(hours=1), price=day))
+    for h in range(20, 24):
+        out.append(LedgerSlot(start=_t(h), end=_t(h) + timedelta(hours=1),
+                              price=day if night is None else night))
+    return build_night_ledger(out, soc_kwh=0.0, floor_kwh=0.0,
+                              max_discharge_w=0.0, peak_limit_w=0.0)
+
+
+def _plan(ledger, *, need=4.14, deadline=None):
+    car = Demand(id="ev:keba", kind="ev", energy_kwh=need, max_power_w=11000.0,
+                 min_power_w=MIN_W, deadline=deadline or _t(23, 59),
+                 grid_in_sun=True)
+    return pack_night([car], ledger), car
+
+
+def _grid_block_at(plan, now):
+    return any(a.start <= now < a.end and a.code not in SUN_KINDS
+               for a in plan.allocations if a.demand_id == "ev:keba")
+
+
+def _live(ledger, car, plan, now, *, import_now):
+    refs = refs_from_ledger(ledger, deadline=car.deadline,
+                            min_w=car.min_power_w, max_w=car.max_power_w)
+    return ThinSun(export_price=0.06, import_now=import_now,
+                   cheapest_later=refs.cheapest_after(now),
+                   strong_sun_kwh=refs.strong_kwh_after(now),
+                   grid_block_now=_grid_block_at(plan, now))
+
+
+# ── the rule ───────────────────────────────────────────────────────────
+
+@pytest.mark.unit
+class TestTheRule:
+    def test_one_price_waiting_gains_nothing(self):
+        assert waiting_gains_nothing(import_now=0.30, cheapest_later=0.30,
+                                     need_kwh=5.0)
+
+    def test_a_cheaper_later_hour_wins(self):
+        assert not waiting_gains_nothing(import_now=0.30, cheapest_later=0.20,
+                                         need_kwh=5.0)
+
+    def test_nothing_to_buy_or_an_unknown_is_a_no(self):
+        assert not waiting_gains_nothing(import_now=0.30, cheapest_later=0.30,
+                                         need_kwh=0.05)
+        for k in ("import_now", "cheapest_later", "need_kwh"):
+            kw = dict(import_now=0.30, cheapest_later=0.30, need_kwh=5.0)
+            kw[k] = None
+            assert not waiting_gains_nothing(**kw)
+
+    def test_the_verdict_needs_a_plan_block(self):
+        t = ThinSun(import_now=0.30, cheapest_later=0.30)
+        assert no_cheaper_hour_verdict(t, need_kwh=5.0) == (False, "no_plan_block")
+        assert no_cheaper_hour_verdict(replace(t, grid_block_now=True),
+                                       need_kwh=5.0) == (True, "ok")
+        # a running charge rides a block that moved one slot on
+        near = replace(t, grid_block_near=True)
+        assert no_cheaper_hour_verdict(near, need_kwh=5.0)[0] is False
+        assert no_cheaper_hour_verdict(near, need_kwh=5.0, running=True)[0]
+
+    def test_hard_limits_and_the_pack_win(self):
+        t = ThinSun(import_now=0.30, cheapest_later=0.30, grid_block_now=True)
+        assert no_cheaper_hour_verdict(t, need_kwh=5.0, hard="peak_limit") == (
+            False, "peak_limit")
+        assert no_cheaper_hour_verdict(t, need_kwh=5.0, pack_could_pay=True) == (
+            False, "battery_would_pay")
+
+    def test_the_default_inputs_change_nothing(self):
+        assert no_cheaper_hour_verdict(ThinSun(), need_kwh=5.0)[0] is False
+        assert no_cheaper_hour_verdict(None, need_kwh=5.0)[0] is False
+
+
+# ── the plan, and the charger asking the same plan ─────────────────────
+
+@pytest.mark.unit
+class TestPlanAndCharger:
+    def test_winter_one_price_the_plan_books_now_and_the_charger_agrees(self):
+        led = _ledger()
+        plan, car = _plan(led)
+        assert _grid_block_at(plan, _t(12, 5))
+        t = _live(led, car, plan, _t(12, 5), import_now=0.30)
+        assert no_cheaper_hour_verdict(t, need_kwh=car.energy_kwh) == (True, "ok")
+
+    def test_spring_the_sun_keeps_its_share_the_grid_takes_the_rest(self):
+        # 14:00 has 6 kW of spare sun: it covers 6 kWh; 9 kWh needed
+        led = _ledger(sun={14: 6000})
+        plan, car = _plan(led, need=9.0)
+        sun_kwh = sum(a.energy_kwh for a in plan.allocations if a.code == "solar")
+        grid_kwh = sum(a.energy_kwh for a in plan.allocations if a.code not in SUN_KINDS)
+        assert sun_kwh == pytest.approx(6.0, abs=0.1)
+        assert grid_kwh == pytest.approx(3.0, abs=0.1)
+        assert _grid_block_at(plan, _t(12, 5))
+
+    def test_summer_sun_later_covers_the_need_nothing_by_day_from_the_grid(self):
+        led = _ledger(sun={14: 9000})
+        plan, car = _plan(led, need=8.0)
+        assert not _grid_block_at(plan, _t(12, 5))
+        t = _live(led, car, plan, _t(12, 5), import_now=0.30)
+        assert no_cheaper_hour_verdict(t, need_kwh=car.energy_kwh)[0] is False
+
+    def test_time_of_use_a_cheaper_night_wins(self):
+        led = _ledger(day=0.30, night=0.20)
+        plan, car = _plan(led)
+        assert not _grid_block_at(plan, _t(12, 5))
+        assert all(a.start >= _t(20) for a in plan.allocations)
+        t = _live(led, car, plan, _t(12, 5), import_now=0.30)
+        assert no_cheaper_hour_verdict(t, need_kwh=car.energy_kwh)[0] is False
+
+    def test_dynamic_a_cheaper_later_hour_wins_even_in_a_booked_block(self):
+        """The packer may put a block in a dearer hour when the cheap ones
+        are full; the charger acts only where now is the cheapest."""
+        t = ThinSun(import_now=0.31, cheapest_later=0.18, grid_block_now=True)
+        assert no_cheaper_hour_verdict(t, need_kwh=5.0) == (False, "not_cheaper")
+
+    def test_a_departure_is_the_deadline(self):
+        """Departure 15:00: the cheaper night is past it, so now wins."""
+        led = _ledger(day=0.30, night=0.20)
+        plan, car = _plan(led, deadline=_t(15))
+        assert _grid_block_at(plan, _t(12, 5))
+        t = _live(led, car, plan, _t(12, 5), import_now=0.30)
+        assert no_cheaper_hour_verdict(t, need_kwh=car.energy_kwh) == (True, "ok")
+
+    @pytest.mark.parametrize("night,sun,expect", [
+        (None, {}, True), (0.20, {}, False), (None, {14: 9000}, False),
+        (0.30, {}, True), (0.29, {}, False)])
+    def test_plan_and_charger_never_disagree(self, night, sun, expect):
+        led = _ledger(night=night, sun=sun)
+        plan, car = _plan(led, need=4.14)
+        now = _t(12, 5)
+        t = _live(led, car, plan, now, import_now=0.30)
+        fires, _ = no_cheaper_hour_verdict(t, need_kwh=car.energy_kwh)
+        assert fires is _grid_block_at(plan, now) is expect
+
+
+# ── the live gate, through decide ─────────────────────────────────────
+
+BLOCK = ThinSun(export_price=0.06, import_now=0.30, cheapest_later=0.30,
+                strong_sun_kwh=0.0, grid_block_now=True)
+
+
+def _view(**kw):
+    from .test_decide import _view as base
+    args = dict(mode="solar_plus_cheap", is_night=False, tariff_level="flat",
+                target_kwh=9.0, solar_w=600.0, home_w=500.0, battery_soc=0)
+    thin = kw.pop("thin_sun", BLOCK)
+    args.update(kw)
+    v = base(**args)
+    return replace(v, thin_sun=thin) if thin is not None else v
+
+
+@pytest.mark.unit
+class TestTheLiveGate:
+    def test_winter_plug_in_charges_now_at_the_minimum(self):
+        d = decide(_view(solar_w=0.0))
+        assert d.intent is ChargerIntent.CHARGE_AT_AMPS
+        assert d.commanded_amps == 6
+        assert d.reason_code == RC.CHARGER_NO_CHEAPER_HOUR
+        assert "no cheaper hour" in d.reason
+
+    def test_without_a_block_nothing_changes(self):
+        before = decide(_view(thin_sun=None))
+        after = decide(_view(thin_sun=replace(BLOCK, grid_block_now=False)))
+        assert before.intent is after.intent is ChargerIntent.IDLE
+        assert before.reason_code == after.reason_code
+
+    def test_a_cheaper_later_hour_keeps_the_car_waiting(self):
+        d = decide(_view(thin_sun=replace(BLOCK, cheapest_later=0.20)))
+        assert d.intent is ChargerIntent.IDLE
+
+    def test_battery_help_on_is_not_this_rule(self):
+        d = decide(_view(mode="min_plus_solar", battery_soc=50))
+        assert d.reason_code != RC.CHARGER_NO_CHEAPER_HOUR
+
+    def test_sun_mode_never_takes_the_grid(self):
+        d = decide(_view(mode="solar_only"))
+        assert d.intent is ChargerIntent.IDLE
+        assert d.reason_code != RC.CHARGER_NO_CHEAPER_HOUR
+
+    def test_spare_sun_that_charges_by_itself_is_never_traded(self):
+        d = decide(_view(solar_w=6500.0))
+        assert d.reason_code != RC.CHARGER_NO_CHEAPER_HOUR
+
+    def test_a_peak_hour_pauses_it(self):
+        d = decide(_view(tariff_level="expensive"))
+        assert d.intent is ChargerIntent.IDLE
+
+    def test_the_at_least_met_buys_nothing(self):
+        assert decide(_view(target_kwh=0.0)).intent is ChargerIntent.IDLE
+
+    def test_night_is_unchanged(self):
+        a = decide(_view(is_night=True, solar_w=0.0))
+        b = decide(_view(is_night=True, solar_w=0.0, thin_sun=None))
+        assert (a.intent, a.commanded_amps, a.reason_code) == (
+            b.intent, b.commanded_amps, b.reason_code)
+
+    def test_two_chargers_each_decide_on_their_own_prices(self):
+        """One on the house's flat price, one on its own tariff with a
+        cheaper later hour (#1417): only the first charges now."""
+        flat = decide(_view(solar_w=0.0))
+        own = decide(_view(solar_w=0.0,
+                           thin_sun=replace(BLOCK, cheapest_later=0.15)))
+        assert flat.intent is ChargerIntent.CHARGE_AT_AMPS
+        assert own.intent is ChargerIntent.IDLE
