@@ -188,7 +188,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                 export_known=bool(export_known),
                 import_peak=_peak(t),
                 solar_w=solar_w, home_gross_w=home_w,
-                co2=co2,
+                co2=co2, day=True,
             ))
         else:
             price = None
@@ -203,7 +203,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                 tariff_cheap=tariff_cheap,
                 home_w=max(0.0, home_w - solar_w),
                 solar_w=solar_w, home_gross_w=home_w,
-                co2=co2,
+                co2=co2, day=True,
             ))
         t = slot_end
     return slots

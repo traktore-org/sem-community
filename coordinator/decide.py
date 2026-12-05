@@ -1512,6 +1512,19 @@ def _thin_sun_top_up(view: "ChargerView",
     )
 
 
+def _no_cheaper_priced(t, why: str) -> str:
+    """(#1469) The reason's tail: the two prices compared, or that the
+    charge is held for its minimum block."""
+    if why == "held":
+        # CAUSE: no_cheaper_hour_verdict returned "held" — session_s is
+        # below min_block_s for a charge this step started
+        return "no cheaper hour: minimum block, holding"
+    # CAUSE: the verdict fired "ok" — waiting_gains_nothing compared
+    # t.import_now with t.cheapest_later, both known (checked before)
+    return (f"no cheaper hour before the deadline: {float(t.import_now):.3f}"
+            f"/kWh now, cheapest later {float(t.cheapest_later):.3f}/kWh")
+
+
 def _no_cheaper_hour_top_up(view: "ChargerView",
                             solar: "ChargerDecision") -> "Optional[ChargerDecision]":
     """(#1469) Sun + tariff by day, battery help off: the plan booked the
@@ -1568,11 +1581,7 @@ def _no_cheaper_hour_top_up(view: "ChargerView",
         commanded_amps=(grid.commanded_amps
                         if getattr(view, "departure_floor", False)
                         else min_amps),
-        # CAUSE: no_cheaper_hour_verdict fired — waiting_gains_nothing compared
-        # t.import_now with t.cheapest_later, both read above (not unknown)
-        reason=(f"{grid.reason} — no cheaper hour before the deadline: "
-                f"{float(t.import_now):.3f}/kWh now, cheapest later "
-                f"{float(t.cheapest_later):.3f}/kWh"),
+        reason=(f"{grid.reason} — {_no_cheaper_priced(t, why)}"),
         reason_code=RC.CHARGER_NO_CHEAPER_HOUR,
         reason_params={},
     )

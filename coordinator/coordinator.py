@@ -506,7 +506,10 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         sessions = _thin_sun_sessions_of(host)
         key = str(cid)
         code = getattr(decision, "reason_code", None)
-        thin = code == _rc.CHARGER_SUN_PLUS_GRID
+        # (#1469) the "no cheaper hour" step keeps its charge in the same
+        # store: one session, one minimum block, no second timer
+        now_step = code == _rc.CHARGER_NO_CHEAPER_HOUR
+        thin = code == _rc.CHARGER_SUN_PLUS_GRID or now_step
         sun_funded = (code == _rc.CHARGER_SUN
                       and getattr(decision, "intent", None)
                       is ChargerIntent.CHARGE_AT_AMPS)
@@ -523,7 +526,8 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
             if rec is None:
                 rec = sessions[key] = {"started": now}
             _in, _near, end = _thin_sun_block_state(
-                getattr(host, "_energy_plan_shadow", None), cid, now)
+                getattr(host, "_energy_plan_shadow", None), cid, now,
+                grid=now_step)
             until = (end or now) + timedelta(seconds=block_s)
             prev = rec.get("until")
             rec["until"] = max(prev, until) if isinstance(prev, datetime) else until
@@ -9282,6 +9286,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 min_block_s=block_s,
                 grid_block_now=grid_now,
                 grid_block_near=grid_near,
+                later_prices_known=refs.prices_known_after(now),
             )
         except Exception:  # noqa: BLE001 — a rule input must never cost a cycle
             return None

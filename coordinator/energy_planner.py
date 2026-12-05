@@ -26,7 +26,8 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from .price_view import day_has_cheaper, price_no_dearer
-from .thin_sun import blended_price, pack_out_of_the_way, thin_sun_pays
+from .thin_sun import (blended_price, pack_out_of_the_way, thin_sun_pays,
+                       waiting_gains_nothing)
 
 FIT_EPS = 0.999          # "fits" = this share of the need; the plan wait accepts the same (#1289)
 _W_EPS = 1.0              # grants below 1 W are noise
@@ -201,6 +202,12 @@ class LedgerSlot:
     # is booked as before (left open). Set by ``build_night_ledger``;
     # False = exactly as before.
     pack_kept: bool = False
+    # (#1469) A DAY hour (``build_day_slots``: now → tonight's window). A
+    # car in Sun + tariff (``Demand.grid_in_sun``) may take a dark day hour
+    # from the grid only while waiting gains nothing
+    # (``thin_sun.waiting_gains_nothing``) — the live gate asks the same.
+    # False = a night hour, exactly as before.
+    day: bool = False
 
     @property
     def hours(self) -> float:
@@ -655,9 +662,30 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         """The hours of slot ``i`` that ``d`` may use."""
         return max(0.0, (ledger[i].end - _begin(d, i)).total_seconds() / 3600.0)
 
+    def _day_grid_ok(d, i):
+        """(#1469) May a Sun + tariff car (``grid_in_sun``) buy dark DAY hour
+        ``i`` from the grid? Only when waiting gains nothing: every dark hour
+        from here to its deadline has a published price and none is cheaper
+        (``thin_sun.waiting_gains_nothing`` — the question the live gate
+        asks). Night hours, sun hours and every other demand: yes."""
+        s = ledger[i]
+        if not (d.grid_in_sun and s.day and s.cap_override_w is None):
+            return True
+        later = [j for j in idx if j >= i
+                 and ledger[j].cap_override_w is None
+                 and (d.deadline is None or ledger[j].end <= d.deadline)]
+        prices = [_price(d, j) for j in later]
+        if any(p is None for p in prices):
+            return False
+        return waiting_gains_nothing(import_now=_price(d, i),
+                                     cheapest_later=min(prices),
+                                     need_kwh=d.energy_kwh)
+
     def _in_time(d, i):
         s = ledger[i]
         if d.deadline is not None and s.end > d.deadline:
+            return False
+        if not _day_grid_ok(d, i):
             return False
         begin = _begin(d, i)
         if begin >= s.end:
