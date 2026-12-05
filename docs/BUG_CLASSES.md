@@ -7585,3 +7585,14 @@ Refs #1467 #1464 #1321 #1431 #450.
 **Sweep question:** does a decision read a value SEM only guessed — and could a curve, a text or a restored number stand in for what the car itself said?
 **Left open:** an unplug and replug inside a restart of under 30 minutes keeps the old plug-in's "full"; the next unplug clears it.
 Refs #1470 #756 #774 #1011 #440.
+
+### 216. A fold for repeated rows takes in an event — the start is shown at the time of the last nudge — GUARDED
+
+**What happens.** In the Plan card's decisions list, a charger read "Cupra · charge 27× changed (6–16 A) · SEM starts charging" at 14:07 (#1424, Schariez, 2.3.x). The start itself ("off → 6 A") was one of the 27. The row stood at the newest record's time, so when charging began could not be seen. A stop ("6 A → off") always had its own row.
+**Root shape.** `mergeRepeats` (#1321) joined every record with the same device, command word, unit and reason. It looked only at the new command, so a start and the start-up steps after it ("trying 7 A", same reason) looked alike. A start has a number in its new command, a stop has none, so only the start was folded.
+**The rule.** Only a new value for the command already running joins a group: the old command has the same word as the new one. A start, a first command with no old one (a charge taken up after a restart) and a change of command word keep their own row at their own time.
+**Where it lives:** `dashboard/card/src/util/why-rows.js` `mergeRepeats` (**fixed**). One rule for every kind: a charger start, a battery's first limit ("normal → limit"), an export's first cut, a setpoint load switched on. Checked and right: `mergePerDay` only splits days; the Python logbook (`logbook.py`) and the websocket send each record alone; no other card folds records.
+**Guard:** `dashboard/card/test/1424-start-keeps-its-row.test.js` — the reporter's shape: two starts on one day keep their rows and times, the start-up steps still fold, a first command with no old one stands alone, and the same for a battery, an export cut and a setpoint load. All 5 tests fail on the old code. The #1321 fixtures in `next-loop3` and `next-loop4` now carry an old command, as real records do.
+**Sweep question:** when rows that look alike are joined, does the join also take a row that marks a change of state — and whose time does the joined row show?
+**Left open:** none.
+Refs #1424 #1321.
