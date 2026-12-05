@@ -192,7 +192,7 @@ test('8: a heater in its minimum run says so, the same as the decision', () => {
 });
 
 test('8: the decisions list merges repeats inside a day, never across midnight', () => {
-    const rec = (time, n) => ({ time, device_kind: 'battery', device_id: 'b', new: `limit_discharge ${n} W`, reason_code: 'x' });
+    const rec = (time, n) => ({ time, device_kind: 'battery', device_id: 'b', old: `limit_discharge ${n + 50} W`, new: `limit_discharge ${n} W`, reason_code: 'x' });
     const rows = mergePerDay([rec('2026-11-18T00:10:00+01:00', 600), rec('2026-11-17T23:50:00+01:00', 700), rec('2026-11-17T23:40:00+01:00', 800)], TZ);
     assert.equal(rows.length, 2);
     assert.equal(rows[0].count, undefined, 'today row stands alone');

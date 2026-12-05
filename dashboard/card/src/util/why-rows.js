@@ -175,18 +175,28 @@ const _VALUE = /^(-?\d+(?:\.\d+)?)\s*(.*)$/;
  * 2000 W) is one row: the same device, the same command word and the same reason join at
  * the place of the newest. A group has `count`, `lo`, `hi`, `unit`, `verb`. Records whose
  * command has no number stay as they are; so does a lone record.
+ *
+ * (#1424) Only a new value for the command already running joins. A start ("stop → 6 A"),
+ * a first command with no old one, or a change of command word is its own row at its own
+ * time, as a stop already is: folded, the start's time was lost under the newest's. Such a
+ * row also ends the device's run, so one group never holds the steps of two charges.
  */
 export function mergeRepeats(records) {
+    const word = (cmd) => String(cmd || '').split(' ')[0];
     const parse = (r) => {
         const [verb, ...rest] = String(r?.new || '').split(' ');
         const m = _VALUE.exec(rest.join(' '));
-        return verb && m ? { verb, value: Number(m[1]), unit: m[2] } : null;
+        if (!verb || !m || word(r?.old) !== verb) return null;
+        return { verb, value: Number(m[1]), unit: m[2] };
     };
     const groups = new Map();
+    const run = new Map();
     for (const r of records || []) {
+        const dev = chipKey(r);
         const p = parse(r);
-        if (!p) continue;
-        const key = [chipKey(r), p.verb, p.unit, r.reason_code || ''].join('|');
+        if (!p) { run.set(dev, (run.get(dev) || 0) + 1); continue; }
+        // a watch-only row and a sent one never join: the row shows one watch-only mark
+        const key = [dev, run.get(dev) || 0, p.verb, p.unit, r.reason_code || '', r.observer ? 1 : 0].join('|');
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ r, p });
     }
