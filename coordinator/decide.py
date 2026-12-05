@@ -713,7 +713,8 @@ class AlwaysMaxMode(ModeStrategy):
                 charger_id=view.power.charger_id,
                 mode="always_max",
                 intent=ChargerIntent.IDLE,
-                reason="always_max mode but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="always_max: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
         cfg = view.config if isinstance(view.config, dict) else {}
@@ -760,7 +761,8 @@ class SolarOnlyMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_only",
                 intent=ChargerIntent.IDLE,
-                reason="solar_only mode but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="solar_only: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1026,7 +1028,8 @@ class MinPlusSolarMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="min_plus_solar",
                 intent=ChargerIntent.IDLE,
-                reason="min_plus_solar but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="min_plus_solar: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1060,7 +1063,8 @@ class MinPlusSolarMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode=mode_name,
                 intent=ChargerIntent.IDLE,
-                reason=f"{mode_name} day: EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason=f"{mode_name}: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
         zone = fleet_soc_zone(f)
@@ -1235,7 +1239,8 @@ class SolarPlusBatteryMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_plus_battery",
                 intent=ChargerIntent.IDLE,
-                reason="solar_plus_battery but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="solar_plus_battery: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1517,7 +1522,8 @@ class SolarPlusCheapMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_plus_cheap",
                 intent=ChargerIntent.IDLE,
-                reason="solar_plus_cheap but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="solar_plus_cheap: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1737,10 +1743,15 @@ def decide(view: ChargerView) -> ChargerDecision:
             result = rewrite(result, bridgeable=True,
                              reason_code=result.reason_code)
         else:
-            # (#1174) a label on the idle, not a new why
+            # (#1174) a label on the idle, not a new why. (#1471) Only for a
+            # car that is plugged in and waits: with no car the label was
+            # glued onto "no car plugged in" ("… [structural: below the solar
+            # minimum]", PROD 05.12) — the flag stays, the words do not.
+            label = (f"{result.reason} [structural: {why}]"
+                     if not view.power.car_absent else result.reason)
             result = rewrite(
                 result, bridgeable=False,
-                reason=f"{result.reason} [structural: {why}]",
+                reason=label,
                 reason_code=result.reason_code,
             )
 

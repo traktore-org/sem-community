@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **With no car, the charging text says only that** (#1471). It no longer adds a solar hint.
+
 - 🐛 **Decisions list: each charge start has its own row and time** (#1424). Before, it was hidden in a "changed N times" row.
 - 🐛 **A car without a charge sensor no longer reads full after driving** (#1470). Only its own taper in this plug-in makes it full.
 - 🐛 **Charger "Now until" a time ends at the home's time, not the phone's** (#1467). Voice charging now ends on time on clock-change nights.

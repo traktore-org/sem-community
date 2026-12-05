@@ -229,7 +229,7 @@ class TestAChargerThatCanSayIsUnchanged:
         out = [loop.tick(0.0) for _ in range(10)]
         assert out[-1][0].power.plug_known is True
         assert out[-1][0].power.car_absent is True
-        assert "disconnected" in out[-1][1].reason
+        assert out[-1][1].reason_code == "charger_no_car"  # (#1471) the code, not the words
         assert ActionKind.PARK_OFF in [k for o in out for k in o[3]]
 
     def test_the_legacy_flat_plug_sensor_counts(self):
