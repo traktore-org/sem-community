@@ -323,9 +323,11 @@ def _thin_sun_of(host: Any, cid: str, charger_cfg: Any):
     return result if isinstance(result, ThinSun) else None
 
 
-#: (#1469) Plan block reasons that are NOT a plain grid charge: the sun,
-#: the sun plus the grid (the thin-sun rule's own blocks) and the battery.
-_NOT_GRID_BLOCK = frozenset({"solar", "sun_plus_grid", "from_battery"})
+#: (#1469) Plan block reasons the "no cheaper hour" step does not act in:
+#: the sun alone (the plan counts on that sun — a cloud is no reason to buy)
+#: and the battery. A grid block and a sun-plus-grid block both say "the
+#: plan buys the car's grid share now"; the step charges at the minimum.
+_NOT_GRID_BLOCK = frozenset({"solar", "from_battery"})
 
 
 def _thin_sun_block_state(plan: Any, cid: str, now: datetime,
@@ -9339,6 +9341,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 grid_block_now=grid_now,
                 grid_block_near=grid_near,
                 later_prices_known=refs.prices_known_after(now),
+                session_kind=(rec.get("kind") if isinstance(
+                    (rec := _thin_sun_rec(self, cid)), dict) else None),
             )
         except Exception:  # noqa: BLE001 — a rule input must never cost a cycle
             return None

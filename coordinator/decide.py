@@ -1357,7 +1357,12 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
                 and solar.intent is ChargerIntent.CHARGE_AT_AMPS):
             return solar
         return grid
-    thin = _thin_sun_top_up(view, base)
+    # (#1469) one owner per session: a charge the "no cheaper hour" step
+    # started is not relabelled by the thin-sun top-up (and vice versa,
+    # ``no_cheaper_hour_verdict``)
+    _t = getattr(view, "thin_sun", None)
+    owned = getattr(_t, "session_kind", None) == "no_cheaper"
+    thin = None if owned else _thin_sun_top_up(view, base)
     if thin is not None and thin.intent is not ChargerIntent.IDLE:
         return thin
     # (#1469) help on or off. With help on, help's own case (spare sun past

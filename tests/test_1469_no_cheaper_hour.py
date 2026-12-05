@@ -593,3 +593,54 @@ class TestObserver:
         assert m["action"] == "charge_at_amps" and m["amps"] == 6
         assert "no cheaper hour" in m["reason"]
         assert adapter._device.observer_mode is True
+
+
+@pytest.mark.unit
+class TestOneOwnerNoDipHold:
+    """(#1469 live) PROD flipped no_cheaper ↔ sun_plus_grid ↔ dip_hold every
+    ~30 s: the two steps shared one session and relabelled each other, and
+    the solar-deficit timer counted on a grid-funded charge."""
+
+    def test_thin_sun_does_not_relabel_a_session_the_step_owns(self):
+        t = replace(BLOCK, session_s=100.0, session_kind="no_cheaper",
+                    in_block=True, export_price=0.06)
+        d = decide(_view(thin_sun=t, solar_w=1200.0, home_w=500.0,
+                         charging=True, power_w=4140.0))
+        assert d.reason_code == RC.CHARGER_NO_CHEAPER_HOUR
+
+    def test_the_step_does_not_take_a_thin_sun_session(self):
+        t = replace(BLOCK, session_s=100.0, session_kind="thin")
+        assert no_cheaper_hour_verdict(t, need_kwh=5.0, running=True) == (
+            False, "not_owner")
+
+    def test_thirty_cycles_flat_no_sun_one_code_no_dip_hold_no_changes(self):
+        from unittest.mock import MagicMock
+        from custom_components.solar_energy_management.coordinator.charge_stability import (
+            ChargeStability)
+        stab = ChargeStability()
+        adapter = MagicMock()
+        adapter.min_current_a, adapter.max_current_a = 6, 32
+        adapter.last_intent = None
+        adapter.actual_charging = lambda p: p.power_w > 100.0
+        codes, amps, intents = set(), [], []
+        for n in range(30):
+            t = replace(BLOCK, session_s=None if n == 0 else 10.0 * n,
+                        session_kind=None if n == 0 else "no_cheaper",
+                        min_block_s=900.0)
+            v = _view(thin_sun=t, solar_w=150.0 if n % 3 else 0.0,
+                      home_w=500.0, charging=n > 0,
+                      power_w=4140.0 if n > 0 else 0.0)
+            d = decide(v)
+            out = stab.filter(d, v, adapter, now_ts=1000.0 + 10.0 * n)
+            if out.intent in (ChargerIntent.CHARGE_AT_AMPS,):
+                adapter.last_intent = out.intent
+            codes.add(out.reason_code)
+            amps.append(out.commanded_amps)
+            intents.append(out.intent)
+        assert RC.CHARGER_DIP_HOLD not in codes, codes
+        assert RC.CHARGER_DIP_STOP not in codes, codes
+        assert codes <= {RC.CHARGER_NO_CHEAPER_HOUR, RC.CHARGER_START}, codes
+        changes = sum(1 for a, b in zip(intents[1:], intents[2:], strict=False)
+                      if a is not b)
+        assert changes == 0, intents
+        assert len(set(amps[1:])) == 1, amps

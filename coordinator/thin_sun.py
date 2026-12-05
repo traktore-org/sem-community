@@ -251,6 +251,10 @@ class ThinSun:
     #: price (``ThinSunRefs.prices_known_after``). False = unknown: "no
     #: cheaper hour" cannot be said, the step stays off.
     later_prices_known: bool = False
+    #: (#1469) Which step owns the running session: "thin" (the thin-sun
+    #: top-up) or "no_cheaper". The step that started a session keeps it
+    #: until it ends — the other does not relabel it. None = no session.
+    session_kind: Optional[str] = None
 
 
 NOT_EVALUATED = ThinSun()
@@ -480,6 +484,9 @@ def no_cheaper_hour_verdict(t: Optional[ThinSun], *, need_kwh: Optional[float],
         return (False, "no_need")
     # only a charge THIS step started is held: the thin-sun session store
     # keeps it (``coordinator._note_thin_sun``), so no second timer
+    if t.session_kind == "thin":
+        # the thin-sun top-up started this charge and keeps it
+        return (False, "not_owner")
     run = bool(running and t.session_s is not None)
     if hard == "peak_limit":
         return (False, hard)
