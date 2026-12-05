@@ -110,11 +110,12 @@ class TestADeclinedStartIsNotFull:
         det2.restore_state(state)
         assert det2.anchor_kind == "taper"
         assert det2.anchor_at == det.anchor_at
-        assert not det2.declined_start
-        # (#1470) the estimate and its anchor persist; "full" as a decision
-        # does not — a restored estimate is not this plug-in's evidence.
+        # (#1470) a SHORT restart keeps this plug-in's own evidence (the
+        # taper and the refusal), so the car is not offered energy again;
+        # a long outage drops it (test_1470 TestARestartKeepsThisPlugInsEvidence).
+        assert det2.declined_start
         assert det.still_full is True
-        assert det2.still_full is False
+        assert det2.still_full is True
 
     def test_a_sensor_anchor_is_stamped_on_a_changed_reading_not_every_cycle(self):
         det = EVTaperDetector(DEFAULT_CONFIG)

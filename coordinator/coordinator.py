@@ -9796,6 +9796,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 self.hass, ev_power_entity, days=60,
                 # (#1470) SEM's own live verdicts outrank the restart scan
                 session_records=self._storage.get_session_history(),
+                decision_veto=self._sem_stopped_the_charge_at,
             )
             if not seed_result:
                 return
@@ -9817,6 +9818,34 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         )
         except Exception as e:  # noqa: BLE001 — a cold start, not a crash
             _LOGGER.debug("EV history seeding skipped: %s", e)
+
+    # (#1470) What SEM itself said at a recorded stop. Words SEM's decision
+    # text uses when SEM ends or holds back a charge; a car that stops while
+    # SEM is still offering shows none of them.
+    _SEM_STOP_WORDS = ("target reached", "peak", "pause", "stop", "off",
+                       "disconnected", "no car", "wait", "idle", "low sun",
+                       "below the solar minimum", "done", "not drawing")
+
+    async def _sem_stopped_the_charge_at(self, end) -> bool:
+        """True (veto) when SEM's own charging decision in the 2.5 minutes up
+        to a recorded stop says SEM stopped or held the charge, OR when the
+        recorder holds no decision for that stretch (cannot tell → no
+        "full"). False only when SEM was offering current and the car
+        stopped by itself."""
+        from datetime import timedelta
+        from homeassistant.helpers import entity_registry as er
+        from ..const import DOMAIN
+        from .recorder_history import read_states
+        ent = er.async_get(self.hass).async_get_entity_id(
+            "sensor", DOMAIN, "sem_charging_strategy") or "sensor.sem_charging_strategy"
+        rows = await read_states(self.hass, ent, 60,
+                                 start=end - timedelta(seconds=150),
+                                 end=end + timedelta(seconds=15))
+        texts = [str(getattr(r, "state", "") or "").lower() for r in (rows or [])]
+        texts = [t for t in texts if t and t not in ("unknown", "unavailable")]
+        if not texts:
+            return True
+        return any(w in t for t in texts for w in self._SEM_STOP_WORDS)
 
     def _schedule_wpa_replay(self) -> None:
         """(#846) Once per boot: a charger the learner has never been fed
@@ -12514,8 +12543,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     return finite_float(st.state)
                 except (ValueError, TypeError):
                     pass
+        # (#1470) a dark sensor may lean on the estimate only when a REAL
+        # reading anchored it in this plug-in. A restored or taper-guessed
+        # anchor is display only: an estimate must not set a car's need.
         det = (getattr(self, "_ev_taper_detectors", {}) or {}).get(cid)
-        if det is not None and getattr(det, "_soc_anchored", False):
+        if (det is not None and getattr(det, "_soc_anchored", False)
+                and getattr(det, "_soc_anchor_value", None) is not None
+                and getattr(det, "anchor_kind", None) == "sensor"):
             return det.get_virtual_soc(None)
         return None
 

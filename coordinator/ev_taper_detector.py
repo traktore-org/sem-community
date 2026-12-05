@@ -111,6 +111,7 @@ CHARGE_EFFICIENCY = 0.92       # #708 — AC-side delivered → DC-pack fraction
 MAX_ETA_MINUTES = 60           # Cap completion estimate
 MAX_HEALTH_SAMPLES = 20        # Bounded battery health sample buffer
 
+PLUGIN_EVIDENCE_MAX_AGE_S = 1800  # #1470 — a restart this short keeps the plug-in's own "full"/"declined"
 ANCHOR_REFUTED_KWH = 0.1       # #774 — how far past its own estimate the pack
                                # may be filled before the reference is called
                                # stale. Same 0.1 kWh the detector already treats
@@ -956,9 +957,10 @@ class EVTaperDetector:
         """Export persistent state for storage."""
         return {
             # (#1011) the anchor's provenance persists with the estimate it
-            # explains. The DECLINE deliberately does not: a restart re-learns
-            # it within three minutes, while a stored one could outlive an
-            # unplug that happened while HA was down and brand a new car.
+            # explains. (#1470) The DECLINE and a taper "full" persist only
+            # for a short restart (PLUGIN_EVIDENCE_MAX_AGE_S): a stored one
+            # could otherwise outlive an unplug that happened while HA was
+            # down and brand a new car.
             "anchor_kind": self._anchor_kind,
             "anchor_at": self._anchor_at,
             "last_full_charge": self._last_full_timestamp,
@@ -968,6 +970,14 @@ class EVTaperDetector:
             "battery_health_pct": round(self._battery_health_pct, 1),
             "soc_anchored": self._soc_anchored,
             "hw_total_at_full": self._hw_total_at_full,
+            # (#1470) this plug-in's own evidence survives a SHORT restart
+            # (a deploy, ~1–2 min), so a car that tapered full or refused
+            # current is not offered energy again after every restart. Kept
+            # only when the restart is within PLUGIN_EVIDENCE_MAX_AGE_S of
+            # this save; an unplug seen after the restart clears it as usual.
+            "plugin_full_detected": bool(self._full_detected),
+            "plugin_declined_at": self._start_declined_at,
+            "plugin_saved_at": _now_iso(),
         }
 
     def restore_state(self, state: Dict[str, Any]) -> None:
@@ -983,6 +993,21 @@ class EVTaperDetector:
         self._battery_health_pct = state.get("battery_health_pct", 0.0)
         self._soc_anchored = state.get("soc_anchored", False)
         self._hw_total_at_full = state.get("hw_total_at_full")
+        # (#1470) this plug-in's evidence, only across a short restart
+        saved = state.get("plugin_saved_at")
+        fresh = False
+        if saved:
+            try:
+                age = (datetime.fromisoformat(_now_iso())
+                       - datetime.fromisoformat(str(saved))).total_seconds()
+                fresh = 0 <= age <= PLUGIN_EVIDENCE_MAX_AGE_S
+            except (TypeError, ValueError):
+                fresh = False
+        if fresh:
+            self._full_detected = bool(state.get("plugin_full_detected", False))
+            declined = state.get("plugin_declined_at")
+            if declined:
+                self.note_declined_start(str(declined))
 
     # ------------------------------------------------------------------
     # History seeding — bootstrap from recorder on startup
@@ -994,6 +1019,7 @@ class EVTaperDetector:
         ev_power_entity: Optional[str],
         days: int = 60,
         session_records: Optional[List[Dict[str, Any]]] = None,
+        decision_veto: Optional[Any] = None,
     ) -> Optional[Dict[str, Any]]:
         """Seed EV intelligence from recorder history on startup.
 
@@ -1101,7 +1127,7 @@ class EVTaperDetector:
                     t_end = tail[-1][0]
                     pts = [((t - t_end).total_seconds() / 60.0, v * 1000.0)
                            for t, v in tail
-                           if (t_end - t).total_seconds() <= 300]
+                           if (t_end - t).total_seconds() <= 1200]
                     is_full = (peak_kw > 3.0 and val < 0.1
                                and self.taper_curve(pts, peak_kw * 1000.0)
                                and not _sem_said_no_taper(session_records,
@@ -1123,6 +1149,19 @@ class EVTaperDetector:
 
         # Find last full charge from history
         full_sessions = [s for s in sessions if s["is_full"]]
+        if full_sessions and decision_veto is not None:
+            # (#1470) SEM's own decision at the stop: a stop SEM made
+            # (target reached, peak, pause, …) is not a full car — and when
+            # the decision history cannot tell, the scan does not anchor.
+            kept = []
+            for sess in full_sessions:
+                try:
+                    vetoed = await decision_veto(sess["end"])
+                except Exception:  # noqa: BLE001 — cannot tell = no anchor
+                    vetoed = True
+                if not vetoed:
+                    kept.append(sess)
+            full_sessions = kept
         if full_sessions:
             latest_full = full_sessions[-1]
             latest_full_ts = latest_full["end"].isoformat()
@@ -1361,20 +1400,35 @@ class EVTaperDetector:
 
     @classmethod
     def taper_curve(cls, points: List[Tuple[float, float]], peak_w: float) -> bool:
-        """(#1470) THE taper shape, one rule for the live detector's trend and
-        the restart history scan: power falling by itself over minutes
-        (regression slope "declining", the live ``_classify_trend``) AND
-        already below the taper share of the session peak.
+        """(#1470) The taper shape in a recorded power trace (the restart
+        history scan; the live detector has SEM's own setpoint changes to
+        filter on and keeps its regression rule).
 
-        ``points`` are (elapsed_minutes, power_w) for the last minutes of
-        charging. A step SEM commanded (10 A → 8 A) and then a flat line is
-        NOT a taper: flat slope. Fewer than three points cannot show a
-        curve — no opinion, so no "full"."""
-        if len(points) < 3 or peak_w <= 0:
+        A car tapers in several steps down on its own (a KEBA lowers in amp
+        steps as the BMS asks for less); a step SEM commanded is ONE drop and
+        then a flat line. So: at least three successive lower levels, never
+        rising again in between, the last one below the taper share of the
+        session peak. A flat tail after the last step is allowed — the car
+        can sit at its floor for minutes before it stops. Fewer points than
+        that show no curve: no opinion, so no "full". SEM's own decisions at
+        the stop are checked separately (``decision_veto`` in the scan).
+
+        ``points`` are (elapsed_minutes, power_w), oldest first, for the last
+        charging stretch (up to 20 minutes)."""
+        if len(points) < 4 or peak_w <= 0:
             return False
-        if cls._classify_trend(cls._linear_regression(points)) != "declining":
-            return False
-        return points[-1][1] < peak_w * TAPER_RATIO_DETECTED / 100.0
+        step = max(150.0, 0.03 * peak_w)
+        level = points[0][1]
+        declines = 0
+        for _, w in points[1:]:
+            if w < level - step:
+                declines += 1
+                level = w
+            elif w > level + step:
+                if declines:
+                    return False      # it rose again: not a taper
+                level = w             # still climbing to the peak
+        return declines >= 3 and level < peak_w * TAPER_RATIO_DETECTED / 100.0
 
     @staticmethod
     def _classify_trend(slope_w_per_min: float) -> str:

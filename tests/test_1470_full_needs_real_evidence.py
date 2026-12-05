@@ -73,7 +73,7 @@ def _real_taper_shape():
     return pts
 
 
-async def _seed(det, points, records=None):
+async def _seed(det, points, records=None, veto=None):
     with patch(
         "custom_components.solar_energy_management.coordinator."
         "recorder_history.read_states",
@@ -81,7 +81,7 @@ async def _seed(det, points, records=None):
     ):
         return await det.async_seed_from_history(
             _hass(), "sensor.keba_p30_charging_power", days=60,
-            session_records=records)
+            session_records=records, decision_veto=veto)
 
 
 class TestTheTaperCurve:
@@ -92,6 +92,28 @@ class TestTheTaperCurve:
     def test_power_falling_by_itself_is_a_taper(self) -> None:
         curve = [(-5.0 + i * 0.5, 6500.0 - i * 550.0) for i in range(11)]
         assert EVTaperDetector.taper_curve(curve, 7000.0) is True
+
+    def test_a_step_sem_commanded_is_not_a_taper(self) -> None:
+        """The review's trace: 11 kW, SEM steps to 3.3 kW, flat."""
+        pts = [(float(i), w) for i, w in
+               enumerate([11000, 11000, 3300, 3300, 3300, 3300])]
+        assert EVTaperDetector.taper_curve(pts, 11000.0) is False
+
+    def test_a_car_tapering_in_amp_steps_is_a_taper(self) -> None:
+        """A KEBA lowers in amp steps as the BMS asks for less."""
+        levels = [11000, 11000, 9600, 9600, 8300, 6900, 6900, 5500, 4100]
+        pts = [(float(i), w) for i, w in enumerate(levels)]
+        assert EVTaperDetector.taper_curve(pts, 11000.0) is True
+
+    def test_a_taper_with_a_long_flat_tail_still_counts(self) -> None:
+        levels = [7000, 6000, 5000, 4000, 3000] + [3000] * 10
+        pts = [(float(i), w) for i, w in enumerate(levels)]
+        assert EVTaperDetector.taper_curve(pts, 7000.0) is True
+
+    def test_power_that_rises_again_is_not_a_taper(self) -> None:
+        levels = [7000, 6000, 5000, 4000, 6500, 3000]
+        pts = [(float(i), w) for i, w in enumerate(levels)]
+        assert EVTaperDetector.taper_curve(pts, 7000.0) is False
 
     def test_too_few_points_has_no_opinion(self) -> None:
         assert EVTaperDetector.taper_curve([(0.0, 3000.0), (1.0, 1000.0)],
@@ -123,6 +145,20 @@ class TestTheRestartScan:
         await _seed(det, _real_taper_shape(), records=[record])
         assert det._last_full_timestamp is None
         assert det.still_full is False
+
+    @pytest.mark.asyncio
+    async def test_sems_own_stop_decision_vetoes_a_taper_shape(self) -> None:
+        """Still plugged in after a restart: no session record yet, but SEM's
+        decision history at the stop says "target reached"."""
+        det = _det()
+        await _seed(det, _real_taper_shape(), veto=AsyncMock(return_value=True))
+        assert det._last_full_timestamp is None
+
+    @pytest.mark.asyncio
+    async def test_the_car_stopping_while_sem_offered_anchors(self) -> None:
+        det = _det()
+        await _seed(det, _real_taper_shape(), veto=AsyncMock(return_value=False))
+        assert det._last_full_timestamp is not None
 
     @pytest.mark.asyncio
     async def test_a_record_that_saw_the_taper_does_not_block_it(self) -> None:
@@ -204,3 +240,51 @@ class TestThePlanBooksTheCar:
             _charger_power_w=lambda cid, power: None,
         )
         assert SEMCoordinator._plan_car_full(c, "ev_charger", None) is None
+
+
+class TestTheSocResolverIgnoresAGuess:
+    def _coord(self, det):
+        return SimpleNamespace(
+            hass=SimpleNamespace(states=SimpleNamespace(
+                get=lambda eid: SimpleNamespace(state="unavailable"))),
+            _ev_taper_detectors={"car": det})
+
+    def test_a_dark_sensor_does_not_lean_on_a_restored_100(self) -> None:
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            SEMCoordinator,
+        )
+        det = _det()
+        det.restore_state({"estimated_soc": 100.0, "energy_since_full": 0.0,
+                           "soc_anchored": True, "anchor_kind": "taper"})
+        cfg = {"vehicle_soc_entity": "sensor.car_soc"}
+        assert SEMCoordinator._resolve_charger_soc(self._coord(det), "car", cfg) is None
+
+    def test_a_dark_sensor_leans_on_this_plug_ins_reading(self) -> None:
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            SEMCoordinator,
+        )
+        det = _det()
+        det.get_virtual_soc(62.0)      # a real reading earlier this plug-in
+        cfg = {"vehicle_soc_entity": "sensor.car_soc"}
+        assert SEMCoordinator._resolve_charger_soc(self._coord(det), "car", cfg) == 62.0
+
+
+class TestARestartKeepsThisPlugInsEvidence:
+    def test_a_short_restart_keeps_full_and_declined(self) -> None:
+        det = _det()
+        det._full_detected = True
+        det.note_declined_start("2026-12-05T01:00:00+00:00")
+        det2 = _det()
+        det2.restore_state(det.get_state())
+        assert det2.still_full is True
+        assert det2.declined_start is True
+
+    def test_a_long_outage_drops_them(self) -> None:
+        det = _det()
+        det._full_detected = True
+        state = det.get_state()
+        state["plugin_saved_at"] = "2026-01-01T00:00:00+00:00"
+        det2 = _det()
+        det2.restore_state(state)
+        assert det2.still_full is False
+        assert det2.declined_start is False

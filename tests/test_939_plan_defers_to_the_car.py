@@ -117,14 +117,18 @@ class TestADarkSensorStillHearsTheAnchor:
             c = _coord(_soc_charger(), soc_state=state)
             assert SEMCoordinator._plan_car_full(c, "ev_charger", _power(0.0)) is None
 
-    def test_the_need_falls_back_to_the_anchor_and_reads_nothing_owed(self) -> None:
+    def test_a_taper_anchor_does_not_set_the_need_of_a_dark_sensor(self) -> None:
+        """(#1470) The anchor here is a (false) taper, not a real reading in
+        this plug-in: it is display only. The dark sensor gives no SOC, and
+        the need is the SOC branch's no-reading answer (the full pack), so
+        the car is planned — never "nothing owed" from a guess."""
         cfg = _soc_charger()
         c = _coord(cfg, soc_state="unavailable")
         soc = SEMCoordinator._resolve_charger_soc(c, "ev_charger", cfg)
-        assert soc == 100.0
+        assert soc is None
         need = SEMCoordinator._calculate_remaining_need(
             c, None, soc, cfg, bound="min")
-        assert need <= 0.05
+        assert need > 0.05
 
 
 class TestAKwhTargetStillAsksTheAnchor:
