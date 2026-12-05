@@ -221,9 +221,26 @@ class TestTheLiveGate:
         d = decide(_view(thin_sun=replace(BLOCK, cheapest_later=0.20)))
         assert d.intent is ChargerIntent.IDLE
 
-    def test_battery_help_on_is_not_this_rule(self):
-        d = decide(_view(mode="min_plus_solar", battery_soc=50))
-        assert d.reason_code != RC.CHARGER_NO_CHEAPER_HOUR
+    def test_battery_help_on_low_sun_charges_now_at_the_minimum(self):
+        """Help on, flat price, low sun, no cheaper hour: the step runs —
+        the coordinator brakes the pack (see TestBatteryBrake)."""
+        d = decide(_view(mode="min_plus_solar", battery_soc=80, solar_w=600.0))
+        assert d.intent is ChargerIntent.CHARGE_AT_AMPS
+        assert d.commanded_amps == 6
+        assert d.reason_code == RC.CHARGER_NO_CHEAPER_HOUR
+
+    def test_battery_help_on_with_sun_past_its_threshold_help_wins(self):
+        """Help's own case — spare sun at or above its threshold, pack above
+        its buffer: help's path is unchanged, this step does not run."""
+        kw = dict(mode="min_plus_solar", battery_soc=80, solar_w=3000.0,
+                  home_w=500.0)
+        with_step = decide(_view(**kw))
+        without = decide(_view(thin_sun=None, **kw))
+        assert with_step.reason_code != RC.CHARGER_NO_CHEAPER_HOUR
+        assert (with_step.intent, with_step.commanded_amps,
+                with_step.reason_code) == (without.intent,
+                                           without.commanded_amps,
+                                           without.reason_code)
 
     def test_sun_mode_never_takes_the_grid(self):
         d = decide(_view(mode="solar_only"))
@@ -349,3 +366,84 @@ class TestNoStartStopLoop:
             ev_help_allowed=False)
         d = decide_battery(v)
         assert d.intent is BatteryIntent.LIMIT_DISCHARGE, d.reason
+
+
+@pytest.mark.unit
+class TestBatteryBrake:
+    """(#1469) While the step drives a car the pack stays at the house load,
+    help on or off — the step priced grid power, not the pack's energy."""
+
+    def _host(self, sessions, help_on=True):
+        from types import SimpleNamespace
+        cfg = {"id": "keba", "ev_battery_help": help_on}
+        return SimpleNamespace(config={"ev_chargers": [cfg]},
+                               _thin_sun_sessions=sessions)
+
+    def _allowed(self, host, monkeypatch):
+        from custom_components.solar_energy_management.coordinator import (
+            build_view, coordinator as C, ev_availability)
+        monkeypatch.setattr(ev_availability, "charger_state",
+                            lambda *a, **k: True)
+        monkeypatch.setattr(build_view, "_battery_may_assist_ev",
+                            lambda config, cfg: bool(cfg.get("ev_battery_help")))
+        return C.SEMCoordinator._ev_help_allowed(host, power=None)
+
+    def test_a_no_cheaper_session_brakes_the_pack_even_with_help_on(self, monkeypatch):
+        from datetime import datetime as _dt
+        host = self._host({"keba": {"started": _dt.now(), "kind": "no_cheaper"}})
+        assert self._allowed(host, monkeypatch) is False
+
+    def test_a_thin_sun_session_leaves_help_alone(self, monkeypatch):
+        from datetime import datetime as _dt
+        host = self._host({"keba": {"started": _dt.now(), "kind": "thin"}})
+        assert self._allowed(host, monkeypatch) is True
+
+    def test_no_session_help_as_before(self, monkeypatch):
+        assert self._allowed(self._host({}), monkeypatch) is True
+        assert self._allowed(self._host({}, help_on=False), monkeypatch) is False
+
+    def test_the_session_says_which_step_drives_the_car(self, monkeypatch):
+        from types import SimpleNamespace
+        from custom_components.solar_energy_management.coordinator import (
+            coordinator as C)
+        host = SimpleNamespace(_thin_sun_sessions={}, _energy_plan_shadow=None,
+                               config={})
+        dec = SimpleNamespace(reason_code=RC.CHARGER_NO_CHEAPER_HOUR,
+                              mode="min_plus_solar",
+                              intent=ChargerIntent.CHARGE_AT_AMPS)
+        C._note_thin_sun(host, "keba", dec, sun_w=0.0)
+        assert host._thin_sun_sessions["keba"]["kind"] == "no_cheaper"
+        assert C._no_cheaper_driving(host) is True
+        idle = SimpleNamespace(reason_code=RC.CHARGER_LOW_SUN,
+                               mode="min_plus_solar", intent=ChargerIntent.IDLE)
+        C._note_thin_sun(host, "keba", idle, sun_w=0.0)
+        assert C._no_cheaper_driving(host) is False
+
+    def test_twenty_cycles_no_energy_from_the_pack_into_the_car(self):
+        """Braked (help reads off), the pack is held at the house load every
+        cycle: discharge limit <= house, so nothing reaches the car."""
+        from custom_components.solar_energy_management.coordinator.charger_types import (
+            BatteryIntent, BatteryRuntime, BatteryView, FleetContext)
+        from custom_components.solar_energy_management.coordinator.decide_battery import (
+            decide_battery)
+        to_car_kwh = 0.0
+        for n in range(20):
+            home = 600.0 + 50.0 * (n % 4)
+            v = BatteryView(
+                runtime=BatteryRuntime(battery_id="b1", last_known_soc=80.0),
+                config={"battery_max_discharge_power": 5000,
+                        "battery_max_charge_power_w": 5000,
+                        "battery_mode": "auto",
+                        "battery_discharge_protection_enabled": True},
+                fleet=FleetContext(solar_w=600.0 if n % 2 else 0.0,
+                                   home_w=home, battery_soc=80.0,
+                                   battery_soc_known=True, buffer_soc=20.0,
+                                   battery_assist_min_surplus_w=1200.0),
+                charging_state="charging", ev_charging=True, ev_connected=True,
+                ev_drew_recently=True, home_consumption_w=home,
+                ev_help_allowed=False)          # the brake
+            d = decide_battery(v)
+            assert d.intent is BatteryIntent.LIMIT_DISCHARGE, d.reason
+            limit = float(d.discharge_limit_w or 0.0)
+            to_car_kwh += max(0.0, limit - home) * 10 / 3600 / 1000
+        assert to_car_kwh == 0.0

@@ -462,6 +462,16 @@ def _spare_sun_of(view: Any) -> Optional[float]:
         return None
 
 
+def _no_cheaper_driving(host: Any) -> bool:
+    """(#1469) Does the "no cheaper hour" step drive a car right now (a
+    session of that kind in the thin-sun store)? Unreadable = no."""
+    try:
+        return any(isinstance(r, dict) and r.get("kind") == "no_cheaper"
+                   for r in _thin_sun_sessions_of(host).values())
+    except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
+        return False
+
+
 #: (#1411) The mode whose day decisions may carry a thin-sun session.
 #: (#1440) Both stored strategies behind "Sun + tariff" run the one day
 #: rule (#1381 D23): help off ``solar_plus_cheap``, help on ``min_plus_solar``.
@@ -525,6 +535,9 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         if thin:
             if rec is None:
                 rec = sessions[key] = {"started": now}
+            # (#1469) which step drives the car now: "no_cheaper" brakes
+            # the pack (``_ev_help_allowed``); a thin-sun charge does not
+            rec["kind"] = "no_cheaper" if now_step else "thin"
             _in, _near, end = _thin_sun_block_state(
                 getattr(host, "_energy_plan_shadow", None), cid, now,
                 grid=now_step)
@@ -9042,6 +9055,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         allows it (the per-charger loop still offers the pack only to those)."""
         from .build_view import _battery_may_assist_ev
         from .ev_availability import charger_state
+        # (#1469) the battery brake: while the "no cheaper hour" step drives
+        # any car, the pack stays at the house load (the help-off clamp,
+        # ``decide_battery``) — that charge is priced on the grid, not the pack
+        if _no_cheaper_driving(self):
+            return False
         seen = False
         for cfg in (self.config.get("ev_chargers") or []):
             cid = str((cfg or {}).get("id") or "")

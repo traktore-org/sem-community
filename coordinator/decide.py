@@ -1315,8 +1315,9 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
     3. a cheap hour tops the "At least" up from the grid (#856), the sun
        winning whenever it offers more;
     4. a thin sun hour may take the rest from the grid (#1411);
-    5. (#1469) help off only: no hour before the deadline is cheaper and
-       the plan booked a grid block now → charge at the minimum now.
+    5. (#1469) no hour before the deadline is cheaper and the plan booked
+       a grid block now → charge at the minimum now, the pack held at the
+       house load (help on or off).
     """
     f = view.fleet
     floor = _deadline_floor(view, mode_name, base)
@@ -1359,10 +1360,13 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
     thin = _thin_sun_top_up(view, base)
     if thin is not None and thin.intent is not ChargerIntent.IDLE:
         return thin
-    if mode_name == "solar_plus_cheap":
-        now_charge = _no_cheaper_hour_top_up(view, thin or base)
-        if now_charge is not None:
-            return now_charge
+    # (#1469) help on or off. With help on, help's own case (spare sun past
+    # its threshold) charges the car first, so the base is not IDLE and this
+    # step does not run; below it the step runs and the coordinator brakes
+    # the pack to the house load while it drives the car (``_ev_help_allowed``).
+    now_charge = _no_cheaper_hour_top_up(view, thin or base)
+    if now_charge is not None:
+        return now_charge
     return thin or base
 
 
@@ -1527,7 +1531,7 @@ def _no_cheaper_priced(t, why: str) -> str:
 
 def _no_cheaper_hour_top_up(view: "ChargerView",
                             solar: "ChargerDecision") -> "Optional[ChargerDecision]":
-    """(#1469) Sun + tariff by day, battery help off: the plan booked the
+    """(#1469) Sun + tariff by day, battery help on or off: the plan booked the
     car's grid share in a block open NOW because no hour before its
     deadline is cheaper (``thin_sun.waiting_gains_nothing``). Waiting buys
     nothing, so charge at the minimum now — the part the forecast sun covers

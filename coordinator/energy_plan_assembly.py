@@ -939,6 +939,10 @@ class EnergyPlanAssemblyMixin:
                     # (#1417) a charger on its own tariff is planned on it —
                     # the same reader the loads and its live gate use (#812)
                     tariff=_c._ev_plan_tariff(self, cid),
+                    # (#1469) Sun + tariff, help on or off: a dark day hour
+                    # only while waiting gains nothing — the live step's rule
+                    no_cheaper_day=bool(_c._sun_tariff_day_of(self, cfg)
+                                        and float(kwh) > 0.1),
                 ))
             # Load min-runtime deficits eligible for a night source.
             controller = getattr(self, "_surplus_controller", None)
@@ -1745,7 +1749,8 @@ class EnergyPlanAssemblyMixin:
                         ledger, deadline=d.deadline,
                         min_w=d.min_power_w, max_w=d.max_power_w)
                     for d in demands
-                    if d.kind == "ev" and d.grid_in_sun
+                    if d.kind == "ev"
+                    and (d.grid_in_sun or d.no_cheaper_day)
                     and str(d.id).startswith("ev:")}
             except Exception:  # noqa: BLE001 — no refs = the rule stays off
                 self._thin_sun_refs = {}

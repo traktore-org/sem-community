@@ -134,6 +134,10 @@ class Demand:
     #: bought there costs more than it saves. Sun slots stay open (the
     #: surplus is not bought). None = no limit, exactly as before.
     max_price: Optional[float] = None
+    #: (#1469) A Sun + tariff car (battery help on or off): a dark DAY hour
+    #: is open to it only while waiting gains nothing (``_day_grid_ok``).
+    #: False = exactly as before.
+    no_cheaper_day: bool = False
 
 
 @dataclass
@@ -669,7 +673,8 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         (``thin_sun.waiting_gains_nothing`` — the question the live gate
         asks). Night hours, sun hours and every other demand: yes."""
         s = ledger[i]
-        if not (d.grid_in_sun and s.day and s.cap_override_w is None):
+        if not ((d.no_cheaper_day or d.grid_in_sun) and s.day
+                and s.cap_override_w is None):
             return True
         later = [j for j in idx if j >= i
                  and ledger[j].cap_override_w is None
