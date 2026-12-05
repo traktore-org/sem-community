@@ -240,7 +240,7 @@ class HealthCheck:
     # (#1468) The PV strings must read over the inverter total for this many
     # readings IN A ROW before ``check_flows`` reports it. The two sides are
     # separate sensors, and one reading of the compare proves nothing: on
-    # PROD (05.12.2026) the Huawei total read 26 W, 196 W and 0 W for one
+    # PROD (05.12.2026) the inverter total read 26 W, 196 W and 0 W for one
     # poll each — one or two SEM cycles — while the strings of that same poll
     # read far more. A string counted twice reads double on every reading
     # while the sun is up, so 30 readings (5 min at the default 10 s update
