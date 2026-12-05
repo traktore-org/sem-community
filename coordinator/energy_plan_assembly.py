@@ -893,6 +893,9 @@ class EnergyPlanAssemblyMixin:
                 except Exception:  # noqa: BLE001
                     ev_prio = int(cfg.get("priority") or 0)
                 labels[f"ev:{cid}"] = _c.charger_own_name(cfg)  # (#1053)
+                # (#1381 D23, #1469) one predicate: the thin-sun booking and
+                # the no-cheaper-hour day gate both ask it, once
+                _sun_tariff = bool(_c._sun_tariff_day_of(self, cfg))
                 demands.append(Demand(
                     id=f"ev:{cid}", kind="ev", energy_kwh=float(kwh),
                     # (#846) sized from the measured table per setpoint —
@@ -932,7 +935,7 @@ class EnergyPlanAssemblyMixin:
                     # says "battery_would_pay" — the plan must not book a
                     # grid block the charger will never run. One reader,
                     # ``_battery_may_assist_ev``, for plan and gate.
-                    grid_in_sun=bool(_c._sun_tariff_day_of(self, cfg)
+                    grid_in_sun=bool(_sun_tariff
                                      and float(kwh) > 0.1
                                      and not _bv._battery_may_assist_ev(
                                          self.config, cfg)),
@@ -941,8 +944,7 @@ class EnergyPlanAssemblyMixin:
                     tariff=_c._ev_plan_tariff(self, cid),
                     # (#1469) Sun + tariff, help on or off: a dark day hour
                     # only while waiting gains nothing — the live step's rule
-                    no_cheaper_day=bool(_c._sun_tariff_day_of(self, cfg)
-                                        and float(kwh) > 0.1),
+                    no_cheaper_day=bool(_sun_tariff and float(kwh) > 0.1),
                 ))
             # Load min-runtime deficits eligible for a night source.
             controller = getattr(self, "_surplus_controller", None)
