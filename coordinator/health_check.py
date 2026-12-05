@@ -242,8 +242,9 @@ class HealthCheck:
     # separate sensors, and one reading of the compare proves nothing: on
     # PROD (05.12.2026) the Huawei total read 26 W, 196 W and 0 W for one
     # poll each — one or two SEM cycles — while the strings of that same poll
-    # held. A string counted twice reads double on every reading while the
-    # sun is up, so ~5 minutes still reports it the same morning.
+    # read far more. A string counted twice reads double on every reading
+    # while the sun is up, so 30 readings (5 min at the default 10 s update
+    # interval, 30 min at 60 s) still report it the same day.
     _STRING_OVERCOUNT_CYCLES = 30
 
     # (#771) Tolerance for a per-device breakdown against the fleet row it
@@ -448,7 +449,13 @@ class HealthCheck:
         # room to spare.
         tolerance = max(100.0, 0.10 * total)
         if per_string <= total + tolerance:
-            self._string_overcount_streak = 0
+            # (#1468) A dark string adds the reader's 0.0, so its sum is only
+            # a floor: inside the band it cannot say "no double count". The
+            # count stays where it is, as for a dark total. Over the band the
+            # floor is already over, so that reading counts below.
+            read = getattr(power, "solar_power_per_string_read", None) or {}
+            if not any(read.get(sid) is False for sid in strings):
+                self._string_overcount_streak = 0
             return violations
         # (#1468) …and it holds on every reading while the sun is up. The
         # two sides are read at different instants, so one reading over the

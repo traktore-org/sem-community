@@ -34,13 +34,23 @@ from custom_components.solar_energy_management.coordinator.types import (
 _N = HealthCheck._STRING_OVERCOUNT_CYCLES
 
 
-def _cycle(total, pv1, pv2, dark=False, held=None) -> PowerReadings:
-    """One SEM cycle, through the real derivation and flow calculation."""
+def _cycle(total, pv1, pv2, dark=False, held=None, pv3=None,
+           dark_strings=()) -> PowerReadings:
+    """One SEM cycle, through the real derivation and flow calculation.
+
+    The strings as ``SensorReader._read_pv_strings`` leaves them: a dark
+    string reads the reader's 0.0 and is marked not read."""
     p = PowerReadings()
     p.solar_power = float(total)
     p.grid_power = -250.0  # importing, as PROD was that morning
     p.battery_power = 0.0
-    p.solar_power_per_string = {"pv1": float(pv1), "pv2": float(pv2)}
+    watts = {"pv1": pv1, "pv2": pv2}
+    if pv3 is not None:
+        watts["pv3"] = pv3
+    for sid, w in watts.items():
+        lit = sid not in dark_strings
+        p.solar_power_per_string[sid] = float(w) if lit else 0.0
+        p.solar_power_per_string_read[sid] = lit
     p.solar_power_unavailable = dark
     if held is not None:
         p.held_w = {"solar": float(held)}
@@ -158,3 +168,45 @@ class TestADarkTotalIsNoReading:
         hc = HealthCheck()
         for _ in range(_N * 2):
             assert _run(hc, _cycle(1000, 1200, 1300, held=1500)) == []
+
+    def test_the_band_is_taken_from_the_shown_total(self):
+        """10 % of the shown 2500 W is 250 W: 2700 W of strings is inside.
+        Taken from the raw 1000 W it would be 100 W, and over."""
+        hc = HealthCheck()
+        for _ in range(_N * 2):
+            assert _run(hc, _cycle(1000, 1350, 1350, held=1500)) == []
+
+
+@pytest.mark.unit
+class TestADarkStringIsAFloor:
+    """A dark string reads 0.0, so the sum is only a floor."""
+
+    def test_a_duplicate_whose_sensor_blinks_still_fires(self):
+        """pv3 reads pv1's sensor: when that sensor is dark both read 0.0
+        and the sum falls inside the band. That reading says nothing, so
+        the count waits for the next one instead of starting again."""
+        hc = HealthCheck()
+        fired = []
+        for i in range(_N + _N // 10):
+            if i % 10 == 9:
+                out = _run(hc, _cycle(3100, 2000, 1000, pv3=2000,
+                                      dark_strings=("pv1", "pv3")))
+            else:
+                out = _run(hc, _cycle(3100, 2000, 1000, pv3=2000))
+            fired.append(bool(out))
+        assert not any(fired[:-1]) and fired[-1]
+
+    def test_over_the_band_with_a_dark_string_counts(self):
+        """Even with pv1 at the reader's 0.0 the rest is over the total."""
+        hc = HealthCheck()
+        for _ in range(_N - 1):
+            assert _run(hc, _cycle(2600, 0, 2500, pv3=2500,
+                                   dark_strings=("pv1",))) == []
+        assert _run(hc, _cycle(2600, 0, 2500, pv3=2500, dark_strings=("pv1",)))
+
+    def test_with_every_string_read_a_good_reading_starts_again(self):
+        hc = HealthCheck()
+        for _ in range(_N - 1):
+            _run(hc, _cycle(2600, 2500, 2500))
+        assert _run(hc, _cycle(2600, 1300, 1300)) == []
+        assert _run(hc, _cycle(2600, 2500, 2500)) == []
