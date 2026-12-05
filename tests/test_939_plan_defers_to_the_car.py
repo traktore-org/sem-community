@@ -39,6 +39,7 @@ def _falsely_full_detector() -> EVTaperDetector:
     det = EVTaperDetector({"ev_battery_capacity_kwh": 60.0})
     det._soc_anchored = True
     det._energy_since_full = 0.0
+    det._full_detected = True   # (#1470) a (false) taper in THIS plug-in
     assert det.still_full is True
     return det
 

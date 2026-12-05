@@ -111,7 +111,10 @@ class TestADeclinedStartIsNotFull:
         assert det2.anchor_kind == "taper"
         assert det2.anchor_at == det.anchor_at
         assert not det2.declined_start
-        assert det2.still_full == det.still_full
+        # (#1470) the estimate and its anchor persist; "full" as a decision
+        # does not — a restored estimate is not this plug-in's evidence.
+        assert det.still_full is True
+        assert det2.still_full is False
 
     def test_a_sensor_anchor_is_stamped_on_a_changed_reading_not_every_cycle(self):
         det = EVTaperDetector(DEFAULT_CONFIG)
@@ -135,7 +138,8 @@ class TestADeclinedStartIsNotFull:
         det.restore_state({"last_full_charge": T1, "estimated_soc": 100.0, "soc_anchored": True,
                            "energy_since_full": 0.0})
         assert det.anchor_kind is None and not det.declined_start
-        assert det.still_full
+        assert det._soc_anchored is True and det.estimated_soc == 100.0
+        assert det.still_full is False   # (#1470) restored ≠ evidence
 
 
 class TestThePlanTreatsARefusalAsNoSink:

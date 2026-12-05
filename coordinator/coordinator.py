@@ -9794,6 +9794,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         try:
             seed_result = await self._ev_taper_detector.async_seed_from_history(
                 self.hass, ev_power_entity, days=60,
+                # (#1470) SEM's own live verdicts outrank the restart scan
+                session_records=self._storage.get_session_history(),
             )
             if not seed_result:
                 return

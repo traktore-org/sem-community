@@ -7574,3 +7574,14 @@ Refs #1464 #1467 #1321 #450.
 **Sweep question:** where a clock time or a day becomes a moment, whose zone is it — and is it the zone the screen shows?
 **Left open:** a "Now until" on the day the clock goes back can be 25 hours away; the 24-hour cap ends it an hour early. The override's own cap is 24 hours.
 Refs #1467 #1464 #1321 #1431 #450.
+
+### 215. An estimate decides — a guessed "full" outlives the plug-in that made it — GUARDED
+
+**What happens.** PROD 04.–05.12.2026: SEM stopped a 3.2 kW night charge itself ("target reached"). At the next restart the history scan called that stop a full charge and wrote SOC 100 %. The car stayed plugged in past midnight (so the daily decay never ran), was driven to 15 % and plugged in again. The plan skipped it as full all day, nothing was offered, and the meter could never prove it wrong.
+**Root shape.** Two guesses stood in for facts: the restart scan's "full" (any 30 % dip, then 0 — SEM's own 10 A → 8 A step passed it), and `still_full`, which read the carried-over anchor as "full" in a new plug-in.
+**The rule.** Without a real SOC reading this plug-in, the estimate is for display and decay only. "Full" as a decision comes from the car's own taper in this plug-in (`_full_detected`, cleared at unplug) or a real reading. The restart scan anchors full only on the live taper curve (`EVTaperDetector.taper_curve`) and never over SEM's own `taper_detected: false` session record.
+**Where it lives:** `ev_taper_detector.py` `still_full`, `taper_curve`, `async_seed_from_history`, `_sem_said_no_taper` (**fixed**); `coordinator.py` passes the session records to the scan (**fixed**).
+**Guard:** `tests/test_1470_full_needs_real_evidence.py` — PROD's 04.12 shape after a restart; a real taper still anchors; SEM's "no taper" record overrules the scan; unplug and replug is not full; a restored 100 % is not full; with a sensor unchanged; the plan layer books the car; the meter refutes the kept estimate.
+**Sweep question:** does a decision read a value SEM only guessed — and does the guess outlive the plug-in, day or restart that made it?
+**Left open:** after a restart while still plugged in after a real taper, the car is offered energy once; it refuses and the declined-start rule (#1011) stops it.
+Refs #1470 #756 #774 #1011 #440.
