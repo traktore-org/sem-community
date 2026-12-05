@@ -178,6 +178,8 @@ Notes:
   than 8 hours. On the charger you can pick a time (up to 24 hours) or
   **until full** instead. Pick another mode to stop it. Setting `now` with
   the `set_option` service, or by voice, starts the same timed Now.
+- A time you pick or say is the home's time (Home Assistant's time zone),
+  not your phone's. It ends on time on clock-change nights too.
 - **Now** also works on a charger set to **Off** or paused. When Now ends,
   the charger is **Off** again.
 - **Now** ends when its car is unplugged, also with two chargers. The next
