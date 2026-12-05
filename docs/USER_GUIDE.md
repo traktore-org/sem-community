@@ -313,6 +313,9 @@ by day, **At least** at night.
 - An estimate needs a starting point: a car reading, or a charge that slowed
   down to the end while the charger still offered power. Until then the card
   shows no level, only the kWh progress.
+- Without a car sensor, SEM calls the car full only when the car itself
+  slows the charge at the end, since you plugged it in. A full charge before
+  you drove does not count.
 - A stop made by the charger, an app or another system is never read as
   "full". When the car is full, the bar says "Car full" instead of "to go".
 <a id="slow-polling-soc-sensors-energy-accounted-ceiling"></a>
