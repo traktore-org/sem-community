@@ -27,7 +27,9 @@ per-string sensors versus the inverter total — and that's what remains here.
 import logging
 from typing import Iterable, Mapping, Optional
 
-from .types import CostData, EnergyFlows, EnergyTotals, PowerFlows, PowerReadings
+from .types import (
+    CostData, EnergyFlows, EnergyTotals, PowerFlows, PowerReadings, shown_w,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -235,6 +237,16 @@ class HealthCheck:
     # short enough that a wrong formula is reported the same session.
     _CLAMP_CYCLES = 30
 
+    # (#1468) The PV strings must read over the inverter total for this many
+    # readings IN A ROW before ``check_flows`` reports it. The two sides are
+    # separate sensors, and one reading of the compare proves nothing: on
+    # PROD (05.12.2026) the inverter total read 26 W, 196 W and 0 W for one
+    # poll each — one or two SEM cycles — while the strings of that same poll
+    # read far more. A string counted twice reads double on every reading
+    # while the sun is up, so 30 readings (5 min at the default 10 s update
+    # interval, 30 min at 60 s) still report it the same day.
+    _STRING_OVERCOUNT_CYCLES = 30
+
     # (#771) Tolerance for a per-device breakdown against the fleet row it
     # decomposes. See ``_reconcile_partition`` for why both numbers are what
     # they are — and why only the over-count direction is checked at all.
@@ -247,6 +259,8 @@ class HealthCheck:
         self._violation_streak: int = 0
         # (#660) clamp name → consecutive cycles it has been engaged.
         self._clamp_streaks: dict[str, int] = {}
+        # (#1468) consecutive readings the strings read over the total.
+        self._string_overcount_streak: int = 0
 
     def check_power_balance(
         self, power: PowerReadings, home_hold_active: bool = False,
@@ -402,47 +416,76 @@ class HealthCheck:
         # ``discover_pv_strings_from_registry`` caps discovery at 4 slots, so
         # an install with 5+ strings/inverters legitimately sums to LESS than
         # the total and an under-count check would fire forever on correct
-        # hardware. An over-count has no benign reading — it means a string
-        # entity is being double-counted, or the total is only one inverter
-        # of several.
-        if flows.solar_per_string:
-            per_string = sum(
-                float(v or 0.0) for v in flows.solar_per_string.values()
+        # hardware. An over-count that LASTS has no benign reading — it means
+        # a string entity is being double-counted, or the total is only one
+        # inverter of several. (#1468) One reading of it does: the inverter
+        # total dips for a poll while the strings hold.
+        strings = flows.solar_per_string or {}
+        if not strings:
+            self._string_overcount_streak = 0
+            return violations
+        # (#1468) A total with no number — every read of it dark — is no
+        # reading: its 0.0 is the reader's fallback, and strings against it
+        # always look over (class 58). The count neither moves nor starts
+        # again; a dark spell says nothing about a double count either way.
+        if getattr(power, "solar_power_unavailable", False):
+            return violations
+        # The total as SEM shows it: a unit held through a short outage
+        # (#1186) keeps its last watts, while its strings still read.
+        total = float(shown_w(power, "solar_power") or 0.0)
+        per_string = sum(float(v or 0.0) for v in strings.values())
+        # 10 % or 100 W, whichever is larger. That looks slack until you
+        # note WHICH side is being compared: the per-string values are
+        # frequently DC (``sensor_reader._read_pv_string`` synthesises
+        # V×I when the inverter exposes no per-string power entity, which
+        # is the Huawei case on HA-PROD), while ``solar_power`` is the AC
+        # total. Inverter efficiency alone puts the DC sum 2–5 % above the
+        # AC total on a healthy system. A 2 % band false-fires on correct
+        # hardware every sunny afternoon.
+        #
+        # The fault this exists to catch is not subtle: a string entity
+        # counted twice (+100 %) or a total that covers one inverter of
+        # several (+100 % and up). 10 % separates those from physics with
+        # room to spare.
+        tolerance = max(100.0, 0.10 * total)
+        if per_string <= total + tolerance:
+            # (#1468) A dark string adds the reader's 0.0, so its sum is only
+            # a floor: inside the band it cannot say "no double count". The
+            # count stays where it is, as for a dark total. Over the band the
+            # floor is already over, so that reading counts below.
+            read = getattr(power, "solar_power_per_string_read", None) or {}
+            if not any(read.get(sid) is False for sid in strings):
+                self._string_overcount_streak = 0
+            return violations
+        # (#1468) …and it holds on every reading while the sun is up. The
+        # two sides are read at different instants, so one reading over the
+        # band is a sample, not a fault (``_STRING_OVERCOUNT_CYCLES``).
+        self._string_overcount_streak += 1
+        streak = self._string_overcount_streak
+        if streak < self._STRING_OVERCOUNT_CYCLES:
+            _LOGGER.debug(
+                "PV strings %.0fW over the inverter total %.0fW, reading "
+                "%d of %d — not reported until it lasts",
+                per_string, total, streak, self._STRING_OVERCOUNT_CYCLES,
             )
-            # 10 % or 100 W, whichever is larger. That looks slack until you
-            # note WHICH side is being compared: the per-string values are
-            # frequently DC (``sensor_reader._read_pv_string`` synthesises
-            # V×I when the inverter exposes no per-string power entity, which
-            # is the Huawei case on HA-PROD), while ``solar_power`` is the AC
-            # total. Inverter efficiency alone puts the DC sum 2–5 % above the
-            # AC total on a healthy system, and the two sides are sampled at
-            # different instants on a moving cloud edge. A 2 % band false-fires
-            # on correct hardware every sunny afternoon.
-            #
-            # The fault this exists to catch is not subtle: a string entity
-            # counted twice (+100 %) or a total that covers one inverter of
-            # several (+100 % and up). 10 % separates those from physics with
-            # room to spare.
-            tolerance = max(100.0, 0.10 * float(power.solar_power))
-            if per_string > float(power.solar_power) + tolerance:
-                # (#979) Name the strings. "The sum is too big" leaves the
-                # owner to open four entities and add them up by hand; the
-                # duplicate is usually obvious the moment the members are
-                # listed (two slots reading the same watts), and the map is
-                # right here.
-                listed = ", ".join(
-                    f"{sid}={float(v or 0.0):.0f}W"
-                    for sid, v in sorted(
-                        flows.solar_per_string.items(),
-                        key=lambda kv: -float(kv[1] or 0.0),
-                    )
-                )
-                violations.append(
-                    f"PV strings sum to {per_string:.0f}W but the inverter "
-                    f"total reads {power.solar_power:.0f}W — a string is "
-                    f"double-counted, or the total covers fewer inverters "
-                    f"than the strings do. Strings: {listed}"
-                )
+            return violations
+        # (#979) Name the strings. "The sum is too big" leaves the
+        # owner to open four entities and add them up by hand; the
+        # duplicate is usually obvious the moment the members are
+        # listed (two slots reading the same watts), and the map is
+        # right here.
+        listed = ", ".join(
+            f"{sid}={float(v or 0.0):.0f}W"
+            for sid, v in sorted(
+                strings.items(), key=lambda kv: -float(kv[1] or 0.0),
+            )
+        )
+        violations.append(
+            f"PV strings sum to {per_string:.0f}W but the inverter "
+            f"total reads {total:.0f}W, for {streak} readings in a row "
+            f"— a string is double-counted, or the total covers fewer "
+            f"inverters than the strings do. Strings: {listed}"
+        )
 
         return violations
 
