@@ -413,11 +413,11 @@ class TestBatteryBrake:
                               intent=ChargerIntent.CHARGE_AT_AMPS)
         C._note_thin_sun(host, "keba", dec, sun_w=0.0)
         assert host._thin_sun_sessions["keba"]["kind"] == "no_cheaper"
-        assert C._no_cheaper_driving(host) is True
+        assert C._no_cheaper_driving(host) == {"keba"}
         idle = SimpleNamespace(reason_code=RC.CHARGER_LOW_SUN,
                                mode="min_plus_solar", intent=ChargerIntent.IDLE)
         C._note_thin_sun(host, "keba", idle, sun_w=0.0)
-        assert C._no_cheaper_driving(host) is False
+        assert C._no_cheaper_driving(host) == set()
 
     def test_twenty_cycles_no_energy_from_the_pack_into_the_car(self):
         """Braked (help reads off), the pack is held at the house load every
@@ -447,3 +447,149 @@ class TestBatteryBrake:
             limit = float(d.discharge_limit_w or 0.0)
             to_car_kwh += max(0.0, limit - home) * 10 / 3600 / 1000
         assert to_car_kwh == 0.0
+
+
+@pytest.mark.unit
+class TestBrakePerCharger:
+    """(#1469 review 3) The brake holds the pack for the stepped car only."""
+
+    def _host(self, sessions):
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            config={"ev_chargers": [{"id": "a", "ev_battery_help": True},
+                                    {"id": "b", "ev_battery_help": True}]},
+            _thin_sun_sessions=sessions)
+
+    def test_the_helped_charger_keeps_its_help(self, monkeypatch):
+        from datetime import datetime as _dt
+        from custom_components.solar_energy_management.coordinator import (
+            build_view, coordinator as C, ev_availability)
+        monkeypatch.setattr(ev_availability, "charger_state", lambda *a, **k: True)
+        monkeypatch.setattr(build_view, "_battery_may_assist_ev",
+                            lambda config, cfg: bool(cfg.get("ev_battery_help")))
+        host = self._host({"a": {"started": _dt.now(), "kind": "no_cheaper"}})
+        # b may still have the pack, so the install-wide answer stays yes
+        assert C.SEMCoordinator._ev_help_allowed(host, power=None) is True
+        host.config["ev_chargers"][1]["ev_battery_help"] = False
+        assert C.SEMCoordinator._ev_help_allowed(host, power=None) is False
+
+    def test_the_pack_holds_house_plus_the_helped_cars_share_only(self):
+        """Stepped car A beside helped car B (offered 1500 W): the pack is
+        held at house + 1500 W — A's 4.1 kW comes from the grid."""
+        from custom_components.solar_energy_management.coordinator.charger_types import (
+            BatteryIntent, BatteryRuntime, BatteryView, FleetContext)
+        from custom_components.solar_energy_management.coordinator.decide_battery import (
+            decide_battery)
+        v = BatteryView(
+            runtime=BatteryRuntime(battery_id="b1", last_known_soc=80.0),
+            config={"battery_max_discharge_power": 5000,
+                    "battery_max_charge_power_w": 5000, "battery_mode": "auto",
+                    "battery_discharge_protection_enabled": True},
+            fleet=FleetContext(solar_w=2500.0, home_w=700.0, battery_soc=80.0,
+                               battery_soc_known=True, buffer_soc=20.0,
+                               battery_assist_min_surplus_w=1200.0),
+            charging_state="charging", ev_charging=True, ev_connected=True,
+            ev_drew_recently=True, home_consumption_w=700.0,
+            ev_help_allowed=True, ev_wants_pack=True, ev_pack_shared_w=1500.0,
+            ev_step_brake=True)
+        d = decide_battery(v)
+        assert d.intent is BatteryIntent.LIMIT_DISCHARGE, d.reason
+        assert d.discharge_limit_w == pytest.approx(700.0 + 1500.0)
+
+    def test_without_the_brake_nothing_changes(self):
+        from custom_components.solar_energy_management.coordinator.charger_types import (
+            BatteryRuntime, BatteryView, FleetContext)
+        from custom_components.solar_energy_management.coordinator.decide_battery import (
+            decide_battery)
+        kw = dict(
+            runtime=BatteryRuntime(battery_id="b1", last_known_soc=80.0),
+            config={"battery_max_discharge_power": 5000,
+                    "battery_max_charge_power_w": 5000, "battery_mode": "auto",
+                    "battery_discharge_protection_enabled": True},
+            fleet=FleetContext(solar_w=2500.0, home_w=700.0, battery_soc=80.0,
+                               battery_soc_known=True, buffer_soc=20.0,
+                               battery_assist_min_surplus_w=1200.0),
+            charging_state="charging", ev_charging=True, ev_connected=True,
+            ev_drew_recently=True, home_consumption_w=700.0,
+            ev_help_allowed=True)
+        a = decide_battery(BatteryView(**kw))
+        b = decide_battery(BatteryView(ev_step_brake=False, **kw))
+        assert (a.intent, a.discharge_limit_w) == (b.intent, b.discharge_limit_w)
+
+
+@pytest.mark.unit
+class TestStaleBrake:
+    def _host(self, rec):
+        from types import SimpleNamespace
+        return SimpleNamespace(_thin_sun_sessions={"keba": rec})
+
+    def test_past_until_is_not_driving(self):
+        from datetime import timedelta as _td
+        from homeassistant.util import dt as dt_util
+        from custom_components.solar_energy_management.coordinator import (
+            coordinator as C)
+        now = dt_util.now()
+        host = self._host({"started": now, "kind": "no_cheaper",
+                           "noted": now, "until": now - _td(seconds=1)})
+        assert C._no_cheaper_driving(host) == set()
+        assert host._thin_sun_sessions == {}
+
+    @pytest.mark.parametrize("path", ["night gate", "removed charger"])
+    def test_a_skipped_charger_loses_its_session(self, path):
+        """The night gate's `continue` and a removed charger never reach
+        ``_note_thin_sun``: the session goes stale and the one sweep drops
+        it — no brake stays on."""
+        from datetime import timedelta as _td
+        from homeassistant.util import dt as dt_util
+        from custom_components.solar_energy_management.coordinator import (
+            coordinator as C)
+        now = dt_util.now()
+        old = now - _td(seconds=C.SESSION_NOTED_MAX_S + 1)
+        host = self._host({"started": old, "kind": "no_cheaper", "noted": old,
+                           "until": now + _td(minutes=30)})
+        assert C._no_cheaper_driving(host) == set()
+        assert host._thin_sun_sessions == {}
+
+    def test_an_unplug_ends_it(self):
+        from types import SimpleNamespace
+        from custom_components.solar_energy_management.coordinator import (
+            coordinator as C)
+        host = SimpleNamespace(_thin_sun_sessions={}, _energy_plan_shadow=None,
+                               config={})
+        C._note_thin_sun(host, "keba", SimpleNamespace(
+            reason_code=RC.CHARGER_NO_CHEAPER_HOUR, mode="solar_plus_cheap",
+            intent=ChargerIntent.CHARGE_AT_AMPS), sun_w=0.0)
+        assert C._no_cheaper_driving(host) == {"keba"}
+        C._note_thin_sun(host, "keba", SimpleNamespace(
+            reason_code="charger_car_absent", mode="solar_plus_cheap",
+            intent=ChargerIntent.IDLE), sun_w=0.0)
+        assert C._no_cheaper_driving(host) == set()
+
+
+@pytest.mark.unit
+class TestObserver:
+    async def test_observer_shows_the_step_and_writes_nothing(self):
+        """Observer mode: the would-line names the step; the device below
+        is armed in observer mode, so the seam sends nothing."""
+        from unittest.mock import AsyncMock, MagicMock
+        from custom_components.solar_energy_management.coordinator.actuate import actuate
+        from custom_components.solar_energy_management.coordinator.charger_types import (
+            ChargerPower)
+        from custom_components.solar_energy_management.coordinator.surplus_controller import (
+            SurplusController)
+        d = decide(_view(solar_w=0.0))
+        assert d.reason_code == RC.CHARGER_NO_CHEAPER_HOUR
+        sc = SurplusController(MagicMock())
+        sc.hass.bus.async_fire = MagicMock()
+        adapter = MagicMock()
+        adapter.phases, adapter.voltage, adapter.max_current_a = 3, 230.0, 32.0
+        rec = MagicMock()
+        rec.reconcile_and_apply = AsyncMock()
+        await actuate(d, adapter,
+                      ChargerPower(charger_id=d.charger_id, power_w=0.0,
+                                   connected=True, charging=False),
+                      rec, observer=True, controller=sc)
+        m = sc.observer_decisions[f"ev:{d.charger_id}"]
+        assert m["action"] == "charge_at_amps" and m["amps"] == 6
+        assert "no cheaper hour" in m["reason"]
+        assert adapter._device.observer_mode is True

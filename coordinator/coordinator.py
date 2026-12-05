@@ -385,7 +385,7 @@ def _thin_sun_sessions_of(host: Any) -> dict:
 
 
 def _thin_sun_rec(host: Any, cid: str) -> Optional[dict]:
-    rec = _thin_sun_sessions_of(host).get(str(cid))
+    rec = _sweep_sessions(host).get(str(cid))
     return rec if isinstance(rec, dict) else None
 
 
@@ -462,14 +462,42 @@ def _spare_sun_of(view: Any) -> Optional[float]:
         return None
 
 
-def _no_cheaper_driving(host: Any) -> bool:
-    """(#1469) Does the "no cheaper hour" step drive a car right now (a
-    session of that kind in the thin-sun store)? Unreadable = no."""
+#: (#1469) A session not noted for this long is stale: its charger was
+#: skipped (the night gate, a removed charger) and the cycle never ended it.
+SESSION_NOTED_MAX_S = 60.0
+
+
+def _sweep_sessions(host: Any, now: Optional[datetime] = None) -> dict:
+    """(#1469) THE one place a stale session is dropped: past its ``until``,
+    or not noted by ``_note_thin_sun`` for ``SESSION_NOTED_MAX_S`` — every
+    path that skips a charger (the night gate, a removed charger, an
+    unplug that never reached the loop) ends here. Returns the store."""
+    sessions = _thin_sun_sessions_of(host)
     try:
-        return any(isinstance(r, dict) and r.get("kind") == "no_cheaper"
-                   for r in _thin_sun_sessions_of(host).values())
+        now = now or dt_util.now()
+        for key in list(sessions):
+            rec = sessions.get(key)
+            if not isinstance(rec, dict):
+                sessions.pop(key, None)
+                continue
+            until, noted = rec.get("until"), rec.get("noted")
+            if (isinstance(until, datetime) and now > until) or (
+                    isinstance(noted, datetime)
+                    and (now - noted).total_seconds() > SESSION_NOTED_MAX_S):
+                sessions.pop(key, None)
     except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
-        return False
+        pass
+    return sessions
+
+
+def _no_cheaper_driving(host: Any) -> set:
+    """(#1469) The chargers the "no cheaper hour" step drives right now (a
+    live session of that kind). Unreadable = none."""
+    try:
+        return {str(k) for k, r in _sweep_sessions(host).items()
+                if isinstance(r, dict) and r.get("kind") == "no_cheaper"}
+    except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
+        return set()
 
 
 #: (#1411) The mode whose day decisions may carry a thin-sun session.
@@ -544,6 +572,9 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
             until = (end or now) + timedelta(seconds=block_s)
             prev = rec.get("until")
             rec["until"] = max(prev, until) if isinstance(prev, datetime) else until
+        # (#1469) noted this cycle: the one sweep drops a session nobody
+        # notes any more (``_sweep_sessions``)
+        rec["noted"] = now
         # every cycle of the session, thin or strong: the window's mean is
         # what says "the sun is gone", not this cycle's reading
         if sun_w is not None:
@@ -9055,18 +9086,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         allows it (the per-charger loop still offers the pack only to those)."""
         from .build_view import _battery_may_assist_ev
         from .ev_availability import charger_state
-        # (#1469) the battery brake: while the "no cheaper hour" step drives
-        # any car, the pack stays at the house load (the help-off clamp,
-        # ``decide_battery``) — that charge is priced on the grid, not the pack
-        if _no_cheaper_driving(self):
-            return False
+        # (#1469) the battery brake, per charger: the car the "no cheaper
+        # hour" step drives does not let the pack help it
+        braked = _no_cheaper_driving(self)
         seen = False
         for cfg in (self.config.get("ev_chargers") or []):
             cid = str((cfg or {}).get("id") or "")
             if not cid or not bool(charger_state(cid, power, self.config, "connected")):
                 continue
             seen = True
-            if _battery_may_assist_ev(self.config, cfg):
+            # a car the step drives does not let the pack help it
+            if cid not in braked and _battery_may_assist_ev(self.config, cfg):
                 return True
         return not seen
 
@@ -9100,7 +9130,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 mode = None
             # (#1381) the charger's own battery-help switch is part of its consent
             from .build_view import _battery_may_assist_ev
-            out.append(mode in takers and _battery_may_assist_ev(self.config, cfg))
+            # (#1469) a car the "no cheaper hour" step drives takes no pack
+            out.append(mode in takers and cid not in _no_cheaper_driving(self)
+                       and _battery_may_assist_ev(self.config, cfg))
         return out
 
     def _ev_drew_recently(self, power) -> bool:
@@ -9139,6 +9171,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         modes = self._ev_pack_modes(power)
         if not modes or all(modes):
             return None
+        # (#1469) the brake holds the pack at the house plus this share, so a
+        # car the step drives gets none while a helped car keeps its own
         return max(0.0, float(
             getattr(self, "_assist_committed_w_per_cycle", 0.0) or 0.0))
 

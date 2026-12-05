@@ -1273,7 +1273,10 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
     _plugged = view.ev_connected or view.ev_charging
     _car_live = view.ev_charging or (
         view.ev_connected and getattr(view, "ev_drew_recently", True))
-    if (protection_enabled and _car_live) or (not _assist_ok and _plugged):
+    # (#1469) a car driven by the "no cheaper hour" step: the pack is held
+    _brake = bool(getattr(view, "ev_step_brake", False))
+    if ((protection_enabled and _car_live) or (not _assist_ok and _plugged)
+            or (_brake and _plugged)):
         f = view.fleet
         # Pure solar-vs-house surplus. Intentionally does NOT subtract
         # battery_charge_w (unlike decide.self_consumption_surplus_w): the
@@ -1330,6 +1333,12 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
         _shared = getattr(view, "ev_pack_shared_w", None)
         _held_for_cars = bool(spend_open and _shared is not None)
         _cars_total_w = max(0.0, float(_shared or 0.0)) if _held_for_cars else 0.0
+        if _brake and _shared is not None:
+            # (#1469) the stepped car beside helped ones: hold the pack at the
+            # house plus the help those cars were offered — not the stepped
+            # car's draw
+            _held_for_cars = True
+            _cars_total_w = max(0.0, float(_shared or 0.0))
         if _held_for_cars:
             spend_open = False
         # (#1078) A discharge limit that also caps charging (a battery's own
@@ -1342,7 +1351,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             and not _car_live and surplus_w > 0.0)
         if not _lift_two_sided and (
                 (not assist_gate_open(surplus_w, gate_w) and not spend_open)
-                or below_buffer or not _assist_ok):
+                or below_buffer or not _assist_ok or _brake):
             # #531: split the home budget across the fleet — N batteries each
             # told to inject the FULL home load over-injects N× and leaks the
             # surplus to the EV, defeating the protection. Each gets home/N.
