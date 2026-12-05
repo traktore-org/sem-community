@@ -9822,8 +9822,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     # (#1470) What SEM itself said at a recorded stop. Words SEM's decision
     # text uses when SEM ends or holds back a charge; a car that stops while
     # SEM is still offering shows none of them.
-    _SEM_STOP_WORDS = ("target reached", "peak", "pause", "stop", "off",
-                       "disconnected", "no car", "wait", "idle", "low sun",
+    _SEM_STOP_WORDS = ("target reached", "peak", "pause", "stop",
+                       "ev disconnected", "no car", "wait", "idle", "low sun",
                        "below the solar minimum", "done", "not drawing")
 
     async def _sem_stopped_the_charge_at(self, end) -> bool:

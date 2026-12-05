@@ -1404,7 +1404,7 @@ class EVTaperDetector:
         history scan; the live detector has SEM's own setpoint changes to
         filter on and keeps its regression rule).
 
-        A car tapers in several steps down on its own (a KEBA lowers in amp
+        A car tapers in several steps down on its own (a charger lowers in amp
         steps as the BMS asks for less); a step SEM commanded is ONE drop and
         then a flat line. So: at least three successive lower levels, never
         rising again in between, the last one below the taper share of the
