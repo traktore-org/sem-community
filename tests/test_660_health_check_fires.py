@@ -156,11 +156,17 @@ class TestEveryCheckCanFire660:
         )
 
     def test_per_string_over_count_fires(self):
-        """Two strings summing above the inverter total = double-count."""
+        """Two strings summing above the inverter total = double-count.
+
+        (#1468) Once it has lasted ``_STRING_OVERCOUNT_CYCLES`` readings:
+        one reading is a sample of two sensors read apart."""
         p = _balanced_readings()  # solar_power = 5000
         flows = PowerFlows()
         flows.solar_per_string = {"pv1": 5000.0, "pv2": 5000.0}
-        violations = HealthCheck().check_flows(p, flows)
+        hc = HealthCheck()
+        for _ in range(HealthCheck._STRING_OVERCOUNT_CYCLES - 1):
+            assert hc.check_flows(p, flows) == []
+        violations = hc.check_flows(p, flows)
         assert any("double-counted" in v for v in violations), violations
 
     def test_per_string_within_conversion_loss_is_quiet(self):
