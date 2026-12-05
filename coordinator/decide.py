@@ -713,6 +713,7 @@ class AlwaysMaxMode(ModeStrategy):
                 charger_id=view.power.charger_id,
                 mode="always_max",
                 intent=ChargerIntent.IDLE,
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
                 reason="always_max: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
@@ -760,6 +761,7 @@ class SolarOnlyMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_only",
                 intent=ChargerIntent.IDLE,
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
                 reason="solar_only: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
@@ -1026,6 +1028,7 @@ class MinPlusSolarMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="min_plus_solar",
                 intent=ChargerIntent.IDLE,
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
                 reason="min_plus_solar: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
@@ -1060,6 +1063,7 @@ class MinPlusSolarMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode=mode_name,
                 intent=ChargerIntent.IDLE,
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
                 reason=f"{mode_name}: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
@@ -1235,6 +1239,7 @@ class SolarPlusBatteryMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_plus_battery",
                 intent=ChargerIntent.IDLE,
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
                 reason="solar_plus_battery: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
@@ -1517,6 +1522,7 @@ class SolarPlusCheapMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_plus_cheap",
                 intent=ChargerIntent.IDLE,
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
                 reason="solar_plus_cheap: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )

@@ -102,7 +102,7 @@ class TestNormalAndWarningAreUntouched:
         v = _mk("always_max", "shedding", connected=False)
         d = decide(v)
         assert d.intent == ChargerIntent.IDLE
-        assert "disconnected" in d.reason
+        assert d.reason_code == "charger_no_car"  # (#1471) the code, not the words
 
 
 @pytest.mark.unit
