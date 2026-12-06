@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.5] — 06.12.2026
+
 - 🚀 **Sun + tariff: the car charges now when no later hour is cheaper** (#1469). From the grid; the home battery stays for the house.
 - 🐛 **Decisions today: a charge start says why the car starts** (#1472), and says when a new car day began.
 
