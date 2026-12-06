@@ -264,7 +264,16 @@ export function plainReason(rec, t, opts = {}) {
         if (v === undefined || v === null || v === '') { missing = true; return m; }
         return String(v);
     });
-    return missing ? null : out;
+    if (missing) return null;
+    // (#1472) a start right after the car day rolled over says so first
+    if (params.new_car_day === true) {
+        const kwh = Number(params.need_kwh);
+        const head = Number.isFinite(kwh) && kwh > 0
+            ? String(t('why_new_car_day')).replace('{kwh}', String(Math.round(kwh * 10) / 10))
+            : String(t('why_new_car_day_plain'));
+        return `${head} ${out}`;
+    }
+    return out;
 }
 
 /**

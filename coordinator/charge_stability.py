@@ -250,6 +250,26 @@ def _dark_inputs_phrase(view) -> str:
     return f"{', '.join(names)} read dark"
 
 
+
+def _start_code(decision: ChargerDecision) -> str:
+    """(#1472) The code a start (and its start-up kick) carries: the code of
+    the decision that asked for the charge. The ladder only says HOW it
+    starts (the text); WHY is the decision's. ``charger_start`` only for a
+    decision that carries no code — the decisions list read "SEM starts
+    charging the car." for a start that was really "no later hour is
+    cheaper" (PROD 06.12)."""
+    return str(getattr(decision, "reason_code", "") or "") or RC.CHARGER_START
+
+
+def _start_params(decision: ChargerDecision) -> dict:
+    """(#1472) The params that go with :func:`_start_code`: the asking
+    decision's own, or none for the bare ``charger_start``."""
+    if not getattr(decision, "reason_code", ""):
+        return {}
+    params = getattr(decision, "reason_params", None)
+    return dict(params) if isinstance(params, dict) else {}
+
+
 class ChargeStability:
     """Per-charger smoothing + enable/disable delay state.
 
@@ -868,7 +888,8 @@ class ChargeStability:
                         commanded_amps=start_a,
                         reason=(f"stability: starting at {start_a}A "
                                 f"(auto-raises if no draw) — {decision.reason}"),
-                        reason_code=RC.CHARGER_START, reason_params={},
+                        reason_code=_start_code(decision),
+                        reason_params=_start_params(decision),
                     )
                 return rewrite(
                     decision, intent=ChargerIntent.IDLE, commanded_amps=0,
@@ -970,7 +991,8 @@ class ChargeStability:
                 intent=ChargerIntent.CHARGE_AT_AMPS,
                 commanded_amps=offer,
                 reason=reason,
-                reason_code=RC.CHARGER_START, reason_params={},
+                reason_code=_start_code(decision),
+                reason_params=_start_params(decision),
             )
 
         # charge no longer wanted (smoothed target below the floor).

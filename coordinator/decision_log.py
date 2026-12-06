@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple
 
@@ -32,6 +32,8 @@ _LOGGER = logging.getLogger(__name__)
 EVENT_DECISION = "solar_energy_management_decision"
 
 DECISION_LOG_SIZE = 200
+# (#1472) a charger start this soon after the car day rolled over says "New car day"
+NEW_CAR_DAY_WINDOW = timedelta(minutes=30)
 
 KIND_CHARGER = "charger"
 KIND_BATTERY = "battery"
@@ -108,7 +110,9 @@ def _clean_params(params: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     for key, val in list((params or {}).items())[:4]:
         if val is None:
             continue
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
+        if isinstance(val, bool):
+            out[str(key)[:16]] = val
+        elif isinstance(val, (int, float)):
             out[str(key)[:16]] = round(float(val), 1) if isinstance(val, float) else val
         else:
             out[str(key)[:16]] = str(val)[:16]
@@ -168,6 +172,10 @@ class DecisionLog:
         self._inputs: Dict[str, Any] = {}
         # "<kind>:<device_id>" → display name, for seams that know only an id
         self._names: Dict[str, str] = {}
+        # (#1472) when the car day last rolled over, and each charger's kWh
+        # still to go — a start right after it says "New car day"
+        self._car_day_at: Optional[datetime] = None
+        self._car_day_need: Dict[str, float] = {}
 
     # ── per-cycle context ────────────────────────────────────────────
     def set_inputs(self, inputs: Optional[Mapping[str, Any]]) -> None:
@@ -186,6 +194,41 @@ class DecisionLog:
         coordinator for devices whose seam knows only an id (batteries).
         A name the seam passes itself wins."""
         self._names = {str(k): str(v) for k, v in (names or {}).items() if v}
+
+    def set_car_day(self, rolled_at: Optional[datetime],
+                    need_kwh: Optional[Mapping[str, Any]] = None) -> None:
+        """(#1472) Stamped by the coordinator each cycle: when the car day
+        last rolled over (the Charge-by time) and each charger's kWh still
+        to go. A charger START within :data:`NEW_CAR_DAY_WINDOW` of the
+        rollover carries ``new_car_day`` so its row says why the car starts
+        again although it was done last night."""
+        self._car_day_at = rolled_at if isinstance(rolled_at, datetime) else None
+        need: Dict[str, float] = {}
+        for cid, kwh in (need_kwh or {}).items():
+            try:
+                if kwh is not None and float(kwh) > 0.05:
+                    need[str(cid)] = round(float(kwh), 1)
+            except (TypeError, ValueError):
+                continue
+        self._car_day_need = need
+
+    def _car_day_params(self, device_id: str, verb: str, old, now: datetime) -> Dict[str, Any]:
+        """(#1472) ``new_car_day`` (+ ``need_kwh``) for a charger START soon
+        after the rollover; empty for a step, a stop, or no known rollover."""
+        rolled = self._car_day_at
+        if rolled is None or verb != "charge" or (old is not None and old[0] == "charge"):
+            return {}
+        try:
+            age = (now - rolled).total_seconds()
+        except TypeError:   # naive vs aware: no opinion
+            return {}
+        if not 0 <= age <= NEW_CAR_DAY_WINDOW.total_seconds():
+            return {}
+        out: Dict[str, Any] = {"new_car_day": True}
+        need = self._car_day_need.get(str(device_id))
+        if need is not None:
+            out["need_kwh"] = need
+        return out
 
     # ── writing ──────────────────────────────────────────────────────
     def _is_change(self, key: str, kind: str, verb: str,
@@ -251,7 +294,9 @@ class DecisionLog:
                 inputs=merged,
                 observer=bool(observer),
                 name=str(name or self._names.get(key) or device_id)[:_NAME_MAX],
-                params=_clean_params(params),
+                params={**_clean_params(params),
+                        **(self._car_day_params(device_id, verb, old, now)
+                           if kind == KIND_CHARGER else {})},
             )
             self._records.append(rec)
             self._last_record[key] = rec

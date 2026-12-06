@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Decisions today: a charge start says why the car starts** (#1472), and says when a new car day began.
+
 # [2.4.0-beta.4] — 05.12.2026
 
 - 🐛 **With no car, the charging text says only that** (#1471). It no longer adds a solar hint.
