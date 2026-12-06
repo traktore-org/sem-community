@@ -247,6 +247,13 @@ charges this way only in the hours the plan shows. With a home battery the
 plan shows them only when the battery is full: a battery with room takes
 that sun first.
 
+**When no later hour is cheaper.** On one price (or when this hour is the
+cheapest left before **Charge by**, else the night end), waiting buys
+nothing. If the forecast sun will not cover **At least**, the car charges
+the rest now, at its minimum, from the grid: the home battery is held at
+the house load while it does. With battery help on, help still comes first
+when there is enough spare sun for it. Never in **Sun**.
+
 A session that started runs for at least the charger's minimum block
 (15 minutes), so a cloud does not switch the car off and on. It still stops
 at once when **At least** is reached, the car is unplugged, the hour turns

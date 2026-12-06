@@ -883,6 +883,7 @@ class BatteryCycleMixin:
                 # pack and withhold it on another.
                 # (#1381) the chargers' own battery-help switch, one answer
                 ev_help_allowed=self._ev_help_allowed(power),
+                ev_step_brake=bool(_c._no_cheaper_driving(self)),
                 battery_permissions=(
                     self._per_battery_config(batt_idx, _bat_count).get(
                         "battery_permissions")

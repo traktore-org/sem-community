@@ -508,6 +508,10 @@ class BatteryView:
     forecast_spending_enabled: bool = False
     dynamic_floor_pct: float = None
     ev_help_allowed: bool = True
+    #: (#1469) A connected car is driven by the "no cheaper hour" step: the
+    #: pack stays at the house plus what helped cars were offered
+    #: (``ev_pack_shared_w``), never the stepped car's draw. False = as before.
+    ev_step_brake: bool = False
     """(#1381) May the pack feed the connected cars at all? True when no
     car is connected or at least one connected charger's own battery-help
     switch allows it. The one answer the battery side asks; the install-wide

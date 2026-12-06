@@ -109,6 +109,13 @@ DEFAULT_DEEP_DEFICIT_GRACE_S = 45
 
 _CHARGE_INTENTS = (ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX)
 
+#: (#1469) Day charges the GRID funds by decision: the "no cheaper hour"
+#: step and the thin-sun top-up. A grid-funded charge has no solar deficit
+#: to bridge — like a night verdict its amps are steady by construction, so
+#: the median and the solar-deficit stop timer do not apply to it.
+_GRID_FUNDED_CODES = frozenset({RC.CHARGER_NO_CHEAPER_HOUR,
+                                RC.CHARGER_SUN_PLUS_GRID})
+
 # Grace after the gentle min-current start before escalating to the
 # ``initial_current`` start-kick when the car still isn't drawing. Some
 # vehicles (e.g. a 3-phase EV that needs ~9 A to begin the handshake)
@@ -674,6 +681,14 @@ class ChargeStability:
         # target-reached cycle, PROD 02.09 21:26). Honour the raw verdict.
         if night:
             med_amps = raw_amps
+        # (#1469) a grid-funded day charge: its verdict is steady by
+        # construction, as at night — no median, and no solar-deficit clock
+        grid_funded = (decision.intent in _CHARGE_INTENTS
+                       and decision.reason_code in _GRID_FUNDED_CODES)
+        if grid_funded:
+            med_amps = raw_amps
+            self._deficit_since.pop(cid, None)
+            self._deep_deficit_since.pop(cid, None)
         charge_wanted = med_amps >= min_amps
 
         # "Charging" = the adapter last commanded a charge OR the EV is
@@ -870,7 +885,9 @@ class ChargeStability:
                 # the auto-escalation below climbs from here if no draw.
                 since = self._surplus_since.setdefault(cid, now)
                 held = now - since
-                if night or held >= max(0.0, float(enable_delay_s)):
+                # (#1469) a grid-funded day start: the plan decided, as at
+                # night — no surplus to wait for
+                if night or grid_funded or held >= max(0.0, float(enable_delay_s)):
                     self._surplus_since.pop(cid, None)
                     self._peak_wait.discard(cid)   # (#1069) restart granted
                     # (#893) same as the ladder default: a known latch

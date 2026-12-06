@@ -39,6 +39,8 @@ CHARGER_DEADLINE = "charger_deadline"
 CHARGER_TOP_UP = "charger_top_up"
 #: (#1411) a thin sun hour: the spare sun plus the grid for the rest
 CHARGER_SUN_PLUS_GRID = "charger_sun_plus_grid"
+#: (#1469) by day, no hour before the deadline is cheaper: charge now
+CHARGER_NO_CHEAPER_HOUR = "charger_no_cheaper_hour"
 # (#1440) the thin-sun rule said no in a planned sun + grid block: why
 CHARGER_THIN_SUN_BATTERY = "charger_thin_sun_battery"
 CHARGER_THIN_SUN_BATTERY_PAYS = "charger_thin_sun_battery_pays"

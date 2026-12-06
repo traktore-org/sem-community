@@ -239,6 +239,22 @@ class ThinSun:
     price_blind_share: Optional[float] = None
     #: The charger's minimum block (``ev_min_block_minutes``), in seconds.
     min_block_s: float = 900.0
+    #: (#1469) The stamped plan has a plain GRID block (not sun, not the
+    #: battery) for this charger open right now — the packer put the car's
+    #: need here because no hour before its deadline is cheaper. False =
+    #: the "no cheaper hour" step stays off, exactly as before.
+    grid_block_now: bool = False
+    #: (#1469, run pair) such a block is open now or opens within the next
+    #: slot: a running charge survives a re-stamp that moved it one slot on.
+    grid_block_near: bool = False
+    #: (#1469) Every dark hour from now to the deadline has a published
+    #: price (``ThinSunRefs.prices_known_after``). False = unknown: "no
+    #: cheaper hour" cannot be said, the step stays off.
+    later_prices_known: bool = False
+    #: (#1469) Which step owns the running session: "thin" (the thin-sun
+    #: top-up) or "no_cheaper". The step that started a session keeps it
+    #: until it ends — the other does not relabel it. None = no session.
+    session_kind: Optional[str] = None
 
 
 NOT_EVALUATED = ThinSun()
@@ -361,6 +377,10 @@ class ThinSunRefs:
 
     dark: tuple = ()
     strong: tuple = ()
+    #: (#1469) ``end`` of every dark hour WITHOUT a published price (a
+    #: dynamic tariff's tomorrow before it is out). "No cheaper hour" can
+    #: only be said when this is empty from now on.
+    dark_unpriced: tuple = ()
     #: The stamped plan had at least one sun hour — a forecast existed and
     #: said "spare sun". Without one the plan cannot show a thin sun block,
     #: and the live rule does not act on a forecast it cannot ask.
@@ -370,6 +390,10 @@ class ThinSunRefs:
         """The cheapest dark hour that has not ended yet; None = none left."""
         ps = [float(p) for end, p in self.dark if end > now]
         return min(ps) if ps else None
+
+    def prices_known_after(self, now) -> bool:
+        """(#1469) Has every dark hour still to come a published price?"""
+        return not any(end > now for end in self.dark_unpriced)
 
     def strong_kwh_after(self, now) -> float:
         """Strong-sun energy still to come; a running hour counts for the
@@ -390,7 +414,7 @@ def refs_from_ledger(ledger, *, deadline, min_w: float,
     """Read the two reference lists off the plan's ledger for a demand with
     this deadline and these power bounds — the hours the packer itself
     ranks the thin sun slot against (``energy_planner._cheapest_dark``)."""
-    dark, strong = [], []
+    dark, strong, unpriced = [], [], []
     any_sun = False
     need = max(1.0, float(min_w))
     for s in ledger or ():
@@ -402,9 +426,88 @@ def refs_from_ledger(ledger, *, deadline, min_w: float,
         if cap is None:
             if s.price is not None:
                 dark.append((s.end, float(s.price)))
+            else:
+                unpriced.append(s.end)
         elif float(cap) >= need:
             hours = max(0.0, (s.end - s.start).total_seconds() / 3600.0)
             strong.append((s.start, s.end,
                            min(float(cap), float(max_w)) * hours / 1000.0))
     return ThinSunRefs(dark=tuple(dark), strong=tuple(strong),
-                       forecast_known=any_sun)
+                       forecast_known=any_sun, dark_unpriced=tuple(unpriced))
+
+
+# ── (#1469) No cheaper hour: charge now when waiting gains nothing ──────
+
+def waiting_gains_nothing(*, import_now: Optional[float],
+                          cheapest_later: Optional[float],
+                          need_kwh: Optional[float]) -> bool:
+    """Does waiting make the car's grid charge cheaper? No — and this says
+    True — when no hour still open to the car (to its deadline: departure,
+    else the night end) costs less than now. ``cheapest_later`` is the
+    plan's own cheapest dark hour from now on (``ThinSunRefs.cheapest_after``,
+    which counts the hour that is running), so a tie is "nothing gained".
+
+    The planner needs no second copy of this: it fills the cheapest hours
+    first and breaks a tie by the earlier hour (``pack_night``), so on one
+    price it books the car's grid share NOW. The live step asks this so the
+    charger acts only where that is true — never in a block the packer put
+    in a dearer hour because the cheaper ones were full.
+
+    Any unknown is a no (#925): a price that could not be read buys nothing.
+    """
+    if need_kwh is None or import_now is None or cheapest_later is None:
+        return False
+    try:
+        if float(need_kwh) <= 0.1:
+            return False
+        return float(import_now) <= float(cheapest_later) + PRICE_EPS
+    except (TypeError, ValueError):
+        return False
+
+
+def no_cheaper_hour_verdict(t: Optional[ThinSun], *, need_kwh: Optional[float],
+                            running: bool = False,
+                            pack_could_pay: bool = False,
+                            hard: Optional[str] = None) -> tuple:
+    """The live "no cheaper hour" step → ``(fires, why)``.
+
+    Sun + tariff by day, battery help off (the plan books such a block only
+    then: ``Demand.grid_in_sun``). Fires only inside a plain grid block of
+    the stamped plan — the packer already left the part the forecast sun
+    covers to the sun — and only while waiting gains nothing. The hard
+    limits of the thin-sun rule apply unchanged (``hard``): the peak limit
+    shedding, the pack feeding the car.
+    """
+    if t is None:
+        return (False, "not_evaluated")
+    if need_kwh is None or need_kwh <= 0.1:
+        return (False, "no_need")
+    # only a charge THIS step started is held: the thin-sun session store
+    # keeps it (``coordinator._note_thin_sun``), so no second timer
+    if t.session_kind == "thin":
+        # the thin-sun top-up started this charge and keeps it
+        return (False, "not_owner")
+    run = bool(running and t.session_s is not None)
+    if hard == "peak_limit":
+        return (False, hard)
+    if run and float(t.session_s) < float(t.min_block_s):
+        # held for the minimum block: a pack the battery rule is still
+        # clamping (``decide_battery``: help off holds it to the house for
+        # every plugged-in car) does not stop and restart the car each cycle
+        return (True, "held")
+    if hard:
+        return (False, hard)
+    if not (t.grid_block_now or (run and t.grid_block_near)):
+        return (False, "no_plan_block")
+    if pack_could_pay:
+        return (False, "battery_would_pay")
+    if t.import_now is None or t.cheapest_later is None:
+        return (False, "price_unread")
+    if not t.later_prices_known:
+        # a dynamic tariff's tomorrow not out yet: a cheaper hour may come
+        return (False, "price_unread")
+    if not waiting_gains_nothing(import_now=t.import_now,
+                                 cheapest_later=t.cheapest_later,
+                                 need_kwh=need_kwh):
+        return (False, "not_cheaper")
+    return (True, "ok")

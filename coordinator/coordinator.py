@@ -323,7 +323,15 @@ def _thin_sun_of(host: Any, cid: str, charger_cfg: Any):
     return result if isinstance(result, ThinSun) else None
 
 
-def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
+#: (#1469) Plan block reasons the "no cheaper hour" step does not act in:
+#: the sun alone (the plan counts on that sun — a cloud is no reason to buy)
+#: and the battery. A grid block and a sun-plus-grid block both say "the
+#: plan buys the car's grid share now"; the step charges at the minimum.
+_NOT_GRID_BLOCK = frozenset({"solar", "from_battery"})
+
+
+def _thin_sun_block_state(plan: Any, cid: str, now: datetime,
+                          grid: bool = False) -> tuple:
     """(#1411) ``(in_block, near, end)`` — is a "spare sun plus grid" block
     of this charger open in the stamped plan right now (and when does it
     end), and is one open or opening within the next slot
@@ -347,7 +355,13 @@ def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
         in_block = near = False
         block_end = None
         for b in plan.get("blocks") or ():
-            if b.get("id") != f"ev:{cid}" or b.get("reason") != "sun_plus_grid":
+            if b.get("id") != f"ev:{cid}":
+                continue
+            if grid:
+                # (#1469) a plain grid block: any reason but sun / battery
+                if b.get("reason") in _NOT_GRID_BLOCK:
+                    continue
+            elif b.get("reason") != "sun_plus_grid":
                 continue
             start = datetime.fromisoformat(str(b.get("start")))
             end = datetime.fromisoformat(str(b.get("end")))
@@ -373,7 +387,7 @@ def _thin_sun_sessions_of(host: Any) -> dict:
 
 
 def _thin_sun_rec(host: Any, cid: str) -> Optional[dict]:
-    rec = _thin_sun_sessions_of(host).get(str(cid))
+    rec = _sweep_sessions(host).get(str(cid))
     return rec if isinstance(rec, dict) else None
 
 
@@ -450,6 +464,44 @@ def _spare_sun_of(view: Any) -> Optional[float]:
         return None
 
 
+#: (#1469) A session not noted for this long is stale: its charger was
+#: skipped (the night gate, a removed charger) and the cycle never ended it.
+SESSION_NOTED_MAX_S = 60.0
+
+
+def _sweep_sessions(host: Any, now: Optional[datetime] = None) -> dict:
+    """(#1469) THE one place a stale session is dropped: past its ``until``,
+    or not noted by ``_note_thin_sun`` for ``SESSION_NOTED_MAX_S`` — every
+    path that skips a charger (the night gate, a removed charger, an
+    unplug that never reached the loop) ends here. Returns the store."""
+    sessions = _thin_sun_sessions_of(host)
+    try:
+        now = now or dt_util.now()
+        for key in list(sessions):
+            rec = sessions.get(key)
+            if not isinstance(rec, dict):
+                sessions.pop(key, None)
+                continue
+            until, noted = rec.get("until"), rec.get("noted")
+            if (isinstance(until, datetime) and now > until) or (
+                    isinstance(noted, datetime)
+                    and (now - noted).total_seconds() > SESSION_NOTED_MAX_S):
+                sessions.pop(key, None)
+    except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
+        pass
+    return sessions
+
+
+def _no_cheaper_driving(host: Any) -> set:
+    """(#1469) The chargers the "no cheaper hour" step drives right now (a
+    live session of that kind). Unreadable = none."""
+    try:
+        return {str(k) for k, r in _sweep_sessions(host).items()
+                if isinstance(r, dict) and r.get("kind") == "no_cheaper"}
+    except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
+        return set()
+
+
 #: (#1411) The mode whose day decisions may carry a thin-sun session.
 #: (#1440) Both stored strategies behind "Sun + tariff" run the one day
 #: rule (#1381 D23): help off ``solar_plus_cheap``, help on ``min_plus_solar``.
@@ -494,7 +546,10 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         sessions = _thin_sun_sessions_of(host)
         key = str(cid)
         code = getattr(decision, "reason_code", None)
-        thin = code == _rc.CHARGER_SUN_PLUS_GRID
+        # (#1469) the "no cheaper hour" step keeps its charge in the same
+        # store: one session, one minimum block, no second timer
+        now_step = code == _rc.CHARGER_NO_CHEAPER_HOUR
+        thin = code == _rc.CHARGER_SUN_PLUS_GRID or now_step
         sun_funded = (code == _rc.CHARGER_SUN
                       and getattr(decision, "intent", None)
                       is ChargerIntent.CHARGE_AT_AMPS)
@@ -510,11 +565,18 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         if thin:
             if rec is None:
                 rec = sessions[key] = {"started": now}
+            # (#1469) which step drives the car now: "no_cheaper" brakes
+            # the pack (``_ev_help_allowed``); a thin-sun charge does not
+            rec["kind"] = "no_cheaper" if now_step else "thin"
             _in, _near, end = _thin_sun_block_state(
-                getattr(host, "_energy_plan_shadow", None), cid, now)
+                getattr(host, "_energy_plan_shadow", None), cid, now,
+                grid=now_step)
             until = (end or now) + timedelta(seconds=block_s)
             prev = rec.get("until")
             rec["until"] = max(prev, until) if isinstance(prev, datetime) else until
+        # (#1469) noted this cycle: the one sweep drops a session nobody
+        # notes any more (``_sweep_sessions``)
+        rec["noted"] = now
         # every cycle of the session, thin or strong: the window's mean is
         # what says "the sun is gone", not this cycle's reading
         if sun_w is not None:
@@ -9038,13 +9100,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         allows it (the per-charger loop still offers the pack only to those)."""
         from .build_view import _battery_may_assist_ev
         from .ev_availability import charger_state
+        # (#1469) the battery brake, per charger: the car the "no cheaper
+        # hour" step drives does not let the pack help it
+        braked = _no_cheaper_driving(self)
         seen = False
         for cfg in (self.config.get("ev_chargers") or []):
             cid = str((cfg or {}).get("id") or "")
             if not cid or not bool(charger_state(cid, power, self.config, "connected")):
                 continue
             seen = True
-            if _battery_may_assist_ev(self.config, cfg):
+            # a car the step drives does not let the pack help it
+            if cid not in braked and _battery_may_assist_ev(self.config, cfg):
                 return True
         return not seen
 
@@ -9078,7 +9144,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 mode = None
             # (#1381) the charger's own battery-help switch is part of its consent
             from .build_view import _battery_may_assist_ev
-            out.append(mode in takers and _battery_may_assist_ev(self.config, cfg))
+            # (#1469) a car the "no cheaper hour" step drives takes no pack
+            out.append(mode in takers and cid not in _no_cheaper_driving(self)
+                       and _battery_may_assist_ev(self.config, cfg))
         return out
 
     def _ev_drew_recently(self, power) -> bool:
@@ -9117,6 +9185,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         modes = self._ev_pack_modes(power)
         if not modes or all(modes):
             return None
+        # (#1469) the brake holds the pack at the house plus this share, so a
+        # car the step drives gets none while a helped car keeps its own
         return max(0.0, float(
             getattr(self, "_assist_committed_w_per_cycle", 0.0) or 0.0))
 
@@ -9243,6 +9313,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             started = _thin_sun_started(self, cid)
             in_block, block_near, _end = _thin_sun_block_state(
                 getattr(self, "_energy_plan_shadow", None), cid, now)
+            # (#1469) the same plan, read for a plain grid block now
+            grid_now, grid_near, _gend = _thin_sun_block_state(
+                getattr(self, "_energy_plan_shadow", None), cid, now,
+                grid=True)
             block_s = _thin_sun_min_block_s(self)
             import_now = tariff_price_at(prov, now)
             cheapest = refs.cheapest_after(now)
@@ -9276,6 +9350,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 sun_mean_w=_thin_sun_sun_mean(self, cid, now),
                 price_blind_share=price_blind_share,
                 min_block_s=block_s,
+                grid_block_now=grid_now,
+                grid_block_near=grid_near,
+                later_prices_known=refs.prices_known_after(now),
+                session_kind=(rec.get("kind") if isinstance(
+                    (rec := _thin_sun_rec(self, cid)), dict) else None),
             )
         except Exception:  # noqa: BLE001 — a rule input must never cost a cycle
             return None
