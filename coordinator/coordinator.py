@@ -1423,7 +1423,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         health = round(100 - min(30, cycles * 0.02), 1)
         return cycles, health
 
-    def _stamp_decision_inputs(self, power, charging_context) -> None:
+    def _stamp_decision_inputs(self, power, charging_context, energy=None) -> None:
         """(#1084) Hand the decision log this cycle's inputs once, before any
         actuator runs. Every read is guarded: a missing price or SOC is left
         out of the record, never a reason to lose the cycle."""
@@ -1461,6 +1461,18 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except Exception:  # noqa: BLE001 — the log never costs a cycle
             _LOGGER.debug("decision inputs incomplete", exc_info=True)
         log.set_inputs(inputs)
+        # (#1472) when the car day rolled over and each charger's kWh to go,
+        # so a start right after the Charge-by time says "New car day"
+        try:
+            calc = getattr(self, "_energy_calculator", None)
+            rolled = calc.ev_last_reset() if calc is not None else None
+            need = {}
+            if rolled is not None and energy is not None:
+                from .ev_night_targets import build_night_target_map
+                need = build_night_target_map(self, energy) or {}
+            log.set_car_day(rolled, need)
+        except Exception:  # noqa: BLE001 — the log never costs a cycle
+            _LOGGER.debug("car day not stamped", exc_info=True)
         # the batteries' seam knows only b1/b2: name them by their device
         log.set_names(self._battery_display_names(power))
 
@@ -5454,7 +5466,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             charging_context = self._build_charging_context(power, energy)
             charging_state = self._state_machine.update_state(charging_context)
             # (#1084) what this cycle knew, for every command it changes
-            self._stamp_decision_inputs(power, charging_context)
+            self._stamp_decision_inputs(power, charging_context, energy)
 
             # Step 7.5a: Unified EV control via CurrentControlDevice
             # (#1130) The pack's assist offered this cycle — read later by

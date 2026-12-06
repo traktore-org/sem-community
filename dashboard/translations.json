@@ -2594,7 +2594,9 @@
     "battery_keep_full": "Držet baterii plnou do konce levných hodin",
     "battery_day_charge": "Nabíjet baterii v levných denních hodinách",
     "why_reason_battery_keep_full": "Proud ze sítě je levný a přijde málo slunce, proto baterie zůstane plná do konce levných hodin.",
-    "next_sun_by_evening": "{kwh} kWh do večera"
+    "next_sun_by_evening": "{kwh} kWh do večera",
+    "why_new_car_day": "Nový den auta: ještě {kwh} kWh.",
+    "why_new_car_day_plain": "Nový den auta."
   },
   "da": {
     "/year": "/år",
@@ -5191,7 +5193,9 @@
     "battery_keep_full": "Hold batteriet fuldt til de billige timer slutter",
     "battery_day_charge": "Oplad batteriet i billige timer om dagen",
     "why_reason_battery_keep_full": "Strøm fra nettet er billig, og der kommer lidt sol, så batteriet forbliver fuldt til de billige timer slutter.",
-    "next_sun_by_evening": "{kwh} kWh i aften"
+    "next_sun_by_evening": "{kwh} kWh i aften",
+    "why_new_car_day": "Ny bildag: {kwh} kWh tilbage.",
+    "why_new_car_day_plain": "Ny bildag."
   },
   "de": {
     "/year": "/Jahr",
@@ -7788,7 +7792,9 @@
     "battery_keep_full": "Batterie bis zum Ende der günstigen Stunden voll halten",
     "battery_day_charge": "Batterie in günstigen Tagesstunden laden",
     "why_reason_battery_keep_full": "Netzstrom ist günstig und es kommt wenig Sonne, darum bleibt die Batterie bis zum Ende der günstigen Stunden voll.",
-    "next_sun_by_evening": "{kwh} kWh bis abends"
+    "next_sun_by_evening": "{kwh} kWh bis abends",
+    "why_new_car_day": "Neuer Autotag: noch {kwh} kWh.",
+    "why_new_car_day_plain": "Neuer Autotag."
   },
   "en": {
     "/year": "/year",
@@ -10385,7 +10391,9 @@
     "battery_keep_full": "Keep the battery full until cheap hours end",
     "battery_day_charge": "Charge the battery in cheap day hours",
     "why_reason_battery_keep_full": "Grid power is cheap and little sun is coming, so the battery stays full until the cheap hours end.",
-    "next_sun_by_evening": "{kwh} kWh by evening"
+    "next_sun_by_evening": "{kwh} kWh by evening",
+    "why_new_car_day": "New car day: {kwh} kWh to go.",
+    "why_new_car_day_plain": "New car day."
   },
   "es": {
     "/year": "/año",
@@ -12982,7 +12990,9 @@
     "battery_keep_full": "Mantener la batería llena hasta el final de las horas baratas",
     "battery_day_charge": "Cargar la batería en horas baratas del día",
     "why_reason_battery_keep_full": "La red es barata ahora y llega poco sol, así que la batería sigue llena hasta el final de las horas baratas.",
-    "next_sun_by_evening": "{kwh} kWh al anochecer"
+    "next_sun_by_evening": "{kwh} kWh al anochecer",
+    "why_new_car_day": "Nuevo día del coche: faltan {kwh} kWh.",
+    "why_new_car_day_plain": "Nuevo día del coche."
   },
   "fi": {
     "/year": "/vuosi",
@@ -15579,7 +15589,9 @@
     "battery_keep_full": "Pidä akku täynnä halpojen tuntien loppuun",
     "battery_day_charge": "Lataa akku päivän halvoilla tunneilla",
     "why_reason_battery_keep_full": "Verkkosähkö on halpaa ja aurinkoa tulee vähän, joten akku pysyy täynnä halpojen tuntien loppuun.",
-    "next_sun_by_evening": "{kwh} kWh iltaan mennessä"
+    "next_sun_by_evening": "{kwh} kWh iltaan mennessä",
+    "why_new_car_day": "Uusi autopäivä: {kwh} kWh jäljellä.",
+    "why_new_car_day_plain": "Uusi autopäivä."
   },
   "fr": {
     "/year": "/an",
@@ -18176,7 +18188,9 @@
     "battery_keep_full": "Garder la batterie pleine jusqu'à la fin des heures creuses",
     "battery_day_charge": "Charger la batterie aux heures creuses de la journée",
     "why_reason_battery_keep_full": "Le courant du réseau est bon marché et peu de soleil arrive, donc la batterie reste pleine jusqu'à la fin des heures creuses.",
-    "next_sun_by_evening": "{kwh} kWh ce soir"
+    "next_sun_by_evening": "{kwh} kWh ce soir",
+    "why_new_car_day": "Nouvelle journée voiture : encore {kwh} kWh.",
+    "why_new_car_day_plain": "Nouvelle journée voiture."
   },
   "hu": {
     "/year": "/év",
@@ -20773,7 +20787,9 @@
     "battery_keep_full": "Az akkumulátor tele tartása az olcsó órák végéig",
     "battery_day_charge": "Akkumulátor töltése olcsó nappali órákban",
     "why_reason_battery_keep_full": "A hálózati áram olcsó, és kevés nap jön, ezért az akkumulátor az olcsó órák végéig tele marad.",
-    "next_sun_by_evening": "estig {kwh} kWh"
+    "next_sun_by_evening": "estig {kwh} kWh",
+    "why_new_car_day": "Új autós nap: még {kwh} kWh.",
+    "why_new_car_day_plain": "Új autós nap."
   },
   "it": {
     "/year": "/anno",
@@ -23370,7 +23386,9 @@
     "battery_keep_full": "Tenere la batteria piena fino alla fine delle ore economiche",
     "battery_day_charge": "Carica la batteria nelle ore economiche del giorno",
     "why_reason_battery_keep_full": "La corrente di rete costa poco e arriva poco sole, quindi la batteria resta piena fino alla fine delle ore economiche.",
-    "next_sun_by_evening": "{kwh} kWh a sera"
+    "next_sun_by_evening": "{kwh} kWh a sera",
+    "why_new_car_day": "Nuovo giorno auto: ancora {kwh} kWh.",
+    "why_new_car_day_plain": "Nuovo giorno auto."
   },
   "nl": {
     "/year": "/jaar",
@@ -25967,7 +25985,9 @@
     "battery_keep_full": "Batterij vol houden tot de goedkope uren voorbij zijn",
     "battery_day_charge": "Batterij laden in goedkope daguren",
     "why_reason_battery_keep_full": "Netstroom is goedkoop en er komt weinig zon, dus de batterij blijft vol tot de goedkope uren voorbij zijn.",
-    "next_sun_by_evening": "{kwh} kWh tegen de avond"
+    "next_sun_by_evening": "{kwh} kWh tegen de avond",
+    "why_new_car_day": "Nieuwe autodag: nog {kwh} kWh.",
+    "why_new_car_day_plain": "Nieuwe autodag."
   },
   "no": {
     "/year": "/år",
@@ -28564,7 +28584,9 @@
     "battery_keep_full": "Hold batteriet fullt til de billige timene er over",
     "battery_day_charge": "Lad batteriet i billige timer på dagtid",
     "why_reason_battery_keep_full": "Strøm fra nettet er billig og det kommer lite sol, så batteriet holdes fullt til de billige timene er over.",
-    "next_sun_by_evening": "{kwh} kWh i kveld"
+    "next_sun_by_evening": "{kwh} kWh i kveld",
+    "why_new_car_day": "Ny bildag: {kwh} kWh igjen.",
+    "why_new_car_day_plain": "Ny bildag."
   },
   "pl": {
     "/year": "/rok",
@@ -31161,7 +31183,9 @@
     "battery_keep_full": "Trzymaj baterię pełną do końca tanich godzin",
     "battery_day_charge": "Ładuj baterię w tanich godzinach w dzień",
     "why_reason_battery_keep_full": "Prąd z sieci jest tani, a słońca będzie mało, więc bateria zostaje pełna do końca tanich godzin.",
-    "next_sun_by_evening": "do wieczora {kwh} kWh"
+    "next_sun_by_evening": "do wieczora {kwh} kWh",
+    "why_new_car_day": "Nowy dzień auta: jeszcze {kwh} kWh.",
+    "why_new_car_day_plain": "Nowy dzień auta."
   },
   "pt": {
     "/year": "/ano",
@@ -33758,7 +33782,9 @@
     "battery_keep_full": "Manter a bateria cheia até ao fim das horas baratas",
     "battery_day_charge": "Carregar a bateria nas horas baratas do dia",
     "why_reason_battery_keep_full": "A rede está barata e vem pouco sol, por isso a bateria fica cheia até ao fim das horas baratas.",
-    "next_sun_by_evening": "{kwh} kWh ao fim do dia"
+    "next_sun_by_evening": "{kwh} kWh ao fim do dia",
+    "why_new_car_day": "Novo dia do carro: faltam {kwh} kWh.",
+    "why_new_car_day_plain": "Novo dia do carro."
   },
   "ro": {
     "/year": "/an",
@@ -36355,7 +36381,9 @@
     "battery_keep_full": "Păstrează bateria plină până la finalul orelor ieftine",
     "battery_day_charge": "Încarcă bateria în orele ieftine din timpul zilei",
     "why_reason_battery_keep_full": "Curentul din rețea este ieftin și vine puțin soare, deci bateria rămâne plină până la finalul orelor ieftine.",
-    "next_sun_by_evening": "{kwh} kWh până seara"
+    "next_sun_by_evening": "{kwh} kWh până seara",
+    "why_new_car_day": "O nouă zi a mașinii: încă {kwh} kWh.",
+    "why_new_car_day_plain": "O nouă zi a mașinii."
   },
   "sv": {
     "/year": "/år",
@@ -38952,7 +38980,9 @@
     "battery_keep_full": "Håll batteriet fullt tills de billiga timmarna är slut",
     "battery_day_charge": "Ladda batteriet under billiga timmar på dagen",
     "why_reason_battery_keep_full": "Nätström är billig och lite sol kommer, så batteriet hålls fullt tills de billiga timmarna är slut.",
-    "next_sun_by_evening": "{kwh} kWh till kvällen"
+    "next_sun_by_evening": "{kwh} kWh till kvällen",
+    "why_new_car_day": "Ny bildag: {kwh} kWh kvar.",
+    "why_new_car_day_plain": "Ny bildag."
   },
   "zh": {
     "/year": "/年",
@@ -41549,6 +41579,8 @@
     "battery_keep_full": "在低价时段结束前保持电池满电",
     "battery_day_charge": "在白天低价时段为电池充电",
     "why_reason_battery_keep_full": "电网电价低且阳光不足，所以电池在低价时段结束前保持满电。",
-    "next_sun_by_evening": "傍晚前 {kwh} kWh"
+    "next_sun_by_evening": "傍晚前 {kwh} kWh",
+    "why_new_car_day": "新的用车日：还需 {kwh} kWh。",
+    "why_new_car_day_plain": "新的用车日。"
   }
 }
