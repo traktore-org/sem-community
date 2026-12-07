@@ -552,7 +552,8 @@ def test_a_start_right_after_the_write_is_not_held():
     """Nothing drew, so the write opened no relay: a charge SEM wants just
     after it starts at once, with no minimum-OFF hold (#940)."""
     rec = ChargerReconciler(charger_id="c", heartbeat_s=300.0)
-    unheld = _obs(stop_held=False, connected=True)
+    # a select stop is a relay surface: the #940 floor applies to it
+    unheld = _obs(stop_held=False, connected=True, contactor_surface=True)
     t, kinds = 0.0, []
     for _ in range(int(rc.HELD_STOP_SETTLE_S / CYCLE_S) + 1):
         kinds += [a.kind for a in rec.reconcile(
@@ -560,5 +561,6 @@ def test_a_start_right_after_the_write_is_not_held():
         t += CYCLE_S
     assert kinds.count(ActionKind.DISABLE) == 1, kinds
     start = [a.kind for a in rec.reconcile(
-        DesiredState.CHARGE, 16, _obs(stop_held=True, connected=True), now=t)]
+        DesiredState.CHARGE, 16, _obs(stop_held=True, connected=True,
+                                      contactor_surface=True), now=t)]
     assert ActionKind.START_AND_WRITE in start, start
