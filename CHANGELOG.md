@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A charger that restarts no longer charges the next car for a few seconds** (#1474). SEM now sets "Don't charge" back.
+
 # [2.4.0-beta.5] — 06.12.2026
 
 - 🚀 **Sun + tariff: the car charges now when no later hour is cheaper** (#1469). From the grid; the home battery stays for the house.
