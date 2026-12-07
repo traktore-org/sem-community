@@ -7791,6 +7791,12 @@ async def _async_register_phase_services(
                     entry["enable_state"] = {"enabled": en, "controllable": ctrl}
                 except Exception as e:  # noqa: BLE001
                     entry["enable_state"] = f"err:{e}"
+                # (#1474) the stop the box keeps: True reads "stop", False
+                # reads another option, None cannot say
+                try:
+                    entry["stop_held"] = adapter.stop_reads_held()
+                except Exception as e:  # noqa: BLE001
+                    entry["stop_held"] = f"err:{e}"
                 try:
                     pw = float(entry["power_w"])
                 except (TypeError, ValueError):
@@ -7811,6 +7817,8 @@ async def _async_register_phase_services(
                     "charging_intent_active": getattr(rec, "_charging_intent_active", None),
                     "enable_attempts": getattr(rec, "_enable_attempts", None),
                     "stop_commanded_while_drawing": getattr(rec, "_stop_commanded_while_drawing", None),
+                    # (#1474) times SEM set the box's stop back in 24 h
+                    "held_stop_writes": len(getattr(rec, "_held_stop_writes", None) or []),
                 }
             out[cid] = entry
         return out

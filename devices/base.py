@@ -3244,6 +3244,20 @@ class CurrentControlDevice(ControllableDevice):
             return SESSION_START_CHARGER_SERVICE
         return SESSION_START_NONE
 
+    def stop_select(self) -> Optional[tuple]:
+        """(#1474) ``(entity, option)`` when ``stop_session`` stops this
+        charger by writing its charge-mode select, else None.
+
+        The same order ``stop_session`` walks: a stop service goes first, so
+        a charger with one is not stopped by the select. ``stop_session``
+        reads this too, so the stop and the check of the stop cannot
+        disagree."""
+        if self.stop_service:
+            return None
+        if self.charge_mode_entity and self.charge_mode_stop:
+            return (self.charge_mode_entity, self.charge_mode_stop)
+        return None
+
     def enable_entity_is_session_start(self) -> bool:
         """(#940) True when asserting the enable surface IS starting the
         session — i.e. ``start_session`` would send the very same
@@ -4837,9 +4851,10 @@ class CurrentControlDevice(ControllableDevice):
                     data["device_id"] = self.service_device_id
                 await self.send(domain, service, data)
                 stop_method = f"stop_service={self.stop_service}"
-            elif self.charge_mode_entity and self.charge_mode_stop:
-                await self.send("select", "select_option", {"entity_id": self.charge_mode_entity, "option": self.charge_mode_stop})
-                stop_method = f"charge_mode={self.charge_mode_stop}"
+            elif self.stop_select() is not None:
+                _select, _option = self.stop_select()
+                await self.send("select", "select_option", {"entity_id": _select, "option": _option})
+                stop_method = f"charge_mode={_option}"
             elif self.start_stop_entity:
                 domain = self.start_stop_entity.split(".")[0]
                 if domain in ("switch", "input_boolean"):
