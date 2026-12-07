@@ -111,6 +111,11 @@ class ObservedState:
     answer. ``charging`` is then the dark read's 0 W, which is also what a
     stopped charger reads. Defaults True: a charger that cannot say keeps
     today's behaviour."""
+    stop_held: Optional[bool] = None
+    """(#1474) The charge-mode select SEM stops this charger with reads
+    SEM's stop option (True) or another option it lists (False). None: no
+    select stop, or no clear reading (``ChargerAdapter.stop_reads_held``).
+    Defaults None: a charger that cannot say keeps today's behaviour."""
 
     @property
     def blind(self) -> bool:
@@ -248,6 +253,26 @@ RESUME_PRESS_GAP_S: float = 120.0
 RESUME_PRESS_MAX: int = 3
 RESUME_RESET_S: float = 900.0
 
+# (#1474) THE STOP A CHARGER KEEPS IN ITS OWN MEMORY.
+#
+# A charger SEM stops by a charge-mode select ("Don't charge") holds that
+# stop in its own memory. A restart of the box can put the select back to
+# its default ("Neutral"), and the next car plugged in then charges until
+# SEM sees the draw (@lostcontrol: 3.5 kW for about 20 s). SEM issued
+# nothing while nothing drew (row 2, the #552 spam fix), so it never saw the
+# setting go. The select can be read, so while SEM wants the box stopped and
+# nothing draws, a select that reads another option is set back to the
+# stop. Only after the reading has stood for ``HELD_STOP_SETTLE_S`` on
+# cycles that each reached this row, at most ``HELD_STOP_GAP_S`` apart.
+# Every cycle that sends a stop or a park leaves by another row, so the
+# count starts after it: a select read through a cloud shows SEM's own
+# write late, and the late reading is not a box that changed (class 95). At
+# most ``HELD_STOP_PER_DAY`` writes in any 24 h: a box that will not keep
+# the setting is not written every minute.
+HELD_STOP_SETTLE_S: float = 180.0
+HELD_STOP_GAP_S: float = 60.0
+HELD_STOP_PER_DAY: int = 6
+
 
 class ChargerReconciler:
     """Per-charger convergence engine. One instance per charger, cached
@@ -333,6 +358,15 @@ class ChargerReconciler:
         self._seen_connected: bool = False
         self._parked_off: bool = False
         self._disconnect_run: int = 0
+        # (#1474) The stop the box keeps in its own memory (see
+        # ``HELD_STOP_SETTLE_S``): since when the select has read another
+        # option than the stop (None = it reads the stop, or the last cycle
+        # left by another row), the last cycle that saw it, the times SEM set
+        # it back in the last 24 h, and whether the daily cap was said.
+        self._stop_unheld_since: Optional[float] = None
+        self._stop_unheld_seen_at: float = float("-inf")
+        self._held_stop_writes: List[float] = []
+        self._held_stop_cap_said: bool = False
         # #763 — the stop-war ceasefire, the #536 backoff's mirror. SEM's
         # stop WORKS (contactor opens) but the box re-closes on the car's
         # retry at its stored setpoint; every stop→redraw round-trip aborts
@@ -619,6 +653,57 @@ class ChargerReconciler:
         self._note_contactor(False, now)            # (#940) anti-cycle clock
         return [Action(ActionKind.DISABLE)]
 
+    def _held_stop_row(self, observed: "ObservedState", now: float,
+                       unheld_since: Optional[float]) -> List[Action]:
+        """(#1474) Row 2's one write: the stop the box keeps is set back.
+
+        Nothing draws and SEM wants the box stopped. Nothing is sent unless
+        the stop select reads another option (``observed.stop_held`` False)
+        and has done so for ``HELD_STOP_SETTLE_S`` (see there). Then one
+        DISABLE, at most one per ``STOP_REASSERT_DWELL_S`` and
+        ``HELD_STOP_PER_DAY`` in 24 h. Never while nothing leaves (observer
+        mode, a yield, #1305): no write would reach the box. Never inside a
+        stop-war stand-down (#763): SEM said it holds fire, and a write
+        there is the handshake abort the stand-down exists to spare."""
+        if (observed.stop_held is not False or not self._sending
+                or now < self._stop_war_backoff_until):
+            return [Action(ActionKind.NONE)]
+        since = unheld_since
+        if since is None or now - self._stop_unheld_seen_at > HELD_STOP_GAP_S:
+            since = now           # a new streak: a cycle was skipped (a yield)
+        self._stop_unheld_since = since
+        self._stop_unheld_seen_at = now
+        if now - since < HELD_STOP_SETTLE_S:
+            return [Action(ActionKind.NONE)]
+        self._held_stop_writes = [
+            t for t in self._held_stop_writes if now - t < 86400.0]
+        if len(self._held_stop_writes) >= HELD_STOP_PER_DAY:
+            if not self._held_stop_cap_said:
+                self._held_stop_cap_said = True
+                _LOGGER.warning(
+                    "reconcile(%s): the charger's stop setting keeps leaving "
+                    "'stop' — SEM set it back %d times in 24 h and now waits. "
+                    "A car plugged in may charge until SEM sees it draw. "
+                    "Check what changes the setting on the box (#1474).",
+                    self.charger_id, len(self._held_stop_writes))
+            return [Action(ActionKind.NONE)]
+        if now - self._last_disable_at < STOP_REASSERT_DWELL_S:
+            return [Action(ActionKind.NONE)]
+        # Nothing draws, so this write opens no relay under load: SEM's
+        # belief is "open" from here, but the #940 clocks are not stamped,
+        # and a start after it is not held for the minimum OFF. The minimum
+        # ON needs no check: the settle above is longer.
+        self._last_disable_at = now
+        self._last_disable_issued_at = now          # (#823) gap anchor
+        self._contactor_closed = False
+        self._held_stop_writes.append(now)
+        self._held_stop_cap_said = False
+        self._stop_unheld_since = None
+        _LOGGER.info(
+            "reconcile(%s): the charger's stop setting was changed and no "
+            "longer reads 'stop' — setting it back (#1474)", self.charger_id)
+        return [Action(ActionKind.DISABLE)]
+
     def _failsafe_action(self, gaps: Optional[list] = None) -> List[Action]:
         """(#823) Name a constant-interval self-re-enable, once.
 
@@ -695,6 +780,9 @@ class ChargerReconciler:
         (observer mode, external yield): the table still decides, the
         belief and the dwell clocks learn nothing."""
         self._sending = bool(sending)
+        # (#1474) The "select reads another option" streak counts only cycles
+        # that reach the at-rest stop row; any other row ends it.
+        _unheld_since, self._stop_unheld_since = self._stop_unheld_since, None
         # (#1420) The phase guard's step-down on a charger another app runs:
         # one current write, nothing else. No session, no switch, no
         # failsafe, and SEM's own session belief is not touched — SEM does
@@ -894,7 +982,9 @@ class ChargerReconciler:
                         > STOP_WAR_QUIET_RESET_S):
                     self._stop_war_rounds = 0
                     self._stop_war_ceasefires = 0
-                return [Action(ActionKind.NONE)]
+                # (#1474) …unless the stop the box keeps in its own memory
+                # can be read and no longer reads "stop".
+                return self._held_stop_row(observed, now, _unheld_since)
             if not observed.stop_controllable:
                 # #627 — SEM has no mechanism that can open this contactor.
                 # Still issue the DISABLE (it costs nothing and starts
@@ -1636,6 +1726,15 @@ def observe(adapter, power) -> ObservedState:
             pressable = _press() is True
         except Exception as exc:  # noqa: BLE001 — never let observe() throw
             _LOGGER.debug("resume_pressable() failed: %s", exc)
+    # (#1474) The stop the box keeps in its own memory, where it can be read.
+    stop_held = None
+    _held = getattr(adapter, "stop_reads_held", None)
+    if callable(_held):
+        try:
+            _answer = _held()
+            stop_held = _answer if isinstance(_answer, bool) else None
+        except Exception as exc:  # noqa: BLE001 — never let observe() throw
+            _LOGGER.debug("stop_reads_held() failed: %s", exc)
     car_known = (getattr(power, "connected", False) is True
                  and getattr(power, "plug_known", True) is not False)
     # (#1422) A dark power read is no answer; a status that answers is,
@@ -1668,6 +1767,7 @@ def observe(adapter, power) -> ObservedState:
         resume_pressable=pressable and car_known,
         contactor_surface=surface,
         draw_known=draw_known,
+        stop_held=stop_held,
     )
 
 

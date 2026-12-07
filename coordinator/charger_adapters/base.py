@@ -19,6 +19,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Optional
 
+from ...utils.select_option import listed_option
 from ...utils.switch_sense import reads_running, switch_service
 
 _LOGGER = logging.getLogger(__name__)
@@ -241,6 +242,49 @@ class ChargerAdapter(ABC):
         if running is None:
             return (None, False)
         return (running, True)
+
+    def stop_reads_held(self) -> Optional[bool]:
+        """(#1474) Does the charger's own stop setting still read "stop"?
+
+        Only for a charger SEM stops by writing a charge-mode select
+        (``CurrentControlDevice.stop_select``). The box keeps that setting
+        in its own memory, and a restart of the box can put it back to the
+        box's default ("Neutral"), which then charges the next car that is
+        plugged in.
+
+        - ``True``  — the select reads SEM's stop option.
+        - ``False`` — it reads another option it lists.
+        - ``None``  — no select stop, or no clear reading: the entity is
+          missing, ``unavailable``/``unknown``, or the stop option is not
+          one the select lists (the write would be refused anyway).
+        """
+        dev = getattr(self, "_device", None)
+        resolve = getattr(dev, "stop_select", None)
+        if not callable(resolve):
+            return None
+        try:
+            chosen = resolve()
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            return None
+        if not chosen:
+            return None
+        entity, option = chosen
+        try:
+            st = dev.hass.states.get(entity)
+        except Exception:  # noqa: BLE001
+            return None
+        raw = getattr(st, "state", None)
+        if not isinstance(raw, str) or raw in ("", "unknown", "unavailable"):
+            return None
+        options = getattr(st, "attributes", {}) or {}
+        options = options.get("options") if isinstance(options, dict) else None
+        if not isinstance(options, (list, tuple)) or not options:
+            return None
+        options = [str(o) for o in options]
+        wanted = listed_option(dev.hass, entity, option)
+        if wanted not in options or raw not in options:
+            return None
+        return raw == wanted
 
     def resume_pressable(self) -> bool:
         """(#1399) True when the start surface is a ``button.`` HA would
