@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **Auto phases: SEM reads the phase the charger is set to** (#1475). A charger left on one phase goes back to three at night.
 - 🐛 **A one-phase charger is no longer counted as three** (#1476). The power check, budget, export floor and next charger's share use real phases.
 - 🐛 **Budget amps follow the charger's own maximum, not 16 A** (#1477). SEM now also reads the first charger's control limit.
+- 🐛 **Two batteries with their own reserve: the plan and the day charge stop where the packs stop** (#1362). The dear evening no longer runs short.
 
 # [2.4.0-beta.5] — 06.12.2026
 

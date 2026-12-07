@@ -1257,7 +1257,27 @@ def _battery_floor_for(coord) -> "tuple[float, str]":
     """(#1358) The pack's real floor: SEM's reserve or the inverter's own end
     of discharge, whichever is higher (``battery_floor_of``)."""
     cfg = getattr(coord, "config", None) or {}
-    return battery_floor_of(cfg, _discharge_end_reading(coord, cfg))
+    return battery_floor_of(cfg, _discharge_end_reading(coord, cfg),
+                            per_battery=_per_battery_reserves(coord, cfg))
+
+
+def _per_battery_reserves(coord, cfg) -> bool:
+    """(#1362) Do the packs stop at their own reserves? The same question
+    ``_per_battery_config`` asks before it hands each pack its slot."""
+    lst = (cfg or {}).get("battery_reserve_socs")
+    try:
+        return bool(has_per_battery_controls(
+            coord, len(lst) if isinstance(lst, list) else 0))
+    except Exception:  # noqa: BLE001 — unknown: the install-wide key, as before
+        return False
+
+
+def _fleet_reserve_for(coord) -> float:
+    """(#1362) The fleet's reserve without the inverter's own floor: what the
+    refill budget and the night tracker count as untouchable."""
+    from ..consts.battery_modes import fleet_reserve_soc_of
+    cfg = getattr(coord, "config", None) or {}
+    return fleet_reserve_soc_of(cfg, _per_battery_reserves(coord, cfg))
 
 def _plan_cop_fn(coord, dev, t_now_cache: list):
     """(#1081) ``ts -> COP`` for a heat pump whose COP follows the outdoor
@@ -11737,8 +11757,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         tr = getattr(self, "_battery_night", None)
         if tr is None:
             tr = self._battery_night = BatteryNightTracker(
-                reserve_soc=float(
-                    self.config.get("battery_reserve_soc", 20) or 20),
+                # (#1362) the fleet's reserve: the packs' own when they have one
+                reserve_soc=(_fleet_reserve_for(self)
+                             if _per_battery_reserves(self, self.config)
+                             else float(self.config.get("battery_reserve_soc", 20) or 20)),
                 # (#800) The pack size, so a restart's sampling hole can be
                 # bridged from the battery's own SOC instead of writing the
                 # interval off. Users restart; a night must survive it.

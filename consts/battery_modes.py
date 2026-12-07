@@ -62,7 +62,38 @@ def reserve_soc_of(cfg) -> float:
     return float(value)
 
 
-def battery_floor_of(cfg, discharge_end=None) -> "tuple[float, str]":
+def fleet_reserve_soc_of(cfg, per_battery: bool = False) -> float:
+    """(#1362) The reserve the FLEET stops at: the highest pack's own.
+
+    With per-battery controls each pack stops at its own slot of
+    ``battery_reserve_socs`` (an empty slot shows, and is, the 20 % default —
+    never the install-wide key; ``_per_battery_config``). The plan, the day
+    and night sizing and the refill budget read one fleet floor, so it is the
+    highest of those: below it a pack already refuses to give. Without
+    per-battery controls the install-wide key drives every pack, as before
+    (``reserve_soc_of``).
+
+    @matekogon (#1362): two packs at 35 % each, no install-wide reserve — the
+    plan and the day charge sized from 20 %, the packs stopped at 35 %, and
+    the dear evening ran out at 18:00."""
+    if per_battery:
+        lst = (cfg or {}).get("battery_reserve_socs")
+        if isinstance(lst, list) and lst:
+            vals = []
+            for v in lst:
+                if v in (None, ""):
+                    vals.append(DEFAULT_BATTERY_RESERVE_SOC)
+                    continue
+                try:
+                    vals.append(float(v))
+                except (TypeError, ValueError):
+                    vals.append(DEFAULT_BATTERY_RESERVE_SOC)
+            return max(vals)
+    return reserve_soc_of(cfg)
+
+
+def battery_floor_of(cfg, discharge_end=None,
+                     per_battery: bool = False) -> "tuple[float, str]":
     """(#1358) The lowest level the pack really discharges to, and why.
 
     The higher of SEM's reserve (``reserve_soc_of``) and the inverter's own
@@ -71,8 +102,9 @@ def battery_floor_of(cfg, discharge_end=None) -> "tuple[float, str]":
     app. ``discharge_end`` counts only as a real number from 0 to 100; an
     entity that is not set, not read, unknown or out of range neither raises
     nor lowers the floor — the reserve stands. Returns ``(pct, source)`` with
-    source ``"inverter"`` or ``"reserve"``."""
-    reserve = reserve_soc_of(cfg)
+    source ``"inverter"`` or ``"reserve"``. (#1362) ``per_battery``: the
+    reserve is the fleet's (``fleet_reserve_soc_of``)."""
+    reserve = fleet_reserve_soc_of(cfg, per_battery)
     if isinstance(discharge_end, bool) or discharge_end is None:
         return reserve, "reserve"
     try:
