@@ -198,6 +198,9 @@ class TestCoordinatorWiring:
         h._observer_mode = observer
         h._surplus_controller = None
         sun = MagicMock()
+        # (#1475) a real state is text: the phase switch reads its 3-phase
+        # value (a bare MagicMock's float() is 1.0 — "set to one phase")
+        sun.state = "3"
         h.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda eid: sun),
             services=SimpleNamespace(async_call=AsyncMock()),
