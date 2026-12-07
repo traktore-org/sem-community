@@ -327,13 +327,18 @@ def test_mode_off_leaves_the_box_alone():
 
 
 @pytest.mark.unit
-def test_observer_mode_writes_nothing():
+def test_observer_mode_writes_nothing(caplog):
+    """Nothing leaves in observer mode, and the row does not even decide to
+    write: no daily write is spent and nothing is said."""
     box = GoE(frc="0")
     dev, sent = _rig(box)
     run = Run(box, dev, observer=True)
-    run.for_s(_idle(), 3600)
+    with caplog.at_level(logging.INFO):
+        run.for_s(_idle(), 3600)
     assert not _frc_writes(sent), sent
     assert box.frc == "0"
+    assert run.rec._held_stop_writes == []
+    assert not [r for r in caplog.records if "#1474" in r.getMessage()]
 
 
 @pytest.mark.unit
@@ -486,7 +491,6 @@ def test_the_streak_starts_again_after_another_row():
     for _ in range(3):
         rec.reconcile(DesiredState.CHARGE, 16, unheld, now=t)
         t += CYCLE_S
-    t += rc.CONTACTOR_MIN_ON_S          # the start's minimum ON is over
     for _ in range(int(rc.HELD_STOP_SETTLE_S / CYCLE_S) - 1):
         kinds += [a.kind for a in rec.reconcile(
             DesiredState.IDLE, 0, unheld, now=t)]
@@ -497,3 +501,64 @@ def test_the_streak_starts_again_after_another_row():
             DesiredState.IDLE, 0, unheld, now=t)]
         t += CYCLE_S
     assert kinds.count(ActionKind.DISABLE) == 1, kinds
+
+
+@pytest.mark.unit
+def test_skipped_cycles_start_the_streak_again():
+    """Cycles that never reach the row (a yield sends nothing and does not
+    run the table) leave a gap: the settle time counts again after it."""
+    rec = ChargerReconciler(charger_id="c", heartbeat_s=300.0)
+    unheld = _obs(stop_held=False, connected=True)
+    t, kinds = 0.0, []
+    for _ in range(int(rc.HELD_STOP_SETTLE_S / CYCLE_S) - 2):
+        kinds += [a.kind for a in rec.reconcile(
+            DesiredState.IDLE, 0, unheld, now=t)]
+        t += CYCLE_S
+    t += 3600.0                                  # yielded for an hour
+    for _ in range(int(rc.HELD_STOP_SETTLE_S / CYCLE_S) - 1):
+        kinds += [a.kind for a in rec.reconcile(
+            DesiredState.IDLE, 0, unheld, now=t)]
+        t += CYCLE_S
+    assert ActionKind.DISABLE not in kinds, kinds
+    for _ in range(3):
+        kinds += [a.kind for a in rec.reconcile(
+            DesiredState.IDLE, 0, unheld, now=t)]
+        t += CYCLE_S
+    assert kinds.count(ActionKind.DISABLE) == 1, kinds
+
+
+@pytest.mark.unit
+def test_no_write_inside_a_stop_war_stand_down():
+    """SEM said it holds fire (#763): the row waits until the stand-down
+    ends, then writes once."""
+    rec = ChargerReconciler(charger_id="c", heartbeat_s=300.0)
+    rec._stop_war_backoff_until = 1800.0
+    unheld = _obs(stop_held=False, connected=True)
+    t, kinds = 0.0, []
+    while t < 1800.0:
+        kinds += [a.kind for a in rec.reconcile(
+            DesiredState.IDLE, 0, unheld, now=t)]
+        t += CYCLE_S
+    assert ActionKind.DISABLE not in kinds, kinds
+    for _ in range(int(rc.HELD_STOP_SETTLE_S / CYCLE_S) + 2):
+        kinds += [a.kind for a in rec.reconcile(
+            DesiredState.IDLE, 0, unheld, now=t)]
+        t += CYCLE_S
+    assert kinds.count(ActionKind.DISABLE) == 1, kinds
+
+
+@pytest.mark.unit
+def test_a_start_right_after_the_write_is_not_held():
+    """Nothing drew, so the write opened no relay: a charge SEM wants just
+    after it starts at once, with no minimum-OFF hold (#940)."""
+    rec = ChargerReconciler(charger_id="c", heartbeat_s=300.0)
+    unheld = _obs(stop_held=False, connected=True)
+    t, kinds = 0.0, []
+    for _ in range(int(rc.HELD_STOP_SETTLE_S / CYCLE_S) + 1):
+        kinds += [a.kind for a in rec.reconcile(
+            DesiredState.IDLE, 0, unheld, now=t)]
+        t += CYCLE_S
+    assert kinds.count(ActionKind.DISABLE) == 1, kinds
+    start = [a.kind for a in rec.reconcile(
+        DesiredState.CHARGE, 16, _obs(stop_held=True, connected=True), now=t)]
+    assert ActionKind.START_AND_WRITE in start, start

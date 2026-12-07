@@ -7818,7 +7818,9 @@ async def _async_register_phase_services(
                     "enable_attempts": getattr(rec, "_enable_attempts", None),
                     "stop_commanded_while_drawing": getattr(rec, "_stop_commanded_while_drawing", None),
                     # (#1474) times SEM set the box's stop back in 24 h
-                    "held_stop_writes": len(getattr(rec, "_held_stop_writes", None) or []),
+                    "held_stop_writes": sum(
+                        1 for t in (getattr(rec, "_held_stop_writes", None) or [])
+                        if getattr(rec, "_last_apply_at", 0.0) - t < 86400.0),
                 }
             out[cid] = entry
         return out

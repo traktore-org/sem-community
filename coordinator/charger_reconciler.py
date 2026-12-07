@@ -258,15 +258,19 @@ RESUME_RESET_S: float = 900.0
 # A charger SEM stops by a charge-mode select ("Don't charge") holds that
 # stop in its own memory. A restart of the box can put the select back to
 # its default ("Neutral"), and the next car plugged in then charges until
-# SEM sees the draw (@lostcontrol: 3.5 kW for about 20 s). SEM issued nothing while nothing drew (row 2, the #552 spam
-# fix), so it never saw the setting go. The select can be read, so while SEM
-# wants the box stopped and nothing draws, a select that reads another
-# option is set back to the stop. Only after the reading has stood for
-# ``HELD_STOP_SETTLE_S`` and SEM wrote no stop in that time: a select read
-# through a cloud shows SEM's own write late, and the late reading is not a
-# box that changed (class 95). At most ``HELD_STOP_PER_DAY`` writes in any
-# 24 h: a box that will not keep the setting is not written every minute.
-HELD_STOP_SETTLE_S: float = 120.0
+# SEM sees the draw (@lostcontrol: 3.5 kW for about 20 s). SEM issued
+# nothing while nothing drew (row 2, the #552 spam fix), so it never saw the
+# setting go. The select can be read, so while SEM wants the box stopped and
+# nothing draws, a select that reads another option is set back to the
+# stop. Only after the reading has stood for ``HELD_STOP_SETTLE_S`` on
+# cycles that each reached this row, at most ``HELD_STOP_GAP_S`` apart.
+# Every cycle that sends a stop or a park leaves by another row, so the
+# count starts after it: a select read through a cloud shows SEM's own
+# write late, and the late reading is not a box that changed (class 95). At
+# most ``HELD_STOP_PER_DAY`` writes in any 24 h: a box that will not keep
+# the setting is not written every minute.
+HELD_STOP_SETTLE_S: float = 180.0
+HELD_STOP_GAP_S: float = 60.0
 HELD_STOP_PER_DAY: int = 6
 
 
@@ -355,12 +359,12 @@ class ChargerReconciler:
         self._parked_off: bool = False
         self._disconnect_run: int = 0
         # (#1474) The stop the box keeps in its own memory (see
-        # ``HELD_STOP_SETTLE_S``): when SEM last sent a PARK_OFF, since when
-        # the select has read another option than the stop (None = it reads
-        # the stop, or this cycle did not ask), the times SEM set it back in
-        # the last 24 h, and whether the daily cap was said in the log.
-        self._last_park_at: float = float("-inf")
+        # ``HELD_STOP_SETTLE_S``): since when the select has read another
+        # option than the stop (None = it reads the stop, or the last cycle
+        # left by another row), the last cycle that saw it, the times SEM set
+        # it back in the last 24 h, and whether the daily cap was said.
         self._stop_unheld_since: Optional[float] = None
+        self._stop_unheld_seen_at: float = float("-inf")
         self._held_stop_writes: List[float] = []
         self._held_stop_cap_said: bool = False
         # #763 — the stop-war ceasefire, the #536 backoff's mirror. SEM's
@@ -650,23 +654,26 @@ class ChargerReconciler:
         return [Action(ActionKind.DISABLE)]
 
     def _held_stop_row(self, observed: "ObservedState", now: float,
-                       unheld_since: Optional[float], *,
-                       bypass_anticycle: bool) -> List[Action]:
+                       unheld_since: Optional[float]) -> List[Action]:
         """(#1474) Row 2's one write: the stop the box keeps is set back.
 
         Nothing draws and SEM wants the box stopped. Nothing is sent unless
-        the stop select reads another option (``observed.stop_held`` False),
-        has done so for ``HELD_STOP_SETTLE_S``, and SEM sent no stop or park
-        in that time. Then one DISABLE through ``_gated_disable`` (its dwell
-        and the contactor's minimum ON apply as to any stop), at most
+        the stop select reads another option (``observed.stop_held`` False)
+        and has done so for ``HELD_STOP_SETTLE_S`` (see there). Then one
+        DISABLE, at most one per ``STOP_REASSERT_DWELL_S`` and
         ``HELD_STOP_PER_DAY`` in 24 h. Never while nothing leaves (observer
-        mode, a yield, #1305): no write would reach the box."""
-        if observed.stop_held is not False or not self._sending:
+        mode, a yield, #1305): no write would reach the box. Never inside a
+        stop-war stand-down (#763): SEM said it holds fire, and a write
+        there is the handshake abort the stand-down exists to spare."""
+        if (observed.stop_held is not False or not self._sending
+                or now < self._stop_war_backoff_until):
             return [Action(ActionKind.NONE)]
-        since = now if unheld_since is None else unheld_since
+        since = unheld_since
+        if since is None or now - self._stop_unheld_seen_at > HELD_STOP_GAP_S:
+            since = now           # a new streak: a cycle was skipped (a yield)
         self._stop_unheld_since = since
-        quiet_from = max(since, self._last_disable_at, self._last_park_at)
-        if now - quiet_from < HELD_STOP_SETTLE_S:
+        self._stop_unheld_seen_at = now
+        if now - since < HELD_STOP_SETTLE_S:
             return [Action(ActionKind.NONE)]
         self._held_stop_writes = [
             t for t in self._held_stop_writes if now - t < 86400.0]
@@ -680,16 +687,22 @@ class ChargerReconciler:
                     "Check what changes the setting on the box (#1474).",
                     self.charger_id, len(self._held_stop_writes))
             return [Action(ActionKind.NONE)]
-        actions = self._gated_disable(now, bypass_anticycle=bypass_anticycle)
-        if any(a.kind is ActionKind.DISABLE for a in actions):
-            self._held_stop_writes.append(now)
-            self._held_stop_cap_said = False
-            self._stop_unheld_since = None
-            _LOGGER.info(
-                "reconcile(%s): the charger's stop setting no longer reads "
-                "'stop' (a restart of the box resets it) — setting it back "
-                "(#1474)", self.charger_id)
-        return actions
+        if now - self._last_disable_at < STOP_REASSERT_DWELL_S:
+            return [Action(ActionKind.NONE)]
+        # Nothing draws, so this write opens no relay under load: SEM's
+        # belief is "open" from here, but the #940 clocks are not stamped,
+        # and a start after it is not held for the minimum OFF. The minimum
+        # ON needs no check: the settle above is longer.
+        self._last_disable_at = now
+        self._last_disable_issued_at = now          # (#823) gap anchor
+        self._contactor_closed = False
+        self._held_stop_writes.append(now)
+        self._held_stop_cap_said = False
+        self._stop_unheld_since = None
+        _LOGGER.info(
+            "reconcile(%s): the charger's stop setting was changed and no "
+            "longer reads 'stop' — setting it back (#1474)", self.charger_id)
+        return [Action(ActionKind.DISABLE)]
 
     def _failsafe_action(self, gaps: Optional[list] = None) -> List[Action]:
         """(#823) Name a constant-interval self-re-enable, once.
@@ -915,8 +928,6 @@ class ChargerReconciler:
                     and not self._parked_off):
                 self._parked_off = True
                 self._note_contactor(False, now)     # (#940) anti-cycle clock
-                if self._sending:                    # (#1474) settle anchor
-                    self._last_park_at = now
                 return [Action(ActionKind.PARK_OFF)]
 
         # OFF / IDLE share the convergence target (contactor open). The
@@ -973,9 +984,7 @@ class ChargerReconciler:
                     self._stop_war_ceasefires = 0
                 # (#1474) …unless the stop the box keeps in its own memory
                 # can be read and no longer reads "stop".
-                return self._held_stop_row(
-                    observed, now, _unheld_since,
-                    bypass_anticycle=_stop_is_a_demand)
+                return self._held_stop_row(observed, now, _unheld_since)
             if not observed.stop_controllable:
                 # #627 — SEM has no mechanism that can open this contactor.
                 # Still issue the DISABLE (it costs nothing and starts
