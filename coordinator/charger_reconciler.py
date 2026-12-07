@@ -255,11 +255,10 @@ RESUME_RESET_S: float = 900.0
 
 # (#1474) THE STOP A CHARGER KEEPS IN ITS OWN MEMORY.
 #
-# A charger SEM stops by a charge-mode select (go-e ``frc`` "Don't charge")
-# holds that stop in its own memory. A restart of the box can put the select
-# back to its default — a go-e comes back on "Neutral" — and the next car
-# plugged in then charges until SEM sees the draw (@lostcontrol: 3.5 kW for
-# about 20 s). SEM issued nothing while nothing drew (row 2, the #552 spam
+# A charger SEM stops by a charge-mode select ("Don't charge") holds that
+# stop in its own memory. A restart of the box can put the select back to
+# its default ("Neutral"), and the next car plugged in then charges until
+# SEM sees the draw (@lostcontrol: 3.5 kW for about 20 s). SEM issued nothing while nothing drew (row 2, the #552 spam
 # fix), so it never saw the setting go. The select can be read, so while SEM
 # wants the box stopped and nothing draws, a select that reads another
 # option is set back to the stop. Only after the reading has stood for

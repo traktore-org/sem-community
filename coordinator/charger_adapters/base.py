@@ -247,10 +247,10 @@ class ChargerAdapter(ABC):
         """(#1474) Does the charger's own stop setting still read "stop"?
 
         Only for a charger SEM stops by writing a charge-mode select
-        (``CurrentControlDevice.stop_select``: go-e ``frc``, openWB, Ohme).
-        The box keeps that setting in its own memory, and a restart of the
-        box can put it back to the box's default: a go-e comes back on
-        "Neutral", and then charges the next car that is plugged in.
+        (``CurrentControlDevice.stop_select``). The box keeps that setting
+        in its own memory, and a restart of the box can put it back to the
+        box's default ("Neutral"), which then charges the next car that is
+        plugged in.
 
         - ``True``  — the select reads SEM's stop option.
         - ``False`` — it reads another option it lists.
