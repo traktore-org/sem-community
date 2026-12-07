@@ -178,6 +178,43 @@ class TestTheSwitchIsReadWhenNothingIsKnown:
         _cycles(h, _idle(), gone, 10.0, 60.0)
         assert h._phase_believed.get("c1") == 1
 
+    def test_set_back_to_three_in_the_app_it_is_unknown_again(self):
+        """A belief read from the switch follows the switch: set to three
+        in the go-e app, the charger is priced on three again, not on the
+        one phase read before — one-phase amps on three draw three times
+        the plan (review)."""
+        h = _host(psm="1")
+        _tick(h, _idle(), _cp(), 0.0)
+        assert h._phase_believed["c1"] == 1
+        h.psm = "2"
+        _tick(h, _idle(), _cp(), 10.0)
+        assert h._phase_believed.get("c1") is None
+        assert _active(h) is None
+        h.psm = "1"                           # back to one phase
+        _tick(h, _idle(), _cp(), 20.0)
+        assert h._phase_believed["c1"] == 1
+        h.psm = "unavailable"                 # an unclear reading keeps it
+        _tick(h, _idle(), _cp(), 30.0)
+        assert h._phase_believed["c1"] == 1
+
+    def test_a_measured_belief_is_not_replaced_by_the_reading(self):
+        """The draw said one phase on a box set to three (the car's one
+        phase): the reading does not put three back while the car rests."""
+        h = _host(psm="2")
+        _tick(h, _amps(16), _cp(16 * 230.0, True), 0.0)
+        assert h._phase_believed["c1"] == 1
+        _cycles(h, _idle(), _cp(), 10.0, 60.0)
+        assert h._phase_believed["c1"] == 1
+
+    @pytest.mark.parametrize("state", ["1", "2"])
+    def test_one_value_for_both_reads_as_nothing(self, state):
+        """Both values saved as "2": the switch cannot tell one from three
+        (review)."""
+        h = _host(psm=state, ev_phase_switch_value_1p="2")
+        assert ev_control._switch_setting(h, PSM, "2", "2") is None
+        _tick(h, _idle(), _cp(), 0.0)
+        assert h._phase_believed.get("c1") is None
+
     def test_a_reading_is_no_failed_switch(self):
         """SEM set three earlier; the belief was dropped; the box now reads
         one (a restart of the box, its app). That is no switch the charger
@@ -278,9 +315,10 @@ class TestTheNightMovesAOnePhaseItDidNotWrite:
         assert h.writes == []
         assert ev_control._phases_now(h, h.cfg, 3) == 1
 
-    def test_a_box_that_never_takes_three_is_given_up(self):
-        """The reading says one after every switch to three: the #804 cap
-        still ends it — two tries, then "not taking"."""
+    def test_a_box_that_does_not_take_three_gets_one_try(self):
+        """The reading says one after the switch to three, and the draw
+        shows one phase. One try, as for a one phase SEM set (the draw drops
+        it); then the night is sized on the one phase it has (review)."""
         h = _host(psm="1")
         _owed(h)
 
@@ -290,12 +328,39 @@ class TestTheNightMovesAOnePhaseItDidNotWrite:
         h.hass.services.async_call = AsyncMock(side_effect=_deaf)
         t = 0.0
         for _ in range(4):
-            _cycles(h, _idle(), _cp(), t, SETTLE_S + 30, night=True)
-            t += SETTLE_S + 40
+            _out, t = _cycles(h, _idle(), _cp(), t, SETTLE_S + 30,
+                              night=True)
             # the charge then shows one phase: a drawing cycle measures it
             _tick(h, _amps(16), _cp(16 * 230.0, True), t, night=True)
             t += STOP_WAIT_S
-        assert len(h.writes) <= 2, h.writes
+        assert h.writes == ["2"], h.writes
+        _cycles(h, _idle(), _cp(), t, 30.0, night=True)
+        assert ev_control._phases_now(h, h.cfg, 3) == 1
+
+    def test_refused_writes_size_the_night_on_one_phase(self):
+        """Every write to three is refused until SEM gives up: nothing will
+        switch, so the plan is not sized on three (review)."""
+        h = _host(psm="1")
+        _owed(h)
+        h.hass.services.async_call = AsyncMock(
+            side_effect=RuntimeError("refused"))
+        _cycles(h, _idle(), _cp(), 0.0, 4500.0, night=True)
+        assert h._phase_switch_tries["c1"].get("gave_up")
+        assert h.hass.services.async_call.await_count == 4
+        assert ev_control._phases_now(h, h.cfg, 3) == 1
+
+    def test_the_night_stays_three_through_the_settle(self):
+        """The box reads three at once; the settle sets the belief a minute
+        later. The plan's count must not drop to one in between (review)."""
+        h = _host(psm="1")
+        _owed(h)
+        seen, t = [], 0.0
+        while t <= SETTLE_S + 40:
+            _tick(h, _idle(), _cp(), t, night=True)
+            seen.append(ev_control._phases_now(h, h.cfg, 3))
+            t += 10.0
+        assert h.writes == ["2"]
+        assert seen == [3] * len(seen), seen
 
 
 # ── 3. a box set by one current per phase (#1015) ───────────────────────
@@ -351,6 +416,29 @@ class TestTheSameForABoxSetByCurrent:
             t += 10.0
         assert h._phase_switch_states["c1"] == "one_phase_car"
         assert box.switched == []
+
+    def test_a_slow_report_brings_no_second_write(self):
+        """The box takes three, its report says one for five more minutes.
+        Before (review): the late report re-armed the return — a second
+        write, then "not taking", which also blocked the day's switch up."""
+        h, box = self._host(), _Box(readback=1)
+        _owed(h)
+
+        async def _slow(phases):
+            box.switched.append(phases)        # taken; the report lags
+            return True
+
+        box.switch_phases = _slow
+        t = 0.0
+        while t <= 300.0:
+            _tick(h, _idle(), _cp(), t, night=True, device=box)
+            t += 10.0
+        assert box.switched == [3]
+        assert h._phase_switch_states["c1"] != "not_taking"
+        box.readback = 3                       # the report catches up
+        _tick(h, _idle(), _cp(), t, night=True, device=box)
+        assert box.switched == [3]
+        assert _active(h) != 1, "priced on one phase on a box on three"
 
     def test_no_report_keeps_the_configured_count(self):
         h, box = self._host(), _Box(readback=None)
