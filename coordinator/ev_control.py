@@ -1864,6 +1864,15 @@ class EVControlMixin:
         # readings — live on PROD the belief drifted to 2 during the stop
         # ramp. The plan's settle-window rule applies to stopping too.
         seq_idle = getattr(self._phase_sequencers.get(cid), "_state", "idle") == "idle"
+        # (#1015) The box's own answer, where it has one: 1 or 3 it took,
+        # None when that cannot be read (then the measured draw decides).
+        readback = device.phase_readback() if by_current else None
+        # (#1475) What the charger is SET to, by its own reading: the
+        # switch's value, or the per-phase limit it reports (#1015).
+        set_to = readback if by_current else _switch_setting(
+            self, entity, v1, v3)
+        if set_to not in (1, 3):
+            set_to = None
         est = None
         if amps_for_estimate and seq_idle:
             est = estimate_active_phases(
@@ -1879,7 +1888,11 @@ class EVControlMixin:
                 est = 1
             if est is not None:
                 self._phase_believed[cid] = est
-                belief_read.pop(cid, None)      # (#1475) the draw says it now
+                # (#1475) a draw that says another count than the reading
+                # ends a belief read from it; one that agrees keeps it read,
+                # so a later change in the charger's app is still followed
+                if est != set_to:
+                    belief_read.pop(cid, None)
                 # The draw says another count than SEM set: the count is the
                 # car's (or the charger's own), no longer SEM's choice.
                 if set_by_sem.get(cid) not in (None, est):
@@ -1897,15 +1910,6 @@ class EVControlMixin:
             self._phase_contradictions = {}
         contra = self._phase_contradictions.setdefault(
             cid, {"target": None, "count": 0, "last_asserted": None})
-        # (#1015) The box's own answer, where it has one: 1 or 3 it took,
-        # None when that cannot be read (then the measured draw decides).
-        readback = device.phase_readback() if by_current else None
-        # (#1475) What the charger is SET to, by its own reading: the
-        # switch's value, or the per-phase limit it reports (#1015).
-        set_to = readback if by_current else _switch_setting(
-            self, entity, v1, v3)
-        if set_to not in (1, 3):
-            set_to = None
         # (#1475) Nothing known — after a restart, an unplug, an hour unseen
         # — took the configured count, not what the charger is set to. A
         # one phase SEM wrote before a restart stayed on the box, SEM priced
@@ -1926,6 +1930,10 @@ class EVControlMixin:
             if read is None and believed is not None:
                 self._phase_believed.pop(cid, None)
                 belief_read.pop(cid, None)
+                # the box now reads the configured count: a switch to it
+                # that a late report called "not switched" did take
+                if contra.get("target") == _cfg_phases:
+                    contra["count"] = 0
             elif read is not None and read != believed:
                 self._phase_believed[cid] = read
                 belief_read[cid] = True
@@ -2313,8 +2321,11 @@ class EVControlMixin:
         # SEM's own return is in flight, the night is the configured count
         # (the box may read three before the settle sets the belief).
         _try_now = _tries.get(cid) or {}
-        _return_refused = (bool(_try_now.get("gave_up"))
-                           and _try_now.get("target") == _cfg_phases)
+        _return_refused = (
+            (bool(_try_now.get("gave_up"))
+             and _try_now.get("target") == _cfg_phases)
+            or (contra.get("target") == _cfg_phases
+                and int(contra.get("count") or 0) >= PHASE_NOT_TAKING_AFTER))
         _own_now = not _return_refused and (
             _one_phase_is_sems(
                 mode_val, _cfg_phases, _b, set_by_sem.get(cid),

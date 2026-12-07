@@ -197,6 +197,52 @@ class TestTheSwitchIsReadWhenNothingIsKnown:
         _tick(h, _idle(), _cp(), 30.0)
         assert h._phase_believed["c1"] == 1
 
+    def test_a_draw_that_agrees_keeps_following_the_switch(self):
+        """Read one phase, a charge draws on one: then three is set in the
+        app. Still followed, not priced on one phase (second review)."""
+        h = _host(psm="1")
+        _tick(h, _idle(), _cp(), 0.0)
+        sun = ChargerDecision(
+            charger_id="c1", mode="solar_only",
+            intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=16,
+            budget_w=3680.0, reason="surplus")
+        _tick(h, sun, _cp(16 * 230.0, True), 10.0)
+        assert h._phase_believed["c1"] == 1
+        assert h._phase_switch_states["c1"] == "idle"
+        h.psm = "2"
+        _tick(h, _idle(), _cp(), 20.0)
+        assert h._phase_believed.get("c1") is None
+
+    def test_a_draw_that_disagrees_ends_the_reading(self):
+        """Read one phase, the draw says three (the select lags): the draw
+        wins, and the old reading does not put one phase back."""
+        h = _host(psm="1")
+        _tick(h, _idle(), _cp(), 0.0)
+        _tick(h, _amps(8), _cp(8 * 3 * 230.0, True), 10.0)
+        assert h._phase_believed["c1"] == 3
+        _cycles(h, _idle(), _cp(), 20.0, 60.0)
+        assert h._phase_believed["c1"] == 3
+
+    def test_a_switch_off_settles_and_a_late_reading_does_not_undo_it(self):
+        """SEM's return goes out, then the charger is set to Off during the
+        settle (#1407: it settles and keeps its belief). The select still
+        shows one phase: that late reading does not undo SEM's switch."""
+        h = _host(psm="1")
+        _owed(h)
+
+        async def _lagging(domain, service, data, blocking=False):
+            h.writes.append(data["option"])      # the select shows it late
+
+        h.hass.services.async_call = AsyncMock(side_effect=_lagging)
+        _out, t = _cycles(h, _idle(), _cp(), 0.0, 20.0, night=True)
+        assert h.writes == ["2"]
+        off = ChargerDecision(charger_id="c1", mode="off",
+                              intent=ChargerIntent.RELEASE, reason="off")
+        _out, t = _cycles(h, off, _cp(), t, SETTLE_S + 20, night=True)
+        assert h._phase_believed["c1"] == 3
+        _cycles(h, _idle(), _cp(), t, 30.0)
+        assert h._phase_believed["c1"] == 3
+
     def test_a_measured_belief_is_not_replaced_by_the_reading(self):
         """The draw said one phase on a box set to three (the car's one
         phase): the reading does not put three back while the car rests."""
@@ -349,6 +395,22 @@ class TestTheNightMovesAOnePhaseItDidNotWrite:
         assert h.hass.services.async_call.await_count == 4
         assert ev_control._phases_now(h, h.cfg, 3) == 1
 
+    def test_a_return_that_never_got_its_stop_sizes_the_night_on_one(self):
+        """SEM set one phase by day; at night the switch up for a short
+        charge never gets its stop and is given up ("not taking"). Nothing
+        will switch, so between blocks the night is not sized on three
+        (second review)."""
+        h = _host(psm="1")
+        _owed(h, kwh=30.0, hours=5.0)
+        _tick(h, _idle(), _cp(), 0.0)
+        h._phase_set_by_sem["c1"] = 1            # SEM's own, by day
+        _cycles(h, _amps(16), _cp(16 * 230.0, True), 10.0,
+                STOP_WAIT_S + 30, night=True)
+        assert h._phase_switch_states["c1"] == "not_taking"
+        assert h.writes == []
+        _tick(h, _idle(), _cp(), STOP_WAIT_S + 60, night=True)
+        assert ev_control._phases_now(h, h.cfg, 3) == 1
+
     def test_the_night_stays_three_through_the_settle(self):
         """The box reads three at once; the settle sets the belief a minute
         later. The plan's count must not drop to one in between (review)."""
@@ -439,6 +501,16 @@ class TestTheSameForABoxSetByCurrent:
         _tick(h, _idle(), _cp(), t, night=True, device=box)
         assert box.switched == [3]
         assert _active(h) != 1, "priced on one phase on a box on three"
+        # the box said it took it: the late "not switched" is undone, and a
+        # one phase set later in the app is moved back the next time
+        assert h._phase_contradictions["c1"]["count"] == 0
+        box.readback = 1
+        t += 10.0
+        end = t + 300.0
+        while t <= end:
+            _tick(h, _idle(), _cp(), t, night=True, device=box)
+            t += 10.0
+        assert box.switched == [3, 3]
 
     def test_no_report_keeps_the_configured_count(self):
         h, box = self._host(), _Box(readback=None)
