@@ -1408,13 +1408,30 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             dev = getattr(self, "_ev_device", None)
         if dev is None:
             return None
+        # (#1477) ``effective_max_current`` is a METHOD. Read as a value it
+        # was a bound method, ``float()`` raised, and this returned None on
+        # every real device since #678: the primary view never had the
+        # control number's own max. Call it, as the adapters do (#536).
         val = getattr(dev, "effective_max_current", None)
+        if callable(val):
+            try:
+                val = val()
+            except Exception:  # noqa: BLE001 — a reader in the cycle: no
+                # answer falls back to the configured max below, never raises
+                val = None
+        # Only a number is an answer (the adapters' rule): a test double's
+        # return value is not.
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            val = None
         if val is None:
             val = getattr(dev, "max_current", None)
         try:
-            return float(val) if val is not None else None
+            out = float(val) if val is not None else None
         except (TypeError, ValueError):
             return None
+        if out is None or not math.isfinite(out) or out <= 0:
+            return None
+        return out
 
     def _charge_stability_kwargs(self) -> Dict[str, Any]:
         """Stability-layer tunables for ``ChargeStability.filter``.

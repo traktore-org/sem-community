@@ -570,9 +570,11 @@ class TestEVControlInvariants:
                 f"forecast={forecast:.1f} kWh"
             )
 
-    def test_canonical_budget_current_a_clamped_to_16(self):
-        """``EVBudget.current_a`` must never exceed the 16 A KEBA ceiling
-        regardless of how much surplus the canonical math computes.
+    def test_canonical_budget_current_a_clamped_to_own_max(self):
+        """``EVBudget.current_a`` must never exceed the charger's own
+        maximum regardless of how much surplus the canonical math
+        computes — and reaches it when the power is there (#1477: a fixed
+        16 A held a 32 A charger at 16).
 
         Sweep extreme solar / battery inputs across every non-IDLE
         strategy — including BATTERY_ASSIST which can blow past the
@@ -596,6 +598,7 @@ class TestEVControlInvariants:
                 grid_power=0.0,
             )
             p.calculate_derived()
+            max_a = rng.choice([16, 32])
             for strategy in (
                 EVBudgetStrategy.SELF_CONSUMPTION,
                 EVBudgetStrategy.SOLAR_ONLY,
@@ -609,12 +612,15 @@ class TestEVControlInvariants:
                     battery_soc=p.battery_soc,
                     battery_capacity_kwh=15.0,
                     battery_assist_max_power_w=8000.0,
+                    max_current_a=max_a,
                 )
-                assert 0 <= b.current_a <= 16, (
-                    f"current_a={b.current_a} A out of [0, 16] range "
+                assert 0 <= b.current_a <= max_a, (
+                    f"current_a={b.current_a} A out of [0, {max_a}] range "
                     f"strategy={strategy} solar={p.solar_power:.0f} W "
                     f"net_w={b.net_w:.0f} W"
                 )
+                # the amps reach what the watts allow, up to the max
+                assert b.current_a == min(max_a, int(b.net_w // (3 * 230)))
 
 
 # ──────────────────────────────────────────────────────────────────────────────

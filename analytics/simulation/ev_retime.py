@@ -30,6 +30,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence
 
+from ...consts.core import DEFAULT_MAX_CHARGING_CURRENT
+
 HOURS = 24
 RECORDED = "recorded"
 EV_MODES = ("solar_only", "solar_plus_battery", "solar_plus_cheap",
@@ -40,7 +42,9 @@ EV_MODE_CHOICES = (RECORDED,) + EV_MODES
 VOLTS = 230.0
 #: the floor: 6 A on three phases
 DEFAULT_MIN_A = 6.0
-DEFAULT_MAX_A = 16.0
+#: (#1477) the one default, as the live budget reads it; a 16 here showed
+#: an unset charger at 11 kW in the what-if while SEM charges at 32 A
+DEFAULT_MAX_A = float(DEFAULT_MAX_CHARGING_CURRENT)
 DEFAULT_PHASES = 3.0
 DEFAULT_DEPARTURE_H = 7
 NIGHT_FROM_H = 21
