@@ -387,10 +387,24 @@ class TestNow:
         b = fc.calculate_canonical_ev_budget(
             _power(solar=0),
             strategy=EVBudgetStrategy.NOW,
+            max_current_a=16,
         )
-        # default = 16 A * 3 * 230 = 11040
+        # 16 A * 3 * 230 = 11040
         assert b.net_w == 11_040
         assert b.current_a == 16
+
+    def test_now_without_a_max_reads_the_one_default(self):
+        """(#1477) No charger maximum: the one default (32 A), not 16."""
+        from custom_components.solar_energy_management.consts.core import (
+            DEFAULT_MAX_CHARGING_CURRENT,
+        )
+        fc = FlowCalculator()
+        b = fc.calculate_canonical_ev_budget(
+            _power(solar=0),
+            strategy=EVBudgetStrategy.NOW,
+        )
+        assert b.net_w == DEFAULT_MAX_CHARGING_CURRENT * 3 * 230
+        assert b.current_a == DEFAULT_MAX_CHARGING_CURRENT
 
 
 # ──────────────────────────────────────────────────────────────────────

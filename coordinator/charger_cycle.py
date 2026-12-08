@@ -447,6 +447,8 @@ class ChargerCycleMixin:
             override_max_w=override_max_w,
             phases=_phases,
             voltage=_volts,
+            # (#1477) the amps stop at this charger's own maximum, not 16 A
+            max_current_a=_max_a,
         )
         # Cache for the actuator — ev_control reads self._cycle_ev_budget
         # instead of recomputing.
