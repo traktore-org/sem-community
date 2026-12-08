@@ -360,6 +360,9 @@ each; the status classifier is independent of these):
   treat as on/off.
 - **Heidelberg:** register 261 reverts to 0 A after a charger reboot — SEM's
   per-cycle re-assert (reconciler heartbeat) covers this.
+- **A stop by charge-mode select** (go-e "Don't charge"): a restart can put the
+  select back to its default. SEM sets it back to the stop while no car draws
+  power, at most six times a day.
 
 ---
 
