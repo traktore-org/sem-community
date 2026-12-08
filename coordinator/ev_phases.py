@@ -205,6 +205,56 @@ def active_phases(charger_cfg, believed, capable: bool = True) -> Optional[int]:
     return int(believed) if believed in (1, 3) else None
 
 
+def _own_charger_cfg(coord, cid, cfg=None) -> dict:
+    """This charger's config row: the one given, else its row in
+    ``ev_chargers``, else {} (an older single-charger install)."""
+    if isinstance(cfg, dict):
+        return cfg
+    reader = getattr(coord, "_ev_charger_cfg", None)
+    if callable(reader):
+        try:
+            got = reader(cid)
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            got = None
+        if isinstance(got, dict):
+            return got
+    for row in (getattr(coord, "config", None) or {}).get("ev_chargers") or []:
+        if isinstance(row, dict) and str(row.get("id")) == str(cid):
+            return row
+    return {}
+
+
+def active_phases_of(coord, cid, cfg=None) -> Optional[int]:
+    """(#1412) ``active_phases`` for one charger of a coordinator: the
+    tick's belief and its word that the switch is there. A module function
+    so trace stubs that bind single coordinator methods can call it."""
+    cfg = _own_charger_cfg(coord, cid, cfg)
+    believed = (getattr(coord, "_phase_believed", None) or {}).get(cid)
+    capable = bool((getattr(coord, "_phase_capable", None) or {}).get(cid, False))
+    return active_phases(cfg, believed, capable)
+
+
+def running_phases(coord, cid, cfg=None) -> int:
+    """(#1476) The phase count this charger's amps run on now: what SEM set
+    or measured for a charger that changes phases, else its configured
+    count (its own row, then the flat key, then 3).
+
+    The one reader for the watts a charger's amps buy. ``decide()`` prices
+    on this count (``build_charger_view(active_phases=…)``); a check that
+    took the configured count instead asked a charger on one phase for
+    three phases' power — 4140 W to start a 1380 W charge."""
+    cfg = _own_charger_cfg(coord, cid, cfg)
+    now = active_phases_of(coord, cid, cfg)
+    if now:
+        return now
+    flat = getattr(coord, "config", None) or {}
+    try:
+        count = int(cfg.get("ev_phases") or flat.get("ev_phases") or 3)
+    except (TypeError, ValueError):
+        count = 3
+    return count if count > 0 else 3
+
+
 def changed_switch_values_problem(states_get, before, after):
     """(#1412) Why a 1-phase or 3-phase value that is being SAVED does not
     fit its number entity, or None. The one check for every place the two

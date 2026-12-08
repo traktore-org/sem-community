@@ -281,10 +281,16 @@ def absorb_grant_w(*, closed: bool, ev_connected: bool, wants_solar: bool,
     return gap if gap * price < sun * loss else 0.0
 
 
-def solar_mode_floor(hass, config) -> "tuple[bool, float]":
+def solar_mode_floor(hass, config, phases_for=None) -> "tuple[bool, float]":
     """(#743, #1080) Does any charger charge from the sun, and what is the
     smallest start power of that charger? One reader for the curtailment
-    probe and the closed-meter grant."""
+    probe and the closed-meter grant.
+
+    ``phases_for(charger_id, cfg)``: the phases that charger runs on now
+    (``ev_phases.running_phases``, #1476). The configured count asked a
+    charger switched to one phase for three phases' start power: the probe
+    waited for 4140 W of hidden sun, and the grant bought the grid's share
+    of 4140 W to start a 1380 W charge."""
     from ..consts.ev_charge_modes import effective_charge_mode_for
     solar_modes = ("solar_only", "solar_plus_battery",
                    "min_plus_solar", "solar_plus_cheap")
@@ -296,11 +302,17 @@ def solar_mode_floor(hass, config) -> "tuple[bool, float]":
         except Exception:  # noqa: BLE001
             mode = None
         if mode in solar_modes:
+            phases = None
+            if callable(phases_for):
+                try:
+                    phases = phases_for(cfg.get("id") or "ev_charger", cfg)
+                except Exception:  # noqa: BLE001 — a reading, never fatal
+                    phases = None
             return True, (
                 float(cfg.get("ev_min_current")
                       or config.get("ev_min_current") or 6)
                 * float(cfg.get("ev_voltage")
                         or config.get("ev_voltage") or 230)
-                * float(cfg.get("ev_phases")
+                * float(phases or cfg.get("ev_phases")
                         or config.get("ev_phases") or 3))
     return False, 4140.0

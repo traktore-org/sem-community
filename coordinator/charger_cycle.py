@@ -251,6 +251,7 @@ class ChargerCycleMixin:
             # per-charger-vs-primary parity class, #683/#684).
             try:
                 from .energy_plan_actuation import apply_ev_overlay
+                from .ev_phases import running_phases as _running_phases
                 _pcid = _primary_cfg.get("id") or "ev_charger"
                 _gate = self._energy_plan_gate(f"ev:{_pcid}")
                 # Same measured W/A the demand was packed with (see the
@@ -263,8 +264,7 @@ class ChargerCycleMixin:
                     remaining_kwh=night_target,
                     watts_per_amp=_wpa,
                     wpa_table=self._wpa_table_for(_pcid),   # (#904)
-                    nominal_wpa=(float(self._active_phases_for(_pcid, _primary_cfg)
-                                       or _primary_cfg.get("ev_phases") or 3)
+                    nominal_wpa=(float(_running_phases(self, _pcid, _primary_cfg))
                                  * float(_primary_cfg.get("ev_voltage") or 230)),
                     min_amps=int(_primary_cfg.get("ev_min_current") or 6),
                     max_amps=int(_primary_cfg.get("ev_max_current")
@@ -398,24 +398,35 @@ class ChargerCycleMixin:
         # see ev_control._cycle_ev_budget consumer in Phase B/C).
         min_power_floor_w = 0.0
         override_max_w = None
-        # Use the configured phases × voltage, not a hardcoded 3×230 — a
-        # 1-phase charger's amps→watts floor was 3× too high (it would refuse
-        # to MIN_PV / over-cap NOW). Defaults (3, 230) keep 3-phase unchanged.
-        _phase_v = (
-            int(self.config.get("ev_phases", 3))
-            * int(self.config.get("ev_voltage", 230))
-        )
+        # (#1476) The primary charger's phases NOW × its voltage — the count
+        # its view and decide() price on. The configured count asked a
+        # charger SEM switched to one phase for 4140 W to start a 1380 W
+        # charge, and the amps below were always read on 3 × 230.
+        from .ev_phases import running_phases
+        _phases = running_phases(self, _primary_cfg.get("id") or "ev_charger",
+                                 _primary_cfg)
+        _volts = int(_primary_cfg.get("ev_voltage")
+                     or self.config.get("ev_voltage", 230) or 230)
+        _phase_v = _phases * _volts
+        # The charger's own row first, as its view reads them: the flat
+        # ``ev_max_current`` is not mirrored from the charger (#255), so a
+        # 16 A charger's Now cap read the default 32 A.
+        _min_a = float(_primary_cfg.get("ev_min_current")
+                       or self.config.get("ev_min_current", 6) or 6)
+        _max_a = float(_primary_cfg.get("ev_max_current")
+                       or self.config.get("ev_max_current",
+                                          _c.DEFAULT_MAX_CHARGING_CURRENT)
+                       or _c.DEFAULT_MAX_CHARGING_CURRENT)
         if canonical_strategy == EVBudgetStrategy.MIN_PV:
             # min current × phases × voltage — KEBA / Wallbox EU minimum.
-            min_power_floor_w = self.config.get("ev_min_current", 6) * _phase_v
+            min_power_floor_w = _min_a * _phase_v
         elif canonical_strategy == EVBudgetStrategy.BATTERY_ASSIST:
             # #501: BATTERY_ASSIST consumes the floor as the assist
             # top-up bound (assist fills surplus→min gap only), NOT
             # as a net_w floor — see the strategy branch.
-            min_power_floor_w = self.config.get("ev_min_current", 6) * _phase_v
+            min_power_floor_w = _min_a * _phase_v
         elif canonical_strategy == EVBudgetStrategy.NOW:
-            override_max_w = self.config.get(
-                "ev_max_current", _c.DEFAULT_MAX_CHARGING_CURRENT) * _phase_v
+            override_max_w = _max_a * _phase_v
 
         ev_budget_obj = self._flow_calculator.calculate_canonical_ev_budget(
             power,
@@ -432,6 +443,8 @@ class ChargerCycleMixin:
             battery_assist_min_surplus_w=assist_min_surplus_w(self.config, role="ev"),
             min_power_floor_w=min_power_floor_w,
             override_max_w=override_max_w,
+            phases=_phases,
+            voltage=float(_volts),
         )
         # Cache for the actuator — ev_control reads self._cycle_ev_budget
         # instead of recomputing.

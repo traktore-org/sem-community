@@ -4348,22 +4348,31 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # this check exists to catch, so it is asked per charger, each against
         # its OWN topology and its OWN draw, and the fleet is degraded if any
         # charger is.
+        # (#1476) Each against the phases it runs on NOW, not the configured
+        # count: a charger SEM switched to one phase draws a third of what
+        # three phases would, and a correct charge read as stalled.
+        from .ev_phases import active_phases_of, running_phases
         per_match = ev_match_per_charger(
             getattr(self, "_ev_devices", None),
             getattr(power, "ev_power_per_charger", None),
             connected,
             int(self.config.get("ev_phases", 3) or 3),
             int(self.config.get("ev_voltage", 230) or 230),
+            # unknown: the device's own (configured) count
+            phases_for=lambda cid: active_phases_of(self, cid),
         )
         if per_match:
             verdicts = [v for v in per_match.values() if v is not None]
             match = (None if not verdicts else all(verdicts))
             stalled = sorted(c for c, v in per_match.items() if v is False)
         else:
+            _pcfg = (self.config.get("ev_chargers") or [{}])[0]
+            _pcfg = _pcfg if isinstance(_pcfg, dict) else {}
             match = ev_layer_match(
                 amps, observed,
-                int(self.config.get("ev_phases", 3) or 3),
-                int(self.config.get("ev_voltage", 230) or 230),
+                running_phases(self, _pcfg.get("id") or "ev_charger", _pcfg),
+                int(_pcfg.get("ev_voltage")
+                    or self.config.get("ev_voltage", 230) or 230),
                 connected,
             )
             stalled = []
@@ -5871,6 +5880,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                 # gated (see ev_overlay).
                                 try:
                                     from .energy_plan_actuation import apply_ev_overlay
+                                    from .ev_phases import running_phases
                                     _gate = self._energy_plan_gate(f"ev:{cid}")
                                     # Same measured W/A the demand was packed
                                     # with — floor amps derived from the same
@@ -5890,8 +5900,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                         # learned ladder, not one bucket.
                                         wpa_table=self._wpa_table_for(cid),
                                         nominal_wpa=(
-                                            float(self._active_phases_for(cid, charger_cfg)
-                                                  or charger_cfg.get("ev_phases") or 3)
+                                            float(running_phases(self, cid, charger_cfg))
                                             * float(charger_cfg.get("ev_voltage") or 230)),
                                         # (#1415) a peak limit or a phase
                                         # guard: no departure wait
@@ -6382,6 +6391,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                 yielded=_ylds,
                                 phase_override=_pg_reason,
                             )
+                            # (#1476) The phases this decision was priced on
+                            # (the view's count, ``running_phases``), not the
+                            # device's configured count: a charger on one
+                            # phase claimed three phases' worth of sun, peak
+                            # and night room from the chargers after it.
+                            try:
+                                _priced_ph = int(view.config.get("ev_phases")
+                                                 or adapter.phases)
+                            except (AttributeError, TypeError, ValueError):
+                                _priced_ph = int(getattr(adapter, "phases", 3) or 3)
                             # Add this charger's just-committed draw to the shared night
                             # peak budget so lower-priority chargers size against the
                             # remaining headroom (#274/H1). Estimate from the setpoint
@@ -6397,7 +6416,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                     from .charger_types import commanded_power_w
                                     self._night_committed_w += commanded_power_w(
                                         decision,
-                                        phases=adapter.phases,
+                                        phases=_priced_ph,
                                         voltage=adapter.voltage,
                                         max_current_a=adapter.max_current_a,
                                     )
@@ -6407,7 +6426,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                     self._night_committed_w += _yielded_draw_w(view)
                                 else:
                                     self._night_committed_w += max(0.0, (
-                                        ev_dev._current_setpoint * ev_dev.phases * ev_dev.voltage
+                                        ev_dev._current_setpoint * _priced_ph * ev_dev.voltage
                                     ))
                             except (AttributeError, TypeError):
                                 pass
@@ -6430,7 +6449,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                 _yielded_draw_w(view) if _yielded else
                                 solar_commitment_w(
                                     decision,
-                                    phases=adapter.phases,
+                                    phases=_priced_ph,
                                     voltage=adapter.voltage,
                                     max_current_a=adapter.max_current_a,
                                 ))
@@ -6442,7 +6461,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             from .charger_types import commanded_power_w as _cpw
                             self._peak_committed_w_per_cycle += float(_cpw(
                                 decision,
-                                phases=adapter.phases,
+                                phases=_priced_ph,
                                 voltage=adapter.voltage,
                                 max_current_a=adapter.max_current_a,
                             ) or 0.0)
@@ -9723,13 +9742,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         what SEM asserted, so it is the latest reading, not a claim. The
         W/A learner is stricter (``_wpa_phases_for``) because it files
         samples, and a sample under the wrong count stays."""
-        from .ev_phases import active_phases
-        cfg = cfg if cfg is not None else self._ev_charger_cfg(cid)
-        return active_phases(
-            cfg, (getattr(self, "_phase_believed", None) or {}).get(cid),
-            # the tick's word that the switch is there and can be written;
-            # until it has looked (first cycle), the configured count
-            bool((getattr(self, "_phase_capable", None) or {}).get(cid, False)))
+        # the tick's word that the switch is there and can be written; until
+        # it has looked (first cycle), the configured count. ``running_phases``
+        # adds that configured count for the callers that need a number.
+        from .ev_phases import active_phases_of
+        return active_phases_of(self, cid, cfg)
 
     def _plan_phases_for(self, cid: str, cfg: Optional[dict] = None):
         """(#1412) The phases tonight's grid charge will run on, for the
@@ -13415,8 +13432,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             if getattr(_gv, "state", "open") != "closed":
                 return 0.0
             from .curtailment import absorb_grant_w, solar_mode_floor
+            from .ev_phases import running_phases
             prov = getattr(self, "_tariff_provider", None)
-            wants_solar, floor_w = solar_mode_floor(self.hass, self.config)
+            wants_solar, floor_w = solar_mode_floor(   # (#1476) phases now
+                self.hass, self.config,
+                phases_for=lambda cid, cfg: running_phases(self, cid, cfg))
             # The import price must be READ, not guessed: a dead price entity
             # falls back to a cached average or the configured default, and
             # "could not ask" is not "worth it" (#925, review of #1080).
@@ -13497,8 +13517,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
             from .sensor_reader import parse_export_limited
             from .curtailment import solar_mode_floor
+            from .ev_phases import running_phases
 
-            wants_solar, floor_w = solar_mode_floor(self.hass, self.config)
+            wants_solar, floor_w = solar_mode_floor(   # (#1476) phases now
+                self.hass, self.config,
+                phases_for=lambda cid, cfg: running_phases(self, cid, cfg))
 
             # Brand sharpening: manual override wins, else autodetect on
             # the solar sensor's device (Huawei/GoodWe/SolaX/Victron/…).
