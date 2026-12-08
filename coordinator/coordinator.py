@@ -1419,6 +1419,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:  # noqa: BLE001 — a reader in the cycle: no
                 # answer falls back to the configured max below, never raises
                 val = None
+        # Only a number is an answer (the adapters' rule): a test double's
+        # return value is not.
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            val = None
         if val is None:
             val = getattr(dev, "max_current", None)
         try:
