@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.6] — 08.12.2026
+
 - 🚀 **Plan: past hours show what was measured** (#1478). Battery, grid and car, hour by hour, next to what was planned.
 - 🐛 **A charger that restarts no longer charges the next car for a few seconds** (#1474). SEM now sets "Don't charge" back.
 - 🐛 **Auto phases: SEM reads the phase the charger is set to** (#1475). A charger left on one phase goes back to three at night.
