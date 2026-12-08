@@ -92,6 +92,39 @@ def fleet_reserve_soc_of(cfg, per_battery: bool = False) -> float:
     return reserve_soc_of(cfg)
 
 
+def lowest_set_reserve_of(cfg, per_battery: bool = False) -> "float | None":
+    """(#1362) The lowest reserve the USER set for a pack, or ``None``.
+
+    For the health check that asks whether the packs stop there. An install
+    that never set a reserve has only the 20 % default, which no one chose for
+    this inverter: ``None``, and the check stays silent. The lowest pack's,
+    because a fleet level under it means some pack is under its own."""
+    cfg = cfg or {}
+    if per_battery:
+        lst = cfg.get("battery_reserve_socs")
+        if isinstance(lst, list) and lst:
+            vals = []
+            for v in lst:
+                if v in (None, "") or isinstance(v, bool):
+                    continue
+                try:
+                    vals.append(float(v))
+                except (TypeError, ValueError):
+                    continue
+            if not vals:
+                return None
+            if len(vals) < len(lst):                # an unset slot is the default
+                vals.append(DEFAULT_BATTERY_RESERVE_SOC)
+            return min(vals)
+    value = cfg.get("battery_reserve_soc")
+    if value in (None, "") or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def battery_floor_of(cfg, discharge_end=None,
                      per_battery: bool = False) -> "tuple[float, str]":
     """(#1358) The lowest level the pack really discharges to, and why.

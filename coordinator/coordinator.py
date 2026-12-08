@@ -89,7 +89,7 @@ from .battery_controls import (  # (#1071, #1195)
 )
 from ..consts.battery_modes import (
     DEFAULT_BATTERY_MODE, DEFAULT_BATTERY_RESERVE_SOC, reserve_soc_of,
-    battery_floor_of,
+    battery_floor_of, lowest_set_reserve_of,
 )
 
 from .types import (
@@ -1278,6 +1278,17 @@ def _fleet_reserve_for(coord) -> float:
     from ..consts.battery_modes import fleet_reserve_soc_of
     cfg = getattr(coord, "config", None) or {}
     return fleet_reserve_soc_of(cfg, _per_battery_reserves(coord, cfg))
+
+def _set_reserve_for(coord) -> "float | None":
+    """(#1362) The lowest reserve the user set for a pack, or ``None``: what
+    the health check holds the packs' real behaviour against. ``None`` on any
+    doubt — a check must not break the cycle it watches."""
+    try:
+        cfg = getattr(coord, "config", None) or {}
+        return lowest_set_reserve_of(cfg, _per_battery_reserves(coord, cfg))
+    except Exception:  # noqa: BLE001
+        return None
+
 
 def _plan_cop_fn(coord, dev, t_now_cache: list):
     """(#1081) ``ts -> COP`` for a heat pump whose COP follows the outdoor
@@ -6893,6 +6904,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         sem_ev_chargers(self), power)
                     if getattr(d, "device_id", None)
                 ],
+                # (#1362) the reserve the user set, to ask whether the packs
+                # stop there; none set, or no battery: not asked
+                set_reserve=_set_reserve_for(self),
             )
 
             # Step 12: Notifications (extracted for readability, #29)

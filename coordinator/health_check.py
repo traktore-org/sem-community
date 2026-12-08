@@ -253,6 +253,14 @@ class HealthCheck:
     _PARTITION_REL_TOL = 0.10
     _PARTITION_ABS_FLOOR_KWH = 0.5
 
+    # (#1362) A pack that gives power under the reserve set in SEM: how far
+    # under (the reserve number moves in steps of 5), how much power counts
+    # as giving, and for how many readings in a row. One low reading while
+    # the inverter settles at its floor is not a pack that runs on.
+    _RESERVE_MARGIN_PCT = 5.0
+    _RESERVE_GIVING_W = 200.0
+    _RESERVE_CYCLES = 30
+
     def __init__(self) -> None:
         self._violation_count: int = 0
         self._last_violations: list[str] = []
@@ -261,6 +269,8 @@ class HealthCheck:
         self._clamp_streaks: dict[str, int] = {}
         # (#1468) consecutive readings the strings read over the total.
         self._string_overcount_streak: int = 0
+        # (#1362) consecutive readings a pack gave power under its reserve.
+        self._reserve_passed_streak: int = 0
 
     def check_power_balance(
         self, power: PowerReadings, home_hold_active: bool = False,
@@ -829,6 +839,44 @@ class HealthCheck:
                 )
         return violations
 
+    def check_reserve_holds(
+        self, power: PowerReadings, set_reserve: float | None,
+    ) -> list[str]:
+        """(#1362) Does the battery stop at the reserve set in SEM?
+
+        SEM does not hold the reserve while the house runs on the battery: it
+        takes the number as the level the inverter stops at, and the plan, the
+        charge sizes and the night record all count the rest as empty. A pack
+        that keeps giving power well under it says the inverter stops lower.
+        Then the plan shows "battery empty, house buys" while the battery
+        feeds the house (reporter, 07.12.2026: reserve 35 %, packs at 5.5 %).
+
+        Only a reserve the user set is judged (``set_reserve`` is ``None``
+        otherwise), and only on a level and a power that were read.
+        """
+        if (set_reserve is None
+                or not getattr(power, "battery_soc_known", True)
+                or getattr(power, "battery_soc_unavailable", False)
+                or getattr(power, "battery_power_unavailable", False)):
+            self._reserve_passed_streak = 0
+            return []
+        soc = float(power.battery_soc or 0.0)
+        giving = float(power.battery_discharge_power or 0.0)
+        if (soc >= float(set_reserve) - self._RESERVE_MARGIN_PCT
+                or giving < self._RESERVE_GIVING_W):
+            self._reserve_passed_streak = 0
+            return []
+        self._reserve_passed_streak += 1
+        if self._reserve_passed_streak < self._RESERVE_CYCLES:
+            return []
+        return [
+            f"The battery gives {giving:.0f} W at {soc:.0f}%, under the "
+            f"{float(set_reserve):.0f}% reserve set in SEM. SEM does not hold "
+            f"the reserve; it takes it as the level the inverter stops at, so "
+            f"the plan shows the battery empty too early. Set the reserve to "
+            f"the level your inverter stops at"
+        ]
+
     def check_costs(self, costs: CostData) -> list[str]:
         """Verify cost values that can actually be negative.
 
@@ -861,6 +909,7 @@ class HealthCheck:
         per_device_evidence: Mapping[str, str] | None = None,
         baseload_history: list | None = None,
         charger_ids: Iterable[str] | None = None,
+        set_reserve: float | None = None,
     ) -> list[str]:
         """Run all health checks and return violations list.
 
@@ -879,6 +928,7 @@ class HealthCheck:
         if flows is not None:
             violations += self.check_flows(power, flows)
         violations += self.check_clamps(clamp_engagement or {})
+        violations += self.check_reserve_holds(power, set_reserve)
         if costs is not None:
             violations += self.check_costs(costs)
         if energy is not None:
