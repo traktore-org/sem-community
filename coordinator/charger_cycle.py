@@ -398,25 +398,27 @@ class ChargerCycleMixin:
         # see ev_control._cycle_ev_budget consumer in Phase B/C).
         min_power_floor_w = 0.0
         override_max_w = None
-        # (#1476) The primary charger's phases NOW × its voltage — the count
-        # its view and decide() price on. The configured count asked a
-        # charger SEM switched to one phase for 4140 W to start a 1380 W
-        # charge, and the amps below were always read on 3 × 230.
-        from .ev_phases import running_phases
-        _phases = running_phases(self, _primary_cfg.get("id") or "ev_charger",
-                                 _primary_cfg)
-        _volts = int(_primary_cfg.get("ev_voltage")
-                     or self.config.get("ev_voltage", 230) or 230)
+        # (#1476) The numbers the primary's view and decide() run on: its
+        # phases NOW (``running_phases``), its voltage, its own minimum and
+        # its maximum (the charger's row first, clamped to the hardware).
+        # The configured count asked a charger SEM switched to one phase for
+        # 4140 W to start a 1380 W charge; the amps below were always read
+        # on 3 × 230; and the flat ``ev_max_current`` is not mirrored from
+        # the charger (#255), so a 16 A charger's Now cap read 32 A.
+        _vc = _primary_view.config
+
+        def _num(key, default):
+            try:
+                val = float(_vc.get(key) or 0)
+            except (TypeError, ValueError):
+                val = 0.0
+            return val if val > 0 else float(default)
+
+        _phases = int(_num("ev_phases", 3))
+        _volts = _num("ev_voltage", 230)
         _phase_v = _phases * _volts
-        # The charger's own row first, as its view reads them: the flat
-        # ``ev_max_current`` is not mirrored from the charger (#255), so a
-        # 16 A charger's Now cap read the default 32 A.
-        _min_a = float(_primary_cfg.get("ev_min_current")
-                       or self.config.get("ev_min_current", 6) or 6)
-        _max_a = float(_primary_cfg.get("ev_max_current")
-                       or self.config.get("ev_max_current",
-                                          _c.DEFAULT_MAX_CHARGING_CURRENT)
-                       or _c.DEFAULT_MAX_CHARGING_CURRENT)
+        _min_a = _num("ev_min_current", 6)
+        _max_a = _num("ev_max_current", _c.DEFAULT_MAX_CHARGING_CURRENT)
         if canonical_strategy == EVBudgetStrategy.MIN_PV:
             # min current × phases × voltage — KEBA / Wallbox EU minimum.
             min_power_floor_w = _min_a * _phase_v
@@ -444,7 +446,7 @@ class ChargerCycleMixin:
             min_power_floor_w=min_power_floor_w,
             override_max_w=override_max_w,
             phases=_phases,
-            voltage=float(_volts),
+            voltage=_volts,
         )
         # Cache for the actuator — ev_control reads self._cycle_ev_budget
         # instead of recomputing.

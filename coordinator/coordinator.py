@@ -6391,14 +6391,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                 yielded=_ylds,
                                 phase_override=_pg_reason,
                             )
-                            # (#1476) The phases this decision was priced on
-                            # (the view's count, ``running_phases``), not the
-                            # device's configured count: a charger on one
-                            # phase claimed three phases' worth of sun, peak
-                            # and night room from the chargers after it.
+                            # (#1476) The phases this charger's amps run on,
+                            # not the device's configured count: a charger on
+                            # one phase claimed three phases' worth of sun,
+                            # peak and night room from the chargers after it.
+                            # The larger of the count the decision was priced
+                            # on (the view's) and the count after this cycle's
+                            # phase tick: a belief that rose this cycle (the
+                            # switch reads three now) must not under-credit a
+                            # charge at full power for one cycle (review).
+                            from .ev_phases import running_phases as _ph_now
                             try:
-                                _priced_ph = int(view.config.get("ev_phases")
-                                                 or adapter.phases)
+                                _priced_ph = max(
+                                    int(view.config.get("ev_phases")
+                                        or adapter.phases),
+                                    _ph_now(self, cid, charger_cfg))
                             except (AttributeError, TypeError, ValueError):
                                 _priced_ph = int(getattr(adapter, "phases", 3) or 3)
                             # Add this charger's just-committed draw to the shared night

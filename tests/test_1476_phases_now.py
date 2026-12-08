@@ -262,6 +262,35 @@ class TestTheCredit:
         assert rig.coord._solar_committed_w_per_cycle == pytest.approx(want)
         assert rig.coord._peak_committed_w_per_cycle == pytest.approx(want)
 
+    async def test_a_belief_that_rises_this_cycle_is_not_under_credited(self):
+        """(review) Always max, set to one phase; the app sets three. The
+        view was priced on one phase, the tick reads three in the same
+        cycle, and the charger draws 11 kW: its credit is three phases', so
+        the charger after it is not handed 7.4 kW that is not there."""
+        a = _set_to_one_phase("always_max", id="a", name="a",
+                              phase_mode="auto",
+                              ev_phase_switch_entity="select.a_psm",
+                              ev_current_control_entity="number.a_current",
+                              ev_connected_sensor="binary_sensor.a_connected",
+                              ev_power_sensor="sensor.a_ev")
+        b = _charger("b", mode="solar_only", ev_power_sensor="sensor.b_ev")
+        rig = _day_rig([a, b], solar=14000, grid=9000, soc=95, ev=0)
+        rig.coord.config["ev_enable_delay_seconds"] = 0
+        rig.hass.states.set("select.a_psm", ("1", {"options": ["0", "1", "2"]}))
+        rig.hass.states.set("sensor.a_ev", 3680)
+        rig.hass.states.set("sensor.b_ev", 0)
+        for _ in range(3):
+            await rig.tick()
+        assert rig.coord._phase_believed.get("a") == 1
+        rig.hass.states.set("select.a_psm", ("2", {"options": ["0", "1", "2"]}))
+        rig.hass.states.set("sensor.a_ev", 11040)
+        res = await rig.tick()
+        amps_a = float(res["charger_a_commanded_current"])
+        amps_b = float(res["charger_b_commanded_current"])
+        assert amps_a == 16 and amps_b >= 6
+        assert rig.coord._peak_committed_w_per_cycle == pytest.approx(
+            amps_a * 3 * 230 + amps_b * 3 * 230)
+
     def test_no_credit_reads_the_device_count(self):
         """Every credit in the charger loop is priced on the view's count:
         no ``phases=<x>.phases`` and no ``× ev_dev.phases``."""
