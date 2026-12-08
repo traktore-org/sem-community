@@ -56,7 +56,7 @@ export function knownNum(v) {
 }
 import { laneModel } from '../util/next-timeline.js';
 import { minutesToPlanEnd, planEndMs } from '../util/next-strip.js';
-import { chartWindow, chartTicks, sunModel, sunRuns, priceModel, priceAt, planRows, focusBlock, runningAt, RANGES } from '../util/next-plan-chart.js';
+import { chartWindow, chartTicks, sunModel, sunRuns, priceModel, priceAt, planRows, focusBlock, runningAt, RANGES, measuredHours, withMeasured, measuredAt } from '../util/next-plan-chart.js';
 import {
     WHY_KINDS, actionWords, changeLabel, deviceName, mergePerDay, earlierKey, filterRecords, isToday, plainReason, offStartReason, rowTime, whyChips,
 } from '../util/why-rows.js';
@@ -135,6 +135,7 @@ class SEMNextPlanCard extends SEMNextBase {
         this._fc = null;           // the hourly sun forecast { iso: Wh }; null = not read yet
         this._stats = null;        // measured sun, [{ t, w }] per hour
         this._priceStats = null;   // what the tariff read, [{ t, p }] per hour
+        this._flowStats = null;    // (#1478) what was measured per hour: { battery_in, battery_out, grid, ev: { cid } }
         this._sunTimer = null;
         this._statTimer = null;
         this._range = readRange();
@@ -236,13 +237,20 @@ class SEMNextPlanCard extends SEMNextBase {
             const tz = this._hass.config?.time_zone;
             const now = Date.now();
             const from = Math.min(chartWindow(now, 'today', tz).start, chartWindow(now, 'next', tz).start);
+            // (#1478) the past hours of the plan rows: battery in and out, grid import, each charger
+            const flow = { battery_in: 'sensor.sem_battery_charge_power', battery_out: 'sensor.sem_battery_discharge_power', grid: 'sensor.sem_grid_import_power' };
+            const evIds = Object.fromEntries(this._chargers.map((cid) => [cid, `sensor.sem_charger_${cid}_power`]));
             const r = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(),
-                statistic_ids: ['sensor.sem_solar_power', 'sensor.sem_tariff_current_import_rate'], period: 'hour', types: ['mean'], units: { power: 'W' } });
+                statistic_ids: ['sensor.sem_solar_power', 'sensor.sem_tariff_current_import_rate', ...Object.values(flow), ...Object.values(evIds)],
+                period: 'hour', types: ['mean', 'min', 'max'], units: { power: 'W' } });
             const at = (x) => (typeof x.start === 'number' ? x.start : Date.parse(x.start));
-            const rows = Array.isArray(r?.['sensor.sem_solar_power']) ? r['sensor.sem_solar_power'] : [];
-            this._stats = rows.map((x) => ({ t: at(x), w: x.mean }));
+            // min and max tell a measured hour from one HA filled while it was off (heldHour)
+            const means = (id) => (Array.isArray(r?.[id]) ? r[id] : []).map((x) => ({ t: at(x), w: x.mean, min: x.min, max: x.max }));
+            this._stats = means('sensor.sem_solar_power');
             const prices = Array.isArray(r?.['sensor.sem_tariff_current_import_rate']) ? r['sensor.sem_tariff_current_import_rate'] : [];
             this._priceStats = prices.map((x) => ({ t: at(x), p: x.mean }));
+            this._flowStats = { ...Object.fromEntries(Object.entries(flow).map(([k, id]) => [k, means(id)])),
+                ev: Object.fromEntries(Object.entries(evIds).map(([cid, id]) => [cid, means(id)])) };
         } catch (_err) {
             this._stats = [];
         } finally {
@@ -334,6 +342,12 @@ class SEMNextPlanCard extends SEMNextBase {
         if (r.kind === 'ev' || r.kind === 'load') return this._rowLabel(r);
         if (r.kind === 'battery_in' && this._chargeIsLate(s, e)) return this._t('next_battery_charge_planned');
         return this._t({ battery_in: 'next_battery_charging', battery_out: 'next_battery_to_house', grid: 'next_house_from_grid' }[r.kind]);
+    }
+
+    /** (#1478) A measured hour in words: "Battery charged 1.3 kWh", "Bought from the grid 2.6 kWh". */
+    _measuredText(r, kwh) {
+        const key = { battery_in: 'next_meas_battery_in', battery_out: 'next_meas_battery_out', grid: 'next_meas_grid', ev: 'next_meas_ev' }[r.kind];
+        return this._tf(key, { kwh: this._fmt(kwh, 1), name: r.kind === 'ev' ? this._rowLabel(r) : '' });
     }
 
     /** The plan's why codes as sentences; the raw log text never shows. */
@@ -482,12 +496,15 @@ class SEMNextPlanCard extends SEMNextBase {
         const tar = this._attrs('sensor.sem_tariff_current_import_rate');
         const price = priceModel({ win, tz, nowMs: now, upcoming: tar.upcoming, slots: plan.slots, rates: tar.rate_steps, schedule: tar.schedule_today, past: this._priceStats || [],
             isDynamic: tar.is_dynamic, level: tar.price_level || this._str('sensor.sem_tariff_price_level'), todayAvg: tar.today_avg });
-        const rows = planRows({ win, nowMs: now, plan, names: {
+        const names = {
             charger: (cid) => (this._chargers.includes(cid) ? this._chargerName(cid) : ''),
             load: (id) => this._devices()[id] ? this._loadName(id, this._devices()[id]) : undefined,
             battery: () => this._t('next_src_battery'),
             label: (pid) => [...(plan.demands || []), ...(plan.not_scheduled || [])].find((x) => x && x.id === pid)?.label,
-        } });
+        };
+        // (#1478) past hours show what was measured, next to what was planned
+        const rows = withMeasured(planRows({ win, nowMs: now, plan, names }),
+            measuredHours({ win, nowMs: now, stats: this._flowStats }), names);
         this._lastRows = rows;
         return { tz, now, win, sun, price, rows };
     }
@@ -715,10 +732,10 @@ class SEMNextPlanCard extends SEMNextBase {
                 const go = (e) => { e.stopPropagation(); this._picked = on ? null : key; };
                 parts.push(svg`<g class="blk" tabindex="0" role="button" aria-label="${title}" @click=${go}
                         @keydown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } }}>
-                    <rect x="${x0 + 0.75}" y="${y + 4}" width="${w}" height="${rowH - 8}" rx="${Math.min(7, w / 4)}" fill="${color}"
-                        fill-opacity="${b.provisional ? 0.45 : (b.past ? 0.35 : 1)}" stroke="${on ? 'var(--n-fg)' : (b.provisional ? color : 'none')}"
-                        stroke-width="${on ? 2 : 1}" stroke-dasharray="${b.provisional ? '3 2' : nothing}"><title>${title}</title></rect>
-                    ${b.kwh > 0.05 && w > 48 ? svg`<text x="${x0 + 0.75 + w / 2}" y="${y + rowH / 2 + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--sem-on-energy, #10161c)" pointer-events="none">${this._fmt(b.kwh, 1)} kWh</text>` : nothing}
+                    <rect x="${x0 + 0.75}" y="${y + 4}" width="${w}" height="${rowH - 8}" rx="${Math.min(7, w / 4)}" fill="${b.past ? 'none' : color}"
+                        fill-opacity="${b.provisional ? 0.45 : 1}" stroke="${on ? 'var(--n-fg)' : (b.provisional || b.past ? color : 'none')}"
+                        stroke-width="${on ? 2 : 1}" stroke-dasharray="${b.provisional || b.past ? '3 2' : nothing}"><title>${title}</title></rect>
+                    ${b.kwh > 0.05 && w > 48 && !b.past ? svg`<text x="${x0 + 0.75 + w / 2}" y="${y + rowH / 2 + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--sem-on-energy, #10161c)" pointer-events="none">${this._fmt(b.kwh, 1)} kWh</text>` : nothing}
                 </g>`);
             }
         });
@@ -732,6 +749,18 @@ class SEMNextPlanCard extends SEMNextBase {
                 <circle cx="${nx}" cy="10" r="3.5" fill="${C.accent}"></circle>
                 <text x="${right ? nx - 6 : nx + 6}" y="13.5" text-anchor="${right ? 'end' : 'start'}" font-size="10.5" font-weight="700" fill="${C.accent}">${this._t('next_now_marker')} ${this._hhmm(new Date(d.now))}</text>`);
         }
+        // (#1478) what was measured, hour by hour, over the past mask: a bar as tall as the hour's
+        // share of the row's biggest hour, so a 1.3 kWh charge stands out from 0.3 kWh of standby
+        d.rows.forEach((r, i) => {
+            if (!r.measured?.length) return;
+            const y = planY + i * rowH, top = y + 4, full = rowH - 8;
+            const most = Math.max(...r.measured.map((h) => h.kwh));
+            const color = KIND_COLOR[r.kind] || C.home;
+            for (const h of r.measured) {
+                const x0 = X(h.s), w = Math.max(2, X(h.e) - x0 - 1.5), hh = Math.max(3, full * h.kwh / most);
+                parts.push(svg`<rect x="${x0 + 0.75}" y="${top + full - hh}" width="${w}" height="${hh}" rx="2" fill="${color}" fill-opacity=".9"><title>${this._measuredText(r, h.kwh)} · ${this._hhmm(new Date(h.s))} – ${this._hhmm(new Date(h.e))}</title></rect>`);
+            }
+        });
         for (const tk of chartTicks(d.win, d.tz, lay.narrow ? 6 : 3)) {
             const tx = X(tk.t);
             const anchor = tx < 10 ? 'start' : tx > W - 10 ? 'end' : 'middle';
@@ -761,14 +790,17 @@ class SEMNextPlanCard extends SEMNextBase {
         const t = this._hover;
         const p = priceAt(d.price, t);
         const sp = d.sun.points.find((x) => x.s <= t && t < x.e);
-        const runs = runningAt(d.rows, t);
+        // (#1478) a past hour says what was measured; its plan block would say the same twice
+        const was = measuredAt(d.rows, t);
+        const runs = runningAt(d.rows, t).filter((r) => !was.some((m) => m.row === r));
         const x = lay.LBL + (t - d.win.start) / (d.win.end - d.win.start) * lay.W;
         const left = Math.max(0, Math.min(lay.LBL + lay.W - 200, x + 10));
         return html`<div class="tip" style="left:${left}px;top:${lay.price[1] - 30}px">
             <div><b>${this._hhmm(new Date(t))}</b></div>
             <div>${p !== null ? this._tf('next_tip_price', { price: this._price(p), cur: this._currency() }) : this._t('next_tip_price_unknown')}</div>
             <div>${sp && sp.kwh > 0.005 ? this._tf(sp.actual ? 'next_tip_sun_made' : 'next_tip_sun_fc', { kwh: this._fmt(sp.kwh, 2) }) : this._t('next_tip_no_sun')}</div>
-            ${runs.length ? runs.map((r) => html`<div><i style="background:${KIND_COLOR[r.kind]}"></i>${this._rowName(r)}</div>`) : html`<div class="dim">${this._t('next_tip_nothing_runs')}</div>`}
+            ${was.map((m) => html`<div><i style="background:${KIND_COLOR[m.row.kind]}"></i>${this._measuredText(m.row, m.kwh)}</div>`)}
+            ${runs.length ? runs.map((r) => html`<div><i style="background:${KIND_COLOR[r.kind]}"></i>${this._rowName(r)}</div>`) : (was.length ? nothing : html`<div class="dim">${this._t('next_tip_nothing_runs')}</div>`)}
         </div>`;
     }
 

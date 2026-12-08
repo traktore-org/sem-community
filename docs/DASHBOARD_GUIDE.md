@@ -70,6 +70,9 @@ The next 24 hours as one timeline.
   the forecast, each with its own word.
 - Blocks show planned runs. Solid blocks are running. Dashed blocks are planned.
   Tap a block for its reason.
+- Past hours show what was measured, one bar per hour: battery charge, battery
+  to the house, power bought from the grid, and each car. A taller bar is more
+  kWh. An empty dashed block is what was planned for that time.
 - **Show timeline per device** opens one lane per charger and load.
 - **Why this plan**: one line per planned device.
 - **Per device**: **Skip** and **Charge now** for a car (full power until the
