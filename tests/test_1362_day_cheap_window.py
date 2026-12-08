@@ -212,6 +212,37 @@ class TestTheVerdict:
         assert d.day_deadline is None
 
 
+# ── 3b. the day plan's sun is in its hours, not a day total ───────────────
+_NO_FORECAST = "no forecast available"
+
+
+class TestNoFalseForecastWarning:
+    """Reporter's log, 07.12: "Battery scheduler: no forecast available"
+    every 30 min by day while the forecast read 2.5 kWh. The day plan hands
+    the scheduler 0 kWh as a day total on purpose (the sun is in the hours),
+    and the scheduler took that 0 for a missing forecast."""
+
+    def test_a_day_plan_with_a_forecast_logs_no_warning(self, caplog):
+        end, rows = _day_inputs(_g12w(), _at(12, 30), SUNNY)
+        _evaluate(_scheduler(), rows, end)
+        assert _NO_FORECAST not in caplog.text
+
+    def test_a_day_plan_without_a_forecast_still_warns(self, caplog):
+        end, rows = _day_inputs(_g12w(), _at(12, 30), DARK)
+        _scheduler().evaluate(
+            current_soc=0.0, forecast_tomorrow_kwh=0.0,
+            expected_consumption_kwh=0.0, off_peak_rate=OFF, peak_rate=PEAK,
+            forecast_available=False, bridge_slots=rows, day_deadline=end)
+        assert _NO_FORECAST in caplog.text
+
+    def test_a_night_plan_with_no_sun_still_warns(self, caplog):
+        _scheduler().evaluate(
+            current_soc=0.0, forecast_tomorrow_kwh=0.0,
+            expected_consumption_kwh=13.4, off_peak_rate=OFF,
+            peak_rate=PEAK, forecast_available=True)
+        assert _NO_FORECAST in caplog.text
+
+
 # ── 4. the plan books it in the cheap day hours only ───────────────────────
 def _day_ledger(start_h=12, end_h=24):
     prov = _g12w()

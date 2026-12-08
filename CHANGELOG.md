@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A one-phase charger is no longer counted as three** (#1476). The power check, budget, export floor and next charger's share use real phases.
 - 🐛 **Budget amps follow the charger's own maximum, not 16 A** (#1477). SEM now also reads the first charger's control limit.
 - 🐛 **Two batteries with their own reserve: the plan and day charge use it** (#1362). SEM warns when a battery runs below the reserve you set.
+- 🐛 **Day charge: no false "no forecast available" warning** (#1362). It filled the log every 30 minutes by day.
 
 # [2.4.0-beta.5] — 06.12.2026
 

@@ -496,12 +496,22 @@ class BatteryChargeScheduler:
             return self._decision
 
         # Forecast fallback: 3-tier strategy
-        effective_forecast = self._resolve_forecast(
-            forecast_tomorrow_kwh,
-            expected_consumption_kwh,
-            correction_factor,
-            forecast_available,
-        )
+        if day_deadline is not None:
+            # (#1362) A day plan carries its sun hour by hour in
+            # bridge_slots and no day total, so the 0 kWh here is not a
+            # missing forecast; warn only when there truly is none.
+            effective_forecast = 0.0
+            if not forecast_available:
+                _LOGGER.warning(
+                    "Battery scheduler: no forecast available, using "
+                    "conservative fallback")
+        else:
+            effective_forecast = self._resolve_forecast(
+                forecast_tomorrow_kwh,
+                expected_consumption_kwh,
+                correction_factor,
+                forecast_available,
+            )
 
         # Calculate energy deficit
         deficit_kwh = expected_consumption_kwh - effective_forecast
