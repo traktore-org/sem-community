@@ -393,6 +393,10 @@ Notes:
 - Force charge does not wait for a cheap hour.
 - The **reserve** (default 20 %; on the battery card on **Devices**: **SEM sells down to no lower than**) stops SEM's own sales. It does not stop the
   house from using the battery. The inverter's own limit does that.
+- SEM plans as if the inverter stops at the reserve. Set it to the level your
+  inverter stops at. If the battery keeps giving power well under it, SEM warns
+  you. With two batteries that each have their own reserve, the plan uses the
+  highest one.
 - Force discharge does not sell while SEM cannot read the battery level.
 
 ### Battery levels
