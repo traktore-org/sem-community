@@ -85,11 +85,11 @@ from ..ha_energy_reader import (
 from .install_modules import Module, Presence, module_reload_due, module_verdict, presence_of
 from .battery_controls import (  # (#1071, #1195)
     PER_BATTERY_ENTITY_LISTS, PER_BATTERY_SETTING_LISTS, align_battery_slots,
-    has_per_battery_controls,
+    captured_battery_control_slugs, has_per_battery_controls,
 )
 from ..consts.battery_modes import (
     DEFAULT_BATTERY_MODE, DEFAULT_BATTERY_RESERVE_SOC, reserve_soc_of,
-    battery_floor_of,
+    battery_floor_of, fleet_reserve_soc_of, lowest_set_reserve_of,
 )
 
 from .types import (
@@ -1257,7 +1257,65 @@ def _battery_floor_for(coord) -> "tuple[float, str]":
     """(#1358) The pack's real floor: SEM's reserve or the inverter's own end
     of discharge, whichever is higher (``battery_floor_of``)."""
     cfg = getattr(coord, "config", None) or {}
-    return battery_floor_of(cfg, _discharge_end_reading(coord, cfg))
+    per_battery, count = _per_battery_reserves(coord, cfg)
+    return battery_floor_of(cfg, _discharge_end_reading(coord, cfg),
+                            per_battery=per_battery, count=count)
+
+
+def _per_battery_reserves(coord, cfg) -> "tuple[bool, int]":
+    """(#1362) Do the packs stop at their own reserves, and how many are
+    there? The same question ``_per_battery_config`` asks before it hands
+    each pack its slot. The count is the controls SEM built, else the slots."""
+    lst = (cfg or {}).get("battery_reserve_socs")
+    count = len(lst) if isinstance(lst, list) else 0
+    try:
+        slugs = captured_battery_control_slugs(coord)
+        if slugs is not None:
+            count = len(slugs)
+        return bool(has_per_battery_controls(coord, count)), count
+    except Exception:  # noqa: BLE001 — unknown: the install-wide key, as before
+        return False, count
+
+
+def _fleet_reserve_for(coord) -> float:
+    """(#1362) The fleet's reserve without the inverter's own floor: what the
+    refill budget and the night tracker count as untouchable."""
+    cfg = getattr(coord, "config", None) or {}
+    per_battery, count = _per_battery_reserves(coord, cfg)
+    return fleet_reserve_soc_of(cfg, per_battery, count)
+
+
+def _fleet_reserve_or(coord, otherwise):
+    """(#1362) The packs' own reserve where the packs have one, else
+    ``otherwise`` — what the caller read before, to the letter."""
+    cfg = getattr(coord, "config", None) or {}
+    per_battery, count = _per_battery_reserves(coord, cfg)
+    if not per_battery:
+        return otherwise
+    return fleet_reserve_soc_of(cfg, True, count)
+
+
+def _set_reserve_for(coord) -> "float | None":
+    """(#1362) The lowest reserve the user set for a pack, or ``None``: what
+    the health check holds the packs' real behaviour against. ``None`` while
+    SEM keeps its hands off every pack (mode Off: the reserve plans nothing),
+    and on any doubt — a check must not break the cycle it watches."""
+    try:
+        cfg = getattr(coord, "config", None) or {}
+        per_battery, count = _per_battery_reserves(coord, cfg)
+        if per_battery:
+            modes = cfg.get("battery_modes")
+            modes = modes if isinstance(modes, list) else []
+            modes = [modes[i] if i < len(modes) else None
+                     for i in range(max(len(modes), count))]
+        else:
+            modes = [cfg.get("battery_mode")]
+        if modes and all(str(m or "").lower() == "off" for m in modes):
+            return None
+        return lowest_set_reserve_of(cfg, per_battery, count)
+    except Exception:  # noqa: BLE001
+        return None
+
 
 def _plan_cop_fn(coord, dev, t_now_cache: list):
     """(#1081) ``ts -> COP`` for a heat pump whose COP follows the outdoor
@@ -6873,6 +6931,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         sem_ev_chargers(self), power)
                     if getattr(d, "device_id", None)
                 ],
+                # (#1362) the reserve the user set, to ask whether the packs
+                # stop there; none set, or no battery: not asked
+                set_reserve=_set_reserve_for(self),
             )
 
             # Step 12: Notifications (extracted for readability, #29)
@@ -11737,8 +11798,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         tr = getattr(self, "_battery_night", None)
         if tr is None:
             tr = self._battery_night = BatteryNightTracker(
-                reserve_soc=float(
-                    self.config.get("battery_reserve_soc", 20) or 20),
+                # (#1362) the fleet's reserve: the packs' own when they have one
+                reserve_soc=_fleet_reserve_or(self, float(
+                    self.config.get("battery_reserve_soc", 20) or 20)),
                 # (#800) The pack size, so a restart's sampling hole can be
                 # bridged from the battery's own SOC instead of writing the
                 # interval off. Users restart; a night must survive it.
