@@ -1416,7 +1416,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if callable(val):
             try:
                 val = val()
-            except (TypeError, ValueError):
+            except Exception:  # noqa: BLE001 — a reader in the cycle: no
+                # answer falls back to the configured max below, never raises
                 val = None
         if val is None:
             val = getattr(dev, "max_current", None)

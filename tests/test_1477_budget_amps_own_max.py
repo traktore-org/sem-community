@@ -287,6 +287,15 @@ class TestThePrimaryHardwareMax:
         cfg = rig.coord.config["ev_chargers"][0]
         assert rig.coord._primary_hardware_max_a(cfg) == 32.0
 
+    def test_a_method_that_raises_gives_the_configured_max(self):
+        """A reader in the cycle never raises: no answer from the device
+        reads its configured max."""
+        rig = self._rig(ent_max=16)
+        dev = rig.coord._ev_devices["zap"]
+        dev.hass = None                  # states.get → AttributeError
+        cfg = rig.coord.config["ev_chargers"][0]
+        assert rig.coord._primary_hardware_max_a(cfg) == 32.0
+
     def test_no_device_gives_none(self):
         rig = self._rig()
         rig.coord._ev_devices.clear()
