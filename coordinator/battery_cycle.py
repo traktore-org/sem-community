@@ -527,8 +527,10 @@ class BatteryCycleMixin:
                     max_discharge_w=float(self.config.get(
                         "battery_max_discharge_power", 5000.0) or 5000.0),
                     dynamic_floor_pct=_pe0.get("battery_dynamic_floor_pct"),
-                    reserve_pct=float(self.config.get(
-                        "battery_reserve_soc", 20.0) or 20.0),
+                    # (#1362) the packs' own reserve where they have one
+                    reserve_pct=_c._fleet_reserve_or(self, float(
+                        self.config.get(
+                            "battery_reserve_soc", 20.0) or 20.0)),
                     export_rate=_xr, export_rate_known=_xr_known,
                     # (#1090) None while the value rules are off
                     export_threshold=self._active_export_threshold(),

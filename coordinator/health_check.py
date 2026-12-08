@@ -854,21 +854,22 @@ class HealthCheck:
         Only a reserve the user set is judged (``set_reserve`` is ``None``
         otherwise), and only on a level and a power that were read.
         """
-        if (set_reserve is None
-                or not getattr(power, "battery_soc_known", True)
-                or getattr(power, "battery_soc_unavailable", False)
-                or getattr(power, "battery_power_unavailable", False)):
+        if set_reserve is None:
             self._reserve_passed_streak = 0
             return []
-        soc = float(power.battery_soc or 0.0)
-        giving = float(power.battery_discharge_power or 0.0)
-        if (soc >= float(set_reserve) - self._RESERVE_MARGIN_PCT
-                or giving < self._RESERVE_GIVING_W):
+        under = float(set_reserve) - self._RESERVE_MARGIN_PCT
+        found = None
+        for soc, giving in self._pack_levels(power):
+            if soc < under and giving >= self._RESERVE_GIVING_W:
+                found = (soc, giving)
+                break
+        if found is None:
             self._reserve_passed_streak = 0
             return []
         self._reserve_passed_streak += 1
         if self._reserve_passed_streak < self._RESERVE_CYCLES:
             return []
+        soc, giving = found
         return [
             f"The battery gives {giving:.0f} W at {soc:.0f}%, under the "
             f"{float(set_reserve):.0f}% reserve set in SEM. SEM does not hold "
@@ -876,6 +877,31 @@ class HealthCheck:
             f"the plan shows the battery empty too early. Set the reserve to "
             f"the level your inverter stops at"
         ]
+
+    @staticmethod
+    def _pack_levels(power: PowerReadings) -> list[tuple[float, float]]:
+        """(#1362) ``(level %, watts given)`` per pack that was read.
+
+        Each pack by its own pair: one pack empty and at rest beside one that
+        gives from a full level reads as a low fleet level that gives. The
+        fleet pair only where no pack was read on its own, and only when both
+        the level and the power were."""
+        packs = getattr(power, "batteries", None) or {}
+        if packs:
+            out = []
+            for b in packs.values():
+                soc = getattr(b, "soc_pct", None)
+                w = getattr(b, "power_w", None)
+                if soc is None or w is None:
+                    continue
+                out.append((float(soc), max(0.0, -float(w))))
+            return out
+        if (not getattr(power, "battery_soc_known", True)
+                or getattr(power, "battery_soc_unavailable", False)
+                or getattr(power, "battery_power_unavailable", False)):
+            return []
+        return [(float(power.battery_soc or 0.0),
+                 float(power.battery_discharge_power or 0.0))]
 
     def check_costs(self, costs: CostData) -> list[str]:
         """Verify cost values that can actually be negative.

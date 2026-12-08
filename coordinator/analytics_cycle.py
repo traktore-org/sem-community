@@ -1394,9 +1394,8 @@ class AnalyticsCycleMixin:
             # null, which is how an install that never set a reserve looks.
             # Pass the absence through and let spendable_budget name what
             # silence means, in one place.
-            static_floor_pct=(_c._fleet_reserve_for(self)  # (#1362) the packs' own
-                              if _c._per_battery_reserves(self, self.config)
-                              else self.config.get("battery_reserve_soc")),
+            static_floor_pct=_c._fleet_reserve_or(   # (#1362) the packs' own
+                self, self.config.get("battery_reserve_soc")),
             # Absences pass through; spendable_budget names what silence
             # means, in one place, for all three tunables.
             pessimism=self.config.get("forecast_pessimism"),
@@ -1426,9 +1425,8 @@ class AnalyticsCycleMixin:
                     usable_capacity_kwh=usable_kwh,
                     overnight_need_kwh=_r.get("drain_kwh"),
                     expected_refill_kwh=1e9,
-                    static_floor_pct=(_c._fleet_reserve_for(self)  # (#1362) the packs' own
-                              if _c._per_battery_reserves(self, self.config)
-                              else self.config.get("battery_reserve_soc")),
+                    static_floor_pct=_c._fleet_reserve_or(   # (#1362)
+                        self, self.config.get("battery_reserve_soc")),
                     pessimism=1.0,
                     discharge_efficiency=self.config.get(
                         "battery_discharge_efficiency"),
