@@ -154,6 +154,63 @@ class TestTheCycle:
             res = await rig.tick()
         assert res["calculated_current"] == 16
 
+    async def test_the_cycle_passes_the_chargers_maximum(self):
+        """Over 12 kW of sun on a 10 A charger: 10 A. Without the
+        charger's maximum the amps read the default, over 17 A (review)."""
+        rig = _sun_rig(_charger(mode="solar_only", ev_max_current=10))
+        for _ in range(2):
+            res = await rig.tick()
+        assert res["available_power"] >= 12_000
+        assert res["calculated_current"] == 10
+
+    async def test_the_control_numbers_own_max_holds(self):
+        """Set to 32 A, but its control number goes to 16 A only: 16 A
+        (#536, #678 — the hardware's limit is the view's)."""
+        rig = _sun_rig(_charger(mode="solar_only", ev_max_current=32))
+        rig.hass.states.set("number.zap_current", ("0", {"max": 16}))
+        for _ in range(2):
+            res = await rig.tick()
+        assert res["available_power"] >= 12_000
+        assert res["calculated_current"] == 16
+
+    async def test_a_32_a_charger_on_sun_passes_16_a(self):
+        rig = _sun_rig(_charger(mode="solar_only", ev_max_current=32))
+        for _ in range(2):
+            res = await rig.tick()
+        assert res["available_power"] >= 12_000
+        assert res["calculated_current"] == math.floor(
+            res["available_power"] / 690) > 16
+
+
+def _sun_rig(charger):
+    """20 kW of sun, the car taking 17 kW and 1.5 kW going out: well over
+    12 kW the car may take. A full battery asks for none."""
+    return _day_rig([charger], solar=20_000, grid=-1_500, soc=95, ev=17_000)
+
+
+# ── the what-if takes the same default ────────────────────────────────
+
+class TestTheWhatIf:
+
+    def test_an_unset_charger_is_the_one_default(self):
+        """The battery what-if capped an unset charger at 16 A (11 kW)
+        while the live budget reads 32 A."""
+        from custom_components.solar_energy_management.analytics.simulation import (
+            ev_retime,
+        )
+        lim = ev_retime.ChargerLimits.from_config({})
+        assert lim.max_kw == pytest.approx(
+            DEFAULT_MAX_CHARGING_CURRENT * 3 * 230 / 1000)
+        assert ev_retime.DEFAULT_MAX_A == DEFAULT_MAX_CHARGING_CURRENT
+
+    def test_a_set_charger_keeps_its_value(self):
+        from custom_components.solar_energy_management.analytics.simulation import (
+            ev_retime,
+        )
+        lim = ev_retime.ChargerLimits.from_config(
+            {"ev_chargers": [{"ev_max_current": 16, "ev_phases": 1}]})
+        assert lim.max_kw == pytest.approx(16 * 230 / 1000)
+
 
 # ── no literal ceiling, and every budget call passes the maximum ──────
 
@@ -203,3 +260,146 @@ class TestNoLiteralCeiling:
                     assert not (isinstance(side, ast.Constant)
                                 and side.value in (16, 16.0, 32, 32.0)), (
                         ast.unparse(node))
+
+
+# ── the primary view's hardware limit (class 74) ──────────────────────
+
+class TestThePrimaryHardwareMax:
+    """``_primary_hardware_max_a`` read ``effective_max_current`` — a
+    METHOD — as a value. ``float()`` of the bound method raised, so it
+    returned None on every real device since #678, and the primary view
+    never had the control number's own max. Found by this fix's review:
+    the budget's amps read that view."""
+
+    def _rig(self, ent_max=None):
+        rig = _sun_rig(_charger(mode="solar_only", ev_max_current=32))
+        if ent_max is not None:
+            rig.hass.states.set("number.zap_current", ("0", {"max": ent_max}))
+        return rig
+
+    def test_a_real_device_gives_its_control_numbers_max(self):
+        rig = self._rig(ent_max=16)
+        cfg = rig.coord.config["ev_chargers"][0]
+        assert rig.coord._primary_hardware_max_a(cfg) == 16.0
+
+    def test_no_control_max_gives_the_configured_max(self):
+        rig = self._rig()
+        cfg = rig.coord.config["ev_chargers"][0]
+        assert rig.coord._primary_hardware_max_a(cfg) == 32.0
+
+    def test_no_device_gives_none(self):
+        rig = self._rig()
+        rig.coord._ev_devices.clear()
+        rig.coord._ev_device = None
+        assert rig.coord._primary_hardware_max_a({"id": "zap"}) is None
+
+
+def _device_method_names():
+    """Plain methods of the device classes that no class in the package
+    also holds as a property or attribute."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    skip = {"tests", "scripts", "tools", "node_modules", ".git", "__pycache__"}
+
+    def names(paths):
+        meth, attr = set(), set()
+        for p in paths:
+            for c in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+                if not isinstance(c, ast.ClassDef):
+                    continue
+                for f in c.body:
+                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        deco = {getattr(d, "id", getattr(d, "attr", ""))
+                                for d in f.decorator_list}
+                        (attr if deco & {"property", "cached_property",
+                                         "setter"} else meth).add(f.name)
+                for n in ast.walk(c):
+                    if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                        tg = n.targets if isinstance(n, ast.Assign) else [n.target]
+                        for x in tg:
+                            if isinstance(x, ast.Name):
+                                attr.add(x.id)
+                            elif isinstance(x, ast.Attribute):
+                                attr.add(x.attr)
+        return meth, attr
+
+    files = [p for p in root.rglob("*.py")
+             if not set(p.relative_to(root).parts) & skip]
+    dev_meth, _ = names(sorted((root / "devices").glob("*.py")))
+    _, all_attr = names(files)
+    return root, files, {m for m in dev_meth - all_attr
+                         if not m.startswith("__")}
+
+
+def _methods_read_as_values(tree, methods):
+    """``getattr(x, "<device method>", …)`` whose result is never called,
+    never given to ``callable()`` and not only compared to None."""
+    parents = {ch: n for n in ast.walk(tree) for ch in ast.iter_child_nodes(n)}
+    out = []
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "getattr" and len(n.args) >= 2
+                and isinstance(n.args[1], ast.Constant)
+                and n.args[1].value in methods):
+            continue
+        par = parents.get(n)
+        if isinstance(par, ast.Call) and par.func is n:
+            continue                                  # getattr(...)()
+        if isinstance(par, ast.Compare):
+            continue                                  # a presence check
+        if (isinstance(par, ast.Call) and isinstance(par.func, ast.Name)
+                and par.func.id == "callable"):
+            continue
+        fn = par
+        while fn is not None and not isinstance(
+                fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            fn = parents.get(fn)
+        ok = False
+        if (isinstance(par, ast.Assign) and len(par.targets) == 1
+                and isinstance(par.targets[0], ast.Name) and fn is not None):
+            v = par.targets[0].id
+            for m in ast.walk(fn):
+                if isinstance(m, ast.Call) and isinstance(m.func, ast.Name) and (
+                        m.func.id == v
+                        or (m.func.id == "callable" and m.args
+                            and isinstance(m.args[0], ast.Name)
+                            and m.args[0].id == v)):
+                    ok = True
+        if not ok:
+            out.append((n.lineno, n.args[1].value))
+    return out
+
+
+class TestNoDeviceMethodReadAsAValue:
+
+    def test_every_device_method_read_by_getattr_is_called(self):
+        root, files, methods = _device_method_names()
+        assert "effective_max_current" in methods
+        bad = []
+        for p in files:
+            tree = ast.parse(p.read_text(encoding="utf-8"))
+            bad += [f"{p.relative_to(root)}:{line} {name}"
+                    for line, name in _methods_read_as_values(tree, methods)]
+        assert not bad, bad
+
+    def test_the_check_finds_the_old_reader(self):
+        old = ast.parse(textwrap.dedent("""
+            def f(dev):
+                val = getattr(dev, "effective_max_current", None)
+                if val is None:
+                    val = getattr(dev, "max_current", None)
+                return float(val)
+        """))
+        assert _methods_read_as_values(old, {"effective_max_current"}) == [
+            (3, "effective_max_current")]
+
+    def test_the_check_takes_a_called_reader(self):
+        new = ast.parse(textwrap.dedent("""
+            def f(dev):
+                val = getattr(dev, "effective_max_current", None)
+                if callable(val):
+                    val = val()
+                return val
+        """))
+        assert _methods_read_as_values(new, {"effective_max_current"}) == []
