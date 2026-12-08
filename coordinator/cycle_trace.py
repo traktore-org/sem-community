@@ -88,7 +88,8 @@ def commanded_per_charger(devices) -> dict:
 
 
 def ev_match_per_charger(devices, per_charger_w, connected,
-                         default_phases: int = 3, default_voltage: int = 230) -> dict:
+                         default_phases: int = 3, default_voltage: int = 230,
+                         phases_for=None) -> dict:
     """(#961) Per-charger "is it actually drawing?", each against its OWN
     phases, voltage and measured draw.
 
@@ -96,6 +97,11 @@ def ev_match_per_charger(devices, per_charger_w, connected,
     across chargers, and a 1-phase box drawing correctly beside a stalled
     3-phase box clears a threshold computed from the primary's single phase —
     hiding exactly the stall this check exists to catch.
+
+    ``phases_for(charger_id)``: the phases that charger runs on now
+    (``ev_phases.running_phases``, #1476). The device's own ``phases`` is the
+    configured count; a charger switched to one phase drew a third of what
+    it expected and a correct charge could read as stalled.
 
     Returns ``{charger_id: True|False|None}``; empty when there is no
     per-charger power slice, which the caller reads as "use the single-charger
@@ -115,6 +121,13 @@ def ev_match_per_charger(devices, per_charger_w, connected,
             volts = int(getattr(dev, "voltage", 0) or default_voltage)
         except (TypeError, ValueError):
             continue
+        if callable(phases_for):
+            try:
+                now = phases_for(key)
+            except Exception:  # noqa: BLE001 — a reading, never fatal
+                now = None
+            if now in (1, 3):
+                phases = int(now)
         out[key] = ev_layer_match(amps, watts, phases, volts, connected)
     return out
 
