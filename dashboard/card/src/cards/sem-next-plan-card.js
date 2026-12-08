@@ -242,9 +242,10 @@ class SEMNextPlanCard extends SEMNextBase {
             const evIds = Object.fromEntries(this._chargers.map((cid) => [cid, `sensor.sem_charger_${cid}_power`]));
             const r = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(),
                 statistic_ids: ['sensor.sem_solar_power', 'sensor.sem_tariff_current_import_rate', ...Object.values(flow), ...Object.values(evIds)],
-                period: 'hour', types: ['mean'], units: { power: 'W' } });
+                period: 'hour', types: ['mean', 'min', 'max'], units: { power: 'W' } });
             const at = (x) => (typeof x.start === 'number' ? x.start : Date.parse(x.start));
-            const means = (id) => (Array.isArray(r?.[id]) ? r[id] : []).map((x) => ({ t: at(x), w: x.mean }));
+            // min and max tell a measured hour from one HA filled while it was off (heldHour)
+            const means = (id) => (Array.isArray(r?.[id]) ? r[id] : []).map((x) => ({ t: at(x), w: x.mean, min: x.min, max: x.max }));
             this._stats = means('sensor.sem_solar_power');
             const prices = Array.isArray(r?.['sensor.sem_tariff_current_import_rate']) ? r['sensor.sem_tariff_current_import_rate'] : [];
             this._priceStats = prices.map((x) => ({ t: at(x), p: x.mean }));

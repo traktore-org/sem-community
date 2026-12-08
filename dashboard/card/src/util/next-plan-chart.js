@@ -52,6 +52,17 @@ export function chartTicks(win, tz, every = 3) {
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 
 /**
+ * (#1478) An hour HA filled while it was off: on start it writes the last
+ * reading into every missing hour, so min = max = mean. A real power reading
+ * moves within an hour. A held 0 stays (a night without sun is real); an hour
+ * sent without min and max is taken as measured.
+ */
+export function heldHour(a) {
+    const w = num(a?.w), lo = num(a?.min), hi = num(a?.max);
+    return Number.isFinite(lo) && Number.isFinite(hi) && lo === hi && w > 0;
+}
+
+/**
  * The sun lane. actual: [{ t: ms of the hour start, w: mean W }] from the
  * recorder's hourly statistics; forecast: { iso period start: Wh } from the
  * forecast command (a key holds until the next key). Past whole hours are
@@ -63,7 +74,7 @@ export function sunModel({ win, nowMs, actual = [], forecast = {}, liveW = null 
     let lastActualEnd = win.start;
     for (const a of actual) {
         const s = num(a.t), w = num(a.w);
-        if (!Number.isFinite(s) || !Number.isFinite(w)) continue;
+        if (!Number.isFinite(s) || !Number.isFinite(w) || heldHour(a)) continue;
         const e = s + HOUR;
         if (e > nowMs || e <= win.start || s >= win.end) continue;
         pts.push({ s, e, kw: Math.max(0, w) / 1000, kwh: Math.max(0, w) / 1000, actual: true });
@@ -298,7 +309,7 @@ export function measuredHours({ win, nowMs, stats }) {
         const out = [];
         for (const a of Array.isArray(list) ? list : []) {
             const s = num(a?.t), w = num(a?.w);
-            if (!Number.isFinite(s) || !Number.isFinite(w)) continue;
+            if (!Number.isFinite(s) || !Number.isFinite(w) || heldHour(a)) continue;
             const e = s + HOUR;
             if (e > nowMs || s < win.start || e > win.end) continue;
             const kwh = w / 1000;

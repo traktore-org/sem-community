@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chartWindow, planRows, measuredHours, withMeasured, measuredAt } from '../src/util/next-plan-chart.js';
+import { chartWindow, planRows, measuredHours, withMeasured, measuredAt, sunModel, heldHour } from '../src/util/next-plan-chart.js';
 
 const TZ = 'Europe/Warsaw';
 const NOW = Date.parse('2026-12-07T21:36:00+01:00');
@@ -63,4 +63,28 @@ test('measuredAt names what ran in the hour under the pointer', () => {
     const rows = withMeasured([], m, {});
     assert.deepEqual(measuredAt(rows, at(13) + 20 * 60e3).map((x) => [x.row.kind, x.kwh]), [['battery_in', 1.3], ['grid', 2.6]]);
     assert.deepEqual(measuredAt(rows, at(15)), []);
+});
+
+test('an hour that never moved is HA filling a gap (it was off), not a measurement', () => {
+    // .175, 08.12: off overnight; HA wrote the last reading, 825 W, into every missing hour
+    const win = chartWindow(NOW, 'today', TZ);
+    const m = measuredHours({ win, nowMs: NOW, stats: { grid: [
+        { t: at(3), w: 825, min: 825, max: 825 },        // held: dropped
+        { t: at(14), w: 683, min: 0, max: 1387 },        // moved: kept
+        { t: at(15), w: 500 },                           // no min/max sent: kept
+    ] } });
+    assert.deepEqual(m[0].hours.map((x) => x.s), [at(14), at(15)]);
+});
+
+test('the sun row drops a held hour too, but keeps a night at 0', () => {
+    const win = chartWindow(NOW, 'today', TZ);
+    const sun = sunModel({ win, nowMs: NOW, actual: [
+        { t: at(2), w: 0, min: 0, max: 0 },
+        { t: at(10), w: 2400, min: 2400, max: 2400 },
+        { t: at(11), w: 2100, min: 900, max: 3000 },
+    ] });
+    assert.deepEqual(sun.points.filter((p) => p.actual).map((p) => p.s), [at(2), at(11)]);
+    assert.equal(heldHour({ w: 0, min: 0, max: 0 }), false);
+    assert.equal(heldHour({ w: 825, min: 825, max: 825 }), true);
+    assert.equal(heldHour({ w: 825 }), false);
 });
