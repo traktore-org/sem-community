@@ -213,6 +213,9 @@ export function priceAt(pm, ms) {
     return s ? s.p : null;
 }
 
+/** The plan lane's row order, top to bottom. */
+const ROW_ORDER = { ev: 0, battery_in: 1, battery_out: 2, grid: 3, load: 4 };
+
 /**
  * The plan lane: one row per kind present in the window.
  * names: { charger(cid) → name, load(id) → name }.
@@ -273,10 +276,76 @@ export function planRows({ win, nowMs, plan, names = {} }) {
     if (!slots.length) for (const g of houseSegments(a)) add(row('grid', 'grid', ''), g.s, g.e, g.kwh);
     const tmw = a.tomorrow && typeof a.tomorrow === 'object' ? a.tomorrow : null;
     if (tmw && tmw.provisional && Array.isArray(tmw.provisional.blocks)) fromBlocks(tmw.provisional.blocks, true);
-    const order = { ev: 0, battery_in: 1, battery_out: 2, grid: 3, load: 4 };
     const out = [...rows.values()].filter((r) => r.blocks.length);
     for (const r of out) for (const b of r.blocks) { b.past = b.e <= nowMs; b.run = b.s <= nowMs && nowMs < b.e; }
-    return out.sort((p, q) => order[p.kind] - order[q.kind] || p.key.localeCompare(q.key));
+    return out.sort((p, q) => ROW_ORDER[p.kind] - ROW_ORDER[q.kind] || p.key.localeCompare(q.key));
+}
+
+/** (#1478) An hour that moved less than this is no bar: a few watts of standby are not news. */
+export const MEASURED_MIN_KWH = 0.05;
+
+/**
+ * (#1478) What was measured in the past whole hours of the window, per row.
+ * stats: { battery_in, battery_out, grid: [{ t: ms of the hour start, w: mean W }],
+ * ev: { cid: [{ t, w }] } } — the recorder's hourly means of SEM's own power
+ * sensors (charge, discharge, grid import, each charger). The hour still
+ * running is left out, as on the sun row. An unknown or negative mean is no hour.
+ * → [{ key, kind, cid?, hours: [{ s, e, kwh }] }]
+ */
+export function measuredHours({ win, nowMs, stats }) {
+    const st = stats && typeof stats === 'object' ? stats : {};
+    const hours = (list) => {
+        const out = [];
+        for (const a of Array.isArray(list) ? list : []) {
+            const s = num(a?.t), w = num(a?.w);
+            if (!Number.isFinite(s) || !Number.isFinite(w)) continue;
+            const e = s + HOUR;
+            if (e > nowMs || s < win.start || e > win.end) continue;
+            const kwh = w / 1000;
+            if (kwh >= MEASURED_MIN_KWH) out.push({ s, e, kwh });
+        }
+        return out.sort((p, q) => p.s - q.s);
+    };
+    const out = [];
+    for (const kind of ['battery_in', 'battery_out', 'grid']) {
+        const h = hours(st[kind]);
+        if (h.length) out.push({ key: kind, kind, hours: h });
+    }
+    const ev = st.ev && typeof st.ev === 'object' ? st.ev : {};
+    for (const cid of Object.keys(ev).sort()) {
+        const h = hours(ev[cid]);
+        if (h.length) out.push({ key: 'ev:' + cid, kind: 'ev', cid, hours: h });
+    }
+    return out;
+}
+
+/**
+ * (#1478) The plan rows with what was measured: each row gets `measured`
+ * (its hours, [] when none); a kind measured but not planned gets its own
+ * row, named as a plan row would be. The plan order holds.
+ */
+export function withMeasured(rows, measured, names = {}) {
+    const out = (rows || []).map((r) => ({ ...r, measured: [] }));
+    for (const m of measured || []) {
+        let r = out.find((x) => x.key === m.key);
+        if (!r) {
+            const label = m.kind === 'ev' ? planIdName(m.key, names) : '';
+            r = { key: m.key, kind: m.kind, label, blocks: [], measured: [] };
+            out.push(r);
+        }
+        r.measured = m.hours;
+    }
+    return out.sort((p, q) => ROW_ORDER[p.kind] - ROW_ORDER[q.kind] || p.key.localeCompare(q.key));
+}
+
+/** (#1478) The measured hour at `ms` per row: [{ row, s, e, kwh }]. */
+export function measuredAt(rows, ms) {
+    const out = [];
+    for (const r of rows || []) {
+        const h = (r.measured || []).find((x) => x.s <= ms && ms < x.e);
+        if (h) out.push({ row: r, ...h });
+    }
+    return out;
 }
 
 /** The block to name below the chart: the picked one, the running one, else the next. */

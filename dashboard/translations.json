@@ -2597,7 +2597,11 @@
     "why_reason_battery_keep_full": "Proud ze sítě je levný a přijde málo slunce, proto baterie zůstane plná do konce levných hodin.",
     "next_sun_by_evening": "{kwh} kWh do večera",
     "why_new_car_day": "Nový den auta: ještě {kwh} kWh.",
-    "why_new_car_day_plain": "Nový den auta."
+    "why_new_car_day_plain": "Nový den auta.",
+    "next_meas_battery_in": "Baterie nabita {kwh} kWh",
+    "next_meas_battery_out": "Baterie dodala {kwh} kWh",
+    "next_meas_grid": "Odebráno ze sítě {kwh} kWh",
+    "next_meas_ev": "{name} nabito {kwh} kWh"
   },
   "da": {
     "/year": "/år",
@@ -5197,7 +5201,11 @@
     "why_reason_battery_keep_full": "Strøm fra nettet er billig, og der kommer lidt sol, så batteriet forbliver fuldt til de billige timer slutter.",
     "next_sun_by_evening": "{kwh} kWh i aften",
     "why_new_car_day": "Ny bildag: {kwh} kWh tilbage.",
-    "why_new_car_day_plain": "Ny bildag."
+    "why_new_car_day_plain": "Ny bildag.",
+    "next_meas_battery_in": "Batteri opladet {kwh} kWh",
+    "next_meas_battery_out": "Batteri leverede {kwh} kWh",
+    "next_meas_grid": "Købt fra nettet {kwh} kWh",
+    "next_meas_ev": "{name} opladet {kwh} kWh"
   },
   "de": {
     "/year": "/Jahr",
@@ -7797,7 +7805,11 @@
     "why_reason_battery_keep_full": "Netzstrom ist günstig und es kommt wenig Sonne, darum bleibt die Batterie bis zum Ende der günstigen Stunden voll.",
     "next_sun_by_evening": "{kwh} kWh bis abends",
     "why_new_car_day": "Neuer Autotag: noch {kwh} kWh.",
-    "why_new_car_day_plain": "Neuer Autotag."
+    "why_new_car_day_plain": "Neuer Autotag.",
+    "next_meas_battery_in": "Batterie geladen {kwh} kWh",
+    "next_meas_battery_out": "Batterie lieferte {kwh} kWh",
+    "next_meas_grid": "Vom Netz bezogen {kwh} kWh",
+    "next_meas_ev": "{name} geladen {kwh} kWh"
   },
   "en": {
     "/year": "/year",
@@ -10397,7 +10409,11 @@
     "why_reason_battery_keep_full": "Grid power is cheap and little sun is coming, so the battery stays full until the cheap hours end.",
     "next_sun_by_evening": "{kwh} kWh by evening",
     "why_new_car_day": "New car day: {kwh} kWh to go.",
-    "why_new_car_day_plain": "New car day."
+    "why_new_car_day_plain": "New car day.",
+    "next_meas_battery_in": "Battery charged {kwh} kWh",
+    "next_meas_battery_out": "Battery gave {kwh} kWh",
+    "next_meas_grid": "Bought from the grid {kwh} kWh",
+    "next_meas_ev": "{name} charged {kwh} kWh"
   },
   "es": {
     "/year": "/año",
@@ -12997,7 +13013,11 @@
     "why_reason_battery_keep_full": "La red es barata ahora y llega poco sol, así que la batería sigue llena hasta el final de las horas baratas.",
     "next_sun_by_evening": "{kwh} kWh al anochecer",
     "why_new_car_day": "Nuevo día del coche: faltan {kwh} kWh.",
-    "why_new_car_day_plain": "Nuevo día del coche."
+    "why_new_car_day_plain": "Nuevo día del coche.",
+    "next_meas_battery_in": "Batería cargada {kwh} kWh",
+    "next_meas_battery_out": "Batería entregó {kwh} kWh",
+    "next_meas_grid": "Comprado de la red {kwh} kWh",
+    "next_meas_ev": "{name} cargó {kwh} kWh"
   },
   "fi": {
     "/year": "/vuosi",
@@ -15597,7 +15617,11 @@
     "why_reason_battery_keep_full": "Verkkosähkö on halpaa ja aurinkoa tulee vähän, joten akku pysyy täynnä halpojen tuntien loppuun.",
     "next_sun_by_evening": "{kwh} kWh iltaan mennessä",
     "why_new_car_day": "Uusi autopäivä: {kwh} kWh jäljellä.",
-    "why_new_car_day_plain": "Uusi autopäivä."
+    "why_new_car_day_plain": "Uusi autopäivä.",
+    "next_meas_battery_in": "Akku latautui {kwh} kWh",
+    "next_meas_battery_out": "Akku antoi {kwh} kWh",
+    "next_meas_grid": "Ostettu verkosta {kwh} kWh",
+    "next_meas_ev": "{name} latasi {kwh} kWh"
   },
   "fr": {
     "/year": "/an",
@@ -18197,7 +18221,11 @@
     "why_reason_battery_keep_full": "Le courant du réseau est bon marché et peu de soleil arrive, donc la batterie reste pleine jusqu'à la fin des heures creuses.",
     "next_sun_by_evening": "{kwh} kWh ce soir",
     "why_new_car_day": "Nouvelle journée voiture : encore {kwh} kWh.",
-    "why_new_car_day_plain": "Nouvelle journée voiture."
+    "why_new_car_day_plain": "Nouvelle journée voiture.",
+    "next_meas_battery_in": "Batterie chargée {kwh} kWh",
+    "next_meas_battery_out": "Batterie a fourni {kwh} kWh",
+    "next_meas_grid": "Acheté au réseau {kwh} kWh",
+    "next_meas_ev": "{name} a chargé {kwh} kWh"
   },
   "hu": {
     "/year": "/év",
@@ -20797,7 +20825,11 @@
     "why_reason_battery_keep_full": "A hálózati áram olcsó, és kevés nap jön, ezért az akkumulátor az olcsó órák végéig tele marad.",
     "next_sun_by_evening": "estig {kwh} kWh",
     "why_new_car_day": "Új autós nap: még {kwh} kWh.",
-    "why_new_car_day_plain": "Új autós nap."
+    "why_new_car_day_plain": "Új autós nap.",
+    "next_meas_battery_in": "Akkumulátor töltve {kwh} kWh",
+    "next_meas_battery_out": "Akkumulátor leadott {kwh} kWh",
+    "next_meas_grid": "Hálózatból vételezve {kwh} kWh",
+    "next_meas_ev": "{name} töltött {kwh} kWh"
   },
   "it": {
     "/year": "/anno",
@@ -23397,7 +23429,11 @@
     "why_reason_battery_keep_full": "La corrente di rete costa poco e arriva poco sole, quindi la batteria resta piena fino alla fine delle ore economiche.",
     "next_sun_by_evening": "{kwh} kWh a sera",
     "why_new_car_day": "Nuovo giorno auto: ancora {kwh} kWh.",
-    "why_new_car_day_plain": "Nuovo giorno auto."
+    "why_new_car_day_plain": "Nuovo giorno auto.",
+    "next_meas_battery_in": "Batteria caricata {kwh} kWh",
+    "next_meas_battery_out": "Batteria ha fornito {kwh} kWh",
+    "next_meas_grid": "Acquistato dalla rete {kwh} kWh",
+    "next_meas_ev": "{name} ha caricato {kwh} kWh"
   },
   "nl": {
     "/year": "/jaar",
@@ -25997,7 +26033,11 @@
     "why_reason_battery_keep_full": "Netstroom is goedkoop en er komt weinig zon, dus de batterij blijft vol tot de goedkope uren voorbij zijn.",
     "next_sun_by_evening": "{kwh} kWh tegen de avond",
     "why_new_car_day": "Nieuwe autodag: nog {kwh} kWh.",
-    "why_new_car_day_plain": "Nieuwe autodag."
+    "why_new_car_day_plain": "Nieuwe autodag.",
+    "next_meas_battery_in": "Batterij geladen {kwh} kWh",
+    "next_meas_battery_out": "Batterij leverde {kwh} kWh",
+    "next_meas_grid": "Van het net gekocht {kwh} kWh",
+    "next_meas_ev": "{name} geladen {kwh} kWh"
   },
   "no": {
     "/year": "/år",
@@ -28597,7 +28637,11 @@
     "why_reason_battery_keep_full": "Strøm fra nettet er billig og det kommer lite sol, så batteriet holdes fullt til de billige timene er over.",
     "next_sun_by_evening": "{kwh} kWh i kveld",
     "why_new_car_day": "Ny bildag: {kwh} kWh igjen.",
-    "why_new_car_day_plain": "Ny bildag."
+    "why_new_car_day_plain": "Ny bildag.",
+    "next_meas_battery_in": "Batteri ladet {kwh} kWh",
+    "next_meas_battery_out": "Batteri leverte {kwh} kWh",
+    "next_meas_grid": "Kjøpt fra nettet {kwh} kWh",
+    "next_meas_ev": "{name} ladet {kwh} kWh"
   },
   "pl": {
     "/year": "/rok",
@@ -31197,7 +31241,11 @@
     "why_reason_battery_keep_full": "Prąd z sieci jest tani, a słońca będzie mało, więc bateria zostaje pełna do końca tanich godzin.",
     "next_sun_by_evening": "do wieczora {kwh} kWh",
     "why_new_car_day": "Nowy dzień auta: jeszcze {kwh} kWh.",
-    "why_new_car_day_plain": "Nowy dzień auta."
+    "why_new_car_day_plain": "Nowy dzień auta.",
+    "next_meas_battery_in": "Bateria naładowana {kwh} kWh",
+    "next_meas_battery_out": "Bateria oddała {kwh} kWh",
+    "next_meas_grid": "Pobrano z sieci {kwh} kWh",
+    "next_meas_ev": "{name} naładowano {kwh} kWh"
   },
   "pt": {
     "/year": "/ano",
@@ -33797,7 +33845,11 @@
     "why_reason_battery_keep_full": "A rede está barata e vem pouco sol, por isso a bateria fica cheia até ao fim das horas baratas.",
     "next_sun_by_evening": "{kwh} kWh ao fim do dia",
     "why_new_car_day": "Novo dia do carro: faltam {kwh} kWh.",
-    "why_new_car_day_plain": "Novo dia do carro."
+    "why_new_car_day_plain": "Novo dia do carro.",
+    "next_meas_battery_in": "Bateria carregada {kwh} kWh",
+    "next_meas_battery_out": "Bateria forneceu {kwh} kWh",
+    "next_meas_grid": "Comprado à rede {kwh} kWh",
+    "next_meas_ev": "{name} carregou {kwh} kWh"
   },
   "ro": {
     "/year": "/an",
@@ -36397,7 +36449,11 @@
     "why_reason_battery_keep_full": "Curentul din rețea este ieftin și vine puțin soare, deci bateria rămâne plină până la finalul orelor ieftine.",
     "next_sun_by_evening": "{kwh} kWh până seara",
     "why_new_car_day": "O nouă zi a mașinii: încă {kwh} kWh.",
-    "why_new_car_day_plain": "O nouă zi a mașinii."
+    "why_new_car_day_plain": "O nouă zi a mașinii.",
+    "next_meas_battery_in": "Baterie încărcată {kwh} kWh",
+    "next_meas_battery_out": "Baterie a dat {kwh} kWh",
+    "next_meas_grid": "Cumpărat din rețea {kwh} kWh",
+    "next_meas_ev": "{name} a încărcat {kwh} kWh"
   },
   "sv": {
     "/year": "/år",
@@ -38997,7 +39053,11 @@
     "why_reason_battery_keep_full": "Nätström är billig och lite sol kommer, så batteriet hålls fullt tills de billiga timmarna är slut.",
     "next_sun_by_evening": "{kwh} kWh till kvällen",
     "why_new_car_day": "Ny bildag: {kwh} kWh kvar.",
-    "why_new_car_day_plain": "Ny bildag."
+    "why_new_car_day_plain": "Ny bildag.",
+    "next_meas_battery_in": "Batteri laddat {kwh} kWh",
+    "next_meas_battery_out": "Batteri gav {kwh} kWh",
+    "next_meas_grid": "Köpt från nätet {kwh} kWh",
+    "next_meas_ev": "{name} laddade {kwh} kWh"
   },
   "zh": {
     "/year": "/年",
@@ -41597,6 +41657,10 @@
     "why_reason_battery_keep_full": "电网电价低且阳光不足，所以电池在低价时段结束前保持满电。",
     "next_sun_by_evening": "傍晚前 {kwh} kWh",
     "why_new_car_day": "新的用车日：还需 {kwh} kWh。",
-    "why_new_car_day_plain": "新的用车日。"
+    "why_new_car_day_plain": "新的用车日。",
+    "next_meas_battery_in": "电池充入 {kwh} kWh",
+    "next_meas_battery_out": "电池放出 {kwh} kWh",
+    "next_meas_grid": "从电网购入 {kwh} kWh",
+    "next_meas_ev": "{name} 充入 {kwh} kWh"
   }
 }

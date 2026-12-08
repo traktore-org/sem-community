@@ -423,3 +423,51 @@ test('(#1408) a home with no battery select still lists the battery when the tri
     assert.match(rows(trimmed), /next_to_house/);
     assert.doesNotMatch(rows({ ...trimmed, batt_times: [] }), /next_to_house/);
 });
+
+test('(#1478) past hours show what was measured: the card asks the recorder, draws bars, the tooltip says it once', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: PINNED });
+    const now = Date.now();
+    const h0 = Math.floor(now / HOUR) * HOUR;
+    const el = makeCard({ 'sensor.sem_energy_plan': S('idle', planAround(now)) });
+    el._chargers = ['keba'];
+    el._fc = {};
+    let asked = null;
+    const mean = (h, w) => ({ start: h0 - h * HOUR, mean: w });
+    el.hass.callWS = async (m) => {
+        asked = m.statistic_ids;
+        return {
+            'sensor.sem_battery_charge_power': [mean(2, 1300)],
+            'sensor.sem_grid_import_power': [mean(2, 2600), mean(1, 300)],
+            'sensor.sem_charger_keba_power': [mean(1, 4100)],
+        };
+    };
+    await new Promise((r) => setImmediate(r));    // the read the hass setter started
+    await el._loadStats();
+    for (const id of ['sensor.sem_battery_charge_power', 'sensor.sem_battery_discharge_power', 'sensor.sem_grid_import_power', 'sensor.sem_charger_keba_power']) {
+        assert.ok(asked.includes(id), id);
+    }
+    el._range = 'next';
+    const d = el._chartData(el._plan());
+    const meas = Object.fromEntries(d.rows.filter((r) => r.measured.length).map((r) => [r.key, r.measured.length]));
+    assert.deepEqual(meas, { 'ev:keba': 1, battery_in: 1, grid: 2 });
+    const out = text(el._chartSvg(d, el._plan()).svg);
+    assert.match(out, /next_meas_battery_in/);
+    assert.match(out, /next_meas_ev/);
+    el._hover = h0 - 2 * HOUR + 30 * 60e3;
+    const tip = text(el._tooltip(d, el._chartLayout(d)));
+    assert.match(tip, /next_meas_battery_in/);
+    assert.match(tip, /next_meas_grid/);
+    assert.doesNotMatch(tip, /next_tip_nothing_runs/);
+});
+
+test('(#1478) no recorder answer: no measured bars, the plan draws as before', async () => {
+    const el = makeCard({ 'sensor.sem_energy_plan': S('idle', planAround(Date.now())) });
+    el._chargers = ['keba'];
+    el._fc = {};
+    el.hass.callWS = async () => { throw new Error('recorder busy'); };
+    await new Promise((r) => setImmediate(r));
+    await el._loadStats();
+    const d = el._chartData(el._plan());
+    assert.ok(d.rows.every((r) => r.measured.length === 0));
+    assert.doesNotMatch(text(el._chartSvg(d, el._plan()).svg), /next_meas_/);
+});
