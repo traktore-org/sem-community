@@ -11,22 +11,23 @@
 [![hacs][hacsbadge]][hacs]
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=github-sponsors)](https://github.com/sponsors/traktore-org)
 
-SEM manages your solar, battery, EV charger and household loads inside Home Assistant. It reads your sensors every 10 seconds and sends surplus power to the devices that need it, by priority. No cloud, no subscription: everything runs locally.
+**Use more of your own solar.** SEM charges your car from surplus sun, runs the battery and heat pump in the cheapest hours, and plans the next 24 hours. It works inside Home Assistant with many inverters, batteries and chargers, and checks your power every 10 seconds. No cloud, no subscription: everything runs locally.
 
 ![SEM dashboard: the Now screen](https://raw.githubusercontent.com/traktore-org/sem-community/main/docs/images/sem_next_now.png)
 
 ## What it does
 
 - **Charges your car from surplus solar**, from 6 to 32 A. Four modes: **Sun**, **Sun + tariff**, **Now** and **Off**, and one switch for whether the home battery may help.
-- **One owner per charger.** Every command to a charger goes through one place that knows who asked. A charger SEM stopped for safety is switched back on when there is room.
-- **Plans with the forecast and prices.** Charges in the cheapest hours, and plans the battery around tomorrow's sun.
+- **Plans the next 24 hours** with the solar forecast and your prices. The car, battery and heat pump run in the cheapest hours, and the plan says why.
 - **Shares surplus by priority** between the car, heat pumps, hot water and any switch you add.
+- **Starts in watch-only mode.** It shows what it would do and sends nothing until you turn it on.
+- **One dashboard**: **Now**, **Plan**, **Devices**, **Insights** and **System**. It shows only the hardware you have, on a phone too.
 - **Guards the grid peak** on demand tariffs, and pauses loads when the peak limit nears.
+- **One place controls each charger**, so SEM never sends it two opposite commands. A charger SEM stopped for safety goes back on when there is room.
 - **Loads act only when you turn them on.** A device SEM finds does nothing until you say so. Cameras, alarms and door locks are never loads.
 - **Own tariff per device.** A heat pump or charger can have its own price and meter, and several can share one meter.
 - **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** first.
 - **Leaves nothing behind.** A removed charger, battery or load loses its entities. Removing SEM clears its notifications and labels.
-- **Starts in watch-only mode.** It shows what it would do and sends nothing until you turn it on.
 - **Keeps charging sessions:** one list of the last 400 sessions for all chargers. Download it with **Download .xlsx** on **Insights**.
 - **300+ sensors and entities**: SEM creates 250+ sensors for power, energy, costs, forecasts and devices.
 - **Works with many brands.** See [Supported hardware](#supported-hardware).
