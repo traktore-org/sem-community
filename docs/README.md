@@ -12,6 +12,7 @@ All SEM documentation lives in this directory. Start here.
 | [DASHBOARD_GUIDE.md](DASHBOARD_GUIDE.md) | The 8-tab dashboard: cards, languages, customization |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common issues and their fixes |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | What SEM deliberately does not do (and why) |
+| [COMPARISON.md](COMPARISON.md) | SEM, evcc, EMHASS and openWB: where each one fits |
 
 ## Feature guides (users)
 
