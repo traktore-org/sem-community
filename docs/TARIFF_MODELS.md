@@ -18,6 +18,10 @@ that differ. If there is nothing to compare, SEM says so.
 The five levels are very cheap, cheap, normal, expensive and very expensive.
 A negative price is always its own level.
 
+A tariff with cheap hours in the day too (a Polish G12w: 13:00–15:00) can
+charge the battery in them. Turn on **Charge the battery in cheap day hours**
+(see the [User Guide](USER_GUIDE.md#battery-features)).
+
 ### Not modelled
 
 - **Critical peak events.** SEM does not know an event is coming. Event hours

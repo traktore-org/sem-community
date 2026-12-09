@@ -38,7 +38,7 @@
 | Sungrow | `sungrow` | A | yes | 🧩 implemented | — |
 | Tesla Powerwall | `powerwall` | B | yes | 🧩 implemented | SEM reads SOC and power. A grid charge needs the 2.3 setup (SETUP_GUIDE, operating-mode section); #1377 (fburgod, open): the charge did not start |
 | Victron | `victron / venus` | A | yes | 🧩 implemented | #621/#622 load-management fixes confirmed by a Victron GX owner, but no Victron entity ever traced; BESS ask in #809 |
-| DESS Monitor / Daxtromon | `none yet` | - | — | 📥 requested | #1346 asks for it. Grid charge through a select shipped in 2.3 (fields fixed in #1362); no DESS install confirmed. SEM cannot limit discharge through the select |
+| DESS Monitor / Daxtromon | `none yet` | - | — | 📥 requested | #1346 asks for it. Grid charge through a select shipped in 2.3 (fields fixed in #1362); no DESS install confirmed. SEM cannot set a discharge limit in watts, but it can hold the battery through the mode select (2.3) |
 | EG4 / Flexboss | `eg4 (tbd)` | - | — | 📥 requested | #810 native EG4 Web Monitor; #689/#727 (Azlinon) a FlexBOSS 21 + 2 Wallmount pair already runs via Solar Assistant MQTT — its battery-temp misread was fixed live |
 | Victron Multiplus II BESS | `victron (tbd)` | - | — | 📥 requested | #809 |
 

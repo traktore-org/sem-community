@@ -218,7 +218,8 @@ INVERTERS = [
      "discharge_control": False, "status": "requested",
      "evidence": "#1346 asks for it. Grid charge through a select shipped in "
                  "2.3 (fields fixed in #1362); no DESS install confirmed. "
-                 "SEM cannot limit discharge through the select"},
+                 "SEM cannot set a discharge limit in watts, but it can "
+                 "hold the battery through the mode select (2.3)"},
 ]
 
 CHARGERS = [

@@ -264,6 +264,14 @@ If the total matches the Energy Dashboard, nothing is wrong.
 
 **Fix:** On the battery card on **Devices**, set **Below this the battery fills first**, **From this the battery may help the car** and **From this it may help fully** to rise in that order. Any values work, as long as they rise.
 
+### Battery gives power under the reserve
+
+**Symptom:** The log says `Health check violation: The battery gives … W at …%, under the …% reserve set in SEM`. The plan shows the battery empty while it still feeds the house.
+
+**Why:** SEM does not hold the reserve. It plans as if the inverter stops there. This battery went on below it, so the inverter stops lower. SEM warns after about 30 readings in a row, at least 5 % under the reserve and 200 W.
+
+**Fix:** On the battery card on **Devices**, set **SEM sells down to no lower than** to the level your inverter stops at. With two batteries, the warning checks each one against the lowest reserve you set.
+
 ### One meter shows two prices
 
 **Symptom:** A Repair says devices on one meter have different prices.

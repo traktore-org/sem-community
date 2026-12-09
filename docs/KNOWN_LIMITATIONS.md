@@ -90,5 +90,5 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 The day charge counts the sun the dear hours AFTER the cheap day window get.
 Sun that fills the battery BEFORE the window is not counted, so on a sunny
 morning the charge can be a little larger than needed. It still buys only in
-hours where a stored kWh pays. With no weather forecast, no sun is counted: the
+hours where a stored kWh pays. With no solar forecast, no sun is counted: the
 charge may be larger than needed, and what is left lowers the night charge.

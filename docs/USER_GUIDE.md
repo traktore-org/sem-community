@@ -394,9 +394,11 @@ Notes:
 - The **reserve** (default 20 %; on the battery card on **Devices**: **SEM sells down to no lower than**) stops SEM's own sales. It does not stop the
   house from using the battery. The inverter's own limit does that.
 - SEM plans as if the inverter stops at the reserve. Set it to the level your
-  inverter stops at. If the battery keeps giving power well under it, SEM warns
-  you. With two batteries that each have their own reserve, the plan uses the
-  highest one.
+  inverter stops at. If the battery keeps giving power well under it, SEM writes
+  a warning in the Home Assistant log (see
+  [Troubleshooting](TROUBLESHOOTING.md#battery-gives-power-under-the-reserve)).
+  With two batteries that each have their own reserve, the plan uses the
+  highest one. The warning checks each battery against the lowest one.
 - Force discharge does not sell while SEM cannot read the battery level.
 
 ### Battery levels
@@ -418,7 +420,7 @@ On **Devices** the battery shows three levels:
 - **Discharge limit entity**: the number entity that limits the inverter's discharge.
   Huawei is found automatically.
 - **Forcible-discharge power entity**: sets the discharge power for a forced sale.
-- **Charge switch** and **Charge target level**: for a grid charge from the battery.
+- **Charge switch** and **Charge target level entity**: for a grid charge from the battery.
   Shown only with one battery.
 - **End-of-charge level** and **End-of-discharge level**: the inverter's own limits.
   SEM reads them and counts from there.
@@ -451,9 +453,14 @@ On **Devices** the battery shows three levels:
   with cheap hours in the day too (a Polish G12w: 13:00–15:00). Before those
   hours, SEM sizes a grid charge for the dear hours after them, minus the sun
   they get. A sunny afternoon needs none. It buys only in the cheap hours and
-  only where a stored kWh pays. The sun comes from the weather forecast. A day
+  only where a stored kWh pays. The sun comes from the solar forecast. A day
   that stays cheap into the night (a weekend) is left to the night charge.
-  Turning the switch off stops a running day charge.
+  Turning the switch off stops a running day charge. It works only with the
+  charge scheduler on (**System > Battery rules**, **scheduler**), which is
+  off by default.
+- **House as a battery sink** (off by default): in cheap hours the house buys
+  from the grid and the battery keeps its charge for the dear hours. The plan
+  shows the same.
 - **Morning EV window**: before departure, empties the battery into the car,
   down to the morning drain floor.
 

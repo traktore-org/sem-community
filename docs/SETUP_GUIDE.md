@@ -255,13 +255,17 @@ Each battery has a mode: **Auto**, **Self-consumption only**, **Force charge**, 
 
 The scheduler charges the battery from the grid in cheap hours, before a day with little sun. It runs only when the price makes it pay: the charge must cost less than the power it replaces, after losses.
 
+It is off by default. Turn it on in **System > Battery rules**, **scheduler**. **Charge the battery in cheap day hours** needs it on too.
+
 It needs price data and a battery that SEM can charge from the grid. Without a solar forecast, SEM counts solar as 0.
 
 If the cheap hours tonight are too few to fill the battery, SEM charges only in them. It leaves out the rest, because it costs more than it saves. The plan says so.
 
 ### Battery charged by its operating mode or backup reserve
 
-Some batteries have no single **charge from the grid** switch. For these, SEM sets up to three entities and puts the old values back when the charge stops:
+Some batteries have no single **charge from the grid** switch. For these, SEM sets up to three entities and puts the old values back when the charge stops.
+
+SEM looks for the grid-charge select and the discharge-hold select by their options. When it finds one, **System > Detected hardware** offers it with **Use this**, and that saves the right option too.
 
 | Field | What to set |
 |---|---|
