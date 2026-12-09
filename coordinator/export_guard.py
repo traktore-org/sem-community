@@ -68,6 +68,26 @@ class ExportGuard:
         #: would call the inverter's reset over a limit SEM never set — or
         #: over one somebody ELSE set. #908: hand back only what you took.
         self._applied: bool = False
+        #: (#1479) The guard's state before this cycle's ``update``, kept
+        #: while that update emitted a write, for ``command_withheld``.
+        self._before_write: Optional[tuple] = None
+
+    def _snapshot(self) -> tuple:
+        return (self.state, self._applied, self._closed_since,
+                self._open_since, self._refusals, self.repair_wanted)
+
+    def command_withheld(self) -> None:
+        """(#1479) This cycle's cut or release was not written: SEM yields to
+        another party. Undo the step, so the guard sends it again on the
+        first cycle SEM steers. Left as it was, the guard sat "engaged" over
+        a cut it never made: no cut once the yield ended, and later a
+        release of it (#908: hand back only what you took)."""
+        before, self._before_write = self._before_write, None
+        if before is None:
+            return
+        (self.state, self._applied, self._closed_since,
+         self._open_since, self._refusals, self.repair_wanted) = before
+        self.reason = "export command withheld — another party steers"
 
     def report_refused(self, why: str) -> None:
         """The adapter could not (or may not) apply the cut. Sticky until the
@@ -85,6 +105,15 @@ class ExportGuard:
         what it is — closed (the cut) or open (the release: the price came
         back, the guard was switched off, the price is unknown) — carried
         onto the command so the decision log can say it."""
+        before = self._snapshot()
+        cmd = self._update(now, verdict_state, export_w,
+                           reason_code=reason_code, reason_params=reason_params)
+        self._before_write = before if cmd.intent is not None else None
+        return cmd
+
+    def _update(self, now: float, verdict_state: str,
+                export_w: Optional[float], *, reason_code: str = "",
+                reason_params: Optional[Dict[str, Any]] = None) -> ExportCommand:
         closed = verdict_state == "closed"
         exp = float(export_w or 0.0)          # a BLIND meter is not export
         if closed:

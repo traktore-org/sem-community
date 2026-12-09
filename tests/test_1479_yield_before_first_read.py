@@ -401,3 +401,132 @@ class TestTheLoadStopMessage:
         text = await self._stop(SimpleNamespace(
             state="10", attributes={"unit_of_measurement": "A"}), caplog)
         assert "does not read as a power setpoint" in text
+
+
+# ── review: the yield window at the start must not lose state ────────────
+
+class _ExportAdapter:
+    def __init__(self):
+        self.limits: list = []
+        self.releases = 0
+
+    async def command_limit_export(self, watts):
+        self.limits.append(watts)
+
+    async def command_release_export(self):
+        self.releases += 1
+
+
+def _export_coord(hass):
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+    from custom_components.solar_energy_management.coordinator.export_guard import (
+        ExportGuard,
+    )
+    c = SEMCoordinator.__new__(SEMCoordinator)
+    c._observer_mode = False
+    c._surplus_controller = None
+    c._export_guard = ExportGuard(engage_hold_s=120.0, release_hold_s=300.0)
+    c._external_control = ExternalControlBook()
+    c._external_control.update(hass, _battery(), 0.0, NOW)
+    adapter = _ExportAdapter()
+    c._export_control_adapter = lambda: adapter
+
+    async def _persist(engaged):
+        return None
+    c._export_guard_persist = _persist
+    return c, SEMCoordinator, adapter
+
+
+async def _export_tick(c, C, t, verdict, export_w):
+    cmd = c._export_guard.update(t, verdict, export_w)
+    await C._apply_export_decision(
+        c, SimpleNamespace(export_guard_enabled=True, export_command=cmd))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestTheExportCutAfterTheWindow:
+    async def test_a_cut_held_back_while_the_signal_loads_is_sent_once_read_off(self):
+        """Negative price at the restart: the guard engages at 120 s while
+        the signal still loads, so the cut is held back. Before the fix the
+        guard sat "engaged" over a cut it never made and sent nothing once
+        the signal read "off"."""
+        c, C, adapter = _export_coord(_hass())
+        await _export_tick(c, C, 0.0, "closed", 800.0)
+        await _export_tick(c, C, 125.0, "closed", 800.0)
+        assert adapter.limits == []
+        assert c._export_guard.state == "holding"
+        assert c._export_guard._applied is False
+        c._external_control.update(_hass(**{SIGNAL: "off"}), _battery(), 133.0, NOW)
+        await _export_tick(c, C, 135.0, "closed", 800.0)
+        assert adapter.limits == [0.0]
+        assert c._export_guard.state == "engaged"
+
+    async def test_a_release_held_back_is_sent_once_sem_steers_again(self):
+        c, C, adapter = _export_coord(_hass(**{SIGNAL: "off"}))
+        await _export_tick(c, C, 0.0, "closed", 800.0)
+        await _export_tick(c, C, 125.0, "closed", 800.0)
+        assert adapter.limits == [0.0]                 # SEM's own cut
+        c._external_control.update(_hass(**{SIGNAL: "on"}), _battery(), 130.0, NOW)
+        await _export_tick(c, C, 200.0, "open", 0.0)
+        await _export_tick(c, C, 520.0, "open", 0.0)  # release due, held back
+        assert adapter.releases == 0
+        assert c._export_guard.state == "releasing"
+        off = _hass(**{SIGNAL: "off"})
+        c._external_control.update(off, _battery(), 530.0, NOW)
+        c._external_control.update(off, _battery(), 530.0 + HOLD_S, NOW)
+        await _export_tick(c, C, 540.0 + HOLD_S, "open", 0.0)
+        assert adapter.releases == 1
+        assert c._export_guard.state == "idle"
+
+    async def test_no_yield_no_change(self):
+        from custom_components.solar_energy_management.coordinator.export_guard import (
+            ExportGuard,
+        )
+        g = ExportGuard(engage_hold_s=120.0, release_hold_s=300.0)
+        g.update(0.0, "closed", 800.0)
+        assert g.update(125.0, "closed", 800.0).intent is not None
+        assert g.state == "engaged" and g._applied is True
+        g.command_withheld()
+        g.command_withheld()                           # once per write only
+        assert g.state == "holding"
+        assert g.update(130.0, "closed", 800.0).intent is not None
+
+
+@pytest.mark.unit
+class TestTheChargerTimersSurviveTheWindow:
+    @staticmethod
+    def _coord(hass):
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            SEMCoordinator,
+        )
+        c = MagicMock()
+        c._observer_mode = False
+        c._external_control = ExternalControlBook()
+        c._external_control.update(hass, {"charger:zaptec": Spec(
+            MODE_YIELD, "binary_sensor.grid_rewards", "")}, 0.0, NOW)
+        c.external_yielding = lambda k: SEMCoordinator.external_yielding(c, k)
+        c._yields_charger = lambda cid: SEMCoordinator._yields_charger(c, cid)
+        c._charge_stability = MagicMock()
+        return c, SEMCoordinator
+
+    def test_an_unread_signal_keeps_the_restored_backoff(self):
+        """The #610 backoff restored at the start must still be there if
+        the signal then reads "off"."""
+        from custom_components.solar_energy_management.coordinator import (
+            reason_codes as RC,
+        )
+        from .test_1391_yield_without_signal import _charge
+        c, C = self._coord(_hass())
+        d = C._yield_or_stabilise(c, "zaptec", _charge(), None, None, 5.0)
+        c._charge_stability.stand_aside.assert_not_called()
+        c._charge_stability.filter.assert_not_called()
+        assert d.reason_code == RC.CHARGER_YIELDED
+
+    def test_a_known_yield_still_forgets_the_offers(self):
+        from .test_1391_yield_without_signal import _charge
+        c, C = self._coord(_hass(**{"binary_sensor.grid_rewards": "on"}))
+        C._yield_or_stabilise(c, "zaptec", _charge(), None, None, 5.0)
+        c._charge_stability.stand_aside.assert_called_once_with("zaptec")

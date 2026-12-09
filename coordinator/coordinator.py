@@ -4725,8 +4725,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 log_on_change(
                     _LOGGER, f"external_control_wait:{key}",
                     logging.WARNING if long_wait else logging.INFO,
-                    "%s: %s cannot be read%s — SEM writes nothing to it "
-                    "until it can (yield to another party, #1479)",
+                    "%s: %s cannot be read%s — SEM holds its commands to "
+                    "it until it can (yield to another party, #1479)",
                     key, spec.entity,
                     f" for {UNAVAILABLE_REPAIR_THRESHOLD_S // 60}+ minutes; "
                     "check the entity" if long_wait else " yet")
@@ -4779,7 +4779,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         mode is not a yield (``_refresh_external_control``): it runs the
         charger's normal decision."""
         if self._yields_charger(cid):
-            self._charge_stability.stand_aside(cid)
+            # (#1479) Only a yield SEM knows of forgets the charger's start
+            # offers. While its signal is not read yet, SEM does not know
+            # whether another party steers: the timers restored at the start
+            # (#610 backoff, give-up streak) stay for a first "off".
+            book = getattr(self, "_external_control", None)
+            if not (isinstance(book, ExternalControlBook) and book.waiting_s(
+                    f"charger:{cid}", now_mono) is not None):
+                self._charge_stability.stand_aside(cid)
             return yielded_charger_decision(decision)
         return self._charge_stability.filter(
             decision, view, adapter,
@@ -13010,6 +13017,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # (#1460) the inverter's yield, as on the battery path
             yielded=_yielded)
         self._export_withheld = _rows
+        if (_yielded and not self._observer_mode and guard is not None
+                and decision.intent is not ExportIntent.NONE):
+            # (#1479) the yield held the cut or release back: the guard must
+            # not count it as made, or it never sends it once SEM steers
+            guard.command_withheld()
         if refused and guard is not None:
             guard.report_refused(refused)   # a refusal is a state (#925)
         elif (decision.intent is not ExportIntent.NONE
