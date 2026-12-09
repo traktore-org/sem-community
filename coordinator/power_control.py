@@ -123,6 +123,23 @@ def _native_power_scale(
     return 1.0
 
 
+def control_state_readable(hass, entity_id: str) -> bool:
+    """(#1479) Does the entity have a state SEM can read now?
+
+    ``native_power_scale`` answers ``None`` both for an entity whose unit is
+    not power and for one it cannot read (not loaded yet, unavailable). The
+    two need different words: only the first is the user's choice to fix.
+    """
+    try:
+        state = hass.states.get(entity_id) if entity_id else None
+    except Exception:  # noqa: BLE001 — a stand-in without states
+        return False
+    if state is None:
+        return False
+    raw = str(getattr(state, "state", "")).strip().lower()
+    return raw not in _UNREADABLE_STATES
+
+
 def native_power_scale(
     hass,
     entity_id: str,

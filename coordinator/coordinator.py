@@ -4692,7 +4692,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if book is None:
             return
         from .repair_issues import (
-            clear_external_write_seen, raise_external_write_seen)
+            UNAVAILABLE_REPAIR_THRESHOLD_S, clear_external_write_seen,
+            raise_external_write_seen)
         try:
             specs = self._external_control_specs()
             suspects: Dict[str, bool] = {}
@@ -4709,8 +4710,26 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             int(getattr(a, "write_not_taken_strikes", 0) or 0)
                             >= SUSPECT_STRIKES
                             for _bid, a in self._live_battery_adapters())
-            book.update(self.hass, specs, time.monotonic(), dt_util.now(),
+            _now_mono = time.monotonic()
+            book.update(self.hass, specs, _now_mono, dt_util.now(),
                         suspects)
+            # (#1479) A yield whose signal has not been read since the start
+            # holds SEM's writes. Say so once, and louder once it has waited
+            # as long as a missing sensor does before its Repair: a signal
+            # that never loads (renamed, removed) keeps SEM's hands still.
+            for key, spec in specs.items():
+                waited = book.waiting_s(key, _now_mono)
+                if waited is None:
+                    continue
+                long_wait = waited >= UNAVAILABLE_REPAIR_THRESHOLD_S
+                log_on_change(
+                    _LOGGER, f"external_control_wait:{key}",
+                    logging.WARNING if long_wait else logging.INFO,
+                    "%s: %s cannot be read%s — SEM writes nothing to it "
+                    "until it can (yield to another party, #1479)",
+                    key, spec.entity,
+                    f" for {UNAVAILABLE_REPAIR_THRESHOLD_S // 60}+ minutes; "
+                    "check the entity" if long_wait else " yet")
             # Every device SEM knows, not only those with a mode: a device
             # set back to none still gets its Repair cleared, and no memo is
             # needed to remember what was raised.

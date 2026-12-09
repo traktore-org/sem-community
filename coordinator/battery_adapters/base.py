@@ -1198,17 +1198,29 @@ class BatteryControlAdapter(ABC):
         # native unit (a kW setpoint gets 3.0, not 3000 — which its range
         # clamp would otherwise turn into full tilt). Refusal is loud and
         # returns False so the caller never records intent (#589).
-        from ..power_control import native_power_scale
+        from ..power_control import control_state_readable, native_power_scale
         scale = native_power_scale(self._hass, self._force_discharge_entity)
         if scale is None or scale <= 0:
             self._fd_unit_refusals += 1
-            if not getattr(self, "_fd_unit_refused_logged", False):
+            if not control_state_readable(self._hass,
+                                          self._force_discharge_entity):
+                # (#1479) Not loaded yet, or unavailable: the entity may be
+                # right, so do not send the user to pick another one.
+                if not getattr(self, "_fd_unreadable_logged", False):
+                    self._fd_unreadable_logged = True
+                    _LOGGER.info(
+                        "Battery: forcible-discharge write to %s held — the "
+                        "entity cannot be read now (not loaded yet or "
+                        "unavailable). SEM tries again next cycle",
+                        self._force_discharge_entity,
+                    )
+            elif not getattr(self, "_fd_unit_refused_logged", False):
                 self._fd_unit_refused_logged = True
                 _LOGGER.warning(
                     "Battery: forcible-discharge write to %s REFUSED — the "
-                    "entity's unit is not a supported power unit (or its "
-                    "state is unreadable). Pick a W/kW power setpoint for "
-                    "'Forcible-discharge power entity' (#749)",
+                    "entity's unit is not a supported power unit. Pick a "
+                    "W/kW power setpoint for 'Forcible-discharge power "
+                    "entity' (#749)",
                     self._force_discharge_entity,
                 )
             return False

@@ -88,12 +88,15 @@ class TestNoSignal:
         assert not book.yielding("charger:c1")
         assert book.rows()[0]["steered"] is False
 
-    def test_a_picked_signal_that_is_not_there_yet_is_still_not_steered(self):
-        """#1079's restart rule stays: a signal that cannot be read changes
-        nothing. Only a field left empty means "all the time"."""
+    def test_a_picked_signal_that_is_not_there_yet_holds_until_read(self):
+        """(#1479) A picked signal not read yet is not "nobody steers": the
+        yield holds until it is read. Only a field left empty means "all
+        the time"; a read "off" hands the charger back."""
         book = ExternalControlBook()
-        book.update(_hass(), {"charger:c1": Spec(MODE_YIELD, "binary_sensor.x", "")},
-                    0.0, NOW)
+        picked = {"charger:c1": Spec(MODE_YIELD, "binary_sensor.x", "")}
+        book.update(_hass(), picked, 0.0, NOW)
+        assert book.yielding("charger:c1")
+        book.update(_hass(**{"binary_sensor.x": "off"}), picked, 10.0, NOW)
         assert not book.yielding("charger:c1")
 
     def test_a_signal_picked_later_takes_over_after_the_hold(self):

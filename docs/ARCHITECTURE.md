@@ -1723,8 +1723,11 @@ cycle and reads `book.yielding(key)` wherever a device's actuator decides
 whether to write — every write path, not only the main decide/actuate
 pass: a startup restore (`actuate_battery.restore_discharge_limit_on_startup`)
 and `charge_pacing.py`'s writer both check it too, found missing in
-review the same day the feature shipped. A restart never reads as
-"steered" (an unreadable indicator changes nothing), and a flickering
+review the same day the feature shipped. Until the indicator has been
+read once since the start, a `yield` holds: an indicator whose integration
+is still loading is not "nobody steers" (#1479). The first reading decides
+at once, and a first "off" needs no hold. After that an unreadable
+indicator changes nothing, and a flickering
 indicator holds active for `HOLD_S` (300 s) past its last true reading.
 In `yield` mode an empty indicator field means "steered all the time"
 (#1391). A yielded charger skips the stability layer and gets

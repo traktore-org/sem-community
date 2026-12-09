@@ -2,7 +2,7 @@
 
 Pinned here: the default changes nothing; a yielded device gets no write at
 the seam, in the charger actuator or in the battery actuator; a restart with
-the indicator still loading never reads as "steered"; a flickering indicator
+the indicator still loading holds until it is read (#1479); a flickering indicator
 holds; observer mode still wins; a device set back to none is released.
 """
 from datetime import datetime, timezone
@@ -75,13 +75,19 @@ class TestBook:
         assert "controlled by Grid Rewards since 20:14 — SEM yielding" in \
             book.line("charger:c1", "Wallbox")
 
-    def test_restart_with_the_indicator_still_loading_is_not_steered(self):
+    def test_restart_with_the_indicator_still_loading_holds_then_reads(self):
+        """(#1479) Not read yet is not "nobody steers": a yield holds until
+        the indicator is read, and the first "off" hands the device back at
+        once. #1479 replaced the rule this test pinned."""
         book = ExternalControlBook()
         for t in (0.0, 10.0, 20.0):
             book.update(_hass(**{"binary_sensor.steer": "unavailable"}),
                         _spec(), t, NOW)
-            assert not book.yielding("charger:c1")
+            assert book.yielding("charger:c1")
+            assert book.rows()[0]["steered"] is False
         book.update(_hass(), _spec(), 30.0, NOW)        # entity not there yet
+        assert book.yielding("charger:c1")
+        book.update(_hass(**{"binary_sensor.steer": "off"}), _spec(), 40.0, NOW)
         assert not book.yielding("charger:c1")
 
     def test_a_gap_in_the_reading_keeps_what_was_known(self):
