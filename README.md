@@ -19,6 +19,9 @@
 
 - **Charges your car from surplus solar**, from 6 to 32 A. Four modes: **Sun**, **Sun + tariff**, **Now** and **Off**, and one switch for whether the home battery may help.
 - **Plans the next 24 hours** with the solar forecast and your prices. The car, battery and heat pump run in the cheapest hours, and the plan says why.
+
+  ![The Plan screen on a sunny day: sun, prices, and when the car, battery and heat pump run](https://raw.githubusercontent.com/traktore-org/sem-community/main/docs/images/sem_plan_clip.gif)
+
 - **Shares surplus by priority** between the car, heat pumps, hot water and any switch you add.
 - **Starts in watch-only mode.** It shows what it would do and sends nothing until you turn it on.
 - **One dashboard**: **Now**, **Plan**, **Devices**, **Insights** and **System**. It shows only the hardware you have, on a phone too.
