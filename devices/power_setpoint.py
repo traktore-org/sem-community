@@ -32,7 +32,7 @@ from typing import Optional, Tuple
 
 from homeassistant.core import HomeAssistant
 
-from ..coordinator.power_control import native_power_scale
+from ..coordinator.power_control import control_state_readable, native_power_scale
 from ..consts.core import DEFAULT_DEVICE_RATED_POWER
 from .base import ComfortBandMixin, ControllableDevice, DeviceState, DeviceType
 from ..coordinator.units import finite_float
@@ -377,9 +377,14 @@ class PowerSetpointDevice(ComfortBandMixin, ControllableDevice):
             # refuses must not be written by the STOP path either — that is
             # how a 0 lands on an ampere knob, and on OCPP a 0 A profile is
             # persisted (#976).
+            # (#1479) "cannot be read now" is not "wrong unit": only the
+            # second is the user's to fix.
             _LOGGER.warning(
-                "Not stopping %s — %s does not read as a power setpoint",
+                "Not stopping %s — %s %s",
                 self.name, self.entity_id,
+                "does not read as a power setpoint"
+                if control_state_readable(self.hass, self.entity_id)
+                else "cannot be read now (not loaded yet or unavailable)",
             )
             return
         low, _high, _step = self._bounds(scale)
