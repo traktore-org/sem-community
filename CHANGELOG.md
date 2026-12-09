@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **After a restart, SEM waits for the "another party" signal before it acts** (#1479). Until it reads, SEM sends the battery or charger nothing.
+
 # [2.4.0-beta.6] — 08.12.2026
 
 - 🚀 **Plan: past hours show what was measured** (#1478). Battery, grid and car, hour by hour, next to what was planned.
