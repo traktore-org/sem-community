@@ -35,6 +35,8 @@
 - **300+ sensors and entities**: SEM creates 250+ sensors for power, energy, costs, forecasts and devices.
 - **Works with many brands.** See [Supported hardware](#supported-hardware).
 
+Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARISON.md).
+
 ## Install
 
 **Requirements**
