@@ -530,3 +530,42 @@ class TestTheChargerTimersSurviveTheWindow:
         c, C = self._coord(_hass(**{"binary_sensor.grid_rewards": "on"}))
         C._yield_or_stabilise(c, "zaptec", _charge(), None, None, 5.0)
         c._charge_stability.stand_aside.assert_called_once_with("zaptec")
+
+
+@pytest.mark.unit
+def test_a_real_stability_layer_keeps_the_facts_and_restarts_the_timers():
+    """The real ``ChargeStability`` through the window: restored at the
+    start with a #610 backoff, a give-up streak and a 40 s deficit. While
+    the signal is unread the backoff and streak stay; the deficit timer
+    starts again, so a late "off" does not read it as held all along."""
+    from custom_components.solar_energy_management.coordinator.charge_stability import (
+        ChargeStability,
+    )
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+    from .test_1391_yield_without_signal import _charge
+    cs = ChargeStability()
+    cs.restore_timers({"deficit": {"zaptec": 40.0}, "surplus": {"zaptec": 30.0},
+                       "giveup_streak": {"zaptec": 2},
+                       "giveup_backoff_remaining": {"zaptec": 2800.0}}, 1000.0)
+    c = MagicMock()
+    c._observer_mode = False
+    c._external_control = ExternalControlBook()
+    spec = {"charger:zaptec": Spec(MODE_YIELD, "binary_sensor.grid_rewards", "")}
+    c._external_control.update(_hass(), spec, 1000.0, NOW)
+    c.external_yielding = lambda k: SEMCoordinator.external_yielding(c, k)
+    c._yields_charger = lambda cid: SEMCoordinator._yields_charger(c, cid)
+    c._charge_stability = cs
+    for t in (1000.0, 1060.0, 1130.0):
+        SEMCoordinator._yield_or_stabilise(c, "zaptec", _charge(), None, None, t)
+    snap = cs.snapshot_timers(1130.0)
+    assert snap["giveup_streak"] == {"zaptec": 2}
+    assert snap["giveup_backoff_remaining"]["zaptec"] == pytest.approx(2670.0)
+    assert "zaptec" not in snap["deficit"]
+    assert "zaptec" not in snap["surplus"]
+    # a known yield forgets the offers, as #1391 does
+    c._external_control.update(_hass(**{"binary_sensor.grid_rewards": "on"}),
+                               spec, 1140.0, NOW)
+    SEMCoordinator._yield_or_stabilise(c, "zaptec", _charge(), None, None, 1140.0)
+    assert cs.snapshot_timers(1140.0)["giveup_streak"] == {}

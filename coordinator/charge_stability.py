@@ -502,6 +502,20 @@ class ChargeStability:
         self._latched.pop(cid, None)
         self._sem_session.discard(cid)
 
+    def restart_condition_timers(self, cid: str) -> None:
+        """(#1479) Start the surplus, deficit and start-grace timers again.
+
+        For cycles the layer did not watch: while a yielded charger's signal
+        is not read yet. A timer restored at the start would keep ageing
+        with nobody looking, and the first cycle SEM steers would read an
+        old deficit as one held for the whole delay. The backoff, give-up
+        streak and last stop stay: they are facts, not watched conditions.
+        """
+        self._surplus_since.pop(cid, None)
+        self._deficit_since.pop(cid, None)
+        self._deep_deficit_since.pop(cid, None)
+        self._start_since.pop(cid, None)
+
     def stand_aside(self, cid: str) -> None:
         """Forget this charger's start offers, as a mode change does.
 

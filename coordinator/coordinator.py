@@ -4781,11 +4781,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if self._yields_charger(cid):
             # (#1479) Only a yield SEM knows of forgets the charger's start
             # offers. While its signal is not read yet, SEM does not know
-            # whether another party steers: the timers restored at the start
-            # (#610 backoff, give-up streak) stay for a first "off".
+            # whether another party steers: the facts restored at the start
+            # (#610 backoff, give-up streak) stay for a first "off". The
+            # condition timers start again, since nobody watches them now.
             book = getattr(self, "_external_control", None)
-            if not (isinstance(book, ExternalControlBook) and book.waiting_s(
+            if (isinstance(book, ExternalControlBook) and book.waiting_s(
                     f"charger:{cid}", now_mono) is not None):
+                self._charge_stability.restart_condition_timers(cid)
+            else:
                 self._charge_stability.stand_aside(cid)
             return yielded_charger_decision(decision)
         return self._charge_stability.filter(
