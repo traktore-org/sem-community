@@ -99,3 +99,25 @@ def test_the_real_baselines_are_guarded():
         "test_925_source_string_guards_shrink.py",
         "test_915_coverage_ratchet.py",
     }, wired
+
+
+def _fake_git(shown):
+    """``git show <ref>:<path>`` answers only for the refs in ``shown``."""
+    def git(*args):
+        if args[0] == "show":
+            return shown.get(args[1].split(":", 1)[0])
+        return None
+    return git
+
+
+def test_a_pull_request_is_held_against_the_branch_it_merges_into(monkeypatch):
+    # (#1480) a docs PR into main was held against develop's smaller baseline
+    monkeypatch.setattr(rg, "_git", _fake_git({"origin/main": "main", "origin/develop": "develop"}))
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    assert rg.reference(rg.ROOT / "tests" / "thing_baseline.json") == ("main", "origin/main")
+
+
+def test_without_a_pull_request_develop_stays_the_reference(monkeypatch):
+    monkeypatch.setattr(rg, "_git", _fake_git({"origin/main": "main", "origin/develop": "develop"}))
+    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
+    assert rg.reference(rg.ROOT / "tests" / "thing_baseline.json") == ("develop", "origin/develop")

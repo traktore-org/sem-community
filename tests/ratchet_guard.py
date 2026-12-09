@@ -74,6 +74,12 @@ def reference(path: Path) -> tuple[str, str] | tuple[None, str]:
     """(text, ref) of the baseline SEM already ships, or (None, why not)."""
     rel = path.resolve().relative_to(ROOT).as_posix()
     refs = []
+    # (#1480) A pull request is held against the branch it merges into. A
+    # docs PR into main was held against develop, whose baseline had shrunk
+    # since the last stable, and failed on a count it never touched.
+    base = os.environ.get("GITHUB_BASE_REF", "").strip()
+    if base:
+        refs.append(f"origin/{base}")
     if _on_develop():
         tag = _git("describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD~1")
         if tag:
