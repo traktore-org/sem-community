@@ -2172,6 +2172,26 @@
       "title": "Um contador com dois preços: {meter}",
       "description": "Os dispositivos {devices} partilham o contador {meter} mas têm preços diferentes. Um contador tem um só preço, por isso o SEM usa o preço de {used} para todos. Dê a todos o mesmo preço em Tarifa do dispositivo."
     },
+    "import_price_not_read": {
+      "title": "O SEM não consegue ler o seu preço da eletricidade",
+      "description": "O SEM não consegue ler o sensor de preço {entity}. Até conseguir, o SEM calcula com a média dos últimos preços conhecidos, ou com o seu preço fixo. Entretanto, o sensor de preço do SEM não mostra nenhum valor. Verifique se {entity} tem um valor, ou escolha outro sensor em Sistema → Como pago."
+    },
+    "export_price_not_read": {
+      "title": "O SEM não consegue ler o seu preço de exportação",
+      "description": "O SEM não consegue ler o sensor do preço de exportação {entity}. Até conseguir, o SEM calcula com o seu preço de exportação fixo e o sensor do preço de exportação do SEM não mostra nenhum valor. Verifique se {entity} tem um valor, ou escolha outro sensor em Sistema → Como pago."
+    },
+    "import_price_no_sensor": {
+      "title": "O SEM não tem sensor de preço",
+      "description": "A sua tarifa segue um sensor de preço, mas o SEM não encontrou nenhum. Até ter um, o SEM calcula com o seu preço fixo e o sensor de preço do SEM não mostra nenhum valor. Escolha um sensor de preço em Sistema → Como pago."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "O painel de Energia usa outro preço",
+      "description": "O painel de Energia do Home Assistant calcula a eletricidade da rede a {dashboard} {currency}/kWh. O SEM usa {sem} {currency}/kWh. Por isso os dois mostram custos diferentes. Escreva o mesmo preço nos dois: no SEM em Sistema → Como pago, no Home Assistant nas definições do painel de Energia."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "O painel de Energia usa outro preço de exportação",
+      "description": "O painel de Energia do Home Assistant paga {dashboard} {currency}/kWh pela eletricidade exportada. O SEM usa {sem} {currency}/kWh. Por isso os dois mostram ganhos diferentes. Escreva o mesmo preço nos dois: no SEM em Sistema → Como pago, no Home Assistant nas definições do painel de Energia."
+    },
     "battery_hold_would_charge": {
       "title": "O SEM não retém a bateria: ela carregaria da rede",
       "description": "O SEM retém a bateria com {hold_entity}. Nesse modo o inversor também carrega a bateria da rede se a fonte de carga {entity_id} o permitir; mostra “{state}”. O SEM não encontrou aí nenhuma opção seguramente sem rede, por isso não retém. Ponha {entity_id} numa opção que nunca carregue da rede, ou desligue Casa como destino da bateria."

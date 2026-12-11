@@ -2172,6 +2172,26 @@
       "title": "Én måler med to priser: {meter}",
       "description": "Enhederne {devices} deler måleren {meter}, men har forskellige priser. En måler har én pris, så SEM bruger prisen for {used} til dem alle. Giv dem alle samme pris under Enhedens tarif."
     },
+    "import_price_not_read": {
+      "title": "SEM kan ikke læse din elpris",
+      "description": "SEM kan ikke læse prissensoren {entity}. Indtil det lykkes, regner SEM med gennemsnittet af de seneste kendte priser eller med din faste pris. SEM's egen prissensor viser ingen værdi imens. Tjek, at {entity} har en værdi, eller vælg en anden sensor under System → Hvordan jeg betaler."
+    },
+    "export_price_not_read": {
+      "title": "SEM kan ikke læse din eksportpris",
+      "description": "SEM kan ikke læse sensoren for eksportprisen {entity}. Indtil det lykkes, regner SEM med din faste eksportpris, og SEM's sensor for eksportprisen viser ingen værdi. Tjek, at {entity} har en værdi, eller vælg en anden sensor under System → Hvordan jeg betaler."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM har ingen prissensor",
+      "description": "Din tarif følger en prissensor, men SEM har ikke fundet nogen. Indtil der er en, regner SEM med din faste pris, og SEM's egen prissensor viser ingen værdi. Vælg en prissensor under System → Hvordan jeg betaler."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Energioversigten bruger en anden pris",
+      "description": "Home Assistants energioversigt regner strøm fra nettet til {dashboard} {currency}/kWh. SEM bruger {sem} {currency}/kWh. Derfor viser de to forskellige omkostninger. Skriv den samme pris begge steder: i SEM under System → Hvordan jeg betaler, i Home Assistant i energioversigtens indstillinger."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Energioversigten bruger en anden eksportpris",
+      "description": "Home Assistants energioversigt betaler {dashboard} {currency}/kWh for eksporteret strøm. SEM bruger {sem} {currency}/kWh. Derfor viser de to forskellige indtægter. Skriv den samme pris begge steder: i SEM under System → Hvordan jeg betaler, i Home Assistant i energioversigtens indstillinger."
+    },
     "battery_hold_would_charge": {
       "title": "SEM holder ikke batteriet: det ville lade fra nettet",
       "description": "SEM holder batteriet med {hold_entity}. I den tilstand lader inverteren også batteriet fra nettet, hvis ladekilden {entity_id} tillader det; den viser “{state}”. SEM fandt ingen mulighed der, der sikkert ikke bruger nettet, så det holder ikke. Sæt {entity_id} til en mulighed, der aldrig lader fra nettet, eller slå Huset som batteriaftager fra."

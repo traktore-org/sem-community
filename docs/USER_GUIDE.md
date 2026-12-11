@@ -659,7 +659,7 @@ SEM and HA's Energy Dashboard show the same money when both use the same price. 
 | A bare market price with markup, tax or VAT set in SEM | Use SEM's sensors. Only they hold the full price. |
 | A **Feed-in fee** set in SEM | Use SEM's export sensor. The fee is already taken off. |
 
-SEM's sensors are optional. SEM does not read prices from the Energy Dashboard.
+SEM's sensors are optional. SEM does not read prices from the Energy Dashboard. When both hold a typed price and the two differ, a Repair tells you.
 
 To use SEM's sensors:
 

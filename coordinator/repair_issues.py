@@ -252,6 +252,13 @@ _DOCS_ANCHORS = {
     "battery_hold_would_charge": "holding-the-battery-would-charge-it-from-the-grid",
     # (#1417) devices that share one meter carry different prices
     "shared_meter_two_prices": "one-meter-shows-two-prices",
+    # (#1487) the price SEM counts with is a stand-in
+    "import_price_not_read": "sem-cannot-read-your-price",
+    "export_price_not_read": "sem-cannot-read-your-price",
+    "import_price_no_sensor": "sem-cannot-read-your-price",
+    # (#1487) HA's Energy Dashboard and SEM hold two different typed prices
+    "energy_dashboard_import_price_differs": "the-energy-dashboard-uses-another-price",
+    "energy_dashboard_export_price_differs": "the-energy-dashboard-uses-another-price",
     # (#1369) the tank draws power but does not warm
     "heater_no_rise": "the-hot-water-tank-draws-power-but-does-not-warm",
     # (#1369) the user's stop sits below the Legionella target
@@ -2266,6 +2273,74 @@ def clear_legionella_below_stop(hass: HomeAssistant, tank_id: str) -> None:
         ir.async_delete_issue(hass, DOMAIN, _legionella_stop_issue_id(tank_id))
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete failed for legionella stop %s: %s", tank_id, e)
+
+
+def _price_number(value: float) -> str:
+    """A price as a person types it: 0.36, 0.075, 0.1631."""
+    return f"{float(value):.4f}".rstrip("0").rstrip(".")
+
+
+def raise_price_not_read(hass: HomeAssistant, side: str, *, entity: str) -> None:
+    """(#1487) SEM cannot read the ``import`` / ``export`` price it was told
+    to read, and counts with a stand-in. Its own price sensor shows no value
+    meanwhile, so HA's Energy Dashboard waits. This says why. With no
+    ``entity`` (a tariff that follows a sensor, and none was found) the
+    text says that instead of naming one."""
+    import_key = "import_price_not_read"
+    export_key = "export_price_not_read"
+    none_key = "import_price_no_sensor"
+    key = import_key if side == "import" else export_key
+    text_key = none_key if side == "import" and not entity else key
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=key,
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=text_key,
+            learn_more_url=next_step_url("docs", key, **_versions(hass)),
+            translation_placeholders=(
+                {"entity": str(entity)} if text_key != none_key else None),
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create (%s): %s", key, e)
+
+
+def clear_price_not_read(hass: HomeAssistant, side: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, f"{side}_price_not_read")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def raise_dashboard_price_differs(hass: HomeAssistant, side: str, *,
+                                  dashboard: float, sem: float,
+                                  currency: str) -> None:
+    """(#1487) HA's Energy Dashboard and SEM each hold a typed price for the
+    ``import`` / ``export`` side, and the two are not the same. Their money
+    can never agree until one is corrected."""
+    import_key = "energy_dashboard_import_price_differs"
+    export_key = "energy_dashboard_export_price_differs"
+    key = import_key if side == "import" else export_key
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=key,
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=key,
+            learn_more_url=next_step_url("docs", key, **_versions(hass)),
+            translation_placeholders={
+                "dashboard": _price_number(dashboard), "sem": _price_number(sem),
+                "currency": str(currency or "")},
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create (%s): %s", key, e)
+
+
+def clear_dashboard_price_differs(hass: HomeAssistant, side: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, f"energy_dashboard_{side}_price_differs")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _shared_meter_issue_id(meter: str) -> str:

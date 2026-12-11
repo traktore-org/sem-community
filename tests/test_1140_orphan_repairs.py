@@ -59,6 +59,14 @@ def _ids(hass):
 #: Every Repair keyed on one thing (an entity, a device, a contact) → what
 #: clears it once that thing leaves SEM. A new keyed Repair must answer.
 KEYED = {
+    "raise_price_not_read":
+        "#1487: keyed on the side (import or export), never on an entity. "
+        "The price checks clear it when the price is read again, and on "
+        "their first look after a reload; non-persistent, a restart drops it",
+    "raise_dashboard_price_differs":
+        "#1487: keyed on the side (import or export). The price checks clear "
+        "it when the two prices agree or one side no longer holds a typed "
+        "price, and on their first look after a reload; non-persistent",
     "raise_shared_meter_two_prices":
         "#1417: the coordinator clears it when the meter's devices agree or "
         "it is no longer shared; the Repair is non-persistent, a restart drops it",

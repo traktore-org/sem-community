@@ -2172,6 +2172,26 @@
       "title": "Jeden elektroměr se dvěma cenami: {meter}",
       "description": "Zařízení {devices} sdílejí elektroměr {meter}, ale mají různé ceny. Elektroměr má jednu cenu, proto SEM používá cenu {used} pro všechna. Nastavte všem stejnou cenu v Tarifu zařízení."
     },
+    "import_price_not_read": {
+      "title": "SEM nemůže přečíst vaši cenu elektřiny",
+      "description": "SEM nemůže přečíst senzor ceny {entity}. Do té doby SEM počítá s průměrem posledních známých cen, nebo s vaší pevnou cenou. Vlastní senzor ceny SEM mezitím neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+    },
+    "export_price_not_read": {
+      "title": "SEM nemůže přečíst vaši výkupní cenu",
+      "description": "SEM nemůže přečíst senzor výkupní ceny {entity}. Do té doby SEM počítá s vaší pevnou výkupní cenou a senzor výkupní ceny SEM neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM nemá senzor ceny",
+      "description": "Váš tarif se řídí senzorem ceny, ale SEM žádný nenašel. Do té doby SEM počítá s vaší pevnou cenou a vlastní senzor ceny SEM neukazuje žádnou hodnotu. Vyberte senzor ceny v Systém → Jak platím."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Panel Energie používá jinou cenu",
+      "description": "Panel Energie v Home Assistantu počítá elektřinu ze sítě za {dashboard} {currency}/kWh. SEM používá {sem} {currency}/kWh. Proto oba ukazují jiné náklady. Zadejte do obou stejnou cenu: v SEM v Systém → Jak platím, v Home Assistantu v nastavení panelu Energie."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Panel Energie používá jinou výkupní cenu",
+      "description": "Panel Energie v Home Assistantu platí {dashboard} {currency}/kWh za elektřinu dodanou do sítě. SEM používá {sem} {currency}/kWh. Proto oba ukazují jiné výnosy. Zadejte do obou stejnou cenu: v SEM v Systém → Jak platím, v Home Assistantu v nastavení panelu Energie."
+    },
     "battery_hold_would_charge": {
       "title": "SEM nedrží baterii: nabíjela by se ze sítě",
       "description": "SEM drží baterii pomocí {hold_entity}. V tomto režimu střídač nabíjí baterii i ze sítě, pokud to zdroj nabíjení {entity_id} dovolí; ukazuje „{state}“. SEM tam nenašel volbu jistě bez sítě, proto nedrží. Nastavte {entity_id} na volbu, která nikdy nenabíjí ze sítě, nebo vypněte Dům jako odběratel baterie."
