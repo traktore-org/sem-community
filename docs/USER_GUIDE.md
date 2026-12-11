@@ -659,6 +659,7 @@ The price follows your tariff: day and night rates, or a dynamic price that chan
 
 - Months before the change keep the old price in the Energy Dashboard.
 - A device with its **Own tariff** is counted at the house price there. SEM counts it at its own price.
+- While SEM cannot read your dynamic price, the price sensor keeps the last price for 3 minutes, then shows no value. The Energy Dashboard waits and counts with the next price.
 
 SEM's year also covers the months before SEM ran. At each start, SEM raises its year where months are missing:
 

@@ -445,6 +445,13 @@ class TariffProvider(ABC):
         data.value_layer_on = self.value_settings.configured
         return data
 
+    def current_rate_is_read(self, side: str) -> bool:
+        """(#1487) Is the current ``import`` / ``export`` rate a price that
+        was read or set by the user, not a stand-in? A fixed or calendar
+        tariff always is. HA's Energy dashboard counts money with the price
+        sensors, so a stand-in must not look like a price there."""
+        return True
+
     @abstractmethod
     def get_current_import_rate(self) -> float:
         """Get current import price per kWh."""
@@ -1330,6 +1337,25 @@ class DynamicTariffProvider(TariffProvider):
             self._last_price_source = "cache"
             return cached
         return self._fallback_import_rate()
+
+    def current_rate_is_read(self, side: str) -> bool:
+        """(#1487) False while the rate is a stand-in: the import price when
+        neither the price entity nor a stored slot for this hour could be
+        read (``_last_price_source``), the export price when a feed-in
+        entity is set and cannot be read. A stored slot is the real price
+        of this hour; a fixed export rate is the user's own."""
+        if side == "export":
+            feedin = getattr(self, "_feedin_entity", None)
+            if not feedin:
+                return True
+            state = self.hass.states.get(feedin)
+            if not state or state.state in ("unknown", "unavailable"):
+                return False
+            try:
+                return math.isfinite(finite_float(state.state))
+            except (ValueError, TypeError):
+                return False
+        return getattr(self, "_last_price_source", "fallback") != "fallback"
 
     def _fallback_import_rate(self) -> float:
         """Best price guess without entity state or a current slot.

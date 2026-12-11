@@ -17,7 +17,7 @@
 import { tariffKind } from '../util/price-level.js';
 import { SEMNextBase, html, svg, nothing, nextCss, NEXT_COLORS as C } from '../base/sem-next-base.js';
 import { semDefineCard, semDiscoverPVStrings } from '../base/sem-shared.js';
-import { splitParts } from '../util/next-split.js';
+import { splitParts, fitPairs } from '../util/next-split.js';
 import { bucketsFor, fetchSeries, fetchPeriodFor, bucketValues, stackModel, lineModel, sunCurve } from '../util/next-history.js';
 import { zonedDate, zonedYmd } from '../util/time-zone.js';
 import { monthTotals, rowsForMonth, sessionRowView, shiftMonth, sessionMonth } from '../util/sessions.js';
@@ -345,7 +345,9 @@ class SEMNextInsightsCard extends SEMNextBase {
     }
     _flowsCard() {
         const rows = SINKS.map(([sink, icon, key, srcs]) => {
-            const parts = srcs.map((s) => [s, this._flowValue(s, sink)]).filter(([, v]) => v !== null);
+            const raw = srcs.map((s) => [s, this._flowValue(s, sink)]).filter(([, v]) => v !== null);
+            // (#1487) the house row is the figure "House by source" shows above it: one number on the tab
+            const parts = sink === 'home' ? fitPairs(raw, this._pt('house'), 1) : raw;
             const total = parts.reduce((a, [, v]) => a + Math.max(0, v), 0);
             return parts.length ? { sink, icon, key, parts, total } : null;
         }).filter(Boolean);
