@@ -21,6 +21,7 @@ from ..power_control import async_write_power_setpoint_verbose
 from .base import BatteryControlAdapter
 
 from ...utils.log_gate import log_on_change
+from ...utils.device_fields import device_only_field
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -187,14 +188,14 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             batt_id = str(getattr(self, "_inverter_device_id", "") or "")
             if batt_id:
                 batt = reg.async_get(batt_id)
-                via = getattr(batt, "via_device_id", None) if batt else None
+                via = device_only_field(batt, "via_device_id")
                 if via and _huawei_identifiers(reg.async_get(via)):
                     return via
             for dev in _huawei_solar_devices(self._hass, reg):
                 idents = _huawei_identifiers(dev)
                 if not idents or any("/" in i for i in idents):
                     continue
-                if getattr(dev, "via_device_id", None) is None:
+                if device_only_field(dev, "via_device_id") is None:
                     return dev.id
         except Exception as err:  # noqa: BLE001
             # (#1026, class 48) The old body read `reg.devices` and let the
