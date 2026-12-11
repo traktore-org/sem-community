@@ -3044,6 +3044,9 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         "tariff_current_import_rate",
         "tariff_current_export_rate",
     })
+    #: (#1487) which side of the tariff each price sensor shows
+    RATE_SIDE = {"tariff_current_import_rate": "import",
+                 "tariff_current_export_rate": "export"}
 
     # Diagnostic sensors (system status, not primary measurements)
     DIAGNOSTIC_SENSORS = {
@@ -3329,6 +3332,16 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                     "offline": "Offline"
                 }
                 value = grid_status_map.get(value, value.capitalize() if isinstance(value, str) else value)
+
+            # (#1487) A price SEM could not read is not a price. The last
+            # real one is held for the dark-read grace, then the sensor goes
+            # dark, and HA's Energy dashboard waits for the next real price.
+            elif self.entity_description.key in self.RATE_SIDE:
+                _read = getattr(getattr(self.coordinator, "_tariff_provider", None),
+                                "current_rate_is_read", None)
+                if callable(_read) and _read(
+                        self.RATE_SIDE[self.entity_description.key]) is False:
+                    value = None
 
             # (#1191) No second formula for ``self_consumption_rate`` here:
             # the cycle always publishes it. A live-watt copy took the whole
