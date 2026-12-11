@@ -505,20 +505,15 @@ def _year_from_months(
     own: Dict[int, float],
     live: float,
     before: Any,
-    *,
-    strict: bool,
-) -> Optional[float]:
+) -> float:
     """(#1486) A year's total from its months, January to ``month``.
 
     ``first`` is the first month of SEM's year rows (None: not known). A
     month of SEM's year counts what SEM measured (``own``); the month now
     counts the live month row, or its record if that is higher. A month
     before ``first`` counts ``before(month)``: what the Energy dashboard
-    measured. When ``first`` is not known, every month SEM has no record
-    of counts ``before`` too.
-
-    A month of SEM's year with no record: ``strict`` gives None (the total
-    cannot be known), else ``before`` stands in for it.
+    measured. So does a month SEM has no record of (SEM was off, or its
+    month sensor is younger than its year row): the meter stands in.
     """
     total = 0.0
     for m in range(1, month + 1):
@@ -527,8 +522,6 @@ def _year_from_months(
             total += max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
         elif mine and m in own:
             total += float(own[m] or 0.0)
-        elif mine and first is not None and strict:
-            return None
         else:
             total += float(before(m) or 0.0)
     return total
@@ -2660,8 +2653,8 @@ class EnergyCalculator:
             total = _year_from_months(
                 now.month, first, rec_months,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
-                _before, strict=False)
-            seeded[category] = round(total or 0.0, 4)
+                _before)
+            seeded[category] = round(total, 4)
             self._yearly_cost_accumulators[f"{category}_{year_key}"] = seeded[category]
         self._yearly_cost_seeded = True
         _LOGGER.info(
@@ -2830,12 +2823,8 @@ class EnergyCalculator:
         self, year_key: str, month: int, month_key: str, months: Dict[str, Any],
     ) -> Set[str]:
         """(#1486) Lift each kWh row of the year to its months. The rows it
-        lifted, by category.
-
-        A row is left alone when a month of SEM's year has no record of it
-        (its month sensor began later, or the recorder skips it): its total
-        cannot be known, and a total too low would not lift anyway. Home is
-        the balance of the Energy dashboard's months less the car's counter.
+        lifted, by category. Home is the balance of the Energy dashboard's
+        months less the car's counter.
         """
         first = months.get("first")
         sem = months.get("sem_kwh") or {}
@@ -2870,9 +2859,7 @@ class EnergyCalculator:
             target = _year_from_months(
                 month, first, sem.get(category) or {},
                 self._monthly_accumulators.get(f"{category}_{month_key}", 0.0),
-                before, strict=True)
-            if target is None:
-                continue
+                before)
             key = f"{category}_{year_key}"
             current = float(self._yearly_accumulators.get(key, 0.0) or 0.0)
             if current < target - _YEARLY_KWH_FLOOR_TOLERANCE:
@@ -2926,9 +2913,7 @@ class EnergyCalculator:
             target = _year_from_months(
                 month, first, own,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
-                _before, strict=True)
-            if target is None:
-                continue
+                _before)
             key = f"{category}_{year_key}"
             current = float(ca.get(key, 0.0) or 0.0)
             if current < target - _YEARLY_COST_FLOOR_TOLERANCE:

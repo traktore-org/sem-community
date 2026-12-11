@@ -228,9 +228,9 @@ class TestTheYearGetsItsMonths:
 
         assert calc._yearly_accumulators[f"grid_import_{YEAR}"] == year
 
-    async def test_a_row_whose_month_sensor_began_later_is_left_alone(self, env):
-        """The EV month sensor came in July: April to June of SEM's year
-        have no record, so the EV year cannot be known and is not moved."""
+    async def test_a_row_whose_month_sensor_began_later_takes_the_meter(self, env):
+        """The EV month sensor came in July: April to June of SEM's year have
+        no record of it, so the charger's meter stands in for them too."""
         _prod(env)
         env["registry"]["sem_monthly_ev_consumption_energy"] = "sensor.sem_monthly_ev"
         env["stats"]["sensor.sem_monthly_ev"] = _state_rows({7: 200.0, 8: 90.0})
@@ -238,14 +238,13 @@ class TestTheYearGetsItsMonths:
         ed = _ed()
         ed.ev_energy = "sensor.keba_total"
         calc = _prod_calc()
-        calc._yearly_accumulators[f"ev_{YEAR}"] = 700.0
+        calc._yearly_accumulators[f"ev_{YEAR}"] = 740.0
         calc._monthly_accumulators[f"ev_{MONTH_KEY}"] = 90.0
 
         await calc.seed_yearly_from_statistics(MagicMock(), ed)
 
-        assert calc._yearly_accumulators[f"ev_{YEAR}"] == 700.0
-        # the import row beside it still gets its months
-        assert calc._yearly_accumulators[f"grid_import_{YEAR}"] > 2000
+        # Jan-Jun the meter (6 × 150), then SEM's July and the live August
+        assert calc._yearly_accumulators[f"ev_{YEAR}"] == pytest.approx(900.0 + 200 + 90)
 
     async def test_home_waits_for_every_part_of_its_balance(self, env):
         """Sun with no export counter would book what went out as the home's
@@ -404,14 +403,13 @@ class TestMonthHelpers:
         own = {1: 1.0, 3: 3.0, 4: 4.0}
         # SEM's year from March: Jan and Feb from the dashboard, even where
         # an older SEM kept its own record of January
-        assert _year_from_months(5, 3, own, 5.0, before, strict=True) == 42.0
-        # a month of SEM's year with no record: unknown when strict
-        assert _year_from_months(5, 2, own, 5.0, before, strict=True) is None
-        assert _year_from_months(5, 2, own, 5.0, before, strict=False) == 42.0
+        assert _year_from_months(5, 3, own, 5.0, before) == 42.0
+        # a month of SEM's year with no record: the dashboard stands in
+        assert _year_from_months(5, 2, own, 5.0, before) == 42.0
         # no first month known: SEM's own record where there is one
-        assert _year_from_months(5, None, own, 5.0, before, strict=True) == 33.0
+        assert _year_from_months(5, None, own, 5.0, before) == 33.0
         # the month now takes the higher of its live row and its record
-        assert _year_from_months(4, 3, own, 1.0, before, strict=True) == 37.0
+        assert _year_from_months(4, 3, own, 1.0, before) == 37.0
 
 
 class TestTheDashboardsMoneyIsFound:
