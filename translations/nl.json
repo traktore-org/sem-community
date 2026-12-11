@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM kan je stroomprijs niet lezen",
-      "description": "SEM kan de prijssensor {entity} niet lezen. Tot dat weer lukt, rekent SEM met {used} {currency}/kWh en toont SEM's eigen prijssensor geen waarde. Controleer of {entity} een waarde heeft, of kies een andere sensor onder Systeem → Hoe ik betaal."
+      "description": "SEM kan de prijssensor {entity} niet lezen. Tot dat weer lukt, rekent SEM met het gemiddelde van de laatst bekende prijzen, of met je vaste prijs. SEM's eigen prijssensor toont zolang geen waarde. Controleer of {entity} een waarde heeft, of kies een andere sensor onder Systeem → Hoe ik betaal."
     },
     "export_price_not_read": {
       "title": "SEM kan je terugleverprijs niet lezen",
-      "description": "SEM kan de sensor voor de terugleverprijs {entity} niet lezen. Tot dat weer lukt, rekent SEM met je vaste terugleverprijs van {used} {currency}/kWh en toont SEM's sensor voor de terugleverprijs geen waarde. Controleer of {entity} een waarde heeft, of kies een andere sensor onder Systeem → Hoe ik betaal."
+      "description": "SEM kan de sensor voor de terugleverprijs {entity} niet lezen. Tot dat weer lukt, rekent SEM met je vaste terugleverprijs en toont SEM's sensor voor de terugleverprijs geen waarde. Controleer of {entity} een waarde heeft, of kies een andere sensor onder Systeem → Hoe ik betaal."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM heeft geen prijssensor",
+      "description": "Je tarief volgt een prijssensor, maar SEM heeft er geen gevonden. Tot er een is, rekent SEM met je vaste prijs en toont SEM's eigen prijssensor geen waarde. Kies een prijssensor onder Systeem → Hoe ik betaal."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Het Energiedashboard gebruikt een andere prijs",

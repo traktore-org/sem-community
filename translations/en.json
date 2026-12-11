@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM cannot read your electricity price",
-      "description": "SEM cannot read the price sensor {entity}. Until it can, SEM counts with {used} {currency}/kWh, and SEM's own price sensor shows no value. Check that {entity} has a value, or pick another sensor under System → How I pay."
+      "description": "SEM cannot read the price sensor {entity}. Until it can, SEM counts with the average of the last prices it knows, or with your fixed price. SEM's own price sensor shows no value meanwhile. Check that {entity} has a value, or pick another sensor under System → How I pay."
     },
     "export_price_not_read": {
       "title": "SEM cannot read your export price",
-      "description": "SEM cannot read the export price sensor {entity}. Until it can, SEM counts with your fixed export price of {used} {currency}/kWh, and SEM's export price sensor shows no value. Check that {entity} has a value, or pick another sensor under System → How I pay."
+      "description": "SEM cannot read the export price sensor {entity}. Until it can, SEM counts with your fixed export price, and SEM's export price sensor shows no value. Check that {entity} has a value, or pick another sensor under System → How I pay."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM has no price sensor",
+      "description": "Your tariff follows a price sensor, but SEM found none. Until it has one, SEM counts with your fixed price, and SEM's own price sensor shows no value. Pick a price sensor under System → How I pay."
     },
     "energy_dashboard_import_price_differs": {
       "title": "The Energy Dashboard uses another price",

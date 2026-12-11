@@ -46,17 +46,19 @@ def dashboard_fixed_price(entries: Optional[List[Dict[str, Any]]]) -> Optional[f
 def sem_fixed_price(provider: Any, side: str) -> Optional[float]:
     """SEM's one fixed price for this side: the number the user typed, as SEM
     counts with it. None when the price changes over the day, follows a
-    sensor, or a feed-in fee is taken off it (a fee can change over the
-    year, and a typed price in the dashboard could never follow)."""
+    sensor, or SEM adds to it or takes from it (markup, tax, a feed-in
+    fee): "type the same price in both" would not make the two agree."""
     try:
         if side == "import":
             if getattr(provider, "is_flat_import", None) is not True:
                 return None
-            return float(provider.get_current_import_rate())
-        if getattr(provider, "_feedin_entity", None):
-            return None
-        typed = float(provider.export_rate)
-        counted = float(provider.get_current_export_rate())
+            typed = float(provider.peak_rate)
+            counted = float(provider.get_current_import_rate())
+        else:
+            if getattr(provider, "_feedin_entity", None):
+                return None
+            typed = float(provider.export_rate)
+            counted = float(provider.get_current_export_rate())
     except (TypeError, ValueError, AttributeError):
         return None
     return counted if abs(counted - typed) < 1e-9 else None
@@ -80,36 +82,37 @@ class PriceChecks:
         self._last: Dict[str, Any] = {}
 
     def run(self, hass: Any, provider: Any, ed_config: Any, *, currency: str,
-            now_mono: float) -> None:
+            now_mono: float, dashboard_known: bool = True) -> None:
+        """``dashboard_known`` False: the Energy Dashboard could not be asked
+        this time, which is not "it has no price" — that check waits."""
         for side in SIDES:
-            self._not_read(hass, provider, side, currency, now_mono)
-            self._differs(hass, provider, ed_config, side, currency)
+            self._not_read(hass, provider, side, now_mono)
+            if dashboard_known:
+                self._differs(hass, provider, ed_config, side, currency)
 
-    def _not_read(self, hass, provider, side, currency, now_mono) -> None:
+    def _not_read(self, hass, provider, side, now_mono) -> None:
         key = f"not_read_{side}"
         read = getattr(provider, "current_rate_is_read", None)
         dark = callable(read) and read(side) is False
+        entity = getattr(provider, "_price_entity" if side == "import"
+                         else "_feedin_entity", None)
+        entity = entity if isinstance(entity, str) else ""
         if not dark:
             self._dark_since.pop(side, None)
             if key in self._raised or key not in self._last:
                 clear_price_not_read(hass, side)
                 self._raised.discard(key)
-            self._last[key] = False
+            self._last[key] = None
             return
-        self._last[key] = True
         since = self._dark_since.setdefault(side, now_mono)
-        if key in self._raised or now_mono - since < PRICE_DARK_REPAIR_S:
+        if now_mono - since < PRICE_DARK_REPAIR_S:
             return
-        try:
-            used = float(provider.get_current_import_rate() if side == "import"
-                         else provider.get_current_export_rate())
-        except (TypeError, ValueError, AttributeError):
+        # said once per sensor: the text names it, and a new name is news
+        if key in self._raised and self._last.get(key) == entity:
             return
-        entity = getattr(provider, "_price_entity" if side == "import"
-                         else "_feedin_entity", None)
-        raise_price_not_read(hass, side, entity=entity if isinstance(entity, str) else "",
-                             used=used, currency=currency)
+        raise_price_not_read(hass, side, entity=entity)
         self._raised.add(key)
+        self._last[key] = entity
 
     def _differs(self, hass, provider, ed_config, side, currency) -> None:
         key = f"differs_{side}"

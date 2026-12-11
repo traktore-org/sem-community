@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM ei voi lukea sähkön hintaasi",
-      "description": "SEM ei voi lukea hinta-anturia {entity}. Siihen asti SEM laskee hinnalla {used} {currency}/kWh, eikä SEMin oma hinta-anturi näytä arvoa. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+      "description": "SEM ei voi lukea hinta-anturia {entity}. Siihen asti SEM laskee viimeisten tunnettujen hintojen keskiarvolla tai kiinteällä hinnallasi. SEMin oma hinta-anturi ei näytä arvoa sinä aikana. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
     },
     "export_price_not_read": {
       "title": "SEM ei voi lukea myyntihintaasi",
-      "description": "SEM ei voi lukea myyntihinnan anturia {entity}. Siihen asti SEM laskee kiinteällä myyntihinnallasi {used} {currency}/kWh, eikä SEMin myyntihinnan anturi näytä arvoa. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+      "description": "SEM ei voi lukea myyntihinnan anturia {entity}. Siihen asti SEM laskee kiinteällä myyntihinnallasi, eikä SEMin myyntihinnan anturi näytä arvoa. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+    },
+    "import_price_no_sensor": {
+      "title": "SEMillä ei ole hinta-anturia",
+      "description": "Tariffisi seuraa hinta-anturia, mutta SEM ei löytänyt sellaista. Siihen asti SEM laskee kiinteällä hinnallasi, eikä SEMin oma hinta-anturi näytä arvoa. Valitse hinta-anturi kohdasta Järjestelmä → Miten maksan."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Energianäkymä käyttää eri hintaa",

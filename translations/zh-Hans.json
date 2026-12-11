@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM 无法读取您的电价",
-      "description": "SEM 无法读取电价传感器 {entity}。在此期间，SEM 按 {used} {currency}/kWh 计算，SEM 自己的电价传感器不显示数值。请检查 {entity} 是否有数值，或在 系统 → 我如何付费 中选择其他传感器。"
+      "description": "SEM 无法读取电价传感器 {entity}。在此期间，SEM 按最近已知电价的平均值或您的固定电价计算，SEM 自己的电价传感器不显示数值。请检查 {entity} 是否有数值，或在 系统 → 我如何付费 中选择其他传感器。"
     },
     "export_price_not_read": {
       "title": "SEM 无法读取您的上网电价",
-      "description": "SEM 无法读取上网电价传感器 {entity}。在此期间，SEM 按您的固定上网电价 {used} {currency}/kWh 计算，SEM 的上网电价传感器不显示数值。请检查 {entity} 是否有数值，或在 系统 → 我如何付费 中选择其他传感器。"
+      "description": "SEM 无法读取上网电价传感器 {entity}。在此期间，SEM 按您的固定上网电价计算，SEM 的上网电价传感器不显示数值。请检查 {entity} 是否有数值，或在 系统 → 我如何付费 中选择其他传感器。"
+    },
+    "import_price_no_sensor": {
+      "title": "SEM 没有电价传感器",
+      "description": "您的电价跟随电价传感器，但 SEM 没有找到。在此期间，SEM 按您的固定电价计算，SEM 自己的电价传感器不显示数值。请在 系统 → 我如何付费 中选择电价传感器。"
     },
     "energy_dashboard_import_price_differs": {
       "title": "能源面板使用了另一个电价",

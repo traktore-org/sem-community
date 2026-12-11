@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "O SEM não consegue ler o seu preço da eletricidade",
-      "description": "O SEM não consegue ler o sensor de preço {entity}. Até conseguir, o SEM calcula com {used} {currency}/kWh e o sensor de preço do SEM não mostra nenhum valor. Verifique se {entity} tem um valor, ou escolha outro sensor em Sistema → Como pago."
+      "description": "O SEM não consegue ler o sensor de preço {entity}. Até conseguir, o SEM calcula com a média dos últimos preços conhecidos, ou com o seu preço fixo. Entretanto, o sensor de preço do SEM não mostra nenhum valor. Verifique se {entity} tem um valor, ou escolha outro sensor em Sistema → Como pago."
     },
     "export_price_not_read": {
       "title": "O SEM não consegue ler o seu preço de exportação",
-      "description": "O SEM não consegue ler o sensor do preço de exportação {entity}. Até conseguir, o SEM calcula com o seu preço de exportação fixo de {used} {currency}/kWh e o sensor do preço de exportação do SEM não mostra nenhum valor. Verifique se {entity} tem um valor, ou escolha outro sensor em Sistema → Como pago."
+      "description": "O SEM não consegue ler o sensor do preço de exportação {entity}. Até conseguir, o SEM calcula com o seu preço de exportação fixo e o sensor do preço de exportação do SEM não mostra nenhum valor. Verifique se {entity} tem um valor, ou escolha outro sensor em Sistema → Como pago."
+    },
+    "import_price_no_sensor": {
+      "title": "O SEM não tem sensor de preço",
+      "description": "A sua tarifa segue um sensor de preço, mas o SEM não encontrou nenhum. Até ter um, o SEM calcula com o seu preço fixo e o sensor de preço do SEM não mostra nenhum valor. Escolha um sensor de preço em Sistema → Como pago."
     },
     "energy_dashboard_import_price_differs": {
       "title": "O painel de Energia usa outro preço",

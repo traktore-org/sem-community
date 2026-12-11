@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM kan ikke lese strømprisen din",
-      "description": "SEM kan ikke lese prissensoren {entity}. Inntil det går, regner SEM med {used} {currency}/kWh, og SEMs egen prissensor viser ingen verdi. Sjekk at {entity} har en verdi, eller velg en annen sensor under System → Hvordan jeg betaler."
+      "description": "SEM kan ikke lese prissensoren {entity}. Inntil det går, regner SEM med gjennomsnittet av de siste kjente prisene, eller med den faste prisen din. SEMs egen prissensor viser ingen verdi imens. Sjekk at {entity} har en verdi, eller velg en annen sensor under System → Hvordan jeg betaler."
     },
     "export_price_not_read": {
       "title": "SEM kan ikke lese eksportprisen din",
-      "description": "SEM kan ikke lese sensoren for eksportprisen {entity}. Inntil det går, regner SEM med den faste eksportprisen din på {used} {currency}/kWh, og SEMs sensor for eksportprisen viser ingen verdi. Sjekk at {entity} har en verdi, eller velg en annen sensor under System → Hvordan jeg betaler."
+      "description": "SEM kan ikke lese sensoren for eksportprisen {entity}. Inntil det går, regner SEM med den faste eksportprisen din, og SEMs sensor for eksportprisen viser ingen verdi. Sjekk at {entity} har en verdi, eller velg en annen sensor under System → Hvordan jeg betaler."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM har ingen prissensor",
+      "description": "Tariffen din følger en prissensor, men SEM fant ingen. Inntil det finnes en, regner SEM med den faste prisen din, og SEMs egen prissensor viser ingen verdi. Velg en prissensor under System → Hvordan jeg betaler."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Energioversikten bruker en annen pris",

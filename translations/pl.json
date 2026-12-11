@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM nie może odczytać ceny prądu",
-      "description": "SEM nie może odczytać czujnika ceny {entity}. Do tego czasu SEM liczy po {used} {currency}/kWh, a własny czujnik ceny SEM nie pokazuje wartości. Sprawdź, czy {entity} ma wartość, albo wybierz inny czujnik w System → Jak płacę."
+      "description": "SEM nie może odczytać czujnika ceny {entity}. Do tego czasu SEM liczy po średniej z ostatnich znanych cen albo po twojej stałej cenie. Własny czujnik ceny SEM nie pokazuje w tym czasie wartości. Sprawdź, czy {entity} ma wartość, albo wybierz inny czujnik w System → Jak płacę."
     },
     "export_price_not_read": {
       "title": "SEM nie może odczytać ceny sprzedaży",
-      "description": "SEM nie może odczytać czujnika ceny sprzedaży {entity}. Do tego czasu SEM liczy po twojej stałej cenie sprzedaży {used} {currency}/kWh, a czujnik ceny sprzedaży SEM nie pokazuje wartości. Sprawdź, czy {entity} ma wartość, albo wybierz inny czujnik w System → Jak płacę."
+      "description": "SEM nie może odczytać czujnika ceny sprzedaży {entity}. Do tego czasu SEM liczy po twojej stałej cenie sprzedaży, a czujnik ceny sprzedaży SEM nie pokazuje wartości. Sprawdź, czy {entity} ma wartość, albo wybierz inny czujnik w System → Jak płacę."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM nie ma czujnika ceny",
+      "description": "Twoja taryfa korzysta z czujnika ceny, ale SEM żadnego nie znalazł. Do tego czasu SEM liczy po twojej stałej cenie, a własny czujnik ceny SEM nie pokazuje wartości. Wybierz czujnik ceny w System → Jak płacę."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Panel Energia używa innej ceny",

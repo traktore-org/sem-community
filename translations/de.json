@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM kann deinen Strompreis nicht lesen",
-      "description": "SEM kann den Preissensor {entity} nicht lesen. Bis das wieder geht, rechnet SEM mit {used} {currency}/kWh, und SEMs eigener Preissensor zeigt keinen Wert. Prüfe, ob {entity} einen Wert hat, oder wähle unter System → Wie ich zahle einen anderen Sensor."
+      "description": "SEM kann den Preissensor {entity} nicht lesen. Bis das wieder geht, rechnet SEM mit dem Durchschnitt der letzten bekannten Preise oder mit deinem festen Preis. SEMs eigener Preissensor zeigt so lange keinen Wert. Prüfe, ob {entity} einen Wert hat, oder wähle unter System → Wie ich zahle einen anderen Sensor."
     },
     "export_price_not_read": {
       "title": "SEM kann deinen Einspeisepreis nicht lesen",
-      "description": "SEM kann den Sensor für den Einspeisepreis {entity} nicht lesen. Bis das wieder geht, rechnet SEM mit deinem festen Einspeisepreis von {used} {currency}/kWh, und SEMs Sensor für den Einspeisepreis zeigt keinen Wert. Prüfe, ob {entity} einen Wert hat, oder wähle unter System → Wie ich zahle einen anderen Sensor."
+      "description": "SEM kann den Sensor für den Einspeisepreis {entity} nicht lesen. Bis das wieder geht, rechnet SEM mit deinem festen Einspeisepreis, und SEMs Sensor für den Einspeisepreis zeigt keinen Wert. Prüfe, ob {entity} einen Wert hat, oder wähle unter System → Wie ich zahle einen anderen Sensor."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM hat keinen Preissensor",
+      "description": "Dein Tarif folgt einem Preissensor, aber SEM hat keinen gefunden. Bis es einen gibt, rechnet SEM mit deinem festen Preis, und SEMs eigener Preissensor zeigt keinen Wert. Wähle unter System → Wie ich zahle einen Preissensor."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Das Energie-Dashboard nutzt einen anderen Preis",

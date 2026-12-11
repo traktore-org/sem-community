@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM non riesce a leggere il prezzo dell'elettricità",
-      "description": "SEM non riesce a leggere il sensore del prezzo {entity}. Finché non ci riesce, SEM calcola con {used} {currency}/kWh e il sensore del prezzo di SEM non mostra alcun valore. Controlla che {entity} abbia un valore, oppure scegli un altro sensore in Sistema → Come pago."
+      "description": "SEM non riesce a leggere il sensore del prezzo {entity}. Finché non ci riesce, SEM calcola con la media degli ultimi prezzi noti, oppure con il tuo prezzo fisso. Nel frattempo il sensore del prezzo di SEM non mostra alcun valore. Controlla che {entity} abbia un valore, oppure scegli un altro sensore in Sistema → Come pago."
     },
     "export_price_not_read": {
       "title": "SEM non riesce a leggere il prezzo di immissione",
-      "description": "SEM non riesce a leggere il sensore del prezzo di immissione {entity}. Finché non ci riesce, SEM calcola con il tuo prezzo di immissione fisso di {used} {currency}/kWh e il sensore del prezzo di immissione di SEM non mostra alcun valore. Controlla che {entity} abbia un valore, oppure scegli un altro sensore in Sistema → Come pago."
+      "description": "SEM non riesce a leggere il sensore del prezzo di immissione {entity}. Finché non ci riesce, SEM calcola con il tuo prezzo di immissione fisso e il sensore del prezzo di immissione di SEM non mostra alcun valore. Controlla che {entity} abbia un valore, oppure scegli un altro sensore in Sistema → Come pago."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM non ha un sensore del prezzo",
+      "description": "La tua tariffa segue un sensore del prezzo, ma SEM non ne ha trovato nessuno. Finché non ne ha uno, SEM calcola con il tuo prezzo fisso e il sensore del prezzo di SEM non mostra alcun valore. Scegli un sensore del prezzo in Sistema → Come pago."
     },
     "energy_dashboard_import_price_differs": {
       "title": "La dashboard Energia usa un altro prezzo",

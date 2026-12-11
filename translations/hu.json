@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "A SEM nem tudja olvasni az áram árát",
-      "description": "A SEM nem tudja olvasni a(z) {entity} árérzékelőt. Amíg ez nem sikerül, a SEM {used} {currency}/kWh árral számol, és a SEM saját árérzékelője nem mutat értéket. Ellenőrizd, hogy a(z) {entity} érzékelőnek van-e értéke, vagy válassz másik érzékelőt itt: Rendszer → Hogyan fizetek."
+      "description": "A SEM nem tudja olvasni a(z) {entity} árérzékelőt. Amíg ez nem sikerül, a SEM az utolsó ismert árak átlagával vagy a rögzített áraddal számol. A SEM saját árérzékelője közben nem mutat értéket. Ellenőrizd, hogy a(z) {entity} érzékelőnek van-e értéke, vagy válassz másik érzékelőt itt: Rendszer → Hogyan fizetek."
     },
     "export_price_not_read": {
       "title": "A SEM nem tudja olvasni az átvételi árat",
-      "description": "A SEM nem tudja olvasni a(z) {entity} átvételi ár érzékelőt. Amíg ez nem sikerül, a SEM a rögzített átvételi áraddal, {used} {currency}/kWh-val számol, és a SEM átvételi ár érzékelője nem mutat értéket. Ellenőrizd, hogy a(z) {entity} érzékelőnek van-e értéke, vagy válassz másik érzékelőt itt: Rendszer → Hogyan fizetek."
+      "description": "A SEM nem tudja olvasni a(z) {entity} átvételi ár érzékelőt. Amíg ez nem sikerül, a SEM a rögzített átvételi áraddal számol, és a SEM átvételi ár érzékelője nem mutat értéket. Ellenőrizd, hogy a(z) {entity} érzékelőnek van-e értéke, vagy válassz másik érzékelőt itt: Rendszer → Hogyan fizetek."
+    },
+    "import_price_no_sensor": {
+      "title": "A SEM-nek nincs árérzékelője",
+      "description": "A tarifád egy árérzékelőt követ, de a SEM nem talált ilyet. Amíg nincs, a SEM a rögzített áraddal számol, és a SEM saját árérzékelője nem mutat értéket. Válassz árérzékelőt itt: Rendszer → Hogyan fizetek."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Az Energia irányítópult más árat használ",

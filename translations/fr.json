@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM ne peut pas lire votre prix de l'électricité",
-      "description": "SEM ne peut pas lire le capteur de prix {entity}. En attendant, SEM compte avec {used} {currency}/kWh, et le capteur de prix de SEM n'affiche aucune valeur. Vérifiez que {entity} a une valeur, ou choisissez un autre capteur sous Système → Comment je paie."
+      "description": "SEM ne peut pas lire le capteur de prix {entity}. En attendant, SEM compte avec la moyenne des derniers prix connus, ou avec votre prix fixe. Le capteur de prix de SEM n'affiche aucune valeur pendant ce temps. Vérifiez que {entity} a une valeur, ou choisissez un autre capteur sous Système → Comment je paie."
     },
     "export_price_not_read": {
       "title": "SEM ne peut pas lire votre prix d'injection",
-      "description": "SEM ne peut pas lire le capteur de prix d'injection {entity}. En attendant, SEM compte avec votre prix d'injection fixe de {used} {currency}/kWh, et le capteur de prix d'injection de SEM n'affiche aucune valeur. Vérifiez que {entity} a une valeur, ou choisissez un autre capteur sous Système → Comment je paie."
+      "description": "SEM ne peut pas lire le capteur de prix d'injection {entity}. En attendant, SEM compte avec votre prix d'injection fixe, et le capteur de prix d'injection de SEM n'affiche aucune valeur. Vérifiez que {entity} a une valeur, ou choisissez un autre capteur sous Système → Comment je paie."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM n'a pas de capteur de prix",
+      "description": "Votre tarif suit un capteur de prix, mais SEM n'en a trouvé aucun. En attendant, SEM compte avec votre prix fixe, et le capteur de prix de SEM n'affiche aucune valeur. Choisissez un capteur de prix sous Système → Comment je paie."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Le tableau de bord Énergie utilise un autre prix",

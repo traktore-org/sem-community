@@ -255,6 +255,7 @@ _DOCS_ANCHORS = {
     # (#1487) the price SEM counts with is a stand-in
     "import_price_not_read": "sem-cannot-read-your-price",
     "export_price_not_read": "sem-cannot-read-your-price",
+    "import_price_no_sensor": "sem-cannot-read-your-price",
     # (#1487) HA's Energy Dashboard and SEM hold two different typed prices
     "energy_dashboard_import_price_differs": "the-energy-dashboard-uses-another-price",
     "energy_dashboard_export_price_differs": "the-energy-dashboard-uses-another-price",
@@ -2279,24 +2280,26 @@ def _price_number(value: float) -> str:
     return f"{float(value):.4f}".rstrip("0").rstrip(".")
 
 
-def raise_price_not_read(hass: HomeAssistant, side: str, *, entity: str,
-                         used: float, currency: str) -> None:
+def raise_price_not_read(hass: HomeAssistant, side: str, *, entity: str) -> None:
     """(#1487) SEM cannot read the ``import`` / ``export`` price it was told
     to read, and counts with a stand-in. Its own price sensor shows no value
-    meanwhile, so HA's Energy Dashboard waits. This says why."""
+    meanwhile, so HA's Energy Dashboard waits. This says why. With no
+    ``entity`` (a tariff that follows a sensor, and none was found) the
+    text says that instead of naming one."""
     import_key = "import_price_not_read"
     export_key = "export_price_not_read"
+    none_key = "import_price_no_sensor"
     key = import_key if side == "import" else export_key
+    text_key = none_key if side == "import" and not entity else key
     try:
         ir.async_create_issue(
             hass, domain=DOMAIN, issue_id=key,
             is_fixable=False, is_persistent=False,
             severity=ir.IssueSeverity.WARNING,
-            translation_key=key,
+            translation_key=text_key,
             learn_more_url=next_step_url("docs", key, **_versions(hass)),
-            translation_placeholders={
-                "entity": str(entity or "-"), "used": _price_number(used),
-                "currency": str(currency or "")},
+            translation_placeholders=(
+                {"entity": str(entity)} if text_key != none_key else None),
         )
     except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
         _LOGGER.debug("issue_registry.create (%s): %s", key, e)

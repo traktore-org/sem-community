@@ -62,6 +62,7 @@ DOCS_SIDE = {
     # (#1487) a price SEM cannot read, and two typed prices that differ:
     # both are the user's own settings, the docs say where
     "import_price_not_read", "export_price_not_read",
+    "import_price_no_sensor",
     "energy_dashboard_import_price_differs",
     "energy_dashboard_export_price_differs",
     "battery_hold_would_charge",         # (#1362) a hold that would grid-charge

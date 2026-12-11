@@ -189,8 +189,8 @@ async def test_a_price_that_stays_unread_is_named_after_a_quarter_hour(hass):
                now_mono=100.0 + PRICE_DARK_REPAIR_S)
     assert _ids(hass) == {"import_price_not_read"}
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "import_price_not_read")
-    assert issue.translation_placeholders["entity"] == "sensor.price"
-    assert issue.translation_placeholders["currency"] == "EUR"
+    assert issue.translation_key == "import_price_not_read"
+    assert issue.translation_placeholders == {"entity": "sensor.price"}
     assert "sem-cannot-read-your-price" in issue.learn_more_url
 
     # the price is back: the Repair goes
@@ -212,8 +212,7 @@ async def test_a_feed_in_sensor_that_is_gone_is_named(hass):
     checks.run(hass, provider, None, currency="CHF", now_mono=PRICE_DARK_REPAIR_S)
     assert _ids(hass) == {"export_price_not_read"}
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "export_price_not_read")
-    assert issue.translation_placeholders == {
-        "entity": "sensor.gone", "used": "0.075", "currency": "CHF"}
+    assert issue.translation_placeholders == {"entity": "sensor.gone"}
 
 
 async def test_a_fixed_tariff_is_never_unread(hass):
@@ -235,8 +234,7 @@ async def test_a_reload_clears_what_an_earlier_load_left(hass):
     no memory. A Repair that no longer applies must still go."""
     from custom_components.solar_energy_management.coordinator import repair_issues as ri
 
-    ri.raise_price_not_read(hass, "export", entity="sensor.gone", used=0.075,
-                            currency="CHF")
+    ri.raise_price_not_read(hass, "export", entity="sensor.gone")
     ri.raise_dashboard_price_differs(hass, "import", dashboard=0.3, sem=0.36,
                                      currency="CHF")
     assert _ids(hass) == {"export_price_not_read", IMPORT_DIFFERS}
@@ -245,3 +243,79 @@ async def test_a_reload_clears_what_an_earlier_load_left(hass):
                       _ed(PROD_GRID), currency="CHF", now_mono=0.0)
     # the export price still differs (0.06 against 0.075); the other two went
     assert _ids(hass) == {EXPORT_DIFFERS}
+
+
+# ── what the review found ─────────────────────────────────────────────────
+def test_a_markup_on_a_fixed_price_is_not_a_typed_price():
+    """SEM counts the typed 0.30 plus a markup. "Type the same price in
+    both" could not make the two agree, so nothing is said."""
+    p = MagicMock()
+    p.is_flat_import = True
+    p.peak_rate = 0.30
+    p.get_current_import_rate.return_value = 0.34
+    assert sem_fixed_price(p, "import") is None
+
+
+async def test_a_tariff_with_no_price_sensor_found_says_so(hass):
+    """No sensor to name: the text says SEM found none."""
+    provider = DynamicTariffProvider(hass)
+    provider.get_current_import_rate()
+    assert not provider._price_entity
+    checks = PriceChecks()
+    checks.run(hass, provider, None, currency="CHF", now_mono=0.0)
+    checks.run(hass, provider, None, currency="CHF", now_mono=PRICE_DARK_REPAIR_S)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "import_price_not_read")
+    assert issue.translation_key == "import_price_no_sensor"
+    assert not issue.translation_placeholders
+
+
+async def test_a_grid_taken_out_of_the_dashboard_takes_its_repair_along(hass):
+    checks = PriceChecks()
+    provider = StaticTariffProvider(peak_rate=0.36, off_peak_rate=0.36,
+                                    export_rate=0.075)
+    checks.run(hass, provider, _ed(PROD_GRID), currency="CHF", now_mono=0.0)
+    assert _ids(hass) == {EXPORT_DIFFERS}
+    # the dashboard could not be asked: that is not "no price"
+    checks.run(hass, provider, None, currency="CHF", now_mono=10.0,
+               dashboard_known=False)
+    assert _ids(hass) == {EXPORT_DIFFERS}
+    # it answered, and holds no grid any more
+    checks.run(hass, provider, EnergyDashboardConfig(), currency="CHF",
+               now_mono=20.0)
+    assert _ids(hass) == set()
+
+
+async def test_a_dark_price_after_a_reload_still_clears_when_it_reads(hass):
+    """A Repair from before the reload, the sensor dark for a while longer,
+    then a value: the new checks have never raised it, and still clear it."""
+    from custom_components.solar_energy_management.coordinator import repair_issues as ri
+
+    ri.raise_price_not_read(hass, "import", entity="sensor.price")
+    hass.states.async_set("sensor.price", "unavailable")
+    provider = DynamicTariffProvider(hass, price_entity="sensor.price")
+    provider.get_current_import_rate()
+    checks = PriceChecks()
+    checks.run(hass, provider, None, currency="CHF", now_mono=0.0)
+    assert _ids(hass) == {"import_price_not_read"}
+    hass.states.async_set("sensor.price", "0.2")
+    provider.get_current_import_rate()
+    checks.run(hass, provider, None, currency="CHF", now_mono=60.0)
+    assert _ids(hass) == set()
+
+
+async def test_a_standing_repair_is_written_once(hass, monkeypatch):
+    from custom_components.solar_energy_management.coordinator import price_checks as pc
+
+    calls = []
+    monkeypatch.setattr(pc, "raise_dashboard_price_differs",
+                        lambda *a, **k: calls.append("differs"))
+    monkeypatch.setattr(pc, "raise_price_not_read",
+                        lambda *a, **k: calls.append("not_read"))
+    provider = DynamicTariffProvider(hass, price_entity="sensor.price",
+                                     export_rate=0.075)
+    provider.get_current_import_rate()
+    checks = PriceChecks()
+    for i in range(200):
+        checks.run(hass, provider, _ed(PROD_GRID), currency="CHF",
+                   now_mono=10.0 * i)
+    assert calls == ["differs", "not_read"]

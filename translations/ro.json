@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM nu poate citi prețul energiei electrice",
-      "description": "SEM nu poate citi senzorul de preț {entity}. Până atunci, SEM calculează cu {used} {currency}/kWh, iar senzorul de preț al SEM nu arată nicio valoare. Verifică dacă {entity} are o valoare sau alege alt senzor în Sistem → Cum plătesc."
+      "description": "SEM nu poate citi senzorul de preț {entity}. Până atunci, SEM calculează cu media ultimelor prețuri cunoscute sau cu prețul tău fix. Între timp, senzorul de preț al SEM nu arată nicio valoare. Verifică dacă {entity} are o valoare sau alege alt senzor în Sistem → Cum plătesc."
     },
     "export_price_not_read": {
       "title": "SEM nu poate citi prețul de export",
-      "description": "SEM nu poate citi senzorul prețului de export {entity}. Până atunci, SEM calculează cu prețul tău fix de export de {used} {currency}/kWh, iar senzorul prețului de export al SEM nu arată nicio valoare. Verifică dacă {entity} are o valoare sau alege alt senzor în Sistem → Cum plătesc."
+      "description": "SEM nu poate citi senzorul prețului de export {entity}. Până atunci, SEM calculează cu prețul tău fix de export, iar senzorul prețului de export al SEM nu arată nicio valoare. Verifică dacă {entity} are o valoare sau alege alt senzor în Sistem → Cum plătesc."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM nu are senzor de preț",
+      "description": "Tariful tău urmează un senzor de preț, dar SEM nu a găsit niciunul. Până când are unul, SEM calculează cu prețul tău fix, iar senzorul de preț al SEM nu arată nicio valoare. Alege un senzor de preț în Sistem → Cum plătesc."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Tabloul de bord Energie folosește alt preț",

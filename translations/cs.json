@@ -2174,11 +2174,15 @@
     },
     "import_price_not_read": {
       "title": "SEM nemůže přečíst vaši cenu elektřiny",
-      "description": "SEM nemůže přečíst senzor ceny {entity}. Do té doby SEM počítá s {used} {currency}/kWh a vlastní senzor ceny SEM neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+      "description": "SEM nemůže přečíst senzor ceny {entity}. Do té doby SEM počítá s průměrem posledních známých cen, nebo s vaší pevnou cenou. Vlastní senzor ceny SEM mezitím neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
     },
     "export_price_not_read": {
       "title": "SEM nemůže přečíst vaši výkupní cenu",
-      "description": "SEM nemůže přečíst senzor výkupní ceny {entity}. Do té doby SEM počítá s vaší pevnou výkupní cenou {used} {currency}/kWh a senzor výkupní ceny SEM neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+      "description": "SEM nemůže přečíst senzor výkupní ceny {entity}. Do té doby SEM počítá s vaší pevnou výkupní cenou a senzor výkupní ceny SEM neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM nemá senzor ceny",
+      "description": "Váš tarif se řídí senzorem ceny, ale SEM žádný nenašel. Do té doby SEM počítá s vaší pevnou cenou a vlastní senzor ceny SEM neukazuje žádnou hodnotu. Vyberte senzor ceny v Systém → Jak platím."
     },
     "energy_dashboard_import_price_differs": {
       "title": "Panel Energie používá jinou cenu",

@@ -14948,11 +14948,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             checks = getattr(self, "_price_checks", None)
             if not isinstance(checks, PriceChecks):
                 checks = self._price_checks = PriceChecks()
+            # the last READ of the dashboard, not the last usable one: a
+            # grid taken out of it must take its Repair along
             checks.run(
                 self.hass, self._tariff_provider,
-                getattr(self, "_energy_dashboard_config", None),
+                getattr(self, "_ed_raw_config", None),
                 currency=str(getattr(self.hass.config, "currency", "") or ""),
-                now_mono=_time.monotonic())
+                now_mono=_time.monotonic(),
+                dashboard_known=getattr(self, "_ed_answered", False) is True)
         except Exception as e:  # noqa: BLE001 — a Repair is never worth a cycle
             _LOGGER.debug("Price checks skipped: %s", e)
 
