@@ -647,19 +647,25 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
   the inverter. It needs a dynamic feed-in price. Huawei, Deye and other brands are supported.
 - An option lets the car start on negative export and buy the missing watts.
 
-### The same price in HA's Energy dashboard
+### The same price in HA's Energy Dashboard
 
-SEM's prices can be used by HA's Energy dashboard, so both count money with one price:
+SEM's prices can be used by HA's Energy Dashboard, so both count money with one price:
 
 1. Open **Settings > Dashboards > Energy**, then edit your grid connection.
-2. Under the price for grid power, choose **Use an entity with current price**: `sensor.sem_tariff_current_import_rate`.
-3. For the money you get for exported power: `sensor.sem_tariff_current_export_rate`.
+2. Under **Cost tracking**, choose **Use an entity with current price**. Pick SEM's **Electricity Price** (`sensor.sem_tariff_current_import_rate`).
+3. Under **Export compensation**, choose **Use an entity with current rate**. Pick SEM's **Export Rate** (`sensor.sem_tariff_current_export_rate`).
 
-The price follows your tariff hour by hour, also with day and night rates or a dynamic price.
+The price follows your tariff: day and night rates, or a dynamic price that changes every 15 minutes.
 
-Months before the change keep the old price in the Energy dashboard.
+- Months before the change keep the old price in the Energy Dashboard.
+- A device with its **Own tariff** is counted at the house price there. SEM counts it at its own price.
 
-SEM's year also holds the months before SEM ran. At each start, SEM takes their kWh and money from the Energy dashboard.
+SEM's year also covers the months before SEM ran. At each start, SEM raises its year where months are missing:
+
+- kWh come from the Energy Dashboard's counters.
+- Money comes from HA's cost for those months. Where HA counted none, SEM estimates it.
+
+SEM only raises the year. It never lowers it.
 
 ### Peak limit
 

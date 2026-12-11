@@ -183,7 +183,7 @@ If the total matches the Energy Dashboard, nothing is wrong.
 
 **Cause:** The two use different prices, or SEM started after January.
 
-**Fix:** Use SEM's price in the Energy Dashboard. See [the User Guide](USER_GUIDE.md#the-same-price-in-has-energy-dashboard). SEM fills the months before it started from the Energy Dashboard's counters each time HA starts. Months before the price change keep the old price.
+**Fix:** Use SEM's price in the Energy Dashboard. See [the User Guide](USER_GUIDE.md#the-same-price-in-has-energy-dashboard). Each time HA starts, SEM raises its year for the months before it started: kWh from the Energy Dashboard's counters, money from HA's cost or an estimate. Months before the price change keep the old price.
 
 ### The energy flow shows no grid lines
 
