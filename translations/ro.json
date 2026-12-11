@@ -2172,6 +2172,22 @@
       "title": "Un contor cu două prețuri: {meter}",
       "description": "Dispozitivele {devices} împart contorul {meter}, dar au prețuri diferite. Un contor are un singur preț, așa că SEM folosește prețul lui {used} pentru toate. Dați-le tuturor același preț la Tariful dispozitivului."
     },
+    "import_price_not_read": {
+      "title": "SEM nu poate citi prețul energiei electrice",
+      "description": "SEM nu poate citi senzorul de preț {entity}. Până atunci, SEM calculează cu {used} {currency}/kWh, iar senzorul de preț al SEM nu arată nicio valoare. Verifică dacă {entity} are o valoare sau alege alt senzor în Sistem → Cum plătesc."
+    },
+    "export_price_not_read": {
+      "title": "SEM nu poate citi prețul de export",
+      "description": "SEM nu poate citi senzorul prețului de export {entity}. Până atunci, SEM calculează cu prețul tău fix de export de {used} {currency}/kWh, iar senzorul prețului de export al SEM nu arată nicio valoare. Verifică dacă {entity} are o valoare sau alege alt senzor în Sistem → Cum plătesc."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Tabloul de bord Energie folosește alt preț",
+      "description": "Tabloul de bord Energie din Home Assistant calculează energia din rețea la {dashboard} {currency}/kWh. SEM folosește {sem} {currency}/kWh. De aceea cele două arată costuri diferite. Scrie același preț în ambele: în SEM în Sistem → Cum plătesc, în Home Assistant în setările tabloului de bord Energie."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Tabloul de bord Energie folosește alt preț de export",
+      "description": "Tabloul de bord Energie din Home Assistant plătește {dashboard} {currency}/kWh pentru energia exportată. SEM folosește {sem} {currency}/kWh. De aceea cele două arată venituri diferite. Scrie același preț în ambele: în SEM în Sistem → Cum plătesc, în Home Assistant în setările tabloului de bord Energie."
+    },
     "battery_hold_would_charge": {
       "title": "SEM nu reține bateria: s-ar încărca din rețea",
       "description": "SEM reține bateria cu {hold_entity}. În acest mod invertorul încarcă bateria și din rețea dacă sursa de încărcare {entity_id} permite; arată „{state}”. SEM nu a găsit acolo nicio opțiune sigur fără rețea, deci nu reține. Setați {entity_id} pe o opțiune care nu încarcă niciodată din rețea sau dezactivați Casa ca destinație a bateriei."

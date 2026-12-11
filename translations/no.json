@@ -2172,6 +2172,22 @@
       "title": "Én måler med to priser: {meter}",
       "description": "Enhetene {devices} deler måleren {meter}, men har ulike priser. En måler har én pris, så SEM bruker prisen til {used} for alle. Gi alle samme pris under Enhetens tariff."
     },
+    "import_price_not_read": {
+      "title": "SEM kan ikke lese strømprisen din",
+      "description": "SEM kan ikke lese prissensoren {entity}. Inntil det går, regner SEM med {used} {currency}/kWh, og SEMs egen prissensor viser ingen verdi. Sjekk at {entity} har en verdi, eller velg en annen sensor under System → Hvordan jeg betaler."
+    },
+    "export_price_not_read": {
+      "title": "SEM kan ikke lese eksportprisen din",
+      "description": "SEM kan ikke lese sensoren for eksportprisen {entity}. Inntil det går, regner SEM med den faste eksportprisen din på {used} {currency}/kWh, og SEMs sensor for eksportprisen viser ingen verdi. Sjekk at {entity} har en verdi, eller velg en annen sensor under System → Hvordan jeg betaler."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Energioversikten bruker en annen pris",
+      "description": "Home Assistants energioversikt regner strøm fra nettet til {dashboard} {currency}/kWh. SEM bruker {sem} {currency}/kWh. Derfor viser de to ulike kostnader. Skriv den samme prisen begge steder: i SEM under System → Hvordan jeg betaler, i Home Assistant i innstillingene for energioversikten."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Energioversikten bruker en annen eksportpris",
+      "description": "Home Assistants energioversikt betaler {dashboard} {currency}/kWh for eksportert strøm. SEM bruker {sem} {currency}/kWh. Derfor viser de to ulike inntekter. Skriv den samme prisen begge steder: i SEM under System → Hvordan jeg betaler, i Home Assistant i innstillingene for energioversikten."
+    },
     "battery_hold_would_charge": {
       "title": "SEM holder ikke batteriet: det ville lade fra nettet",
       "description": "SEM holder batteriet med {hold_entity}. I den modusen lader vekselretteren også batteriet fra nettet hvis ladekilden {entity_id} tillater det; den viser «{state}». SEM fant ikke noe valg der som sikkert ikke bruker nettet, så det holder ikke. Sett {entity_id} til et valg som aldri lader fra nettet, eller slå av Huset som batterisluk."

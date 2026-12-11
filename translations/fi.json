@@ -2172,6 +2172,22 @@
       "title": "Yksi mittari kahdella hinnalla: {meter}",
       "description": "Laitteet {devices} jakavat mittarin {meter}, mutta niillä on eri hinnat. Mittarilla on yksi hinta, joten SEM käyttää laitteen {used} hintaa kaikille. Anna kaikille sama hinta kohdassa Laitteen tariffi."
     },
+    "import_price_not_read": {
+      "title": "SEM ei voi lukea sähkön hintaasi",
+      "description": "SEM ei voi lukea hinta-anturia {entity}. Siihen asti SEM laskee hinnalla {used} {currency}/kWh, eikä SEMin oma hinta-anturi näytä arvoa. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+    },
+    "export_price_not_read": {
+      "title": "SEM ei voi lukea myyntihintaasi",
+      "description": "SEM ei voi lukea myyntihinnan anturia {entity}. Siihen asti SEM laskee kiinteällä myyntihinnallasi {used} {currency}/kWh, eikä SEMin myyntihinnan anturi näytä arvoa. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Energianäkymä käyttää eri hintaa",
+      "description": "Home Assistantin energianäkymä laskee verkkosähkön hinnalla {dashboard} {currency}/kWh. SEM käyttää hintaa {sem} {currency}/kWh. Siksi ne näyttävät eri kustannukset. Kirjoita sama hinta molempiin: SEMissä kohtaan Järjestelmä → Miten maksan, Home Assistantissa energianäkymän asetuksiin."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Energianäkymä käyttää eri myyntihintaa",
+      "description": "Home Assistantin energianäkymä maksaa myydystä sähköstä {dashboard} {currency}/kWh. SEM käyttää hintaa {sem} {currency}/kWh. Siksi ne näyttävät eri tuotot. Kirjoita sama hinta molempiin: SEMissä kohtaan Järjestelmä → Miten maksan, Home Assistantissa energianäkymän asetuksiin."
+    },
     "battery_hold_would_charge": {
       "title": "SEM ei pidätä akkua: se latautuisi verkosta",
       "description": "SEM pidättää akun valinnalla {hold_entity}. Siinä tilassa invertteri lataa akkua myös verkosta, jos latauslähde {entity_id} sallii sen; se näyttää ”{state}”. SEM ei löytänyt sieltä vaihtoehtoa, joka varmasti ei käytä verkkoa, joten se ei pidätä. Aseta {entity_id} vaihtoehtoon, joka ei koskaan lataa verkosta, tai kytke pois Talo akun kohteena."

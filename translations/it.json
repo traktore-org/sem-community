@@ -2172,6 +2172,22 @@
       "title": "Un contatore con due prezzi: {meter}",
       "description": "I dispositivi {devices} condividono il contatore {meter} ma hanno prezzi diversi. Un contatore ha un solo prezzo, quindi SEM usa il prezzo di {used} per tutti. Date a tutti lo stesso prezzo in Tariffa del dispositivo."
     },
+    "import_price_not_read": {
+      "title": "SEM non riesce a leggere il prezzo dell'elettricità",
+      "description": "SEM non riesce a leggere il sensore del prezzo {entity}. Finché non ci riesce, SEM calcola con {used} {currency}/kWh e il sensore del prezzo di SEM non mostra alcun valore. Controlla che {entity} abbia un valore, oppure scegli un altro sensore in Sistema → Come pago."
+    },
+    "export_price_not_read": {
+      "title": "SEM non riesce a leggere il prezzo di immissione",
+      "description": "SEM non riesce a leggere il sensore del prezzo di immissione {entity}. Finché non ci riesce, SEM calcola con il tuo prezzo di immissione fisso di {used} {currency}/kWh e il sensore del prezzo di immissione di SEM non mostra alcun valore. Controlla che {entity} abbia un valore, oppure scegli un altro sensore in Sistema → Come pago."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "La dashboard Energia usa un altro prezzo",
+      "description": "La dashboard Energia di Home Assistant calcola l'energia dalla rete a {dashboard} {currency}/kWh. SEM usa {sem} {currency}/kWh. Per questo le due mostrano costi diversi. Inserisci lo stesso prezzo in entrambe: in SEM in Sistema → Come pago, in Home Assistant nelle impostazioni della dashboard Energia."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "La dashboard Energia usa un altro prezzo di immissione",
+      "description": "La dashboard Energia di Home Assistant paga {dashboard} {currency}/kWh per l'energia immessa. SEM usa {sem} {currency}/kWh. Per questo le due mostrano ricavi diversi. Inserisci lo stesso prezzo in entrambe: in SEM in Sistema → Come pago, in Home Assistant nelle impostazioni della dashboard Energia."
+    },
     "battery_hold_would_charge": {
       "title": "SEM non trattiene la batteria: si caricherebbe dalla rete",
       "description": "SEM trattiene la batteria con {hold_entity}. In quella modalità l’inverter carica la batteria anche dalla rete se la sorgente di carica {entity_id} lo consente; mostra “{state}”. SEM non vi ha trovato un’opzione sicuramente senza rete, quindi non trattiene. Imposta {entity_id} su un’opzione che non carica mai dalla rete, o disattiva Casa come destinazione della batteria."

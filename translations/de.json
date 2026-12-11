@@ -2172,6 +2172,22 @@
       "title": "Ein Zähler mit zwei Preisen: {meter}",
       "description": "Die Geräte {devices} teilen den Zähler {meter}, haben aber verschiedene Preise. Ein Zähler hat einen Preis, darum nutzt SEM den Preis von {used} für alle. Gib allen unter Gerätetarif denselben Preis."
     },
+    "import_price_not_read": {
+      "title": "SEM kann deinen Strompreis nicht lesen",
+      "description": "SEM kann den Preissensor {entity} nicht lesen. Bis das wieder geht, rechnet SEM mit {used} {currency}/kWh, und SEMs eigener Preissensor zeigt keinen Wert. Prüfe, ob {entity} einen Wert hat, oder wähle unter System → Wie ich zahle einen anderen Sensor."
+    },
+    "export_price_not_read": {
+      "title": "SEM kann deinen Einspeisepreis nicht lesen",
+      "description": "SEM kann den Sensor für den Einspeisepreis {entity} nicht lesen. Bis das wieder geht, rechnet SEM mit deinem festen Einspeisepreis von {used} {currency}/kWh, und SEMs Sensor für den Einspeisepreis zeigt keinen Wert. Prüfe, ob {entity} einen Wert hat, oder wähle unter System → Wie ich zahle einen anderen Sensor."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Das Energie-Dashboard nutzt einen anderen Preis",
+      "description": "Das Energie-Dashboard von Home Assistant rechnet Netzstrom mit {dashboard} {currency}/kWh. SEM nutzt {sem} {currency}/kWh. Darum zeigen die beiden verschiedene Kosten. Trage in beiden denselben Preis ein: in SEM unter System → Wie ich zahle, in Home Assistant in den Einstellungen des Energie-Dashboards."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Das Energie-Dashboard nutzt einen anderen Einspeisepreis",
+      "description": "Das Energie-Dashboard von Home Assistant vergütet eingespeisten Strom mit {dashboard} {currency}/kWh. SEM nutzt {sem} {currency}/kWh. Darum zeigen die beiden verschiedene Erträge. Trage in beiden denselben Preis ein: in SEM unter System → Wie ich zahle, in Home Assistant in den Einstellungen des Energie-Dashboards."
+    },
     "battery_hold_would_charge": {
       "title": "SEM hält die Batterie nicht: sie würde aus dem Netz laden",
       "description": "SEM hält die Batterie mit {hold_entity}. In diesem Modus lädt der Wechselrichter die Batterie auch aus dem Netz, wenn die Ladequelle {entity_id} das erlaubt; sie zeigt „{state}“. SEM fand dort keine Option, die sicher kein Netz nutzt, und hält deshalb nicht. Stelle {entity_id} auf eine Option, die nie aus dem Netz lädt, oder schalte „Haus als Batterie-Senke“ aus."

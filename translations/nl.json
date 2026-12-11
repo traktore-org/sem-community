@@ -2172,6 +2172,22 @@
       "title": "Eén meter met twee prijzen: {meter}",
       "description": "De apparaten {devices} delen de meter {meter} maar hebben verschillende prijzen. Eén meter heeft één prijs, dus SEM gebruikt de prijs van {used} voor allemaal. Geef ze onder Apparaattarief allemaal dezelfde prijs."
     },
+    "import_price_not_read": {
+      "title": "SEM kan je stroomprijs niet lezen",
+      "description": "SEM kan de prijssensor {entity} niet lezen. Tot dat weer lukt, rekent SEM met {used} {currency}/kWh en toont SEM's eigen prijssensor geen waarde. Controleer of {entity} een waarde heeft, of kies een andere sensor onder Systeem → Hoe ik betaal."
+    },
+    "export_price_not_read": {
+      "title": "SEM kan je terugleverprijs niet lezen",
+      "description": "SEM kan de sensor voor de terugleverprijs {entity} niet lezen. Tot dat weer lukt, rekent SEM met je vaste terugleverprijs van {used} {currency}/kWh en toont SEM's sensor voor de terugleverprijs geen waarde. Controleer of {entity} een waarde heeft, of kies een andere sensor onder Systeem → Hoe ik betaal."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Het Energiedashboard gebruikt een andere prijs",
+      "description": "Het Energiedashboard van Home Assistant rekent netstroom tegen {dashboard} {currency}/kWh. SEM gebruikt {sem} {currency}/kWh. Daarom tonen de twee verschillende kosten. Vul in beide dezelfde prijs in: in SEM onder Systeem → Hoe ik betaal, in Home Assistant in de instellingen van het Energiedashboard."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Het Energiedashboard gebruikt een andere terugleverprijs",
+      "description": "Het Energiedashboard van Home Assistant betaalt {dashboard} {currency}/kWh voor teruggeleverde stroom. SEM gebruikt {sem} {currency}/kWh. Daarom tonen de twee verschillende opbrengsten. Vul in beide dezelfde prijs in: in SEM onder Systeem → Hoe ik betaal, in Home Assistant in de instellingen van het Energiedashboard."
+    },
     "battery_hold_would_charge": {
       "title": "SEM houdt de batterij niet vast: die zou van het net laden",
       "description": "SEM houdt de batterij vast met {hold_entity}. In die stand laadt de omvormer de batterij ook van het net als de laadbron {entity_id} dat toestaat; die toont “{state}”. SEM vond daar geen optie die zeker geen net gebruikt, dus houdt hij niet vast. Zet {entity_id} op een optie die nooit van het net laadt, of zet Huis als batterij-afnemer uit."

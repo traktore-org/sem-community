@@ -5495,6 +5495,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 if self._tariff_rate_warned:
                     _LOGGER.info("Tariff rate update recovered")
                     self._tariff_rate_warned = False
+                self._check_price_repairs()
             except (ValueError, TypeError, AttributeError) as e:
                 # Surface once at warning (#259): on failure cost calculations silently
                 # keep using stale rates, so users get wrong cost feedback with no signal.
@@ -14935,6 +14936,25 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # registered is not time off its own meter
         calc.set_device_tariff_cycle(
             entries, known=[str(getattr(d, "device_id", "") or "") for d in devices])
+
+    def _check_price_repairs(self) -> None:
+        """(#1487) Two Repairs about the price: SEM cannot read the price it
+        was told to read, or SEM and HA's Energy Dashboard hold two different
+        typed prices. Never costs the cycle."""
+        try:
+            import time as _time
+
+            from .price_checks import PriceChecks
+            checks = getattr(self, "_price_checks", None)
+            if not isinstance(checks, PriceChecks):
+                checks = self._price_checks = PriceChecks()
+            checks.run(
+                self.hass, self._tariff_provider,
+                getattr(self, "_energy_dashboard_config", None),
+                currency=str(getattr(self.hass.config, "currency", "") or ""),
+                now_mono=_time.monotonic())
+        except Exception as e:  # noqa: BLE001 — a Repair is never worth a cycle
+            _LOGGER.debug("Price checks skipped: %s", e)
 
     def _check_shared_meter_prices(self, tariffs, devices) -> None:
         """(#1417) One meter, one price: a Repair names the devices when

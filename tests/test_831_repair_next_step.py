@@ -59,6 +59,11 @@ DOCS_SIDE = {
     # what each zone means and that any values are fine as long as they rise
     "soc_zones_out_of_order",
     "shared_meter_two_prices",           # (#1417) devices on one meter, two prices
+    # (#1487) a price SEM cannot read, and two typed prices that differ:
+    # both are the user's own settings, the docs say where
+    "import_price_not_read", "export_price_not_read",
+    "energy_dashboard_import_price_differs",
+    "energy_dashboard_export_price_differs",
     "battery_hold_would_charge",         # (#1362) a hold that would grid-charge
     "battery_platform_pinned_generic",   # (#900) the wizard pinned it — docs say how to unpin
     "battery_operating_mode_unexpected",

@@ -2172,6 +2172,22 @@
       "title": "Egy mérő két árral: {meter}",
       "description": "A(z) {devices} eszközök a(z) {meter} mérőn osztoznak, de eltérő az áruk. Egy mérőnek egy ára van, ezért a SEM a(z) {used} árát használja mindegyikhez. Adj mindegyiknek azonos árat az Eszköz tarifája alatt."
     },
+    "import_price_not_read": {
+      "title": "A SEM nem tudja olvasni az áram árát",
+      "description": "A SEM nem tudja olvasni a(z) {entity} árérzékelőt. Amíg ez nem sikerül, a SEM {used} {currency}/kWh árral számol, és a SEM saját árérzékelője nem mutat értéket. Ellenőrizd, hogy a(z) {entity} érzékelőnek van-e értéke, vagy válassz másik érzékelőt itt: Rendszer → Hogyan fizetek."
+    },
+    "export_price_not_read": {
+      "title": "A SEM nem tudja olvasni az átvételi árat",
+      "description": "A SEM nem tudja olvasni a(z) {entity} átvételi ár érzékelőt. Amíg ez nem sikerül, a SEM a rögzített átvételi áraddal, {used} {currency}/kWh-val számol, és a SEM átvételi ár érzékelője nem mutat értéket. Ellenőrizd, hogy a(z) {entity} érzékelőnek van-e értéke, vagy válassz másik érzékelőt itt: Rendszer → Hogyan fizetek."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Az Energia irányítópult más árat használ",
+      "description": "A Home Assistant Energia irányítópultja a hálózati áramot {dashboard} {currency}/kWh áron számolja. A SEM {sem} {currency}/kWh árat használ. Ezért a kettő eltérő költséget mutat. Írd be ugyanazt az árat mindkettőbe: a SEM-ben itt: Rendszer → Hogyan fizetek, a Home Assistantban az Energia irányítópult beállításaiban."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Az Energia irányítópult más átvételi árat használ",
+      "description": "A Home Assistant Energia irányítópultja {dashboard} {currency}/kWh-t fizet a betáplált áramért. A SEM {sem} {currency}/kWh árat használ. Ezért a kettő eltérő bevételt mutat. Írd be ugyanazt az árat mindkettőbe: a SEM-ben itt: Rendszer → Hogyan fizetek, a Home Assistantban az Energia irányítópult beállításaiban."
+    },
     "battery_hold_would_charge": {
       "title": "A SEM nem tartja vissza az akkut: a hálózatról töltődne",
       "description": "A SEM a(z) {hold_entity} segítségével tartja vissza az akkut. Ebben a módban az inverter a hálózatról is tölti az akkut, ha a töltési forrás ({entity_id}) engedi; ez most „{state}”. A SEM nem talált ott biztosan hálózat nélküli opciót, ezért nem tartja vissza. Állítsa a(z) {entity_id} értékét olyan opcióra, amely soha nem tölt a hálózatról, vagy kapcsolja ki a Ház mint akkumulátor-nyelő beállítást."
