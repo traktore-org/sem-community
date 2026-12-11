@@ -247,6 +247,32 @@ class TestTheYearGetsItsMonths:
         # the import row beside it still gets its months
         assert calc._yearly_accumulators[f"grid_import_{YEAR}"] > 2000
 
+    async def test_home_waits_for_every_part_of_its_balance(self, env):
+        """Sun with no export counter would book what went out as the home's
+        use: home is left alone; with the export counter it gets its months."""
+        _prod(env)
+        env["registry"]["sem_monthly_home_consumption_energy"] = "sensor.sem_monthly_home"
+        env["stats"]["sensor.sem_monthly_home"] = _state_rows(
+            {m: 300.0 for m in range(4, 9)})
+        env["stats"]["sensor.solar_total"] = _sum_rows(
+            {m: 500.0 for m in range(1, 9)}, 0.0)
+        calc = _prod_calc()
+        calc._yearly_accumulators[f"home_{YEAR}"] = 1400.0
+        calc._monthly_accumulators[f"home_{MONTH_KEY}"] = 300.0
+
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+        assert calc._yearly_accumulators[f"home_{YEAR}"] == 1400.0
+
+        env["stats"]["sensor.grid_export_total"] = _sum_rows(
+            {m: 400.0 for m in range(1, 9)}, 0.0)
+        again = _prod_calc()
+        again._yearly_accumulators[f"home_{YEAR}"] = 1400.0
+        again._monthly_accumulators[f"home_{MONTH_KEY}"] = 300.0
+        await again.seed_yearly_from_statistics(MagicMock(), _ed())
+        # Jan-Mar: 500 sun + the meter's import − 400 out, then SEM's months
+        assert again._yearly_accumulators[f"home_{YEAR}"] == pytest.approx(
+            3 * 100.0 + 1798.0 + 5 * 300.0)
+
     async def test_the_cost_seed_takes_the_dashboards_money_too(self, env):
         """A year whose money was never seeded: the months before SEM's year
         take HA's money, as its kWh take the meter."""

@@ -2838,6 +2838,12 @@ class EnergyCalculator:
         raised: List[str] = []
         for category in (*ENERGY_COUNTER_CATEGORIES, "home", EV_CATEGORY):
             if category == "home":
+                # the balance needs its parts: sun with no export counter
+                # would book what went out as the home's use
+                if ("grid_import" not in ed
+                        or ("solar" in ed and "grid_export" not in ed)
+                        or ("battery_charge" in ed) != ("battery_discharge" in ed)):
+                    continue
                 before = _home
             elif category in ed:
                 before = ed[category].get
