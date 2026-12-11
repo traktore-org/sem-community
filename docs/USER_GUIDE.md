@@ -647,6 +647,16 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
   the inverter. It needs a dynamic feed-in price. Huawei, Deye and other brands are supported.
 - An option lets the car start on negative export and buy the missing watts.
 
+### The same price in HA's Energy dashboard
+
+SEM's prices can be used by HA's Energy dashboard, so both count money with one price:
+
+1. Open **Settings > Dashboards > Energy**, then edit your grid connection.
+2. Under the price for grid power, choose **Use an entity with current price**: `sensor.sem_tariff_current_import_rate`.
+3. For the money you get for exported power: `sensor.sem_tariff_current_export_rate`.
+
+The price follows your tariff hour by hour, also with day and night rates or a dynamic price.
+
 ### Peak limit
 
 - Set **Limit grid draw to** on **Devices** or under **System > What SEM may do**.

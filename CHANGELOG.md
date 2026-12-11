@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🚀 **HA's Energy dashboard can use SEM's price** (#1487). Both price sensors now say CHF/kWh (your currency), so both count money with one price.
+
 # [2.4.0-beta.7] — 09.12.2026
 
 - 🐛 **After a restart, SEM waits for the "another party" signal before it acts** (#1479). Until it reads, SEM sends the battery or charger nothing.
