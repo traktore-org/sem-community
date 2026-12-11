@@ -258,8 +258,16 @@ class TestTheYearGetsItsMonths:
         calc = _prod_calc()
         calc._yearly_accumulators[f"home_{YEAR}"] = 1400.0
         calc._monthly_accumulators[f"home_{MONTH_KEY}"] = 300.0
+        ed = _ed()
+        ed.grid_export_energy = None
+        ed.battery_charge_energy = ed.battery_discharge_energy = None
 
-        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+        await calc.seed_yearly_from_statistics(MagicMock(), ed)
+        assert calc._yearly_accumulators[f"home_{YEAR}"] == 1400.0
+
+        # the export counter is set up but has no rows: still left alone
+        ed.grid_export_energy = "sensor.grid_export_total"
+        await _prod_calc().seed_yearly_from_statistics(MagicMock(), ed)
         assert calc._yearly_accumulators[f"home_{YEAR}"] == 1400.0
 
         env["stats"]["sensor.grid_export_total"] = _sum_rows(
@@ -267,7 +275,7 @@ class TestTheYearGetsItsMonths:
         again = _prod_calc()
         again._yearly_accumulators[f"home_{YEAR}"] = 1400.0
         again._monthly_accumulators[f"home_{MONTH_KEY}"] = 300.0
-        await again.seed_yearly_from_statistics(MagicMock(), _ed())
+        await again.seed_yearly_from_statistics(MagicMock(), ed)
         # Jan-Mar: 500 sun + the meter's import − 400 out, then SEM's months
         assert again._yearly_accumulators[f"home_{YEAR}"] == pytest.approx(
             3 * 100.0 + 1798.0 + 5 * 300.0)
@@ -281,6 +289,8 @@ class TestTheYearGetsItsMonths:
         env["stats"]["sensor.keba_total"] = _sum_rows({m: 150.0 for m in range(1, 9)}, 0.0)
         ed = _ed()
         ed.ev_energy = "sensor.keba_total"
+        ed.solar_energy = ed.grid_export_energy = None
+        ed.battery_charge_energy = ed.battery_discharge_energy = None
         calc = _prod_calc()
         calc._yearly_accumulators[f"home_{YEAR}"] = 1400.0
         calc._monthly_accumulators[f"home_{MONTH_KEY}"] = 300.0
@@ -303,6 +313,66 @@ class TestTheYearGetsItsMonths:
         assert calc._yearly_cost_seeded is True
         assert calc._yearly_cost_accumulators[f"cost_import_{YEAR}"] == pytest.approx(
             583.0 + 52 + 6 + 27 + 20 + 18)
+
+
+@pytest.mark.asyncio
+class TestReviewTwins:
+    async def test_no_estimate_for_a_row_whose_kwh_held_its_months(self, env):
+        """The year's kWh already holds January to March: the money row is
+        not given an estimate for them (it counts measured money only)."""
+        _prod(env, money=False)
+        calc = _prod_calc()
+        calc._yearly_accumulators[f"grid_import_{YEAR}"] = 1798.0 + 360
+        calc._yearly_cost_accumulators[f"cost_import_{YEAR}"] = 123.0
+
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed(money=False))
+
+        assert calc._yearly_cost_accumulators[f"cost_import_{YEAR}"] == 123.0
+
+    async def test_the_dashboard_is_read_by_day(self, env):
+        """A blinked day hides inside a month row: the counters are asked
+        by day, with HA's own change."""
+        _prod(env)
+        await _prod_calc().seed_yearly_from_statistics(MagicMock(), _ed())
+        asked = [q for q in env["queries"] if IMPORT in q["ids"]]
+        assert asked and all(q["period"] == "day" for q in asked)
+        assert all({"sum", "change"} <= q["types"] for q in asked)
+
+    async def test_month_sensors_with_no_record_leave_the_row(self, env):
+        """SEM's month sensors exist but the recorder keeps none of them:
+        SEM's months cannot be told, so the row is not moved."""
+        _prod(env)
+        env["stats"].pop("sensor.sem_monthly_grid_import_energy")
+        calc = _prod_calc()
+
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+
+        assert calc._yearly_accumulators[f"grid_import_{YEAR}"] == 340.0
+
+    async def test_a_lift_just_under_the_slack_is_not_made(self, env):
+        _prod(env)
+        calc = _prod_calc()
+        target = 1798.0 + 360
+        calc._yearly_accumulators[f"grid_import_{YEAR}"] = target - 0.4
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+        assert calc._yearly_accumulators[f"grid_import_{YEAR}"] == target - 0.4
+        calc = _prod_calc()
+        calc._yearly_accumulators[f"grid_import_{YEAR}"] = target - 2.0
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+        assert calc._yearly_accumulators[f"grid_import_{YEAR}"] == pytest.approx(target)
+
+    async def test_the_seed_leaves_a_blinked_hour_out(self, env):
+        """The seed of an empty year: an hour whose sum jumped by a whole
+        meter is left out of the year."""
+        env["stats"][IMPORT] = [
+            {"start": datetime(2026, 1, 1, 0).timestamp(), "sum": 100.0},
+            {"start": datetime(2026, 3, 1, 0).timestamp(), "sum": 1100.0},
+            {"start": datetime(2026, 3, 1, 1).timestamp(), "sum": 6100.0},
+            {"start": datetime(2026, 8, 17, 0).timestamp(), "sum": 7100.0}]
+        calc = _calc()
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+        assert calc._yearly_seeded is True
+        assert calc._yearly_accumulators[f"grid_import_{YEAR}"] == pytest.approx(2000.0)
 
 
 @pytest.mark.asyncio
@@ -367,49 +437,38 @@ class TestMonthHelpers:
         assert _month_changes(rows, 2026) == {1: 300.0}
 
     def test_a_reading_that_blinked_to_0_is_not_a_month(self):
-        """PROD's battery charge counter, 2026: HA's sum grew 4.9 MWh in
-        February and in March while the reading moved 179 and 328 kWh."""
-        rows = [
-            {"start": datetime(2025, 12, 1), "state": 4470.27, "sum": 506182.58,
-             "last_reset": None},
-            {"start": datetime(2026, 1, 1), "state": 4544.40, "sum": 506256.71,
-             "change": 74.13, "last_reset": None},
-            {"start": datetime(2026, 2, 1), "state": 4723.53, "sum": 511149.47,
-             "change": 4892.76, "last_reset": None},
-            {"start": datetime(2026, 3, 1), "state": 5051.12, "sum": 516268.24,
-             "change": 5118.77, "last_reset": None},
-        ]
-        got = _month_changes(rows, 2026)
-        assert got == pytest.approx({1: 74.13, 2: 179.13, 3: 327.59})
+        """PROD's battery charge counter, February 2026: one day's sum grew
+        4.9 MWh when the reading blinked to 0 and back. That day counts 0."""
+        days = [{"start": datetime(2026, 1, 31), "sum": 506256.71},
+                {"start": datetime(2026, 2, 1), "sum": 506262.71, "change": 6.0},
+                {"start": datetime(2026, 2, 14), "sum": 511150.0, "change": 4887.29},
+                {"start": datetime(2026, 2, 15), "sum": 511157.0, "change": 7.0}]
+        got = _month_changes(days, 2026, row_cap=1000.0)
+        assert got == {2: 13.0}    # Jan 31 has no row before it
+        # without the cap, the whole meter again
+        assert _month_changes(days, 2026)[2] == pytest.approx(4900.29)
 
-    def test_a_new_meter_keeps_the_change(self):
-        """The reading fell: a new meter. HA's sum knows the use."""
-        rows = [{"start": datetime(2025, 12, 1), "state": 9000.0, "sum": 9000.0},
-                {"start": datetime(2026, 1, 1), "state": 40.0, "sum": 9300.0,
-                 "change": 300.0}]
-        assert _month_changes(rows, 2026) == {1: 300.0}
-
-    def test_a_reading_with_a_reset_time_keeps_the_change(self):
-        """A cost sensor or a daily meter starts again at each reset: its
-        reading says nothing about the month."""
-        rows = [{"start": datetime(2025, 12, 1), "state": 3.0, "sum": 450.0,
-                 "last_reset": 1764547200.0},
-                {"start": datetime(2026, 1, 1), "state": 5.0, "sum": 736.0,
-                 "change": 286.0, "last_reset": 1767225600.0}]
-        assert _month_changes(rows, 2026) == {1: 286.0}
+    def test_a_meter_that_resets_keeps_its_month(self):
+        """A daily or monthly meter: HA's change already counts the reset."""
+        rows = [{"start": datetime(2026, 1, 1), "sum": 9000.0, "change": 30.0},
+                {"start": datetime(2026, 1, 2), "sum": 9028.0, "change": 28.0}]
+        assert _month_changes(rows, 2026, row_cap=1000.0) == {1: 58.0}
 
     def test_year_from_months(self):
         before = {1: 10.0, 2: 20.0, 3: 30.0}.get
         own = {1: 1.0, 3: 3.0, 4: 4.0}
+        gap = {2: 200.0}.get
         # SEM's year from March: Jan and Feb from the dashboard, even where
         # an older SEM kept its own record of January
-        assert _year_from_months(5, 3, own, 5.0, before) == 42.0
-        # a month of SEM's year with no record: the dashboard stands in
-        assert _year_from_months(5, 2, own, 5.0, before) == 42.0
+        assert _year_from_months(5, 3, own, 5.0, before, gap) == 42.0
+        # a month of SEM's year with no record counts the gap rule
+        assert _year_from_months(5, 2, own, 5.0, before, gap) == 222.0
+        # ... and None from it: the total cannot be known
+        assert _year_from_months(5, 2, own, 5.0, before, lambda m: None) is None
         # no first month known: SEM's own record where there is one
-        assert _year_from_months(5, None, own, 5.0, before) == 33.0
+        assert _year_from_months(5, None, own, 5.0, before, gap) == 213.0
         # the month now takes the higher of its live row and its record
-        assert _year_from_months(4, 3, own, 1.0, before) == 37.0
+        assert _year_from_months(4, 3, own, 1.0, before, gap) == 37.0
 
 
 class TestTheDashboardsMoneyIsFound:

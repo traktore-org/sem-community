@@ -458,44 +458,40 @@ def _number(raw: Any) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def _month_changes(rows: List[Dict[str, Any]], year: int) -> Dict[int, float]:
-    """(#1486) ``{month: change}`` of one counter's month rows in ``year``.
+def _month_changes(
+    rows: List[Dict[str, Any]], year: int, *, row_cap: Optional[float] = None,
+) -> Dict[int, float]:
+    """(#1486) ``{month: change}`` of one counter's rows in ``year``, the
+    rows added up by the month they start in.
 
     The recorder's own ``change`` is taken first: it is measured from the
-    last sum before the month, wherever that sum lies (HA's Energy dashboard
-    reads the same). Without it, the change is the step from the row
-    before. A first row with neither is left out: its ``sum`` is the whole
-    history before it, not the month's use. A step below 0 counts as 0.
+    last sum before the row, wherever that sum lies (HA's Energy dashboard
+    reads the same), and HA's sum already handles a meter that resets.
+    Without it, the change is the step from the row before. A first row
+    with neither is left out: its ``sum`` is the whole history before it.
+    A step below 0 counts as 0.
 
-    A counter that only counts up (no ``last_reset``) cannot have used more
-    in a month than its own reading moved: a reading that blinks to 0 and
-    back makes HA's sum count the whole meter again (5 MWh in a month on a
-    PROD battery). The month takes the smaller of the two. A reading that
-    fell (a new meter) says nothing, and the change stands.
+    ``row_cap``: a row above it is a reading that blinked to 0 and back,
+    after which HA's sum counted the whole meter again (PROD's battery: 4.9
+    MWh in one day of February). It counts 0.
     """
     out: Dict[int, float] = {}
     prev: Optional[float] = None
-    prev_state: Optional[float] = None
-    prev_reset = None
     for row in rows:
         cumulative = _number(row.get("sum"))
         change = _number(row.get("change"))
-        state = _number(row.get("state"))
-        reset = row.get("last_reset")
         bucket = _stat_bucket_year_month(row)
         if bucket is not None and bucket[0] == year:
             if change is None and cumulative is not None and prev is not None:
                 change = cumulative - prev
-            if (change is not None and state is not None
-                    and prev_state is not None and reset is None
-                    and prev_reset is None and state >= prev_state):
-                change = min(change, state - prev_state)
+            if change is not None and row_cap is not None and change > row_cap:
+                _LOGGER.debug("Year check: a %.0f kWh day left out (a reading "
+                              "that blinked to 0)", change)
+                change = 0.0
             if change is not None:
                 out[bucket[1]] = out.get(bucket[1], 0.0) + max(0.0, change)
         if cumulative is not None:
             prev = cumulative
-        if state is not None:
-            prev_state, prev_reset = state, reset
     return out
 
 
@@ -505,26 +501,47 @@ def _year_from_months(
     own: Dict[int, float],
     live: float,
     before: Any,
-) -> float:
+    gap: Any,
+) -> Optional[float]:
     """(#1486) A year's total from its months, January to ``month``.
 
     ``first`` is the first month of SEM's year rows (None: not known). A
     month of SEM's year counts what SEM measured (``own``); the month now
     counts the live month row, or its record if that is higher. A month
     before ``first`` counts ``before(month)``: what the Energy dashboard
-    measured. So does a month SEM has no record of (SEM was off, or its
-    month sensor is younger than its year row): the meter stands in.
+    measured. A month of SEM's year with no record counts ``gap(month)``.
+    None from either: the total cannot be known.
     """
     total = 0.0
     for m in range(1, month + 1):
         mine = first is None or m >= first
         if m == month and mine:
-            total += max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
+            value = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
         elif mine and m in own:
-            total += float(own[m] or 0.0)
+            value = own[m]
+        elif mine:
+            value = gap(m)
         else:
-            total += float(before(m) or 0.0)
+            value = before(m)
+        if value is None:
+            return None
+        total += float(value or 0.0)
     return total
+
+
+def _row_seconds(row: Dict[str, Any]) -> Optional[float]:
+    """(#1486) A statistics row's start in seconds, whichever shape the
+    recorder hands back (timestamp, datetime, ISO text)."""
+    start = row.get("start")
+    if isinstance(start, bool):
+        return None
+    if isinstance(start, (int, float)):
+        return float(start)
+    if isinstance(start, str):
+        start = dt_util.parse_datetime(start)
+    if isinstance(start, datetime):
+        return start.timestamp()
+    return None
 
 
 def _ed_ev_counter(ed_config: Any) -> Optional[str]:
@@ -543,6 +560,25 @@ def _ed_ev_counter(ed_config: Any) -> Optional[str]:
         if isinstance(energy, str) and energy and is_ev_device(None, energy, power):
             return energy
     return None
+
+
+def _ed_ev_counters(hass: Optional[HomeAssistant], ed_config: Any) -> List[str]:
+    """(#1486) Every EV counter of the Energy dashboard's devices, by the
+    #1051 rule: SEM's car row holds every charger, so the months before
+    SEM's year take every car out of the home."""
+    found: List[str] = []
+    picked = _ed_ev_counter(ed_config)
+    if picked:
+        found.append(picked)
+    for dev in getattr(ed_config, "device_consumption", None) or []:
+        if not isinstance(dev, dict):
+            continue
+        energy = dev.get("stat_consumption")
+        power = dev.get("stat_rate") or dev.get("stat_power")
+        if (isinstance(energy, str) and energy and energy not in found
+                and is_ev_device(hass, energy, power)):
+            found.append(energy)
+    return found
 
 
 def _sem_stat_entity_id(hass: Optional[HomeAssistant], key: str) -> Optional[str]:
@@ -2317,17 +2353,20 @@ class EnergyCalculator:
             )
             return
 
-        # If yearly accumulators already have significant data, skip: setting
-        # the year would wipe what SEM booked. (#1486) Months that year lacks
-        # are the floor's job (``_apply_yearly_floor``), every start.
+        # If yearly accumulators already have significant data, setting the
+        # year would wipe what SEM booked. (#1486) It used to skip the seed,
+        # so a seed that failed at the install and ran days later never
+        # filled the days before the install. Such a year is only raised.
         current_total = sum(
             v for k, v in self._yearly_accumulators.items()
             if k.endswith(year_key)
         )
-        if current_total > 10:
-            self._yearly_seeded = True
-            _LOGGER.debug("Yearly accumulators already have %.1f kWh, skipping seed", current_total)
-            return
+        lift_only = current_total > 10
+
+        def _put(key: str, value: float) -> None:
+            if lift_only:
+                value = max(value, float(self._yearly_accumulators.get(key, 0.0) or 0.0))
+            self._yearly_accumulators[key] = value
 
         # Category → every Energy Dashboard counter of it (#1043: all tariffs
         # and inverters, not the first one).
@@ -2370,12 +2409,27 @@ class EnergyCalculator:
         # Extract yearly energy: difference between latest and first sum,
         # added up over the category's counters (#1043)
         def _span(entity_id: str) -> Optional[float]:
+            # (#1486) the steps between rows, each at most a plausible day
+            # per day between them: a reading that blinked to 0 and back
+            # makes HA's sum count the whole meter again in one hour
             entity_stats = stats.get(entity_id, [])
             if len(entity_stats) < 2:
                 return None
-            first_sum = entity_stats[0].get("sum") if entity_stats[0].get("sum") is not None else 0.0
-            last_sum = entity_stats[-1].get("sum") if entity_stats[-1].get("sum") is not None else 0.0
-            return max(0, last_sum - first_sum)
+            total = 0.0
+            prev_sum = prev_t = None
+            for row in entity_stats:
+                cur = _number(row.get("sum"))
+                t = _row_seconds(row)
+                if cur is None:
+                    continue
+                if prev_sum is not None:
+                    days = max(1.0, (t - prev_t) / 86400.0) if (
+                        t is not None and prev_t is not None) else 1.0
+                    step = cur - prev_sum
+                    if 0.0 < step <= MAX_PLAUSIBLE_DAILY_KWH * days:
+                        total += step
+                prev_sum, prev_t = cur, t
+            return total
 
         seeded = {}
         for category, ids in category_counters.items():
@@ -2389,7 +2443,7 @@ class EnergyCalculator:
                 has_stats = True
             seeded[category] = yearly_energy
             if has_stats:
-                self._yearly_accumulators[f"{category}_{year_key}"] = yearly_energy
+                _put(f"{category}_{year_key}", yearly_energy)
                 if category == "grid_export":
                     # (#1216) the row beside the export follows it: the
                     # recorded sale, never more than the export. With no
@@ -2408,7 +2462,6 @@ class EnergyCalculator:
         batt_charge = seeded.get("battery_charge", 0)
         batt_discharge = seeded.get("battery_discharge", 0)
         home = max(0, solar + grid_import + batt_discharge - grid_export - batt_charge)
-        self._yearly_accumulators[f"home_{year_key}"] = home
         seeded["home"] = home
 
         # Seed EV from device consumption (same pattern as lifetime). (#1486)
@@ -2433,8 +2486,12 @@ class EnergyCalculator:
             # already spelled it "ev" — it was the *accumulate* call that
             # disagreed, so the seed landed where the reads looked and the
             # sensor was briefly right after each restart before freezing again.
-            self._yearly_accumulators[f"{EV_CATEGORY}_{year_key}"] = ev_total
+            _put(f"{EV_CATEGORY}_{year_key}", ev_total)
             seeded[EV_CATEGORY] = ev_total
+        # (#1486) A raise leaves the car out of the home: the home row is
+        # the house without it (#825), and SEM has booked it so since the
+        # install. A seed of an empty year keeps the balance, as it did.
+        _put(f"home_{year_key}", max(0.0, home - ev_total) if lift_only else home)
 
         # The yearly COST follows from the entry point, now that the ENERGY
         # is seeded.
@@ -2621,7 +2678,11 @@ class EnergyCalculator:
         has some, before any estimate. The month now counts its live row.
         """
         now = dt_util.now()
-        month_energy = await self._query_monthly_energy(hass, ed_config, year_key)
+        # (#1486) the months the floor reads (a blinked day left out); the
+        # older query only when those could not be read
+        month_energy = (months or {}).get("ed_kwh") or None
+        if month_energy is None:
+            month_energy = await self._query_monthly_energy(hass, ed_config, year_key)
         first = (months or {}).get("first")
         ed_money = (months or {}).get("ed_money") or {}
         imp_rate = self._get_avg_import_rate()
@@ -2653,8 +2714,8 @@ class EnergyCalculator:
             total = _year_from_months(
                 now.month, first, rec_months,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
-                _before)
-            seeded[category] = round(total, 4)
+                _before, _before)
+            seeded[category] = round(total or 0.0, 4)
             self._yearly_cost_accumulators[f"{category}_{year_key}"] = seeded[category]
         self._yearly_cost_seeded = True
         _LOGGER.info(
@@ -2829,12 +2890,18 @@ class EnergyCalculator:
         first = months.get("first")
         sem = months.get("sem_kwh") or {}
         ed = months.get("ed_kwh") or {}
+        full = months.get("ed_full") or {}
         if not ed:
             return set()
 
-        def _home(m: int) -> float:
+        def _home(m: int) -> Optional[float]:
             # SEM's home row is the house without the car (#825), so the
-            # car's counter is taken out where the dashboard has one
+            # cars' counters are taken out. Every part must have the month
+            # on every counter: a counter added later reads 0 before it,
+            # and its kWh would land in the home.
+            if any(m not in full.get(series, ()) for series in full):
+                return None
+
             def _e(series: str) -> float:
                 return float(ed.get(series, {}).get(m, 0.0) or 0.0)
             return max(0.0, _e("solar") + _e("grid_import")
@@ -2847,19 +2914,33 @@ class EnergyCalculator:
             if category == "home":
                 # the balance needs its parts: sun with no export counter
                 # would book what went out as the home's use
-                if ("grid_import" not in ed
-                        or ("solar" in ed and "grid_export" not in ed)
-                        or ("battery_charge" in ed) != ("battery_discharge" in ed)):
+                if ("grid_import" not in full
+                        or ("solar" in full and "grid_export" not in full)
+                        or ("battery_charge" in full) != ("battery_discharge" in full)):
                     continue
                 before = _home
             elif category in ed:
-                before = ed[category].get
+                def before(m: int, row=ed[category]) -> float:
+                    return row.get(m, 0.0)
             else:
                 continue
+            own = sem.get(category) or {}
+            own_first = min(own) if own else None
+
+            def _gap(m: int, before=before, own_first=own_first) -> Optional[float]:
+                # a month SEM has no record of: the meter stands in only
+                # before the row's month sensor began (the car's came after
+                # its year row) or when nothing says where SEM's year began
+                if first is None or (own_first is not None and m < own_first):
+                    return before(m)
+                return None
+
             target = _year_from_months(
-                month, first, sem.get(category) or {},
+                month, first, own,
                 self._monthly_accumulators.get(f"{category}_{month_key}", 0.0),
-                before)
+                before, _gap)
+            if target is None:
+                continue
             key = f"{category}_{year_key}"
             current = float(self._yearly_accumulators.get(key, 0.0) or 0.0)
             if current < target - _YEARLY_KWH_FLOOR_TOLERANCE:
@@ -2913,7 +2994,7 @@ class EnergyCalculator:
             target = _year_from_months(
                 month, first, own,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
-                _before)
+                _before, lambda m: 0.0)
             key = f"{category}_{year_key}"
             current = float(ca.get(key, 0.0) or 0.0)
             if current < target - _YEARLY_COST_FLOOR_TOLERANCE:
@@ -2973,13 +3054,14 @@ class EnergyCalculator:
 
         ed_kwh: Dict[str, Dict[int, float]] = {}
         ed_money: Dict[str, Dict[int, float]] = {}
+        ed_full: Dict[str, set] = {}
         if ed_config:
             series_ids: Dict[str, str] = {}
             for series in ENERGY_COUNTER_CATEGORIES:
                 for entity_id in energy_counters(ed_config, series):
                     series_ids.setdefault(entity_id, series)
-            ev = _ed_ev_counter(ed_config)
-            if ev:
+            # every car the dashboard lists: SEM's car row is the fleet
+            for ev in _ed_ev_counters(hass, ed_config):
                 series_ids.setdefault(ev, EV_CATEGORY)
             # (#1216) the pack's sale, from SEM's own sensor, for the money
             # estimate: a kWh the pack sold is not solar's export
@@ -2997,16 +3079,26 @@ class EnergyCalculator:
             wanted = set(series_ids) | {
                 m for ids in money_ids.values() for m in ids}
             if wanted:
+                # day rows: a day above the plausible day is a blinked
+                # reading, which a month row would hide
                 stats = await self._recorder_stats(
                     hass, (jan1 - timedelta(days=1)).replace(day=1), wanted,
-                    "month", {"sum", "change", "state", "last_reset"})
+                    "day", {"sum", "change"})
                 if stats is None:
                     return None
+                seen: Dict[str, List[set]] = {}
                 for entity_id, series in series_ids.items():
                     rows = stats.get(entity_id) or []
-                    for m, kwh in _month_changes(rows, target_year).items():
+                    got = _month_changes(rows, target_year,
+                                         row_cap=MAX_PLAUSIBLE_DAILY_KWH)
+                    seen.setdefault(series, []).append(set(got))
+                    for m, kwh in got.items():
                         by_month = ed_kwh.setdefault(series, {})
                         by_month[m] = by_month.get(m, 0.0) + kwh
+                # the months every counter of a series has rows for
+                ed_full = {series: set.intersection(*sets)
+                           for series, sets in seen.items()
+                           if series != GRID_EXPORT_BATTERY_CATEGORY}
                 for category, ids in money_ids.items():
                     per = [_month_changes(stats.get(i) or [], target_year)
                            for i in ids]
@@ -3015,7 +3107,7 @@ class EnergyCalculator:
                         ed_money[category] = {
                             m: sum(p[m] for p in per) for m in common}
         return {"first": first, "sem_kwh": sem_kwh, "ed_kwh": ed_kwh,
-                "ed_money": ed_money}
+                "ed_money": ed_money, "ed_full": ed_full}
 
     async def _query_recorded_monthly_costs(
         self, hass: Optional[HomeAssistant], year_key: str

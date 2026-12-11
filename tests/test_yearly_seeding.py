@@ -183,14 +183,25 @@ class TestYearlySeeding:
 
     @pytest.mark.asyncio
     async def test_skip_when_existing_data(self, calculator, ed_config):
-        """Should set flag and skip if accumulators already have >10 kWh."""
+        """A year that already holds >10 kWh is only raised, never set lower
+        (#1486: it used to be skipped, so a seed that failed at the install
+        never filled the days before it)."""
         year = str(datetime.now().year)
-        calculator._yearly_accumulators[f"solar_{year}"] = 50.0
-        hass = MagicMock()
-        await calculator.seed_yearly_from_statistics(hass, ed_config)
+        calculator._yearly_accumulators[f"solar_{year}"] = 600.0
+        calculator._yearly_accumulators[f"grid_import_{year}"] = 50.0
+        stats = _make_full_stats(solar=500, grid_import=300, grid_export=200,
+                                 batt_charge=150, batt_discharge=120, ev=80)
+        mock_module = MagicMock()
+        mock_module.statistics_during_period = MagicMock(return_value=stats)
+        with patch.dict("sys.modules", {
+            "homeassistant.components.recorder": MagicMock(),
+            "homeassistant.components.recorder.statistics": mock_module,
+        }):
+            await calculator.seed_yearly_from_statistics(MagicMock(), ed_config)
         assert calculator._yearly_seeded is True
-        # Value unchanged (not overwritten)
-        assert calculator._yearly_accumulators[f"solar_{year}"] == 50.0
+        # higher than the meters: not overwritten; lower: raised
+        assert calculator._yearly_accumulators[f"solar_{year}"] == 600.0
+        assert calculator._yearly_accumulators[f"grid_import_{year}"] == 300.0
 
     @pytest.mark.asyncio
     async def test_handles_missing_recorder(self, calculator, ed_config):
