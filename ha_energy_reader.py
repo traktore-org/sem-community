@@ -173,6 +173,11 @@ class EnergyDashboardConfig:
     grid_import_energy_list: List[str] = field(default_factory=list)
     grid_export_energy_list: List[str] = field(default_factory=list)
     grid_power_list: List[str] = field(default_factory=list)
+    #: (#1486) Each grid counter → the money statistic the Energy Dashboard
+    #: keeps for it: the user's own cost sensor, or the one HA makes from a
+    #: price (``<counter>_cost`` / ``<counter>_compensation``). A counter
+    #: with neither is not here.
+    grid_money: Dict[str, str] = field(default_factory=dict)
 
     # Additional device consumption entries (for EV detection)
     device_consumption: List[Dict[str, str]] = field(default_factory=list)
@@ -772,6 +777,21 @@ def _extract_solar_config(source: Dict[str, Any], config: EnergyDashboardConfig)
         )
 
 
+def _note_grid_money(config: EnergyDashboardConfig, counter: str,
+                     entry: Dict[str, Any], money_key: str, suffix: str,
+                     price_keys: Tuple[str, str]) -> None:
+    """(#1486) Record the money statistic the Energy Dashboard keeps for one
+    grid counter: the user's own ``stat_cost`` / ``stat_compensation``, else
+    the sensor HA makes from a price. HA names that one
+    ``<counter>_<suffix>`` (``EnergyCostSensor``) and makes it only when a
+    price is set. No cost sensor and no price: nothing is recorded."""
+    own = entry.get(money_key)
+    if isinstance(own, str) and own:
+        config.grid_money[counter] = own
+    elif any(entry.get(k) is not None for k in price_keys):
+        config.grid_money[counter] = f"{counter}_{suffix}"
+
+
 def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) -> None:
     """Extract grid configuration from energy source.
 
@@ -793,11 +813,15 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
                 config.grid_import_energy_list.append(eid)
                 if not config.grid_import_energy:
                     config.grid_import_energy = eid
+                _note_grid_money(config, eid, entry, "stat_cost", "cost",
+                                 ("entity_energy_price", "number_energy_price"))
     elif source.get("stat_energy_from"):
         eid = source.get("stat_energy_from")
         config.grid_import_energy_list.append(eid)
         if not config.grid_import_energy:
             config.grid_import_energy = eid
+        _note_grid_money(config, eid, source, "stat_cost", "cost",
+                         ("entity_energy_price", "number_energy_price"))
 
     # Grid export energy — collect ALL flow_to entries
     flow_to = source.get("flow_to", [])
@@ -808,11 +832,17 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
                 config.grid_export_energy_list.append(eid)
                 if not config.grid_export_energy:
                     config.grid_export_energy = eid
+                _note_grid_money(config, eid, entry, "stat_compensation",
+                                 "compensation",
+                                 ("entity_energy_price", "number_energy_price"))
     elif source.get("stat_energy_to"):
         eid = source.get("stat_energy_to")
         config.grid_export_energy_list.append(eid)
         if not config.grid_export_energy:
             config.grid_export_energy = eid
+        _note_grid_money(config, eid, source, "stat_compensation", "compensation",
+                         ("entity_energy_price_export",
+                          "number_energy_price_export"))
 
     # Grid power — collect ALL power entries
     # #553 — grid sources carry the same power_config as batteries (#551):
