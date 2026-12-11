@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **The price sensors show no value while SEM cannot read the price** (#1487). Before, they showed an average or the flat rate.
 - 🐛 **Insights shows one house total** (#1487). "Where the energy went" now uses the same house figure as "House by source".
 - 🐛 **The year's kWh now holds the months before SEM's year began** (#1486). They come from the Energy dashboard, kWh and cost from the same months.
+- 🐛 **The year's money counts every day** (#1486). A month record cut short no longer lowers it, and a counter that jumped adds nothing.
 
 # [2.4.0-beta.7] — 09.12.2026
 

@@ -261,6 +261,20 @@ _YEARLY_ENERGY_STAT_KEYS = (
 # records are rounded, and live booking runs a little ahead of them.
 _YEARLY_KWH_FLOOR_TOLERANCE = 0.5
 
+# (#1486) A blinked reading: HA's change is above what the reading moved by
+# at least this share of the reading before it, and by at least this much.
+_BLINK_SHARE = 0.5
+_BLINK_MIN_KWH = 5.0
+
+# (#1486) SEM's own day money sensors, by row: a month counts its days when
+# they hold more than its month record (a month record that was cut short).
+_DAILY_COST_STAT_KEYS = {
+    "cost_import": "daily_costs",
+    "cost_export": "daily_export_revenue",
+    "cost_savings": "daily_savings",
+    "cost_batt_savings": "daily_battery_savings",
+}
+
 # (#1486) Cost category → the grid row whose Energy Dashboard counters carry
 # its money (HA's cost and compensation statistics).
 _COST_MONEY_SERIES = {"cost_import": "grid_import", "cost_export": "grid_export"}
@@ -458,8 +472,52 @@ def _number(raw: Any) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
+def _blink_rows(rows: List[Dict[str, Any]]) -> Dict[float, float]:
+    """(#1486) Rows in which a counter blinked to 0 and came back:
+    ``{row start in seconds: the kWh the reading itself moved}``.
+
+    After such a blink HA's sum counts the whole meter again, so the row's
+    ``change`` is the real use plus about everything the meter had counted.
+    The reading tells: it ends where it was plus the real use. A day cap
+    alone misses a counter that has counted less than the cap (a car's, or
+    any counter in its first year).
+
+    A counter that starts again every day shows the same picture on most
+    rows, and there HA's ``change`` is right. So a counter with more than a
+    few such rows is left alone.
+    """
+    found: Dict[float, float] = {}
+    prev_state: Optional[float] = None
+    prev_sum: Optional[float] = None
+    seen = 0
+    for row in rows:
+        state = _number(row.get("state"))
+        cumulative = _number(row.get("sum"))
+        change = _number(row.get("change"))
+        if change is None and cumulative is not None and prev_sum is not None:
+            change = cumulative - prev_sum
+        start = _row_seconds(row)
+        if state is not None:
+            seen += 1
+        if (start is not None and state is not None and change is not None
+                and prev_state is not None and prev_state > 0.0):
+            moved = state - prev_state
+            if moved >= 0.0 and change - moved >= max(
+                    _BLINK_MIN_KWH, _BLINK_SHARE * prev_state):
+                found[start] = moved
+        if state is not None:
+            prev_state = state
+        if cumulative is not None:
+            prev_sum = cumulative
+    if len(found) > max(1, seen // 50):
+        return {}
+    return found
+
+
 def _month_changes(
     rows: List[Dict[str, Any]], year: int, *, row_cap: Optional[float] = None,
+    blinks: bool = False, fixes: Optional[Dict[float, float]] = None,
+    scale: Optional[Dict[float, float]] = None,
 ) -> Dict[int, float]:
     """(#1486) ``{month: change}`` of one counter's rows in ``year``, the
     rows added up by the month they start in.
@@ -471,12 +529,19 @@ def _month_changes(
     with neither is left out: its ``sum`` is the whole history before it.
     A step below 0 counts as 0.
 
-    ``row_cap``: a row above it is a reading that blinked to 0 and back,
-    after which HA's sum counted the whole meter again (PROD's battery: 4.9
-    MWh in one day of February). It counts 0.
+    ``blinks``: a row in which the reading blinked to 0 and came back counts
+    what the reading itself moved (``_blink_rows``; the rows need ``state``).
+
+    ``row_cap``: a row still above it is such a blink that the reading does
+    not show (PROD's battery: 4.9 MWh in one day of February). It counts 0.
+
+    ``fixes`` is filled with ``{row start: counted / recorded}`` for every
+    row corrected here. ``scale`` takes such a map: the money of a counter
+    is corrected on the same rows, by the same share.
     """
     out: Dict[int, float] = {}
     prev: Optional[float] = None
+    blinked = _blink_rows(rows) if blinks else {}
     for row in rows:
         cumulative = _number(row.get("sum"))
         change = _number(row.get("change"))
@@ -484,10 +549,23 @@ def _month_changes(
         if bucket is not None and bucket[0] == year:
             if change is None and cumulative is not None and prev is not None:
                 change = cumulative - prev
-            if change is not None and row_cap is not None and change > row_cap:
-                _LOGGER.debug("Year check: a %.0f kWh day left out (a reading "
-                              "that blinked to 0)", change)
-                change = 0.0
+            start = _row_seconds(row)
+            if change is not None and change > 0.0 and start is not None:
+                counted = change
+                if start in blinked:
+                    counted = min(change, blinked[start])
+                    _LOGGER.debug("Year check: a %.0f kWh row counts the %.1f "
+                                  "kWh its reading moved (it blinked to 0)",
+                                  change, counted)
+                elif scale and start in scale:
+                    counted = change * scale[start]
+                if row_cap is not None and counted > row_cap:
+                    _LOGGER.debug("Year check: a %.0f kWh day left out (a "
+                                  "reading that blinked to 0)", counted)
+                    counted = 0.0
+                if counted != change and fixes is not None:
+                    fixes[start] = counted / change
+                change = counted
             if change is not None:
                 out[bucket[1]] = out.get(bucket[1], 0.0) + max(0.0, change)
         if cumulative is not None:
@@ -2396,7 +2474,7 @@ class EnergyCalculator:
         # (#1291) the query is sync database work: it runs on the recorder's
         # own thread, never awaited on the loop
         stats = await self._recorder_stats(
-            hass, start_time, set(entity_ids), "hour", {"sum"}
+            hass, start_time, set(entity_ids), "hour", {"sum", "state"}
         )
         if stats is None:
             _LOGGER.warning("Failed to query recorder statistics for yearly seeding")
@@ -2417,6 +2495,9 @@ class EnergyCalculator:
                 return None
             total = 0.0
             prev_sum = prev_t = None
+            # a blink under the day cap (a counter that has counted less
+            # than the cap) counts what the reading itself moved
+            blinked = _blink_rows(entity_stats)
             for row in entity_stats:
                 cur = _number(row.get("sum"))
                 t = _row_seconds(row)
@@ -2426,6 +2507,8 @@ class EnergyCalculator:
                     days = max(1.0, (t - prev_t) / 86400.0) if (
                         t is not None and prev_t is not None) else 1.0
                     step = cur - prev_sum
+                    if t in blinked:
+                        step = min(step, blinked[t])
                     if 0.0 < step <= MAX_PLAUSIBLE_DAILY_KWH * days:
                         total += step
                 prev_sum, prev_t = cur, t
@@ -2706,9 +2789,12 @@ class EnergyCalculator:
                 # live-accumulated value rather than zeroing real money.
                 continue
 
-            def _before(m: int, category=category, money=money) -> float:
+            def _before(m: int, category=category, money=money,
+                        rec_months=rec_months) -> float:
                 if m in money:
                     return money[m]
+                if category not in _COST_MONEY_SERIES and rec_months.get(m):
+                    return rec_months[m]
                 estimate = self._estimate_month_cost(
                     category, m, month_energy, imp_rate, exp_rate)
                 if estimate:
@@ -2987,9 +3073,13 @@ class EnergyCalculator:
             estimate = any(s in lifted for s in _COST_ESTIMATE_BASIS[category])
 
             def _before(m: int, category=category, money=money,
-                        estimate=estimate) -> float:
+                        estimate=estimate, own=own) -> float:
                 if m in money:
                     return money[m]
+                # what the sun and the battery saved has no meter in HA:
+                # SEM's own record of the month comes before an estimate
+                if category not in _COST_MONEY_SERIES and own.get(m):
+                    return own[m]
                 if estimate:
                     return self._estimate_month_cost(
                         category, m, ed_kwh, imp_rate, exp_rate)
@@ -3075,11 +3165,14 @@ class EnergyCalculator:
             money = getattr(ed_config, "grid_money", None)
             money = money if isinstance(money, dict) else {}
             money_ids: Dict[str, List[str]] = {}
+            money_counter: Dict[str, str] = {}
             for category, series in _COST_MONEY_SERIES.items():
                 counters = energy_counters(ed_config, series)
                 stats_of = [money.get(c) for c in counters]
                 if counters and all(isinstance(m, str) and m for m in stats_of):
                     money_ids[category] = list(dict.fromkeys(stats_of))
+                    for counter, stat in zip(counters, stats_of, strict=True):
+                        money_counter.setdefault(stat, counter)
             wanted = set(series_ids) | {
                 m for ids in money_ids.values() for m in ids}
             if wanted:
@@ -3087,14 +3180,18 @@ class EnergyCalculator:
                 # reading, which a month row would hide
                 stats = await self._recorder_stats(
                     hass, (jan1 - timedelta(days=1)).replace(day=1), wanted,
-                    "day", {"sum", "change"})
+                    "day", {"sum", "change", "state"})
                 if stats is None:
                     return None
                 seen: Dict[str, List[set]] = {}
+                # the rows corrected per counter: its money is corrected on
+                # the same days (HA's cost counted the whole meter again too)
+                fixed: Dict[str, Dict[float, float]] = {}
                 for entity_id, series in series_ids.items():
                     rows = stats.get(entity_id) or []
-                    got = _month_changes(rows, target_year,
-                                         row_cap=MAX_PLAUSIBLE_DAILY_KWH)
+                    got = _month_changes(
+                        rows, target_year, row_cap=MAX_PLAUSIBLE_DAILY_KWH,
+                        blinks=True, fixes=fixed.setdefault(entity_id, {}))
                     seen.setdefault(series, []).append(set(got))
                     for m, kwh in got.items():
                         by_month = ed_kwh.setdefault(series, {})
@@ -3104,8 +3201,9 @@ class EnergyCalculator:
                            for series, sets in seen.items()
                            if series != GRID_EXPORT_BATTERY_CATEGORY}
                 for category, ids in money_ids.items():
-                    per = [_month_changes(stats.get(i) or [], target_year)
-                           for i in ids]
+                    per = [_month_changes(
+                        stats.get(i) or [], target_year,
+                        scale=fixed.get(money_counter.get(i, ""))) for i in ids]
                     common = set.intersection(*(set(p) for p in per))
                     if common:
                         ed_money[category] = {
@@ -3158,7 +3256,7 @@ class EnergyCalculator:
         stats = await self._recorder_stats(
             hass, start, set(entity_map), "month", {"state"}
         )
-        if not stats:
+        if stats is None:
             return None
         recorded: Dict[str, Dict[int, float]] = {}
         for entity_id, category in entity_map.items():
@@ -3173,7 +3271,47 @@ class EnergyCalculator:
                     recorded.setdefault(category, {})[bucket[1]] = float(value)
                 except (TypeError, ValueError):
                     continue
+        days = await self._query_recorded_daily_costs(hass, start, target_year)
+        for category, by_month in days.items():
+            row = recorded.setdefault(category, {})
+            for month, total in by_month.items():
+                if total > row.get(month, 0.0):
+                    row[month] = total
         return recorded or None
+
+    async def _query_recorded_daily_costs(
+        self, hass: HomeAssistant, start: datetime, target_year: int,
+    ) -> Dict[str, Dict[int, float]]:
+        """(#1486) ``{row: {month: the month's days added up}}`` from SEM's
+        own day money sensors. A day sensor starts again every day, so a
+        day row's ``state`` is that day's money.
+
+        A month record can be cut short (PROD: May 2026 ended at 0, April at
+        two thirds) while the days of that month were recorded whole. The
+        Insights bars show the days; the year counts them too. A day above
+        the plausible day at today's price is left out.
+        """
+        ids: Dict[str, str] = {
+            eid: category for category, key in _DAILY_COST_STAT_KEYS.items()
+            if (eid := _sem_stat_entity_id(hass, key))}
+        if not ids:
+            return {}
+        stats = await self._recorder_stats(hass, start, set(ids), "day", {"state"})
+        if not stats:
+            return {}
+        day_cap = MAX_PLAUSIBLE_DAILY_KWH * max(
+            self._import_rate, self._get_avg_import_rate(), 0.01)
+        out: Dict[str, Dict[int, float]] = {}
+        for entity_id, category in ids.items():
+            for row in stats.get(entity_id) or []:
+                value = _number(row.get("state"))
+                bucket = _stat_bucket_year_month(row)
+                if (value is None or bucket is None or bucket[0] != target_year
+                        or not 0.0 < value <= day_cap):
+                    continue
+                by_month = out.setdefault(category, {})
+                by_month[bucket[1]] = by_month.get(bucket[1], 0.0) + value
+        return out
 
     async def _query_monthly_energy(
         self, hass: Optional[HomeAssistant], ed_config, year_key: str
