@@ -2905,16 +2905,17 @@ async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
         instance = get_instance(hass)
         meta = await instance.async_add_executor_job(
             lambda: get_metadata(hass, statistic_ids={entity_id}))
-    except Exception as e:  # noqa: BLE001 — no recorder: nothing to label
-        _LOGGER.debug("Price history of %s not read: %s", entity_id, e)
+        row = (meta or {}).get(entity_id)
+        if not row or row[1].get("unit_of_measurement"):
+            return False
+        # HA changes the unit only when the unit class comes with it; a
+        # price has none
+        instance.async_update_statistics_metadata(
+            entity_id, new_unit_class=None, new_unit_of_measurement=unit)
+    except Exception as e:  # noqa: BLE001 — no recorder, an odd row, a
+        # refused write: the history stays as it is, HA offers its repair
+        _LOGGER.debug("Price history of %s not labelled: %s", entity_id, e)
         return False
-    row = (meta or {}).get(entity_id)
-    if not row or row[1].get("unit_of_measurement"):
-        return False
-    # HA changes the unit only when the unit class comes with it; a price
-    # has none
-    instance.async_update_statistics_metadata(
-        entity_id, new_unit_class=None, new_unit_of_measurement=unit)
     _LOGGER.info("Price history of %s now in %s (#1487)", entity_id, unit)
     return True
 

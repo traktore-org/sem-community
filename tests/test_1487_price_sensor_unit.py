@@ -96,3 +96,19 @@ async def test_no_history_changes_nothing(recorder_mock, hass):
 
 async def test_without_a_recorder_it_does_nothing(hass):
     assert not await _label_unitless_statistics(hass, EID, "CHF/kWh")
+
+
+async def test_a_refused_write_is_not_raised(recorder_mock, hass, monkeypatch):
+    """The label runs on a task after start: an error there must stay inside."""
+    from homeassistant.components.recorder import get_instance
+
+    await _history(hass, None)
+
+    def _refuse(*args, **kwargs):
+        raise RuntimeError("recorder said no")
+
+    monkeypatch.setattr(
+        get_instance(hass), "async_update_statistics_metadata", _refuse)
+    assert not await _label_unitless_statistics(hass, EID, "CHF/kWh")
+    await async_wait_recording_done(hass)
+    assert await _unit(hass) is None
