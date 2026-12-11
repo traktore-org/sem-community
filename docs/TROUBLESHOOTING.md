@@ -179,6 +179,12 @@ If the total matches the Energy Dashboard, nothing is wrong.
 
 **Fix:** Add the missing counter. Daily values reset at midnight, as in the Energy Dashboard.
 
+### The year differs from the Energy Dashboard
+
+**Cause:** The two use different prices, or SEM started after January.
+
+**Fix:** Use SEM's price in the Energy Dashboard. See [the User Guide](USER_GUIDE.md#the-same-price-in-has-energy-dashboard). SEM fills the months before it started from the Energy Dashboard's counters each time HA starts. Months before the price change keep the old price.
+
 ### The energy flow shows no grid lines
 
 **Cause:** The grid entry in the Energy Dashboard has no power sensor. SEM reads 0 W from the grid. The totals still come from the meter's kWh counters.

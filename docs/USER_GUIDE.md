@@ -657,6 +657,10 @@ SEM's prices can be used by HA's Energy dashboard, so both count money with one 
 
 The price follows your tariff hour by hour, also with day and night rates or a dynamic price.
 
+Months before the change keep the old price in the Energy dashboard.
+
+SEM's year also holds the months before SEM ran. At each start, SEM takes their kWh and money from the Energy dashboard.
+
 ### Peak limit
 
 - Set **Limit grid draw to** on **Devices** or under **System > What SEM may do**.

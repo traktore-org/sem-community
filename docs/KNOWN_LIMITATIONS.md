@@ -59,6 +59,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Prices come from one tariff model: fixed, dynamic or by schedule. SEM does not read the tariff from the utility. | Type the rates, or the price entity. |
 | Critical peak events and block tariffs are not modelled. | See [TARIFF_MODELS.md](TARIFF_MODELS.md#what-each-model-gets). |
 | The simulation on Insights is an estimate. | Read it as a trend, not a bill. |
+| The year's bars on Insights come from SEM's own days. Days before SEM ran, or days it missed, make the bars lower than the year total. | The year total at the top follows your meters. |
 | Thin sun plus grid (Sun + tariff) runs only when it costs less than tonight. You may rarely see it live. | Read the car card's reason; it says why the car waits. |
 | A meter inside another own meter (nested meters) is not supported. A second meter must sit beside the main one. | Give each device its own meter, or share one meter as a whole. |
 
