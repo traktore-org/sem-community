@@ -29,7 +29,9 @@ from ..utils.time_manager import TimeManager
 from .units import RECORDER_UNITS, energy_state_to_kwh
 from .sensor_reader import EV_ACTIVE_CHARGE_FLOOR_W
 from .repair_issues import UNAVAILABLE_REPAIR_THRESHOLD_S
-from ..ha_energy_reader import ENERGY_COUNTER_CATEGORIES, energy_counters
+from ..ha_energy_reader import (
+    ENERGY_COUNTER_CATEGORIES, energy_counters, is_ev_device,
+)
 from .battery_provenance import (
     BatteryProvenance, allocate_fleet_charge, discharge_savings,
 )
@@ -232,6 +234,37 @@ _MONTHLY_COST_STAT_KEYS = {
     "cost_batt_savings": "monthly_battery_savings",
 }
 
+# (#1486) SEM's own month energy sensors, row category → sensor key: what SEM
+# measured in each month of its year, kept by the recorder after the month
+# rows are pruned. Resolved through the registry like the cost sensors.
+_MONTHLY_ENERGY_STAT_KEYS = {
+    "solar": "monthly_solar_yield_energy",
+    "grid_import": "monthly_grid_import_energy",
+    "grid_export": "monthly_grid_export_energy",
+    "battery_charge": "monthly_battery_charge_energy",
+    "battery_discharge": "monthly_battery_discharge_energy",
+    "home": "monthly_home_consumption_energy",
+    "ev": "monthly_ev_consumption_energy",
+}
+
+# (#1486) SEM's own year energy sensors. Only WHEN their record starts is
+# read: the first month of the year they hold is the first month of SEM's
+# year rows. The months before it are not in SEM's year.
+_YEARLY_ENERGY_STAT_KEYS = (
+    "yearly_solar_yield_energy", "yearly_grid_import_energy",
+    "yearly_grid_export_energy", "yearly_battery_charge_energy",
+    "yearly_battery_discharge_energy", "yearly_home_consumption_energy",
+    "yearly_ev_energy",
+)
+
+# (#1486) Slack when the year's kWh is compared with its months: the month
+# records are rounded, and live booking runs a little ahead of them.
+_YEARLY_KWH_FLOOR_TOLERANCE = 0.5
+
+# (#1486) Cost category → the grid row whose Energy Dashboard counters carry
+# its money (HA's cost and compensation statistics).
+_COST_MONEY_SERIES = {"cost_import": "grid_import", "cost_export": "grid_export"}
+
 # (#794) The energy series each cost category's estimate is derived from.
 # A category with no recorded months AND none of its basis series in the
 # recorder has nothing to say — the seed keeps the live-accumulated value
@@ -412,6 +445,140 @@ def _sale_history_spans(
     return {"lifetime": max(0.0, last),
             "year": max(0.0, last - before_year),
             "month": max(0.0, last - before_month)}
+
+
+def _number(raw: Any) -> Optional[float]:
+    """(#1486) A finite number from a recorder row field, else None."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _month_changes(
+    rows: List[Dict[str, Any]], year: int, *, row_cap: Optional[float] = None,
+) -> Dict[int, float]:
+    """(#1486) ``{month: change}`` of one counter's rows in ``year``, the
+    rows added up by the month they start in.
+
+    The recorder's own ``change`` is taken first: it is measured from the
+    last sum before the row, wherever that sum lies (HA's Energy dashboard
+    reads the same), and HA's sum already handles a meter that resets.
+    Without it, the change is the step from the row before. A first row
+    with neither is left out: its ``sum`` is the whole history before it.
+    A step below 0 counts as 0.
+
+    ``row_cap``: a row above it is a reading that blinked to 0 and back,
+    after which HA's sum counted the whole meter again (PROD's battery: 4.9
+    MWh in one day of February). It counts 0.
+    """
+    out: Dict[int, float] = {}
+    prev: Optional[float] = None
+    for row in rows:
+        cumulative = _number(row.get("sum"))
+        change = _number(row.get("change"))
+        bucket = _stat_bucket_year_month(row)
+        if bucket is not None and bucket[0] == year:
+            if change is None and cumulative is not None and prev is not None:
+                change = cumulative - prev
+            if change is not None and row_cap is not None and change > row_cap:
+                _LOGGER.debug("Year check: a %.0f kWh day left out (a reading "
+                              "that blinked to 0)", change)
+                change = 0.0
+            if change is not None:
+                out[bucket[1]] = out.get(bucket[1], 0.0) + max(0.0, change)
+        if cumulative is not None:
+            prev = cumulative
+    return out
+
+
+def _year_from_months(
+    month: int,
+    first: Optional[int],
+    own: Dict[int, float],
+    live: float,
+    before: Any,
+    gap: Any,
+) -> Optional[float]:
+    """(#1486) A year's total from its months, January to ``month``.
+
+    ``first`` is the first month of SEM's year rows (None: not known). A
+    month of SEM's year counts what SEM measured (``own``); the month now
+    counts the live month row, or its record if that is higher. A month
+    before ``first`` counts ``before(month)``: what the Energy dashboard
+    measured. A month of SEM's year with no record counts ``gap(month)``.
+    None from either: the total cannot be known.
+    """
+    total = 0.0
+    for m in range(1, month + 1):
+        mine = first is None or m >= first
+        if m == month and mine:
+            value = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
+        elif mine and m in own:
+            value = own[m]
+        elif mine:
+            value = gap(m)
+        else:
+            value = before(m)
+        if value is None:
+            return None
+        total += float(value or 0.0)
+    return total
+
+
+def _row_seconds(row: Dict[str, Any]) -> Optional[float]:
+    """(#1486) A statistics row's start in seconds, whichever shape the
+    recorder hands back (timestamp, datetime, ISO text)."""
+    start = row.get("start")
+    if isinstance(start, bool):
+        return None
+    if isinstance(start, (int, float)):
+        return float(start)
+    if isinstance(start, str):
+        start = dt_util.parse_datetime(start)
+    if isinstance(start, datetime):
+        return start.timestamp()
+    return None
+
+
+def _ed_ev_counter(ed_config: Any) -> Optional[str]:
+    """(#1486) The Energy dashboard's EV counter: the one its reader picked
+    (``is_ev_device``, #1051), else the first device whose id names a
+    charger by the same rule. The seeds took any id with "ev" in it, so
+    ``sensor.level_kwh`` was a car."""
+    picked = getattr(ed_config, "ev_energy", None)
+    if isinstance(picked, str) and picked:
+        return picked
+    for dev in getattr(ed_config, "device_consumption", None) or []:
+        if not isinstance(dev, dict):
+            continue
+        energy = dev.get("stat_consumption")
+        power = dev.get("stat_rate") or dev.get("stat_power")
+        if isinstance(energy, str) and energy and is_ev_device(None, energy, power):
+            return energy
+    return None
+
+
+def _ed_ev_counters(hass: Optional[HomeAssistant], ed_config: Any) -> List[str]:
+    """(#1486) Every EV counter of the Energy dashboard's devices, by the
+    #1051 rule: SEM's car row holds every charger, so the months before
+    SEM's year take every car out of the home."""
+    found: List[str] = []
+    picked = _ed_ev_counter(ed_config)
+    if picked:
+        found.append(picked)
+    for dev in getattr(ed_config, "device_consumption", None) or []:
+        if not isinstance(dev, dict):
+            continue
+        energy = dev.get("stat_consumption")
+        power = dev.get("stat_rate") or dev.get("stat_power")
+        if (isinstance(energy, str) and energy and energy not in found
+                and is_ev_device(hass, energy, power)):
+            found.append(energy)
+    return found
 
 
 def _sem_stat_entity_id(hass: Optional[HomeAssistant], key: str) -> Optional[str]:
@@ -810,6 +977,11 @@ class EnergyCalculator:
         self._lifetime_seed_unready_since: Dict[str, float] = {}
         self._yearly_seeded: bool = False
         self._yearly_seed_attempts: int = 0
+        # (#1486) The year seed could not read the recorder this start. Runtime
+        # only: the seed is tried again at the next start. It used to set
+        # ``_yearly_seeded``, which is saved, so a seed that never read
+        # anything was kept as done for good.
+        self._yearly_seed_given_up: bool = False
         # Separate flag for the yearly COST backfill so it can correct installs
         # whose ENERGY was already seeded before the cost backfill existed.
         self._yearly_cost_seeded: bool = False
@@ -819,8 +991,12 @@ class EnergyCalculator:
         # check would never run. Runtime-only means every restart gets one
         # fresh chance; the attempt cap stops it holding the gate open forever
         # when the recorder simply has no cost history to compare against.
+        # (#1486) The floor holds the year's kWh as well as its money: each
+        # half is done once per start (``_yearly_floor_done``).
         self._yearly_cost_floor_checked: bool = False
         self._yearly_cost_floor_attempts: int = 0
+        self._yearly_floor_done: Set[str] = set()
+        self._yearly_floor_lifted: Set[str] = set()
         # (#1245) The battery sale's recorded history was read into the year,
         # month and lifetime rows (``read_sale_history``). Persisted: it runs
         # once per install. The rest is runtime: the year part is done this
@@ -2034,12 +2210,10 @@ class EnergyCalculator:
 
     @staticmethod
     def _read_ev_seed(ed_config, read) -> float:
-        """Seed EV from hardware counter (KEBA total energy etc.)."""
-        for dev in getattr(ed_config, "device_consumption", None) or []:
-            energy_sensor = dev.get("stat_consumption", "")
-            if any(p in energy_sensor.lower() for p in ["keba", "ev", "charger", "wallbox", "easee"]):
-                return read(energy_sensor)
-        return 0.0
+        """Seed EV from hardware counter (KEBA total energy etc.). (#1486)
+        The counter by the #1051 rule, as the year seed reads it."""
+        energy_sensor = _ed_ev_counter(ed_config)
+        return read(energy_sensor) if energy_sensor else 0.0
 
     @staticmethod
     def _lifetime_home_balance(totals: Dict[str, float]) -> float:
@@ -2128,11 +2302,13 @@ class EnergyCalculator:
         and the floor re-check that exists to heal exactly that install would
         never run. The gate therefore stays open until the floor has been
         checked once this run (or given up), which is why that flag is
-        runtime-only.
+        runtime-only. (#1486) A seed that gave up this start, or a cost seed
+        with nothing to read after the floor's tries, holds it open no longer.
         """
         return not (
-            self._yearly_seeded
-            and self._yearly_cost_seeded
+            (self._yearly_seeded or self._yearly_seed_given_up)
+            and (self._yearly_cost_seeded
+                 or self._yearly_cost_floor_attempts >= 3)
             and self._yearly_cost_floor_checked
         )
 
@@ -2142,44 +2318,55 @@ class EnergyCalculator:
         On first install mid-year, yearly sensors would start at zero.
         This reads cumulative energy stats from the HA recorder for
         Jan 1 to now and seeds the yearly accumulators. Runs once.
+
+        (#1486) Then the year's floor, once per start: months missing from
+        the year (a seed that never ran, rows that began late) are filled
+        from the Energy dashboard, kWh and money from the same months.
         """
+        year_key = str(dt_util.now().year)
+        if ed_config and not (self._yearly_seeded or self._yearly_seed_given_up):
+            await self._seed_yearly_energy(hass, ed_config, year_key)
         # Yearly COST backfill — runs INDEPENDENTLY of the energy seed (own
         # flag) so it also corrects installs whose ENERGY was seeded BEFORE
         # this cost backfill existed: those had yearly_cost == monthly_cost
         # ("month and year are the same"). Prefers SEM's own recorded monthly
         # cost statistics (#794); the estimate fallback needs the yearly
-        # energy present, so that path is a no-op until it's seeded — for a
-        # fresh install it runs from the success path below instead.
-        await self._maybe_seed_yearly_cost(hass, ed_config, str(dt_util.now().year))
+        # energy present, so that path is a no-op until it's seeded.
+        await self._maybe_seed_yearly_cost(hass, ed_config, year_key)
 
-        if self._yearly_seeded:
-            return
-        if not ed_config:
-            return
-
+    async def _seed_yearly_energy(
+        self, hass: HomeAssistant, ed_config, year_key: str,
+    ) -> None:
+        """The year's kWh from the Energy dashboard counters, Jan 1 to now —
+        once, on a year that holds nothing yet."""
         # Stop retrying after 3 attempts — recorder may not be compatible
-        # (e.g. Python 3.14 blocking call detection in HA core)
+        # (e.g. Python 3.14 blocking call detection in HA core). (#1486) For
+        # this start only: saving it as seeded kept a seed that never read
+        # anything as done, and the year missed its months for good.
         self._yearly_seed_attempts += 1
         if self._yearly_seed_attempts > 3:
-            self._yearly_seeded = True
+            self._yearly_seed_given_up = True
             _LOGGER.info(
                 "Yearly seeding skipped after %d failed attempts — "
-                "yearly accumulators will build up from daily tracking",
+                "tried again at the next start",
                 self._yearly_seed_attempts - 1,
             )
             return
 
-        year_key = str(dt_util.now().year)
-
-        # If yearly accumulators already have significant data, skip
+        # If yearly accumulators already have significant data, setting the
+        # year would wipe what SEM booked. (#1486) It used to skip the seed,
+        # so a seed that failed at the install and ran days later never
+        # filled the days before the install. Such a year is only raised.
         current_total = sum(
             v for k, v in self._yearly_accumulators.items()
             if k.endswith(year_key)
         )
-        if current_total > 10:
-            self._yearly_seeded = True
-            _LOGGER.debug("Yearly accumulators already have %.1f kWh, skipping seed", current_total)
-            return
+        lift_only = current_total > 10
+
+        def _put(key: str, value: float) -> None:
+            if lift_only:
+                value = max(value, float(self._yearly_accumulators.get(key, 0.0) or 0.0))
+            self._yearly_accumulators[key] = value
 
         # Category → every Energy Dashboard counter of it (#1043: all tariffs
         # and inverters, not the first one).
@@ -2222,12 +2409,27 @@ class EnergyCalculator:
         # Extract yearly energy: difference between latest and first sum,
         # added up over the category's counters (#1043)
         def _span(entity_id: str) -> Optional[float]:
+            # (#1486) the steps between rows, each at most a plausible day
+            # per day between them: a reading that blinked to 0 and back
+            # makes HA's sum count the whole meter again in one hour
             entity_stats = stats.get(entity_id, [])
             if len(entity_stats) < 2:
                 return None
-            first_sum = entity_stats[0].get("sum") if entity_stats[0].get("sum") is not None else 0.0
-            last_sum = entity_stats[-1].get("sum") if entity_stats[-1].get("sum") is not None else 0.0
-            return max(0, last_sum - first_sum)
+            total = 0.0
+            prev_sum = prev_t = None
+            for row in entity_stats:
+                cur = _number(row.get("sum"))
+                t = _row_seconds(row)
+                if cur is None:
+                    continue
+                if prev_sum is not None:
+                    days = max(1.0, (t - prev_t) / 86400.0) if (
+                        t is not None and prev_t is not None) else 1.0
+                    step = cur - prev_sum
+                    if 0.0 < step <= MAX_PLAUSIBLE_DAILY_KWH * days:
+                        total += step
+                prev_sum, prev_t = cur, t
+            return total
 
         seeded = {}
         for category, ids in category_counters.items():
@@ -2241,8 +2443,9 @@ class EnergyCalculator:
                 has_stats = True
             seeded[category] = yearly_energy
             if has_stats:
-                self._yearly_accumulators[f"{category}_{year_key}"] = yearly_energy
-                if category == "grid_export":
+                _put(f"{category}_{year_key}", yearly_energy)
+                # (#1486) a raise leaves the sale row as SEM booked it
+                if category == "grid_export" and not lift_only:
                     # (#1216) the row beside the export follows it: the
                     # recorded sale, never more than the export. With no
                     # history of it the row keeps what SEM saw live.
@@ -2260,38 +2463,42 @@ class EnergyCalculator:
         batt_charge = seeded.get("battery_charge", 0)
         batt_discharge = seeded.get("battery_discharge", 0)
         home = max(0, solar + grid_import + batt_discharge - grid_export - batt_charge)
-        self._yearly_accumulators[f"home_{year_key}"] = home
         seeded["home"] = home
 
-        # Seed EV from device consumption (same pattern as lifetime)
+        # Seed EV from device consumption (same pattern as lifetime). (#1486)
+        # The Energy dashboard's EV counter by the #1051 rule: the old pick
+        # took any id with "ev" in it ("sensor.level_...").
         ev_total = 0.0
-        if hasattr(ed_config, "device_consumption") and ed_config.device_consumption:
-            for dev in ed_config.device_consumption:
-                energy_sensor = dev.get("stat_consumption", "")
-                if any(p in energy_sensor.lower() for p in ["keba", "ev", "charger", "wallbox", "easee"]):
-                    ev_stats = stats.get(energy_sensor, [])
-                    if not ev_stats:
-                        # Try querying separately
-                        ev_result = await self._recorder_stats(
-                            hass, start_time, {energy_sensor}, "hour", {"sum"}
-                        )
-                        ev_stats = (ev_result or {}).get(energy_sensor, [])
-                    if len(ev_stats) >= 2:
-                        last_ev = ev_stats[-1].get("sum") if ev_stats[-1].get("sum") is not None else 0
-                        first_ev = ev_stats[0].get("sum") if ev_stats[0].get("sum") is not None else 0
-                        ev_total = max(0, last_ev - first_ev)
-                    break
+        energy_sensor = _ed_ev_counter(ed_config)
+        if energy_sensor:
+            ev_stats = stats.get(energy_sensor, [])
+            if not ev_stats:
+                # Try querying separately
+                ev_result = await self._recorder_stats(
+                    hass, start_time, {energy_sensor}, "hour", {"sum"}
+                )
+                ev_stats = (ev_result or {}).get(energy_sensor, [])
+            # (#1486) the same bounded steps as every other counter
+            stats[energy_sensor] = ev_stats
+            ev_total = _span(energy_sensor) or 0.0
         if ev_total > 0:
             # #666: through the constant, like every other EV key. This site
             # already spelled it "ev" — it was the *accumulate* call that
             # disagreed, so the seed landed where the reads looked and the
             # sensor was briefly right after each restart before freezing again.
-            self._yearly_accumulators[f"{EV_CATEGORY}_{year_key}"] = ev_total
             seeded[EV_CATEGORY] = ev_total
+            # (#1486) a raise leaves the car's row to the floor, which reads
+            # every charger by day
+            if not lift_only:
+                self._yearly_accumulators[f"{EV_CATEGORY}_{year_key}"] = ev_total
+        # (#1486) A raise leaves home to the floor too: SEM's home row is the
+        # house without the cars (#825), and the floor takes every car out
+        # month by month. A seed of an empty year keeps the balance, as it did.
+        if not lift_only:
+            self._yearly_accumulators[f"home_{year_key}"] = home
 
-        # Now that the yearly ENERGY is seeded, derive the yearly COST too.
-        await self._maybe_seed_yearly_cost(hass, ed_config, year_key)
-
+        # The yearly COST follows from the entry point, now that the ENERGY
+        # is seeded.
         self._yearly_seeded = True
         _LOGGER.info(
             "Yearly accumulators seeded from recorder: solar=%.1f import=%.1f export=%.1f "
@@ -2425,22 +2632,35 @@ class EnergyCalculator:
         bucket included), and live accumulation continues from here — disjoint,
         no double count, exactly like the energy seed. Runs once
         (``_yearly_cost_seeded``); the floor re-check afterwards runs on EVERY
-        call regardless of that flag, so a badly seeded install self-heals
+        start regardless of that flag, so a badly seeded install self-heals
         instead of staying wrong until January.
+
+        (#1486) A month before SEM's year rows began takes the Energy
+        dashboard's money for it, the months whose kWh the year takes from
+        there too. The floor waits for the energy seed: it fills what the
+        seed left out.
 
         Degradation: no recorder / no registry entries / query error → the
         pre-#794 energy × avg-rate estimate, logged at debug. Never raises —
         this runs on the coordinator startup path.
         """
         recorded = await self._query_recorded_monthly_costs(hass, year_key)
+        energy_settled = (not ed_config or self._yearly_seeded
+                          or self._yearly_seed_given_up)
+        months = None
+        if (recorded and not self._yearly_cost_seeded) or (
+                energy_settled and not self._yearly_cost_floor_checked):
+            months = await self._read_year_months(hass, ed_config, year_key)
         if not self._yearly_cost_seeded:
             if recorded:
                 await self._seed_yearly_cost_from_recorded(
-                    hass, ed_config, year_key, recorded
+                    hass, ed_config, year_key, recorded, months
                 )
             else:
                 self._seed_yearly_cost_estimate(year_key)
-        self._apply_yearly_cost_floor(year_key, recorded)
+        if energy_settled:
+            self._apply_yearly_floor(year_key, recorded, months,
+                                     need_months=bool(ed_config))
 
     async def _seed_yearly_cost_from_recorded(
         self,
@@ -2448,6 +2668,7 @@ class EnergyCalculator:
         ed_config,
         year_key: str,
         recorded: Dict[str, Dict[int, float]],
+        months: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Seed the yearly cost from recorded monthly buckets (#794).
 
@@ -2455,39 +2676,50 @@ class EnergyCalculator:
         that month's energy × avg rate — measured where measured, estimated
         only where nothing was measured. A category with neither recorded
         months nor an estimate basis keeps its live-accumulated value.
+
+        (#1486) A month before SEM's year rows began (``months["first"]``)
+        and a month with no bucket take the Energy dashboard's money where it
+        has some, before any estimate. The month now counts its live row.
         """
         now = dt_util.now()
-        months = range(1, now.month + 1) if year_key == str(now.year) else range(1, 13)
-        missing = {
-            category: [m for m in months if m not in recorded.get(category, {})]
-            for category in _MONTHLY_COST_STAT_KEYS
-        }
-        month_energy = None
-        if any(missing.values()):
+        # (#1486) the months the floor reads (a blinked day left out); the
+        # older query only when those could not be read
+        month_energy = (months or {}).get("ed_kwh") or None
+        if month_energy is None:
             month_energy = await self._query_monthly_energy(hass, ed_config, year_key)
+        first = (months or {}).get("first")
+        ed_money = (months or {}).get("ed_money") or {}
         imp_rate = self._get_avg_import_rate()
         exp_rate = self._get_avg_export_rate()
-        estimated_months = 0
+        month_key = self._month_key(now.date())
+        estimated: List[int] = []
         seeded: Dict[str, float] = {}
         for category in _MONTHLY_COST_STAT_KEYS:
             rec_months = recorded.get(category, {})
+            money = ed_money.get(category) or {}
             has_basis = any(
                 (month_energy or {}).get(series)
                 for series in _COST_ESTIMATE_BASIS[category]
             )
-            if not rec_months and not has_basis:
+            if not rec_months and not has_basis and not money:
                 # Nothing measured and nothing to estimate from — keep the
                 # live-accumulated value rather than zeroing real money.
                 continue
-            total = sum(rec_months.values())
-            for m in missing[category]:
+
+            def _before(m: int, category=category, money=money) -> float:
+                if m in money:
+                    return money[m]
                 estimate = self._estimate_month_cost(
-                    category, m, month_energy, imp_rate, exp_rate
-                )
+                    category, m, month_energy, imp_rate, exp_rate)
                 if estimate:
-                    estimated_months += 1
-                total += estimate
-            seeded[category] = round(total, 4)
+                    estimated.append(m)
+                return estimate
+
+            total = _year_from_months(
+                now.month, first, rec_months,
+                self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
+                _before, _before)
+            seeded[category] = round(total or 0.0, 4)
             self._yearly_cost_accumulators[f"{category}_{year_key}"] = seeded[category]
         self._yearly_cost_seeded = True
         _LOGGER.info(
@@ -2496,7 +2728,7 @@ class EnergyCalculator:
             "estimated for months without cost history)",
             seeded.get("cost_import", 0.0), seeded.get("cost_export", 0.0),
             seeded.get("cost_savings", 0.0), seeded.get("cost_batt_savings", 0.0),
-            estimated_months,
+            len(estimated),
         )
 
     def _estimate_month_cost(
@@ -2596,49 +2828,290 @@ class EnergyCalculator:
             solar_direct * imp_rate, batt_delivered * imp_rate,
         )
 
-    def _apply_yearly_cost_floor(
-        self, year_key: str, recorded: Optional[Dict[str, Dict[int, float]]]
+    def _apply_yearly_floor(
+        self,
+        year_key: str,
+        recorded: Optional[Dict[str, Dict[int, float]]],
+        months: Optional[Dict[str, Any]],
+        *,
+        need_months: bool = True,
     ) -> None:
-        """Hold the yearly cost at or above the months actually recorded (#794).
+        """Hold the year at or above its months — kWh and money (#794, #1486).
 
-        The invariant: a year can never have cost less than the sum of its own
-        recorded months. Σ(months) includes the current month's partial bucket
-        and live yearly = seed + accumulation since, so a healthy install
-        already sits at or above the floor and this is a no-op — it only ever
-        lifts, never caps, because live accumulation is finer-grained than the
-        month bucket it is compared against and legitimately runs ahead of it.
+        The invariant: a year never holds less than its own months. A month
+        of SEM's year counts what SEM recorded for it; a month before SEM's
+        year rows began counts what the Energy dashboard measured (kWh, and
+        HA's money where it keeps some). The month now counts its live row.
+        Live yearly = seed + accumulation since, so a healthy install already
+        sits at or above that total and this is a no-op — it only ever lifts,
+        never caps.
 
-        Unlike the seed this runs on EVERY call, regardless of
-        ``_yearly_cost_seeded``: the install that needs healing is exactly the
-        one whose flag came back True from storage carrying a bad value.
+        (#1486) Without the kWh half, a year whose seed never ran (marked done
+        after three failed tries, or rows that began after January) missed
+        those months for good, while the money floor added them: the year's
+        price per kWh read 0.55 where the tariff was 0.36.
+
+        Unlike the seed this runs once per START, regardless of the saved
+        flags: the install that needs healing is exactly the one whose flags
+        came back True from storage carrying a bad value. Each half runs once
+        its data reads; with none after three calls the start gives up.
         """
-        if not recorded:
-            # Nothing measured to compare against. Retry across a few cycles in
-            # case the recorder is still warming up, then stop holding the
-            # startup gate open — mirrors the energy seed's attempt cap.
-            self._yearly_cost_floor_attempts += 1
-            if self._yearly_cost_floor_attempts >= 3:
-                self._yearly_cost_floor_checked = True
-                _LOGGER.debug(
-                    "Yearly cost floor: no recorded monthly cost statistics "
-                    "after %d attempts — nothing to reconcile against",
-                    self._yearly_cost_floor_attempts,
-                )
+        now = dt_util.now()
+        month_key = self._month_key(now.date())
+        done = self._yearly_floor_done
+        last_try = self._yearly_cost_floor_attempts >= 2
+        if months is not None or not need_months or last_try:
+            if "kwh" not in done and months is not None:
+                self._yearly_floor_lifted = self._lift_year_kwh(
+                    year_key, now.month, month_key, months)
+                done.add("kwh")
+            if "cost" not in done and recorded:
+                self._lift_year_cost(year_key, now.month, month_key, recorded,
+                                     months)
+                done.add("cost")
+        if "cost" in done and ("kwh" in done or not need_months):
+            self._yearly_cost_floor_checked = True
             return
+        # Nothing measured to compare against. Retry across a few cycles in
+        # case the recorder is still warming up, then stop holding the
+        # startup gate open — mirrors the energy seed's attempt cap.
+        self._yearly_cost_floor_attempts += 1
+        if self._yearly_cost_floor_attempts >= 3:
+            self._yearly_cost_floor_checked = True
+            _LOGGER.debug(
+                "Yearly floor: no recorded monthly statistics after %d "
+                "attempts — nothing to reconcile against",
+                self._yearly_cost_floor_attempts,
+            )
 
+    def _lift_year_kwh(
+        self, year_key: str, month: int, month_key: str, months: Dict[str, Any],
+    ) -> Set[str]:
+        """(#1486) Lift each kWh row of the year to its months. The rows it
+        lifted, by category. Home is the balance of the Energy dashboard's
+        months less the car's counter.
+        """
+        first = months.get("first")
+        sem = months.get("sem_kwh") or {}
+        ed = months.get("ed_kwh") or {}
+        full = months.get("ed_full") or {}
+        if not ed:
+            return set()
+
+        def _home(m: int) -> Optional[float]:
+            # SEM's home row is the house without the car (#825), so the
+            # cars' counters are taken out. Every part must have the month
+            # on every counter: a counter added later reads 0 before it,
+            # and its kWh would land in the home.
+            if any(m not in full.get(series, ()) for series in full):
+                return None
+
+            def _e(series: str) -> float:
+                return float(ed.get(series, {}).get(m, 0.0) or 0.0)
+            return max(0.0, _e("solar") + _e("grid_import")
+                       + _e("battery_discharge") - _e("grid_export")
+                       - _e("battery_charge") - _e(EV_CATEGORY))
+
+        lifted: Set[str] = set()
+        raised: List[str] = []
+        for category in (*ENERGY_COUNTER_CATEGORIES, "home", EV_CATEGORY):
+            if category == "home":
+                # the balance needs its parts: sun with no export counter
+                # would book what went out as the home's use
+                if ("grid_import" not in full
+                        or ("solar" in full and "grid_export" not in full)
+                        or ("battery_charge" in full) != ("battery_discharge" in full)):
+                    continue
+                before = _home
+            elif category in ed:
+                def before(m: int, row=ed[category]) -> float:
+                    return row.get(m, 0.0)
+            else:
+                continue
+            own = sem.get(category) or {}
+            own_first = min(own) if own else None
+
+            def _gap(m: int, before=before, own_first=own_first) -> Optional[float]:
+                # a month SEM has no record of: the meter stands in only
+                # before the row's month sensor began (the car's came after
+                # its year row) or when nothing says where SEM's year began
+                if first is None or (own_first is not None and m < own_first):
+                    return before(m)
+                return None
+
+            target = _year_from_months(
+                month, first, own,
+                self._monthly_accumulators.get(f"{category}_{month_key}", 0.0),
+                before, _gap)
+            if target is None:
+                continue
+            key = f"{category}_{year_key}"
+            current = float(self._yearly_accumulators.get(key, 0.0) or 0.0)
+            if current < target - _YEARLY_KWH_FLOOR_TOLERANCE:
+                self._yearly_accumulators[key] = round(target, 3)
+                lifted.add(category)
+                raised.append(f"{category} {current:.1f} → {target:.1f}")
+        if raised:
+            _LOGGER.warning(
+                "Year kWh lifted to its months (#1486; SEM's year began in "
+                "month %s): %s", first, ", ".join(raised))
+        return lifted
+
+    def _lift_year_cost(
+        self,
+        year_key: str,
+        month: int,
+        month_key: str,
+        recorded: Dict[str, Dict[int, float]],
+        months: Optional[Dict[str, Any]],
+    ) -> None:
+        """Lift each money row of the year to its months (#794, #1486).
+
+        A month before SEM's year counts HA's money for it. Where HA keeps
+        none, it is estimated, but only for a row whose kWh this start lifted
+        (the same months): otherwise the floor counts measured money only.
+        With no first month known, a row SEM recorded nothing for is left.
+        """
+        first = (months or {}).get("first")
+        ed_money = (months or {}).get("ed_money") or {}
+        ed_kwh = (months or {}).get("ed_kwh") or {}
+        lifted = self._yearly_floor_lifted
+        imp_rate = self._get_avg_import_rate()
+        exp_rate = self._get_avg_export_rate()
         ca = self._yearly_cost_accumulators
-        for category, months in recorded.items():
-            floor = sum(months.values())
+        for category in _MONTHLY_COST_STAT_KEYS:
+            own = recorded.get(category) or {}
+            if not own and first is None:
+                continue
+            money = ed_money.get(category) or {}
+            estimate = any(s in lifted for s in _COST_ESTIMATE_BASIS[category])
+
+            def _before(m: int, category=category, money=money,
+                        estimate=estimate) -> float:
+                if m in money:
+                    return money[m]
+                if estimate:
+                    return self._estimate_month_cost(
+                        category, m, ed_kwh, imp_rate, exp_rate)
+                return 0.0
+
+            target = _year_from_months(
+                month, first, own,
+                self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
+                _before, lambda m: 0.0)
             key = f"{category}_{year_key}"
             current = float(ca.get(key, 0.0) or 0.0)
-            if current < floor - _YEARLY_COST_FLOOR_TOLERANCE:
-                ca[key] = round(floor, 4)
+            if current < target - _YEARLY_COST_FLOOR_TOLERANCE:
+                ca[key] = round(target, 4)
                 _LOGGER.warning(
-                    "Yearly cost floor: %s was %.2f but its %d recorded months "
-                    "sum to %.2f — lifted to the measured value (#794)",
-                    key, current, len(months), floor,
+                    "Yearly cost floor: %s was %.2f but its months sum to "
+                    "%.2f — lifted to the measured value (#794, #1486)",
+                    key, current, target,
                 )
-        self._yearly_cost_floor_checked = True
+
+    async def _read_year_months(
+        self, hass: Optional[HomeAssistant], ed_config, year_key: str,
+    ) -> Optional[Dict[str, Any]]:
+        """(#1486) The months the year is checked against. None when the
+        recorder could not be read.
+
+        * ``first``: the first month this year in SEM's year sensors' record
+          — the first month of SEM's year rows (None: no record).
+        * ``sem_kwh``: what SEM's month sensors recorded, ``{row: {month: kWh}}``.
+        * ``ed_kwh``: each Energy dashboard counter's month change, added up
+          by row, the EV counter too.
+        * ``ed_money``: HA's money for import and export by month — only a
+          month every counter of the row has money for.
+        """
+        if hass is None:
+            return None
+        try:
+            target_year = int(year_key)
+        except (TypeError, ValueError):
+            return None
+        now = dt_util.now()
+        jan1 = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+
+        year_ids = {
+            eid for key in _YEARLY_ENERGY_STAT_KEYS
+            if (eid := _sem_stat_entity_id(hass, key))}
+        month_ids = {
+            eid: category for category, key in _MONTHLY_ENERGY_STAT_KEYS.items()
+            if (eid := _sem_stat_entity_id(hass, key))}
+        first: Optional[int] = None
+        sem_kwh: Dict[str, Dict[int, float]] = {}
+        if year_ids or month_ids:
+            stats = await self._recorder_stats(
+                hass, jan1, year_ids | set(month_ids), "month", {"state"})
+            if stats is None:
+                return None
+            for entity_id in year_ids | set(month_ids):
+                for row in stats.get(entity_id) or []:
+                    bucket = _stat_bucket_year_month(row)
+                    value = _number(row.get("state"))
+                    if bucket is None or bucket[0] != target_year or value is None:
+                        continue
+                    if entity_id in year_ids:
+                        first = bucket[1] if first is None else min(first, bucket[1])
+                    if entity_id in month_ids:
+                        sem_kwh.setdefault(month_ids[entity_id], {})[bucket[1]] = value
+
+        ed_kwh: Dict[str, Dict[int, float]] = {}
+        ed_money: Dict[str, Dict[int, float]] = {}
+        ed_full: Dict[str, set] = {}
+        if ed_config:
+            series_ids: Dict[str, str] = {}
+            for series in ENERGY_COUNTER_CATEGORIES:
+                for entity_id in energy_counters(ed_config, series):
+                    series_ids.setdefault(entity_id, series)
+            # every car the dashboard lists: SEM's car row is the fleet
+            for ev in _ed_ev_counters(hass, ed_config):
+                series_ids.setdefault(ev, EV_CATEGORY)
+            # (#1216) the pack's sale, from SEM's own sensor, for the money
+            # estimate: a kWh the pack sold is not solar's export
+            sale_id = _sem_stat_entity_id(hass, BATTERY_SALE_SENSOR_KEY)
+            if sale_id:
+                series_ids.setdefault(sale_id, GRID_EXPORT_BATTERY_CATEGORY)
+            money = getattr(ed_config, "grid_money", None)
+            money = money if isinstance(money, dict) else {}
+            money_ids: Dict[str, List[str]] = {}
+            for category, series in _COST_MONEY_SERIES.items():
+                counters = energy_counters(ed_config, series)
+                stats_of = [money.get(c) for c in counters]
+                if counters and all(isinstance(m, str) and m for m in stats_of):
+                    money_ids[category] = list(dict.fromkeys(stats_of))
+            wanted = set(series_ids) | {
+                m for ids in money_ids.values() for m in ids}
+            if wanted:
+                # day rows: a day above the plausible day is a blinked
+                # reading, which a month row would hide
+                stats = await self._recorder_stats(
+                    hass, (jan1 - timedelta(days=1)).replace(day=1), wanted,
+                    "day", {"sum", "change"})
+                if stats is None:
+                    return None
+                seen: Dict[str, List[set]] = {}
+                for entity_id, series in series_ids.items():
+                    rows = stats.get(entity_id) or []
+                    got = _month_changes(rows, target_year,
+                                         row_cap=MAX_PLAUSIBLE_DAILY_KWH)
+                    seen.setdefault(series, []).append(set(got))
+                    for m, kwh in got.items():
+                        by_month = ed_kwh.setdefault(series, {})
+                        by_month[m] = by_month.get(m, 0.0) + kwh
+                # the months every counter of a series has rows for
+                ed_full = {series: set.intersection(*sets)
+                           for series, sets in seen.items()
+                           if series != GRID_EXPORT_BATTERY_CATEGORY}
+                for category, ids in money_ids.items():
+                    per = [_month_changes(stats.get(i) or [], target_year)
+                           for i in ids]
+                    common = set.intersection(*(set(p) for p in per))
+                    if common:
+                        ed_money[category] = {
+                            m: sum(p[m] for p in per) for m in common}
+        return {"first": first, "sem_kwh": sem_kwh, "ed_kwh": ed_kwh,
+                "ed_money": ed_money, "ed_full": ed_full}
 
     async def _query_recorded_monthly_costs(
         self, hass: Optional[HomeAssistant], year_key: str

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🚀 **HA's Energy dashboard can use SEM's price** (#1487). Both price sensors now say CHF/kWh (your currency), so both count money with one price.
+- 🐛 **The year's kWh now holds the months before SEM's year began** (#1486). They come from the Energy dashboard, kWh and cost from the same months.
 
 # [2.4.0-beta.7] — 09.12.2026
 
