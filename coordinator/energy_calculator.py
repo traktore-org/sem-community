@@ -466,20 +466,36 @@ def _month_changes(rows: List[Dict[str, Any]], year: int) -> Dict[int, float]:
     reads the same). Without it, the change is the step from the row
     before. A first row with neither is left out: its ``sum`` is the whole
     history before it, not the month's use. A step below 0 counts as 0.
+
+    A counter that only counts up (no ``last_reset``) cannot have used more
+    in a month than its own reading moved: a reading that blinks to 0 and
+    back makes HA's sum count the whole meter again (5 MWh in a month on a
+    PROD battery). The month takes the smaller of the two. A reading that
+    fell (a new meter) says nothing, and the change stands.
     """
     out: Dict[int, float] = {}
     prev: Optional[float] = None
+    prev_state: Optional[float] = None
+    prev_reset = None
     for row in rows:
         cumulative = _number(row.get("sum"))
         change = _number(row.get("change"))
+        state = _number(row.get("state"))
+        reset = row.get("last_reset")
         bucket = _stat_bucket_year_month(row)
         if bucket is not None and bucket[0] == year:
             if change is None and cumulative is not None and prev is not None:
                 change = cumulative - prev
+            if (change is not None and state is not None
+                    and prev_state is not None and reset is None
+                    and prev_reset is None and state >= prev_state):
+                change = min(change, state - prev_state)
             if change is not None:
                 out[bucket[1]] = out.get(bucket[1], 0.0) + max(0.0, change)
         if cumulative is not None:
             prev = cumulative
+        if state is not None:
+            prev_state, prev_reset = state, reset
     return out
 
 
@@ -2819,7 +2835,7 @@ class EnergyCalculator:
         A row is left alone when a month of SEM's year has no record of it
         (its month sensor began later, or the recorder skips it): its total
         cannot be known, and a total too low would not lift anyway. Home is
-        the balance of the Energy dashboard's months, as the seeds take it.
+        the balance of the Energy dashboard's months less the car's counter.
         """
         first = months.get("first")
         sem = months.get("sem_kwh") or {}
@@ -2828,11 +2844,13 @@ class EnergyCalculator:
             return set()
 
         def _home(m: int) -> float:
+            # SEM's home row is the house without the car (#825), so the
+            # car's counter is taken out where the dashboard has one
             def _e(series: str) -> float:
                 return float(ed.get(series, {}).get(m, 0.0) or 0.0)
             return max(0.0, _e("solar") + _e("grid_import")
                        + _e("battery_discharge") - _e("grid_export")
-                       - _e("battery_charge"))
+                       - _e("battery_charge") - _e(EV_CATEGORY))
 
         lifted: Set[str] = set()
         raised: List[str] = []
@@ -2996,7 +3014,7 @@ class EnergyCalculator:
             if wanted:
                 stats = await self._recorder_stats(
                     hass, (jan1 - timedelta(days=1)).replace(day=1), wanted,
-                    "month", {"sum", "change"})
+                    "month", {"sum", "change", "state", "last_reset"})
                 if stats is None:
                     return None
                 for entity_id, series in series_ids.items():

@@ -273,6 +273,25 @@ class TestTheYearGetsItsMonths:
         assert again._yearly_accumulators[f"home_{YEAR}"] == pytest.approx(
             3 * 100.0 + 1798.0 + 5 * 300.0)
 
+    async def test_the_home_months_leave_the_car_out(self, env):
+        """SEM's home row is the house without the car (#825)."""
+        _prod(env)
+        env["registry"]["sem_monthly_home_consumption_energy"] = "sensor.sem_monthly_home"
+        env["stats"]["sensor.sem_monthly_home"] = _state_rows(
+            {m: 300.0 for m in range(4, 9)})
+        env["stats"]["sensor.keba_total"] = _sum_rows({m: 150.0 for m in range(1, 9)}, 0.0)
+        ed = _ed()
+        ed.ev_energy = "sensor.keba_total"
+        calc = _prod_calc()
+        calc._yearly_accumulators[f"home_{YEAR}"] = 1400.0
+        calc._monthly_accumulators[f"home_{MONTH_KEY}"] = 300.0
+
+        await calc.seed_yearly_from_statistics(MagicMock(), ed)
+
+        # Jan-Mar: the meter's import, less the car's 150 a month
+        assert calc._yearly_accumulators[f"home_{YEAR}"] == pytest.approx(
+            1798.0 - 3 * 150.0 + 5 * 300.0)
+
     async def test_the_cost_seed_takes_the_dashboards_money_too(self, env):
         """A year whose money was never seeded: the months before SEM's year
         take HA's money, as its kWh take the meter."""
@@ -347,6 +366,38 @@ class TestMonthHelpers:
         rows = [{"start": datetime(2025, 12, 1), "sum": 4000.0},
                 {"start": datetime(2026, 1, 1), "sum": 4300.0}]
         assert _month_changes(rows, 2026) == {1: 300.0}
+
+    def test_a_reading_that_blinked_to_0_is_not_a_month(self):
+        """PROD's battery charge counter, 2026: HA's sum grew 4.9 MWh in
+        February and in March while the reading moved 179 and 328 kWh."""
+        rows = [
+            {"start": datetime(2025, 12, 1), "state": 4470.27, "sum": 506182.58,
+             "last_reset": None},
+            {"start": datetime(2026, 1, 1), "state": 4544.40, "sum": 506256.71,
+             "change": 74.13, "last_reset": None},
+            {"start": datetime(2026, 2, 1), "state": 4723.53, "sum": 511149.47,
+             "change": 4892.76, "last_reset": None},
+            {"start": datetime(2026, 3, 1), "state": 5051.12, "sum": 516268.24,
+             "change": 5118.77, "last_reset": None},
+        ]
+        got = _month_changes(rows, 2026)
+        assert got == pytest.approx({1: 74.13, 2: 179.13, 3: 327.59})
+
+    def test_a_new_meter_keeps_the_change(self):
+        """The reading fell: a new meter. HA's sum knows the use."""
+        rows = [{"start": datetime(2025, 12, 1), "state": 9000.0, "sum": 9000.0},
+                {"start": datetime(2026, 1, 1), "state": 40.0, "sum": 9300.0,
+                 "change": 300.0}]
+        assert _month_changes(rows, 2026) == {1: 300.0}
+
+    def test_a_reading_with_a_reset_time_keeps_the_change(self):
+        """A cost sensor or a daily meter starts again at each reset: its
+        reading says nothing about the month."""
+        rows = [{"start": datetime(2025, 12, 1), "state": 3.0, "sum": 450.0,
+                 "last_reset": 1764547200.0},
+                {"start": datetime(2026, 1, 1), "state": 5.0, "sum": 736.0,
+                 "change": 286.0, "last_reset": 1767225600.0}]
+        assert _month_changes(rows, 2026) == {1: 286.0}
 
     def test_year_from_months(self):
         before = {1: 10.0, 2: 20.0, 3: 30.0}.get
