@@ -3133,8 +3133,15 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         if self.entity_description.state_class == SensorStateClass.TOTAL:
             await self._restore_reset()
         if self.entity_description.key in self.PRICE_PER_KWH_SENSORS:
-            await _label_unitless_statistics(
-                self.hass, self.entity_id, self.native_unit_of_measurement)
+            # (#967) never a recorder read during setup: once HA has started
+            from homeassistant.helpers.start import async_at_started
+
+            unit = self.native_unit_of_measurement
+
+            async def _label(hass) -> None:
+                await _label_unitless_statistics(hass, self.entity_id, unit)
+
+            self.async_on_remove(async_at_started(self.hass, _label))
         await super().async_added_to_hass()
 
         # Restore state for accumulating sensors (TOTAL state class)
