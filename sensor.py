@@ -2890,6 +2890,35 @@ def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
 _HELD_TEXT_KEY = re.compile(r"battery(_b\d+)?_status|grid_status")
 
 
+async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
+    """(#1487) The price sensors had no unit; their stored history holds the
+    same numbers. Name the new unit on that history once, so HA keeps its
+    statistics instead of pausing them until someone clicks a repair (the
+    Plan card reads past prices from them). Only a history WITHOUT a unit is
+    labelled; a real unit, even a different one, is HA's repair to offer."""
+    if not unit:
+        return False
+    try:
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import get_metadata
+
+        instance = get_instance(hass)
+        meta = await instance.async_add_executor_job(
+            lambda: get_metadata(hass, statistic_ids={entity_id}))
+    except Exception as e:  # noqa: BLE001 — no recorder: nothing to label
+        _LOGGER.debug("Price history of %s not read: %s", entity_id, e)
+        return False
+    row = (meta or {}).get(entity_id)
+    if not row or row[1].get("unit_of_measurement"):
+        return False
+    # HA changes the unit only when the unit class comes with it; a price
+    # has none
+    instance.async_update_statistics_metadata(
+        entity_id, new_unit_class=None, new_unit_of_measurement=unit)
+    _LOGGER.info("Price history of %s now in %s (#1487)", entity_id, unit)
+    return True
+
+
 class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
     """SEM Solar Energy Management sensor with state persistence."""
 
@@ -3008,6 +3037,13 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
     # Sensors disabled by default (not used by dashboard template)
     DISABLED_BY_DEFAULT: set = set()
 
+    # A price per kWh: the unit is the house currency + "/kWh" (#1081, #1487)
+    PRICE_PER_KWH_SENSORS = frozenset({
+        "heat_pump_cost_of_heat",
+        "tariff_current_import_rate",
+        "tariff_current_export_rate",
+    })
+
     # Diagnostic sensors (system status, not primary measurements)
     DIAGNOSTIC_SENSORS = {
         "charging_state", "grid_status", "solar_charging_status",
@@ -3063,7 +3099,10 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
 
         # (#1081) a rate, not a device_class HA recognises — the real
         # currency still comes from the house, the "/kWh" part does not.
-        if description.key == "heat_pump_cost_of_heat":
+        # (#1487) the import and export price too: HA's Energy dashboard
+        # lists a price sensor only with a "<currency>/kWh" unit, so it can
+        # use SEM's price and both count money with one price.
+        if description.key in self.PRICE_PER_KWH_SENSORS:
             self._attr_native_unit_of_measurement = f"{coordinator.hass.config.currency}/kWh"
 
         # Entity category
@@ -3093,6 +3132,9 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         # Home Assistant already has
         if self.entity_description.state_class == SensorStateClass.TOTAL:
             await self._restore_reset()
+        if self.entity_description.key in self.PRICE_PER_KWH_SENSORS:
+            await _label_unitless_statistics(
+                self.hass, self.entity_id, self.native_unit_of_measurement)
         await super().async_added_to_hass()
 
         # Restore state for accumulating sensors (TOTAL state class)
