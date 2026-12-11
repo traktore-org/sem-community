@@ -2444,7 +2444,8 @@ class EnergyCalculator:
             seeded[category] = yearly_energy
             if has_stats:
                 _put(f"{category}_{year_key}", yearly_energy)
-                if category == "grid_export":
+                # (#1486) a raise leaves the sale row as SEM booked it
+                if category == "grid_export" and not lift_only:
                     # (#1216) the row beside the export follows it: the
                     # recorded sale, never more than the export. With no
                     # history of it the row keeps what SEM saw live.
@@ -2477,21 +2478,24 @@ class EnergyCalculator:
                     hass, start_time, {energy_sensor}, "hour", {"sum"}
                 )
                 ev_stats = (ev_result or {}).get(energy_sensor, [])
-            if len(ev_stats) >= 2:
-                last_ev = ev_stats[-1].get("sum") if ev_stats[-1].get("sum") is not None else 0
-                first_ev = ev_stats[0].get("sum") if ev_stats[0].get("sum") is not None else 0
-                ev_total = max(0, last_ev - first_ev)
+            # (#1486) the same bounded steps as every other counter
+            stats[energy_sensor] = ev_stats
+            ev_total = _span(energy_sensor) or 0.0
         if ev_total > 0:
             # #666: through the constant, like every other EV key. This site
             # already spelled it "ev" — it was the *accumulate* call that
             # disagreed, so the seed landed where the reads looked and the
             # sensor was briefly right after each restart before freezing again.
-            _put(f"{EV_CATEGORY}_{year_key}", ev_total)
             seeded[EV_CATEGORY] = ev_total
-        # (#1486) A raise leaves the car out of the home: the home row is
-        # the house without it (#825), and SEM has booked it so since the
-        # install. A seed of an empty year keeps the balance, as it did.
-        _put(f"home_{year_key}", max(0.0, home - ev_total) if lift_only else home)
+            # (#1486) a raise leaves the car's row to the floor, which reads
+            # every charger by day
+            if not lift_only:
+                self._yearly_accumulators[f"{EV_CATEGORY}_{year_key}"] = ev_total
+        # (#1486) A raise leaves home to the floor too: SEM's home row is the
+        # house without the cars (#825), and the floor takes every car out
+        # month by month. A seed of an empty year keeps the balance, as it did.
+        if not lift_only:
+            self._yearly_accumulators[f"home_{year_key}"] = home
 
         # The yearly COST follows from the entry point, now that the ENERGY
         # is seeded.

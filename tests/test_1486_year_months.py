@@ -361,6 +361,28 @@ class TestReviewTwins:
         await calc.seed_yearly_from_statistics(MagicMock(), _ed())
         assert calc._yearly_accumulators[f"grid_import_{YEAR}"] == pytest.approx(target)
 
+    async def test_a_raise_leaves_home_car_and_sale_alone(self, env):
+        """A year with kWh already: the seed raises only the five counter
+        rows. Home, the car and the sale row are the floor's."""
+        env["stats"][IMPORT] = [
+            {"start": datetime(2026, 1, 1).timestamp(), "sum": 0.0},
+            {"start": datetime(2026, 8, 17).timestamp(), "sum": 2000.0}]
+        env["stats"]["sensor.grid_export_total"] = [
+            {"start": datetime(2026, 1, 1).timestamp(), "sum": 0.0},
+            {"start": datetime(2026, 8, 17).timestamp(), "sum": 200.0}]
+        calc = _calc()
+        ya = calc._yearly_accumulators
+        ya.update({f"grid_import_{YEAR}": 50.0, f"home_{YEAR}": 3000.0,
+                   f"ev_{YEAR}": 2000.0, f"grid_export_{YEAR}": 500.0,
+                   f"grid_export_battery_{YEAR}": 300.0})
+        await calc.seed_yearly_from_statistics(MagicMock(), _ed())
+        assert calc._yearly_seeded is True
+        assert ya[f"grid_import_{YEAR}"] == pytest.approx(2000.0)
+        assert ya[f"home_{YEAR}"] == 3000.0
+        assert ya[f"ev_{YEAR}"] == 2000.0
+        assert ya[f"grid_export_{YEAR}"] == 500.0
+        assert ya[f"grid_export_battery_{YEAR}"] == 300.0
+
     async def test_the_seed_leaves_a_blinked_hour_out(self, env):
         """The seed of an empty year: an hour whose sum jumped by a whole
         meter is left out of the year."""
