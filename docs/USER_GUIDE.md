@@ -677,6 +677,8 @@ SEM's year also covers the months before SEM ran. At each start, SEM raises its 
 
 - kWh come from the Energy Dashboard's counters.
 - Money comes from HA's cost for those months. Where HA counted none, SEM estimates it.
+- A counter that drops to 0 and comes back adds nothing.
+- A month SEM recorded only in part counts all its days.
 
 SEM only raises the year. It never lowers it.
 
