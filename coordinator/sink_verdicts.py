@@ -53,8 +53,9 @@ class SinkVerdict:
         out = {"sink": self.sink, "state": self.state, "reason": self.reason,
                "until": self.until.isoformat() if self.until else None}
         # (#1362) why, for a card that words one hold apart from the next;
-        # left out when the verdict names no code, so those read as before
-        if self.reason_code:
+        # the house only, and left out when it names no code: every other
+        # verdict reads as before
+        if self.reason_code and self.sink == "house":
             out["code"] = self.reason_code
         return out
 

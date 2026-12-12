@@ -308,9 +308,10 @@ def _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w) -> None:
         # the sun before that hour fits into the pack as it stands here
         _sun = getattr(s, "dear_sun_kwh", None)
         if _sun is not None:
-            s.pack_kept = sun_fits_pack(
-                _sun, float(getattr(s, "cap_kwh", 0.0) or 0.0) - soc,
-                getattr(s, "cap_kwh", 0.0)) is True
+            _cap = float(getattr(s, "cap_kwh", 0.0) or 0.0)
+            # no capacity, no room to read: not kept, as live
+            s.pack_kept = _cap > 0 and sun_fits_pack(
+                _sun, _cap - soc, _cap) is True
         # Home draws battery first — energy above the floor, power-bounded.
         home_kwh = s.home_w * h / 1000.0
         avail = max(0.0, soc - floor_kwh)

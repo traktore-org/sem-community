@@ -171,7 +171,8 @@ class DearHoldTracker:
     def _cheap_throughout(self, view: Any, now: datetime, day: Daylight) -> bool:
         key = (day.end, id(view.provider))
         memo = self._cheap_days.get(key)
-        if memo is not None and memo[0] > now:
+        # the provider itself is kept and compared: an id can be reused
+        if memo is not None and memo[0] > now and memo[2] is view.provider:
             return memo[1]
         cheap, t = True, max(day.start, now)
         try:
@@ -183,7 +184,7 @@ class DearHoldTracker:
             cheap = True
         self._cheap_days = {k: v for k, v in self._cheap_days.items()
                             if v[0] > now}
-        self._cheap_days[key] = (now + _RATE_END_MEMO, cheap)
+        self._cheap_days[key] = (now + _RATE_END_MEMO, cheap, view.provider)
         return cheap
 
     def _rate_end(self, view: Any, now: datetime) -> Optional[datetime]:

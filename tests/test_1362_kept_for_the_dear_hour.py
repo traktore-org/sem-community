@@ -287,6 +287,13 @@ class TestThePlan:
         _walk(ledger, 28.0, 0.0, 5000.0, 0.0)
         assert [s.pack_kept for s in ledger] == [False] * 3 + [True] * 3
 
+    def test_an_unknown_capacity_keeps_nothing(self):
+        ledger = build_night_ledger(
+            _weekend_slots(), soc_kwh=6.0, floor_kwh=0.0, max_discharge_w=5000.0,
+            peak_limit_w=0.0, capacity_kwh=0.0, house_sink_enabled=True,
+            keep_for_dear=-3.0)
+        assert not any(s.pack_kept for s in ledger)
+
     def test_one_price_is_never_kept(self):
         ledger = _ledger(_weekend_slots(rate_cheap=False), keep_for_dear=-3.0)
         assert not any(s.pack_kept for s in ledger)
@@ -447,6 +454,14 @@ class TestTheTracker:
         first = len(asked)
         _track(t, now=_at(SAT, 2, 5), provider=prov)
         assert len(asked) == first + 1     # only "is this hour cheap"
+
+    def test_only_the_house_verdict_publishes_its_code(self):
+        from custom_components.solar_energy_management.coordinator.sink_verdicts import SinkVerdict
+        assert SinkVerdict("house", HELD, "x", reason_code=RC.BATTERY_KEPT_FOR_DEAR
+                           ).to_dict()["code"] == RC.BATTERY_KEPT_FOR_DEAR
+        assert "code" not in SinkVerdict("house", HELD, "x").to_dict()
+        assert "code" not in SinkVerdict(
+            "grid_export", OPEN, "x", reason_code=RC.EXPORT_RELEASED).to_dict()
 
     def test_a_new_tariff_is_asked_again(self):
         t = DearHoldTracker()
