@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
+from .dear_hold import sun_fits_pack
 from .price_view import day_has_cheaper, price_no_dearer
 from .thin_sun import (blended_price, pack_out_of_the_way, thin_sun_pays,
                        waiting_gains_nothing)
@@ -206,6 +207,9 @@ class LedgerSlot:
     # is booked as before (left open). Set by ``build_night_ledger``;
     # False = exactly as before.
     pack_kept: bool = False
+    # (#1362) set on a slot that waits for the next dear hour: the sun in
+    # kWh the pack must have room for. The walk keeps the slot while it fits.
+    dear_sun_kwh: Optional[float] = None
     # (#1469) A DAY hour (``build_day_slots``: now → tonight's window). A
     # car in Sun + tariff (``Demand.grid_in_sun``) may take a dark day hour
     # from the grid only while waiting gains nothing
@@ -225,7 +229,7 @@ class LedgerSlot:
 def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
                        peak_limit_w, capacity_kwh=0.0,
                        house_sink_enabled=False, peak_hold=None,
-                       keep_for_dear=False) -> list:
+                       keep_for_dear=None) -> list:
     """Walk the night once: home draws the battery down to the sunrise floor
     (bounded by discharge power), the remainder lands on the meter, and the
     grid headroom per slot follows. ``_walk`` re-runs whenever packing
@@ -237,11 +241,14 @@ def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
     its own cheap word — execution's: ``import_cheap`` on a sun slot, whose
     ``level_cheap`` is the packer's, else ``level_cheap``.
 
-    (#1362) ``keep_for_dear``: the coming sun still fits into the pack
-    (``sink_verdicts.sun_fits_pack``, the live answer now). A slot at the
+    (#1362) ``keep_for_dear``: the sun in kWh the pack must have room for
+    before the next dear hour (``DearHold.night_sun_kwh``, the cycle's own
+    fact); ``None``: nobody can say, nothing more is kept. A slot at the
     tariff's cheap RATE that its own day does not call cheap (a weekend
-    under a two-rate tariff) is then kept for the next dear hour, as the
-    live rule keeps it (``keeps_for_dear_hour``).
+    under a two-rate tariff) is then kept as the live rule keeps it
+    (``keeps_for_dear_hour``): while that sun fits into the pack at the
+    level the walk reached (``sun_fits_pack``). A pack too full feeds the
+    house until it has the room, then waits.
 
     (#970, #1460) ``peak_hold``: the live peak hold's inputs (``target_w``,
     ``pack_soc``, ``release_soc``, ``sun_refills_pack``, ``released``) when
@@ -255,12 +262,17 @@ def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
         s.cap_kwh = float(capacity_kwh or 0.0)
         cheap = (s.import_cheap if s.cap_override_w is not None
                  else s.level_cheap)
-        cheap = cheap or keeps_for_dear_hour(
-            getattr(s, "tariff_cheap", False), cheap,
-            True if keep_for_dear else None)
         s.pack_kept = house_keeps_pack(house_sink_enabled, cheap) or bool(
             peak_hold and peak_hold_keeps(
                 dear=bool(getattr(s, "import_peak", False)), **peak_hold))
+        # (#1362) a slot that waits for the dear hour while the sun fits:
+        # the walk asks it with the level it reached
+        s.dear_sun_kwh = (
+            float(keep_for_dear) if keep_for_dear is not None
+            and not s.pack_kept
+            and house_keeps_pack(house_sink_enabled, keeps_for_dear_hour(
+                getattr(s, "tariff_cheap", False), cheap, True))
+            else None)
     _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w)
     return ledger
 
@@ -292,6 +304,13 @@ def _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w) -> None:
         h = s.hours
         # Pre-charge raises the trajectory (energy arrives this slot).
         soc = level_after_charge(s, soc)
+        # (#1362) a slot that waits for the next dear hour is kept while
+        # the sun before that hour fits into the pack as it stands here
+        _sun = getattr(s, "dear_sun_kwh", None)
+        if _sun is not None:
+            s.pack_kept = sun_fits_pack(
+                _sun, float(getattr(s, "cap_kwh", 0.0) or 0.0) - soc,
+                getattr(s, "cap_kwh", 0.0)) is True
         # Home draws battery first — energy above the floor, power-bounded.
         home_kwh = s.home_w * h / 1000.0
         avail = max(0.0, soc - floor_kwh)

@@ -9685,8 +9685,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return None
         if not nets:
             return False
-        cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
-        need = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
+        try:
+            cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
+            need = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
+        except Exception:  # noqa: BLE001 — an estimate that fails refills nothing
+            return False
         return max(nets) >= need
 
     def _coming_sun_net_kwh(self, next_day_only: bool = False) -> Optional[list]:
@@ -9715,63 +9718,74 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return []
         return nets
 
-    def _dear_hold_inputs(self, power) -> dict:
-        """(#1362) What the house verdict needs to keep the pack through a
-        one-price day for the next dear hour (``keeps_for_dear_hour``): is
-        this hour at the tariff's cheap rate, does the coming sun still fit
-        into the pack, and when does the cheap rate end.
+    def _coming_daylights(self) -> list:
+        """(#1362) The coming daylights for ``DearHoldTracker``, in order:
+        what is left of today while the sun is up (after midnight, the
+        whole coming day), the day after it, and one more that no forecast
+        reaches. Each with its sun after the house's share; ``None`` where
+        no forecast says or the estimate failed. ``[]``: no sun frame."""
+        from .dear_hold import Daylight
+        sunrise, sunset = self._pacing_day_start(), self._pacing_horizon_end()
+        if sunrise is None or sunset is None or sunset <= sunrise:
+            return []
+        now, day = dt_util.now(), timedelta(days=1)
+        # availability is the data's word, not the reader's
+        _fd = available_forecast(self)
 
-        ``{}`` while "keep the battery in cheap hours" and "keep it full"
-        are both off, or the tariff has no rate word of its own (one price,
-        or a dynamic tariff): nothing is read, nothing changes."""
-        cfg = self.config
-        if not (bool(cfg.get("battery_house_sink_enabled", False))
-                or _keep_full_now(self)):
-            return {}
+        def _net(field, start, end):
+            if _fd is None:
+                return None
+            try:
+                return (float(getattr(_fd, field, 0.0) or 0.0)
+                        - self._house_kwh_between(start, end))
+            except Exception:  # noqa: BLE001 — a failed estimate is no figure
+                return None
+
+        out = []
+        if now < sunset:
+            start = max(now, sunrise)
+            out.append(Daylight(start, sunset, _net(
+                "forecast_remaining_today_kwh", start, sunset)))
+        out.append(Daylight(sunrise + day, sunset + day, _net(
+            "forecast_tomorrow_kwh", sunrise + day, sunset + day)))
+        out.append(Daylight(sunrise + 2 * day, sunset + 2 * day, None))
+        return out
+
+    def _track_dear_hold(self, power):
+        """(#1362) This cycle's ``DearHold`` (``dear_hold.py``): the facts
+        the house verdict and the plan read to keep the pack through a
+        one-price day for the next dear hour. The coordinator only gathers
+        the inputs: the switches, the tariff's view, the coming daylights
+        with their sun after the house, and the room the pack has. With
+        both switches off nothing is read."""
+        from .dear_hold import DearHoldTracker, NOTHING
         from .price_view import PriceView
-        view = PriceView(getattr(self, "_tariff_provider", None))
-        now = dt_util.now()
-        if view.rate_cheap_fn() is None or not view.rate_cheap_at(now):
-            self._dear_hold_on = False
-            return {}
-        fits = self._coming_sun_fits_pack(
-            self._peak_hold_pack_soc(power),
-            held=bool(getattr(self, "_dear_hold_on", False)))
-        self._dear_hold_on = fits is True
-        return {"rate_cheap": True, "sun_fits": fits,
-                "dear_from": self._dear_rate_from(view, now)}
-
-    def _coming_sun_fits_pack(self, soc, held: bool = False) -> Optional[bool]:
-        """(#1362) ``sink_verdicts.sun_fits_pack`` for this install: the
-        next daylight's sun after the house, against the room the pack has
-        now. A level that was not read asks the whole pack above its
-        reserve instead (the #970 question). ``soc``: the level in percent,
-        or None. ``None`` back: no forecast."""
-        from .sink_verdicts import sun_fits_pack
-        nets = self._coming_sun_net_kwh(next_day_only=True)
-        if nets is None:
-            return None
-        cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
-        net = max(nets) if nets else 0.0
-        if soc is None:
-            room = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
-        else:
-            room = cap * (100.0 - min(100.0, max(0.0, soc))) / 100.0
-        return sun_fits_pack(net, room, cap, held=held)
-
-    def _dear_rate_from(self, view, now):
-        """(#1362) When the cheap rate next ends, asked of the tariff once
-        per quarter hour: the answer only moves when that time passes."""
-        memo = getattr(self, "_dear_from_memo", None)
-        if memo is not None and memo[0] > now and memo[1] is view._p:
-            if memo[2] is None or memo[2] > now:
-                return memo[2]
+        tracker = getattr(self, "_dear_hold_tracker", None)
+        if tracker is None:
+            tracker = self._dear_hold_tracker = DearHoldTracker()
+        enabled = (bool(self.config.get("battery_house_sink_enabled", False))
+                   or _keep_full_now(self))
+        if not enabled:
+            self._dear_hold = tracker.update(
+                now=dt_util.now(), view=None, enabled=False,
+                daylights=(), room_kwh=None, capacity_kwh=0.0)
+            return self._dear_hold
         try:
-            at = view.dear_rate_from(now)
-        except Exception:  # noqa: BLE001 — no answer names no hour
-            at = None
-        self._dear_from_memo = (now + timedelta(minutes=15), view._p, at)
-        return at
+            cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
+            soc = self._peak_hold_pack_soc(power)
+            # DARK-SOC: tracker — an unread level gives no room; the tracker keeps its last answer
+            room = (None if soc is None or cap <= 0 else
+                    cap * (100.0 - min(100.0, max(0.0, soc))) / 100.0)
+            self._dear_hold = tracker.update(
+                now=dt_util.now(),
+                view=PriceView(getattr(self, "_tariff_provider", None)),
+                enabled=True,
+                daylights=SEMCoordinator._coming_daylights(self),
+                room_kwh=room, capacity_kwh=cap)
+        except Exception:  # noqa: BLE001 — no facts keep nothing more
+            _LOGGER.debug("dear-hour hold facts failed", exc_info=True)
+            self._dear_hold = NOTHING
+        return self._dear_hold
 
     def _house_kwh_between(self, start, end) -> float:
         """(#970) What the house is expected to draw between two times, from
@@ -13558,7 +13572,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 keep_full=_keep_full_now(self),
                 # (#1362) a one-price day under a two-rate tariff: keep the
                 # pack for the next dear hour while the coming sun fits
-                **_dear_hold_now(self, power),
+                **_dear_hold_of(self, power).verdict_inputs(),
             )
             self._note_peak_hold(_verdicts.get("house"))
         except Exception:  # noqa: BLE001 — a verdict bug must not kill a cycle
@@ -15747,42 +15761,20 @@ def _plan_peak_hold(coord, soc_kwh, cap_kwh) -> Optional[dict]:
         return None
 
 
-def _dear_hold_now(coord, power) -> dict:
-    """(#1362) ``coord._dear_hold_inputs(power)``, or ``{}`` on a stand-in
-    that has none, or when it fails: the pack is then kept as before."""
-    fn = getattr(coord, "_dear_hold_inputs", None)
-    try:
-        out = fn(power) if callable(fn) else {}
-        return out if isinstance(out, dict) else {}
-    except Exception:  # noqa: BLE001 — no answer keeps nothing more
-        return {}
-
-
-def _plan_keeps_for_dear(coord, soc_kwh, cap_kwh) -> bool:
-    """(#1362) Does the plan keep the pack through a one-price day for the
-    next dear hour? The live rule's own answers (``_dear_hold_inputs``),
-    asked for the level the walk starts at: a switch that keeps the pack,
-    a tariff with a rate word of its own, and a coming sun that still fits.
-    False on a stand-in or when it fails: the walk keeps the pack as before."""
-    try:
-        cfg = getattr(coord, "config", None) or {}
-        if not (bool(cfg.get("battery_house_sink_enabled", False))
-                or _keep_full_now(coord)):
-            return False
-        from .price_view import PriceView
-        view = PriceView(getattr(coord, "_tariff_provider", None))
-        if view.rate_cheap_fn() is None or not view.has_cheap_rate():
-            return False
-        fits_of = getattr(coord, "_coming_sun_fits_pack", None)
-        if not callable(fits_of):
-            return False
-        cap = float(cap_kwh or 0.0)
-        soc = (100.0 * float(soc_kwh) / cap
-               if cap > 0 and soc_kwh is not None else None)
-        return fits_of(soc, held=bool(
-            getattr(coord, "_dear_hold_on", False))) is True
-    except Exception:  # noqa: BLE001 — no answer keeps nothing more
-        return False
+def _dear_hold_of(coord, power=None):
+    """(#1362) This cycle's ``DearHold``. With ``power`` the tracker runs
+    (the cycle's one call, before the verdicts); without, the value it left
+    is read (the plan). A stand-in without the tracker keeps nothing."""
+    from .dear_hold import NOTHING, DearHold
+    if power is not None:
+        fn = getattr(coord, "_track_dear_hold", None)
+        try:
+            out = fn(power) if callable(fn) else NOTHING
+        except Exception:  # noqa: BLE001 — no answer keeps nothing more
+            out = NOTHING
+    else:
+        out = getattr(coord, "_dear_hold", None)
+    return out if isinstance(out, DearHold) else NOTHING
 
 
 def _keep_full_now(coord) -> bool:

@@ -5552,9 +5552,12 @@ Refs #994 #638 #1040 #1362.
 reader that waits for a CHEAPER hour, and wrong for the one that waits for a DEARER one. Under a
 two-rate tariff the battery fed the house all weekend at the cheap rate and stood empty on Monday at
 the dear one (@matekogon, G12w). The level did not move. The battery hold now asks two more things:
-is the hour at the tariff's cheap RATE (`get_rate_level_at`, the week's word), and does the coming
-sun still fit into the pack (`sink_verdicts.keeps_for_dear_hour`, `sun_fits_pack`). A full pack
-before a sunny day feeds the house as before; one price never waits.
+is the hour at the tariff's cheap RATE (`get_rate_level_at`, the week's word), and does the sun
+that arrives before the next dear hour still fit into the pack (`sink_verdicts.keeps_for_dear_hour`,
+`dear_hold.sun_fits_pack`; the facts are tracked once per cycle in `dear_hold.py`). A full pack
+before a sunny day feeds the house until that sun has room; one price never waits. Review found
+three ways the first cut was wrong: Monday's sun counted on Sunday night, a failed sun estimate
+read as "no sun", and an unread battery level flipped the hold each cycle.
 **Guard:** `tests/test_1362_kept_for_the_dear_hour.py`.
 
 ### 105. A sentinel given a name — every "is it missing?" test silently flips — GUARDED

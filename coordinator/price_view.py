@@ -148,6 +148,12 @@ class PriceView:
         self._p = own if own is not None else provider
         self._clock = now      # kept for callers that pin a moment
 
+    @property
+    def provider(self) -> Any:
+        """The tariff that answers (identity only: to tell one tariff from
+        the next, never to ask it a price)."""
+        return self._p
+
     @classmethod
     def for_device(cls, device: Any, house_provider: Any,
                    device_tariffs: Any = None, now: Any = None,

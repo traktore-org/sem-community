@@ -67,16 +67,19 @@ export function priceLevelColor(level, fallback = '#888') {
  * for the Now, Plan and Insights screens.
  */
 /**
- * (#1362) Until when SEM keeps the battery through a one-price day (a weekend
- * under a two-rate tariff): the house verdict is held and names its end, in
- * ms. NaN when the battery is not kept that way; no other hold names an end.
+ * (#1362) Does SEM keep the battery through a one-price day (a weekend under a
+ * two-rate tariff) for the next dear hour, and until when? `{ kept, until }`:
+ * `until` in ms, NaN when the tariff cannot name the hour (a holiday read
+ * from a sensor). Read off the cycle's house verdict: held, with this hold's
+ * code or a future end. No other hold names an end.
  */
-export function keptForDearUntil(states, nowMs = Date.now()) {
+export function keptForDear(states, nowMs = Date.now()) {
     const cs = states && states['sensor.sem_charging_state'];
     const house = ((cs && cs.attributes && cs.attributes.sink_verdicts) || {}).house;
-    if (!house || house.state !== 'held' || !house.until) return NaN;
-    const ms = Date.parse(house.until);
-    return Number.isFinite(ms) && ms > nowMs ? ms : NaN;
+    if (!house || house.state !== 'held') return { kept: false, until: NaN };
+    const ms = house.until ? Date.parse(house.until) : NaN;
+    const until = Number.isFinite(ms) && ms > nowMs ? ms : NaN;
+    return { kept: house.code === 'battery_kept_for_dear' || Number.isFinite(until), until };
 }
 
 export function tariffKind(states) {
