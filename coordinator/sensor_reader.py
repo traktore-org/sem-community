@@ -43,6 +43,7 @@ from ..ha_energy_reader import (
 )
 from ..utils.log_gate import log_on_change
 from ..utils.own_entity import is_sem_entity
+from ..utils.device_fields import device_only_field
 from ..consts.role_lexicon import role_for
 from ..consts.core import (
     EV_POWER_BLINK_HOLD_CYCLES,
@@ -2489,7 +2490,7 @@ class SensorReader:
             device = dr.async_get(self.hass).async_get(entry.device_id)
         except Exception:  # noqa: BLE001 — no device, no model: no seed
             return None
-        model_id = getattr(device, "model_id", None) if device else None
+        model_id = device_only_field(device, "model_id")
         return model_id if isinstance(model_id, str) else None
 
     def _seed_grid_sign_from_platform(self) -> None:

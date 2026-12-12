@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Faster start on Home Assistant 2026.12** (by @vandalon in #1488). SEM no longer asks child devices for a model, which slowed the scans.
+
 # [2.4.0-beta.8] — 11.12.2026
 
 - 🚀 **HA's Energy dashboard can use SEM's price** (#1487). Both price sensors now say CHF/kWh (your currency), so both count money with one price.

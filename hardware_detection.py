@@ -32,6 +32,7 @@ from .consts.devices import (
 from .utils.select_option import pick_listed
 from .utils.switch_sense import charge_pause_twin, integration_name
 from .utils.own_entity import is_sem_entity  # (#1103)
+from .utils.device_fields import device_only_field
 from .coordinator.units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
@@ -3878,7 +3879,9 @@ def find_outdoor_temperature_sensors(hass: Optional[HomeAssistant]) -> List[Dict
             if reg is not None and reg.device_id and dev_reg is not None:
                 dev = dev_reg.async_get(reg.device_id)
                 if dev is not None:
-                    dev_name = " ".join(str(x) for x in (dev.name_by_user, dev.name, dev.model) if x)
+                    dev_name = " ".join(str(x) for x in (
+                        dev.name_by_user, dev.name,
+                        device_only_field(dev, "model")) if x)
         own = _words_of(f"{eid} {attrs.get('friendly_name', '')}")
         own_j = "".join(own)
         dev = _words_of(dev_name)
@@ -3953,7 +3956,7 @@ def _device_and_area(ent_reg, dev_reg, eid: str):
     area = reg.area_id or (getattr(dev, "area_id", None) if dev is not None else None)
     name = " ".join(str(x) for x in (
         getattr(dev, "name_by_user", None), getattr(dev, "name", None),
-        getattr(dev, "model", None)) if x) if dev is not None else ""
+        device_only_field(dev, "model")) if x) if dev is not None else ""
     return reg.device_id, area, name
 
 
