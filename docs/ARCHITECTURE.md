@@ -667,6 +667,7 @@ Decides WHEN: one plan for the night and the day, shared with the live gates.
 | `coordinator/price_view.py` | One place decides what a cheap hour is (#1372) |
 | `coordinator/price_signal.py` | A price level is a comparison of two prices (#994) |
 | `coordinator/device_tariff.py` | A device on its own tariff and meter (#812, #1417) |
+| `coordinator/price_checks.py` | Two Repairs: a price SEM cannot read, and a typed price that differs from the Energy Dashboard's (#1487) |
 | `coordinator/heat_cost.py` | What a kWh of heat costs: price ÷ COP (#1081) |
 | `coordinator/heat_cost_view.py` | Heat cost per slot for the Diagnose view (#1081) |
 | `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |

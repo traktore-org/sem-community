@@ -2172,6 +2172,26 @@
       "title": "Un compteur avec deux prix : {meter}",
       "description": "Les appareils {devices} partagent le compteur {meter} mais ont des prix différents. Un compteur a un seul prix, donc SEM utilise le prix de {used} pour tous. Donnez-leur le même prix sous Tarif de l'appareil."
     },
+    "import_price_not_read": {
+      "title": "SEM ne peut pas lire votre prix de l'électricité",
+      "description": "SEM ne peut pas lire le capteur de prix {entity}. En attendant, SEM compte avec la moyenne des derniers prix connus, ou avec votre prix fixe. Le capteur de prix de SEM n'affiche aucune valeur pendant ce temps. Vérifiez que {entity} a une valeur, ou choisissez un autre capteur sous Système → Comment je paie."
+    },
+    "export_price_not_read": {
+      "title": "SEM ne peut pas lire votre prix d'injection",
+      "description": "SEM ne peut pas lire le capteur de prix d'injection {entity}. En attendant, SEM compte avec votre prix d'injection fixe, et le capteur de prix d'injection de SEM n'affiche aucune valeur. Vérifiez que {entity} a une valeur, ou choisissez un autre capteur sous Système → Comment je paie."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM n'a pas de capteur de prix",
+      "description": "Votre tarif suit un capteur de prix, mais SEM n'en a trouvé aucun. En attendant, SEM compte avec votre prix fixe, et le capteur de prix de SEM n'affiche aucune valeur. Choisissez un capteur de prix sous Système → Comment je paie."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Le tableau de bord Énergie utilise un autre prix",
+      "description": "Le tableau de bord Énergie de Home Assistant compte l'électricité du réseau à {dashboard} {currency}/kWh. SEM utilise {sem} {currency}/kWh. Les deux affichent donc des coûts différents. Saisissez le même prix dans les deux : dans SEM sous Système → Comment je paie, dans Home Assistant dans les réglages du tableau de bord Énergie."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Le tableau de bord Énergie utilise un autre prix d'injection",
+      "description": "Le tableau de bord Énergie de Home Assistant paie {dashboard} {currency}/kWh pour l'électricité injectée. SEM utilise {sem} {currency}/kWh. Les deux affichent donc des revenus différents. Saisissez le même prix dans les deux : dans SEM sous Système → Comment je paie, dans Home Assistant dans les réglages du tableau de bord Énergie."
+    },
     "battery_hold_would_charge": {
       "title": "SEM ne retient pas la batterie : elle se chargerait sur le réseau",
       "description": "SEM retient la batterie avec {hold_entity}. Dans ce mode, l’onduleur charge aussi la batterie sur le réseau si la source de charge {entity_id} le permet ; elle affiche « {state} ». SEM n’y a trouvé aucune option sûrement sans réseau, il ne retient donc pas. Réglez {entity_id} sur une option qui ne charge jamais sur le réseau, ou désactivez Maison comme puits de batterie."

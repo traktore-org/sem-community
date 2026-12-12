@@ -286,6 +286,22 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Devices that name the same own meter (for example a heat pump and a car charger behind one second meter) need the same price. Until then SEM uses the first device's price for all of them. Give every device on that meter the same **Device tariff**.
 
+### SEM cannot read your price
+
+**Symptom:** A Repair says SEM cannot read your electricity price or your export price. SEM's price sensor shows no value.
+
+**Cause:** The price sensor you chose under **System > How I pay** has had no value for 15 minutes, it no longer exists, or SEM found none.
+
+**Fix:** Check that the sensor has a value in Home Assistant, or pick another one. Until then SEM counts with the average of the last prices it knows, or with your fixed price. If the Energy Dashboard uses SEM's price sensor, it waits and counts with the next real price.
+
+### The Energy Dashboard uses another price
+
+**Symptom:** A Repair says the Energy Dashboard uses another price, or another export price.
+
+**Cause:** You typed one price in SEM and another in Home Assistant's Energy Dashboard. Their money cannot match.
+
+**Fix:** Type the same price in both: in SEM under **System > How I pay**, in Home Assistant in the grid settings of the Energy Dashboard. See [the User Guide](USER_GUIDE.md#the-same-price-in-has-energy-dashboard). The Repair goes away by itself.
+
 ### Holding the battery would charge it from the grid
 
 **Symptom:** A Repair says SEM did not hold the battery, because the charge source would let the inverter charge from the grid.
@@ -464,6 +480,8 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | Repair | What it means and what to do |
 |---|---|
 | `shared_meter_two_prices` | Devices on one meter have different prices. See [One meter shows two prices](#one-meter-shows-two-prices). |
+| `import_price_not_read`, `export_price_not_read` | SEM cannot read the price sensor you chose, or found none. See [SEM cannot read your price](#sem-cannot-read-your-price). |
+| `energy_dashboard_import_price_differs`, `energy_dashboard_export_price_differs` | SEM and the Energy Dashboard hold two different typed prices. See [The Energy Dashboard uses another price](#the-energy-dashboard-uses-another-price). |
 | `battery_hold_would_charge` | Holding the battery would charge it from the grid. See [Holding the battery would charge it from the grid](#holding-the-battery-would-charge-it-from-the-grid). |
 | `battery_platform_pinned_generic` | The battery platform is Generic on a brand install. See [The battery platform is pinned to generic](#the-battery-platform-is-pinned-to-generic). |
 | `soc_zones_out_of_order` | The battery zones do not rise. See [Your battery SOC zones are out of order](#your-battery-soc-zones-are-out-of-order). |

@@ -2172,6 +2172,26 @@
       "title": "En mätare med två priser: {meter}",
       "description": "Enheterna {devices} delar mätaren {meter} men har olika priser. En mätare har ett pris, så SEM använder priset för {used} för alla. Ge alla samma pris under Enhetens tariff."
     },
+    "import_price_not_read": {
+      "title": "SEM kan inte läsa ditt elpris",
+      "description": "SEM kan inte läsa prissensorn {entity}. Tills det går räknar SEM med genomsnittet av de senast kända priserna, eller med ditt fasta pris. SEM:s egen prissensor visar inget värde under tiden. Kontrollera att {entity} har ett värde, eller välj en annan sensor under System → Hur jag betalar."
+    },
+    "export_price_not_read": {
+      "title": "SEM kan inte läsa ditt exportpris",
+      "description": "SEM kan inte läsa sensorn för exportpriset {entity}. Tills det går räknar SEM med ditt fasta exportpris, och SEM:s sensor för exportpriset visar inget värde. Kontrollera att {entity} har ett värde, eller välj en annan sensor under System → Hur jag betalar."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM har ingen prissensor",
+      "description": "Din tariff följer en prissensor, men SEM hittade ingen. Tills det finns en räknar SEM med ditt fasta pris, och SEM:s egen prissensor visar inget värde. Välj en prissensor under System → Hur jag betalar."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Energipanelen använder ett annat pris",
+      "description": "Home Assistants energipanel räknar el från nätet till {dashboard} {currency}/kWh. SEM använder {sem} {currency}/kWh. Därför visar de två olika kostnader. Skriv samma pris i båda: i SEM under System → Hur jag betalar, i Home Assistant i energipanelens inställningar."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Energipanelen använder ett annat exportpris",
+      "description": "Home Assistants energipanel betalar {dashboard} {currency}/kWh för exporterad el. SEM använder {sem} {currency}/kWh. Därför visar de två olika intäkter. Skriv samma pris i båda: i SEM under System → Hur jag betalar, i Home Assistant i energipanelens inställningar."
+    },
     "battery_hold_would_charge": {
       "title": "SEM håller inte batteriet: det skulle laddas från nätet",
       "description": "SEM håller batteriet med {hold_entity}. I det läget laddar växelriktaren också batteriet från nätet om laddkällan {entity_id} tillåter det; den visar ”{state}”. SEM hittade inget alternativ där som säkert inte använder nätet, så det håller inte. Ställ {entity_id} på ett alternativ som aldrig laddar från nätet, eller stäng av Huset som batterisänka."

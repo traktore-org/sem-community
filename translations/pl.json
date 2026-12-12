@@ -2172,6 +2172,26 @@
       "title": "Jeden licznik z dwiema cenami: {meter}",
       "description": "Urządzenia {devices} dzielą licznik {meter}, ale mają różne ceny. Licznik ma jedną cenę, więc SEM używa ceny {used} dla wszystkich. Ustaw wszystkim tę samą cenę w Taryfie urządzenia."
     },
+    "import_price_not_read": {
+      "title": "SEM nie może odczytać ceny prądu",
+      "description": "SEM nie może odczytać czujnika ceny {entity}. Do tego czasu SEM liczy po średniej z ostatnich znanych cen albo po twojej stałej cenie. Własny czujnik ceny SEM nie pokazuje w tym czasie wartości. Sprawdź, czy {entity} ma wartość, albo wybierz inny czujnik w System → Jak płacę."
+    },
+    "export_price_not_read": {
+      "title": "SEM nie może odczytać ceny sprzedaży",
+      "description": "SEM nie może odczytać czujnika ceny sprzedaży {entity}. Do tego czasu SEM liczy po twojej stałej cenie sprzedaży, a czujnik ceny sprzedaży SEM nie pokazuje wartości. Sprawdź, czy {entity} ma wartość, albo wybierz inny czujnik w System → Jak płacę."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM nie ma czujnika ceny",
+      "description": "Twoja taryfa korzysta z czujnika ceny, ale SEM żadnego nie znalazł. Do tego czasu SEM liczy po twojej stałej cenie, a własny czujnik ceny SEM nie pokazuje wartości. Wybierz czujnik ceny w System → Jak płacę."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Panel Energia używa innej ceny",
+      "description": "Panel Energia w Home Assistant liczy prąd z sieci po {dashboard} {currency}/kWh. SEM używa {sem} {currency}/kWh. Dlatego oba pokazują różne koszty. Wpisz tę samą cenę w obu: w SEM w System → Jak płacę, w Home Assistant w ustawieniach panelu Energia."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Panel Energia używa innej ceny sprzedaży",
+      "description": "Panel Energia w Home Assistant płaci {dashboard} {currency}/kWh za prąd oddany do sieci. SEM używa {sem} {currency}/kWh. Dlatego oba pokazują różne przychody. Wpisz tę samą cenę w obu: w SEM w System → Jak płacę, w Home Assistant w ustawieniach panelu Energia."
+    },
     "battery_hold_would_charge": {
       "title": "SEM nie wstrzymuje baterii: ładowałaby się z sieci",
       "description": "SEM wstrzymuje baterię przez {hold_entity}. W tym trybie falownik ładuje baterię także z sieci, jeśli źródło ładowania {entity_id} na to pozwala; pokazuje „{state}”. SEM nie znalazł tam opcji na pewno bez sieci, więc nie wstrzymuje. Ustaw {entity_id} na opcję, która nigdy nie ładuje z sieci, albo wyłącz Dom jako odbiorca baterii."

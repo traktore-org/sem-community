@@ -649,7 +649,19 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
 
 ### The same price in HA's Energy Dashboard
 
-SEM's prices can be used by HA's Energy Dashboard, so both count money with one price:
+SEM and HA's Energy Dashboard show the same money when both use the same price. How you get there depends on your tariff:
+
+| Your tariff | In the Energy Dashboard |
+|---|---|
+| One fixed price | Type the same price there. SEM's sensors also work, and then you change a price in one place. |
+| Day and night rates | Use SEM's sensors. A fixed price there cannot change by the hour. |
+| A dynamic price that is already **All-in** | Use the sensor of your price integration, or SEM's. Both show the same price. |
+| A bare market price with markup, tax or VAT set in SEM | Use SEM's sensors. Only they hold the full price. |
+| A **Feed-in fee** set in SEM | Use SEM's export sensor. The fee is already taken off. |
+
+SEM's sensors are optional. SEM does not read prices from the Energy Dashboard. When both hold a typed price and the two differ, a Repair tells you.
+
+To use SEM's sensors:
 
 1. Open **Settings > Dashboards > Energy**, then edit your grid connection.
 2. Under **Cost tracking**, choose **Use an entity with current price**. Pick SEM's **Electricity Price** (`sensor.sem_tariff_current_import_rate`).
@@ -665,6 +677,8 @@ SEM's year also covers the months before SEM ran. At each start, SEM raises its 
 
 - kWh come from the Energy Dashboard's counters.
 - Money comes from HA's cost for those months. Where HA counted none, SEM estimates it.
+- A counter that drops to 0 and comes back adds nothing.
+- A month SEM recorded only in part counts all its days.
 
 SEM only raises the year. It never lowers it.
 

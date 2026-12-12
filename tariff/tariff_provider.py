@@ -445,6 +445,10 @@ class TariffProvider(ABC):
         data.value_layer_on = self.value_settings.configured
         return data
 
+    #: (#1487) True when the import price is one typed number all day and
+    #: all week: only then can a typed price elsewhere be the same price.
+    is_flat_import: bool = False
+
     def current_rate_is_read(self, side: str) -> bool:
         """(#1487) Is the current ``import`` / ``export`` rate a price that
         was read or set by the user, not a stand-in? A fixed or calendar
@@ -645,6 +649,11 @@ class StaticTariffProvider(TariffProvider):
         self.peak_start = peak_start
         self.peak_end = peak_end
         self.currency = currency
+
+    @property
+    def is_flat_import(self) -> bool:
+        """(#1487) Day and night rate are the same number."""
+        return abs(float(self.peak_rate) - float(self.off_peak_rate)) < 1e-9
 
     def _is_high_tariff(self, when: Optional[datetime] = None) -> bool:
         """Check if current time is in high tariff period."""

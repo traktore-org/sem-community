@@ -178,6 +178,11 @@ class EnergyDashboardConfig:
     #: price (``<counter>_cost`` / ``<counter>_compensation``). A counter
     #: with neither is not here.
     grid_money: Dict[str, str] = field(default_factory=dict)
+    #: (#1487) How the Energy Dashboard prices each grid counter, by side
+    #: (``import`` / ``export``): its own cost sensor (``stat``), a price
+    #: sensor (``entity``) or a typed price (``number``). All three empty:
+    #: the dashboard counts no money for that counter.
+    grid_prices: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
 
     # Additional device consumption entries (for EV detection)
     device_consumption: List[Dict[str, str]] = field(default_factory=list)
@@ -786,6 +791,13 @@ def _note_grid_money(config: EnergyDashboardConfig, counter: str,
     ``<counter>_<suffix>`` (``EnergyCostSensor``) and makes it only when a
     price is set. No cost sensor and no price: nothing is recorded."""
     own = entry.get(money_key)
+    config.grid_prices.setdefault(
+        "import" if money_key == "stat_cost" else "export", []).append({
+            "counter": counter,
+            "stat": own if isinstance(own, str) and own else None,
+            "entity": entry.get(price_keys[0]) or None,
+            "number": entry.get(price_keys[1]),
+        })
     if isinstance(own, str) and own:
         config.grid_money[counter] = own
     elif any(entry.get(k) is not None for k in price_keys):

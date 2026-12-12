@@ -43,6 +43,14 @@ _THIN = 12
 #: Every memo-gated clear site → how a Repair left by a previous lifetime
 #: (before a restart, or before an options reload) gets cleared.
 DECLARED: dict[str, str] = {
+    "coordinator/price_checks.py::PriceChecks._differs":
+        "the first look of a fresh PriceChecks has no memo yet and clears "
+        "when the two prices agree (key not in _last); the Repair is "
+        "non-persistent, so a restart drops it (#1487)",
+    "coordinator/price_checks.py::PriceChecks._not_read":
+        "the first look of a fresh PriceChecks at a price that reads clears "
+        "once, whoever raised it (key not in _last); the Repair is "
+        "non-persistent, so a restart drops it (#1487)",
     "coordinator/coordinator.py::SEMCoordinator._check_shared_meter_prices":
         "the Repair is non-persistent, so a restart or reload drops it; the "
         "memo only stops a second raise in one lifetime (#1417)",
