@@ -609,26 +609,37 @@ class TestTheLayers:
         assert imported <= {"__future__", "dataclasses", "datetime", "typing"}
 
     def test_plan_and_live_ask_the_same_questions(self):
-        import inspect
-
         from custom_components.solar_energy_management.coordinator import (
             dear_hold, energy_planner, sink_verdicts as sv)
-        assert "keeps_for_dear_hour(" in inspect.getsource(
-            energy_planner.build_night_ledger)
-        assert "keeps_for_dear_hour(" in inspect.getsource(sv.sink_verdicts)
-        assert "sun_fits_pack(" in inspect.getsource(energy_planner._walk)
-        assert "sun_fits_pack(" in inspect.getsource(
-            dear_hold.DearHoldTracker.update)
+
+        from .ast_contracts import calls
+        assert calls(energy_planner.build_night_ledger, "keeps_for_dear_hour")
+        assert calls(sv.sink_verdicts, "keeps_for_dear_hour")
+        assert calls(energy_planner._walk, "sun_fits_pack")
+        assert calls(dear_hold.DearHoldTracker.update, "sun_fits_pack")
 
     def test_the_plan_reads_the_cycles_value_not_its_own(self):
+        """Each ledger gets the cycle's ``DearHold`` field for ITS night,
+        and the plan's signature follows the same value."""
+        import ast
         import inspect
+        import textwrap
 
-        from custom_components.solar_energy_management.coordinator import (
-            energy_plan_assembly)
-        src = inspect.getsource(energy_plan_assembly)
-        assert src.count("keep_for_dear=_c._dear_hold_of(self).night_sun_kwh") == 1
-        assert src.count("keep_for_dear=_c._dear_hold_of(self).later_sun_kwh") == 1
-        assert '("keep_dear", _c._dear_hold_of(self).night_fits)' in src
+        from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
+            EnergyPlanAssemblyMixin as M,
+        )
+
+        def fields(fn):
+            """The ``_dear_hold_of(self).<field>`` reads inside ``fn``."""
+            tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+            return sorted(
+                n.attr for n in ast.walk(tree)
+                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Call)
+                and getattr(n.value.func, "attr", "") == "_dear_hold_of")
+
+        assert fields(M._shadow_energy_plan) == ["night_sun_kwh"]
+        assert fields(M._compose_tomorrow_preview) == ["later_sun_kwh"]
+        assert fields(M._energy_plan_demand_signature) == ["night_fits"]
 
     def test_the_decision_and_the_adapters_do_not_know_the_tracker(self):
         from pathlib import Path
