@@ -21,7 +21,7 @@ import { planNoteText } from '../util/plan-notes.js';
 import { whyLines, batteryEnd } from '../util/plan-why.js';
 import { effectivePlan, planRuns, runsText, shortfalls, dayOffset, kwhAhead, battHouseRuns } from '../util/plan-facts.js';
 import { trustPct } from '../util/forecast-evidence.js';
-import { tariffKind } from '../util/price-level.js';
+import { keptForDearUntil, tariffKind } from '../util/price-level.js';
 import { OPEN_CHARGE_PLAN_KEY, runningNow, switchStateOf } from '../util/next-devices.js';
 import { semDefineCard } from '../base/sem-shared.js';
 import { planLead, coldHeaters, planGridKwh, fill } from '../util/next-lead.js';
@@ -1231,7 +1231,10 @@ class SEMNextPlanCard extends SEMNextBase {
         });
         const kind = tariffKind(this._hass?.states);
         const main = this._tf(lead.main.key, lead.main.params);
-        const sub = lead.sub ? this._tf(lead.sub.key, lead.sub.params) + (kind === 'flat' ? ' ' + this._t('next_one_rate_sub') : kind === 'none' ? ' ' + this._t('next_no_prices_yet') + '.' : '') : '';
+        // (#1362) a one-price day whose battery waits for the next dear hour says so, with the hour
+        const kept = keptForDearUntil(this._hass?.states);
+        const flat = Number.isFinite(kept) ? this._tf('next_kept_for_dear', { until: this._clockDay(kept) }) : this._t('next_one_rate_sub');
+        const sub = lead.sub ? this._tf(lead.sub.key, lead.sub.params) + (kind === 'flat' ? ' ' + flat : kind === 'none' ? ' ' + this._t('next_no_prices_yet') + '.' : '') : '';
         return { main, sub };
     }
 

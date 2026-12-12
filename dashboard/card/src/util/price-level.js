@@ -66,6 +66,19 @@ export function priceLevelColor(level, fallback = '#888') {
  * real answer) or 'none' (no prices to compare: never "one rate"). One reader
  * for the Now, Plan and Insights screens.
  */
+/**
+ * (#1362) Until when SEM keeps the battery through a one-price day (a weekend
+ * under a two-rate tariff): the house verdict is held and names its end, in
+ * ms. NaN when the battery is not kept that way; no other hold names an end.
+ */
+export function keptForDearUntil(states, nowMs = Date.now()) {
+    const cs = states && states['sensor.sem_charging_state'];
+    const house = ((cs && cs.attributes && cs.attributes.sink_verdicts) || {}).house;
+    if (!house || house.state !== 'held' || !house.until) return NaN;
+    const ms = Date.parse(house.until);
+    return Number.isFinite(ms) && ms > nowMs ? ms : NaN;
+}
+
 export function tariffKind(states) {
     const rate = states && states['sensor.sem_tariff_current_import_rate'];
     const a = (rate && rate.attributes) || {};

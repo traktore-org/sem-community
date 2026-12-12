@@ -5548,6 +5548,14 @@ night, the static and dynamic tariffs, an unknown hour, the scheduler's answer, 
 proves it catches one). **Left open:** a holiday sensor speaks for any moment asked, not only today
 (no field sets one).
 Refs #994 #638 #1040 #1362.
+**What the refusal cost (#1362, 12.12.2026):** "a day with one rate has no level" is right for every
+reader that waits for a CHEAPER hour, and wrong for the one that waits for a DEARER one. Under a
+two-rate tariff the battery fed the house all weekend at the cheap rate and stood empty on Monday at
+the dear one (@matekogon, G12w). The level did not move. The battery hold now asks two more things:
+is the hour at the tariff's cheap RATE (`get_rate_level_at`, the week's word), and does the coming
+sun still fit into the pack (`sink_verdicts.keeps_for_dear_hour`, `sun_fits_pack`). A full pack
+before a sunny day feeds the house as before; one price never waits.
+**Guard:** `tests/test_1362_kept_for_the_dear_hour.py`.
 
 ### 105. A sentinel given a name — every "is it missing?" test silently flips — GUARDED
 **Symptom:** a fix that makes absence legible breaks the code that was already handling absence

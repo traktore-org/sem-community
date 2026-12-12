@@ -289,6 +289,9 @@ class EnergyPlanAssemblyMixin:
         sig.append(("keep_pack", plan_house_sink(
             self.config, getattr(self, "_battery_adapters", None),
             keep_full=_c._keep_full_now(self))))
+        # 8. (#1362) …and so does the hold through a one-price day starting
+        #    or ending (the coming sun fits into the pack, or no longer)
+        sig.append(("keep_dear", bool(getattr(self, "_dear_hold_on", False))))
         return tuple(sig)
 
     def _compose_tomorrow_preview(self, power=None):
@@ -529,7 +532,10 @@ class EnergyPlanAssemblyMixin:
                         self.config, getattr(self, "_battery_adapters", None),
                         keep_full=_c._keep_full_now(self)),
                     # (#970, #1460) …and the live peak hold
-                    peak_hold=_c._plan_peak_hold(self, soc_seed, cap_kwh2))
+                    peak_hold=_c._plan_peak_hold(self, soc_seed, cap_kwh2),
+                    # (#1362) …and the hold through a one-price day
+                    keep_for_dear=_c._plan_keeps_for_dear(
+                        self, soc_seed, cap_kwh2))
                 plan2 = pack_night(
                     demands2, ledger2, floor_kwh=_floor2,
                     max_discharge_w=_md_w, peak_limit_w=_peak_w)
@@ -1625,7 +1631,10 @@ class EnergyPlanAssemblyMixin:
                     self.config, getattr(self, "_battery_adapters", None),
                     keep_full=_c._keep_full_now(self)),
                 # (#970, #1460) the live peak hold, as the walk reads it
-                peak_hold=_c._plan_peak_hold(self, soc_kwh, cap_kwh))
+                peak_hold=_c._plan_peak_hold(self, soc_kwh, cap_kwh),
+                # (#1362) the hold through a one-price day for the next
+                # dear hour, as the live rule keeps it
+                keep_for_dear=_c._plan_keeps_for_dear(self, soc_kwh, cap_kwh))
             # ── Arbitrage advice (#638, the last string) ────────────────
             # The advisor reads the SAME walked ledger the pack consumes
             # — prices on both horizons, the home's hour-by-hour grid

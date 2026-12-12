@@ -26,6 +26,12 @@ asked about Monday on a Sunday evening it hides Monday's cheap hours — the
 plan could not plan ahead. (``cheap_seen_from_now`` is that mix, kept for
 the one caller that has always asked it.)
 
+A third question, for one reader (#1362): **"when does the cheap RATE
+end?"** — ``dear_rate_from(t)``. The battery hold keeps the pack through a
+day with one price (a weekend under a two-rate tariff) for the next dear
+hour. It asks the rate word, which sees past the day; the two questions
+above still answer for the day, as before.
+
 The sun is NOT part of a price view: a sunny hour is cheap for the packer
 (``LedgerSlot.level_cheap``), but the tariff may still be at its peak.
 
@@ -307,6 +313,33 @@ class PriceView:
         if own is None or getattr(own, "same_as_price_level", False):
             return None
         return self.rate_cheap_at
+
+    def dear_rate_from(self, t: datetime,
+                       reach: timedelta = timedelta(days=8)
+                       ) -> Optional[datetime]:
+        """(#1362) When the tariff's cheap RATE next ends after ``t``: the
+        first quarter hour whose rate word is not cheap, within ``reach``.
+
+        For the hold that keeps the pack through a one-price day (a weekend
+        under a two-rate tariff): it names the hour the pack is kept for.
+        ``None`` when ``t`` is not at the cheap rate, when the tariff has no
+        rate word of its own (a dynamic tariff: its level already compares
+        the hours it knows), or when no dearer hour comes within ``reach``.
+        Eight days cover a week and a holiday beside it."""
+        if self.rate_cheap_fn() is None or not self.rate_cheap_at(t):
+            return None
+        hour = timedelta(hours=1)
+        top = t.replace(minute=0, second=0, microsecond=0)
+        steps = int(reach / hour)
+        for i in range(1, steps + 1):
+            if not self.rate_cheap_at(top + i * hour):
+                # the change sits inside the hour before: find its quarter
+                for q in (45, 30, 15):
+                    at = top + i * hour - timedelta(minutes=q)
+                    if at > t and not self.rate_cheap_at(at):
+                        return at
+                return top + i * hour
+        return None
 
     def has_cheap_rate(self) -> bool:
         """(#1385) Can the tariff call any hour cheap at all? A setting that

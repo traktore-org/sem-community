@@ -224,7 +224,8 @@ class LedgerSlot:
 
 def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
                        peak_limit_w, capacity_kwh=0.0,
-                       house_sink_enabled=False, peak_hold=None) -> list:
+                       house_sink_enabled=False, peak_hold=None,
+                       keep_for_dear=False) -> list:
     """Walk the night once: home draws the battery down to the sunrise floor
     (bounded by discharge power), the remainder lands on the meter, and the
     grid headroom per slot follows. ``_walk`` re-runs whenever packing
@@ -236,17 +237,27 @@ def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
     its own cheap word — execution's: ``import_cheap`` on a sun slot, whose
     ``level_cheap`` is the packer's, else ``level_cheap``.
 
+    (#1362) ``keep_for_dear``: the coming sun still fits into the pack
+    (``sink_verdicts.sun_fits_pack``, the live answer now). A slot at the
+    tariff's cheap RATE that its own day does not call cheap (a weekend
+    under a two-rate tariff) is then kept for the next dear hour, as the
+    live rule keeps it (``keeps_for_dear_hour``).
+
     (#970, #1460) ``peak_hold``: the live peak hold's inputs (``target_w``,
     ``pack_soc``, ``release_soc``, ``sun_refills_pack``, ``released``) when
     "keep the battery for the peak limit" is on, else ``None``. Each slot
     asks the live rule (``peak_hold_keeps``) with its own dear word
     (``import_peak``): a held slot keeps the pack like the house sink."""
-    from .sink_verdicts import house_keeps_pack, peak_hold_keeps
+    from .sink_verdicts import (house_keeps_pack, keeps_for_dear_hour,
+                                peak_hold_keeps)
     ledger = sorted(slots, key=lambda s: s.start)
     for s in ledger:
         s.cap_kwh = float(capacity_kwh or 0.0)
         cheap = (s.import_cheap if s.cap_override_w is not None
                  else s.level_cheap)
+        cheap = cheap or keeps_for_dear_hour(
+            getattr(s, "tariff_cheap", False), cheap,
+            True if keep_for_dear else None)
         s.pack_kept = house_keeps_pack(house_sink_enabled, cheap) or bool(
             peak_hold and peak_hold_keeps(
                 dear=bool(getattr(s, "import_peak", False)), **peak_hold))

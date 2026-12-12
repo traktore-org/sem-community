@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The battery waits through a cheap-rate weekend for Monday's expensive hours** (#1362). Only while the coming sun still fits into the battery.
 - 🐛 **Faster start on Home Assistant 2026.12** (by @vandalon in #1488). SEM no longer asks child devices for a model, which slowed the scans.
 
 # [2.4.0-beta.8] — 11.12.2026

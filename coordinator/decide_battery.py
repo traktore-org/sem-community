@@ -1204,8 +1204,9 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                     f"house sink held — {getattr(_house_v, 'reason', '')}")
             _code = RC.BATTERY_PEAK_HOLD if _peak_hold else RC.BATTERY_HOUSE_HELD
             if (not _peak_hold and getattr(_house_v, "reason_code", "")
-                    == RC.BATTERY_KEEP_FULL):
-                _code = RC.BATTERY_KEEP_FULL   # (#1439) its own sentence
+                    in (RC.BATTERY_KEEP_FULL, RC.BATTERY_KEPT_FOR_DEAR)):
+                # (#1439, #1362) each its own sentence
+                _code = _house_v.reason_code
             _stop = reserve_stops_peak_cover(view)
             if _stop is not None and cover_for_peak_w(
                     _allowed, max(0.0, float(view.home_consumption_w or 0.0)),
