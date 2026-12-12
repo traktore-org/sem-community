@@ -14,9 +14,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from homeassistant.helpers import device_registry as dr
-
 from custom_components.solar_energy_management import hardware_detection as hd
+from custom_components.solar_energy_management.utils import device_fields
 from custom_components.solar_energy_management.utils.device_fields import (
     device_only_field,
 )
@@ -39,7 +38,7 @@ class _Child:
 @pytest.fixture(autouse=True)
 def _child_class(monkeypatch):
     # every supported Home Assistant, with or without child devices
-    monkeypatch.setattr(dr, "ChildDeviceEntry", _Child, raising=False)
+    monkeypatch.setattr(device_fields, "_CHILD", _Child)
 
 
 class _Registry:

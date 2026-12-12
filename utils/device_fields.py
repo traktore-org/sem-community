@@ -18,16 +18,16 @@ from __future__ import annotations
 
 from typing import Any
 
+try:  # Home Assistant before child devices has no such class
+    from homeassistant.helpers.device_registry import ChildDeviceEntry as _CHILD
+except ImportError:
+    _CHILD = None
+
 
 def device_only_field(device: Any, name: str) -> Any:
     """``device.<name>``, or ``None`` for a child device or no device."""
     if device is None:
         return None
-    try:
-        from homeassistant.helpers import device_registry as dr
-        child = getattr(dr, "ChildDeviceEntry", None)
-    except Exception:  # noqa: BLE001 — no registry module: nothing to tell apart
-        child = None
-    if child is not None and isinstance(device, child):
+    if _CHILD is not None and isinstance(device, _CHILD):
         return None
     return getattr(device, name, None)
