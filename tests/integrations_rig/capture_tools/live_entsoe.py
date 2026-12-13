@@ -30,7 +30,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 RIG = Path(os.environ["SEM_RIG"])
 sys.path.insert(0, str(RIG / "capture_tools"))

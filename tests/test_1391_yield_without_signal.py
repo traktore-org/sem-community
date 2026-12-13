@@ -219,7 +219,7 @@ class TestStartLadderForgotten:
 async def _start(hass, sem_config_entry, mode):
     """The real setup, observer mode off, a car on an always_max charger,
     the charger's mode for another party set to ``mode`` with no signal."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     from .test_services_real import _seed_sem_input_sensors, _setup_sem
 
@@ -323,7 +323,7 @@ async def test_the_cards_save_reaches_the_cycle(sem_real_hass, sem_config_entry)
 async def _two_chargers(hass, base, *, left_draw_w):
     """8 kW of sun, a 1 kW house, the left charger yielded (no signal) and
     first in the order, the right one on sun only and plugged in."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from .test_services_real import _seed_sem_input_sensors, _setup_sem
 
     _seed_sem_input_sensors(hass)

@@ -66,7 +66,7 @@ def _device_of(hass):
 def _wizard_entry(hass, data=None, options=None):
     """A 2.1 store: the wizard writes the flat keys and the list to
     ``entry.data``."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -141,7 +141,7 @@ async def test_a_save_already_stored_as_a_reference_loses_it_too(hass):
         device_of=_device_of(hass), live_by_device=cr.live_charger_roles(hass))
     assert refs[0][0]["overrides"]["ev_charging_sensor"] == LINK, "premise"
     await hass.config_entries.async_remove(first.entry_id)
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     ref_list, resolved = refs
     entry = MockConfigEntry(domain=DOMAIN, data={}, options={
@@ -174,7 +174,7 @@ async def test_with_charger_mode_off_the_link_goes_and_nothing_takes_its_place(
     _mode_off(hass)
     assert "ev_charging_sensor" not in (
         cr.live_charger_roles(hass).get(dev_of(POWER)) or {}), "premise"
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     entry = MockConfigEntry(domain=DOMAIN, data={}, options={
         cr.REFS_KEY: refs, cr.LEGACY_KEY: resolved,
@@ -208,7 +208,7 @@ async def _own_save_entry(hass, **change):
     from custom_components.solar_energy_management import (
         build_discovered_charger_storage,
     )
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     await _zaptec(hass, with_limit=False)
     found = [c for c in hd.discover_all_ev_chargers_from_registry(hass)
@@ -271,7 +271,7 @@ async def test_a_real_state_sensor_and_a_link_as_the_plug_are_left_alone(
     ``connectivity`` too, so a link as the plug stays."""
     await _zaptec(hass, with_limit=False)
     mine = {**CARD, "ev_connected_sensor": ONLINE, "ev_charging_sensor": MODE}
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     entry = MockConfigEntry(domain=DOMAIN, data={cr.LEGACY_KEY: [mine]})
     entry.add_to_hass(hass)
@@ -397,7 +397,7 @@ async def test_a_second_charger_without_a_state_sensor_reads_none(
     """With its link sensor taken out (and "Charger mode" off) a card has no
     charging sensor. The builder fell back to the flat key — the primary's —
     so the second charger read the first charger's car."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from .test_services_real import _seed_sem_input_sensors, _setup_sem
     hass = sem_real_hass
     _seed_sem_input_sensors(hass)

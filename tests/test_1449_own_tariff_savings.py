@@ -459,7 +459,7 @@ async def test_a_real_setup_stages_a_charger_with_its_charger_id(
     """Setup sets the charger id on the registered device; the cycle staged
     for the booking carries it, the key of the charger's slice of the EV
     flows. Without it the charger would read the house's sources."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from .test_services_real import _seed_sem_input_sensors, _setup_sem
 

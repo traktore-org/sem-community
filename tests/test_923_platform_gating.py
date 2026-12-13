@@ -6,14 +6,14 @@ Real registry (the ``hass`` fixture), test-double coordinator: the platform
 setup is called directly, so nothing else of SEM needs to load."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from unittest.mock import MagicMock
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from homeassistant.helpers import entity_registry as er  # noqa: E402
@@ -31,7 +31,7 @@ ALL_PRESENT = {m: Presence.PRESENT for m in Module}
 
 
 def _entry(hass):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     entry = MockConfigEntry(domain=DOMAIN, data={}, options={}, title="SEM #923")
     entry.add_to_hass(hass)
     return entry

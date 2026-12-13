@@ -114,12 +114,17 @@ class TestLabelRegistration670:
             "sensor", "solar_energy_management", "test_670_unique",
             suggested_object_id="sem_monthly_solar_yield_energy",
         )
-        ent_reg.async_update_entity(entry.entity_id, labels={"sem_monthly"})
-
-        # Pre-fix behaviour: label attached, reverse lookup dead.
-        assert label_entities(hass, "sem_monthly") == []
-
-        _ensure_labels_registered(hass)
+        try:
+            ent_reg.async_update_entity(entry.entity_id, labels={"sem_monthly"})
+        except ValueError:
+            # (#1313) HA 2026.12 refuses a label it does not know, so the
+            # pre-fix state cannot exist there: register, then attach.
+            _ensure_labels_registered(hass)
+            ent_reg.async_update_entity(entry.entity_id, labels={"sem_monthly"})
+        else:
+            # Pre-fix behaviour: label attached, reverse lookup dead.
+            assert label_entities(hass, "sem_monthly") == []
+            _ensure_labels_registered(hass)
 
         assert entry.entity_id in label_entities(hass, "sem_monthly"), (
             "the entity carries the label but is unreachable through it — this "

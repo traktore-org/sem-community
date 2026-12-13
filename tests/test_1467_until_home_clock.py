@@ -20,7 +20,7 @@ import pytest
 
 from ._now_helpers import forward_start_user_now
 from homeassistant.helpers import intent
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 from custom_components.solar_energy_management.assist_intents import (
     INTENT_CHARGE_NOW_UNTIL,

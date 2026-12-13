@@ -5,7 +5,7 @@ Guarded: only ABSENT → PRESENT counts, once per transition, and at most one
 module-driven reload per 10 minutes across reloads."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -72,15 +72,15 @@ class TestTheCoordinatorAsksOnce:
         stub.hass.config_entries.async_schedule_reload.assert_not_called()
 
 
-_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_PHACC = ha_plugin.SPEC is not None
 
 
-@pytest.mark.skipif(not _PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _PHACC, reason="no Home Assistant test plugin installed")
 @pytest.mark.asyncio
 async def test_an_energy_dashboard_edit_rereads_it_once(hass):
     from homeassistant.components.energy.data import async_get_manager
     from homeassistant.config_entries import ConfigEntryState
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management import _async_listen_energy_prefs
 

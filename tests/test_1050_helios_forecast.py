@@ -45,7 +45,7 @@ def _enable(hass, entity_id, state, attrs=None):
 def _other_source(hass, platform, key, object_id, state):
     """One enabled sensor of another forecast integration."""
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     entry = MockConfigEntry(domain=platform, title=platform)
     entry.add_to_hass(hass)
     row = er.async_get(hass).async_get_or_create(

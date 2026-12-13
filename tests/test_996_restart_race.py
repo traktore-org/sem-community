@@ -11,13 +11,13 @@ asks again every cycle and reloads once when a capability turns up; a read
 while running that finds nothing is still ABSENT."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED  # noqa: E402

@@ -30,7 +30,8 @@ Links, each driven for real through ``read_power`` and the store:
 from __future__ import annotations
 
 import ast
-import importlib.util
+
+from custom_components.solar_energy_management.tests import ha_plugin
 import logging
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -44,8 +45,7 @@ from custom_components.solar_energy_management.ha_energy_reader import _parse_pr
 
 ROOT = Path(__file__).resolve().parent.parent
 FLEET = "__fleet__"
-_HAS_REAL_HA = importlib.util.find_spec(
-    "pytest_homeassistant_custom_component") is not None
+_HAS_REAL_HA = ha_plugin.SPEC is not None
 
 SOLAR = {"type": "solar", "stat_energy_from": "sensor.pv_energy",
          "stat_rate": "sensor.pv_power"}
@@ -587,7 +587,7 @@ def test_every_record_kept_by_a_battery_id_is_moved():
 
 _needs_real_hass = pytest.mark.skipif(
     not _HAS_REAL_HA,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these")
+    reason="no Home Assistant test plugin installed; CI runs these")
 
 
 @_needs_real_hass

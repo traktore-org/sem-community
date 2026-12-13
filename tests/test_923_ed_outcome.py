@@ -5,7 +5,7 @@ reading sensors and wrong for deciding a battery is ABSENT (#925: "I could
 not ask" is not "no"), so the oracle gets a sibling that keeps them apart."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 import json
 import os
 from types import SimpleNamespace
@@ -57,8 +57,8 @@ def _no_derivation(monkeypatch):
 
 
 _needs_real_hass = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 

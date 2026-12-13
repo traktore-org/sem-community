@@ -21,7 +21,7 @@ Three links, each driven for real:
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -55,7 +55,7 @@ from custom_components.solar_energy_management.coordinator.install_modules impor
     Module, Presence,
 )
 
-_HAS_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_HAS_PHACC = ha_plugin.SPEC is not None
 
 _STALL = dict(soc_read=True, power_read=True, asked_w=5000.0, sem_charging=True)
 
@@ -160,7 +160,7 @@ class TestTheRule:
 # ── 2. The coordinator ends the mode ───────────────────────────────────────
 
 def _entry(hass, options):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=dict(options),
                             title="SEM #1164")
@@ -252,7 +252,7 @@ def _shows(select_entity):
 _WINDOW_MIN = MANUAL_CHARGE_STALL_S / 60
 
 
-@pytest.mark.skipif(not _HAS_PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _HAS_PHACC, reason="no Home Assistant test plugin installed")
 class TestAPackThatStopsAt95:
     @pytest.mark.asyncio
     async def test_the_reporters_huawei_goes_back_to_auto(self, hass, clock):

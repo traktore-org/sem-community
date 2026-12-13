@@ -653,7 +653,7 @@ def _rediscovery_does_not_wait_35_real_seconds(request, monkeypatch):
         if not isinstance(hass, HomeAssistant):
             return
         # 2. the timers of the delay fire, and what they start ends (5 s at most)
-        from pytest_homeassistant_custom_component.common import (
+        from custom_components.solar_energy_management.tests.ha_plugin import (
             async_fire_time_changed,
         )
         background = set(hass._background_tasks)
@@ -759,7 +759,7 @@ def sem_config_entry():
                 sem_config_entry.entry_id
             )
     """
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
 
     return MockConfigEntry(
@@ -844,7 +844,7 @@ def sem_multi_wallbox_config_entry():
 
     Schema is v12.1 (matches ``sem_config_entry``).
     """
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
 
     return MockConfigEntry(

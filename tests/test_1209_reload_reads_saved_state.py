@@ -17,14 +17,14 @@ Pinned on the real integration, with HA's own storage mock as the disk.
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from datetime import timedelta
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP  # noqa: E402
@@ -167,7 +167,7 @@ async def test_an_ended_lifetime_writes_nothing_more(
     await old._storage.async_save_energy_now()
     await old._storage.async_save_energy_delayed()
     await old._storage.async_save_daily()
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from custom_components.solar_energy_management.tests.ha_plugin import async_fire_time_changed
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
     await hass.async_block_till_done()
 
@@ -194,7 +194,7 @@ async def test_a_removed_sem_leaves_no_store_behind(
     assert _energy_key(sem_config_entry) not in hass_storage
     assert _daily_key(sem_config_entry) not in hass_storage
 
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from custom_components.solar_energy_management.tests.ha_plugin import async_fire_time_changed
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
     await hass.async_block_till_done()
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)

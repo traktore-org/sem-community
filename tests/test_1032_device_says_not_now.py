@@ -172,7 +172,7 @@ def _box(hass, *, domain, name, entities):
     """One charger device in the real registries; returns entity ids."""
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     entry = MockConfigEntry(domain=domain)
     entry.add_to_hass(hass)
@@ -370,7 +370,7 @@ class TestWhatStillFiles:
         unavailable. A router's tracker, merged onto the device by its MAC,
         still reads ``not_home`` — it must not answer for the relay."""
         from homeassistant.helpers import entity_registry as er
-        from pytest_homeassistant_custom_component.common import MockConfigEntry
+        from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
         eid = "switch.shelly_wallbox_relay"
         dev = _box(hass, domain="shelly", name="relay",
                    entities=[("switch", "shelly_wallbox_relay"),
@@ -469,7 +469,7 @@ async def test_the_reporters_home_through_a_real_setup(
                            {"unit_of_measurement": "W"})
         h.states.async_set("binary_sensor.test_ev_connected", "on")
         h.states.async_set("binary_sensor.test_ev_charging", "on")
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     base = sem_config_entry
     charger = {**base.data["ev_chargers"][0], "ev_start_stop_entity": SWITCH}

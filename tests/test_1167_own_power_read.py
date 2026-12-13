@@ -24,7 +24,8 @@ Links, each driven for real:
 from __future__ import annotations
 
 import ast
-import importlib.util
+
+from custom_components.solar_energy_management.tests import ha_plugin
 import inspect
 import textwrap
 from types import SimpleNamespace
@@ -61,7 +62,7 @@ from custom_components.solar_energy_management.coordinator import (
     coordinator as cmod,
 )
 
-_HAS_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_HAS_PHACC = ha_plugin.SPEC is not None
 
 
 # ── 1. The reader: one flag per unit ───────────────────────────────────────
@@ -327,7 +328,7 @@ def _run(coordinator, clock, packs, minutes, *, power_read, step_s=30.0):
 _ENOUGH_MIN = MANUAL_CHARGE_STALL_S / 60 + 1 + READS * 30 / 60
 
 
-@pytest.mark.skipif(not _HAS_PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _HAS_PHACC, reason="no Home Assistant test plugin installed")
 class TestTheCheck:
     @pytest.mark.asyncio
     async def test_battery_1_ends_while_battery_2_is_dark(self, hass, clock):

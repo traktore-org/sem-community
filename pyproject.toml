@@ -1,5 +1,8 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# (#1313) Home Assistant 2026.11+ puts its own httpx in place at import; the
+# respx pytest plugin would import httpx first. No SEM test uses respx.
+addopts = "-p no:respx"
 # Prevent pytest from collecting __init__.py in repo root
 collect_ignore = ["__init__.py", "setup.py"]

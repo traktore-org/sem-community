@@ -17,7 +17,7 @@ from homeassistant.helpers import llm as llm_helper
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.llm import LLM_API_ASSIST, LLMContext, ToolInput
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 from custom_components.solar_energy_management import llm as sem_llm
 from custom_components.solar_energy_management.assist_intents import (
