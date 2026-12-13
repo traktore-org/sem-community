@@ -10,8 +10,12 @@ matrix — chose the HA.
 ``phacc`` pins exactly one HA version per release and each release has a
 Python floor, so the interpreter *is* the HA selector:
 
-    0.13.356  (py3.14+)  ->  homeassistant 2026.8.2   <- the hacs.json floor
-    0.13.375  (matrix)   ->  homeassistant 2026.10.4
+    0.13.375  (py3.14+)  ->  homeassistant 2026.10.4  <- the hacs.json floor
+
+(#1313) phacc is retired; 0.13.375 is its last release. HA 2026.12 and newer
+are reached through Home Assistant's own plugin, ``pytest-homeassistant``,
+which the matrix carries as ``plugin``. (#1491) The 0.13.356 -> HA 2026.8.2
+rung went when the floor rose to 2026.10.
 
 (#1298) Newer rungs share Python 3.14 with the floor, so the marker cannot
 select them: the workflow matrix carries each pin as ``phacc`` and installs
@@ -86,11 +90,11 @@ def test_1313_the_release_runs_the_same_legs_with_the_same_pins():
 
 
 def test_1313_each_pin_kind_installs_its_own_plugin():
-    """`phacc` must install the retired plugin and `plugin` Home Assistant's
-    own, in both workflows: a pin the install step never reads pins nothing."""
+    """`plugin` must install Home Assistant's own plugin in both workflows:
+    a pin the install step never reads pins nothing. (#1491: no leg carries
+    a `phacc` pin any more; the floor's pin is in the requirements file.)"""
     for workflow in (WORKFLOW, RELEASE_WORKFLOW):
         text = workflow.read_text(encoding="utf-8")
-        assert f'"{PHACC}==${{{{ matrix.phacc }}}}"' in text, workflow.name
         assert f'"{HA_PLUGIN}==${{{{ matrix.plugin }}}}"' in text, workflow.name
 
 

@@ -11,7 +11,7 @@ For the short version, see the [Quick Start](QUICK_START.md).
 
 ## 1. Requirements
 
-- **Home Assistant 2026.8.0** or newer. Check it in **Settings › System › About**.
+- **Home Assistant 2026.10.0** or newer. Check it in **Settings › System › About**.
 - **HACS**, or **Settings › Marketplace** on Home Assistant 2026.11 or newer.
 - **Solar and grid power sensors** in watts. Not daily totals.
 - **Energy Dashboard: optional.** SEM reads it when it is set up. If it is not, SEM asks you for the sensors.

@@ -177,8 +177,7 @@ plugin release, and that release pins exactly one HA.
 
 | CI check | Test plugin | Home Assistant | Blocking? |
 |---|---|---|---|
-| test HA 2026.8 (Python 3.14) | `pytest-homeassistant-custom-component==0.13.356` | 2026.8.2 — the `hacs.json` floor | yes |
-| test HA 2026.10 (Python 3.14) | `pytest-homeassistant-custom-component==0.13.375` | 2026.10.4 | yes |
+| test HA 2026.10 (Python 3.14) | `pytest-homeassistant-custom-component==0.13.375` | 2026.10.4 — the `hacs.json` floor | yes |
 | test HA 2026.12 (Python 3.14) | `pytest-homeassistant==2026.12.2` | 2026.12.2 | yes |
 
 `pytest-homeassistant-custom-component` is retired; 0.13.375 is its last
@@ -201,7 +200,8 @@ board is a rung nobody reads.
 
 Older rungs went with the floor they verified: Python 3.12 → HA 2025.1.4 in
 #836 (of 62 issues stating an HA version, the oldest was 2026.4.3), and Python
-3.13 → HA 2026.2.3 in #1313, when the floor rose to 2026.8.
+3.13 → HA 2026.2.3 in #1313, when the floor rose to 2026.8, and HA 2026.8.2
+in #1491, when it rose to 2026.10.
 
 Until #787 this was two legs both installing 2025.1.4, and nothing said so:
 every test was green against an HA nineteen months older than the one users
