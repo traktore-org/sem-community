@@ -748,6 +748,28 @@ def _cap_forced_charge(view, decision: BatteryDecision) -> BatteryDecision:
     )
 
 
+def held_pack_w(view: "BatteryView") -> Optional[float]:
+    """(#1362) What this pack gives the house while a select holds it (below
+    0 is discharge), or ``None`` when its power was not read.
+
+    One select holds every pack of the entry, so a pack cannot give the
+    house more than the packs give together. Its own power alone says more
+    than that: after a load ends two packs level out, and the one that gave
+    127 W to the other read as "the hold is ignored" while the pair gave the
+    house 37 W. So the pack's discharge counts only up to the sum.
+
+    The sum never ADDS a refusal: two packs at 70 W each stay under the
+    line, as before. A pack that was not read leaves the others on their
+    own power, as before."""
+    rt = view.runtime
+    own = (float(rt.last_known_w) if getattr(rt, "power_read", False) is True
+           and rt.last_known_w == rt.last_known_w else None)
+    packs = tuple(getattr(view, "packs_w", ()) or ())
+    if own is None or not packs or any(w is None or w != w for w in packs):
+        return own
+    return max(own, float(sum(packs)))
+
+
 def decide_battery(view: "BatteryView") -> BatteryDecision:
     """Compute this battery's per-cycle decision.
 
@@ -757,9 +779,7 @@ def decide_battery(view: "BatteryView") -> BatteryDecision:
         view, _cap_forced_charge(view, _decide_battery(view)))
     # (#1179) what the pack showed rides along, for the limit's floor rule
     idle_soc, moves = pack_reading(view)
-    rt = view.runtime
-    pack_w = (float(rt.last_known_w) if getattr(rt, "power_read", False) is True
-              and rt.last_known_w == rt.last_known_w else None)
+    pack_w = held_pack_w(view)
     if idle_soc is None and not moves and pack_w is None:
         return decision
     return replace(decision, pack_idle_soc=idle_soc, pack_moves=moves,
