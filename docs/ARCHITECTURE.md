@@ -550,6 +550,10 @@ read in one place:
   (`flip_learned_grid_sign`, `revert_learned_grid_sign`).
 - **House balance:** `types.balance_terms()`, used by the derive step, the
   heal and the health check. The clamp stays: the house never reads `unknown`.
+- **Battery kept through a one-price day** (a weekend under a two-rate
+  tariff): `dear_hold.DearHoldTracker` tracks the facts once per cycle
+  (`DearHold`). The house verdict and the plan's battery walk both ask
+  `sink_verdicts.keeps_for_dear_hour` and `dear_hold.sun_fits_pack`.
 - **Battery-help minimum:** `charger_types.assist_min_surplus_w(config, role=)`.
 - **Battery wear cost:** the scheduler's `wear_per_kwh`; the arbitrage advice
   keeps its own minimum margin (0.05 per kWh).
@@ -705,6 +709,7 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/ev_phases.py` | The phase model; pure (#804) |
 | `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
 | `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
+| `coordinator/dear_hold.py` | Tracks the facts for keeping the battery through a one-price day: cheap rate now, when it ends, the sun before then (#1362) |
 | `coordinator/curtailment.py` | The curtailment probe for export-limited systems (#743) |
 | `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
 | `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |

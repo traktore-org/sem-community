@@ -50,8 +50,14 @@ class SinkVerdict:
     reason_params: Dict[str, Any] = field(default_factory=dict, compare=False)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"sink": self.sink, "state": self.state, "reason": self.reason,
-                "until": self.until.isoformat() if self.until else None}
+        out = {"sink": self.sink, "state": self.state, "reason": self.reason,
+               "until": self.until.isoformat() if self.until else None}
+        # (#1362) why, for a card that words one hold apart from the next;
+        # the house only, and left out when it names no code: every other
+        # verdict reads as before
+        if self.reason_code and self.sink == "house":
+            out["code"] = self.reason_code
+        return out
 
 
 def keep_full_tonight(enabled: bool, sun_refills_pack: Optional[bool]) -> bool:
@@ -61,6 +67,22 @@ def keep_full_tonight(enabled: bool, sun_refills_pack: Optional[bool]) -> bool:
     hours, and the sun fills the room again. Computed once per cycle by the
     coordinator and handed to the live verdict and to the plan."""
     return bool(enabled) and sun_refills_pack is not True
+
+
+def keeps_for_dear_hour(rate_cheap: bool, level_cheap: bool,
+                        sun_fits: Optional[bool]) -> bool:
+    """(#1362) An hour at the tariff's cheap RATE on a day that holds one
+    price: a weekend under a two-rate tariff. The day has no
+    dearer hour, so its level is "flat" (#994) and the pack fed the house
+    at the cheap rate, then stood empty on Monday morning at the dear one.
+
+    Kept when a dearer hour comes (the tariff has one: it has a cheap rate)
+    and the sun that arrives before it still fits into the pack
+    (``dear_hold.sun_fits_pack``, tracked once per cycle as ``DearHold``). An
+    unread forecast keeps nothing: exactly as before. A tariff with one
+    rate has no cheap rate, so it never waits (#994 stays fixed). An hour
+    whose own day calls it cheap is the #879 hold, not this one."""
+    return bool(rate_cheap) and not bool(level_cheap) and sun_fits is True
 
 
 def house_keeps_pack(house_sink_enabled: bool, cheap: bool,
@@ -312,6 +334,9 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
                   sun_refills_pack: Optional[bool] = False,
                   peak_hold_released: bool = False,
                   keep_full: bool = False,
+                  rate_cheap: bool = False,
+                  sun_fits: Optional[bool] = None,
+                  dear_from: Optional[datetime] = None,
                   ) -> Dict[str, SinkVerdict]:
     """One verdict per sink. Unknown is OPEN, never CLOSED.
 
@@ -388,17 +413,27 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
         allowance_known=peak_allowance_known, pack_soc=pack_soc,
         release_soc=peak_hold_release_soc, sun_refills_pack=sun_refills_pack,
         released=peak_hold_released) if peak_hold_enabled else None)
-    if house_keeps_pack(house_sink_enabled, answer_for_level(level).is_cheap,
-                        keep_full):
+    _cheap = answer_for_level(level).is_cheap
+    # (#1362) a cheap-rate hour on a one-price day, with a dearer hour ahead
+    _wait = keeps_for_dear_hour(rate_cheap, _cheap, sun_fits)
+    if house_keeps_pack(house_sink_enabled, _cheap or _wait, keep_full):
         # (#1439) kept by "keep full until the cheap hours end" alone: its
         # own sentence, so the row says why the pack waits
         _kf = bool(keep_full) and not house_sink_enabled
+        _hour = (("cheap rate until " + dear_from.strftime("%a %d.%m %H:%M"))
+                 if dear_from is not None else "cheap rate, a dearer hour ahead"
+                 ) if _wait else f"{level} hour"
         out["house"] = SinkVerdict(
             "house", HELD,
-            (f"{level} hour, little sun coming — keep the battery full until "
+            (f"{_hour}, little sun coming — keep the battery full until "
              "the cheap hours end") if _kf else
-            f"{level} hour — let the house import, keep the pack",
-            reason_code=RC.BATTERY_KEEP_FULL if _kf else "")
+            f"{_hour} — let the house import, keep the pack",
+            # The Plan card reads ``until`` (and the code) to say "cheap
+            # rate until Monday 06:00". A tariff that cannot name the hour
+            # (a holiday read from a sensor) leaves it empty.
+            until=dear_from if _wait else None,
+            reason_code=(RC.BATTERY_KEEP_FULL if _kf
+                         else RC.BATTERY_KEPT_FOR_DEAR if _wait else ""))
     elif _peak is not None:
         out["house"] = _peak
     elif not house_sink_enabled:

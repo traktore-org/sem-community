@@ -461,6 +461,15 @@ On **Devices** the battery shows three levels:
 - **House as a battery sink** (off by default): in cheap hours the house buys
   from the grid and the battery keeps its charge for the dear hours. The plan
   shows the same.
+  On a day with one price at the cheap rate (a weekend under a day/night
+  or weekday/weekend tariff), the battery is kept for the next dear hours
+  too, for example Monday 06:00. A battery too full for the sun that comes
+  before those hours feeds the house first, until that sun has room. Then
+  it waits. Without a solar forecast the weekend works as before: the
+  battery feeds the house. A tariff with one price never waits. A public
+  holiday read from a holiday sensor is not covered yet. **Keep the battery
+  full until cheap hours end** waits through the weekend the same way, when
+  its own rule (little sun coming) also holds.
 - **Morning EV window**: before departure, empties the battery into the car,
   down to the morning drain floor.
 

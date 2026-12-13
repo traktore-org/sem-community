@@ -529,7 +529,11 @@ class TariffProvider(ABC):
         The plan card's cheap band, the tomorrow preview and Assist read
         this one. ``get_price_level_at`` also asks whether the hour's DAY
         holds a dearer rate (#994), so a weekend at the off-peak rate has
-        no level there: execution must not hold the pack until Monday. On a
+        no level there: nothing waits for a cheaper hour on such a day.
+        (#1362) The battery hold is the one reader in execution that asks
+        this word too: it keeps the pack through that weekend for Monday
+        while the coming sun still fits into it
+        (``sink_verdicts.keeps_for_dear_hour``). On a
         timeline that runs into Monday, that answer drew Monday 00:00 as
         cheap and Sunday 22:00 not, at the same price. A dynamic tariff's
         level is already the hour's own word, so the default is that.
@@ -699,6 +703,12 @@ class StaticTariffProvider(TariffProvider):
         The rate table says two rates; a Saturday says one. HT never occurs
         at the weekend, so the day is flat in practice — and a consumer that
         holds the pack "for the expensive hours" would hold it until Monday.
+
+        (#1362) Holding it until Monday is right when the sun does not fill
+        it meanwhile: a pack that feeds the house at the cheap rate stands
+        empty in Monday's dear hours. That hold asks the rate word and the
+        coming sun itself (``sink_verdicts.keeps_for_dear_hour``); this
+        answer, and every other reader of it, stays as it is.
         """
         now = when or dt_util.now()
         return now.weekday() < 5

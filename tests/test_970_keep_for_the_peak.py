@@ -641,5 +641,8 @@ def test_the_refill_asks_the_day_ledgers_house_profile():
     from custom_components.solar_energy_management.coordinator.coordinator import (
         SEMCoordinator,
     )
-    assert calls(SEMCoordinator._sun_refills_whole_pack, "_house_kwh_between")
+    # (#1362) the sun figure moved into its own method, shared with the
+    # hold through a one-price day
+    assert calls(SEMCoordinator._sun_refills_whole_pack, "_coming_sun_net_kwh")
+    assert calls(SEMCoordinator._coming_sun_net_kwh, "_house_kwh_between")
     assert calls(SEMCoordinator._house_kwh_between, "_day_home_w_at")

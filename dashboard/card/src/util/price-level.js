@@ -66,6 +66,22 @@ export function priceLevelColor(level, fallback = '#888') {
  * real answer) or 'none' (no prices to compare: never "one rate"). One reader
  * for the Now, Plan and Insights screens.
  */
+/**
+ * (#1362) Does SEM keep the battery through a one-price day (a weekend under a
+ * two-rate tariff) for the next dear hour, and until when? `{ kept, until }`:
+ * `until` in ms, NaN when the tariff cannot name the hour (a holiday read
+ * from a sensor). Read off the cycle's house verdict: held, with this hold's
+ * code or a future end. No other hold names an end.
+ */
+export function keptForDear(states, nowMs = Date.now()) {
+    const cs = states && states['sensor.sem_charging_state'];
+    const house = ((cs && cs.attributes && cs.attributes.sink_verdicts) || {}).house;
+    if (!house || house.state !== 'held') return { kept: false, until: NaN };
+    const ms = house.until ? Date.parse(house.until) : NaN;
+    const until = Number.isFinite(ms) && ms > nowMs ? ms : NaN;
+    return { kept: house.code === 'battery_kept_for_dear' || Number.isFinite(until), until };
+}
+
 export function tariffKind(states) {
     const rate = states && states['sensor.sem_tariff_current_import_rate'];
     const a = (rate && rate.attributes) || {};
