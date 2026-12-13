@@ -32,7 +32,7 @@ from custom_components.solar_energy_management.tests import ha_plugin
 
 import pytest
 
-# These tests use the ``pytest-homeassistant-custom-component`` framework
+# These tests use the Home Assistant test plugin (tests/ha_plugin.py),
 # which provides the ``hass`` + ``enable_custom_integrations`` fixtures.
 # It's pinned in ``tests/requirements_test.txt`` and CI installs it; on
 # a dev box without the dep, skip cleanly instead of erroring.

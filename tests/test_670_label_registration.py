@@ -116,7 +116,8 @@ class TestLabelRegistration670:
         )
         try:
             ent_reg.async_update_entity(entry.entity_id, labels={"sem_monthly"})
-        except ValueError:
+        except ValueError as refused:
+            assert "Labels not found" in str(refused)
             # (#1313) HA 2026.12 refuses a label it does not know, so the
             # pre-fix state cannot exist there: register, then attach.
             _ensure_labels_registered(hass)

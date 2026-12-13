@@ -563,7 +563,7 @@ def _frame_helper_shim(monkeypatch):
             frame, "report_usage", lambda *a, **k: None)
 
 
-# pytest-homeassistant-custom-component framework fixtures
+# Home Assistant test plugin fixtures (tests/ha_plugin.py names the plugin)
 # ============================================================================
 # Legacy MagicMock-based fixture has been renamed ``mock_hass``. New tests
 # (config flow, services, scenarios) request ``hass`` — pytest-HA's plugin
@@ -576,7 +576,7 @@ def _frame_helper_shim(monkeypatch):
 def sem_real_hass(hass, enable_custom_integrations):
     """Real-HA fixture for tests that drive the SEM integration end-to-end.
 
-    Composes pytest-homeassistant-custom-component's ``hass`` (real
+    Composes the Home Assistant test plugin's ``hass`` (real
     HomeAssistant instance) and ``enable_custom_integrations`` (lets
     HA's setup machinery find ``custom_components/solar_energy_management/``).
     Without ``enable_custom_integrations`` an ``async_setup`` call

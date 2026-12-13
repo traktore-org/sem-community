@@ -121,7 +121,7 @@ When adding new calculations:
 
 **Tests fail with "fixture not found"**:
 ```bash
-pip install pytest-homeassistant-custom-component
+pip install -r tests/requirements_test.txt
 ```
 
 **Tests fail with "freezegun not found"**:

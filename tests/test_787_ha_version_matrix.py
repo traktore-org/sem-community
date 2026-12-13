@@ -63,6 +63,37 @@ _LEG = re.compile(
 HA_PLUGIN = "pytest-homeassistant"
 
 
+RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+
+
+def _legs_with_pin_kind(workflow: Path) -> list[tuple[str, str, str | None, str | None]]:
+    """``(ha, python, pin kind, pin)`` per leg of a workflow's HA matrix."""
+    text = workflow.read_text(encoding="utf-8")
+    m = re.search(r'ha:\s*\[([^\]]+)\]', text)
+    assert m, f"no `ha: [...]` matrix found in {workflow.name}"
+    block = text[m.end():]
+    block = block[:block.find("steps:")]
+    leg = re.compile(
+        r'-\s*ha:\s*"([^"]+)"\s*\n\s*python-version:\s*"([^"]+)"'
+        r'(?:\s*\n\s*(phacc|plugin):\s*"([^"]+)")?')
+    return [mm.groups() for mm in leg.finditer(block)]
+
+
+def test_1313_the_release_runs_the_same_legs_with_the_same_pins():
+    """release.yml repeats the ladder. A leg that loses its pin there would
+    install the floor HA under a newer label, and nothing else reads it."""
+    assert _legs_with_pin_kind(RELEASE_WORKFLOW) == _legs_with_pin_kind(WORKFLOW)
+
+
+def test_1313_each_pin_kind_installs_its_own_plugin():
+    """`phacc` must install the retired plugin and `plugin` Home Assistant's
+    own, in both workflows: a pin the install step never reads pins nothing."""
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        text = workflow.read_text(encoding="utf-8")
+        assert f'"{PHACC}==${{{{ matrix.phacc }}}}"' in text, workflow.name
+        assert f'"{HA_PLUGIN}==${{{{ matrix.plugin }}}}"' in text, workflow.name
+
+
 def _matrix_legs() -> list[tuple[str, str, str | None]]:
     """The test matrix legs of the Tests workflow: ``(ha, python, phacc)``.
 

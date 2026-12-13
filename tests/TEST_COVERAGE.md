@@ -384,7 +384,7 @@ jobs:
 pytest>=7.4.0
 pytest-asyncio>=0.21.0
 pytest-cov>=4.1.0
-pytest-homeassistant-custom-component>=0.13.0
+pytest-homeassistant-custom-component  # HA 2026.8 / 2026.10; pytest-homeassistant from 2026.12
 freezegun>=1.2.0
 ```
 
