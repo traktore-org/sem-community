@@ -753,6 +753,11 @@ class BatteryCycleMixin:
         # batteries on one discharge limit entity need ONE writer, and the
         # rule needs both decisions (battery_shared_limit).
         _cycle_rows: list = []
+        # (#1362) every pack's own power, for the hold check: one select
+        # holds them all, so one pack's discharge counts only up to their sum
+        _packs_w = tuple(
+            float(_rt.last_known_w) if power_seen.get(_bid) is True else None
+            for _bid, _rt in battery_items)
         for batt_idx, (battery_id, runtime) in enumerate(battery_items):
             # Per-battery adapter cache. Each battery gets its OWN control
             # entities when configured (#523 multi-battery — RienduPre's
@@ -863,6 +868,7 @@ class BatteryCycleMixin:
                 runtime=runtime,
                 config=_battery_cfg,
                 fleet=fleet,
+                packs_w=_packs_w,
                 charging_state=getattr(charging_state, "value", str(charging_state)),
                 ev_charging=bool(getattr(power, "ev_charging", False)),
                 # (#778) The forecast budget and its dynamic floor. Both

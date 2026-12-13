@@ -452,9 +452,11 @@ class BatteryDecision:
     pack_idle_soc: Optional[float] = field(default=None, compare=False)
     #: …and whether its own power moved more than 100 W either way.
     pack_moves: bool = field(default=False, compare=False)
-    #: (#1362) the pack's own power this cycle (SEM's sign: below 0 is
-    #: discharge) when it was read, else ``None`` — for the check that a
-    #: hold made through a select is kept.
+    #: (#1362) what this pack gives the house this cycle (SEM's sign: below 0
+    #: is discharge): its own power, counted only up to what all packs of
+    #: the entry give together; ``None`` when it was not read — for the
+    #: check that a hold made through a select is kept
+    #: (``decide_battery.held_pack_w``).
     pack_w: Optional[float] = field(default=None, compare=False)
 
 
@@ -550,6 +552,12 @@ class BatteryView:
 
     forecast_sell: "Any" = None
     #: (arc #921) the cycle's sink verdicts — {sink: SinkVerdict}; None/{} = every sink OPEN.
+    #: (#1362) the own power of EVERY battery of the entry this cycle (SEM's
+    #: sign; ``None`` for one that was not read). One hold select serves them
+    #: all, so a pack's discharge counts only up to their sum: two packs on
+    #: one inverter level out after a load ends, one giving what the other
+    #: takes. Empty — a view built without it — means this pack only.
+    packs_w: tuple = ()
     sink_verdicts: "Any" = None
     #: (#892) the morning window is genuinely OPEN this cycle: the switch is on
     #: AND the verdict is open. decide_battery reads THIS, never the raw verdict —
