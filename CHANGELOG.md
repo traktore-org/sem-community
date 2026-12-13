@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ⚠️ **SEM now needs Home Assistant 2026.10 or newer** (#1491). Update Home Assistant first; older versions get no new SEM releases.
 - 🧪 **SEM is now tested on Home Assistant 2026.12** (#1313), with Home Assistant's own test package. The 2026.11 test run is gone.
 - 🐛 **The battery waits through a cheap-rate weekend for Monday's expensive hours** (#1362). Needs "House as a battery sink". It first makes room for Sunday's sun.
 

@@ -28,8 +28,7 @@ jobs:
     # The matrix IS an HA matrix (#787, #1298). Each rung installs one
     # pytest-homeassistant-custom-component pin — see
     # tests/requirements_test.txt — and the list reads:
-    #   HA 2026.8.2  on 3.14 (the hacs.json floor)    -> check "test HA 2026.8"
-    #   HA 2026.10.4 on 3.14 (`phacc` pin)            -> check "test HA 2026.10"
+    #   HA 2026.10.4 on 3.14 (the hacs.json floor)    -> check "test HA 2026.10"
     #   HA 2026.12.2 on 3.14 (`plugin` pin, #1313)    -> check "test HA 2026.12"
     #     pytest-homeassistant-custom-component is retired (last release:
     #     HA 2026.10.4). From 2026.12 Home Assistant ships its own plugin,
@@ -42,8 +41,8 @@ jobs:
     # The Python is only how each HA is reached. The floor rung holds the
     # version hacs.json declares.
     # (#1298) Rungs share Python 3.14, so a python_version marker cannot
-    # tell them apart: each newer rung carries its pin here as `phacc` and
-    # the install step puts it on top of the requirements file.
+    # tell them apart. (#1491) The floor's pin is in the requirements file;
+    # the newer rung carries its own as `plugin`.
     # (#836) The 3.12 -> HA 2025.1.4 rung was removed with the 2025.1 floor:
     # no SEM user has ever reported an HA below 2026.4, so it verified a
     # version nobody runs.
@@ -58,15 +57,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ha: ["2026.8", "2026.10", "2026.12"]
+        ha: ["2026.10", "2026.12"]
         # Keep in step with `--splits` below and PARTS in test-gate.
         part: [1, 2, 3, 4, 5, 6, 7, 8]
         include:
-          - ha: "2026.8"
-            python-version: "3.14"
           - ha: "2026.10"
             python-version: "3.14"
-            phacc: "0.13.375"
             # Coverage is measured on ONE rung: the same code runs on both,
             # and measuring it slows every part down.
             cov: "--cov=custom_components.solar_energy_management --cov-report="
@@ -96,9 +92,6 @@ jobs:
             pip install -r /tmp/requirements_test.txt "pytest-homeassistant==${{ matrix.plugin }}"
           else
             pip install -r tests/requirements_test.txt
-            if [ -n "${{ matrix.phacc }}" ]; then
-              pip install "pytest-homeassistant-custom-component==${{ matrix.phacc }}"
-            fi
           fi
           # From /tmp: at the repo root SEM's select.py shadows the stdlib
           # select and the import goes circular (CI red on 03.11, #1298).
@@ -155,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ha: ["2026.8", "2026.10", "2026.12"]
+        ha: ["2026.10", "2026.12"]
     steps:
       - name: Every part of HA ${{ matrix.ha }} passed
         env:
