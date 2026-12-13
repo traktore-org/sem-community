@@ -21,7 +21,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import voluptuous as vol
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 from custom_components.solar_energy_management.config_flow import (
     OptionsFlowHandler,

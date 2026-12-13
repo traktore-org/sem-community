@@ -18,7 +18,8 @@ is the real ``SEMCoordinator._per_battery_config`` on a test double.
 from __future__ import annotations
 
 import ast
-import importlib.util
+
+from custom_components.solar_energy_management.tests import ha_plugin
 import itertools
 import pathlib
 from types import SimpleNamespace
@@ -27,8 +28,8 @@ from unittest.mock import MagicMock
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from custom_components.solar_energy_management import number, select  # noqa: E402
@@ -45,7 +46,7 @@ ALL_PRESENT = {m: Presence.PRESENT for m in Module}
 
 
 def _entry(hass, options):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=dict(options),
                             title="SEM #1071")
     entry.add_to_hass(hass)

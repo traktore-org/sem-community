@@ -210,7 +210,7 @@ async def _start(hass, sem_config_entry, *, mode, signal_state):
     discharge limit, both readable (the worse case the reporter named: had
     the setpoint loaded, the write would have gone out). The limit holds a
     stale 0 W, so a startup restore would write."""
-    from pytest_homeassistant_custom_component.common import (
+    from custom_components.solar_energy_management.tests.ha_plugin import (
         MockConfigEntry, async_mock_service,
     )
     from custom_components.solar_energy_management.const import DOMAIN

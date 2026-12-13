@@ -22,14 +22,14 @@ perspective, even though only one physical device existed.
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 
 import pytest
 
 # See test_setup_entry_lifecycle.py for the same skip pattern.
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from custom_components.solar_energy_management.const import DOMAIN

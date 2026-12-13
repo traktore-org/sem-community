@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 from custom_components.solar_energy_management import llm as sem_llm
 from custom_components.solar_energy_management.setup_status import grid_charge_part

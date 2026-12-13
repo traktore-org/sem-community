@@ -172,18 +172,27 @@ rsync -av --delete --exclude='__pycache__' --exclude='.git' \
 
 ## Which Home Assistant the suite runs against
 
-The CI matrix is a **Home Assistant** matrix: `pytest-homeassistant-custom-component`
-(phacc) pins exactly one HA per release, so the phacc pin picks the HA.
+The CI matrix is a **Home Assistant** matrix: each check installs one test
+plugin release, and that release pins exactly one HA.
 
-| CI check | phacc pin | Home Assistant | Blocking? |
+| CI check | Test plugin | Home Assistant | Blocking? |
 |---|---|---|---|
-| test HA 2026.8 (Python 3.14) | `0.13.356` | 2026.8.2 — the `hacs.json` floor | yes |
-| test HA 2026.10 (Python 3.14) | `0.13.375` | 2026.10.4 | yes |
+| test HA 2026.8 (Python 3.14) | `pytest-homeassistant-custom-component==0.13.356` | 2026.8.2 — the `hacs.json` floor | yes |
+| test HA 2026.10 (Python 3.14) | `pytest-homeassistant-custom-component==0.13.375` | 2026.10.4 | yes |
+| test HA 2026.12 (Python 3.14) | `pytest-homeassistant==2026.12.2` | 2026.12.2 | yes |
 
-Both checks run Python 3.14, so a marker cannot pick the pin: the floor rung
-installs the marker pin from `tests/requirements_test.txt`, and each newer rung
-carries its own pin as `phacc` in the workflow matrix (#1298). HA-PROD runs
-2026.11; that rung comes when a phacc release supports it (#1313).
+`pytest-homeassistant-custom-component` is retired; 0.13.375 is its last
+release. From 2026.12 Home Assistant ships its own plugin,
+`pytest-homeassistant`, with one release per HA version (#1313). No plugin
+exists for 2026.11. The two plugins cannot share a venv, so tests import
+helpers from `tests/ha_plugin.py`, never from a plugin by name:
+
+```python
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
+```
+
+To follow a new HA release, bump `plugin` in both workflows and the
+`# rung:` line in `tests/requirements_test.txt`.
 
 Every rung blocks. There is no `continue-on-error` anywhere in the matrix and
 there must not be again (#835): a rung once spent its entire life marked
@@ -244,7 +253,7 @@ SEM tests live at four layers, each catching a different bug class. Use the one 
 |---|---|---|---|
 | **Unit tests** | `tests/test_*.py` (mock `hass`) | Pure logic / arithmetic bugs | Fast (seconds) |
 | **Scenario harness** | `tests/scenarios/*.yaml` + `tests/scenario_harness.py` | Decision-vs-enforcement drift, replay of real traces through the coordinator pipeline | Medium (sub-second per scenario) |
-| **Real-hass tests** | `tests/test_setup_entry_*.py`, `tests/test_unload_reload_cycle.py`, … (`hass` fixture from `pytest-homeassistant-custom-component`) | HA lifecycle — setup, unload, reload, `hass.data` slot lifecycle, frontend resource registration races | Medium (ms-to-seconds per test) |
+| **Real-hass tests** | `tests/test_setup_entry_*.py`, `tests/test_unload_reload_cycle.py`, … (`hass` fixture from the Home Assistant test plugin) | HA lifecycle — setup, unload, reload, `hass.data` slot lifecycle, frontend resource registration races | Medium (ms-to-seconds per test) |
 | **Live tests** | `tests/live/*.sh` | Time-boundary effects, entity reactivity, persistence across HA restart, real coordinator update path | Slow (minutes per test) |
 
 Each is necessary; none is sufficient. The Phase B EV-budget unification (#282) bug was invisible to unit tests because it required different code paths reading different formulas — only a scenario replay or live observation could surface the disagreement. The real-hass layer was added in v1.7.0-beta.10 after entry-setup/unload bugs slipped past every mock-hass test in the suite.
@@ -269,7 +278,7 @@ A scenario YAML has a `config:` block (which becomes `coordinator.config`), an `
 
 ### Real-hass tests (`tests/test_setup_entry_*.py`, `tests/test_unload_reload_cycle.py`, …)
 
-In-process `HomeAssistant` instance via the `hass` fixture from `pytest-homeassistant-custom-component`. Reach for these when:
+In-process `HomeAssistant` instance via the `hass` fixture from the Home Assistant test plugin. Reach for these when:
 - You're testing entry setup / unload / reload behaviour, `hass.data` slot lifecycle, or frontend resource registration
 - A mock-hass unit test would pass but the real HA call path is what you actually care about
 - You want CI coverage of an HA-lifecycle bug class without a deploy cycle

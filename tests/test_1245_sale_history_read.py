@@ -472,7 +472,7 @@ async def test_a_real_recorder_hands_the_month_end_sums(recorder_mock, hass):
     )
     from homeassistant.helpers import entity_registry as er
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.components.recorder.common import (
+    from custom_components.solar_energy_management.tests.ha_plugin import (
         async_wait_recording_done,
     )
 
@@ -485,7 +485,8 @@ async def test_a_real_recorder_hands_the_month_end_sums(recorder_mock, hass):
     rows = [(last_year, 40.0), (last_year + timedelta(days=5), 50.0),
             (hour.replace(day=1, hour=1), 80.0), (hour - timedelta(hours=2), 95.0)]
     async_import_statistics(hass, {
-        "has_mean": False, "has_sum": True, "name": None, "source": "recorder",
+        "has_mean": False, "has_sum": True, "mean_type": 0, "unit_class": "energy",  # (#1313) 2026.12 asks for both
+        "name": None, "source": "recorder",
         "statistic_id": entry.entity_id, "unit_of_measurement": "kWh"},
         [{"start": dt_util.as_utc(start), "state": s, "sum": s}
          for start, s in rows])
@@ -516,7 +517,7 @@ async def test_a_real_recorder_in_wh_reads_kwh(recorder_mock, hass):
     )
     from homeassistant.helpers import entity_registry as er
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.components.recorder.common import (
+    from custom_components.solar_energy_management.tests.ha_plugin import (
         async_wait_recording_done,
     )
 
@@ -529,7 +530,8 @@ async def test_a_real_recorder_in_wh_reads_kwh(recorder_mock, hass):
     now = dt_util.now()
     hour = now.replace(minute=0, second=0, microsecond=0)
     async_import_statistics(hass, {
-        "has_mean": False, "has_sum": True, "name": None, "source": "recorder",
+        "has_mean": False, "has_sum": True, "mean_type": 0, "unit_class": "energy",  # (#1313) 2026.12 asks for both
+        "name": None, "source": "recorder",
         "statistic_id": entry.entity_id, "unit_of_measurement": "kWh"},
         [{"start": dt_util.as_utc(hour - timedelta(hours=h)), "state": s, "sum": s}
          for h, s in ((3, 0.0), (2, 12.0))])

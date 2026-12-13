@@ -28,17 +28,17 @@ they're the first signal something regressed.
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 
 import pytest
 
-# These tests use the ``pytest-homeassistant-custom-component`` framework
+# These tests use the Home Assistant test plugin (tests/ha_plugin.py),
 # which provides the ``hass`` + ``enable_custom_integrations`` fixtures.
 # It's pinned in ``tests/requirements_test.txt`` and CI installs it; on
 # a dev box without the dep, skip cleanly instead of erroring.
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from custom_components.solar_energy_management import PLATFORMS

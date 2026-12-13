@@ -46,7 +46,7 @@ from homeassistant.components.recorder.statistics import (  # noqa: E402
     get_metadata,
 )
 from homeassistant.util import dt as dt_util  # noqa: E402
-from pytest_homeassistant_custom_component.components.recorder.common import (  # noqa: E402
+from custom_components.solar_energy_management.tests.ha_plugin import (  # noqa: E402
     async_wait_recording_done,
 )
 

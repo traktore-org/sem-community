@@ -12,7 +12,7 @@ time — a forecast installed while HA was down is PRESENT at setup even
 when the stored verdict says no."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -23,7 +23,7 @@ from custom_components.solar_energy_management.coordinator.install_modules impor
     Module, Presence, all_unknown,
 )
 
-_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_PHACC = ha_plugin.SPEC is not None
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +95,7 @@ def _exists(hass, platform, unique_id):
     return er.async_get(hass).async_get_entity_id(platform, DOMAIN, unique_id) is not None
 
 
-@pytest.mark.skipif(not _PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _PHACC, reason="no Home Assistant test plugin installed")
 @pytest.mark.asyncio
 async def test_enabling_a_disabled_forecast_entity_brings_the_rows_back(
         hass, enable_custom_integrations, monkeypatch):
@@ -128,11 +128,11 @@ async def test_enabling_a_disabled_forecast_entity_brings_the_rows_back(
     assert entry.runtime_data is settled
 
 
-@pytest.mark.skipif(not _PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _PHACC, reason="no Home Assistant test plugin installed")
 @pytest.mark.asyncio
 async def test_renaming_to_an_export_limit_word_brings_the_guard_back(
         hass, enable_custom_integrations, monkeypatch):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     _dashboard(monkeypatch)
     monkeypatch.setattr(sensor_reader, "EXPORT_LIMIT_RESCAN_S", 0.0)
     inverter_entry = MockConfigEntry(domain="huawei_solar", data={})
@@ -159,7 +159,7 @@ async def test_renaming_to_an_export_limit_word_brings_the_guard_back(
     assert _exists(hass, "switch", "sem_export_guard_enabled")
 
 
-@pytest.mark.skipif(not _PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _PHACC, reason="no Home Assistant test plugin installed")
 @pytest.mark.asyncio
 async def test_installed_while_down_is_present_at_setup_despite_a_stored_no(
         hass, enable_custom_integrations, monkeypatch):

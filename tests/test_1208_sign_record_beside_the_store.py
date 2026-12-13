@@ -20,7 +20,7 @@ dashboard read got an answer.
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from unittest.mock import MagicMock
 
 import pytest
@@ -31,8 +31,7 @@ from custom_components.solar_energy_management.coordinator.sensor_reader import 
 from custom_components.solar_energy_management.ha_energy_reader import _parse_prefs
 
 FLEET = "__fleet__"
-_HAS_REAL_HA = importlib.util.find_spec(
-    "pytest_homeassistant_custom_component") is not None
+_HAS_REAL_HA = ha_plugin.SPEC is not None
 
 SOLAR = {"type": "solar", "stat_energy_from": "sensor.pv_energy",
          "stat_rate": "sensor.pv_power"}
@@ -330,7 +329,7 @@ def test_the_record_is_a_store_key_of_its_own():
 
 _needs_real_hass = pytest.mark.skipif(
     not _HAS_REAL_HA,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these")
+    reason="no Home Assistant test plugin installed; CI runs these")
 
 
 @_needs_real_hass

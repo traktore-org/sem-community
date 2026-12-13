@@ -32,7 +32,7 @@ ratchet apply. Estimates still never teach the model (#744's earlier half,
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -50,8 +50,8 @@ from custom_components.solar_energy_management.features.device_registry import (
 )
 
 requires_hass = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 

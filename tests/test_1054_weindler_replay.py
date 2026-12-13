@@ -80,7 +80,7 @@ def _seed(hass):
 
 
 def _sem_entry(base, data_chargers, options_chargers):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.config_flow import (
         SolarEnergyManagementConfigFlow as Flow,
     )

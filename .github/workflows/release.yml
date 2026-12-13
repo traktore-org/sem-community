@@ -15,16 +15,20 @@ jobs:
       matrix:
         # (#836) The ladder, same as tests.yml: HA 2026.8.2 on 3.14 (the
         # hacs.json floor, #1313) and HA 2026.10.4 on 3.14 (pinned by
-        # `phacc`, #1298 — the marker cannot tell two 3.14 rungs apart).
+        # `phacc`, #1298 — the marker cannot tell two 3.14 rungs apart) and
+        # HA 2026.12.2 on Home Assistant's own test plugin (`plugin`, #1313).
         # A leg tests.yml dropped must go here too: a 3.12 leg left behind
         # failed the v2.0.0-beta.16 release.
-        ha: ["2026.8", "2026.10"]
+        ha: ["2026.8", "2026.10", "2026.12"]
         include:
           - ha: "2026.8"
             python-version: "3.14"
           - ha: "2026.10"
             python-version: "3.14"
             phacc: "0.13.375"
+          - ha: "2026.12"
+            python-version: "3.14"
+            plugin: "2026.12.2"
     steps:
       - uses: actions/checkout@v4
 
@@ -36,9 +40,16 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r tests/requirements_test.txt
-          if [ -n "${{ matrix.phacc }}" ]; then
-            pip install "pytest-homeassistant-custom-component==${{ matrix.phacc }}"
+          if [ -n "${{ matrix.plugin }}" ]; then
+            # (#1313) Home Assistant's own test plugin, one release per HA
+            # version. It cannot share a venv with the retired one.
+            grep -v '^pytest-homeassistant-custom-component' tests/requirements_test.txt > /tmp/requirements_test.txt
+            pip install -r /tmp/requirements_test.txt "pytest-homeassistant==${{ matrix.plugin }}"
+          else
+            pip install -r tests/requirements_test.txt
+            if [ -n "${{ matrix.phacc }}" ]; then
+              pip install "pytest-homeassistant-custom-component==${{ matrix.phacc }}"
+            fi
           fi
 
       - name: Set up importable package structure

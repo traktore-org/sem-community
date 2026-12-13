@@ -54,14 +54,44 @@ PHACC = "pytest-homeassistant-custom-component"
 
 _LEG = re.compile(
     r'-\s*ha:\s*"(?P<ha>[^"]+)"\s*\n\s*python-version:\s*"(?P<py>[^"]+)"'
-    r'(?:\s*\n\s*phacc:\s*"(?P<phacc>[^"]+)")?'
-    # (#1313) an experimental rung installs a newer HA on top of its plugin
-    r'(?:(?:\s*\n\s*#[^\n]*)*\s*\n\s*ha-next:\s*"(?P<next>[^"]+)")?'
+    # (#1313) `phacc` pins the retired plugin, `plugin` Home Assistant's own
+    r'(?:\s*\n\s*(?:phacc|plugin):\s*"(?P<phacc>[^"]+)")?'
 )
 
 
-#: ``ha`` label -> the HA an experimental rung installs on top (#1313).
-_HA_NEXT: dict[str, str] = {}
+#: (#1313) Home Assistant's own test plugin, one release per HA version.
+HA_PLUGIN = "pytest-homeassistant"
+
+
+RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+
+
+def _legs_with_pin_kind(workflow: Path) -> list[tuple[str, str, str | None, str | None]]:
+    """``(ha, python, pin kind, pin)`` per leg of a workflow's HA matrix."""
+    text = workflow.read_text(encoding="utf-8")
+    m = re.search(r'ha:\s*\[([^\]]+)\]', text)
+    assert m, f"no `ha: [...]` matrix found in {workflow.name}"
+    block = text[m.end():]
+    block = block[:block.find("steps:")]
+    leg = re.compile(
+        r'-\s*ha:\s*"([^"]+)"\s*\n\s*python-version:\s*"([^"]+)"'
+        r'(?:\s*\n\s*(phacc|plugin):\s*"([^"]+)")?')
+    return [mm.groups() for mm in leg.finditer(block)]
+
+
+def test_1313_the_release_runs_the_same_legs_with_the_same_pins():
+    """release.yml repeats the ladder. A leg that loses its pin there would
+    install the floor HA under a newer label, and nothing else reads it."""
+    assert _legs_with_pin_kind(RELEASE_WORKFLOW) == _legs_with_pin_kind(WORKFLOW)
+
+
+def test_1313_each_pin_kind_installs_its_own_plugin():
+    """`phacc` must install the retired plugin and `plugin` Home Assistant's
+    own, in both workflows: a pin the install step never reads pins nothing."""
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        text = workflow.read_text(encoding="utf-8")
+        assert f'"{PHACC}==${{{{ matrix.phacc }}}}"' in text, workflow.name
+        assert f'"{HA_PLUGIN}==${{{{ matrix.plugin }}}}"' in text, workflow.name
 
 
 def _matrix_legs() -> list[tuple[str, str, str | None]]:
@@ -80,9 +110,6 @@ def _matrix_legs() -> list[tuple[str, str, str | None]]:
     block = block[:block.find("steps:")]
     legs = [(g["ha"], g["py"], g["phacc"]) for g in
             (mm.groupdict() for mm in _LEG.finditer(block))]
-    _HA_NEXT.clear()
-    _HA_NEXT.update({g["ha"]: g["next"] for g in
-                     (mm.groupdict() for mm in _LEG.finditer(block)) if g["next"]})
     assert legs, f"no `include:` legs after the `ha:` matrix in {WORKFLOW.name}"
     assert [ha for ha, _, _ in legs] == labels, (
         f"the `ha:` list {labels} and the `include:` legs "
@@ -130,13 +157,16 @@ def _declared_pins() -> list[tuple[str, tuple[int, ...], str, str]]:
 
 
 def _rung_pins() -> dict[str, str]:
-    """``# rung: <phacc>==X  # -> homeassistant Y`` lines: pin -> HA."""
+    """``# rung: <plugin>==X  # -> homeassistant Y`` lines: pin -> HA.
+
+    The plugin is the retired one or Home Assistant's own (#1313)."""
     out = {}
     for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line.startswith("# rung:"):
             continue
-        ver = re.search(rf"{re.escape(PHACC)}==([\d.]+)", line)
+        ver = re.search(
+            rf"(?:{re.escape(PHACC)}|{re.escape(HA_PLUGIN)})==([\d.]+)", line)
         ha = re.search(r"->\s*homeassistant\s+([\d.]+)", line)
         assert ver and ha, (
             f"a `# rung:` line must name the pin and its HA: {raw}"
@@ -173,8 +203,8 @@ def test_every_matrix_leg_has_a_pin_that_applies_to_it():
 
 
 def _installed(ha: str, py: str, phacc: str | None) -> str | None:
-    """The HA a leg really runs: an experimental rung's own HA, else the pin."""
-    return _HA_NEXT.get(ha) or _ha_for(py, phacc)
+    """The HA a leg really runs: the one its pin brings."""
+    return _ha_for(py, phacc)
 
 
 def test_1298_every_leg_is_labelled_by_the_ha_it_installs():
@@ -190,12 +220,12 @@ def test_1298_every_leg_is_labelled_by_the_ha_it_installs():
 
 def test_1298_the_version_prod_runs_is_a_rung():
     """The newest rung follows the HA on PROD. (No live read here — the test
-    must not reach the dev box.) PROD runs 2026.11 since 04.11; until a phacc
-    release supports it, the 2026.11 rung is experimental (#1313)."""
+    must not reach the dev box.) PROD runs 2026.12; that rung uses Home
+    Assistant's own test plugin (#1313)."""
     covered = {_installed(ha, py, phacc) for ha, py, phacc in _matrix_legs()} - {None}
     newest = max(covered, key=lambda v: tuple(int(p) for p in v.split(".")))
-    assert newest.startswith("2026.11."), (
-        f"the newest HA under test is {newest}; expected 2026.11.x, the HA "
+    assert newest.startswith("2026.12."), (
+        f"the newest HA under test is {newest}; expected 2026.12.x, the HA "
         "PROD runs (#1313). Bump the PROD rung when PROD moves."
     )
 
@@ -329,4 +359,25 @@ def test_791_835_every_rung_is_blocking():
         "a rung has been made non-blocking again: "
         f"{offending}. Every rung in the ladder must be able to fail the "
         "board, or the HA version it covers is untested in practice (#787)."
+    )
+
+
+def test_1313_the_own_plugin_rung_matches_its_ha():
+    """Home Assistant's own plugin is versioned like HA: a rung line that
+    says ``pytest-homeassistant==X -> homeassistant Y`` with X != Y is a typo."""
+    for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        m = re.search(rf"# rung: {re.escape(HA_PLUGIN)}==([\d.]+)\s+# -> homeassistant ([\d.]+)", raw)
+        if m:
+            assert m.group(1) == m.group(2), raw
+
+
+def test_1313_no_test_names_a_plugin():
+    """Tests reach the plugin through tests/ha_plugin.py, so a rung can sit
+    on either plugin. An import by name breaks the rung on the other one."""
+    tests = Path(__file__).resolve().parent
+    named = re.compile(r"^\s*(?:from|import)\s+pytest_homeassistant(?:_custom_component)?\b", re.M)
+    offenders = sorted(p.name for p in tests.rglob("*.py")
+                       if named.search(p.read_text(encoding="utf-8")))
+    assert not offenders, (
+        f"import test helpers from tests/ha_plugin.py, not from a plugin: {offenders}"
     )

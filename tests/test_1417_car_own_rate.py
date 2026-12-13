@@ -287,7 +287,7 @@ async def test_a_real_setup_prices_each_charger_by_its_own_row(
     """The fields are saved on the charger's row; setup puts them on the
     registered device; the session reads that device. One charger on 0.20,
     its sibling on the house rate."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management.coordinator.ev_control import (
         _charger_grid_rate,

@@ -10,7 +10,7 @@ the reload also skipped the refresh; the persisted options matched the
 new value but the displayed entity stayed at the old one.
 
 These tests run inside a real ``HomeAssistant`` instance (via the
-``hass`` fixture from ``pytest-homeassistant-custom-component``) and
+``hass`` fixture from the Home Assistant test plugin) and
 assert on ``sem_real_hass.states.get(...)`` — the user-visible contract — not on
 internal coordinator state. They are the tier-2 gate the
 ``[live-test-before-deploy]`` memory exists to demand: any future

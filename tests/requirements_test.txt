@@ -30,5 +30,12 @@ homeassistant>=2023.9.0
 # tests/test_787_ha_version_matrix.py reads.
 pytest-homeassistant-custom-component==0.13.356; python_version >= "3.14"  # -> homeassistant 2026.8.2 (the hacs.json floor)
 # rung: pytest-homeassistant-custom-component==0.13.375  # -> homeassistant 2026.10.4
+#
+# (#1313) pytest-homeassistant-custom-component is retired; 0.13.375 is its
+# last release. From 2026.12 Home Assistant ships its own test plugin,
+# pytest-homeassistant, versioned like HA. A rung on it installs this file
+# WITHOUT the line above (the two plugins cannot share a venv) and carries
+# its version in tests.yml as `matrix.plugin`. Local: ~/.venvs/sem-31412.
+# rung: pytest-homeassistant==2026.12.2  # -> homeassistant 2026.12.2
 
 hypothesis>=6.0.0
