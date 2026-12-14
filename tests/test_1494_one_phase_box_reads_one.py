@@ -187,6 +187,25 @@ class TestTheDrawIsReadAtItsOwnAmps:
         _tick(h, _sun(6), _cp(6 * 3 * V230, True), 30.0, setpoint_a=6)
         assert h._phase_believed["c1"] == 3
 
+    def test_a_step_is_read_at_the_setpoint_that_stood(self):
+        """The command changes this cycle, but the draw was taken at the
+        setpoint that stood: it is divided by that."""
+        h = _host(psm="0")
+        _tick(h, _sun(10), _cp(10 * V230, True), 0.0, setpoint_a=10)
+        _tick(h, _sun(6), _cp(10 * 3 * V230, True), 10.0, setpoint_a=10)
+        assert h._phase_believed["c1"] == 3
+
+    def test_a_clamped_setpoint_is_still_measured(self):
+        """The device clamps 10 A to 8 A (an entity's range, a hardware
+        maximum): the setpoint never equals the command. The box draws on
+        three; it must still be seen (review: a wait on "setpoint equals
+        command" never measured such a charger)."""
+        h = _host(psm="0")
+        _tick(h, _sun(10), _cp(8 * V230, True), 0.0, setpoint_a=8)
+        assert h._phase_believed["c1"] == 1
+        _tick(h, _sun(10), _cp(8 * 3 * V230, True), 10.0, setpoint_a=8)
+        assert h._phase_believed["c1"] == 3
+
     def test_a_stop_by_sem_waits_like_a_change(self):
         """SEM's stop zeroes the setpoint; the next start is read against
         its command only once its setpoint stood (review)."""

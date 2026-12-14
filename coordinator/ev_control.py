@@ -1883,18 +1883,21 @@ class EVControlMixin:
         # power is a median of the last three reads, so after SEM changes
         # the current it still shows the old one for two cycles: 2300 W
         # read against a new 6 A said two phases on a box set to one, and
-        # 16 A down to 6 A said three. So the estimate waits until the
-        # setpoint the charger runs on is this cycle's amps and stood the
-        # cycle before too. A charger that reports no setpoint (always 0)
-        # is read against the command, as before; a 0 just after a setpoint
-        # is SEM's own stop, and waits like a change. (A reading that lags
-        # one more cycle is still misread; the tolerance and the rest rule
-        # below catch its end.)
+        # 16 A down to 6 A said three. So the draw is divided by the
+        # setpoint the charger runs on, once it stood the cycle before too
+        # — not by this cycle's command, which a device may also clamp (an
+        # entity's range, a hardware maximum). A setpoint that just moved
+        # waits. A charger that reports no setpoint (always 0) is read
+        # against the command, as before; a 0 just after a setpoint is
+        # SEM's own stop, and waits like a change. (A reading that lags one
+        # more cycle is still misread; the tolerance and the rest rule below
+        # catch its end.)
         _setpoint = int(setpoint_a or 0)
-        amps_moving = bool(amps_for_estimate) and (
-            (int(amps_for_estimate) != _setpoint
-             or offer_before not in (None, _setpoint))
-            if _setpoint else offer_before not in (None, 0))
+        amps_moving = False
+        if amps_for_estimate:
+            amps_moving = offer_before not in (None, _setpoint)
+            if _setpoint and not amps_moving:
+                amps_for_estimate = _setpoint
         if amps_moving:
             amps_for_estimate = None
         # (#1494) SEM's own switch the charger has not shown yet: its
