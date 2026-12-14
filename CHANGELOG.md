@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A charger set to one phase no longer shows "2 phases"** (#1494), so SEM plans its charge on one phase again.
+
 # [2.4.0-beta.10] — 13.12.2026
 
 - ⚠️ **SEM now needs Home Assistant 2026.10 or newer** (#1491). Update Home Assistant first; older versions get no new SEM releases.
