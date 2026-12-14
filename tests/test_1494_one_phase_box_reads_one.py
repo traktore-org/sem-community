@@ -173,6 +173,38 @@ class TestTheDrawIsReadAtItsOwnAmps:
         _tick(h, _sun(8), _cp(8 * 3 * V230, True), 10.0, setpoint_a=8)
         assert h._phase_believed["c1"] == 3
 
+    def test_after_the_stand_the_draw_is_measured_again(self):
+        """The wait ends: once the new setpoint stood a cycle, a draw that
+        says another count is taken (review: a wait that never reopened
+        passed every other test here). No clear setting, so only the draw
+        speaks."""
+        h = _host(psm="0")
+        _tick(h, _sun(10), _cp(10 * V230, True), 0.0, setpoint_a=10)
+        assert h._phase_believed["c1"] == 1
+        _tick(h, _sun(6), _cp(10 * V230, True), 10.0, setpoint_a=10)
+        _tick(h, _sun(6), _cp(10 * V230, True), 20.0, setpoint_a=6)
+        assert h._phase_believed["c1"] == 1, "held while the amps move"
+        _tick(h, _sun(6), _cp(6 * 3 * V230, True), 30.0, setpoint_a=6)
+        assert h._phase_believed["c1"] == 3
+
+    def test_a_stop_by_sem_waits_like_a_change(self):
+        """SEM's stop zeroes the setpoint; the next start is read against
+        its command only once its setpoint stood (review)."""
+        h = _host(psm="0")
+        _tick(h, _sun(16), _cp(16 * V230, True), 0.0, setpoint_a=16)
+        assert h._phase_believed["c1"] == 1
+        # zeroed by a stop, the median still shows 16 A: before, 3680 W
+        # against the new 6 A read 3
+        _tick(h, _sun(6), _cp(16 * V230, True), 10.0, setpoint_a=0)
+        assert h._phase_believed["c1"] == 1
+
+    def test_a_charger_without_a_setpoint_is_read_as_before(self):
+        """Always 0 (no current SEM wrote, observer mode): the command."""
+        h = _host(psm="0")
+        _tick(h, _sun(6), _cp(6 * 3 * V230, True), 0.0)
+        _tick(h, _sun(6), _cp(6 * 3 * V230, True), 10.0)
+        assert h._phase_believed["c1"] == 3
+
     def test_the_first_cycle_after_a_restart_is_measured(self):
         """No setpoint seen before (a restart): the one in effect counts."""
         h = _host(psm="2")
@@ -258,11 +290,65 @@ class TestATwoDoesNotOutliveTheDraw:
         assert h._phase_believed["c1"] == 2
 
 
+# ── review: a held estimate is no proof, a lagging setting no word ───────
+
+class TestWhatTheWaitDoesNotSay:
+
+    def test_a_late_report_is_not_called_not_switched_while_amps_move(self):
+        """(#1015) A box set by current, switched to one; its cloud report
+        still says three. The car draws on one phase. A cycle whose draw
+        waits for steady amps measured nothing: before the review it read
+        as "no proof", so the stale report won — believed three, "not
+        switched", a stop and a second switch."""
+        from . import test_1015_phases_by_current as T
+        h, box = T._host(), T._Box()
+        t = T._switch_to_one(h, box)
+        t += SETTLE_S + 5
+        T._tick(h, box, T._amps(), T._cp(0.0, charging=False), t)
+        assert h._phase_believed["c1"] == 1
+        box.readback = 3                        # the report lags
+        steps = [(6, 0.0, 6)] + [(6, 1380.0, 6)] * 6 + [
+            (8, 1380.0, 6), (8, 1380.0, 8), (8, 1840.0, 8)]
+        for amps, power, setpoint in steps:
+            t += 10.0
+            d = asyncio.run(h._phase_switch_tick(
+                "c1", h.cfg, T._amps(amps),
+                T._cp(power, charging=power > 0), t,
+                setpoint_a=setpoint, device=box))
+            assert d.intent is ChargerIntent.CHARGE_AT_AMPS, t
+        assert h._phase_believed["c1"] == 1
+        assert h._phase_contradictions["c1"]["count"] == 0
+        assert box.switched == [1], "no second switch"
+
+    def test_a_setting_that_has_not_shown_sems_three_gives_no_one_phase(self):
+        """SEM switched to three; the select still shows one. A draw a bit
+        over one phase is then no one-phase draw: the old setting says
+        nothing about now (review)."""
+        h = _host(psm="1")
+        _tick(h, _idle(), _cp(), 0.0)
+        h._phase_contradictions = {"c1": {
+            "target": 3, "count": 0, "last_asserted": 3, "asserted_at": 0.0}}
+        h._phase_believed["c1"] = 3
+        _tick(h, _sun(6), _cp(_one_phase_w(6), True), 10.0)
+        assert h._phase_believed["c1"] == 2
+
+    def test_at_rest_a_lagging_setting_does_not_undo_sems_three(self):
+        h = _host(psm="1")
+        _tick(h, _idle(), _cp(), 0.0)
+        h._phase_contradictions = {"c1": {
+            "target": 3, "count": 0, "last_asserted": 3, "asserted_at": 0.0}}
+        h._phase_believed["c1"] = 2
+        ev_control._phase_state(h, "_phase_belief_read").pop("c1", None)
+        _tick(h, _idle(), _cp(), 10.0)
+        assert h._phase_believed["c1"] == 2
+
+
 # ── the card's live count ────────────────────────────────────────────────
 
 def test_the_card_reads_one_phase_like_the_tick():
     """The card's live count (``charger_<id>_active_phases``) is the same
-    estimate; it reads one phase on a 245 V grid once SEM believes one."""
+    estimate; it reads one phase on a 245 V grid once SEM believes one.
+    The estimate's own rule is pinned in ``TestTheEstimate``."""
     import ast
     import inspect
 
@@ -278,3 +364,11 @@ def test_the_card_reads_one_phase_like_the_tick():
     assert found, "the card's estimate moved: find it again"
     assert all("one_phase" in kws for kws in found), (
         "every estimate in the coordinator passes the one-phase hint")
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call)
+                and getattr(node.func, "id", None) == "estimate_active_phases"):
+            hint = next(kw.value for kw in node.keywords
+                        if kw.arg == "one_phase")
+            assert not isinstance(hint, ast.Constant)
+            assert "_phase_believed" in ast.unparse(hint), (
+                "the card's hint is SEM's own belief of one phase")

@@ -1885,13 +1885,24 @@ class EVControlMixin:
         # read against a new 6 A said two phases on a box set to one, and
         # 16 A down to 6 A said three. So the estimate waits until the
         # setpoint the charger runs on is this cycle's amps and stood the
-        # cycle before too. A charger that reports no setpoint (0) is read
-        # against the command, as before.
+        # cycle before too. A charger that reports no setpoint (always 0)
+        # is read against the command, as before; a 0 just after a setpoint
+        # is SEM's own stop, and waits like a change. (A reading that lags
+        # one more cycle is still misread; the tolerance and the rest rule
+        # below catch its end.)
         _setpoint = int(setpoint_a or 0)
-        if amps_for_estimate and _setpoint and (
-                int(amps_for_estimate) != _setpoint
-                or offer_before not in (None, _setpoint)):
+        amps_moving = bool(amps_for_estimate) and (
+            (int(amps_for_estimate) != _setpoint
+             or offer_before not in (None, _setpoint))
+            if _setpoint else offer_before not in (None, 0))
+        if amps_moving:
             amps_for_estimate = None
+        # (#1494) SEM's own switch the charger has not shown yet: its
+        # setting reads the old count (a cloud report, a select that lags)
+        # and says nothing about the phases now.
+        _pending = ((getattr(self, "_phase_contradictions", None) or {})
+                    .get(cid) or {}).get("last_asserted")
+        set_to_now = set_to if _pending in (None, set_to) else None
         est = None
         if amps_for_estimate and seq_idle:
             # (#1412, #1494) The belief sizes the amps, so an ambiguous 2
@@ -1905,7 +1916,7 @@ class EVControlMixin:
             est = estimate_active_phases(
                 cp.power_w, int(amps_for_estimate), voltage,
                 one_phase=(self._phase_believed.get(cid) == 1
-                           or set_to == 1))
+                           or set_to_now == 1))
             if est is not None:
                 self._phase_believed[cid] = est
                 # (#1475) a draw that says another count than the reading
@@ -1952,7 +1963,7 @@ class EVControlMixin:
         # is measured again. A 3 stays: a box that did not take its setting.
         if (seq_idle and set_to is not None
                 and (believed is None or belief_read.get(cid)
-                     or (believed == 2 and set_to == 1 and at_rest))):
+                     or (believed == 2 and set_to_now == 1 and at_rest))):
             read = None if set_to == _cfg_phases else set_to
             if read is None and believed is not None:
                 self._phase_believed.pop(cid, None)
@@ -1980,7 +1991,10 @@ class EVControlMixin:
             # yet". And the measured draw overrules it: a car drawing on the
             # phases SEM set proves the switch, whatever a stale sensor shows.
             waited = now - float(contra.get("asserted_at") or now)
-            if est == contra["last_asserted"] or waited < SETTLE_S:
+            # (#1494) a cycle whose draw waits for steady amps measured
+            # nothing: "could not read yet", never "no proof"
+            if (amps_moving or est == contra["last_asserted"]
+                    or waited < SETTLE_S):
                 pass
             else:
                 _LOGGER.info(
