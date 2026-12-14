@@ -279,6 +279,10 @@ Some wallboxes switch between 1 and 3 phases. SEM supports three levels.
   So amps and phases are right even when another system charges the car.
   SEM's power checks and budgets use these phases, not the count you set. So a
   one-phase charger is not counted as three.
+  SEM reads the phases only once the amps have held for a cycle, so a change
+  of amps does not look like a change of phases. When the charger's phase
+  switch reads 1 phase, a draw a little above 1 phase (a grid above 230 V)
+  still counts as 1.
 - **Phase switch entity.** Name the wallbox's phase control with *Phase switch
   entity*. SEM checks that it exists and is a select, number or switch.
   - For a select, fill in *1-phase value* and *3-phase value* with the option
