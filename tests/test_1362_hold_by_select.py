@@ -263,13 +263,23 @@ class TestHold:
         assert hass.writes() == [UTILITY, SBU]   # (#1377) the old option once
         assert "by itself" in a.last_error
 
-    async def test_a_failed_write_leaves_no_name_in_the_record(self):
+    async def test_a_failed_write_keeps_the_name_until_a_read_ends_it(self):
+        # (#1362, 14.12) a write that raised may still land (a timeout): the
+        # record keeps SEM's name, so a late landing is put back. The read
+        # that shows the old option, after the one re-send, ends it.
         hass, store = _Hass(), _Store()
         hass.raise_on = True
         a = _adapter(hass, store)
         await actuate_battery(_limit(0.0), a)
         assert "write failed" in a.last_error
+        assert json.loads(store.raw)["running"] != {}
+        for _ in range(3):
+            await actuate_battery(_limit(0.0), a)
+        assert a.hold_refused is True
+        hass.raise_on = False
+        await actuate_battery(_normal(), a)
         assert json.loads(store.raw)["running"] == {}
+        assert hass.read() == SBU
 
     async def test_observer_mode_sends_nothing_and_records_nothing(self):
         hass, store = _Hass(), _Store()

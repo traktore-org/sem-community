@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 from homeassistant.util import dt as dt_util
 
+from ...utils.answered_call import async_call_answered
 from ...utils.log_gate import log_on_change
 from ...utils.select_option import listed_option
 from .charge_record import ForcedChargeRecord
@@ -62,6 +63,13 @@ DISCHARGE_REFUSE_W = 100.0
 DISCHARGE_REFUSE_S = 5 * 60.0
 #: after a refusal no hold is tried again for this long
 REFUSAL_MEMORY_S = 24 * 3600.0
+#: (#1362) a put-back that failed, or that the select does not show
+#: ``SHOW_WITHIN_S`` after it went out, goes out again. The wait starts at
+#: ``SHOW_WITHIN_S`` and doubles per try up to this, so a cloud that says
+#: no for a minute (a rate limit) is asked again soon, and one that keeps
+#: saying no is asked a few times an hour. A put-back never gives up: it
+#: gives the battery back to the house.
+PUT_BACK_MAX_WAIT_S = 15 * 60.0
 
 
 def hold_setup(config: dict) -> Optional[tuple]:
@@ -123,6 +131,9 @@ class SelectHold:
         #: (#1362) the grid charge's adapter, set by the battery adapter: one
         #: memory of what the user set on the charge source, for both
         self.source_view: Any = None
+        #: (#1362) each put-back that went out and is not yet read back, by
+        #: entity: ``(tries, monotonic time of the last, why it failed)``
+        self._back: dict = {}
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
@@ -158,9 +169,11 @@ class SelectHold:
 
     async def _select(self, entity: str, option: str) -> None:
         """The one select write: the option as the select lists it, counted
-        for the day. Raises what the service raises."""
-        await self.hass.services.async_call(
-            "select", "select_option",
+        for the day. Raises what the service raises. (#1362) It waits for
+        the answer: sent without it, a cloud's "no" reached only Home
+        Assistant's log, and SEM took its put-back as done."""
+        await async_call_answered(
+            self.hass, "select", "select_option",
             {"entity_id": entity,
              "option": listed_option(self.hass, entity, option)})
         self._wrote_at = time.monotonic()
@@ -285,6 +298,7 @@ class SelectHold:
             return None
         if not await self.record.started(entity, self._battery()):
             return self._fail("SEM could not save its record")
+        self._back.pop(entity, None)            # (#1362) held again
         self.active = True
         return await self._watch(entity, pack_w)
 
@@ -370,11 +384,16 @@ class SelectHold:
                 entity, self._battery(), prior=state, option=wanted)
             if not saved:                       # saved BEFORE the write
                 return self._fail("SEM could not save its record")
+        self._back.pop(entity, None)            # (#1362) SEM's again
         try:
             await self._select(entity, wanted)
         except Exception as exc:  # noqa: BLE001
-            if read_select(self.hass, entity)[0] != wanted:
-                await self.record.left(entity, self._battery())
+            # (#1362) counted as a write the select did not show: the wait,
+            # the one re-send and the refusal above decide, as before the
+            # call waited for its answer. The record keeps SEM's name, so a
+            # write that lands late (a timeout) is still put back.
+            self._writes += 1
+            self._wrote_at = time.monotonic()
             return self._fail(f"write failed: {exc}")
         self._writes += 1
         self._discharging_since = None
@@ -421,6 +440,7 @@ class SelectHold:
             if not await self.record.started(
                     src, self._battery(), prior=state, option=target):
                 return "SEM could not save its record"
+        self._back.pop(src, None)               # (#1362) SEM's again
         try:
             await self._select(src, target)
         except Exception as exc:  # noqa: BLE001
@@ -454,7 +474,8 @@ class SelectHold:
     async def _unguard(self) -> None:
         """(#1362) Put the charge source back to what it showed before the
         hold — only while it still shows SEM's option: a choice made since
-        is the user's. Never raises."""
+        is the user's. The record keeps it until a read shows it back
+        (``_send_back``). Never raises."""
         try:
             g = guard_setup(self.config)
             if g is None or not await self.record.running(g[0], self._battery()):
@@ -466,11 +487,23 @@ class SelectHold:
             if state is None:
                 return                          # put back when it answers
             if option is not None and state == option and prior in options:
-                await self._select(src, prior)
+                sent = self._back.get(src, (0,))[0]
+                why = await self._send_back(src, prior)
+                if why is not None:
+                    log_on_change(_LOGGER, f"hold_unguard:{src}", logging.WARNING,
+                                  "Battery: %s not put back to '%s' after the "
+                                  "hold: %s (#1362)", src, prior, why)
+                    return                      # the record stays
                 # (#1362) the charge's next start reads the user's value
                 # while a slow read still shows the hold's
-                if self.source_view is not None:
+                if (self.source_view is not None
+                        and self._back.get(src, (0,))[0] > sent):
                     await self.source_view.note_put_back(src, option, prior)
+                if read_select(self.hass, src)[0] == option:
+                    return                      # read back on a later call
+            if self._back_young(src):
+                return
+            self._back.pop(src, None)
             await self.record.stopped(src)
         except Exception:  # noqa: BLE001 — a put-back never costs a cycle
             _LOGGER.debug("charge source not put back after the hold",
@@ -497,33 +530,88 @@ class SelectHold:
     async def _release(self, entity: str, option: str, urgent: bool) -> Optional[str]:
         if not await self.record.running(entity, self._battery()):
             self.active = False
+            self._back.pop(entity, None)
             return None
         # (#1362) a put-back gives the battery back to the house: the day's
-        # write limit never holds it back, only the writes that take it away
-        if not urgent and self._recent():
+        # write limit never holds it back, only the writes that take it away.
+        # One that went out is followed to its end, with no new wait.
+        if not urgent and entity not in self._back and self._recent():
             return SETTLING
         if await self.record.others(entity, self._battery()):
             await self.record.left(entity, self._battery())
+            self._back.pop(entity, None)
             self.active = False
             return None
         prior = await self.record.prior_of(entity)
         return await self._put_back(entity, option, prior or "")
 
     async def _put_back(self, entity: str, option: str, prior: str) -> Optional[str]:
+        """(#1362) While the select shows the hold option, ``prior`` goes
+        out (``_send_back``). The record drops SEM's name only once a read
+        shows another option, ``SHOW_WITHIN_S`` after SEM's last put-back:
+        a put-back the cloud refused, or one it took and did not do, keeps
+        the battery held, and a refusal that reached only Home Assistant's
+        log left the house on the grid for hours. None: done, or sent and
+        waiting for its read. Text: why the battery is still held."""
         state, options = read_select(self.hass, entity)
         if state is None:
             return self._fail(f"{entity} is unavailable — it is put back "
                               "when it answers")
-        if state == listed_option(self.hass, entity, option):
-            if prior not in options:
-                return self._fail(f"{entity} no longer lists '{prior}' — "
-                                  "the battery stays held until you set it")
-            try:
-                await self._select(entity, prior)
-            except Exception as exc:  # noqa: BLE001
-                return self._fail(f"put back failed: {exc}")
-        await self.record.stopped(entity)
+        shown = listed_option(self.hass, entity, option)
+        if state != shown:
+            return await self._back_read(entity)
+        self.active = True                      # it still holds the battery
+        if prior not in options:
+            return self._fail(f"{entity} no longer lists '{prior}' — "
+                              "the battery stays held until you set it")
+        why = await self._send_back(entity, prior)
+        if why is not None:
+            return self._fail(why)
+        if read_select(self.hass, entity)[0] != shown:
+            return await self._back_read(entity)
+        if self._back.get(entity, (0,))[0] >= 2:
+            return self._fail(f"{entity} still shows '{state}' after SEM put "
+                              f"back '{prior}' — SEM sends it again")
+        return None
+
+    async def _back_read(self, entity: str) -> None:
+        """The select shows another option than the hold's: the battery is
+        free. Done once SEM's last put-back is ``SHOW_WITHIN_S`` old — a
+        cloud select shows a write at once, before its next read says the
+        inverter took it."""
         self.active = False
+        if self._back_young(entity):
+            return None
+        self._back.pop(entity, None)
+        await self.record.stopped(entity)
+        return None
+
+    def _back_young(self, entity: str) -> bool:
+        back = self._back.get(entity)
+        return (back is not None
+                and time.monotonic() - back[1] < self.SHOW_WITHIN_S)
+
+    async def _send_back(self, entity: str, prior: str) -> Optional[str]:
+        """(#1362) One put-back write of ``prior``, when one is due: the
+        first at once, each next one after a wait that doubles per try
+        (``SHOW_WITHIN_S`` up to ``PUT_BACK_MAX_WAIT_S``). None: it went
+        out, or the last one did and waits for its read. Text: the last one
+        failed."""
+        tries, at, failed = self._back.get(entity, (0, None, None))
+        if at is not None:
+            wait = min(self.SHOW_WITHIN_S * 2 ** (tries - 1), PUT_BACK_MAX_WAIT_S)
+            if time.monotonic() - at < wait:
+                return failed
+        try:
+            await self._select(entity, prior)
+        except Exception as exc:  # noqa: BLE001 — tried again after the wait
+            failed = f"put back failed: {exc} — SEM tries again"
+            self._back[entity] = (tries + 1, time.monotonic(), failed)
+            return failed
+        self._back[entity] = (tries + 1, time.monotonic(), None)
+        if tries:
+            _LOGGER.info("Battery: %s set to '%s' again, try %d (#1362)",
+                         entity, prior, tries + 1)
         return None
 
     async def adopt(self) -> None:

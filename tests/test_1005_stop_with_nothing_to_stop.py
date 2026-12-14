@@ -197,7 +197,8 @@ class TestTheDelegateSaysNothingToStop:
 
         assert status.status is fc.ChargeCommandStatus.IDLE
         hass.services.async_call.assert_awaited_once_with(
-            "switch", "turn_off", {"entity_id": "switch.force_charge"})
+            "switch", "turn_off", {"entity_id": "switch.force_charge"},
+            blocking=True)                  # (#1362) the stop hears its "no"
 
     @pytest.mark.asyncio
     async def test_goodwe_no_work_mode_entity_is_idle_and_silent(self) -> None:
@@ -220,7 +221,8 @@ class TestTheDelegateSaysNothingToStop:
         assert status.status is fc.ChargeCommandStatus.IDLE
         hass.services.async_call.assert_awaited_once_with(
             "select", "select_option",
-            {"entity_id": "select.work_mode", "option": "General"})
+            {"entity_id": "select.work_mode", "option": "General"},
+            blocking=True)                  # (#1362)
 
     @pytest.mark.asyncio
     async def test_huawei_no_device_id_is_idle_and_silent(self) -> None:
@@ -244,7 +246,8 @@ class TestTheDelegateSaysNothingToStop:
 
         assert status.status is fc.ChargeCommandStatus.IDLE
         hass.services.async_call.assert_awaited_once_with(
-            "huawei_solar", "stop_forcible_charge", {"device_id": "dev-abc"})
+            "huawei_solar", "stop_forcible_charge", {"device_id": "dev-abc"},
+            blocking=True)                  # (#1362)
 
     @pytest.mark.asyncio
     async def test_a_real_refusal_is_still_FAILED(self) -> None:

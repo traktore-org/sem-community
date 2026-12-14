@@ -18,6 +18,7 @@ from enum import Enum
 
 from homeassistant.core import HomeAssistant
 
+from ...utils.answered_call import async_call_answered
 from ...utils.log_gate import log_on_change
 from .charge_record import ForcedChargeRecord
 from .charge_select import (
@@ -392,7 +393,10 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 self, "no inverter_device_id configured")
 
         try:
-            await self.hass.services.async_call(
+            # (#1362) a stop waits for its answer: a "no" must reach the
+            # except below, not only Home Assistant's log
+            await async_call_answered(
+                self.hass,
                 "huawei_solar",
                 "stop_forcible_charge",
                 {"device_id": device_id},
@@ -524,7 +528,8 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
 
         readable = self.actuator_charging() is not None   # (#1181)
         try:
-            await self.hass.services.async_call(
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass,
                 "select",
                 "select_option",
                 {"entity_id": work_mode_entity, "option": normal_mode},
@@ -669,7 +674,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
 
         readable = self.actuator_charging() is not None   # (#1181)
         try:
-            await self.hass.services.async_call(
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass,
                 "switch",
                 "turn_off",
                 {"entity_id": charge_switch},
@@ -1367,8 +1373,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         if prior == "off" and (state == "on" or self._permit_writes > 0
                                or resend_off or self._sel_joined):
             try:
-                await self.hass.services.async_call(
-                    "switch", "turn_off", {"entity_id": entity})
+                await async_call_answered(          # (#1362) its "no" too
+                    self.hass, "switch", "turn_off", {"entity_id": entity})
                 await self._note_put_back(entity, "on", "off")   # (#1426)
             except Exception as exc:  # noqa: BLE001
                 if state == "on":
@@ -1392,8 +1398,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 self._raise_stuck_repair(entity, option)
             return self._select_failed(f"{entity} no longer lists '{prior}'")
         try:
-            await self.hass.services.async_call(
-                "select", "select_option",
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass, "select", "select_option",
                 {"entity_id": entity,
                  "option": listed_option(self.hass, entity, prior)})
         except Exception as exc:  # noqa: BLE001
@@ -1533,14 +1539,14 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             return True
         if entity.startswith("switch."):                 # (#1377) the permit
             if state == "on" and prior == "off":
-                await self.hass.services.async_call(
-                    "switch", "turn_off", {"entity_id": entity})
+                await async_call_answered(          # (#1362) its "no" too
+                    self.hass, "switch", "turn_off", {"entity_id": entity})
         elif option and state == charge_option(self.hass, entity, option):
             if prior not in options:
                 self._select_failed(f"{entity} no longer lists '{prior}'")
                 return False
-            await self.hass.services.async_call(
-                "select", "select_option",
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass, "select", "select_option",
                 {"entity_id": entity,
                  "option": listed_option(self.hass, entity, prior)})
             _LOGGER.info("Battery: %s put back to '%s' after a restart with "
