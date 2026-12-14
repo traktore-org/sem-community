@@ -43,15 +43,30 @@ PHASE_SWITCH_DOMAINS = ("select", "number", "switch",
                         "input_select", "input_number", "input_boolean")
 
 
+#: (#1412) A charge known to run on one phase stays "one phase" while its
+#: draw is within this factor of what one phase carries at the offer.
+#: The estimate reads 2 from 5 % over nameplate, and a 1-phase car on a
+#: 245 V grid draws 6.5 % over 230 V nameplate. 1.2 covers 253 V plus 5 %
+#: metering, and a draw inside it exceeds the sized amps by 20 % at most —
+#: three phases at the same offer read 3.0.
+ONE_PHASE_DRAW_TOLERANCE = 1.2
+
+
 def estimate_active_phases(
     watts: Optional[float],
     amps: Optional[int],
     voltage: float,
+    one_phase: bool = False,
 ) -> Optional[int]:
     """Active phases from measured draw, or None when not measurable.
 
     Clamped to 1..3: a wrong amps reading must not invent a five-phase
     charger, and efficiency losses must not read as zero phases.
+
+    ``one_phase`` (#1412, #1494): the charger is known to run on one phase
+    — SEM believes one, or the charger's own setting reads one. A draw
+    within ``ONE_PHASE_DRAW_TOLERANCE`` of one phase then reads 1, not the
+    2 a grid above 230 V gives. A draw past it still reads 2 or 3.
     """
     if watts is None or amps is None:
         return None
@@ -72,16 +87,11 @@ def estimate_active_phases(
     # fundamentally under-determined from watts+offer alone — the bound
     # is the most the physics can honestly say.
     floor = _math.ceil(ratio * 0.95)
-    return max(1, min(3, max(round(ratio), floor)))
+    est = max(1, min(3, max(round(ratio), floor)))
+    if est == 2 and one_phase and ratio <= ONE_PHASE_DRAW_TOLERANCE:
+        return 1
+    return est
 
-
-#: (#1412) A charge SEM believes runs on one phase stays "one phase" while
-#: its draw is within this factor of what one phase carries at the offer.
-#: The estimate reads 2 from 5 % over nameplate, and a 1-phase car on a
-#: 245 V grid draws 6.5 % over 230 V nameplate. 1.2 covers 253 V plus 5 %
-#: metering, and a draw inside it exceeds the sized amps by 20 % at most —
-#: three phases at the same offer read 3.0.
-ONE_PHASE_DRAW_TOLERANCE = 1.2
 
 #: (#1407) A phase carries the charge from this current up — the same 1 A
 #: evcc counts a phase as active from. An idle phase reads a few hundredths
