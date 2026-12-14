@@ -487,6 +487,134 @@ class TestACloudNoIsNotARefusal:
         assert answered_call.ANSWER_TIMEOUT_S == 10.0
 
 
+# ── review of the second build ─────────────────────────────────────────
+def _never_grid_in_hold(hass):
+    assert not (hass.read() == UTILITY and hass.read(SOURCE) == MAINS), \
+        "the hold mode with a mains source: a grid charge at a dear hour"
+
+
+class TestNoSingleReadEndsIt:
+    async def test_a_put_back_shown_at_once_then_undone_by_the_poll(self, clock):
+        """Review BLOCKER: the read right after the write showed "SBU" (a
+        cloud shows a write at once); the next poll showed "Utility". That
+        was taken as a choice made since, and the source went to mains."""
+        hass, store = _Hass(source=MAINS), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store), guard=True)
+        await actuate_battery(_hold(), a)
+        assert hass.read() == UTILITY and hass.read(SOURCE) == SOLAR_ONLY
+        clock += 2 * 3600
+        await actuate_battery(_normal(), a)
+        assert hass.read() == SBU
+        hass.put(MODE, UTILITY)                         # the poll: not taken
+        for _ in range(3):
+            clock += 30
+            await actuate_battery(_normal(), a)
+            _never_grid_in_hold(hass)
+        assert hass.sent().count(SBU) == 2
+        clock += 200
+        await actuate_battery(_normal(), a)
+        clock += 61
+        await actuate_battery(_normal(), a)
+        assert hass.read() == SBU and hass.read(SOURCE) == MAINS
+        assert _running(store) == {}
+
+    async def test_a_select_kept_on_the_hold_option_is_left_after_four(self, clock):
+        hass, store = _Hass(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        hass.ignore.add((MODE, SBU))                    # taken, never done
+        for _ in range(int(3 * 3600 / 30)):
+            await actuate_battery(_normal(), a)
+            clock += 30
+        assert hass.sent().count(SBU) == hold_select.PUT_BACK_TAKEN_TRIES
+        assert _running(store) == {}
+
+    async def test_two_packs_a_refusal_shown_then_undone(self, clock):
+        """Review HIGH: b2's refused "SBU" showed, b1 read it and put the
+        source back to mains; the poll showed "Utility" again."""
+        hass, store = _Hass(source=MAINS), _Store()
+        rec = ForcedChargeRecord(store)
+        a = _adapter(hass, rec, "b1", guard=True)
+        b = _adapter(hass, rec, "b2", guard=True)
+        await _both(a, b, _hold)
+        clock += 2 * 3600
+        hass.refuse[(MODE, SBU)] = 1
+        hass.shows_refused.add((MODE, SBU))
+        await _both(a, b, _normal)
+        clock += 30
+        await actuate_battery(_normal("b1"), a)         # b1 reads "SBU"
+        hass.put(MODE, UTILITY)                         # the poll
+        _never_grid_in_hold(hass)
+        for _ in range(4):
+            clock += 30
+            await _both(a, b, _normal)
+            _never_grid_in_hold(hass)
+        for _ in range(6):
+            clock += 61
+            await _both(a, b, _normal)
+        assert hass.read() == SBU and hass.read(SOURCE) == MAINS
+
+    async def test_put_backs_that_time_out_but_land_end_after_the_wait(self, clock):
+        """Review MEDIUM: a cloud slower than the answer time: each call
+        fails, each lands. It ends once the old option has read 15 min."""
+        hass, store = _Hass(source=MAINS), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store), guard=True)
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        hass.refuse[(MODE, SBU)] = 999
+        hass.shows_refused.add((MODE, SBU))             # it lands anyway
+        for _ in range(int(20 * 60 / 30)):
+            await actuate_battery(_normal(), a)
+            clock += 30
+        assert hass.read() == SBU and hass.read(SOURCE) == MAINS
+        assert _running(store) == {}
+        assert hass.sent().count(SBU) < 8
+
+    async def test_the_source_write_does_not_hold_back_the_hold(self, clock):
+        """Review MEDIUM: the charge source's write started the 30 min
+        minimum hold, so the mode went out half an hour late."""
+        hass = _Hass(source=MAINS)
+        a = _adapter(hass, ForcedChargeRecord(_Store()), guard=True)
+        await actuate_battery(_hold(), a)
+        assert hass.read() == UTILITY and hass.read(SOURCE) == SOLAR_ONLY
+
+    async def test_no_source_write_for_a_hold_that_cannot_go_out(self, clock):
+        hass = _Hass(source=MAINS)
+        rec = ForcedChargeRecord(_Store())
+        for _ in range(MAX_WRITES_PER_DAY):
+            await rec.count_write(MODE, SelectHold._day())
+        a = _adapter(hass, rec, guard=True)
+        await actuate_battery(_hold(), a)
+        assert hass.calls == [] and hass.read(SOURCE) == MAINS
+
+
+class TestTheChargeStopShownRefusal:
+    async def test_a_refused_stop_the_select_shows_goes_out_again(self, clock):
+        hass = _Hass(source=SOLAR_ONLY)
+        rec = ForcedChargeRecord(_Store())
+        ca = fc.GenericChargeAdapter(hass, {
+            "battery_charge_select_entity": SOURCE,
+            "battery_charge_select_option": MAINS,
+            "forced_charge_record": rec, "battery_id": "b1"})
+        await ca.start_forced_charge(fc.ChargeCommand(
+            target_soc=50.0, max_power_w=2000.0, duration_minutes=60))
+        hass.refuse[(SOURCE, SOLAR_ONLY)] = 1
+        hass.shows_refused.add((SOURCE, SOLAR_ONLY))
+        st = await ca.stop_forced_charge()
+        assert st.status is fc.ChargeCommandStatus.FAILED
+        hass.put(SOURCE, MAINS)                         # the poll
+        hass.put(SOURCE, SOLAR_ONLY)                    # …or not yet
+        clock += 10
+        st = await ca.stop_forced_charge()
+        assert st.status is fc.ChargeCommandStatus.FAILED, "a refused stop read as done"
+        assert await rec.running(SOURCE, "b1")
+        clock += 61
+        st = await ca.stop_forced_charge()
+        assert st.status is fc.ChargeCommandStatus.IDLE
+        assert hass.sent(SOURCE).count(SOLAR_ONLY) == 2
+
+
 # ── a real Home Assistant ──────────────────────────────────────────────
 _real = pytest.mark.skipif(ha_plugin.SPEC is None,
                            reason="no Home Assistant test plugin installed; CI runs these")

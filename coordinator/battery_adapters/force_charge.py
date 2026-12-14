@@ -936,8 +936,9 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 return
             if await self.charge_record.others(entity, self._battery()):
                 return
-            self._sel_prior_sent = True
-            await self._put_select_back(entity, option, prior, options)
+            # (#1362) sent once means a call the select took
+            if await self._put_select_back(entity, option, prior, options) is None:
+                self._sel_prior_sent = True
         except Exception:  # noqa: BLE001 — the end has happened regardless
             _LOGGER.debug("old option not sent again", exc_info=True)
 
@@ -1345,6 +1346,11 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         if not shared and state == charge_option(self.hass, entity, option):
             if prior == state:           # (#1377) it showed the option before
                 return None
+            return await self._put_select_back(entity, option, prior, options)
+        if not shared and state == prior and self._stop_fails:
+            # (#1362) the last stop call failed: a cloud select can show the
+            # option of a call it refused, so this read is no proof — it
+            # goes out again (after the stop's wait) until a call is taken
             return await self._put_select_back(entity, option, prior, options)
         if not shared and state == prior:
             # (#1377) it reads the old option: SEM's write may still land
