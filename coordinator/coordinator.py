@@ -7246,6 +7246,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         int(float(getattr(ev_dev, "_current_setpoint", 0) or 0)),
                         float(_per_charger_cfg.get("ev_voltage")
                               or self.config.get("ev_voltage") or 230),
+                        # (#1494) the tick's rule: a charge known to run on
+                        # one phase reads 1 on a grid above 230 V, not 2
+                        one_phase=(getattr(self, "_phase_believed", None)
+                                   or {}).get(cid) == 1,
                     ))
                 _ps_entity, _ps_valid = validate_phase_switch_entity(
                     _per_charger_cfg.get("ev_phase_switch_entity"),

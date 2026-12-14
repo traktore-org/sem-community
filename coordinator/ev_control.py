@@ -1666,7 +1666,7 @@ class EVControlMixin:
             PhaseAutoPlanner, PhaseSwitchSequencer,
         )
         from .ev_phases import (
-            ONE_PHASE_CAR_CYCLES, ONE_PHASE_DRAW_TOLERANCE,
+            ONE_PHASE_CAR_CYCLES,
             PHASE_BELIEF_ABSENCE_S, PHASE_REST_SWITCHES_PER_DAY,
             PHASE_BELIEF_UNPLUG_S, PHASE_LEG_FLOW_W, PHASE_VALUES_STRIKES,
             active_phases, entity_bounds, estimate_active_phases,
@@ -1809,6 +1809,12 @@ class EVControlMixin:
                 self._phase_contradictions.pop(cid, None)
         self._phase_conn_memo[cid] = cp.connected
 
+        # (#1494) The current the charger ran on last cycle: an estimate
+        # needs the draw read at the amps it is divided by (below).
+        _offers = _phase_state(self, "_phase_offer_seen")
+        offer_before = _offers.get(cid)
+        _offers[cid] = int(setpoint_a or 0)
+
         # (#1407) Off sends nothing (#898), and a phase switch is a command
         # too: in Auto the 0 W an Off charger is offered asked for one phase,
         # and the switch went out while another system ran the box. With no
@@ -1873,19 +1879,33 @@ class EVControlMixin:
             self, entity, v1, v3)
         if set_to not in (1, 3):
             set_to = None
+        # (#1494) The draw is divided by the amps it was drawn at. The
+        # power is a median of the last three reads, so after SEM changes
+        # the current it still shows the old one for two cycles: 2300 W
+        # read against a new 6 A said two phases on a box set to one, and
+        # 16 A down to 6 A said three. So the estimate waits until the
+        # setpoint the charger runs on is this cycle's amps and stood the
+        # cycle before too. A charger that reports no setpoint (0) is read
+        # against the command, as before.
+        _setpoint = int(setpoint_a or 0)
+        if amps_for_estimate and _setpoint and (
+                int(amps_for_estimate) != _setpoint
+                or offer_before not in (None, _setpoint)):
+            amps_for_estimate = None
         est = None
         if amps_for_estimate and seq_idle:
+            # (#1412, #1494) The belief sizes the amps, so an ambiguous 2
+            # costs a charge: it reads from 5 % over nameplate, and one
+            # phase on a 245 V grid draws more than that. A charge known to
+            # run on one phase stays there while its draw fits one phase
+            # with tolerance — SEM believes one, or the charger's own
+            # setting reads one. Before, only SEM's belief counted: after a
+            # restart, or once a 2 was held, a box set to one phase read 2
+            # on every draw.
             est = estimate_active_phases(
-                cp.power_w, int(amps_for_estimate), voltage)
-            # (#1412) The belief now sizes the amps, so an ambiguous 2 costs
-            # a charge: it reads from 5 % over nameplate, and one phase on a
-            # 245 V grid draws more than that. A charge SEM believes on one
-            # phase stays there while its draw fits one phase with tolerance.
-            if (est == 2 and self._phase_believed.get(cid) == 1
-                    and float(cp.power_w or 0.0) <= (
-                        ONE_PHASE_DRAW_TOLERANCE
-                        * int(amps_for_estimate) * voltage)):
-                est = 1
+                cp.power_w, int(amps_for_estimate), voltage,
+                one_phase=(self._phase_believed.get(cid) == 1
+                           or set_to == 1))
             if est is not None:
                 self._phase_believed[cid] = est
                 # (#1475) a draw that says another count than the reading
@@ -1924,8 +1944,15 @@ class EVControlMixin:
         # Never while a switch is in flight: its settle says what SEM set.
         # The reading is no check of a switch SEM made before the belief
         # was dropped.
+        # (#1494) …and a 2 a draw left behind gives way to a charger set to
+        # one phase once the car rests. 2 is the draw's lower bound ("more
+        # than one"), no count a charger is set to: it priced the configured
+        # three, the phase guard read three, and the night return (it needs
+        # one phase) never came. A box set to one carries one; the next draw
+        # is measured again. A 3 stays: a box that did not take its setting.
         if (seq_idle and set_to is not None
-                and (believed is None or belief_read.get(cid))):
+                and (believed is None or belief_read.get(cid)
+                     or (believed == 2 and set_to == 1 and at_rest))):
             read = None if set_to == _cfg_phases else set_to
             if read is None and believed is not None:
                 self._phase_believed.pop(cid, None)
