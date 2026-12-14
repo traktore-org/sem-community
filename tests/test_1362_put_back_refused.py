@@ -76,6 +76,7 @@ class _Hass:
         self.lost: list[str] = []         # errors only HA's log saw
         self.refuse: dict = {}            # (entity, option) -> refusals left
         self.ignore: set = set()          # (entity, option) taken, not done
+        self.shows_refused: set = set()   # (entity, option) shown, then refused
         self.states = SimpleNamespace(get=self._states.get)
         self.services = SimpleNamespace(async_call=self._call)
 
@@ -92,6 +93,8 @@ class _Hass:
         self.calls.append((key, blocking))
         if self.refuse.get(key, 0) > 0:
             self.refuse[key] -= 1
+            if key in self.shows_refused:   # an optimistic cloud entity
+                self.put(data["entity_id"], data["option"])
             err = RateLimitError("ERR_SYSTEM_EXCEPTION (err=3, action=ctrlDevice)")
             if not blocking:
                 self.lost.append(f"Error executing service: {err}")
@@ -214,7 +217,7 @@ class TestTheWaits:
             if len(hass.sent()) > n:
                 sent_at.append(clock.t - start)
             clock += 10
-        gaps = [y - x for x, y in zip(sent_at, sent_at[1:])]
+        gaps = [y - x for x, y in zip(sent_at, sent_at[1:], strict=False)]
         assert gaps[:4] == [60, 120, 240, 480]
         assert max(gaps) == PUT_BACK_MAX_WAIT_S         # never given up …
         assert len(sent_at) < 20                        # … never every cycle
@@ -341,7 +344,7 @@ class TestTheChargeSource:
 
 # ── the grid charge's own put-backs (the same shape) ───────────────────
 class TestTheChargeStops:
-    async def test_a_refused_charge_select_stop_is_said_and_tried_again(self):
+    async def test_a_refused_charge_select_stop_is_said_and_tried_again(self, clock):
         hass = _Hass(source=SOLAR_ONLY)
         rec = ForcedChargeRecord(_Store())
         ca = fc.GenericChargeAdapter(hass, {
@@ -355,6 +358,11 @@ class TestTheChargeStops:
         st = await ca.stop_forced_charge()
         assert st.status is fc.ChargeCommandStatus.FAILED
         assert hass.lost == []
+        clock += 10                                     # the next cycle
+        st = await ca.stop_forced_charge()
+        assert st.status is fc.ChargeCommandStatus.FAILED
+        assert hass.sent(SOURCE).count(SOLAR_ONLY) == 1   # it waits a minute
+        clock += 60
         st = await ca.stop_forced_charge()
         assert st.status is fc.ChargeCommandStatus.IDLE
         assert hass.read(SOURCE) == SOLAR_ONLY
@@ -368,6 +376,115 @@ class TestTheChargeStops:
         hass.refuse[key] = 1
         st = await fc.GenericChargeAdapter(hass, cfg).stop_forced_charge()
         assert st.status is fc.ChargeCommandStatus.FAILED and hass.lost == []
+
+
+# ── review of the first build ──────────────────────────────────────────
+class TestTwoPacksAndTheSource:
+    async def test_the_source_waits_until_the_mode_reads_back(self, clock):
+        """Review HIGH: b1 set the charge source for the hold, b2 the mode.
+        b1 left first and put the source back to mains while b2's "SBU" was
+        refused: the hold mode with a mains source charges from the grid."""
+        hass, store = _Hass(source=MAINS), _Store()
+        rec = ForcedChargeRecord(store)
+        a = _adapter(hass, rec, "b1", guard=True)
+        b = _adapter(hass, rec, "b2", guard=True)
+        for _ in range(3):
+            await _both(a, b, _hold)
+            clock += 60
+        assert hass.read() == UTILITY and hass.read(SOURCE) == SOLAR_ONLY
+        clock += 2 * 3600
+        hass.refuse[(MODE, SBU)] = 1
+        for _ in range(3):
+            await _both(a, b, _normal)
+            assert not (hass.read() == UTILITY and hass.read(SOURCE) == MAINS), \
+                "the hold mode with a mains source: a grid charge at a dear hour"
+            clock += 30
+        for _ in range(6):
+            clock += 61
+            await _both(a, b, _normal)
+        assert hass.read() == SBU and hass.read(SOURCE) == MAINS
+        assert _running(store) == {}
+
+
+class TestARefusalTheSelectStillShows:
+    async def test_a_refused_put_back_shown_at_once_goes_out_again(self, clock):
+        """Review HIGH: a cloud entity may show the option of a call it
+        refused; its next poll shows the hold option again."""
+        hass, store = _Hass(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        hass.refuse[(MODE, SBU)] = 1
+        hass.shows_refused.add((MODE, SBU))
+        await actuate_battery(_normal(), a)
+        assert hass.read() == SBU                       # shown, not done
+        clock += 61
+        await actuate_battery(_normal(), a)
+        assert hass.sent().count(SBU) == 2, "a read of the refused option ended it"
+        assert _running(store)
+        clock += 61
+        await actuate_battery(_normal(), a)
+        assert _running(store) == {}
+
+
+class TestOffWaitsForTheRead:
+    async def test_off_keeps_sending_until_the_select_shows_it(self, clock):
+        hass, store = _Hass(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        hass.ignore.add((MODE, SBU))
+        off = BatteryDecision(battery_id="b1", intent=BatteryIntent.OFF)
+        for _ in range(4):
+            await actuate_battery(off, a)
+            clock += 70
+        assert hass.sent().count(SBU) >= 2
+        assert a.last_intent is not BatteryIntent.OFF
+        hass.ignore.clear()
+        clock += 300
+        await actuate_battery(off, a)
+        assert hass.read() == SBU
+
+
+class TestACloudNoIsNotARefusal:
+    async def test_two_cloud_errors_never_stop_holds_for_a_day(self, clock):
+        """Review MEDIUM: two rate-limit errors a minute apart counted as
+        the inverter refusing the hold: no hold for 24 h."""
+        hass, store = _Hass(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        hass.refuse[(MODE, UTILITY)] = 2
+        sent_at, start = [], clock.t
+        for _ in range(40):
+            n = len(hass.sent())
+            await actuate_battery(_hold(), a)
+            if len(hass.sent()) > n:
+                sent_at.append(clock.t - start)
+            clock += 10
+        assert a.hold_refused is False
+        assert hass.read() == UTILITY and a.hold_active is True
+        assert sent_at[:3] == [0, 60, 180]              # it waits, doubling
+
+    async def test_a_cloud_that_keeps_saying_no_stops_at_the_day_count(self, clock):
+        hass, store = _Hass(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        hass.refuse[(MODE, UTILITY)] = 999
+        for _ in range(int(12 * 3600 / 60)):
+            await actuate_battery(_hold(), a)
+            clock += 60
+        assert len(hass.sent()) <= MAX_WRITES_PER_DAY + 1
+        assert a.hold_refused is False
+
+    async def test_a_timeout_says_what_it_was(self, clock, monkeypatch):
+        from custom_components.solar_energy_management.utils import answered_call
+
+        async def _slow(domain, service, data, blocking=False, **kw):
+            raise TimeoutError()
+        hass = _Hass()
+        a = _adapter(hass, ForcedChargeRecord(_Store()))
+        monkeypatch.setattr(hass.services, "async_call", _slow)
+        await actuate_battery(_hold(), a)
+        assert "TimeoutError" in a.last_error
+        assert answered_call.ANSWER_TIMEOUT_S == 10.0
 
 
 # ── a real Home Assistant ──────────────────────────────────────────────
@@ -430,9 +547,10 @@ async def test_the_reporters_morning_in_a_real_home_assistant(sem_real_hass, mon
 
 
 @_real
-async def test_a_refused_switch_stop_in_a_real_home_assistant(sem_real_hass):
+async def test_a_refused_switch_stop_in_a_real_home_assistant(sem_real_hass, monkeypatch):
     from homeassistant.setup import async_setup_component
 
+    monkeypatch.setattr(fc.BatteryChargeAdapter, "STOP_RETRY_S", 0.0)
     hass, refusals = sem_real_hass, {"off": 1}
 
     async def _off(call):

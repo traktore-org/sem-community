@@ -58,6 +58,11 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
     forced_ops,
 )
 from ._coordinator_source import coordinator_source
+from custom_components.solar_energy_management.coordinator.battery_adapters import (
+    force_charge as _fc_mod,
+)
+
+_fc_time = _fc_mod.time
 
 TARGET = "number.soc_upper_limit"
 SWITCH = "switch.force_charge"
@@ -256,19 +261,27 @@ class TestOffStopsTheCharge:
     @pytest.mark.parametrize("kind,strategy", [
         ("generic", False), ("generic", True), ("goodwe", False)])
     async def test_a_stop_that_fails_records_no_off_and_is_tried_again(
-            self, kind, strategy):
+            self, kind, strategy, monkeypatch):
         make, actuator, on, off = _KINDS[kind]
         life = _life()
         extra = {"battery_strategy_control_entity": STRATEGY} if strategy else {}
         adapter = make(life, **extra)
         await actuate_battery(_charge_decision(), adapter)
         life.hass.raise_on = _RAISE[actuator]
+        clock = [5000.0]
+        monkeypatch.setattr(_fc_time, "monotonic", lambda: clock[0])
         await _cycle(adapter, mode="off")
         assert adapter.last_intent is not BatteryIntent.OFF
         assert "stop_forced_charge failed" in adapter.last_error
         assert life.hass.read(actuator) == on
         assert _on_disk(life) == {actuator: ["b1"]}     # kept until it lands
         life.hass.raise_on = None
+        # (#1362) a stop whose call failed waits a minute before the next
+        # try: a cloud that rate-limits is not asked on every cycle
+        await _cycle(adapter, mode="off")
+        assert life.hass.read(actuator) == on
+        assert "stop_forced_charge failed" in adapter.last_error
+        clock[0] += 61
         await _cycle(adapter, mode="off")
         assert life.hass.read(actuator) == off
         assert adapter.last_intent is BatteryIntent.OFF

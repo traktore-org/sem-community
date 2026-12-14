@@ -142,5 +142,10 @@ async def test_a_restart_mid_hold_in_a_real_home_assistant(sem_real_hass):
     b = _adapter(hass, store)                      # the next lifetime
     await b.async_adopt_hold()
     await _cycle(hass, b, NORMAL)
+    # (#1362) the source waits until the mode reads back: the hold mode
+    # with a mains source charges from the grid. A template select shows
+    # its write a moment later, so the source goes on the next cycle.
+    assert hass.states.get(SOURCE).state == "Only solar"
+    await _cycle(hass, b, NORMAL)
     assert hass.states.get(MODE).state == "SBU"
     assert hass.states.get(SOURCE).state == "Solar and mains"

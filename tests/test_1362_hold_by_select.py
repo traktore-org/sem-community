@@ -267,6 +267,8 @@ class TestHold:
         # (#1362, 14.12) a write that raised may still land (a timeout): the
         # record keeps SEM's name, so a late landing is put back. The read
         # that shows the old option, after the one re-send, ends it.
+        # A cloud's "no" is not the inverter refusing the hold: it is tried
+        # again (after a wait the fixture sets to 0) and never refused.
         hass, store = _Hass(), _Store()
         hass.raise_on = True
         a = _adapter(hass, store)
@@ -275,8 +277,10 @@ class TestHold:
         assert json.loads(store.raw)["running"] != {}
         for _ in range(3):
             await actuate_battery(_limit(0.0), a)
-        assert a.hold_refused is True
+        assert a.hold_refused is False
         hass.raise_on = False
+        await actuate_battery(_limit(0.0), a)
+        assert hass.read() == UTILITY and a.hold_active is True
         await actuate_battery(_normal(), a)
         assert json.loads(store.raw)["running"] == {}
         assert hass.read() == SBU
