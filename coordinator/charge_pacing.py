@@ -39,10 +39,16 @@ PACING_REFUSE_AFTER_CYCLES = 3
 #: put-back rule). It is never given up.
 PACING_PUT_BACK_RETRY_S = 60.0
 PACING_PUT_BACK_RETRY_MAX_S = 900.0
-#: (#1497) An old charge-limit entity missing from Home Assistant this long
-#: is taken as removed. Shorter, and one not loaded yet after a restart
-#: would be let go with its cap still on.
+#: (#1497) An old charge-limit entity that cannot be read this long is let
+#: go: its integration was removed, no longer loads, or its device is gone.
+#: Shorter, and one still loading after a restart would be let go with its
+#: cap still on.
 PACING_OLD_GONE_AFTER_S = 900.0
+#: (#1497, review) After a refused put-back, a register that has read a
+#: value other than SEM's cap this long holds the put-back (it landed late)
+#: or the user's own value. Shorter, and a cloud entity that shows a refused
+#: write until its next poll would end it (the #1362 rule, ``AWAY_FOR_S``).
+PACING_PUT_BACK_SEEN_S = 900.0
 
 #: (#820) The margin the solved pace is opened by, in percent. The solver
 #: finds the SMALLEST constant cap that lands the pack full in the last
@@ -434,8 +440,10 @@ class ChargePacingWriter:
         self._put_back_refusals: int = 0
         self._put_back_retry_at: float | None = None
         self.put_back_refused: str | None = None
-        #: (#1497) since when the old entity is missing from Home Assistant
-        self._old_missing_since: float | None = None
+        #: (#1497) since when the old entity cannot be read, and since when
+        #: the register reads away from SEM's cap after a refused put-back
+        self._old_unreadable_since: float | None = None
+        self._put_back_seen_since: float | None = None
         self._clock = time.monotonic
         self._store = store
         #: nothing to adopt when nothing was persisted
@@ -463,7 +471,8 @@ class ChargePacingWriter:
         self._put_back_refusals = 0
         self._put_back_retry_at = None
         self.put_back_refused = None
-        self._old_missing_since = None
+        self._old_unreadable_since = None
+        self._put_back_seen_since = None
 
     async def apply(self, hass, entity_id: str, cap_w, *,
                     observer: bool, yielded: bool = False,
@@ -538,8 +547,11 @@ class ChargePacingWriter:
             return "idle"
         if observer:
             return "observer"
-        # (#1497) a cap is wanted again: no put-back is owed any more
-        self._end_put_back_wait()
+        # (#1497) A cap is wanted again: no put-back is owed now. The wait
+        # before the next try stays (review): it is about a device that
+        # says no, and a cap that comes and goes must not send a new
+        # put-back, each up to a minute long, every time it goes.
+        self._put_back_seen_since = None
         prepared = _fit(hass, entity_id, float(cap_w), ceiling=True)
         if prepared is None:
             # Not a power register SEM can scale to (or unreadable): the
@@ -663,26 +675,25 @@ class ChargePacingWriter:
             self._release_state()
             return "idle"
         prepared = _fit(hass, entity_id, max(candidates))
-        missing = old and hass.states.get(entity_id) is None
-        if not missing:
-            self._old_missing_since = None
         if prepared is None:
-            if missing:
-                # (#1497) The old entity is not in Home Assistant at all.
-                # After a restart it may only be loading, so it is waited
-                # for. Once it stays away, it was removed or renamed, and
-                # waiting would keep the new entity from pacing for good.
-                # Said, then let go.
+            if old:
+                # (#1497) The old entity cannot be read. After a restart it
+                # may only be loading, so it is waited for. One that stays
+                # unreadable was removed, no longer loads (Home Assistant
+                # then shows it "unavailable", not missing — review), or
+                # its device is gone. Waiting longer would keep the new
+                # entity from pacing for good. Said, then let go.
                 now = self._clock()
-                if self._old_missing_since is None:
-                    self._old_missing_since = now
-                if now - self._old_missing_since < PACING_OLD_GONE_AFTER_S:
+                if self._old_unreadable_since is None:
+                    self._old_unreadable_since = now
+                if now - self._old_unreadable_since < PACING_OLD_GONE_AFTER_S:
                     return "limit_unreadable"
                 _LOGGER.warning(
-                    "charge pacing: %s is no longer in Home Assistant, so "
-                    "its charge limit was not put back to %.0f W. If that "
-                    "battery still charges slowly, set the limit by hand.",
-                    entity_id, max(candidates))
+                    "charge pacing: %s, which SEM no longer paces, could not "
+                    "be read for %.0f min, so its charge limit was not put "
+                    "back to %.0f W. If that battery still charges slowly, "
+                    "set the limit by hand.", entity_id,
+                    PACING_OLD_GONE_AFTER_S / 60.0, max(candidates))
                 self._release_state()
                 await self._forget()
                 return "idle"
@@ -690,10 +701,21 @@ class ChargePacingWriter:
             # engaged so the next cycle tries the release again and unload
             # still knows a cap is held (#820 review).
             return "limit_unreadable"
+        self._old_unreadable_since = None
+        native, watts = prepared
+        if self._put_back_refusals and self._put_back_seen(hass, entity_id,
+                                                           watts):
+            _LOGGER.info(
+                "charge pacing: %s has read %.0f W, not SEM's cap, for %.0f "
+                "min — the put-back is done", entity_id,
+                _read_watts(hass, entity_id) or 0.0,
+                PACING_PUT_BACK_SEEN_S / 60.0)
+            self._release_state()
+            await self._forget()
+            return "restored"
         if (self._put_back_retry_at is not None
                 and self._clock() < self._put_back_retry_at):
             return "release_refused"
-        native, watts = prepared
         try:
             # The longer wait: a slow Modbus write is cancelled by a wait
             # cut short (#1495), and the setting can be any brand's.
@@ -712,6 +734,29 @@ class ChargePacingWriter:
                 "charge pacing: %s took the put-back to %.0f W after %d "
                 "refusal(s)", entity_id, watts, refusals)
         return "restored"
+
+    def _put_back_seen(self, hass, entity_id: str, watts: float) -> bool:
+        """(#1497, review) After a refused put-back: has the register read
+        the put-back value, or anything away from SEM's cap, for
+        ``PACING_PUT_BACK_SEEN_S``? Then the put-back landed late or the
+        user set the limit by hand. Without this, a register already at the
+        value stayed "refused" for good, and a moved setting never let the
+        new entity pace. A read of SEM's cap starts the time again."""
+        register_w = _read_watts(hass, entity_id)
+        if register_w is None:
+            return False
+        step_w = _step_w(hass, entity_id)
+        cap = (self._accepted_w if self._accepted_w is not None
+               else self.last_written_w)
+        at_put_back = abs(register_w - watts) <= max(step_w, 1.0)
+        off_cap = cap is not None and abs(register_w - cap) > max(step_w, 100.0)
+        now = self._clock()
+        if not (at_put_back or off_cap):
+            self._put_back_seen_since = None
+            return False
+        if self._put_back_seen_since is None:
+            self._put_back_seen_since = now
+        return now - self._put_back_seen_since >= PACING_PUT_BACK_SEEN_S
 
     def _put_back_failed(self, entity_id: str, watts: float, err) -> None:
         """(#1497) The put-back was refused, or its answer did not come in
