@@ -48,7 +48,7 @@ OBSERVER_KEY = "export_guard"
 #: the guard waits for its answer (``export_write_running``).
 EXPORT_INLINE_WAIT_S = 5.0
 #: (#1496) The longest an export write may take, answer and all. A write
-#: with no timeout of its own (Deye's checked write) must not hold the guard
+#: with no timeout of its own (a checked select write) must not hold the guard
 #: for good; a saved put-back after a restart can be several slow writes.
 EXPORT_WRITE_MAX_S = 300.0
 
