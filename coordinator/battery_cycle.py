@@ -11,6 +11,7 @@ Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from ..utils.helpers import solar_share_pct
@@ -280,6 +281,29 @@ class BatteryCycleMixin:
         # battery removed. PRESENT and UNKNOWN run exactly as before.
         if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
             self._last_battery_decisions = {}
+            # (#1498) A cut saved before the battery went away is still put
+            # back; before, the release was never sent and the store stayed
+            # "engaged". No NEW cut: an adapter cached by the first refresh
+            # (built before the module answer) is not SEM's to cut with, so
+            # the cut is refused, not shown as made (#923).
+            _fs = getattr(self, "_cycle_fleet_state", None)
+            _cmd = getattr(_fs, "export_command", None)
+            try:
+                from .export_guard import LIMIT_EXPORT
+                _guard = getattr(self, "_export_guard", None)
+                if getattr(_cmd, "intent", None) == LIMIT_EXPORT:
+                    if _guard is not None:
+                        _guard.report_refused("no battery module — SEM cuts no export")
+                else:
+                    await self._apply_export_decision(SimpleNamespace(
+                        export_command=_cmd,
+                        export_guard_enabled=bool(
+                            getattr(_fs, "export_guard_enabled", False))))
+            except Exception:  # noqa: BLE001 — never costs a cycle
+                _c._LOGGER.warning("Export guard FAILED this cycle (#955)",
+                                   exc_info=True)
+            finally:
+                self._publish_export_guard_state()
             return
         from .actuate_battery import actuate_battery
         from .battery_adapters import adapter_for, auto_brand
@@ -832,6 +856,9 @@ class BatteryCycleMixin:
                         and auto_brand(self.hass, _pbc) is not None):
                     _rebuilt = adapter_for(self.hass, _pbc)
                     if type(_rebuilt).__name__ != "GenericBatteryAdapter":
+                        # (#1498) a cut the generic one holds is saved
+                        # first, not dropped with it
+                        self._keep_export_cut_of(battery_id, adapter)
                         adapter = _rebuilt
                         if hasattr(adapter, "_orphan_guard"):
                             if not hasattr(self, "_battery_orphan_guard"):

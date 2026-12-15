@@ -90,6 +90,14 @@ class ExportGuard:
         #: not drop it (the first cut still stands).
         self._release_owed: bool = False
 
+    @property
+    def release_in_flight(self) -> bool:
+        """(#1498) This cycle's update sent a release that has not been
+        answered yet. The guard reads "idle" then, but the cut is still on
+        the inverter: a saved old value must be kept until the release
+        lands, not dropped."""
+        return self._emitted == RELEASE_EXPORT
+
     def _snapshot(self) -> tuple:
         return (self.state, self._applied, self._closed_since,
                 self._open_since, self._refusals, self.repair_wanted,

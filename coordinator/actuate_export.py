@@ -126,6 +126,90 @@ async def actuate_export(decision: "ExportDecision",
     return None
 
 
+async def replay_saved_cuts(hass, pending: dict) -> list:
+    """(#1498) Send each saved put-back that no adapter holds, as saved.
+
+    The saved recipe IS the release: it is what the adapter that made the
+    cut would send (the removal path replays it the same way). A put-back
+    that lands leaves ``pending``; one that is refused stays, so it goes
+    out again. Returns one line per refusal."""
+    from ..utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
+    failed: list = []
+    for bid, rec in list((pending or {}).items()):
+        try:
+            # the longer wait: a slow inverter's write is cancelled by a
+            # wait cut short (#1495)
+            await async_call_answered(
+                hass, rec["domain"], rec["service"], dict(rec.get("data") or {}),
+                timeout_s=SLOW_ANSWER_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 — a refusal is a state
+            failed.append(f"{bid}: {str(exc) or type(exc).__name__}")
+            continue
+        pending.pop(bid, None)
+        _LOGGER.info("export guard: saved export limit put back on %s via %s.%s",
+                     bid, rec["domain"], rec["service"])
+    return failed
+
+
+class SavedCutRelease:
+    """(#1498) The release of a cut that lives in a saved put-back.
+
+    A cut made before a restart through a battery that is gone, or whose
+    adapter cannot send its put-back, is held by no adapter. The release
+    used to go to any adapter with export control, and that one wrote its
+    own "no cap" over a limit SEM never cut there. Now the saved put-backs
+    are sent as saved, and the picked adapter is asked only if it holds a
+    cut of its own (#908: hand back only what SEM took). In observer mode
+    or while SEM yields ``actuate_export`` calls no verb of it; the observer
+    row shows the saved put-back."""
+
+    def __init__(self, hass, pending: dict, adapter) -> None:
+        self._hass = hass
+        self._pending = pending
+        self._adapter = adapter
+
+    def _holder(self):
+        try:
+            if self._adapter is not None and self._adapter.holds_export_cut():
+                return self._adapter
+        except Exception:  # noqa: BLE001 — a brand that cannot answer holds nothing
+            pass
+        return None
+
+    async def command_limit_export(self, watts: float) -> None:
+        raise NotImplementedError("a saved put-back only releases")
+
+    async def command_release_export(self) -> None:
+        # The holder first, the saved put-backs last: a saved value is the
+        # older one, and on one inverter the last write is what stays.
+        failed: list = []
+        holder_exc = None
+        holder = self._holder()
+        if holder is not None:
+            try:
+                await holder.command_release_export()
+            except Exception as exc:  # noqa: BLE001 — the saved ones still go out
+                holder_exc = exc
+        failed += await replay_saved_cuts(self._hass, self._pending)
+        if holder_exc is not None and not failed:
+            raise holder_exc
+        if holder_exc is not None:
+            failed.insert(0, str(holder_exc) or type(holder_exc).__name__)
+        if failed:
+            raise RuntimeError("saved export limit not put back: " + "; ".join(failed))
+
+    def export_dry_run(self, intent, watts: float) -> dict:
+        """The saved put-back the release WOULD send (observer row)."""
+        if intent is ExportIntent.RELEASE:
+            for rec in (self._pending or {}).values():
+                return {"service": f"{rec['domain']}.{rec['service']}",
+                        "data": dict(rec.get("data") or {}), "why": None}
+        if self._adapter is None:
+            return {"service": None, "data": None,
+                    "why": "no adapter can write the export limit on this install"}
+        return self._adapter.export_dry_run(intent, watts)
+
+
 def _publish_standing(controller, standing: str) -> None:
     """(#764) Keep the cut on the observer ROSTER while it is being held.
 
