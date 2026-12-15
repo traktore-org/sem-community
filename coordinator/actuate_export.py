@@ -47,6 +47,10 @@ OBSERVER_KEY = "export_guard"
 #: was controlled meanwhile. A write still out after this goes on alone, and
 #: the guard waits for its answer (``export_write_running``).
 EXPORT_INLINE_WAIT_S = 5.0
+#: (#1496) The longest an export write may take, answer and all. A write
+#: with no timeout of its own (Deye's checked write) must not hold the guard
+#: for good; a saved put-back after a restart can be several slow writes.
+EXPORT_WRITE_MAX_S = 300.0
 
 
 def export_write_running(coord) -> bool:
@@ -62,13 +66,15 @@ def export_write_running(coord) -> bool:
     return False
 
 
-def _said_late(started: float):
+def _said_late(started: float, late: dict):
     def _done(task) -> None:
         if task.cancelled():
             _LOGGER.warning("export guard: the export write was cancelled "
                             "before its answer came")
             return
-        exc = task.exception()
+        exc = task.exception()            # read here, so never "not retrieved"
+        if not late["late"]:
+            return                        # the cycle took the answer itself
         if exc is not None:
             _LOGGER.warning("export guard FAILED handling a late answer "
                             "(#955): %s", exc, exc_info=exc)
@@ -82,16 +88,21 @@ async def run_export_write(coord, coro) -> None:
     """(#1496) Run ``coro`` (the write and its answer handling) for at most
     ``EXPORT_INLINE_WAIT_S`` inside the cycle; a write still out then goes
     on as its own task. Not cancelled: a wait cut short cancels a slow
-    Modbus write (#1495). A bug inside it is raised here, as before, when
-    it ends in time."""
+    Modbus write (#1495). Known to ``export_write_running`` from the start,
+    so a teardown or a cancelled cycle in those seconds still waits for it.
+    A bug inside it is raised here, as before, when it ends in time."""
     started = time.monotonic()
+    late = {"late": False}
     task = asyncio.get_running_loop().create_task(coro)
+    coord._export_write = task
+    task.add_done_callback(_said_late(started, late))
     done, _ = await asyncio.wait({task}, timeout=EXPORT_INLINE_WAIT_S)
     if task in done:
+        if getattr(coord, "_export_write", None) is task:
+            coord._export_write = None
         task.result()
         return
-    coord._export_write = task
-    task.add_done_callback(_said_late(started))
+    late["late"] = True
     _LOGGER.info("export guard: no answer to the export write after %.0f s — "
                  "control goes on, the guard waits for it",
                  EXPORT_INLINE_WAIT_S)
@@ -99,8 +110,9 @@ async def run_export_write(coord, coro) -> None:
 
 async def settle_export_write(coord, timeout_s: float = 70.0) -> None:
     """(#1496) Teardown: let a write that is still out answer first, so a
-    release does not cross it and a reload saves what it did. Bounded: the
-    write's own wait is at most 60 s. Never raises."""
+    release does not cross it and a reload saves what it did. Bounded by
+    ``timeout_s``, not by the write (``EXPORT_WRITE_MAX_S``): a teardown
+    must finish. Never raises."""
     task = getattr(coord, "_export_write", None)
     if task is None or task.done():
         return

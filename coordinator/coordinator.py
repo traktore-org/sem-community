@@ -13244,16 +13244,42 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # no longer holds all control for up to a minute. Run on its own once
         # it outlasts that wait, it reads nothing of a later cycle.
         async def _write_and_answer() -> None:
-            refused = await actuate_export(
-                decision, _adapter,
-                observer=self._observer_mode,
-                controller=getattr(self, "_surplus_controller", None),
-                # (#764) the roster is swept every cycle; a held cut has to keep
-                # saying so or it is retired while it is still being held.
-                standing=getattr(guard, "state", None),
-                withheld=_rows,
-                # (#1460) the inverter's yield, as on the battery path
-                yielded=_yielded)
+            import asyncio as _asyncio
+            from .actuate_export import EXPORT_WRITE_MAX_S, ExportRefusal
+            _hooked = None
+            _persist_first = getattr(self, "_export_guard_persist", None)
+            if (decision.intent is ExportIntent.LIMIT and _adapter is not None
+                    and not self._observer_mode and not _yielded
+                    and callable(_persist_first)):
+                # (#1496) the store learns of the cut before it leaves: a
+                # restart while the write waits runs no unload
+                async def _save_first() -> None:
+                    await _persist_first(True, unconfirmed=True)
+                try:
+                    _adapter._export_before_send = _save_first
+                    _hooked = _adapter
+                except Exception:  # noqa: BLE001 — an adapter that takes no hook
+                    _hooked = None
+            try:
+                # (#1496) bounded: a write with no timeout of its own must
+                # not hold the guard for good
+                refused = await _asyncio.wait_for(actuate_export(
+                    decision, _adapter,
+                    observer=self._observer_mode,
+                    controller=getattr(self, "_surplus_controller", None),
+                    # (#764) the roster is swept every cycle; a held cut has to keep
+                    # saying so or it is retired while it is still being held.
+                    standing=getattr(guard, "state", None),
+                    withheld=_rows,
+                    # (#1460) the inverter's yield, as on the battery path
+                    yielded=_yielded), EXPORT_WRITE_MAX_S)
+            except TimeoutError:
+                refused = ExportRefusal(
+                    f"export control failed: no answer in {EXPORT_WRITE_MAX_S:.0f} s",
+                    sent=True)
+            finally:
+                if _hooked is not None:
+                    _hooked._export_before_send = None
             self._export_withheld = _rows
             if (_yielded and not self._observer_mode and guard is not None
                     and decision.intent is not ExportIntent.NONE):
@@ -13351,7 +13377,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if export_write_running(self):
             # (#1496) the last write has no answer yet: the guard stays as
             # it was, so the answer meets the command that was sent
-            from .export_guard import ExportCommand
+            from .export_guard import LIMIT_EXPORT, ExportCommand
+            if getattr(self._export_guard, "_emitted", None) == LIMIT_EXPORT:
+                # CAUSE: this guard emitted the cut (``_emitted``) and its
+                # write has not answered yet (``export_write_running``)
+                self._export_guard.reason = ("export cut sent — waiting for "
+                                             "the inverter to answer")
             self._export_command = ExportCommand(None, 0.0, self._export_guard.reason)
             return
         enabled = bool(self.config.get("export_guard_enabled", False))

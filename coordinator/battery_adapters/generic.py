@@ -497,6 +497,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         # out when the price comes back. It waits for the answer, so a "no"
         # reaches the guard and the cut does not read as held.
         self._last_export_intent = ExportIntent.LIMIT
+        await self._export_cut_leaves()
         await async_call_answered(
             self._hass, "number", "set_value", {"entity_id": ent, "value": w})
         self._last_export_limit_w = w

@@ -236,6 +236,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # ``_last_export_limit_w``, set only once the write was taken.
         self._last_export_intent = ExportIntent.LIMIT
         self._export_cut_sent_w = w          # (#1496) what the read may echo
+        await self._export_cut_leaves()
         if w <= 0.0:
             await async_call_answered(
                 self._hass, "huawei_solar", "set_zero_power_grid_connection",
@@ -439,6 +440,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         if recipe is None or getattr(self, "_export_prior_mode", None) is None \
                 and not getattr(self, "_adopted_recipe", None):
             mode, nums = self._read_export_prior()
+            if mode and self._echoes_own_cut(mode, nums):
+                mode = ""         # (#1496) SEM's own cut read back
             recipe = self._recipe_for_prior(device_id, mode, nums)
         return {"service": f"{recipe['domain']}.{recipe['service']}",
                 "data": dict(recipe["data"]), "why": None}

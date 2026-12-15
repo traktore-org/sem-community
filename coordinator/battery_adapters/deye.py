@@ -492,6 +492,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         # when the price comes back (the release writes only when the select
         # no longer reads the old mode).
         self._last_export_intent = ExportIntent.LIMIT
+        await self._export_cut_leaves()
         if not await self._write_and_verify(ent, target, "select"):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0

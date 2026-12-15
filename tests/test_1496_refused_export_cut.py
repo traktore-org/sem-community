@@ -475,3 +475,66 @@ async def test_a_refused_cut_in_a_real_home_assistant(sem_real_hass):
     await hass.async_block_till_done()
     assert float(hass.states.get(LIMIT).state) == 11000.0
     assert not a.holds_export_cut()
+
+
+# ── review: the store, the first seconds, a write with no timeout ────────
+@pytest.mark.asyncio
+class TestReview:
+    async def _slow_cut(self, monkeypatch, store=None, wait=0.05):
+        monkeypatch.setattr(ae, "EXPORT_INLINE_WAIT_S", wait)
+        hass = _Hass()
+        gate = asyncio.Event()
+        plain = hass._call
+
+        async def _slow(domain, service, data, blocking=False, **kw):
+            if data.get("value") == 0.0:
+                await gate.wait()
+            return await plain(domain, service, data, blocking=blocking, **kw)
+        hass.services.async_call = _slow
+        fake, gen = _live(hass, store)
+        return hass, fake, gen, gate
+
+    async def test_the_store_knows_the_cut_before_its_answer(self, monkeypatch):
+        """A restart while the write waits runs no unload: the store is all
+        the next lifetime has."""
+        store = _Store()
+        hass, fake, gen, gate = await self._slow_cut(monkeypatch, store)
+        await _closed_until_cut(fake)
+        assert ae.export_write_running(fake)
+        assert store.rec["engaged"] is True and store.rec["unconfirmed"] is True
+        assert store.rec["recipes"]["b1"]["data"]["value"] == 11000.0
+        await _cycle(fake, CLOSED, 3000.0, ENGAGE + 20)    # the next tick
+        fake._publish_export_guard_state()
+        gate.set()
+        assert "waiting" in fake._export_guard_state["reason"]
+        await asyncio.sleep(0.05)
+        assert store.rec["engaged"] is True and "unconfirmed" not in store.rec
+        assert fake._export_guard.state == "engaged"
+
+    async def test_a_disable_in_the_first_seconds_waits_too(self, monkeypatch):
+        hass, fake, gen, gate = await self._slow_cut(monkeypatch, wait=30.0)
+        cycle = asyncio.ensure_future(_closed_until_cut(fake))
+        await asyncio.sleep(0.05)
+        assert ae.export_write_running(fake), "a write in its first seconds is unknown"
+        asyncio.get_running_loop().call_later(0.1, gate.set)
+        said = await fake.async_release_export_guard(reason="disabled")
+        await cycle
+        assert hass.values() == [0.0, 11000.0], "the release crossed the cut"
+        assert hass.read() == "11000.0" and "released" in said
+
+    async def test_a_write_with_no_timeout_does_not_hold_the_guard(self, monkeypatch):
+        monkeypatch.setattr(ae, "EXPORT_WRITE_MAX_S", 0.1)
+        hass, fake, gen, gate = await self._slow_cut(monkeypatch)
+        await _closed_until_cut(fake)
+        await asyncio.sleep(0.2)                   # the gate never opens
+        assert not ae.export_write_running(fake)
+        g = fake._export_guard
+        assert g.state == "refused" and "no answer" in g.reason
+        assert g._release_owed is True
+
+    async def test_the_huawei_dry_run_does_not_show_sems_own_cut(self):
+        a, mode, calls = TestTheHuaweiOldMode()._a()
+        await a.command_limit_export(0.0)          # unread
+        mode["now"] = "Zero Power"
+        row = a.export_dry_run(ExportIntent.RELEASE, 0.0)
+        assert row["service"] == "huawei_solar.set_maximum_feed_grid_power_percent"
