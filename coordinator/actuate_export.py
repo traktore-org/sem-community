@@ -96,7 +96,11 @@ async def run_export_write(coord, coro) -> None:
     task = asyncio.get_running_loop().create_task(coro)
     coord._export_write = task
     task.add_done_callback(_said_late(started, late))
-    done, _ = await asyncio.wait({task}, timeout=EXPORT_INLINE_WAIT_S)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=EXPORT_INLINE_WAIT_S)
+    except BaseException:
+        late["late"] = True              # the cycle was cancelled: it goes on alone
+        raise
     if task in done:
         if getattr(coord, "_export_write", None) is task:
             coord._export_write = None

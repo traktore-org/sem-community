@@ -538,3 +538,17 @@ class TestReview:
         mode["now"] = "Zero Power"
         row = a.export_dry_run(ExportIntent.RELEASE, 0.0)
         assert row["service"] == "huawei_solar.set_maximum_feed_grid_power_percent"
+
+    async def test_the_hook_is_cleared_and_skipped_where_nothing_is_written(self):
+        store = _Store()
+        hass = _Hass()
+        fake, gen = _live(hass, store)
+        hass.refuse = 1
+        await _closed_until_cut(fake)
+        assert gen._export_before_send is None, "the save hook outlived its cut"
+        # observer mode: nothing is written, so nothing is saved first
+        hass2, store2 = _Hass(), _Store()
+        fake2, gen2 = _live(hass2, store2)
+        fake2._observer_mode = True
+        await _closed_until_cut(fake2)
+        assert hass2.calls == [] and store2.saved == []
