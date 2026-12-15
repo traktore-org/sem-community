@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A refused export cut now reads "refused", not "engaged"** (#1496). A slow inverter no longer pauses control, and a late cut is undone.
 - 🐛 **SEM sends the battery's old charge power again when the inverter refuses it** (#1497), so the battery no longer stays capped after pacing.
 - 🐛 **After a restart, SEM puts the old export limit back on the right inverter** (#1498), not a "no limit" on another one.
 - 🐛 **SEM sends the old export limit again when the inverter refuses it** (#1495), so export no longer stays at 0 W.
