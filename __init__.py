@@ -4075,14 +4075,25 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
 
     # (#955) the export cut, replayed from the recipes unload stashed — no
     # coordinator, no adapters exist any more; the recipe is the release.
+    # (#1495) It waits for the answer: without it a "no" reached only Home
+    # Assistant's log, and this said "released" over a limit still cut.
+    from .utils.answered_call import (
+        ANSWER_TIMEOUT_S, SLOW_ANSWER_TIMEOUT_S, async_call_answered,
+    )
     for _bid, _rec in (_PENDING_EXPORT_RELEASE.pop(entry.entry_id, None) or {}).items():
         try:
-            await hass.services.async_call(_rec["domain"], _rec["service"],
-                                           dict(_rec.get("data") or {}), blocking=False)
+            await async_call_answered(
+                hass, _rec["domain"], _rec["service"], dict(_rec.get("data") or {}),
+                timeout_s=(SLOW_ANSWER_TIMEOUT_S if _rec["domain"] == "huawei_solar"
+                           else ANSWER_TIMEOUT_S))
             _LOGGER.info("SEM removed: export cut released on %s via %s.%s",
                          _bid, _rec["domain"], _rec["service"])
         except Exception as e:  # noqa: BLE001 — a removal always completes
-            _LOGGER.warning("SEM removed: export cut release failed on %s: %s", _bid, e)
+            _LOGGER.warning(
+                "SEM removed: the export limit on %s was NOT put back (%s). "
+                "It stays at SEM's cut. Set it back by hand: %s.%s %s",
+                _bid, str(e) or type(e).__name__, _rec.get("domain"),
+                _rec.get("service"), dict(_rec.get("data") or {}))
 
     held = _PENDING_PACING_RESTORE.pop(entry.entry_id, None)
     if held:

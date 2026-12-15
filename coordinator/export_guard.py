@@ -20,6 +20,8 @@ Three rules, each load-bearing:
   raises, a read-back that disagrees: the guard says so, holds, and asks for
   a Repair after three — it never idles silently (class 86: silence reads
   as health).
+* **A refused release is owed.** (#1495) SEM's cut still stands, so the old
+  limit goes out again after a wait, never dropped.
 
 Pure: the coordinator feeds a monotonic ``now`` and the measured export.
 """
@@ -34,6 +36,10 @@ ENGAGE_HOLD_S: float = 120.0
 RELEASE_HOLD_S: float = 300.0
 EXPORT_EPS_W: float = 50.0        # "export pinned at ~0" — same as the probe's
 REFUSALS_FOR_REPAIR: int = 3
+#: (#1495) A release that was refused goes out again after this wait,
+#: doubling each time up to ``RELEASE_RETRY_MAX_S`` (the #1362 put-back rule).
+RELEASE_RETRY_S: float = 60.0
+RELEASE_RETRY_MAX_S: float = 900.0
 
 LIMIT_EXPORT = "limit_export"
 RELEASE_EXPORT = "release_export"
@@ -71,10 +77,20 @@ class ExportGuard:
         #: (#1479) The guard's state before this cycle's ``update``, kept
         #: while that update emitted a write, for ``command_withheld``.
         self._before_write: Optional[tuple] = None
+        #: (#1495) The intent this cycle's ``update`` emitted, so a refusal
+        #: knows whether the cut or its release was refused, and the clock
+        #: of that update.
+        self._emitted: Optional[str] = None
+        self._now: float = 0.0
+        #: (#1495) A refused release: when it goes out again, and how many
+        #: releases in a row were refused.
+        self._release_retry_at: Optional[float] = None
+        self._release_refusals: int = 0
 
     def _snapshot(self) -> tuple:
         return (self.state, self._applied, self._closed_since,
-                self._open_since, self._refusals, self.repair_wanted)
+                self._open_since, self._refusals, self.repair_wanted,
+                self._release_retry_at, self._release_refusals)
 
     def command_withheld(self) -> None:
         """(#1479) This cycle's cut or release was not written: SEM yields to
@@ -83,19 +99,47 @@ class ExportGuard:
         a cut it never made: no cut once the yield ended, and later a
         release of it (#908: hand back only what you took)."""
         before, self._before_write = self._before_write, None
+        self._emitted = None          # (#1495) not sent: neither taken nor refused
         if before is None:
             return
         (self.state, self._applied, self._closed_since,
-         self._open_since, self._refusals, self.repair_wanted) = before
+         self._open_since, self._refusals, self.repair_wanted,
+         self._release_retry_at, self._release_refusals) = before
         self.reason = "export command withheld — another party steers"
 
     def report_refused(self, why: str) -> None:
         """The adapter could not (or may not) apply the cut. Sticky until the
-        meter has been OPEN for the release hold; three in a row want a Repair."""
+        meter has been OPEN for the release hold; three in a row want a Repair.
+
+        (#1495) A refused RELEASE is not this: SEM's cut still stands, so the
+        release stays owed and goes out again (``_release_refused``)."""
+        emitted, self._emitted = self._emitted, None
+        if emitted == RELEASE_EXPORT:
+            self._release_refused(why)
+            return
         self._refusals += 1
         self.state = "refused"
         self.reason = f"export cut refused: {why}"
         if self._refusals >= REFUSALS_FOR_REPAIR:
+            self.repair_wanted = True
+
+    def _release_refused(self, why: str) -> None:
+        """(#1495) The old export limit did not go back. The release had
+        already set the guard idle; before this, the refusal then made it
+        "refused", which never releases, and the export limit stayed at SEM's
+        cut with nothing left to put it back. Now the cut is still SEM's
+        (``_applied``) and the release goes out again after a wait that
+        doubles up to ``RELEASE_RETRY_MAX_S``. Three in a row want a Repair."""
+        self._release_refusals += 1
+        wait = min(RELEASE_RETRY_S * 2 ** min(self._release_refusals - 1, 10),
+                   RELEASE_RETRY_MAX_S)
+        self.state = "releasing"
+        self._applied = True
+        self._open_since = None
+        self._release_retry_at = self._now + wait
+        self.reason = (f"export limit put back refused: {why} — "
+                       f"sent again in {wait:.0f}s")
+        if self._release_refusals >= REFUSALS_FOR_REPAIR:
             self.repair_wanted = True
 
     def update(self, now: float, verdict_state: str,
@@ -106,8 +150,13 @@ class ExportGuard:
         back, the guard was switched off, the price is unknown) — carried
         onto the command so the decision log can say it."""
         before = self._snapshot()
+        if self._emitted == RELEASE_EXPORT:
+            # (#1495) the last release met no refusal: it was taken
+            self._release_refusals = 0
+        self._now = now
         cmd = self._update(now, verdict_state, export_w,
                            reason_code=reason_code, reason_params=reason_params)
+        self._emitted = cmd.intent
         self._before_write = before if cmd.intent is not None else None
         return cmd
 
@@ -118,6 +167,9 @@ class ExportGuard:
         exp = float(export_w or 0.0)          # a BLIND meter is not export
         if closed:
             self._open_since = None
+            # (#1495) closed again before a refused release went out: SEM's
+            # cut stands (``_applied``), the release waits for the next open
+            self._release_retry_at = None
             if self._closed_since is None:
                 self._closed_since = now
             held = now - self._closed_since
@@ -158,6 +210,18 @@ class ExportGuard:
             self.reason = "meter open — nothing was cut, nothing to release"
             self._open_since = None
             return ExportCommand(None, 0.0, self.reason)
+        if self._release_retry_at is not None:
+            # (#1495) a refused release: sent again once its wait is over
+            if now < self._release_retry_at:
+                return ExportCommand(None, 0.0, self.reason)
+            self._release_retry_at = None
+            self.state = "idle"
+            self._applied = False
+            self.repair_wanted = False
+            self.reason = "meter open — the old export limit is sent again"
+            return ExportCommand(RELEASE_EXPORT, 0.0, self.reason,
+                                 reason_code=reason_code or RC.EXPORT_RELEASED,
+                                 reason_params=dict(reason_params or {}))
         if self._open_since is None:
             self._open_since = now
         held = now - self._open_since

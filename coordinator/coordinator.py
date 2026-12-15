@@ -13058,7 +13058,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             guard.state = "idle"
             guard.reason = f"observer — nothing was written, nothing to release ({reason})"
             return None
-        released = []
+        released, failed = [], []
         for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
             try:
                 if not adapter.holds_export_cut():
@@ -13071,11 +13071,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 await adapter.command_release_export()
                 released.append(str(bid))
             except Exception as exc:  # noqa: BLE001 — teardown must finish
+                failed.append(str(bid))
                 _LOGGER.warning("export guard: could not release %s on %s: %s",
                                 bid, reason, exc)
+        _persist = getattr(self, "_export_guard_persist", None)
+        if failed:
+            # (#1495) The old export limit did not go back. The store keeps
+            # the cut and its old value, so the next start of SEM adopts it
+            # and sends it again. Before, it was saved as released, and
+            # nothing ever put the export limit back.
+            guard.reason = f"export limit put back failed on {reason}"
+            if callable(_persist):
+                await _persist(True)
+            return (f"export guard could not release on {reason}: "
+                    f"{', '.join(failed)} (kept, sent again on the next start)"
+                    + (f"; released {', '.join(released)}" if released else ""))
         guard.state = "idle"
         guard.reason = f"released on {reason}"
-        _persist = getattr(self, "_export_guard_persist", None)
         if callable(_persist):
             await _persist(False)
         return (f"export guard released on {reason}: "

@@ -20,6 +20,7 @@ from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import async_write_power_setpoint_verbose
 from .base import BatteryControlAdapter
 
+from ...utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
 from ...utils.log_gate import log_on_change
 from ...utils.device_fields import device_only_field
 
@@ -347,8 +348,12 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # Put back the mode SEM found — NOT always 'Unlimited'. One register,
         # five mutually exclusive values (#908).
         recipe = self.export_release_recipe() or self._uncapped_recipe(device_id)
-        await self._hass.services.async_call(
-            recipe["domain"], recipe["service"], dict(recipe["data"]))
+        # (#1495) wait for the answer: a "no" raises here, before the record
+        # is dropped, so the guard sends it again. The longer wait: a wait
+        # cut short cancels this slow Modbus write.
+        await async_call_answered(
+            self._hass, recipe["domain"], recipe["service"],
+            dict(recipe["data"]), timeout_s=SLOW_ANSWER_TIMEOUT_S)
         # The prior is KEPT, not cleared. `huawei_solar` polls the
         # configuration registers on its own slow schedule — PROD's view of
         # this mode lagged a real write by 7m55s and then 14m21s (measured
