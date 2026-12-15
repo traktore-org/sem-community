@@ -66,8 +66,9 @@ class _Hass:
         self.states = SimpleNamespace(get=self._states.get)
         self.services = SimpleNamespace(async_call=self._call)
 
-    def put(self, eid, value, restored=False):
-        attrs = {"min": 0, "max": 5000, "step": 1, "unit_of_measurement": "W"}
+    def put(self, eid, value, restored=False, step=1):
+        attrs = {"min": 0, "max": 10000, "step": step,
+                 "unit_of_measurement": "W"}
         if restored:
             # what Home Assistant writes at start for an entity whose
             # integration did not load
@@ -314,9 +315,10 @@ class TestTheRegisterEndsIt:
         self._cycles(w, hass, clock, 3600)
         assert len(hass.calls) == sent
 
-    def test_another_value_is_not_the_put_back(self):
-        """(review 2) Only the value to put back ends it: a read away from
-        SEM's newest cap may be an older cap of SEM's."""
+    def test_a_value_below_the_put_back_is_not_taken_for_it(self):
+        """(review 2) A read below the put-back value, and not the value
+        from before the cap, does not end it: it may be an older cap of
+        SEM's."""
         w, hass, store, clock = self._refusing()
         hass.put(LIMIT, 4000)
         self._cycles(w, hass, clock, 2 * PACING_PUT_BACK_SEEN_S)
@@ -336,6 +338,55 @@ class TestTheRegisterEndsIt:
         self._cycles(w, hass, clock, 2 * 3600)
         assert w.engaged and store.rec is not None, (
             "SEM let go of its 1500 W cap, still on the battery")
+
+    def test_a_value_set_above_the_put_back_ends_it(self):
+        """(review 3) No cap of SEM's is above the put-back value."""
+        w, hass, store, clock = self._refusing()
+        hass.put(LIMIT, 8000)
+        self._cycles(w, hass, clock, PACING_PUT_BACK_SEEN_S + 60)
+        assert not w.engaged and store.rec is None
+
+    def test_the_value_from_before_a_cap_that_never_landed_ends_it(self):
+        """(review 3) The device refused the cap too: the register still
+        holds the user's 3000 W, and the put-back is the 5000 W full power."""
+        clock = _Clock()
+        hass = _Hass({LIMIT: 3000}, clock=clock)
+        hass.refuse = 10_000
+        store = _Store()
+        w = _writer(store, clock)
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read() == 3000.0 and hass.lost, "the cap never landed"
+        assert _release(w, hass) == "release_refused"
+        self._cycles(w, hass, clock, PACING_PUT_BACK_SEEN_S + 60)
+        assert not w.engaged and store.rec is None
+
+    def test_a_cap_one_coarse_step_below_is_still_a_cap(self):
+        """(review 3) A register in 1000 W steps holds SEM's 4000 W cap;
+        the 5000 W put-back is refused. One step is no rounding."""
+        clock = _Clock()
+        hass = _Hass(clock=clock)
+        hass.put(LIMIT, 2000, step=1000)            # the user's 2000 W
+        store = _Store()
+        w = _writer(store, clock)
+        assert _run(w.apply(hass, LIMIT, 4000.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read() == 4000.0
+        hass.put(LIMIT, 4000, step=1000)
+        hass.refuse = 10_000
+        assert _release(w, hass) == "release_refused"
+        self._cycles(w, hass, clock, 2 * PACING_PUT_BACK_SEEN_S)
+        assert w.engaged and store.rec is not None
+
+    def test_an_observer_cycle_starts_the_time_again(self):
+        w, hass, store, clock = self._refusing()
+        hass.put(LIMIT, 5000)
+        self._cycles(w, hass, clock, 600)
+        clock.t += 600
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=True,
+                            hw_max_w=HW_MAX)) == "observer"
+        self._cycles(w, hass, clock, 600)
+        assert w.engaged, "15 min counted across a cycle SEM only watched"
 
     def test_a_cycle_sem_did_not_act_in_starts_the_time_again(self):
         w, hass, store, clock = self._refusing()
@@ -484,14 +535,15 @@ class TestASettingThatMoved:
 
     @pytest.mark.parametrize("state,after", [
         (None, PACING_OLD_GONE_AFTER_S),
-        ("restored", PACING_OLD_GONE_AFTER_S),
+        ("restored", PACING_OLD_OFFLINE_AFTER_S),
         ("unavailable", PACING_OLD_OFFLINE_AFTER_S),
-    ], ids=["missing", "never_loads_again", "device_offline"])
+    ], ids=["missing", "integration_not_loaded", "device_offline"])
     def test_an_old_entity_that_stays_unreadable_is_let_go_and_said(
             self, caplog, state, after):
         """(review) An integration that no longer loads leaves its entity
-        "unavailable" with ``restored: True``, not missing. (review 2) A
-        device offline under a loaded integration is waited for a day."""
+        "unavailable" (``restored: True``), not missing. (reviews 2-3) Home
+        Assistant shows a device offline, or an integration waiting to set
+        up again, the same way: everything it still knows waits a day."""
         w, hass, store, clock = _moved(
             old_value=None if state is None else "unavailable")
         if state == "restored":
@@ -510,6 +562,21 @@ class TestASettingThatMoved:
         assert "could not be read" in caplog.text and "by hand" in caplog.text
         assert OLD in caplog.text
         assert store.rec["entity_id"] == LIMIT
+
+    def test_a_read_between_starts_the_unreadable_time_again(self):
+        w, hass, store, clock = _moved(old_value=None)
+        hass.refuse = 10_000
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "limit_unreadable"
+        clock.t += PACING_OLD_GONE_AFTER_S - 60
+        hass.put(OLD, 1500)
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "release_refused"
+        del hass._states[OLD]
+        clock.t += 120
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "limit_unreadable"
+        assert store.rec["entity_id"] == OLD
 
     def test_an_old_entity_still_loading_after_a_restart_gets_it_back(self):
         w, hass, store, clock = _moved(old_value=None)
