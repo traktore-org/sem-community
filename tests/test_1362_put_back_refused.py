@@ -796,16 +796,14 @@ ADAPTERS = pathlib.Path(__file__).resolve().parents[1] / "coordinator" / "batter
 
 #: (file, function) of the service calls in ``battery_adapters`` that still
 #: go out without waiting for the answer. Starts only: each is read back
-#: (class 198 "Left open (1)"), and the export cut (its release waits since
-#: #1495). This list may only shrink. A put-back (a stop, a restore, a hold
-#: select write, the export release) is never on it.
+#: (class 198 "Left open (1)"). The export cut waits since #1496 (its
+#: release since #1495). This list may only shrink. A put-back (a stop, a
+#: restore, a hold select write, the export release) is never on it.
 NOT_ANSWERED = frozenset({
     ("charge_target.py", "write"),
     ("force_charge.py", "start_forced_charge"),
     ("force_charge.py", "_write_charge_option"),
     ("force_charge.py", "_permit_on"),
-    ("generic.py", "command_limit_export"),
-    ("huawei.py", "command_limit_export"),
 })
 
 
@@ -842,6 +840,7 @@ def test_every_put_back_in_the_battery_adapters_waits_for_its_answer():
     assert ("hold_select.py", "_select") not in found
     assert not {f for f in found if f[1].startswith(("stop", "_put", "_restore"))}
     assert not {f for f in found if "release" in f[1]}, "(#1495) a release waits"
+    assert not {f for f in found if "export" in f[1]}, "(#1496) a cut waits"
 
 
 def test_the_guard_can_fail():

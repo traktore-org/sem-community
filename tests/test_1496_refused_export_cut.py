@@ -57,6 +57,7 @@ from custom_components.solar_energy_management.coordinator.sink_verdicts import 
 from custom_components.solar_energy_management.tests.test_1495_export_put_back_refused import (
     ENGAGE, LIMIT, RELEASE, CloudError, _cycle, _Hass, _live, _release_due, _Store,
 )
+from custom_components.solar_energy_management.tests import ha_plugin
 from custom_components.solar_energy_management.utils import answered_call
 
 INV = "inv-dev"
@@ -429,3 +430,48 @@ class TestTheHuaweiOldMode:
         await a.command_limit_export(0.0)
         await a.command_release_export()
         assert calls[-1] == "set_zero_power_grid_connection"
+
+
+# ── the same in a real Home Assistant ────────────────────────────────────
+@pytest.mark.skipif(ha_plugin.SPEC is None,
+                    reason="no Home Assistant test plugin installed; CI runs these")
+async def test_a_refused_cut_in_a_real_home_assistant(sem_real_hass):
+    """A template number whose write goes through a cloud service that says
+    no: the refusal reaches SEM, and the cut stays SEM's to put back."""
+    from homeassistant.setup import async_setup_component
+
+    hass, refusals = sem_real_hass, {"n": 1}
+
+    async def _cloud(call):
+        if refusals["n"] > 0:
+            refusals["n"] -= 1
+            raise CloudError("rate limit")
+        await hass.services.async_call(
+            "input_number", "set_value",
+            {"entity_id": "input_number.inv_limit", "value": call.data["value"]},
+            blocking=True)
+
+    hass.services.async_register("inv_cloud", "set_limit", _cloud)
+    assert await async_setup_component(hass, "input_number", {"input_number": {
+        "inv_limit": {"min": 0, "max": 20000, "step": 1, "initial": 11000}}})
+    assert await async_setup_component(hass, "template", {"template": [{
+        "number": [{
+            "name": "Inv export limit",
+            "state": "{{ states('input_number.inv_limit') }}",
+            "min": 0, "max": 20000, "step": 1,
+            "set_value": {"action": "inv_cloud.set_limit",
+                          "data": {"value": "{{ value }}"}},
+        }]}]})
+    await hass.async_block_till_done()
+    assert float(hass.states.get(LIMIT).state) == 11000.0
+    a = GenericBatteryAdapter(hass, {"export_limit_entity": LIMIT})
+    refused = await ae.actuate_export(
+        ExportDecision(intent=ExportIntent.LIMIT, watts=0.0, reason="t"), a)
+    await hass.async_block_till_done()
+    assert refused and refused.sent is True, "the cloud's no was lost"
+    assert float(hass.states.get(LIMIT).state) == 11000.0
+    assert a.holds_export_cut()
+    await a.command_release_export()
+    await hass.async_block_till_done()
+    assert float(hass.states.get(LIMIT).state) == 11000.0
+    assert not a.holds_export_cut()
