@@ -206,6 +206,10 @@ async def pacing_actuation_diag(hass, coordinator) -> dict:
                 "confirmed": bool(getattr(writer, "_confirmed", False)),
                 "unconfirmed_cycles": int(
                     getattr(writer, "_unconfirmed_cycles", 0) or 0),
+                # (#1497) a put-back the integration refused, still owed
+                "put_back_refusals": int(
+                    getattr(writer, "_put_back_refusals", 0) or 0),
+                "put_back_refused": getattr(writer, "put_back_refused", None),
                 # (02.10) taken, but as another number — Arne's 1550 → 1449
                 "applied_differs": (
                     {"register_w": _ad[0], "written_w": _ad[1]}

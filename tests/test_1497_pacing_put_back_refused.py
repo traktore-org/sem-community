@@ -1,0 +1,702 @@
+"""#1497 — the battery charge cap put back, refused without SEM seeing it.
+
+Found while fixing #1495. When charge pacing ends a cap, SEM writes the old
+charge power back. Three paths did it the same way: they dropped SEM's
+record first, then sent the write without ``blocking=True``
+(``ChargePacingWriter.apply``, ``_adopt`` for a setting that moved, and
+``async_release_pacing`` on disable or removal). Home Assistant then runs
+such a call as its own task, and a refusal reaches only its log. The battery
+stayed capped, and nothing put the old value back.
+
+The fake ``hass`` keeps Home Assistant's rule: a refusal reaches the caller
+only when the call waits for its answer.
+"""
+from __future__ import annotations
+
+import ast
+import asyncio
+import inspect
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.solar_energy_management.coordinator import charge_pacing
+from custom_components.solar_energy_management.coordinator.charge_pacing import (
+    PACING_OLD_GONE_AFTER_S,
+    PACING_PUT_BACK_RETRY_MAX_S,
+    PACING_PUT_BACK_RETRY_S,
+    ChargePacingWriter,
+    async_pending_pacing_release,
+    async_release_pacing,
+)
+from custom_components.solar_energy_management.tests import ha_plugin
+from custom_components.solar_energy_management.utils import answered_call
+from custom_components.solar_energy_management.utils.log_gate import (
+    reset_log_gate,
+)
+
+LIMIT = "number.battery_max_charge_power"
+OLD = "number.old_charge_limit"
+HW_MAX = 5000.0
+
+
+class CloudError(Exception):
+    """What a cloud or a busy Modbus link raises on a write."""
+
+
+class _Hass:
+    """Home Assistant's service rule: a refusal reaches the caller only with
+    ``blocking=True``; without it the call returns and the error is only
+    logged (``lost``). A ``number.set_value`` that is taken lands on the
+    state."""
+
+    def __init__(self, values=None, clock=None):
+        self._states: dict = {}
+        for eid, v in (values or {LIMIT: 5000}).items():
+            self.put(eid, v)
+        self.calls: list[tuple] = []
+        self.lost: list[str] = []
+        self.refuse = 0                   # calls still to refuse
+        self.slow_s = 0.0                 # how long a "no" takes
+        self.clock = clock
+        self.states = SimpleNamespace(get=self._states.get)
+        self.services = SimpleNamespace(async_call=self._call)
+
+    def put(self, eid, value):
+        self._states[eid] = SimpleNamespace(
+            state=str(value),
+            attributes={"min": 0, "max": 5000, "step": 1,
+                        "unit_of_measurement": "W"})
+
+    async def _call(self, domain, service, data, blocking=False, **kw):
+        self.calls.append((domain, service, dict(data), blocking))
+        if self.refuse > 0:
+            self.refuse -= 1
+            if self.clock is not None:
+                self.clock.t += self.slow_s
+            err = CloudError("rate limit")
+            if not blocking:
+                self.lost.append(f"Error executing service: {err}")
+                return None
+            raise err
+        if domain == "number" and service == "set_value":
+            self.put(data["entity_id"], data["value"])
+
+    def read(self, eid=LIMIT):
+        return float(self._states[eid].state)
+
+    def writes(self, eid=LIMIT):
+        return [c[2]["value"] for c in self.calls
+                if c[2].get("entity_id") == eid]
+
+
+class _Store:
+    def __init__(self, rec=None):
+        self.rec = rec
+        self.removes = 0
+
+    async def async_load(self):
+        return self.rec
+
+    async def async_save(self, data):
+        self.rec = dict(data)
+
+    async def async_remove(self):
+        self.rec = None
+        self.removes += 1
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_log_gate():
+    reset_log_gate()
+    yield
+    reset_log_gate()
+
+
+def _writer(store, clock):
+    w = ChargePacingWriter(store=store)
+    w._clock = clock
+    return w
+
+
+def _engaged(hass=None, store=None):
+    """A writer holding a 1500 W cap on a register that read 5000 W."""
+    clock = _Clock()
+    hass = hass or _Hass(clock=clock)
+    hass.clock = clock
+    store = store if store is not None else _Store()
+    w = _writer(store, clock)
+    assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                        hw_max_w=HW_MAX)) == "wrote"
+    assert hass.read() == 1500.0
+    return w, hass, store, clock
+
+
+def _release(w, hass, entity=LIMIT):
+    return _run(w.apply(hass, entity, None, observer=False, hw_max_w=HW_MAX))
+
+
+# ── the release in apply ───────────────────────────────────────────────
+class TestTheRelease:
+    def test_a_refused_put_back_keeps_the_cap_owed(self):
+        w, hass, store, _ = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        assert hass.lost == [], "the refusal went to the log only"
+        assert w.engaged, "SEM let go of a cap still on the register"
+        assert store.rec is not None and store.rec["entity_id"] == LIMIT, (
+            "the record was dropped before the put-back landed")
+        assert hass.read() == 1500.0
+
+    def test_every_put_back_waits_for_its_answer(self):
+        w, hass, _, _ = _engaged()
+        assert _release(w, hass) == "restored"
+        put_back = hass.calls[-1]
+        assert put_back[2] == {"entity_id": LIMIT, "value": 5000.0}
+        assert put_back[3] is True, "a put-back must wait for its answer"
+
+    def test_it_goes_out_again_after_the_wait(self):
+        w, hass, store, clock = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        sent = len(hass.calls)
+        clock.t += PACING_PUT_BACK_RETRY_S - 1
+        assert _release(w, hass) == "release_refused"
+        assert len(hass.calls) == sent, "sent again inside the wait"
+        clock.t += 1
+        assert _release(w, hass) == "restored"
+        assert hass.read() == 5000.0
+        assert store.rec is None and not w.engaged
+
+    def test_the_wait_doubles_up_to_fifteen_minutes(self):
+        w, hass, _, clock = _engaged()
+        hass.refuse = 10_000
+        waits = []
+        for _ in range(8):
+            assert _release(w, hass) == "release_refused"
+            waits.append(w._put_back_retry_at - clock.t)
+            clock.t = w._put_back_retry_at
+        assert waits == [60.0, 120.0, 240.0, 480.0, 900.0, 900.0, 900.0, 900.0]
+        assert PACING_PUT_BACK_RETRY_MAX_S == 900.0
+        for _ in range(2000):                       # never given up
+            _release(w, hass)
+            clock.t = w._put_back_retry_at
+        assert w.engaged and w._put_back_retry_at - clock.t <= 0.0
+
+    def test_the_wait_counts_from_the_answer(self):
+        w, hass, _, clock = _engaged()
+        hass.refuse, hass.slow_s = 1, 40.0
+        start = clock.t
+        assert _release(w, hass) == "release_refused"
+        assert w._put_back_retry_at == start + 40.0 + PACING_PUT_BACK_RETRY_S
+
+    def test_a_cap_wanted_again_ends_the_wait(self):
+        w, hass, _, _ = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "held"
+        assert w._put_back_retry_at is None and w._put_back_refusals == 0
+        assert _release(w, hass) == "restored", "the next release waited"
+        assert hass.read() == 5000.0
+
+    def test_a_restart_while_it_is_owed_puts_it_back(self):
+        w, hass, store, clock = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        fresh = _writer(store, clock)
+        assert _release(fresh, hass) == "restored"
+        assert hass.read() == 5000.0 and store.rec is None
+
+    def test_an_unload_while_it_is_owed_hands_it_back(self):
+        w, hass, store, _ = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        held = _run(async_pending_pacing_release(SimpleNamespace(
+            _charge_pacing_writer=w,
+            config={"battery_max_charge_power_w": HW_MAX})))
+        assert held == (LIMIT, 5000.0, store)
+        said = _run(async_release_pacing(hass, held, "disabled"))
+        assert said and "restored" in said
+        assert hass.read() == 5000.0 and store.rec is None
+
+    def test_observer_mode_never_sends_it_again(self):
+        w, hass, store, clock = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        sent = len(hass.calls)
+        clock.t += 10_000
+        assert _run(w.apply(hass, LIMIT, None, observer=True,
+                            hw_max_w=HW_MAX)) == "observer"
+        assert len(hass.calls) == sent
+        assert store.rec is not None, "the record of the cap stands"
+
+    def test_a_yielded_battery_is_not_touched(self):
+        w, hass, _, clock = _engaged()
+        hass.refuse = 1
+        assert _release(w, hass) == "release_refused"
+        sent = len(hass.calls)
+        clock.t += 10_000
+        assert _run(w.apply(hass, LIMIT, None, observer=False, yielded=True,
+                            hw_max_w=HW_MAX)) == "yielded"
+        assert len(hass.calls) == sent
+
+
+class TestWhatItSays:
+    def test_tries_one_two_four_and_eight_are_warned(self, caplog):
+        w, hass, _, clock = _engaged()
+        hass.refuse = 9
+        with caplog.at_level(logging.WARNING, logger=charge_pacing.__name__):
+            for _ in range(9):
+                _release(w, hass)
+                clock.t = w._put_back_retry_at
+        said = [r.getMessage() for r in caplog.records
+                if "was not put back" in r.getMessage()]
+        assert [m.split("try ")[1].split(")")[0] for m in said] == [
+            "1", "2", "4", "8"]
+        assert all(r.levelname == "WARNING" for r in caplog.records
+                   if "was not put back" in r.getMessage())
+        assert LIMIT in said[0] and "rate limit" in said[0]
+
+    def test_a_put_back_that_lands_after_a_no_is_said(self, caplog):
+        w, hass, _, clock = _engaged()
+        hass.refuse = 1
+        _release(w, hass)
+        clock.t = w._put_back_retry_at
+        with caplog.at_level(logging.INFO, logger=charge_pacing.__name__):
+            assert _release(w, hass) == "restored"
+        assert "after 1 refusal" in caplog.text
+
+    def test_a_timeout_names_itself_and_waits_long_enough(self, monkeypatch):
+        seen = []
+
+        async def _slow(hass, domain, service, data, timeout_s=0.0):
+            seen.append(timeout_s)
+            raise TimeoutError
+
+        w, hass, store, _ = _engaged()
+        monkeypatch.setattr(charge_pacing, "async_call_answered", _slow)
+        assert _release(w, hass) == "release_refused"
+        assert w.put_back_refused == "TimeoutError"
+        assert seen == [answered_call.SLOW_ANSWER_TIMEOUT_S]
+        assert answered_call.SLOW_ANSWER_TIMEOUT_S > 40.0, (
+            "a Modbus write measured 17-40 s; a shorter wait cancels it")
+        assert store.rec is not None
+
+
+# ── a setting that moved ───────────────────────────────────────────────
+def _moved(old_value="1500", restore=4000.0, cap=1500.0):
+    clock = _Clock()
+    values = {LIMIT: 5000}
+    if old_value is not None:
+        values[OLD] = old_value
+    hass = _Hass(values, clock=clock)
+    store = _Store({"entity_id": OLD, "restore_value": restore, "cap_w": cap})
+    return _writer(store, clock), hass, store, clock
+
+
+class TestASettingThatMoved:
+    def test_a_refused_put_back_on_the_old_entity_is_kept(self):
+        w, hass, store, _ = _moved()
+        hass.refuse = 1
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "release_refused"
+        assert hass.lost == []
+        assert hass.writes(LIMIT) == [], (
+            "a cap on the new entity overwrote the only record of the old one")
+        assert store.rec["entity_id"] == OLD
+        assert hass.read(OLD) == 1500.0
+
+    def test_the_old_entity_gets_it_back_then_the_new_one_paces(self):
+        w, hass, store, clock = _moved()
+        hass.refuse = 1
+        _run(w.apply(hass, LIMIT, 1500.0, observer=False, hw_max_w=HW_MAX))
+        clock.t += PACING_PUT_BACK_RETRY_S
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read(OLD) == 5000.0, "the larger of 4000 W and full power"
+        assert hass.read(LIMIT) == 1500.0
+        assert store.rec["entity_id"] == LIMIT
+
+    def test_a_put_back_on_the_old_entity_waits_for_its_answer(self):
+        w, hass, _, _ = _moved()
+        _run(w.apply(hass, LIMIT, None, observer=False, hw_max_w=HW_MAX))
+        assert hass.calls[0][2]["entity_id"] == OLD
+        assert hass.calls[0][3] is True
+
+    def test_a_capture_of_sems_own_cap_still_gives_full_power(self):
+        """Before, a record whose value to put back was SEM's own cap
+        wrote that cap back, or nothing at all."""
+        w, hass, store, _ = _moved(restore=1500.0, cap=1500.0)
+        _run(w.apply(hass, LIMIT, None, observer=False, hw_max_w=HW_MAX))
+        assert hass.writes(OLD) == [5000.0]
+        assert store.rec is None
+
+    def test_an_unavailable_old_entity_is_waited_for(self):
+        w, hass, store, _ = _moved(old_value="unavailable")
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "limit_unreadable"
+        assert hass.writes(LIMIT) == []
+        assert store.rec["entity_id"] == OLD, "dropped while it was away"
+        hass.put(OLD, 1500)
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read(OLD) == 5000.0
+
+    def test_an_old_entity_that_stays_gone_is_let_go_and_said(self, caplog):
+        w, hass, store, clock = _moved(old_value=None)
+        with caplog.at_level(logging.WARNING, logger=charge_pacing.__name__):
+            assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                                hw_max_w=HW_MAX)) == "limit_unreadable"
+            clock.t += PACING_OLD_GONE_AFTER_S - 1
+            assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                                hw_max_w=HW_MAX)) == "limit_unreadable"
+            assert hass.writes(LIMIT) == []
+            assert "no longer in Home Assistant" not in caplog.text
+            clock.t += 1
+            assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                                hw_max_w=HW_MAX)) == "wrote"
+        assert "no longer in Home Assistant" in caplog.text
+        assert OLD in caplog.text
+        assert store.rec["entity_id"] == LIMIT
+
+    def test_an_old_entity_still_loading_after_a_restart_gets_it_back(self):
+        w, hass, store, clock = _moved(old_value=None)
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "limit_unreadable"
+        clock.t += 120
+        hass.put(OLD, 1500)
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read(OLD) == 5000.0 and hass.read(LIMIT) == 1500.0
+
+    def test_a_cleared_setting_whose_put_back_is_refused_is_kept(self):
+        w, hass, store, clock = _moved()
+        hass.refuse = 1
+        assert _run(w.apply(hass, "", None, observer=False,
+                            hw_max_w=HW_MAX)) == "release_refused"
+        assert store.rec["entity_id"] == OLD
+        clock.t += PACING_PUT_BACK_RETRY_S
+        assert _run(w.apply(hass, "", None, observer=False,
+                            hw_max_w=HW_MAX)) == "idle"
+        assert hass.read(OLD) == 5000.0 and store.rec is None
+
+    def test_a_setting_moved_while_sem_runs(self):
+        """A runtime change of the setting skips the reload: the writer
+        still holds a cap on the old entity."""
+        clock = _Clock()
+        hass = _Hass({OLD: 5000, LIMIT: 5000}, clock=clock)
+        w = _writer(_Store(), clock)
+        assert _run(w.apply(hass, OLD, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        hass.refuse = 1
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "release_refused"
+        assert hass.writes(LIMIT) == [] and hass.read(OLD) == 1500.0
+        clock.t += PACING_PUT_BACK_RETRY_S
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read(OLD) == 5000.0 and hass.read(LIMIT) == 1500.0
+
+    def test_observer_never_touches_the_old_entity(self):
+        w, hass, store, _ = _moved()
+        assert _run(w.apply(hass, LIMIT, 1500.0, observer=True,
+                            hw_max_w=HW_MAX)) == "observer"
+        assert hass.calls == [] and store.rec["entity_id"] == OLD
+
+
+# ── the hand-backs on disable and removal ──────────────────────────────
+class TestTheHandBacks:
+    def test_a_disable_whose_put_back_fails_keeps_the_record(self, caplog):
+        hass = _Hass({LIMIT: 1500})
+        store = _Store({"entity_id": LIMIT, "restore_value": 5000.0,
+                        "cap_w": 1500.0})
+        hass.refuse = 1
+        with caplog.at_level(logging.WARNING, logger=charge_pacing.__name__):
+            said = _run(async_release_pacing(hass, (LIMIT, 5000.0, store),
+                                             "disabled"))
+        assert said is None, "said restored over a battery still capped"
+        assert hass.calls[0][3] is True
+        assert store.rec is not None and store.removes == 0
+        assert "NOT put back" in caplog.text and "by hand" in caplog.text
+
+    def test_a_disable_whose_put_back_lands_clears_the_record(self):
+        hass = _Hass({LIMIT: 1500})
+        store = _Store({"entity_id": LIMIT, "restore_value": 5000.0,
+                        "cap_w": 1500.0})
+        said = _run(async_release_pacing(hass, (LIMIT, 5000.0, store),
+                                         "disabled"))
+        assert said and "restored" in said
+        assert hass.read() == 5000.0 and store.rec is None
+
+    def test_the_removal_says_a_no(self, caplog, monkeypatch):
+        import custom_components.solar_energy_management as sem
+        hass = _Hass({LIMIT: 1500})
+        hass.refuse = 1
+        entry = SimpleNamespace(entry_id="e1497")
+        sem._PENDING_PACING_RESTORE["e1497"] = (LIMIT, 5000.0, _Store())
+
+        async def _nothing(hass, entry):
+            return None
+        monkeypatch.setattr(sem, "_async_take_sems_own_files", _nothing)
+        with caplog.at_level(logging.INFO):
+            _run(sem.async_remove_entry(hass, entry))
+        assert hass.calls[0][3] is True, "the removal must wait for the answer"
+        assert "NOT put back" in caplog.text
+        assert "charge limit number.battery_max_charge_power restored" \
+            not in caplog.text
+
+
+# ── the coordinator and the card say it ────────────────────────────────
+def _day():
+    from datetime import datetime, timedelta
+    t0 = datetime(2026, 9, 30, 8, 0)
+    return [SimpleNamespace(
+        start=t0 + timedelta(hours=i), end=t0 + timedelta(hours=i + 1),
+        hours=1.0, soc_kwh=6.0, home_batt_kwh=0.0, solar_w=6800.0,
+        cap_override_w=6000.0, grid_committed_w=0.0,
+    ) for i in range(8)]
+
+
+def _soc(pct):
+    from custom_components.solar_energy_management.coordinator.types import (
+        PowerReadings,
+    )
+    return PowerReadings(battery_soc=pct, battery_soc_unavailable=False,
+                         battery_soc_known=True, battery_soc_stale_s=None)
+
+
+@pytest.mark.asyncio
+async def test_the_pacing_sensor_says_the_put_back_was_refused():
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+    hass = _Hass({LIMIT: 5000})
+    fake = SimpleNamespace(
+        hass=hass, data={"battery_soc": 40.0}, battery_capacity_kwh=19.0,
+        config={
+            "battery_charge_pacing_enabled": True,
+            "battery_charge_power_limit_entity": LIMIT,
+            "battery_max_target_soc": 100.0,
+            "inverter_ac_limit_w": 20000.0,
+            "battery_max_charge_power_w": HW_MAX,
+        },
+        _planning_evidence={"forecast_trust_d1": 0.9},
+        _observer_mode=False, _charge_pacing_writer=None,
+        external_yielding=lambda key: False, _today_pacing_ledger=_day,
+    )
+    await SEMCoordinator._run_charge_pacing(fake, _soc(70.0))
+    assert fake._charge_pacing_state["action"] == "wrote"
+    cap = hass.read()
+    assert cap < HW_MAX
+    hass.refuse = 1
+    await SEMCoordinator._run_charge_pacing(fake, _soc(25.0))
+    state = fake._charge_pacing_state
+    assert state["action"] == "release_refused", state
+    assert "not put back" in state["reason"]
+    assert state["cap_w"] == pytest.approx(cap), (
+        "the cap still on the register is the one the battery runs at")
+
+
+def test_the_card_names_a_refused_put_back_in_every_language():
+    import json
+    import pathlib
+    root = pathlib.Path(charge_pacing.__file__).resolve().parent.parent
+    src = (root / "dashboard/card/src/util/next-devices-battery.js").read_text(
+        encoding="utf-8")
+    assert "release_refused: 'pacing_release_refused'" in src
+    tables = json.loads((root / "dashboard/translations.json").read_text(
+        encoding="utf-8"))
+    assert len(tables) == 16
+    en = tables["en"]["pacing_release_refused"]
+    for lang, table in tables.items():
+        assert table.get("pacing_release_refused"), lang
+        if lang != "en":
+            assert table["pacing_release_refused"] != en, lang
+    bundle = (root / "dashboard/card/dist/sem-cards.js").read_text(
+        encoding="utf-8")
+    assert "pacing_release_refused" in bundle, "the card bundle was not rebuilt"
+
+
+# ── no put-back goes out unheard ───────────────────────────────────────
+def _raw_calls(tree) -> dict:
+    """``{function: [blocking keyword or None]}`` for every
+    ``*.async_call(...)`` in a module."""
+    out: dict = {}
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "async_call"):
+                out.setdefault(fn.name, []).append(node)
+    return out
+
+
+def _unheard(source: str) -> set:
+    """Functions of the pacer that send a raw service call. Only ``_write``
+    may: the cap is read back by ``_judge`` (#820). Every put-back goes
+    through ``async_call_answered``."""
+    return set(_raw_calls(ast.parse(source))) - {"_write"}
+
+
+def test_no_put_back_goes_out_unheard():
+    source = inspect.getsource(charge_pacing)
+    assert _unheard(source) == set()
+    names = {}
+    for fn in ast.walk(ast.parse(source)):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names[fn.name] = {
+                getattr(n.func, "id", None) for n in ast.walk(fn)
+                if isinstance(n, ast.Call)}
+    for fn in ("_put_back", "async_release_pacing"):
+        assert "async_call_answered" in names[fn], fn
+
+
+def test_the_check_can_fail():
+    probe = (
+        "async def _put_back(self, hass):\n"
+        "    await hass.services.async_call('number', 'set_value', {},\n"
+        "                                   blocking=False)\n")
+    assert _unheard(probe) == {"_put_back"}
+
+
+#: (#1497) The service calls of the package that do not wait for their
+#: answer, outside ``battery_adapters`` (#1362 lists those). None is a
+#: put-back: notifications, a Home Assistant restart the user asked for,
+#: SEM's own service, the pacer's cap (read back by ``_judge``) and the
+#: recorder purge. Shrink only.
+NOT_ANSWERED = frozenset({
+    "__init__.py::_async_register_services",
+    "__init__.py::_maybe_emit_upgrade_notification",
+    "__init__.py::async_migrate_entry",
+    "__init__.py::async_setup_entry",
+    "button.py::async_press",
+    "coordinator/charge_pacing.py::_write",
+    "coordinator/notifications.py::_send_charger_notification",
+    "coordinator/notifications.py::_send_mobile_notification",
+    "coordinator/retention.py::run_purge",
+})
+_SKIP = ("tests/", "scripts/", "tools/", "dashboard/", "docs/",
+         "coordinator/battery_adapters/")
+
+
+def _unanswered_sites(files) -> set:
+    """``file::function`` of every ``*.async_call(...)`` whose ``blocking``
+    is not the constant True."""
+    out = set()
+    for rel, source in files:
+        tree = ast.parse(source)
+        owner = {}
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for node in ast.walk(fn):
+                    owner.setdefault(id(node), fn.name)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "async_call"):
+                continue
+            blocking = [k.value for k in node.keywords if k.arg == "blocking"]
+            if (blocking and isinstance(blocking[0], ast.Constant)
+                    and blocking[0].value is True):
+                continue
+            out.add(f"{rel}::{owner.get(id(node), '<module>')}")
+    return out
+
+
+def _package_files():
+    import pathlib
+    root = pathlib.Path(charge_pacing.__file__).resolve().parent.parent
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        if rel.startswith(_SKIP) or "node_modules" in rel or "/." in rel:
+            continue
+        yield rel, path.read_text(encoding="utf-8")
+
+
+def test_no_new_write_goes_out_unheard():
+    found = _unanswered_sites(_package_files())
+    assert found <= NOT_ANSWERED, (
+        "a service call that does not wait for its answer: "
+        f"{sorted(found - NOT_ANSWERED)}. A put-back must go through "
+        "utils.answered_call.async_call_answered (#1362, #1495, #1497).")
+    assert NOT_ANSWERED <= found, (
+        f"gone, shrink the list: {sorted(NOT_ANSWERED - found)}")
+
+
+def test_the_package_check_can_fail():
+    probe = [("coordinator/x.py",
+              "async def restore(hass):\n"
+              "    await hass.services.async_call('number', 'set_value', {})\n")]
+    assert _unanswered_sites(probe) == {"coordinator/x.py::restore"}
+
+
+# ── a real Home Assistant ──────────────────────────────────────────────
+_real = pytest.mark.skipif(ha_plugin.SPEC is None,
+                           reason="no Home Assistant test plugin installed; CI runs these")
+
+
+@_real
+async def test_a_refused_put_back_in_a_real_home_assistant(sem_real_hass):
+    """A template number whose write goes through a cloud service that says
+    no once: the refusal reaches SEM, and the next try puts it back."""
+    from homeassistant.setup import async_setup_component
+
+    hass, refusals = sem_real_hass, {"n": 0}
+
+    async def _cloud(call):
+        if refusals["n"] > 0:
+            refusals["n"] -= 1
+            raise CloudError("rate limit")
+        await hass.services.async_call(
+            "input_number", "set_value",
+            {"entity_id": "input_number.batt_limit",
+             "value": call.data["value"]},
+            blocking=True)
+
+    hass.services.async_register("batt_cloud", "set_limit", _cloud)
+    assert await async_setup_component(hass, "input_number", {"input_number": {
+        "batt_limit": {"min": 0, "max": 5000, "step": 1, "initial": 5000}}})
+    assert await async_setup_component(hass, "template", {"template": [{
+        "number": [{
+            "name": "Battery max charge power",
+            "state": "{{ states('input_number.batt_limit') }}",
+            "min": 0, "max": 5000, "step": 1,
+            "set_value": {"action": "batt_cloud.set_limit",
+                          "data": {"value": "{{ value }}"}},
+        }]}]})
+    await hass.async_block_till_done()
+    assert float(hass.states.get(LIMIT).state) == 5000.0
+    store, clock = _Store(), _Clock()
+    w = _writer(store, clock)
+    assert await w.apply(hass, LIMIT, 1500.0, observer=False,
+                         hw_max_w=HW_MAX) == "wrote"
+    await hass.async_block_till_done()
+    assert float(hass.states.get(LIMIT).state) == 1500.0
+    refusals["n"] = 1
+    assert await w.apply(hass, LIMIT, None, observer=False,
+                         hw_max_w=HW_MAX) == "release_refused"
+    await hass.async_block_till_done()
+    assert float(hass.states.get(LIMIT).state) == 1500.0
+    assert store.rec is not None, "the refusal was lost"
+    clock.t += PACING_PUT_BACK_RETRY_S
+    assert await w.apply(hass, LIMIT, None, observer=False,
+                         hw_max_w=HW_MAX) == "restored"
+    await hass.async_block_till_done()
+    assert float(hass.states.get(LIMIT).state) == 5000.0
+    assert store.rec is None

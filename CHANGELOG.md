@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **SEM sends the battery's old charge power again when the inverter refuses it** (#1497), so the battery no longer stays capped after pacing.
 - 🐛 **After a restart, SEM puts the old export limit back on the right inverter** (#1498), not a "no limit" on another one.
 - 🐛 **SEM sends the old export limit again when the inverter refuses it** (#1495), so export no longer stays at 0 W.
 - 🐛 **A refused switch back from a battery hold is sent again** (#1362), so the house no longer stays on the grid for hours.

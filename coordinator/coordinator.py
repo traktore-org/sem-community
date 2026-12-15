@@ -10418,7 +10418,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # ``soc_expired`` token, so a sustained outage is never
             # confused with a restart's never-read window.
             "soc_stale_s": soc_stale_s,
-            "cap_w": (decision.cap_w if decision else
+            # (#1497) a refused put-back leaves SEM's cap on the register:
+            # that cap is what the battery runs at, so it is the one shown
+            "cap_w": (getattr(self._charge_pacing_writer, "last_written_w", None)
+                      if action == "release_refused" else
+                      decision.cap_w if decision else
                       getattr(self._charge_pacing_writer, "last_written_w", None)
                       if action == "held" and keep else None),
             # (#949) A cap with nowhere to go must not read like a cap that
@@ -10428,6 +10432,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 "pacing has nowhere to write — no battery charge-power limit "
                 "entity is set (SEM's detected hardware proposes one)"
                 if action == "no_limit_entity" else
+                # (#1497) The put-back was refused: the cap stays on until
+                # the integration takes it, and it goes out again.
+                "the charge-power limit was not put back — the inverter "
+                "refused it, and SEM sends it again"
+                if action == "release_refused" else
                 # (#949 review) A register whose current value cannot be read
                 # is one SEM must not write: the capture is the only way back.
                 "the charge-power limit entity cannot be read — SEM will not "

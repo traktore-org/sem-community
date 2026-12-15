@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from ..utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
 from ..utils.log_gate import log_on_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +34,15 @@ PACING_MIN_WRITE_INTERVAL_S = 300.0
 #: for this long AND for this many cycles — a Modbus read-back is a scan late.
 PACING_REFUSE_AFTER_S = 90.0
 PACING_REFUSE_AFTER_CYCLES = 3
+#: (#1497) A put-back the integration refused goes out again after this
+#: wait, doubling each time up to ``PACING_PUT_BACK_RETRY_MAX_S`` (the #1362
+#: put-back rule). It is never given up.
+PACING_PUT_BACK_RETRY_S = 60.0
+PACING_PUT_BACK_RETRY_MAX_S = 900.0
+#: (#1497) An old charge-limit entity missing from Home Assistant this long
+#: is taken as removed. Shorter, and one not loaded yet after a restart
+#: would be let go with its cap still on.
+PACING_OLD_GONE_AFTER_S = 900.0
 
 #: (#820) The margin the solved pace is opened by, in percent. The solver
 #: finds the SMALLEST constant cap that lands the pack full in the last
@@ -419,6 +429,13 @@ class ChargePacingWriter:
         #: (#820, review 3) the first reading after adoption still has to
         #: prove the register — a cap from disk is not a cap on the wire
         self._adopt_check: bool = False
+        #: (#1497) put-backs refused in a row, when the next may go out, and
+        #: the last "no" in words (Diagnose)
+        self._put_back_refusals: int = 0
+        self._put_back_retry_at: float | None = None
+        self.put_back_refused: str | None = None
+        #: (#1497) since when the old entity is missing from Home Assistant
+        self._old_missing_since: float | None = None
         self._clock = time.monotonic
         self._store = store
         #: nothing to adopt when nothing was persisted
@@ -439,13 +456,25 @@ class ChargePacingWriter:
         self.applied_differs = None
         self._last_in_band_w = None
         self._adopt_check = False
+        self._end_put_back_wait()
+
+    def _end_put_back_wait(self) -> None:
+        """(#1497) No put-back is owed any more."""
+        self._put_back_refusals = 0
+        self._put_back_retry_at = None
+        self.put_back_refused = None
+        self._old_missing_since = None
 
     async def apply(self, hass, entity_id: str, cap_w, *,
                     observer: bool, yielded: bool = False,
                     hw_max_w: float | None = None,
                     keep: bool = False) -> str:
         """Returns a short action token: wrote|held|write_refused|restored|
-        idle|observer|yielded|no_limit_entity|limit_unreadable.
+        release_refused|idle|observer|yielded|no_limit_entity|
+        limit_unreadable.
+
+        (#1497) ``release_refused``: the cap should go back, the integration
+        said no, and the put-back goes out again after a wait.
 
         ``hw_max_w`` is the battery's full charge power: what a release
         gives back when the captured value is lower (#820).
@@ -461,6 +490,17 @@ class ChargePacingWriter:
             return "yielded"
         if not observer:
             await self._adopt(hass, entity_id)
+            held = self.engaged_entity
+            if self.engaged and held and held != str(entity_id or ""):
+                # (#1497) The cap is on an entity SEM no longer paces: the
+                # setting was pointed elsewhere or cleared. It goes back
+                # THERE, first. A cap on the new entity would overwrite the
+                # only record of the old one, so until the old entity took
+                # its put-back, nothing else happens. Once it did, this
+                # cycle goes on with the new setting.
+                handed = await self._put_back(hass, held, hw_max_w, old=True)
+                if self.engaged:
+                    return handed
         if not entity_id:
             # (#949) "nothing to pace" and "a cap, and nowhere to put it" are
             # different facts, and they shared the ``idle`` token. A PROD
@@ -488,39 +528,18 @@ class ChargePacingWriter:
                     self.restore_value = None
                     self.last_written_w = None
                     self._adopted = self._store is None
+                    # (#1497) the next real cycle adopts the record again,
+                    # and its put-back is a first try
+                    self._end_put_back_wait()
                     return "observer"
                 if keep:
                     return "held"
-                # (#820) Below the buffer is full power. Arne's register read
-                # 1560 W when pacing engaged, so 1560 was "the value to put
-                # back" and the pack never got its maximum. Give back the
-                # larger of the capture and the hardware maximum, clamped
-                # to what the register can take.
-                candidates = [v for v in (self.restore_value, hw_max_w)
-                              if v is not None and v > 0]
-                if not candidates:
-                    # Nothing to put back, and no way left to learn it. Keep
-                    # the record: erasing it would remove the only trace that
-                    # a register is still being held down (#949 review).
-                    self._release_state()
-                    return "idle"
-                prepared = _fit(hass, entity_id, max(candidates))
-                if prepared is None:
-                    # The register cannot be read right now (a Modbus blip).
-                    # Stay engaged so the next cycle tries the release again
-                    # and unload still knows a cap is held (#820 review).
-                    return "limit_unreadable"
-                self._release_state()
-                native, _watts = prepared
-                await self._forget()
-                await hass.services.async_call(
-                    "number", "set_value",
-                    {"entity_id": entity_id, "value": native},
-                    blocking=False)
-                return "restored"
+                return await self._put_back(hass, entity_id, hw_max_w)
             return "idle"
         if observer:
             return "observer"
+        # (#1497) a cap is wanted again: no put-back is owed any more
+        self._end_put_back_wait()
         prepared = _fit(hass, entity_id, float(cap_w), ceiling=True)
         if prepared is None:
             # Not a power register SEM can scale to (or unreadable): the
@@ -616,6 +635,100 @@ class ChargePacingWriter:
             return settled
         return await self._write(hass, entity_id, native, target_w,
                                  register_w, now)
+
+    async def _put_back(self, hass, entity_id: str, hw_max_w, *,
+                        old: bool = False) -> str:
+        """Give the register back and end the engagement.
+
+        (#820) Below the buffer is full power. Arne's register read 1560 W
+        when pacing engaged, so 1560 was "the value to put back" and the
+        pack never got its maximum. Give back the larger of the capture and
+        the hardware maximum, clamped to what the register can take.
+
+        (#1497) The record is dropped only once the integration took the
+        put-back. Before, it was dropped first and the write went out
+        without waiting. Home Assistant runs such a call as its own task,
+        so an inverter's or a cloud's "no" reached only its log. The
+        battery then stayed capped, and nothing put the value back. Now a
+        refused put-back keeps the engagement and its record, and goes out
+        again after a wait that doubles up to 15 min. It is never given up.
+
+        ``old``: the entity is no longer the charge-limit setting."""
+        candidates = [v for v in (self.restore_value, hw_max_w)
+                      if v is not None and v > 0]
+        if not candidates:
+            # Nothing to put back, and no way left to learn it. Keep the
+            # record: erasing it would remove the only trace that a
+            # register is still being held down (#949 review).
+            self._release_state()
+            return "idle"
+        prepared = _fit(hass, entity_id, max(candidates))
+        missing = old and hass.states.get(entity_id) is None
+        if not missing:
+            self._old_missing_since = None
+        if prepared is None:
+            if missing:
+                # (#1497) The old entity is not in Home Assistant at all.
+                # After a restart it may only be loading, so it is waited
+                # for. Once it stays away, it was removed or renamed, and
+                # waiting would keep the new entity from pacing for good.
+                # Said, then let go.
+                now = self._clock()
+                if self._old_missing_since is None:
+                    self._old_missing_since = now
+                if now - self._old_missing_since < PACING_OLD_GONE_AFTER_S:
+                    return "limit_unreadable"
+                _LOGGER.warning(
+                    "charge pacing: %s is no longer in Home Assistant, so "
+                    "its charge limit was not put back to %.0f W. If that "
+                    "battery still charges slowly, set the limit by hand.",
+                    entity_id, max(candidates))
+                self._release_state()
+                await self._forget()
+                return "idle"
+            # The register cannot be read right now (a Modbus blip). Stay
+            # engaged so the next cycle tries the release again and unload
+            # still knows a cap is held (#820 review).
+            return "limit_unreadable"
+        if (self._put_back_retry_at is not None
+                and self._clock() < self._put_back_retry_at):
+            return "release_refused"
+        native, watts = prepared
+        try:
+            # The longer wait: a slow Modbus write is cancelled by a wait
+            # cut short (#1495), and the setting can be any brand's.
+            await async_call_answered(
+                hass, "number", "set_value",
+                {"entity_id": entity_id, "value": native},
+                timeout_s=SLOW_ANSWER_TIMEOUT_S)
+        except Exception as err:  # noqa: BLE001 — any "no" keeps the record
+            self._put_back_failed(entity_id, watts, err)
+            return "release_refused"
+        refusals = self._put_back_refusals
+        self._release_state()
+        await self._forget()
+        if refusals:
+            _LOGGER.info(
+                "charge pacing: %s took the put-back to %.0f W after %d "
+                "refusal(s)", entity_id, watts, refusals)
+        return "restored"
+
+    def _put_back_failed(self, entity_id: str, watts: float, err) -> None:
+        """(#1497) The put-back was refused, or its answer did not come in
+        time. The wait counts from the answer, so a slow "no" does not
+        shorten it. A WARNING on tries 1, 2, 4, 8 …"""
+        self._put_back_refusals += 1
+        n = self._put_back_refusals
+        wait = min(PACING_PUT_BACK_RETRY_S * 2 ** min(n - 1, 10),
+                   PACING_PUT_BACK_RETRY_MAX_S)
+        self._put_back_retry_at = self._clock() + wait
+        why = str(err) or type(err).__name__
+        self.put_back_refused = why
+        if n & (n - 1) == 0:
+            _LOGGER.warning(
+                "charge pacing: the charge limit on %s was not put back to "
+                "%.0f W (%s, try %d). The battery stays capped; SEM sends it "
+                "again in %.0f s.", entity_id, watts, why, n, wait)
 
     def _judge(self, entity_id: str, register_w: float, step_w: float,
                deadband: float, now: float) -> str:
@@ -767,16 +880,25 @@ class ChargePacingWriter:
             # SEM does not pace that entity any more — the user repointed the
             # setting, or cleared it. Hand the register back before letting
             # go of the record, or the cap stays on an entity nobody watches.
+            # (#1497) Taken over as an engagement on the OLD entity, which
+            # ``apply`` puts back first: the put-back waits for its answer,
+            # a "no" keeps the record and goes out again, and an unload
+            # hands it back the same way. Before, the record was dropped and
+            # the write went out unheard. The release rule is the one every
+            # put-back follows: the larger of the capture and the battery's
+            # full power, so a capture of SEM's own cap still gives it back.
+            cap = _as_float(record.get("cap_w"))
+            if (restore is not None and cap is not None
+                    and abs(restore - cap) < 1.0):
+                restore = None
             _LOGGER.info(
                 "charge pacing: releasing %s — it is no longer the "
                 "charge-limit entity (restoring %s)", stored, restore)
-            prepared = _fit(hass, stored, restore) if restore is not None else None
-            if prepared is not None:
-                await hass.services.async_call(
-                    "number", "set_value",
-                    {"entity_id": stored, "value": prepared[0]},
-                    blocking=False)
-            await self._forget()
+            self.engaged = True
+            self.engaged_entity = stored
+            self.restore_value = restore
+            self.last_written_w = cap
+            self._own_cap_w = cap
             return
         self.engaged = True
         self.engaged_entity = stored
@@ -994,7 +1116,8 @@ async def async_pending_pacing_release(coordinator) -> tuple | None:
 
 
 async def async_release_pacing(hass, held: tuple | None, reason: str) -> str | None:
-    """Put the captured maximum back and drop the record. Never raises."""
+    """Put the captured maximum back, and drop the record once the
+    integration took it (#1497). Never raises."""
     if not held:
         return None
     entity, value, store = held
@@ -1014,9 +1137,22 @@ async def async_release_pacing(hass, held: tuple | None, reason: str) -> str | N
                 "and is released at the next start", entity, reason)
             return None
         native = prepared[0]
-        await hass.services.async_call(
-            "number", "set_value",
-            {"entity_id": entity, "value": native}, blocking=False)
+        try:
+            # (#1497) It waits for the answer. Without it a "no" reached only
+            # Home Assistant's log, the record was dropped, and this said
+            # "restored" over a battery still capped.
+            await async_call_answered(
+                hass, "number", "set_value",
+                {"entity_id": entity, "value": native},
+                timeout_s=SLOW_ANSWER_TIMEOUT_S)
+        except Exception as err:  # noqa: BLE001 — keep the record
+            _LOGGER.warning(
+                "charge pacing: the charge limit on %s was NOT put back on "
+                "%s (%s). It stays at SEM's cap. Set it back by hand: "
+                "number.set_value %s", entity, reason,
+                str(err) or type(err).__name__,
+                {"entity_id": entity, "value": native})
+            return None
     except Exception:  # noqa: BLE001 — an unload must not fail on this
         _LOGGER.warning("charge pacing: could not release %s on %s",
                         entity, reason)

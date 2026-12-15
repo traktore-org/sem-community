@@ -160,7 +160,8 @@ export function batteryBody(card, row) {
         const a = card._attrs(paceId);
         const code = a.reason_code || 'none';
         const blocked = { no_limit_entity: 'pacing_no_limit', limit_unreadable: 'pacing_limit_unreadable',
-            write_refused: 'pacing_write_refused', yielded: 'pacing_yielded' }[a.action];
+            write_refused: 'pacing_write_refused', release_refused: 'pacing_release_refused',
+            yielded: 'pacing_yielded' }[a.action];
         const capW = Number(a.cap_w);
         const capText = Number.isFinite(capW) && capW > 0 ? card._kw(capW) : '';
         const at = a.full_at ? card._hhmm(a.full_at) : '';
