@@ -1,5 +1,5 @@
 {
- "total": 133,
+ "total": 134,
  "sites": {
   "__init__.py::_async_register_phase_services::async_call": 4,
   "__init__.py::_async_register_services::async_call": 4,
@@ -12,6 +12,7 @@
   "assist_intents.py::async_handle::async_call": 1,
   "button.py::async_press::async_call": 1,
   "coordinator/actuate_battery.py::restore_discharge_limit_on_startup::async_call": 1,
+  "coordinator/actuate_export.py::replay_saved_cuts::async_call_answered": 1,
   "coordinator/battery_adapters/base.py::_direction_ready::async_call": 1,
   "coordinator/battery_adapters/base.py::_write_force_discharge::async_call": 1,
   "coordinator/battery_adapters/charge_target.py::_send_back::async_call": 1,
