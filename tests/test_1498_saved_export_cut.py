@@ -437,3 +437,104 @@ async def test_huawei_sends_a_saved_put_back_without_finding_its_device():
     assert not hw.holds_export_cut()
     with pytest.raises(NotImplementedError, match="no Huawei"):
         await hw.command_release_export()                 # nothing saved, no device
+
+
+# ── review: the cases the first build missed ─────────────────────────────
+@pytest.mark.asyncio
+class TestReview:
+    async def test_a_generic_cut_survives_an_upgrade_in_the_release_cycle(self):
+        """The guard reads idle from the tick that sends the release, so the
+        old adapter's cut was not saved and the release took the cap off."""
+        hass = _Hass()
+        hass._states[LIMIT] = SimpleNamespace(state="9000", attributes={})
+        store = _Store()
+        gen = _generic(hass, LIMIT)
+        fake = _live(hass, store, {"b1": gen})
+        for t in (0.0, 60.0, ENGAGE + 10):
+            await _cycle(fake, CLOSED, 3000.0, t)
+        await _cycle(fake, OPEN, 0.0, 1000.0)
+        _tick(fake, OPEN, 0.0, 1000.0 + RELEASE + 1)       # the release is due
+        fake._keep_export_cut_of("b1", gen)                # the battery loop
+        _build(fake, "b1", _huawei(hass))
+        await _write(fake)
+        assert hass._states[LIMIT].state == "9000.0"
+        assert all(c[1] != "set_maximum_feed_grid_power_percent" for c in hass.calls)
+        assert store.rec == {"engaged": False}
+
+    async def test_two_saved_put_backs_and_both_adapters_built_both_go_back(self):
+        """Only one adapter may hold the cut: the release asks one. The other
+        put-back stays saved and is sent as saved."""
+        hass = _Hass()
+        store = _engaged({"b1": NUMBER, "b2": DI})
+        gen, hw = _generic(hass, LIMIT), _huawei(hass)
+        fake = _live(hass, store)
+        await _cycle(fake, OPEN, 0.0, 1000.0)
+        _build(fake, "b1", gen)
+        _build(fake, "b2", hw)
+        assert gen.holds_export_cut() and not hw.holds_export_cut()
+        assert fake._export_priors_pending == {"b2": DI}
+        await _cycle(fake, OPEN, 0.0, 1000.0 + RELEASE + 1)
+        assert hass._states[LIMIT].state == "9000.0"
+        assert [c[1] for c in hass.calls] == [
+            "set_value", "set_di_active_power_scheduling"], "the older value goes last"
+        assert store.rec == {"engaged": False}
+
+    async def test_the_first_tick_adoption_keeps_one_holder(self):
+        hass = _Hass()
+        gen, hw = _generic(hass, LIMIT), _huawei(hass)
+        fake = _live(hass, _engaged({"b1": NUMBER, "b2": DI}), {"b1": gen, "b2": hw})
+        await fake._ensure_export_guard()
+        assert gen.holds_export_cut() and not hw.holds_export_cut()
+        assert fake._export_priors_pending == {"b2": DI}
+
+    async def test_a_part_that_went_back_leaves_the_store(self):
+        hass = _Hass()
+        store = _engaged({"b1": NUMBER, "b2": DI})
+        fake = _live(hass, store, {"b1": _generic(hass, LIMIT)})
+        await _cycle(fake, OPEN, 0.0, 1000.0)
+        hass.refuse = 1                                    # the number says no
+        await _cycle(fake, OPEN, 0.0, 1000.0 + RELEASE + 1)
+        assert fake._export_guard.state == "releasing"
+        assert store.rec["engaged"] is True
+        assert store.rec["recipes"] == {"b1": NUMBER}, "b2 went back"
+
+    async def test_the_observer_row_shows_the_saved_put_back(self):
+        hass = _Hass()
+        fake = _live(hass, _engaged({"b2": DI}), {"b1": _huawei(hass, "dev-other")},
+                     observer=True)
+        await _cycle(fake, OPEN, 0.0, 1000.0)
+        await _cycle(fake, OPEN, 0.0, 1000.0 + RELEASE + 1)
+        assert hass.calls == []
+        rows = [r for r in fake._export_withheld if not r.get("standing")]
+        assert rows and rows[0]["service"] == "huawei_solar.set_di_active_power_scheduling"
+        assert rows[0]["data"] == {"device_id": "dev-inv"}
+
+
+@pytest.mark.asyncio
+async def test_with_the_battery_removed_the_saved_put_back_still_goes_out():
+    """No battery module: the battery pipeline returned before the export
+    write, so a cut saved before the battery went away was never put back."""
+    from custom_components.solar_energy_management.coordinator.install_modules import (
+        Module,
+        Presence,
+    )
+    hass = _Hass()
+    store = _engaged({"primary": DI})
+    fake = _live(hass, store)
+    fake.setup_presence = {Module.BATTERY: Presence.ABSENT}
+    fake._run_battery_pipeline = partial(
+        battery_cycle.BatteryCycleMixin._run_battery_pipeline, fake)
+
+    async def _absent_cycle(now):
+        await fake._ensure_export_guard()
+        _tick(fake, OPEN, 0.0, now)
+        fake._cycle_fleet_state = SimpleNamespace(
+            export_command=fake._export_command, export_guard_enabled=True)
+        await fake._run_battery_pipeline(SimpleNamespace(), SimpleNamespace(), "idle")
+
+    await _absent_cycle(1000.0)
+    await _absent_cycle(1000.0 + RELEASE + 1)
+    assert hass.calls == [("huawei_solar", "set_di_active_power_scheduling",
+                           {"device_id": "dev-inv"}, True)]
+    assert store.rec == {"engaged": False}
+    assert fake._battery_adapters == {}, "no battery adapter is built"

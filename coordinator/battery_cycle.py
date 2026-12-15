@@ -11,6 +11,7 @@ Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from ..utils.helpers import solar_share_pct
@@ -280,6 +281,21 @@ class BatteryCycleMixin:
         # battery removed. PRESENT and UNKNOWN run exactly as before.
         if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
             self._last_battery_decisions = {}
+            # (#1498) The export limit needs no battery module. A cut saved
+            # before the battery went away is still put back; before, the
+            # release was never sent and the store stayed "engaged". With no
+            # adapter a new cut is refused, not shown as made.
+            _fs = getattr(self, "_cycle_fleet_state", None)
+            try:
+                await self._apply_export_decision(SimpleNamespace(
+                    export_command=getattr(_fs, "export_command", None),
+                    export_guard_enabled=bool(
+                        getattr(_fs, "export_guard_enabled", False))))
+            except Exception:  # noqa: BLE001 — never costs a cycle
+                _c._LOGGER.warning("Export guard FAILED this cycle (#955)",
+                                   exc_info=True)
+            finally:
+                self._publish_export_guard_state()
             return
         from .actuate_battery import actuate_battery
         from .battery_adapters import adapter_for, auto_brand

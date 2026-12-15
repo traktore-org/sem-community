@@ -39,6 +39,24 @@ def export_recipe_well_formed(recipe) -> bool:
             and isinstance(recipe.get("data", {}), dict))
 
 
+def another_holds_export_cut(adapters, battery_id) -> bool:
+    """(#1498) Does an adapter other than ``battery_id``'s hold SEM's cut?
+
+    One cut is made through one adapter. A saved put-back offered while
+    another adapter already holds a cut stays saved and is sent as saved:
+    a second holder was never asked by the release, which goes to one
+    adapter, so its cut stayed on the inverter."""
+    for bid, adapter in (adapters or {}).items():
+        if str(bid) == str(battery_id):
+            continue
+        try:
+            if adapter.holds_export_cut():
+                return True
+        except Exception:  # noqa: BLE001 — a brand that cannot answer holds nothing
+            continue
+    return False
+
+
 def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
     """(#936) Why THIS adapter must be commanded once more on unload — or
     ``None``: leave the battery exactly as found.

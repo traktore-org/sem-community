@@ -13020,16 +13020,20 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1498) It waits until an adapter that sends exactly it takes it,
         # or until it is sent and lands: a battery that is gone, or a generic
         # one built before its brand loads, never takes it.
-        from .battery_adapters.base import export_recipe_well_formed
+        from .battery_adapters.base import (
+            another_holds_export_cut, export_recipe_well_formed,
+        )
         self._export_priors_pending = {
             str(bid): dict(prior) for bid, prior in recipes.items()
             if export_recipe_well_formed(prior)}
-        for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
+        adapters = getattr(self, "_battery_adapters", None) or {}
+        for bid, adapter in adapters.items():
             prior = self._export_priors_pending.get(str(bid))
             if not prior:
                 continue   # the previous lifetime held nothing on this one
             try:
-                if not adapter.replays_export_prior(prior):
+                if (not adapter.replays_export_prior(prior)
+                        or another_holds_export_cut(adapters, bid)):
                     continue   # (#1498) it cannot send it: the record stays
                 adapter.adopt_export_prior(prior)
             except Exception:  # noqa: BLE001
@@ -13058,11 +13062,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         prior = pending.get(str(battery_id))
         if not prior:
             return   # the previous lifetime held nothing on this one
+        from .battery_adapters.base import another_holds_export_cut
         try:
             if not adapter.replays_export_prior(prior):
                 # (#1498) a generic battery built before its brand loads: the
                 # record waits for the brand's adapter, or is sent as saved
                 return
+            if another_holds_export_cut(
+                    getattr(self, "_battery_adapters", None), battery_id):
+                return   # (#1498) one holder; this one is sent as saved
             adapter.adopt_export_prior(prior)
         except Exception:  # noqa: BLE001
             return
@@ -13074,7 +13082,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         first, so the new adapter takes it or the release sends it; before,
         it was dropped with the old adapter."""
         guard = getattr(self, "_export_guard", None)
-        if guard is None or not getattr(guard, "_applied", False):
+        if guard is None or not (getattr(guard, "_applied", False)
+                                 or getattr(guard, "release_in_flight", False) is True):
+            # the cut was handed back. In the cycle that sends the release
+            # the guard already reads idle: that release still needs it
             return
         try:
             if not adapter.holds_export_cut():
@@ -13108,19 +13119,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             guard.reason = f"observer — nothing was written, nothing to release ({reason})"
             return None
         released, failed = [], []
-        # (#1498) A cut no adapter holds lives in its saved put-back (a
-        # battery that is gone, or a brand still loading): it is sent as
-        # saved, and stays saved if refused.
-        _pending = getattr(self, "_export_priors_pending", None) or {}
-        if _pending:
-            from .actuate_export import replay_saved_cuts
-            _before = set(_pending)
-            _refused = await replay_saved_cuts(self.hass, _pending)
-            released += sorted(_before - set(_pending))
-            failed += sorted(set(_pending))
-            for _line in _refused:
-                _LOGGER.warning("export guard: could not put back %s on %s",
-                                _line, reason)
         for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
             try:
                 if not adapter.holds_export_cut():
@@ -13136,6 +13134,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 failed.append(str(bid))
                 _LOGGER.warning("export guard: could not release %s on %s: %s",
                                 bid, reason, exc)
+        # (#1498) A cut no adapter holds lives in its saved put-back (a
+        # battery that is gone, or a brand still loading): it is sent as
+        # saved, and stays saved if refused. Last: it is the older value.
+        _pending = getattr(self, "_export_priors_pending", None) or {}
+        if _pending:
+            from .actuate_export import replay_saved_cuts
+            _before = set(_pending)
+            _refused = await replay_saved_cuts(self.hass, _pending)
+            released += sorted(_before - set(_pending))
+            failed += sorted(set(_pending))
+            for _line in _refused:
+                _LOGGER.warning("export guard: could not put back %s on %s",
+                                _line, reason)
         _persist = getattr(self, "_export_guard_persist", None)
         if failed:
             # (#1495) The old export limit did not go back. The store keeps
@@ -13180,11 +13191,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         _sent_at = _ticked if isinstance(_ticked, float) else _time.monotonic()
         _adapter = self._export_control_adapter()
         _pending = getattr(self, "_export_priors_pending", None)
-        if (_pending and decision.intent is ExportIntent.RELEASE
-                and not self._observer_mode and not _yielded):
+        _saved_before = len(_pending or {})
+        if _pending and decision.intent is ExportIntent.RELEASE:
             # (#1498) a cut no adapter holds: its saved put-back is the
             # release, and the picked adapter is asked only if it holds a
-            # cut of its own — never its own "no cap" over the saved one
+            # cut of its own — never its own "no cap" over the saved one.
+            # In observer mode or while SEM yields actuate_export sends
+            # nothing; the observer row shows the saved put-back.
             from .actuate_export import SavedCutRelease
             _adapter = SavedCutRelease(self.hass, _pending, _adapter)
         refused = await actuate_export(
@@ -13212,6 +13225,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # try 1, 2, 4, 8 …: said, not repeated every 15 min
                 _LOGGER.warning("export guard: the old export limit was not "
                                 "put back (try %d) — %s", _n, guard.reason)
+            if (decision.intent is ExportIntent.RELEASE
+                    and len(_pending or {}) < _saved_before):
+                # (#1498) part went back: the store keeps only what is
+                # still owed, or a restart sends a landed put-back again
+                _persist = getattr(self, "_export_guard_persist", None)
+                if callable(_persist):
+                    await _persist(True)
         elif (decision.intent is not ExportIntent.NONE
               and not self._observer_mode and not _yielded):
             # (#1460) a yielded cycle wrote nothing, so it claims no cut
