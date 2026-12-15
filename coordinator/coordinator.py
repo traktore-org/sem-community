@@ -13030,7 +13030,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if not pending:
             return
         guard = getattr(self, "_export_guard", None)
-        if getattr(guard, "state", None) != "engaged":
+        # (#1495) Asked of the cut, not of "engaged": with the meter open on
+        # the first tick the guard is already "releasing" before any adapter
+        # exists, and clearing then lost the old value, so the release wrote
+        # nothing (generic) or took the cap off (Huawei).
+        if (getattr(guard, "state", None) == "idle"
+                or not getattr(guard, "_applied", False)):
             pending.clear()   # the cut was handed back; an old recipe must not re-arm it
             return
         prior = pending.pop(str(battery_id), None)
@@ -13113,6 +13118,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         _rows: list = []
         _ask = getattr(self, "external_yielding", None)
         _yielded = bool(callable(_ask) and _ask("battery"))
+        import time as _time
+        _sent_at = _time.monotonic()
         refused = await actuate_export(
             decision, self._export_control_adapter(),
             observer=self._observer_mode,
@@ -13130,7 +13137,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # not count it as made, or it never sends it once SEM steers
             guard.command_withheld()
         if refused and guard is not None:
-            guard.report_refused(refused)   # a refusal is a state (#925)
+            # (#1495) the wait before a release goes out again counts from
+            # the answer, not from the tick: a Huawei write can take 60 s
+            guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at)
+            if decision.intent is ExportIntent.RELEASE:
+                _LOGGER.warning("export guard: the old export limit was not "
+                                "put back — %s", guard.reason)
         elif (decision.intent is not ExportIntent.NONE
               and not self._observer_mode and not _yielded):
             # (#1460) a yielded cycle wrote nothing, so it claims no cut

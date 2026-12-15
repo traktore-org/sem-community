@@ -86,11 +86,15 @@ class ExportGuard:
         #: releases in a row were refused.
         self._release_retry_at: Optional[float] = None
         self._release_refusals: int = 0
+        #: (#1495) A refused release not sent since: a refused re-cut must
+        #: not drop it (the first cut still stands).
+        self._release_owed: bool = False
 
     def _snapshot(self) -> tuple:
         return (self.state, self._applied, self._closed_since,
                 self._open_since, self._refusals, self.repair_wanted,
-                self._release_retry_at, self._release_refusals)
+                self._release_retry_at, self._release_refusals,
+                self._release_owed)
 
     def command_withheld(self) -> None:
         """(#1479) This cycle's cut or release was not written: SEM yields to
@@ -104,18 +108,21 @@ class ExportGuard:
             return
         (self.state, self._applied, self._closed_since,
          self._open_since, self._refusals, self.repair_wanted,
-         self._release_retry_at, self._release_refusals) = before
+         self._release_retry_at, self._release_refusals,
+         self._release_owed) = before
         self.reason = "export command withheld — another party steers"
 
-    def report_refused(self, why: str) -> None:
+    def report_refused(self, why: str, elapsed_s: float = 0.0) -> None:
         """The adapter could not (or may not) apply the cut. Sticky until the
         meter has been OPEN for the release hold; three in a row want a Repair.
 
         (#1495) A refused RELEASE is not this: SEM's cut still stands, so the
-        release stays owed and goes out again (``_release_refused``)."""
+        release stays owed and goes out again (``_release_refused``).
+        ``elapsed_s``: how long the write took, so the wait counts from its
+        answer."""
         emitted, self._emitted = self._emitted, None
         if emitted == RELEASE_EXPORT:
-            self._release_refused(why)
+            self._release_refused(why, max(0.0, float(elapsed_s or 0.0)))
             return
         self._refusals += 1
         self.state = "refused"
@@ -123,7 +130,7 @@ class ExportGuard:
         if self._refusals >= REFUSALS_FOR_REPAIR:
             self.repair_wanted = True
 
-    def _release_refused(self, why: str) -> None:
+    def _release_refused(self, why: str, elapsed_s: float = 0.0) -> None:
         """(#1495) The old export limit did not go back. The release had
         already set the guard idle; before this, the refusal then made it
         "refused", which never releases, and the export limit stayed at SEM's
@@ -135,8 +142,9 @@ class ExportGuard:
                    RELEASE_RETRY_MAX_S)
         self.state = "releasing"
         self._applied = True
+        self._release_owed = True
         self._open_since = None
-        self._release_retry_at = self._now + wait
+        self._release_retry_at = self._now + elapsed_s + wait
         self.reason = (f"export limit put back refused: {why} — "
                        f"sent again in {wait:.0f}s")
         if self._release_refusals >= REFUSALS_FOR_REPAIR:
@@ -215,6 +223,7 @@ class ExportGuard:
             if now < self._release_retry_at:
                 return ExportCommand(None, 0.0, self.reason)
             self._release_retry_at = None
+            self._release_owed = False
             self.state = "idle"
             self._applied = False
             self.repair_wanted = False
@@ -233,13 +242,17 @@ class ExportGuard:
             return ExportCommand(None, 0.0, self.reason)
         was_refused = self.state == "refused"
         applied = self._applied
+        # (#1495) a refused re-cut over a release still owed: the first cut
+        # still stands, so it is released all the same
+        owed, self._release_owed = self._release_owed, False
         self.state = "idle"
         self.reason = "export guard idle"
         self._refusals = 0
         self.repair_wanted = False
         self._open_since = None
         self._applied = False
-        return ExportCommand(None if (was_refused or not applied) else RELEASE_EXPORT,
+        return ExportCommand(RELEASE_EXPORT if applied and (owed or not was_refused)
+                             else None,
                              0.0, "meter open — releasing the cut",
                              reason_code=reason_code or RC.EXPORT_RELEASED,
                              reason_params=dict(reason_params or {}))

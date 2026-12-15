@@ -35,13 +35,17 @@ _BY_COMMAND = {LIMIT_EXPORT: ExportIntent.LIMIT, RELEASE_EXPORT: ExportIntent.RE
 def decide_export(fleet: "FleetContext | Any") -> ExportDecision:
     """This cycle's export intent.
 
-    ``NONE`` whenever the guard is off, has issued no command, or is merely
-    holding — which is the overwhelmingly common cycle, and on every install
+    ``NONE`` whenever the guard is off (bar the release of a cut SEM still
+    holds, #1495), has issued no command, or is merely holding — which is the overwhelmingly common cycle, and on every install
     that has never turned the guard on, the only one.
     """
-    if not bool(getattr(fleet, "export_guard_enabled", False)):
-        return ExportDecision(reason="export guard off")
     cmd = getattr(fleet, "export_command", None)
+    if (not bool(getattr(fleet, "export_guard_enabled", False))
+            and getattr(cmd, "intent", None) != RELEASE_EXPORT):
+        # (#1495) Off cuts nothing. A release still goes out: switched off
+        # while SEM held a cut, the guard releases it, and dropping that
+        # release here left the export limit at SEM's cut for good.
+        return ExportDecision(reason="export guard off")
     intent = _BY_COMMAND.get(getattr(cmd, "intent", None), ExportIntent.NONE)
     if intent is ExportIntent.NONE:
         return ExportDecision(reason=str(getattr(cmd, "reason", "") or "no export command"))

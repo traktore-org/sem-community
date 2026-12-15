@@ -105,21 +105,23 @@ class _Store:
         self.rec = data
 
 
-def _live(hass, store=None):
+def _live(hass, store=None, built=True):
     """The real export chain of the coordinator: tick → decide → write →
-    persist, with a generic battery that has an export-limit number."""
+    persist, with a generic battery that has an export-limit number.
+    ``built=False``: no adapter yet, as on a real first tick."""
     gen = GenericBatteryAdapter(hass, {"export_limit_entity": LIMIT})
     fake = SimpleNamespace(
         hass=hass, config={"export_guard_enabled": True}, _observer_mode=False,
         _export_guard=None, _export_guard_adopted=False, _export_command=None,
-        _sink_verdicts={}, _battery_adapters={"b1": gen},
+        _sink_verdicts={}, _battery_adapters={"b1": gen} if built else {},
         _surplus_controller=MagicMock(),
         _export_guard_store=lambda: store,
     )
     for name in ("export_release_recipes", "_export_guard_persist", "_export_guard_adopt",
                  "_ensure_export_guard", "_compute_export_command", "_apply_export_decision",
                  "_export_control_adapter", "_publish_export_guard_state",
-                 "_primary_battery_adapter", "async_release_export_guard"):
+                 "_primary_battery_adapter", "async_release_export_guard",
+                 "_adopt_pending_export_prior"):
         setattr(fake, name, partial(getattr(SEMCoordinator, name), fake))
     return fake, gen
 
@@ -129,8 +131,9 @@ async def _cycle(fake, verdict, export_w, now):
     await fake._ensure_export_guard()
     fake._compute_export_command(
         SimpleNamespace(grid_export_power=export_w, grid_power_unavailable=False), now=now)
-    await fake._apply_export_decision(
-        SimpleNamespace(export_command=fake._export_command, export_guard_enabled=True))
+    await fake._apply_export_decision(SimpleNamespace(
+        export_command=fake._export_command,
+        export_guard_enabled=bool(fake.config.get("export_guard_enabled"))))
 
 
 async def _cut(fake):
@@ -239,6 +242,57 @@ class TestTheRefusedPutBack:
         assert hass.read() == "11000.0" and store.rec == {"engaged": False}
 
 
+    async def test_a_restart_with_the_meter_open_keeps_the_old_value(self):
+        """Review: on a real first tick the guard ticks before any adapter
+        exists. With the meter open it is "releasing" by the time the
+        adapter asks for its old value, and that cleared it: the release
+        then wrote nothing and the store said released."""
+        hass, store = _Hass(), _Store()
+        fake, _ = _live(hass, store)
+        await _cut(fake)
+        hass.refuse = 1
+        await _release_due(fake)
+        again, gen2 = _live(hass, store, built=False)        # a restart
+        await _cycle(again, OPEN, 0.0, 0.0)                  # tick, no adapter yet
+        assert again._export_guard.state == "releasing"
+        again._battery_adapters["b1"] = gen2                 # the pipeline builds it
+        again._adopt_pending_export_prior("b1", gen2)
+        assert gen2.holds_export_cut()
+        await _cycle(again, OPEN, 0.0, RELEASE + 1)
+        assert hass.read() == "11000.0" and store.rec == {"engaged": False}
+
+    async def test_the_guard_switched_off_still_puts_the_limit_back(self):
+        """Review: off forces the meter open and the guard releases, but the
+        decision dropped every command while off, the release too."""
+        hass, store = _Hass(), _Store()
+        fake, gen = _live(hass, store)
+        await _cut(fake)
+        fake.config["export_guard_enabled"] = False
+        await _cycle(fake, CLOSED, 3000.0, 1000.0)           # off: read as open
+        await _cycle(fake, CLOSED, 3000.0, 1000.0 + RELEASE + 1)
+        assert hass.read() == "11000.0" and not gen.holds_export_cut()
+        assert store.rec == {"engaged": False}
+
+    async def test_the_wait_counts_from_the_answer(self):
+        """Review: a Huawei write can take 60 s. The wait starts after it."""
+        import asyncio
+        hass = _Hass()
+        fake, gen = _live(hass)
+        await _cut(fake)
+
+        async def _slow():
+            await asyncio.sleep(0.05)                        # the write takes time
+            raise CloudError("timeout")
+        gen.command_release_export = _slow
+        t = await _release_due(fake)
+        g = fake._export_guard
+        assert t + RELEASE_RETRY_S + 0.05 <= g._release_retry_at < t + RELEASE_RETRY_S + 5
+        g2 = ExportGuard()
+        t2 = _released(g2)
+        g2.report_refused("x", elapsed_s=55.0)
+        assert g2._release_retry_at == t2 + 55.0 + RELEASE_RETRY_S
+
+
 # ── the guard alone ─────────────────────────────────────────────────────
 def _released(g, t0=0.0):
     """A cut, then its release: returns the time the release went out."""
@@ -293,6 +347,19 @@ class TestTheGuard:
         g.report_refused("x")
         assert g._release_retry_at - g._now == RELEASE_RETRY_MAX_S
         assert g.repair_wanted is True
+
+    def test_a_refused_re_cut_keeps_the_release_owed(self):
+        """Review: closed again while a release waits, then a re-cut that is
+        refused: the first cut still stands, so the release still goes."""
+        g = ExportGuard()
+        t = _released(g)
+        g.report_refused("x")                                # release owed
+        g.update(t + 10, CLOSED, 3000.0)
+        assert g.update(t + 10 + ENGAGE + 1, CLOSED, 3000.0).intent == LIMIT_EXPORT
+        g.report_refused("work mode write did not verify")   # the re-cut
+        assert g.state == "refused"
+        g.update(t + 1000, OPEN, 0.0)
+        assert g.update(t + 1000 + RELEASE + 1, OPEN, 0.0).intent == RELEASE_EXPORT
 
     def test_a_withheld_retry_is_sent_once_sem_steers(self):
         """(#1479) a yield holds the retry back: it is still owed after."""
@@ -387,6 +454,35 @@ class TestTheAdapters:
                 g.report_refused(refused)
         assert tries == ["Self Consumption", "Self Consumption"]
         assert g.state == "idle" and not a.holds_export_cut()
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_says_what_it_was():
+    from custom_components.solar_energy_management.coordinator.actuate_export import (
+        actuate_export,
+    )
+    from custom_components.solar_energy_management.coordinator.charger_types import (
+        ExportDecision,
+    )
+    a = SimpleNamespace(command_release_export=AsyncMock(side_effect=TimeoutError()))
+    why = await actuate_export(ExportDecision(intent=ExportIntent.RELEASE), a)
+    assert why == "export control failed: TimeoutError"
+
+
+def test_off_lets_only_a_release_through():
+    from custom_components.solar_energy_management.coordinator.decide_export import (
+        decide_export,
+    )
+    from custom_components.solar_energy_management.coordinator.export_guard import (
+        ExportCommand,
+    )
+
+    def off(intent):
+        return decide_export(SimpleNamespace(
+            export_command=ExportCommand(intent, 0.0, "x"), export_guard_enabled=False))
+    assert off(RELEASE_EXPORT).intent is ExportIntent.RELEASE
+    assert off(LIMIT_EXPORT).intent is ExportIntent.NONE
+    assert off(None).intent is ExportIntent.NONE
 
 
 # ── the hand-backs ──────────────────────────────────────────────────────
