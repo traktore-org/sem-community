@@ -283,9 +283,10 @@ class BatteryCycleMixin:
             self._last_battery_decisions = {}
             # (#1498) A cut saved before the battery went away is still put
             # back; before, the release was never sent and the store stayed
-            # "engaged". No NEW cut: an adapter cached by the first refresh
-            # (built before the module answer) is not SEM's to cut with, so
-            # the cut is refused, not shown as made (#923).
+            # "engaged". No NEW cut: an adapter cached while the answer was
+            # still UNKNOWN (#1499: the first refresh has the answer now) is
+            # not SEM's to cut with, so the cut is refused, not shown as made
+            # (#923).
             _fs = getattr(self, "_cycle_fleet_state", None)
             _cmd = getattr(_fs, "export_command", None)
             try:

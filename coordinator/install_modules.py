@@ -600,15 +600,23 @@ def kept_descriptions(
     return [d for d in descriptions if entity_kept(platform, d.key, presence)]
 
 
+def _verdict(presence: Any) -> bool:
+    return isinstance(presence, Mapping) and bool(presence) and all(
+        isinstance(m, Module) and isinstance(p, Presence) for m, p in presence.items())
+
+
 def presence_of(coordinator: Any) -> dict[Module, Presence]:
-    """The verdict the platforms were built with (``setup_presence``). All
-    UNKNOWN — build everything — when there is none: no coordinator, one
-    from before the setup step, or a test double."""
-    presence = getattr(coordinator, "setup_presence", None)
-    if isinstance(presence, Mapping) and presence and all(
-        isinstance(m, Module) and isinstance(p, Presence) for m, p in presence.items()
-    ):
-        return {**all_unknown(), **presence}
+    """The verdict the platforms were built with (``setup_presence``).
+
+    (#1499) Before setup has taken it, the verdict the cycle formed on its
+    own reads (``boot_presence``): the first refresh runs before the
+    platforms, and it commands the battery. All UNKNOWN — build everything —
+    when there is neither: no coordinator, a failed verdict, or a test
+    double."""
+    for attr in ("setup_presence", "boot_presence"):
+        presence = getattr(coordinator, attr, None)
+        if _verdict(presence):
+            return {**all_unknown(), **presence}
     return all_unknown()
 
 
