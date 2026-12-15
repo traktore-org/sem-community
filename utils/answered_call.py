@@ -19,8 +19,8 @@ from typing import Any
 #: the longest a put-back waits for the integration's answer
 ANSWER_TIMEOUT_S = 10.0
 
-#: (#1495) the same for a Huawei export limit: that Modbus write measured
-#: 17-40 s (17.09.2026), and a wait cut short cancels the write itself
+#: (#1495) the same for a slow export-limit write: one Modbus inverter's
+#: measured 17-40 s (17.09.2026), and a wait cut short cancels the write
 SLOW_ANSWER_TIMEOUT_S = 60.0
 
 

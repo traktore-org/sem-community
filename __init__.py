@@ -4077,15 +4077,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     # coordinator, no adapters exist any more; the recipe is the release.
     # (#1495) It waits for the answer: without it a "no" reached only Home
     # Assistant's log, and this said "released" over a limit still cut.
-    from .utils.answered_call import (
-        ANSWER_TIMEOUT_S, SLOW_ANSWER_TIMEOUT_S, async_call_answered,
-    )
+    # The longer wait for every recipe: a removal runs once, and a slow
+    # inverter's write is cancelled by a wait cut short.
+    from .utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
     for _bid, _rec in (_PENDING_EXPORT_RELEASE.pop(entry.entry_id, None) or {}).items():
         try:
             await async_call_answered(
                 hass, _rec["domain"], _rec["service"], dict(_rec.get("data") or {}),
-                timeout_s=(SLOW_ANSWER_TIMEOUT_S if _rec["domain"] == "huawei_solar"
-                           else ANSWER_TIMEOUT_S))
+                timeout_s=SLOW_ANSWER_TIMEOUT_S)
             _LOGGER.info("SEM removed: export cut released on %s via %s.%s",
                          _bid, _rec["domain"], _rec["service"])
         except Exception as e:  # noqa: BLE001 — a removal always completes

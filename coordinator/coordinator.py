@@ -13033,7 +13033,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1495) Asked of the cut, not of "engaged": with the meter open on
         # the first tick the guard is already "releasing" before any adapter
         # exists, and clearing then lost the old value, so the release wrote
-        # nothing (generic) or took the cap off (Huawei).
+        # nothing or took the cap off instead of the mode SEM found.
         if (getattr(guard, "state", None) == "idle"
                 or not getattr(guard, "_applied", False)):
             pending.clear()   # the cut was handed back; an old recipe must not re-arm it
@@ -13138,7 +13138,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             guard.command_withheld()
         if refused and guard is not None:
             # (#1495) the wait before a release goes out again counts from
-            # the answer, not from the tick: a Huawei write can take 60 s
+            # the answer, not from the tick: a slow write can take 60 s
             guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at)
             if decision.intent is ExportIntent.RELEASE:
                 _LOGGER.warning("export guard: the old export limit was not "

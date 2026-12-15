@@ -145,6 +145,8 @@ class ExportGuard:
         self._release_owed = True
         self._open_since = None
         self._release_retry_at = self._now + elapsed_s + wait
+        # CAUSE: report_refused came for the RELEASE_EXPORT this guard emitted
+        # this cycle (``emitted``): the release write raised
         self.reason = (f"export limit put back refused: {why} — "
                        f"sent again in {wait:.0f}s")
         if self._release_refusals >= REFUSALS_FOR_REPAIR:
