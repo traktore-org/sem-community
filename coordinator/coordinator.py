@@ -12989,15 +12989,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             out[str(bid)] = dict(rec)
         return out
 
-    async def _export_guard_persist(self, engaged: bool) -> None:
-        """Write the cut's existence (and the release recipes) to the store."""
+    async def _export_guard_persist(self, engaged: bool,
+                                    unconfirmed: bool = False) -> None:
+        """Write the cut's existence (and the release recipes) to the store.
+        ``unconfirmed``: (#1496) the cut was sent but met a "no" or no
+        answer, so a restart takes it over as refused, its put-back owed."""
         store = self._export_guard_store()
         if store is None:
             return
         try:
             if engaged:
-                await store.async_save({"engaged": True, "since": dt_util.now().isoformat(),
-                                        "recipes": self.export_release_recipes()})
+                rec = {"engaged": True, "since": dt_util.now().isoformat(),
+                       "recipes": self.export_release_recipes()}
+                if unconfirmed:
+                    rec["unconfirmed"] = True
+                await store.async_save(rec)
             else:
                 await store.async_save({"engaged": False})
         except Exception as exc:  # noqa: BLE001 — a store never costs a cycle
@@ -13022,6 +13028,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # release gate must see it, or the cut could never be handed back.
         guard._applied = True
         guard.reason = f"adopted an export cut from a previous lifetime (since {rec.get('since')})"
+        if rec.get("unconfirmed"):
+            # (#1496) sent, then a "no" or no answer: not known to hold, so
+            # not "engaged"; it may have landed, so its put-back is owed
+            guard.state = "refused"
+            guard._release_owed = True
+            guard._refusals = max(1, int(getattr(guard, "_refusals", 0) or 0))
+            # CAUSE: the store says the previous lifetime's cut was sent and
+            # never confirmed (``unconfirmed``)
+            guard.reason = ("adopted an export cut that was sent but not "
+                            f"confirmed (since {rec.get('since')}) — the old "
+                            "limit goes back when the price does")
         recipes = rec.get("recipes") or {}
         if not isinstance(recipes, dict):
             recipes = {}
@@ -13118,6 +13135,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if — SEM is the one holding it. Never raises: a teardown that fails
         half way must still let HA remove the entry. Returns a sentence for
         the log, or None when there was nothing to release."""
+        # (#1496) a write still out answers first: a release that crosses a
+        # late cut would leave the cut on
+        from .actuate_export import settle_export_write
+        await settle_export_write(self)
         guard = getattr(self, "_export_guard", None)
         if guard is None or not getattr(guard, "_applied", False):
             # #908 again: a guard that only ever HELD wrote nothing, so a
@@ -13187,9 +13208,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         be exercised without a whole coordinator, which is how the first build
         shipped a guard that released a cut it never made.
         """
-        from .actuate_export import actuate_export
+        from .actuate_export import (
+            actuate_export, export_write_running, run_export_write,
+        )
         from .charger_types import ExportIntent
         from .decide_export import decide_export
+        if export_write_running(self):
+            # (#1496) an earlier write has no answer yet: nothing new goes
+            # out, and the guard did not move (``_compute_export_command``)
+            return
         decision = decide_export(fleet)
         guard = getattr(self, "_export_guard", None)
         # (#855, the meter) THIS cycle's dry-run rows — a fresh list every
@@ -13212,45 +13239,59 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # nothing; the observer row shows the saved put-back.
             from .actuate_export import SavedCutRelease
             _adapter = SavedCutRelease(self.hass, _pending, _adapter)
-        refused = await actuate_export(
-            decision, _adapter,
-            observer=self._observer_mode,
-            controller=getattr(self, "_surplus_controller", None),
-            # (#764) the roster is swept every cycle; a held cut has to keep
-            # saying so or it is retired while it is still being held.
-            standing=getattr(guard, "state", None),
-            withheld=_rows,
-            # (#1460) the inverter's yield, as on the battery path
-            yielded=_yielded)
-        self._export_withheld = _rows
-        if (_yielded and not self._observer_mode and guard is not None
-                and decision.intent is not ExportIntent.NONE):
-            # (#1479) the yield held the cut or release back: the guard must
-            # not count it as made, or it never sends it once SEM steers
-            guard.command_withheld()
-        if refused and guard is not None:
-            # (#1495) the wait before a release goes out again counts from
-            # the answer, not from the tick: a slow write can take 60 s
-            guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at)
-            _n = int(getattr(guard, "_release_refusals", 0) or 0)
-            if decision.intent is ExportIntent.RELEASE and _n & (_n - 1) == 0:
-                # try 1, 2, 4, 8 …: said, not repeated every 15 min
-                _LOGGER.warning("export guard: the old export limit was not "
-                                "put back (try %d) — %s", _n, guard.reason)
-            if decision.intent is ExportIntent.RELEASE and _saved_before:
-                # (#1498) part may have gone back: the store keeps only what
-                # is still owed, or a restart sends a landed put-back again
-                _persist = getattr(self, "_export_guard_persist", None)
-                if callable(_persist):
-                    await _persist(True)
-        elif (decision.intent is not ExportIntent.NONE
-              and not self._observer_mode and not _yielded):
-            # (#1460) a yielded cycle wrote nothing, so it claims no cut
-            # The store remembers the cut across a restart; only a REAL write
-            # may claim it (#936: observer leaves the house exactly as found).
-            persist = getattr(self, "_export_guard_persist", None)
-            if callable(persist):
-                await persist(decision.intent is ExportIntent.LIMIT)
+        # (#1496) The write and its answer run together; the cycle waits for
+        # them only a few seconds (``run_export_write``), so a slow inverter
+        # no longer holds all control for up to a minute. Run on its own once
+        # it outlasts that wait, it reads nothing of a later cycle.
+        async def _write_and_answer() -> None:
+            refused = await actuate_export(
+                decision, _adapter,
+                observer=self._observer_mode,
+                controller=getattr(self, "_surplus_controller", None),
+                # (#764) the roster is swept every cycle; a held cut has to keep
+                # saying so or it is retired while it is still being held.
+                standing=getattr(guard, "state", None),
+                withheld=_rows,
+                # (#1460) the inverter's yield, as on the battery path
+                yielded=_yielded)
+            self._export_withheld = _rows
+            if (_yielded and not self._observer_mode and guard is not None
+                    and decision.intent is not ExportIntent.NONE):
+                # (#1479) the yield held the cut or release back: the guard must
+                # not count it as made, or it never sends it once SEM steers
+                guard.command_withheld()
+            if refused and guard is not None:
+                # (#1495) the wait before a release goes out again counts from
+                # the answer, not from the tick: a slow write can take 60 s
+                _sent = bool(getattr(refused, "sent", False))
+                guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at,
+                                     sent=_sent)
+                if decision.intent is ExportIntent.LIMIT and _sent:
+                    # (#1496) the cut left SEM and may still land: the store
+                    # keeps it and its old value, so a restart puts it back
+                    _persist = getattr(self, "_export_guard_persist", None)
+                    if callable(_persist):
+                        await _persist(True, unconfirmed=True)
+                _n = int(getattr(guard, "_release_refusals", 0) or 0)
+                if decision.intent is ExportIntent.RELEASE and _n & (_n - 1) == 0:
+                    # try 1, 2, 4, 8 …: said, not repeated every 15 min
+                    _LOGGER.warning("export guard: the old export limit was not "
+                                    "put back (try %d) — %s", _n, guard.reason)
+                if decision.intent is ExportIntent.RELEASE and _saved_before:
+                    # (#1498) part may have gone back: the store keeps only what
+                    # is still owed, or a restart sends a landed put-back again
+                    _persist = getattr(self, "_export_guard_persist", None)
+                    if callable(_persist):
+                        await _persist(True)
+            elif (decision.intent is not ExportIntent.NONE
+                  and not self._observer_mode and not _yielded):
+                # (#1460) a yielded cycle wrote nothing, so it claims no cut
+                # The store remembers the cut across a restart; only a REAL write
+                # may claim it (#936: observer leaves the house exactly as found).
+                persist = getattr(self, "_export_guard_persist", None)
+                if callable(persist):
+                    await persist(decision.intent is ExportIntent.LIMIT)
+        await run_export_write(self, _write_and_answer())
 
     async def _ensure_export_guard(self) -> None:
         """(#955) Build the tracker and adopt a prior lifetime's cut, ONCE.
@@ -13306,6 +13347,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._export_guard = ExportGuard(
                 engage_hold_s=float(self.config.get("export_guard_engage_s", 120) or 120),
                 release_hold_s=float(self.config.get("export_guard_release_s", 300) or 300))
+        from .actuate_export import export_write_running
+        if export_write_running(self):
+            # (#1496) the last write has no answer yet: the guard stays as
+            # it was, so the answer meets the command that was sent
+            from .export_guard import ExportCommand
+            self._export_command = ExportCommand(None, 0.0, self._export_guard.reason)
+            return
         enabled = bool(self.config.get("export_guard_enabled", False))
         verdict = (getattr(self, "_sink_verdicts", None) or {}).get("grid_export")
         state = getattr(verdict, "state", OPEN) if enabled else OPEN

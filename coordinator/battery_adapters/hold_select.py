@@ -30,7 +30,8 @@ from ...utils.select_option import listed_option
 from .charge_record import ForcedChargeRecord
 from ...consts.role_lexicon import hold_charge_source
 from .charge_select import (
-    AWAY_FOR_S, SELECT_KEY as CHARGE_SELECT_KEY, SHOW_WITHIN_S, read_select,
+    AWAY_FOR_S, PUT_BACK_MAX_WAIT_S, SELECT_KEY as CHARGE_SELECT_KEY,
+    SHOW_WITHIN_S, PutBackWait, read_select,
     select_setup)
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ REFUSAL_MEMORY_S = 24 * 3600.0
 #: no for a minute (a rate limit) is asked again soon, and one that keeps
 #: saying no is asked a few times an hour. A put-back never gives up: it
 #: gives the battery back to the house.
-PUT_BACK_MAX_WAIT_S = 15 * 60.0
+# (imported above from ``charge_select``, shared with the charge select)
 #: (#1362) a put-back the service took this many times while the select
 #: still shows the hold option is left as it is, with a warning: the select
 #: or a hand keeps it there, and SEM does not fight it
@@ -766,6 +767,11 @@ class SelectHold:
         nothing and keeps the record. Never raises."""
         if getattr(self, "_orphans_settled", False):
             return
+        wait = getattr(self, "_orphan_wait", None)
+        if wait is None:
+            wait = self._orphan_wait = PutBackWait()
+        if not wait.due(time.monotonic()):
+            return                              # (#1496) a "no" waits
         try:
             live = {(hold_setup(self.config) or ("",))[0],
                     (guard_setup(self.config) or ("",))[0]}
@@ -775,8 +781,14 @@ class SelectHold:
                         entity, prior, option, observer):
                     return                      # asked again next cycle
             self._orphans_settled = True
-        except Exception:  # noqa: BLE001 — a record never costs a cycle
-            _LOGGER.debug("orphan hold not restored", exc_info=True)
+        except Exception as err:  # noqa: BLE001 — a record never costs a cycle
+            secs = wait.failed(time.monotonic())
+            if wait.said():
+                _LOGGER.warning("Battery: the hold select was not put back "
+                                "after a restart (try %d): %s — sent again in "
+                                "%.0f s (#1496)", wait.tries, err, secs)
+            else:
+                _LOGGER.debug("orphan hold not restored", exc_info=True)
 
     async def _restore_one(self, entity: str, prior: str, option: str,
                            observer: bool) -> bool:

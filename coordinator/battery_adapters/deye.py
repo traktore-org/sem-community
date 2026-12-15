@@ -487,10 +487,14 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             raise NotImplementedError(
                 f"{ent} is unreadable — nothing to restore to")
         self._export_mode_prior = str(current)
+        # (#1496) SEM's from the moment it is sent: a write that was refused
+        # or did not read back may still land, so its put-back must go out
+        # when the price comes back (the release writes only when the select
+        # no longer reads the old mode).
+        self._last_export_intent = ExportIntent.LIMIT
         if not await self._write_and_verify(ent, target, "select"):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0
-        self._last_export_intent = ExportIntent.LIMIT
 
     def export_release_recipe(self):
         ent = self._system_work_mode_entity

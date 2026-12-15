@@ -229,15 +229,23 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                      "to replace a mode SEM cannot see")
         # (#908) Capture what SEM is about to replace, BEFORE replacing it.
         self._capture_export_prior()
-        if w <= 0.0:
-            await self._hass.services.async_call(
-                "huawei_solar", "set_zero_power_grid_connection", {"device_id": device_id})
-        else:
-            await self._hass.services.async_call(
-                "huawei_solar", "set_maximum_feed_grid_power",
-                {"device_id": device_id, "power": int(round(w))})
-        self._last_export_limit_w = w
+        # (#1496) SEM's from the moment it is sent: a write that timed out
+        # or was refused may still land, so its put-back must go out. It
+        # waits for the answer (the slow Modbus wait, as the put-back), so a
+        # "no" reaches the guard. The repeat check above keys on
+        # ``_last_export_limit_w``, set only once the write was taken.
         self._last_export_intent = ExportIntent.LIMIT
+        self._export_cut_sent_w = w          # (#1496) what the read may echo
+        if w <= 0.0:
+            await async_call_answered(
+                self._hass, "huawei_solar", "set_zero_power_grid_connection",
+                {"device_id": device_id}, timeout_s=SLOW_ANSWER_TIMEOUT_S)
+        else:
+            await async_call_answered(
+                self._hass, "huawei_solar", "set_maximum_feed_grid_power",
+                {"device_id": device_id, "power": int(round(w))},
+                timeout_s=SLOW_ANSWER_TIMEOUT_S)
+        self._last_export_limit_w = w
 
     #: Mode string (the readback sensor's own words) -> how to put it back.
     #: ``reset_maximum_feed_grid_power`` is NOT a universal restore: the
@@ -261,9 +269,36 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         would then have left the inverter ``Unlimited``, out of the operator's
         scheme entirely, with nothing in SEM aware of it.
         """
-        if getattr(self, "_export_prior_mode", None) is not None:
+        known = getattr(self, "_export_prior_mode", None)
+        if known is not None and known[0]:
             return          # already known — see the note on the release
-        self._export_prior_mode = self._read_export_prior()
+        # (#1496) Only a mode READ is kept as what SEM found. An unread one
+        # (the sensor ``unavailable`` while the override lets the cut out)
+        # was kept too, for the whole lifetime: every later release then
+        # took the cap off, even once the mode read "DI Active Scheduling".
+        # Unread, the release still takes the cap off (the last resort),
+        # and the next cut reads again. A read of SEM's own cut is not the
+        # inverter's mode: the read lags a write by minutes (see the note
+        # on the release), so it stays unread.
+        mode, nums = self._read_export_prior()
+        if mode and self._echoes_own_cut(mode, nums):
+            mode = ""
+        self._export_prior_mode = (mode, nums) if mode else None
+
+    def _echoes_own_cut(self, mode: str, nums) -> bool:
+        """(#1496) Is ``mode`` what a cut SEM sent in this lifetime shows?"""
+        sent = getattr(self, "_export_cut_sent_w", None)
+        if sent is None:
+            return False
+        key = str(mode).strip().lower()
+        if sent <= 0.0:
+            return key == "zero power"
+        watt = (nums or {}).get("watt")
+        try:
+            return (key.startswith("limited to") and not key.endswith("%")
+                    and watt is not None and int(watt) == int(round(sent)))
+        except (TypeError, ValueError):
+            return False
 
     def _read_export_prior(self):
         """The inverter's mode as ``(mode, {watt, percent})`` — a pure read,

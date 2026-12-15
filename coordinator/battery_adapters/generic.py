@@ -492,10 +492,14 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 raise NotImplementedError(
                     f"{ent} is unreadable — nothing to restore to") from None
         w = max(0.0, float(watts))
-        await self._hass.services.async_call(
-            "number", "set_value", {"entity_id": ent, "value": w})
-        self._last_export_limit_w = w
+        # (#1496) The cut is SEM's from the moment it is sent: a write that
+        # timed out or was refused may still land, so its put-back must go
+        # out when the price comes back. It waits for the answer, so a "no"
+        # reaches the guard and the cut does not read as held.
         self._last_export_intent = ExportIntent.LIMIT
+        await async_call_answered(
+            self._hass, "number", "set_value", {"entity_id": ent, "value": w})
+        self._last_export_limit_w = w
 
     def export_control_wired(self) -> bool:
         """(#1183) Only a writable number can cut export here."""

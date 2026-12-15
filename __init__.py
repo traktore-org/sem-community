@@ -4357,6 +4357,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             # open the meter for a whole engage hold in a negative hour); a
             # REMOVAL is replayed from async_remove_entry, without the adapters.
             try:
+                # (#1496) a write still out answers first, so the saved
+                # put-back below knows whether a late cut went out
+                from .coordinator.actuate_export import settle_export_write
+                await settle_export_write(coordinator)
                 if entry.disabled_by is not None:
                     _said = await coordinator.async_release_export_guard(reason="disabled")
                     if _said:

@@ -383,7 +383,11 @@ class TestTheModeReadIsThreeState:
     def test_an_unread_prior_is_recorded_as_unread_not_as_a_mode(self):
         a = self._a(_State("unavailable"))
         a._capture_export_prior()
-        assert a._export_prior_mode[0] == ""
+        # (#1496) unread is not kept as what SEM found: the next cut reads
+        # again; this one's release takes the cap off (the last resort)
+        assert a._export_prior_mode is None
+        assert a.export_release_recipe()["service"] == (
+            "set_maximum_feed_grid_power_percent")
 
 
 # ── (#955) the readback LAGS, so a baseline is read once and kept ──

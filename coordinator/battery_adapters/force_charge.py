@@ -22,8 +22,8 @@ from ...utils.answered_call import async_call_answered
 from ...utils.log_gate import log_on_change
 from .charge_record import ForcedChargeRecord
 from .charge_select import (
-    AWAY_FOR_S, SHOW_WITHIN_S, charge_option, permit_switch, read_select,
-    select_setup)
+    AWAY_FOR_S, SHOW_WITHIN_S, PutBackWait, charge_option, permit_switch,
+    read_select, select_setup)
 from ...utils.select_option import listed_option
 from .charge_target import ChargeTargetHold
 from ..units import finite_float
@@ -1499,6 +1499,11 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         await self._refresh_put_backs()      # (#1426) reads only, every cycle
         if getattr(self, "_orphans_settled", False):
             return
+        wait = getattr(self, "_orphan_wait", None)
+        if wait is None:
+            wait = self._orphan_wait = PutBackWait()
+        if not wait.due(time.monotonic()):
+            return                              # (#1496) a "no" waits
         try:
             # (#1377) the permit is live beside the select: not an orphan
             live = {(select_setup(self.config) or ("",))[0],
@@ -1513,8 +1518,14 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             if not await self._restore_stale_permit(observer):
                 return
             self._orphans_settled = True
-        except Exception:  # noqa: BLE001 — a record never costs a cycle
-            _LOGGER.debug("orphan select not restored", exc_info=True)
+        except Exception as err:  # noqa: BLE001 — a record never costs a cycle
+            secs = wait.failed(time.monotonic())
+            if wait.said():
+                _LOGGER.warning("Battery: the charge select was not put back "
+                                "after a restart (try %d): %s — sent again in "
+                                "%.0f s (#1496)", wait.tries, err, secs)
+            else:
+                _LOGGER.debug("orphan select not restored", exc_info=True)
 
     async def _may_drop_stopped(self, actuator: str) -> bool:
         """(#1377) A select that reads its old option after a restart is

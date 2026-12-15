@@ -436,7 +436,8 @@ class TestTheAdapters:
         last = hass.services.async_call.await_args_list[-1]
         assert last.args[:2] == ("huawei_solar", "set_di_active_power_scheduling")
         assert last.kwargs.get("blocking") is True
-        assert seen == [answered_call.SLOW_ANSWER_TIMEOUT_S] * 2
+        # (#1496) the cut waits too: cut, refused release, release
+        assert seen == [answered_call.SLOW_ANSWER_TIMEOUT_S] * 3
         assert answered_call.SLOW_ANSWER_TIMEOUT_S > 40.0, "the write measured 17-40 s"
         assert not a.holds_export_cut()
 
