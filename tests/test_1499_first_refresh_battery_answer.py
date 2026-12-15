@@ -310,9 +310,13 @@ async def test_a_failed_setup_verdict_keeps_every_entity(
     the platforms then keep every entity, as before."""
     _dashboard(monkeypatch)
     real = SEMCoordinator.install_presence
+    failed = []
 
     def _install_presence(self):
-        if getattr(self, "_setup_verdict_taken", False):
+        # only the setup capture fails; every later call answers, so a cycle
+        # that formed a verdict after setup would be seen below
+        if getattr(self, "_setup_verdict_taken", False) and not failed:
+            failed.append(True)
             raise RuntimeError("verdict failed")
         return real(self)
 
@@ -320,6 +324,7 @@ async def test_a_failed_setup_verdict_keeps_every_entity(
     entry = _minimal_entry()
     coordinator = await _setup(hass, entry)
 
+    assert failed, "the setup capture must have run and failed"
     assert coordinator.setup_presence is None
     assert coordinator.boot_presence is None
     assert presence_of(coordinator) == all_unknown()
