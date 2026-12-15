@@ -858,6 +858,24 @@ class BatteryControlAdapter(ABC):
         """Put the feed-in limit back to what SEM found."""
         raise NotImplementedError("this battery adapter has no export control")
 
+    #: (#1496) Set by the coordinator before a cut: saves the cut and its
+    #: put-back in the store. Awaited by ``_export_cut_leaves``.
+    _export_before_send = None
+
+    async def _export_cut_leaves(self) -> None:
+        """(#1496) A brand's cut calls this after it marks the cut as its
+        own and before the write leaves. The cut waits for its answer (up
+        to a minute on a slow inverter), and a restart in that time never
+        runs SEM's unload: saved only after the answer, a cut that landed
+        was forgotten and stayed at 0 W. Never raises."""
+        hook = self._export_before_send
+        if hook is None:
+            return
+        try:
+            await hook()
+        except Exception:  # noqa: BLE001 — a store never costs the cut
+            _LOGGER.debug("export cut not saved before it was sent", exc_info=True)
+
     def export_release_recipe(self):
         """(#955) How to undo THIS adapter's export cut without the adapter —
         ``{"domain","service","data"}`` — persisted so a restart can adopt the

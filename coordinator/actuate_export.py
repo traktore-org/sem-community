@@ -15,10 +15,16 @@ Returns the refusal text when the write could not happen (no adapter, a brand
 with no export control, an adapter that raised), else ``None``. The caller
 hands that to the guard; the seam knows nothing about hysteresis. Observer mode
 never refuses: nothing was attempted, so nothing was declined.
+
+(#1496) The text says whether the write left SEM (``ExportRefusal.sent``): a
+``NotImplementedError`` is raised before anything is sent; any other error
+came from the write itself (a "no", a timeout), and that write may still land.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING, Optional
 
 from .charger_types import ExportIntent
@@ -33,6 +39,105 @@ _LOGGER = logging.getLogger(__name__)
 
 #: The one key this axis publishes under. A house has one meter.
 OBSERVER_KEY = "export_guard"
+
+
+#: (#1496) How long a cycle waits for the export write's answer. A cloud
+#: number answers in a second or two; a Modbus inverter's write took 17-40 s
+#: (17.09.2026), and the cycle waited all of it (up to 60 s), so nothing else
+#: was controlled meanwhile. A write still out after this goes on alone, and
+#: the guard waits for its answer (``export_write_running``).
+EXPORT_INLINE_WAIT_S = 5.0
+#: (#1496) The longest an export write may take, answer and all. A write
+#: with no timeout of its own (a checked select write) must not hold the guard
+#: for good; a saved put-back after a restart can be several slow writes.
+EXPORT_WRITE_MAX_S = 300.0
+
+
+def export_write_running(coord) -> bool:
+    """(#1496) Is an export write of an earlier cycle still waiting for its
+    answer? Then the guard does not move: its answer is handled when it
+    comes, against the command that was sent."""
+    task = getattr(coord, "_export_write", None)
+    if task is None:
+        return False
+    if not task.done():
+        return True
+    coord._export_write = None
+    return False
+
+
+def _said_late(started: float, late: dict):
+    def _done(task) -> None:
+        if task.cancelled():
+            _LOGGER.warning("export guard: the export write was cancelled "
+                            "before its answer came")
+            return
+        exc = task.exception()            # read here, so never "not retrieved"
+        if not late["late"]:
+            return                        # the cycle took the answer itself
+        if exc is not None:
+            _LOGGER.warning("export guard FAILED handling a late answer "
+                            "(#955): %s", exc, exc_info=exc)
+            return
+        _LOGGER.info("export guard: the export write answered after %.0f s",
+                     time.monotonic() - started)
+    return _done
+
+
+async def run_export_write(coord, coro) -> None:
+    """(#1496) Run ``coro`` (the write and its answer handling) for at most
+    ``EXPORT_INLINE_WAIT_S`` inside the cycle; a write still out then goes
+    on as its own task. Not cancelled: a wait cut short cancels a slow
+    Modbus write (#1495). Known to ``export_write_running`` from the start,
+    so a teardown or a cancelled cycle in those seconds still waits for it.
+    A bug inside it is raised here, as before, when it ends in time."""
+    started = time.monotonic()
+    late = {"late": False}
+    task = asyncio.get_running_loop().create_task(coro)
+    coord._export_write = task
+    task.add_done_callback(_said_late(started, late))
+    try:
+        done, _ = await asyncio.wait({task}, timeout=EXPORT_INLINE_WAIT_S)
+    except BaseException:
+        late["late"] = True              # the cycle was cancelled: it goes on alone
+        raise
+    if task in done:
+        if getattr(coord, "_export_write", None) is task:
+            coord._export_write = None
+        task.result()
+        return
+    late["late"] = True
+    _LOGGER.info("export guard: no answer to the export write after %.0f s — "
+                 "control goes on, the guard waits for it",
+                 EXPORT_INLINE_WAIT_S)
+
+
+async def settle_export_write(coord, timeout_s: float = 70.0) -> None:
+    """(#1496) Teardown: let a write that is still out answer first, so a
+    release does not cross it and a reload saves what it did. Bounded by
+    ``timeout_s``, not by the write (``EXPORT_WRITE_MAX_S``): a teardown
+    must finish. Never raises."""
+    task = getattr(coord, "_export_write", None)
+    if task is None or task.done():
+        return
+    try:
+        await asyncio.wait({task}, timeout=timeout_s)
+    except Exception:  # noqa: BLE001 — teardown must finish
+        _LOGGER.debug("export write not settled", exc_info=True)
+
+
+class ExportRefusal(str):
+    """(#1496) A refusal's text, and whether the write left SEM. A cut that
+    was sent and then refused or not answered may still land: its put-back
+    is owed when the meter opens. One that never left (no adapter, no
+    export control) put nothing on the inverter."""
+
+    sent: bool = False
+
+    def __new__(cls, text: str, sent: bool = False) -> "ExportRefusal":
+        obj = super().__new__(cls, text)
+        obj.sent = bool(sent)
+        return obj
 
 
 #: Guard states that mean "SEM is holding the meter shut RIGHT NOW". A guard
@@ -107,17 +212,20 @@ async def actuate_export(decision: "ExportDecision",
         return None
 
     if adapter is None:
-        return "no adapter can write the export limit on this install"
+        return ExportRefusal("no adapter can write the export limit on this install")
     try:
         if decision.intent is ExportIntent.LIMIT:
             await adapter.command_limit_export(watts)
         else:
             await adapter.command_release_export()
     except NotImplementedError as exc:
-        return f"export control not available: {exc}"
+        # raised before anything is sent (#1496)
+        return ExportRefusal(f"export control not available: {exc}")
     except Exception as exc:  # noqa: BLE001 — a refused cut is a state, not a crash
         # (#1495) a timeout has no text of its own
-        return f"export control failed: {str(exc) or type(exc).__name__}"
+        # (#1496) the write left SEM: it may still land
+        return ExportRefusal(
+            f"export control failed: {str(exc) or type(exc).__name__}", sent=True)
     # (#1174) the write left: the decision log's export row
     record_export(log_of(controller), decision)
     log_on_change(   # (#762) transition-gated

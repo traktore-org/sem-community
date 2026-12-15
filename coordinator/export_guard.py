@@ -22,6 +22,10 @@ Three rules, each load-bearing:
   as health).
 * **A refused release is owed.** (#1495) SEM's cut still stands, so the old
   limit goes out again after a wait, never dropped.
+* **A cut that was sent is SEM's.** (#1496) The cut waits for its answer, so
+  a "no" reads "refused", not "engaged". A write that left SEM may still
+  land (a timeout, a cloud that answers late), so its put-back is owed when
+  the meter opens.
 
 Pure: the coordinator feeds a monotonic ``now`` and the measured export.
 """
@@ -120,14 +124,16 @@ class ExportGuard:
          self._release_owed) = before
         self.reason = "export command withheld — another party steers"
 
-    def report_refused(self, why: str, elapsed_s: float = 0.0) -> None:
+    def report_refused(self, why: str, elapsed_s: float = 0.0,
+                       sent: bool = False) -> None:
         """The adapter could not (or may not) apply the cut. Sticky until the
         meter has been OPEN for the release hold; three in a row want a Repair.
 
         (#1495) A refused RELEASE is not this: SEM's cut still stands, so the
         release stays owed and goes out again (``_release_refused``).
         ``elapsed_s``: how long the write took, so the wait counts from its
-        answer."""
+        answer. ``sent``: (#1496) the cut left SEM before the "no" (or no
+        answer) came, so it may still land: its release is owed."""
         emitted, self._emitted = self._emitted, None
         if emitted == RELEASE_EXPORT:
             self._release_refused(why, max(0.0, float(elapsed_s or 0.0)))
@@ -136,9 +142,18 @@ class ExportGuard:
             # (#1495) a re-cut refused over a cut SEM already made: that
             # first cut still stands, so its release stays owed
             self._release_owed = True
+        unsure = emitted == LIMIT_EXPORT and bool(sent)
+        if unsure:
+            # (#1496) the write left SEM: a cut that lands after its "no"
+            # (or after the wait ran out) must still be put back
+            self._release_owed = True
         self._refusals += 1
         self.state = "refused"
-        self.reason = f"export cut refused: {why}"
+        # CAUSE: report_refused came for the LIMIT_EXPORT this guard emitted
+        # this cycle, and the write raised after it was sent (``sent``)
+        self.reason = (f"export cut refused: {why}"
+                       + (" — the old limit goes back when the price does"
+                          if unsure else ""))
         if self._refusals >= REFUSALS_FOR_REPAIR:
             self.repair_wanted = True
 

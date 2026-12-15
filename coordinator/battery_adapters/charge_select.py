@@ -38,6 +38,34 @@ AWAY_FOR_S = 15 * 60.0
 #: the one re-send, and as long again before the start is given up: the hold
 #: select's rule (``hold_select.SHOW_WITHIN_S``), for the same cloud selects
 SHOW_WITHIN_S = 60.0
+#: (#1362) the longest wait between two tries of a refused put-back
+PUT_BACK_MAX_WAIT_S = 15 * 60.0
+
+
+class PutBackWait:
+    """(#1496) A put-back after a restart that raised waits before the next
+    try: ``SHOW_WITHIN_S``, doubled per try, up to ``PUT_BACK_MAX_WAIT_S``
+    (the #1362 rule). Before, the next cycle sent it again, every 10 s, to a
+    cloud that kept saying no. Never gives up: it gives the battery back."""
+
+    def __init__(self) -> None:
+        self.tries = 0
+        self._at: Optional[float] = None
+
+    def due(self, now: float) -> bool:
+        return self._at is None or now >= self._at
+
+    def failed(self, now: float) -> float:
+        """Count a "no"; returns the wait before the next try."""
+        self.tries += 1
+        wait = min(SHOW_WITHIN_S * 2 ** min(self.tries - 1, 10),
+                   PUT_BACK_MAX_WAIT_S)
+        self._at = now + wait
+        return wait
+
+    def said(self) -> bool:
+        """Say it on tries 1, 2, 4, 8 …, not on every try."""
+        return self.tries > 0 and self.tries & (self.tries - 1) == 0
 
 
 def select_setup(config: dict) -> Optional[tuple]:
