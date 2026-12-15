@@ -543,12 +543,17 @@ class SelectHold:
                 return
             src = g[0]
             chosen = hold_setup(self.config)
-            if (not for_charge and chosen is not None
-                    and await self.record.others(chosen[0], "")):
-                # the mode is not back: a pack holds it, or its put-back
-                # has not been read back. Never the live read alone: a
-                # cloud select can show an option it refused.
-                return
+            if not for_charge and chosen is not None:
+                if await self.record.others(chosen[0], ""):
+                    # the mode is not back: a pack holds it, or its put-back
+                    # has not been read back. Never the live read alone: a
+                    # cloud select can show an option it refused.
+                    return
+                mode_now = read_select(self.hass, chosen[0])[0]
+                if mode_now is None or mode_now == listed_option(self.hass, *chosen):
+                    # (review 3) nor while it shows the hold option with no
+                    # record: a put-back SEM left after its tries
+                    return
             if not await self.record.others(src, ""):
                 return
             prior = await self.record.prior_of(src)
@@ -687,11 +692,14 @@ class SelectHold:
     async def _back_read(self, entity: str) -> None:
         """The select shows another option than SEM's: back, as far as the
         decisions go. The record drops the entity once SEM's last put-back
-        is ``SHOW_WITHIN_S`` old; until then it stays, and a later release
-        reads it again."""
+        is ``AWAY_FOR_S`` old (review 3: a cloud that polls slower than a
+        minute showed the hold option again after a minute of the old
+        one); until then it stays, a later release reads it again, and a
+        read of the hold option sends the put-back again."""
         back = self._back.get(entity)
         if (back is not None and back.at is not None
-                and time.monotonic() - back.at < self.SHOW_WITHIN_S):
+                and time.monotonic() - back.at < max(self.SHOW_WITHIN_S,
+                                                     self.AWAY_FOR_S)):
             return None
         return await self._back_done(entity)
 

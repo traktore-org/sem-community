@@ -569,6 +569,10 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._clear_no_limit_error()                    # (#1066)
         if stopped:
             self._last_intent = BatteryIntent.NORMAL
+        elif self._last_intent is BatteryIntent.NORMAL:
+            # (#1362) a hold put-back still on its way: a NORMAL of an
+            # earlier cycle must not let Off (base ``command_off``) latch
+            self._last_intent = None
 
     async def command_off(self) -> None:
         self._hand_back = True          # (#1362) Off never waits to release

@@ -163,6 +163,15 @@ async def _both(a, b, decide):
     await actuate_battery(decide("b2"), b)
 
 
+async def _settle(clock, *packs):
+    """(#1362) The record keeps a put-back ``AWAY_FOR_S`` after the last
+    one the service took; then the source follows the mode."""
+    for _ in range(3):
+        clock += hold_select.AWAY_FOR_S + 1
+        for adapter, bid in packs:
+            await actuate_battery(_normal(bid), adapter)
+
+
 def _running(store) -> dict:
     return json.loads(store.raw)["running"] if store.raw else {}
 
@@ -189,6 +198,7 @@ class TestTheReportersMorning:
         assert hass.sent().count(SBU) == 2              # one refused, one landed
         clock += 120
         await _both(a, b, _normal)
+        await _settle(clock, (a, "b1"), (b, "b2"))   # the 15 min read-back
         assert _running(store) == {}
         assert a.last_error is None and b.last_error is None
         assert a.hold_active is False and b.hold_active is False
@@ -249,6 +259,7 @@ class TestTheWaits:
         assert hass.read() == SBU
         clock += 70
         await actuate_battery(_normal(), a)
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert _running(store) == {} and a.last_error is None
 
     async def test_a_put_back_that_lands_sends_nothing_more(self, clock):
@@ -260,6 +271,7 @@ class TestTheWaits:
             await actuate_battery(_normal(), a)
             clock += 30
         assert hass.sent() == [UTILITY, SBU]
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert _running(store) == {} and a.last_intent is BatteryIntent.NORMAL
 
     async def test_the_day_count_never_holds_a_put_back(self, clock):
@@ -291,6 +303,7 @@ class TestLeftAlone:
             clock += 120
             await actuate_battery(_normal(), a)
         assert hass.read() == SOLAR and hass.sent().count(SBU) == 1
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert _running(store) == {}
 
     async def test_a_hold_again_while_it_waits_joins_and_writes_nothing(self, clock):
@@ -336,6 +349,7 @@ class TestTheChargeSource:
         for _ in range(3):
             clock += 61
             await actuate_battery(_normal(), a)
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert hass.read(SOURCE) == MAINS
         clock += 61
         await actuate_battery(_normal(), a)
@@ -402,6 +416,7 @@ class TestTwoPacksAndTheSource:
         for _ in range(6):
             clock += 61
             await _both(a, b, _normal)
+        await _settle(clock, (a, "b1"), (b, "b2"))   # the 15 min read-back
         assert hass.read() == SBU and hass.read(SOURCE) == MAINS
         assert _running(store) == {}
 
@@ -424,6 +439,7 @@ class TestARefusalTheSelectStillShows:
         assert _running(store)
         clock += 61
         await actuate_battery(_normal(), a)
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert _running(store) == {}
 
 
@@ -515,6 +531,7 @@ class TestNoSingleReadEndsIt:
         await actuate_battery(_normal(), a)
         clock += 61
         await actuate_battery(_normal(), a)
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert hass.read() == SBU and hass.read(SOURCE) == MAINS
         assert _running(store) == {}
 
@@ -553,6 +570,7 @@ class TestNoSingleReadEndsIt:
         for _ in range(6):
             clock += 61
             await _both(a, b, _normal)
+        await _settle(clock, (a, "b1"), (b, "b2"))   # the 15 min read-back
         assert hass.read() == SBU and hass.read(SOURCE) == MAINS
 
     async def test_put_backs_that_time_out_but_land_end_after_the_wait(self, clock):
@@ -568,6 +586,7 @@ class TestNoSingleReadEndsIt:
             await actuate_battery(_normal(), a)
             clock += 30
         assert hass.read() == SBU and hass.read(SOURCE) == MAINS
+        await _settle(clock, (a, "b1"))   # the 15 min read-back
         assert _running(store) == {}
         assert hass.sent().count(SBU) < 8
 
@@ -587,6 +606,56 @@ class TestNoSingleReadEndsIt:
         a = _adapter(hass, rec, guard=True)
         await actuate_battery(_hold(), a)
         assert hass.calls == [] and hass.read(SOURCE) == MAINS
+
+
+class TestReview3:
+    async def test_a_poll_slower_than_a_minute_still_gets_the_put_back(self, clock):
+        hass, store = _Hass(source=MAINS), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store), guard=True)
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        await actuate_battery(_normal(), a)             # shown at once
+        for _ in range(7):
+            clock += 10
+            await actuate_battery(_normal(), a)
+            _never_grid_in_hold(hass)
+        hass.put(MODE, UTILITY)                         # the poll, at +70 s
+        for _ in range(30):
+            clock += 30
+            await actuate_battery(_normal(), a)
+            _never_grid_in_hold(hass)
+        assert hass.read() == SBU and hass.sent().count(SBU) == 2
+
+    async def test_a_put_back_left_after_its_tries_keeps_the_source_safe(self, clock):
+        hass, store = _Hass(source=MAINS), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store), guard=True)
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        hass.ignore.add((MODE, SBU))                    # taken, never done
+        for _ in range(int(2 * 3600 / 30)):
+            await actuate_battery(_normal(), a)
+            _never_grid_in_hold(hass)
+            clock += 30
+        assert hass.read() == UTILITY and hass.read(SOURCE) == SOLAR_ONLY
+
+    async def test_off_right_after_normal_waits_for_the_read(self, clock):
+        hass, store = _Hass(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        await actuate_battery(_hold(), a)
+        clock += 2 * 3600
+        await actuate_battery(_normal(), a)
+        assert a.last_intent is BatteryIntent.NORMAL
+        hass.put(MODE, UTILITY)                         # the poll: not taken
+        hass.ignore.add((MODE, SBU))
+        off = BatteryDecision(battery_id="b1", intent=BatteryIntent.OFF)
+        clock += 20
+        await actuate_battery(off, a)
+        assert a.last_intent is not BatteryIntent.OFF
+        hass.ignore.clear()
+        for _ in range(5):
+            clock += 120
+            await actuate_battery(off, a)
+        assert hass.read() == SBU
 
 
 class TestTheChargeStopShownRefusal:
