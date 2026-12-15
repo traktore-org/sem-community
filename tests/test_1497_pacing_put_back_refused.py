@@ -17,6 +17,7 @@ import ast
 import asyncio
 import inspect
 import logging
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +25,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator import charge_pacing
 from custom_components.solar_energy_management.coordinator.charge_pacing import (
     PACING_OLD_GONE_AFTER_S,
+    PACING_OLD_OFFLINE_AFTER_S,
     PACING_PUT_BACK_RETRY_MAX_S,
     PACING_PUT_BACK_RETRY_S,
     PACING_PUT_BACK_SEEN_S,
@@ -64,11 +66,13 @@ class _Hass:
         self.states = SimpleNamespace(get=self._states.get)
         self.services = SimpleNamespace(async_call=self._call)
 
-    def put(self, eid, value):
-        self._states[eid] = SimpleNamespace(
-            state=str(value),
-            attributes={"min": 0, "max": 5000, "step": 1,
-                        "unit_of_measurement": "W"})
+    def put(self, eid, value, restored=False):
+        attrs = {"min": 0, "max": 5000, "step": 1, "unit_of_measurement": "W"}
+        if restored:
+            # what Home Assistant writes at start for an entity whose
+            # integration did not load
+            attrs = {"restored": True, "supported_features": 0}
+        self._states[eid] = SimpleNamespace(state=str(value), attributes=attrs)
 
     async def _call(self, domain, service, data, blocking=False, **kw):
         self.calls.append((domain, service, dict(data), blocking))
@@ -204,6 +208,23 @@ class TestTheRelease:
         assert _release(w, hass) == "release_refused"
         assert w._put_back_retry_at == start + 40.0 + PACING_PUT_BACK_RETRY_S
 
+    def test_a_cap_the_register_takes_ends_the_wait(self):
+        """(review 2) The device takes writes again: the next put-back
+        does not wait out a refusal from before."""
+        w, hass, _, clock = _engaged()
+        hass.refuse = 3
+        for _ in range(3):
+            _release(w, hass)
+            clock.t = w._put_back_retry_at
+        assert w._put_back_refusals == 3
+        clock.t += 1
+        assert _run(w.apply(hass, LIMIT, 3000.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        clock.t += 10
+        _run(w.apply(hass, LIMIT, 3000.0, observer=False, hw_max_w=HW_MAX))
+        assert w._put_back_refusals == 0 and w._put_back_retry_at is None
+        assert w.put_back_refused is None
+
     def test_a_cap_that_comes_and_goes_keeps_the_wait(self):
         """(review) Each try can hold a cycle up to a minute on a device
         that never answers: a cap that comes and goes must not start the
@@ -293,11 +314,38 @@ class TestTheRegisterEndsIt:
         self._cycles(w, hass, clock, 3600)
         assert len(hass.calls) == sent
 
-    def test_a_value_of_the_users_own_ends_it(self):
+    def test_another_value_is_not_the_put_back(self):
+        """(review 2) Only the value to put back ends it: a read away from
+        SEM's newest cap may be an older cap of SEM's."""
         w, hass, store, clock = self._refusing()
         hass.put(LIMIT, 4000)
-        self._cycles(w, hass, clock, PACING_PUT_BACK_SEEN_S + 60)
-        assert not w.engaged and store.rec is None
+        self._cycles(w, hass, clock, 2 * PACING_PUT_BACK_SEEN_S)
+        assert w.engaged and store.rec is not None
+
+    def test_an_older_cap_still_on_is_not_taken_for_the_put_back(self):
+        """(review 2) A 1500 W cap landed; the next cap, 3000 W, was
+        refused, and so is every put-back. The register still holds SEM's
+        1500 W: the engagement must stay."""
+        w, hass, store, clock = _engaged()
+        clock.t += 400                              # past the write interval
+        hass.refuse = 10_000
+        assert _run(w.apply(hass, LIMIT, 3000.0, observer=False,
+                            hw_max_w=HW_MAX)) == "wrote"
+        assert hass.read() == 1500.0
+        assert _release(w, hass) == "release_refused"
+        self._cycles(w, hass, clock, 2 * 3600)
+        assert w.engaged and store.rec is not None, (
+            "SEM let go of its 1500 W cap, still on the battery")
+
+    def test_a_cycle_sem_did_not_act_in_starts_the_time_again(self):
+        w, hass, store, clock = self._refusing()
+        hass.put(LIMIT, 5000)
+        self._cycles(w, hass, clock, 600)
+        clock.t += 600
+        assert _run(w.apply(hass, LIMIT, None, observer=False, yielded=True,
+                            hw_max_w=HW_MAX)) == "yielded"
+        self._cycles(w, hass, clock, 600)
+        assert w.engaged, "15 min counted across a cycle SEM was away"
 
     def test_a_cloud_that_shows_the_refused_value_until_its_poll(self):
         """The cloud shows the refused 5000 W for a few minutes, then its
@@ -434,17 +482,24 @@ class TestASettingThatMoved:
                             hw_max_w=HW_MAX)) == "wrote"
         assert hass.read(OLD) == 5000.0
 
-    @pytest.mark.parametrize("old_value", [None, "unavailable"],
-                             ids=["missing", "never_loads_again"])
+    @pytest.mark.parametrize("state,after", [
+        (None, PACING_OLD_GONE_AFTER_S),
+        ("restored", PACING_OLD_GONE_AFTER_S),
+        ("unavailable", PACING_OLD_OFFLINE_AFTER_S),
+    ], ids=["missing", "never_loads_again", "device_offline"])
     def test_an_old_entity_that_stays_unreadable_is_let_go_and_said(
-            self, caplog, old_value):
+            self, caplog, state, after):
         """(review) An integration that no longer loads leaves its entity
-        "unavailable" (``restored: True``), not missing."""
-        w, hass, store, clock = _moved(old_value=old_value)
+        "unavailable" with ``restored: True``, not missing. (review 2) A
+        device offline under a loaded integration is waited for a day."""
+        w, hass, store, clock = _moved(
+            old_value=None if state is None else "unavailable")
+        if state == "restored":
+            hass.put(OLD, "unavailable", restored=True)
         with caplog.at_level(logging.WARNING, logger=charge_pacing.__name__):
             assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
                                 hw_max_w=HW_MAX)) == "limit_unreadable"
-            clock.t += PACING_OLD_GONE_AFTER_S - 1
+            clock.t += after - 1
             assert _run(w.apply(hass, LIMIT, 1500.0, observer=False,
                                 hw_max_w=HW_MAX)) == "limit_unreadable"
             assert hass.writes(LIMIT) == []
@@ -661,18 +716,18 @@ def test_the_check_can_fail():
 #: put-back: notifications, a Home Assistant restart the user asked for,
 #: SEM's own service, the pacer's cap (read back by ``_judge``) and the
 #: recorder purge. Shrink only.
-NOT_ANSWERED = frozenset({
-    "__init__.py::_delayed_restart",
-    "__init__.py::async_generate_dashboard_service",
-    "__init__.py::_maybe_emit_upgrade_notification",
-    "__init__.py::async_migrate_entry",
-    "__init__.py::async_setup_entry",
-    "button.py::async_press",
-    "coordinator/charge_pacing.py::_write",
-    "coordinator/notifications.py::_send_charger_notification",
-    "coordinator/notifications.py::_send_mobile_notification",
-    "coordinator/retention.py::run_purge",
-})
+NOT_ANSWERED = {
+    "__init__.py::_delayed_restart": 1,
+    "__init__.py::_maybe_emit_upgrade_notification": 1,
+    "__init__.py::async_generate_dashboard_service": 3,
+    "__init__.py::async_migrate_entry": 1,
+    "__init__.py::async_setup_entry": 1,
+    "button.py::async_press": 1,
+    "coordinator/charge_pacing.py::_write": 1,
+    "coordinator/notifications.py::_send_charger_notification": 1,
+    "coordinator/notifications.py::_send_mobile_notification": 1,
+    "coordinator/retention.py::run_purge": 1,
+}
 _SKIP = ("tests/", "scripts/", "tools/", "dashboard/", "docs/",
          "coordinator/battery_adapters/")
 
@@ -692,22 +747,31 @@ def _parents_and_owners(tree):
     return parent, owner
 
 
-def _unanswered_sites(files) -> set:
-    """``file::function`` (the innermost one) of every service call that
-    does not wait for its answer: an ``*.async_call`` whose ``blocking`` is
-    not the constant True, one that is not awaited where it is made (a
-    task, ``partial``), or a reference kept in a name; the same for
-    ``async_call_answered`` that is not awaited where it is made."""
-    out = set()
+def _unanswered_sites(files) -> Counter:
+    """``{file::function: count}`` (the innermost function) of every service
+    call that does not wait for its answer: an ``async_call`` whose
+    ``blocking`` is not the constant True, one that is not awaited where it
+    is made (a task, ``partial``), a reference kept in a name or taken with
+    ``getattr``; the same for ``async_call_answered`` that is not awaited
+    where it is made."""
+    out: Counter = Counter()
     for rel, source in files:
         tree = ast.parse(source)
         parent, owner = _parents_and_owners(tree)
         for node in ast.walk(tree):
+            if (isinstance(node, ast.Call)
+                    and getattr(node.func, "id", None) == "getattr"
+                    and len(node.args) >= 2
+                    and isinstance(node.args[1], ast.Constant)
+                    and node.args[1].value in ("async_call",
+                                               "async_call_answered")):
+                out[f"{rel}::{owner.get(id(node), '<module>')}"] += 1
+                continue
             name = (node.attr if isinstance(node, ast.Attribute)
                     else node.id if isinstance(node, ast.Name) else None)
             if name not in ("async_call", "async_call_answered"):
                 continue
-            if name == "async_call" and not isinstance(node, ast.Attribute):
+            if not isinstance(getattr(node, "ctx", None), ast.Load):
                 continue
             call = parent.get(id(node))
             up = parent.get(id(call))
@@ -723,7 +787,7 @@ def _unanswered_sites(files) -> set:
                 heard = bool(blocking and isinstance(blocking[0], ast.Constant)
                              and blocking[0].value is True)
             if not heard:
-                out.add(f"{rel}::{owner.get(id(node), '<module>')}")
+                out[f"{rel}::{owner.get(id(node), '<module>')}"] += 1
     return out
 
 
@@ -738,13 +802,15 @@ def _package_files():
 
 
 def test_no_new_write_goes_out_unheard():
+    """Counted per function, so a new call inside a listed one fails too."""
     found = _unanswered_sites(_package_files())
-    assert found <= NOT_ANSWERED, (
-        "a service call that does not wait for its answer: "
-        f"{sorted(found - NOT_ANSWERED)}. A put-back must go through "
-        "utils.answered_call.async_call_answered (#1362, #1495, #1497).")
-    assert NOT_ANSWERED <= found, (
-        f"gone, shrink the list: {sorted(NOT_ANSWERED - found)}")
+    grown = {k: v for k, v in found.items() if v > NOT_ANSWERED.get(k, 0)}
+    assert not grown, (
+        f"a service call that does not wait for its answer: {grown}. A "
+        "put-back must go through utils.answered_call.async_call_answered "
+        "(#1362, #1495, #1497).")
+    gone = {k: v for k, v in NOT_ANSWERED.items() if found.get(k, 0) < v}
+    assert not gone, f"gone, shrink the list: {gone}"
 
 
 @pytest.mark.parametrize("body", [
@@ -758,15 +824,26 @@ def test_no_new_write_goes_out_unheard():
     "    async def inner():\n"
     "        await hass.services.async_call('n', 's', {})\n"
     "    await inner()\n",
+    "    await getattr(hass.services, 'async_call')('n', 's', {},\n"
+    "                                                blocking=True)\n",
+    "    await async_call('n', 's', {})\n",
 ], ids=["no_blocking", "blocking_variable", "task", "alias",
-        "answered_as_task", "nested"])
+        "answered_as_task", "nested", "getattr", "bare_name"])
 def test_the_package_check_can_fail(body):
     probe = [("coordinator/x.py", "async def restore(hass, flag):\n" + body)]
-    found = _unanswered_sites(probe)
+    found = set(_unanswered_sites(probe))
     assert found and found <= {"coordinator/x.py::restore",
                                "coordinator/x.py::inner"}, found
     if "inner" in body:
         assert found == {"coordinator/x.py::inner"}, "credited to the outer"
+
+
+def test_a_second_unheard_call_in_a_listed_function_is_seen():
+    probe = [("button.py",
+              "async def async_press(hass):\n"
+              "    await hass.services.async_call('a', 'b', {})\n"
+              "    await hass.services.async_call('number', 'set_value', {})\n")]
+    assert _unanswered_sites(probe)["button.py::async_press"] == 2
 
 
 def test_the_package_check_passes_a_put_back_that_waits():
@@ -776,7 +853,7 @@ def test_the_package_check_passes_a_put_back_that_waits():
               "    await async_call_answered(hass, 'n', 's', {})\n"
               "    await asyncio.wait_for(hass.services.async_call(\n"
               "        'n', 's', {}, blocking=True), 10)\n")]
-    assert _unanswered_sites(probe) == set()
+    assert not _unanswered_sites(probe)
 
 
 # ── a real Home Assistant ──────────────────────────────────────────────
