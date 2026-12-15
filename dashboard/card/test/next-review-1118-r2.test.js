@@ -187,6 +187,15 @@ test('9: the battery has one mode control; pacing sits under More', () => {
     assert.doesNotMatch(out.slice(0, out.indexOf('<details')), /charge_pacing/);
 });
 
+// (#1497) a refused put-back of the charge cap is named, not shown as a pace
+test('9: a refused put-back of the charge cap says so on the pacing row', () => {
+    const el = mk('sem-next-devices-card', { ...BAT, 'sensor.sem_battery_charge_pacing': S('release_refused',
+        { reason_code: 'buffer', action: 'release_refused', cap_w: 1500, enabled: true }) });
+    const out = text(batteryBody(el, { id: 'battery' }));
+    assert.match(out, /pacing_release_refused/);
+    assert.doesNotMatch(out, /pacing_buffer/, 'the row read as a normal pace');
+});
+
 const CAR = { ...BASE, 'sensor.sem_charging_state': S('idle', { per_charger_departure: { keba: { default: '07:00', by_weekday: { sat: '09:00' }, one_block: false, late_min: 0, boost_allowed: true } },
         per_charger_phases: { keba: { active_phases: 3 } }, battery_boost_preview: { default_floor: 50 } }),
     'sensor.sem_charger_keba_power': S(0, { unit_of_measurement: 'W' }),
