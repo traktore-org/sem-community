@@ -55,7 +55,7 @@ from custom_components.solar_energy_management.coordinator.export_guard import (
 )
 from custom_components.solar_energy_management.coordinator.sink_verdicts import CLOSED, OPEN
 from custom_components.solar_energy_management.tests.test_1495_export_put_back_refused import (
-    ENGAGE, LIMIT, RELEASE, CloudError, _cycle, _Hass, _live, _release_due, _Store,
+    ENGAGE, LIMIT, CloudError, _cycle, _Hass, _live, _release_due, _Store,
 )
 from custom_components.solar_energy_management.tests import ha_plugin
 from custom_components.solar_energy_management.utils import answered_call
@@ -349,7 +349,7 @@ class TestTheRestartPutBack:
     async def _check(self, clock, hass, run):
         hass.refuse = 99
         sent = await _tries(clock, 10.0, 3600.0, run, hass)
-        gaps = [b - a for a, b in zip(sent, sent[1:])]
+        gaps = [b - a for a, b in zip(sent, sent[1:], strict=False)]
         assert len(sent) < 12, f"sent every cycle: {len(sent)} tries in an hour"
         assert gaps[0] >= charge_select.SHOW_WITHIN_S
         assert gaps == sorted(gaps)
