@@ -15,8 +15,9 @@ Brand quirks:
 from __future__ import annotations
 
 import logging
+import time
 
-from ..charger_types import BatteryIntent, ExportIntent
+from ..charger_types import BatteryIntent, ExportIntent, ExportNotNow
 from ..power_control import async_write_power_setpoint_verbose
 from .base import BatteryControlAdapter
 
@@ -219,16 +220,22 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # knocks the readback `unavailable` for ~60 s (live, 17.09 — every
         # write did it). Checked first, the cut would have refused itself.
         external = self._external_scheduling()          # True / False / None
-        if external is not False and not bool(
-                self._config.get("export_guard_override_external", False)):
+        override = bool(self._config.get("export_guard_override_external", False))
+        if external is True and not override:
             raise NotImplementedError(
                 "inverter is under external scheduling — an operator's mode is "
-                "not SEM's to replace"
-                if external
-                else "cannot read the inverter's active-power mode — refusing "
-                     "to replace a mode SEM cannot see")
+                "not SEM's to replace")
         # (#908) Capture what SEM is about to replace, BEFORE replacing it.
         self._capture_export_prior()
+        # (#1496) No cut without a mode to put back. The override used to
+        # let a cut out while the mode read ``unavailable``: nothing was
+        # kept, and the put-back then took the cap off, so an inverter
+        # found in "DI Active Scheduling" was left at "Limited to 100 %".
+        # A mode that does not read now is asked again next cycle, and
+        # refused only once it stayed unread for ``EXPORT_MODE_WAIT_S``.
+        if not self._export_found_known() or (external is None and not override):
+            self._export_mode_unread()
+        self._export_unread_since = None
         # (#1496) SEM's from the moment it is sent: a write that timed out
         # or was refused may still land, so its put-back must go out. It
         # waits for the answer (the slow Modbus wait, as the put-back), so a
@@ -301,6 +308,46 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         except (TypeError, ValueError):
             return False
 
+    #: (#1496) How long a cut waits for the inverter's mode to read before
+    #: it is refused. SEM's own write knocks the read out for about a minute.
+    EXPORT_MODE_WAIT_S: float = 300.0
+    #: A wait not asked about for this long belongs to an older window.
+    _EXPORT_MODE_ASK_GAP_S: float = 60.0
+    _export_unread_since = None
+    _export_unread_asked = None
+    #: (#1496) The put-back a previous lifetime saved, kept after it was
+    #: sent: what SEM found, for a cut made before the mode reads again.
+    _export_found_recipe = None
+    _mono = staticmethod(time.monotonic)
+
+    def _export_found_known(self) -> bool:
+        """(#1496) Does SEM know what a cut would replace?"""
+        known = getattr(self, "_export_prior_mode", None)
+        return bool((known and known[0]) or self._adopted_recipe
+                    or self._export_found_recipe)
+
+    def _export_mode_unread(self) -> None:
+        """(#1496) The mode did not read: wait, then refuse. Always raises."""
+        now = self._mono()
+        asked, self._export_unread_asked = self._export_unread_asked, now
+        if (self._export_unread_since is None or asked is None
+                or now - asked > self._EXPORT_MODE_ASK_GAP_S):
+            self._export_unread_since = now
+        if now - self._export_unread_since < self.EXPORT_MODE_WAIT_S:
+            raise ExportNotNow(
+                "cannot read the inverter's active-power mode yet — "
+                "SEM asks again")
+        self._export_unread_since = None
+        raise NotImplementedError(
+            "cannot read the inverter's active-power mode — refusing "
+            "to replace a mode SEM cannot see")
+
+    def adopt_export_prior(self, recipe) -> None:
+        """(#1496) The cut a previous lifetime made is what the read may
+        still show for minutes: it is SEM's own, never the mode SEM found."""
+        super().adopt_export_prior(recipe)
+        self._export_cut_sent_w = 0.0
+
     def _read_export_prior(self):
         """The inverter's mode as ``(mode, {watt, percent})`` — a pure read,
         shared by the capture (which stores it) and the dry-run (which never
@@ -324,10 +371,13 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             # inverter currently reports SEM's own cut, so re-deriving here
             # would restore "Zero Power" or fall back to "Unlimited".
             return dict(adopted)
+        mode, nums = getattr(self, "_export_prior_mode", None) or ("", None)
+        if not mode and self._export_found_recipe:
+            # (#1496) no mode read in this lifetime: what the last one found
+            return dict(self._export_found_recipe)
         device_id = self._export_device_id()
         if not device_id:
             return None
-        mode, nums = getattr(self, "_export_prior_mode", None) or ("", None)
         return self._recipe_for_prior(device_id, mode, nums)
 
     def _recipe_for_prior(self, device_id: str, mode, nums) -> dict:
@@ -404,6 +454,12 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # per-cycle value, so the FIRST honest read is the one to keep.
         # (`export_release_recipe` already refuses to re-derive for exactly
         # this reason after a restart, via `_adopted_recipe`.)
+        # (#1496) The same after a restart: the saved put-back just sent is
+        # what SEM found. Dropped, the next cut inside that window read
+        # SEM's own "Zero Power" as the inverter's mode and every later
+        # release shut the meter again. A mode read later replaces it.
+        if self._adopted_recipe:
+            self._export_found_recipe = dict(self._adopted_recipe)
         self._adopted_recipe = None
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
@@ -423,11 +479,19 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                     "why": "no Huawei battery/inverter device found (inverter_device_id)"}
         if intent is ExportIntent.LIMIT:
             external = self._external_scheduling()          # True / False / None
-            if external is not False and not bool(
-                    self._config.get("export_guard_override_external", False)):
+            override = bool(self._config.get("export_guard_override_external", False))
+            if external is True and not override:
                 return {"service": None, "data": None, "why": (
                     "inverter is under external scheduling — an operator's mode is "
-                    "not SEM's to replace" if external else
+                    "not SEM's to replace")}
+            # (#1496) the cut's own rule, without the capture: no cut
+            # without a mode to put back
+            mode, nums = self._read_export_prior()
+            if mode and self._echoes_own_cut(mode, nums):
+                mode = ""
+            if not (mode or self._export_found_known()) or (
+                    external is None and not override):
+                return {"service": None, "data": None, "why": (
                     "cannot read the inverter's active-power mode — refusing "
                     "to replace a mode SEM cannot see")}
             w = max(0.0, float(watts))
@@ -442,7 +506,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             mode, nums = self._read_export_prior()
             if mode and self._echoes_own_cut(mode, nums):
                 mode = ""         # (#1496) SEM's own cut read back
-            recipe = self._recipe_for_prior(device_id, mode, nums)
+            if mode or not self._export_found_recipe:
+                recipe = self._recipe_for_prior(device_id, mode, nums)
         return {"service": f"{recipe['domain']}.{recipe['service']}",
                 "data": dict(recipe["data"]), "why": None}
 

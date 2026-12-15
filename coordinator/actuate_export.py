@@ -27,7 +27,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Optional
 
-from .charger_types import ExportIntent
+from .charger_types import ExportIntent, ExportNotNow
 from .decision_log import log_of, record_export
 from ..utils.log_gate import log_on_change
 
@@ -133,10 +133,15 @@ class ExportRefusal(str):
     export control) put nothing on the inverter."""
 
     sent: bool = False
+    #: (#1496) Not a refusal at all: nothing was sent and the adapter asks
+    #: for the same cut again next cycle (a mode that did not read yet).
+    not_now: bool = False
 
-    def __new__(cls, text: str, sent: bool = False) -> "ExportRefusal":
+    def __new__(cls, text: str, sent: bool = False,
+                not_now: bool = False) -> "ExportRefusal":
         obj = super().__new__(cls, text)
         obj.sent = bool(sent)
+        obj.not_now = bool(not_now)
         return obj
 
 
@@ -218,6 +223,13 @@ async def actuate_export(decision: "ExportDecision",
             await adapter.command_limit_export(watts)
         else:
             await adapter.command_release_export()
+    except ExportNotNow as exc:
+        # (#1496) nothing sent, and not a "no": the same cut is asked for
+        # again next cycle
+        log_on_change(
+            _LOGGER, f"wait:{OBSERVER_KEY}", logging.INFO,
+            "export %s waits — %s", decision.intent.value, exc)
+        return ExportRefusal(f"export cut waits: {exc}", not_now=True)
     except NotImplementedError as exc:
         # raised before anything is sent (#1496)
         return ExportRefusal(f"export control not available: {exc}")

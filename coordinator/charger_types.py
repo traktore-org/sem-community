@@ -1438,3 +1438,10 @@ def assist_gate_open(surplus_w: float, gate_w: float) -> bool:
     Each caller passes the surplus it owns (charger budget, decide, battery
     clamp, load tier); the rule is written here once."""
     return float(surplus_w or 0.0) >= float(gate_w or 0.0)
+
+
+class ExportNotNow(NotImplementedError):
+    """(#1496) The export cut cannot be made in THIS cycle, and nothing was
+    sent: the guard asks again next cycle. Not a refusal, which would hold
+    for the whole negative-price window. A caller that does not know this
+    type reads it as "never sent" (its parent), which is also true."""
