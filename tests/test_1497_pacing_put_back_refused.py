@@ -514,10 +514,8 @@ async def test_the_pacing_sensor_says_the_put_back_was_refused():
 def test_the_card_names_a_refused_put_back_in_every_language():
     import json
     import pathlib
+    # the row itself: dashboard/card/test/next-review-1118-r2.test.js
     root = pathlib.Path(charge_pacing.__file__).resolve().parent.parent
-    src = (root / "dashboard/card/src/util/next-devices-battery.js").read_text(
-        encoding="utf-8")
-    assert "release_refused: 'pacing_release_refused'" in src
     tables = json.loads((root / "dashboard/translations.json").read_text(
         encoding="utf-8"))
     assert len(tables) == 16
