@@ -434,9 +434,9 @@ async def test_huawei_sends_a_saved_put_back_without_finding_its_device():
     await hw.command_release_export()
     assert hass.calls == [("huawei_solar", "set_di_active_power_scheduling",
                            {"device_id": "dev-inv"}, True)]
-    assert not hw.holds_export_cut() and hw._adopted_recipe is None
-    # (#1496) the mode it put back stays what SEM found, for the next cut
-    assert hw.export_release_recipe() == DI
+    assert not hw.holds_export_cut()
+    with pytest.raises(NotImplementedError, match="no Huawei"):
+        await hw.command_release_export()                 # nothing saved, no device
 
 
 # ── review: the cases the first build missed ─────────────────────────────

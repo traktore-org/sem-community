@@ -312,8 +312,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
 
     #: (#1496) How long a cut waits for the inverter's mode to read before
     #: it is refused. SEM's own write knocks the read out for about a minute.
-    #: A wait last asked about longer ago than this belongs to an older
-    #: negative-price window (two windows are further apart than that).
+    #: A wait last asked about longer ago than this is an older one; a
+    #: refusal ends its wait, so the next window starts its own.
     EXPORT_MODE_WAIT_S: float = 300.0
     _export_unread_since = None
     _export_unread_asked = None
@@ -339,6 +339,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             raise ExportNotNow(
                 "cannot read the inverter's active-power mode yet — "
                 "SEM asks again")
+        self._export_unread_since = None
         ent = self._export_readback_entity()
         if not ent or self._hass.states.get(ent) is None:
             # huawei_solar ships this sensor switched off
@@ -350,11 +351,14 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             "cannot read the inverter's active-power mode — refusing "
             "to replace a mode SEM cannot see")
 
-    # ── (#1496) what SEM found outlives the adapter ─────────────────────
-    #: huawei_solar keeps the mode it last read for minutes after a write,
+    # ── (#1496) what SEM found outlives the adapter, for a while ─────────
+    #: huawei_solar shows a write only minutes later (measured 8-14 min),
     #: for as long as Home Assistant runs. A reload builds a new adapter
     #: inside that time, so what the old one found, and that its cut may
-    #: still show, is kept for the same time: in ``hass.data``, per inverter.
+    #: still show, is kept in ``hass.data`` per inverter — and taken over
+    #: only this long after SEM's last write. Later the read is true again
+    #: and a new adapter reads it itself (the owner may have changed it).
+    EXPORT_READ_LAG_S: float = 1800.0
     _EXPORT_MEMORY_KEY = "solar_energy_management_huawei_export_found"
     _export_recalled = False
 
@@ -366,36 +370,56 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         return data.setdefault(self._EXPORT_MEMORY_KEY, {}).setdefault(device_id, {})
 
     def _export_recall(self) -> None:
-        """Once per adapter: take over what an earlier adapter found."""
+        """Once per adapter: take over what an earlier adapter found. Only
+        what this one does not know itself. Never raises."""
         if self._export_recalled:
             return
         self._export_recalled = True
-        mem = self._export_memory()
-        if not mem:
-            return
-        known = getattr(self, "_export_prior_mode", None)
-        if not (known and known[0]) and mem.get("prior_mode"):
-            self._export_prior_mode = mem["prior_mode"]
-        if self._export_found_recipe is None and mem.get("found"):
-            self._export_found_recipe = dict(mem["found"])
-        if getattr(self, "_export_cut_sent_w", None) is None:
-            self._export_cut_sent_w = mem.get("cut_sent_w")
+        try:
+            mem = self._export_memory()
+            if not mem or (self._mono() - float(mem["written_at"])
+                           > self.EXPORT_READ_LAG_S):
+                return
+            known = getattr(self, "_export_prior_mode", None)
+            if not (known and known[0]) and mem.get("prior_mode"):
+                self._export_prior_mode = tuple(mem["prior_mode"])
+            if self._export_found_recipe is None and mem.get("found"):
+                self._export_found_recipe = dict(mem["found"])
+            if getattr(self, "_export_cut_sent_w", None) is None \
+                    and mem.get("cut_sent_w") is not None:
+                self._export_cut_sent_w = float(mem["cut_sent_w"])
+        except Exception:  # noqa: BLE001 — a memory never costs the cut
+            _LOGGER.debug("Huawei: export memory not read", exc_info=True)
 
     def _export_remember(self) -> None:
-        mem = self._export_memory()
-        if mem is None:
-            return
-        known = getattr(self, "_export_prior_mode", None)
-        mem["prior_mode"] = known if (known and known[0]) else None
-        mem["found"] = (dict(self._export_found_recipe)
-                        if self._export_found_recipe else None)
-        mem["cut_sent_w"] = getattr(self, "_export_cut_sent_w", None)
+        """After each export write of SEM's. Never raises."""
+        try:
+            mem = self._export_memory()
+            if mem is None:
+                return
+            known = getattr(self, "_export_prior_mode", None)
+            mem["prior_mode"] = known if (known and known[0]) else None
+            mem["found"] = (dict(self._export_found_recipe)
+                            if self._export_found_recipe else None)
+            mem["cut_sent_w"] = getattr(self, "_export_cut_sent_w", None)
+            mem["written_at"] = self._mono()
+        except Exception:  # noqa: BLE001 — a memory never costs the cut
+            _LOGGER.debug("Huawei: export memory not written", exc_info=True)
 
     def adopt_export_prior(self, recipe) -> None:
         """(#1496) The cut a previous lifetime made is what the read may
         still show for minutes: it is SEM's own, never the mode SEM found."""
         super().adopt_export_prior(recipe)
         self._export_cut_sent_w = 0.0
+
+    def _export_own_recipe(self, recipe) -> bool:
+        """(#1496) Is ``recipe`` a mode of THIS inverter, in its own words?"""
+        if not isinstance(recipe, dict) or recipe.get("domain") != "huawei_solar":
+            return False
+        device_id = self._export_device_id()
+        data = recipe.get("data")
+        return bool(device_id) and isinstance(data, dict) \
+            and data.get("device_id") == device_id
 
     def _read_export_prior(self):
         """The inverter's mode as ``(mode, {watt, percent})`` — a pure read,
@@ -510,8 +534,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # release shut the meter again. A mode read later replaces it.
         # Only a put-back in this inverter's own words: one taken over from
         # another adapter (a number's old value) is not this register's mode.
-        if (self._adopted_recipe
-                and self._adopted_recipe.get("domain") == "huawei_solar"):
+        # And only one for this inverter.
+        if self._export_own_recipe(self._adopted_recipe):
             self._export_found_recipe = dict(self._adopted_recipe)
         self._adopted_recipe = None
         self._export_remember()
