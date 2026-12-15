@@ -59,7 +59,12 @@ async def test_a_sale_ends_the_charge_first(kind):
 
 
 @pytest.mark.parametrize("kind", list(_KINDS))
-async def test_a_charge_that_will_not_stop_withholds_the_sale(kind):
+async def test_a_charge_that_will_not_stop_withholds_the_sale(kind, monkeypatch):
+    from custom_components.solar_energy_management.coordinator.battery_adapters import (
+        force_charge as _fc,
+    )
+    clock = [5000.0]
+    monkeypatch.setattr(_fc.time, "monotonic", lambda: clock[0])
     _, actuator, on, _ = _KINDS[kind]
     life = _life()
     adapter = _make(kind, life)
@@ -71,7 +76,11 @@ async def test_a_charge_that_will_not_stop_withholds_the_sale(kind):
     assert "stop_forced_charge failed" in adapter.last_error
     assert forced_ops(adapter)[1] is not True
     life.hass.raise_on = None
-    await actuate_battery(_sale(), adapter)         # the next cycle
+    # (#1362) a stop whose call failed waits a minute; the sale waits too
+    await actuate_battery(_sale(), adapter)
+    assert float(life.hass.read(SALE)) == 0.0
+    clock[0] += 61
+    await actuate_battery(_sale(), adapter)         # after the wait
     assert life.hass.read(SALE) == "3000.0"
     assert life.hass.read(actuator) != on
 
