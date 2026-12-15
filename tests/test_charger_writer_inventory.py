@@ -31,7 +31,12 @@ VERBS = frozenset({
     "send", "switch_phases", "_send_phase_shape",
     "_set_current", "start_session", "stop_session", "park_off",
     "arm_failsafe", "arm_failsafe_off", "release_to_user", "async_call",
+    # (#1362) a service call that waits for its answer: the call sites
+    # moved behind it are still counted, under its name
+    "async_call_answered",
 })
+#: (#1362) verbs called as a bare function, counted in every scan
+BARE_VERBS = frozenset({"async_call_answered"})
 
 #: (#1460) The adapter verbs below the reconciler, and ``actuate`` itself.
 #: The first list named verbs that do not exist (``command_start``,
@@ -120,7 +125,8 @@ def sites(verbs=None, dynamic: bool = False, names: bool = False) -> Counter:
             if isinstance(node, ast.Attribute) and node.attr in verbs \
                     and isinstance(node.ctx, ast.Load):
                 verb = node.attr
-            elif (names and isinstance(node, ast.Name) and node.id in verbs
+            elif (isinstance(node, ast.Name) and node.id in verbs
+                  and (names or node.id in BARE_VERBS)
                   and isinstance(node.ctx, ast.Load)):
                 # (#1460) a bare function such as ``actuate(...)``
                 verb = node.id

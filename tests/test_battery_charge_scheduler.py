@@ -194,6 +194,7 @@ class TestHuaweiAdapter:
             "huawei_solar",
             "stop_forcible_charge",
             {"device_id": "abc123"},
+            blocking=True,                  # (#1362) a stop hears its "no"
         )
 
     @pytest.mark.asyncio
@@ -264,6 +265,7 @@ class TestGoodWeAdapter:
             "select",
             "select_option",
             {"entity_id": "select.goodwe_work_mode", "option": "General"},
+            blocking=True,                  # (#1362)
         )
 
     @pytest.mark.asyncio
@@ -314,6 +316,7 @@ class TestGenericAdapter:
             "switch",
             "turn_off",
             {"entity_id": "switch.force_charge"},
+            blocking=True,                  # (#1362)
         )
 
 

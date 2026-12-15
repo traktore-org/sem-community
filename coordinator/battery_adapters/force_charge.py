@@ -18,6 +18,7 @@ from enum import Enum
 
 from homeassistant.core import HomeAssistant
 
+from ...utils.answered_call import async_call_answered
 from ...utils.log_gate import log_on_change
 from .charge_record import ForcedChargeRecord
 from .charge_select import (
@@ -87,6 +88,11 @@ def _nothing_to_stop(why: str) -> ChargeStatus:
     )
 
 
+def _said(exc: BaseException) -> str:
+    """(#1362) An error's words; a timeout has none, so its name."""
+    return str(exc) or type(exc).__name__
+
+
 def _say_nothing_to_stop(adapter, why: str) -> ChargeStatus:
     """:func:`_nothing_to_stop`, said once per adapter.
 
@@ -128,6 +134,36 @@ class BatteryChargeAdapter(ABC):
         record = config.get("forced_charge_record")
         self.charge_record = (record if isinstance(record, ForcedChargeRecord)
                               else ForcedChargeRecord())
+
+    # ── (#1362) a stop whose call failed waits before the next try ────
+    #: the first wait after a stop's call failed; it doubles per failure up
+    #: to ``STOP_RETRY_MAX_S``. A stop is never given up (#757), but a cloud
+    #: that rate-limits is not asked on every cycle (class 108).
+    STOP_RETRY_S = 60.0
+    STOP_RETRY_MAX_S = 15 * 60.0
+    _stop_fails: int = 0
+    _stop_failed_at: "float | None" = None
+    _stop_failed_why: str = ""
+
+    def _stop_waits(self) -> "ChargeStatus | None":
+        """FAILED with the last reason while the wait after a failed stop
+        call runs; None when a stop may go out."""
+        if not self._stop_fails or self._stop_failed_at is None:
+            return None
+        wait = min(self.STOP_RETRY_S * 2 ** (self._stop_fails - 1),
+                   self.STOP_RETRY_MAX_S)
+        if time.monotonic() - self._stop_failed_at < wait:
+            return ChargeStatus(status=ChargeCommandStatus.FAILED,
+                                message=self._stop_failed_why)
+        return None
+
+    def _stop_call_failed(self, why: str) -> None:
+        self._stop_fails += 1
+        self._stop_failed_at = time.monotonic()
+        self._stop_failed_why = why
+
+    def _stop_call_ok(self) -> None:
+        self._stop_fails, self._stop_failed_at, self._stop_failed_why = 0, None, ""
 
     @property
     def is_active(self) -> bool:
@@ -391,12 +427,19 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
             return _say_nothing_to_stop(
                 self, "no inverter_device_id configured")
 
+        waits = self._stop_waits()                  # (#1362)
+        if waits is not None:
+            return waits
         try:
-            await self.hass.services.async_call(
+            # (#1362) a stop waits for its answer: a "no" must reach the
+            # except below, not only Home Assistant's log
+            await async_call_answered(
+                self.hass,
                 "huawei_solar",
                 "stop_forcible_charge",
                 {"device_id": device_id},
             )
+            self._stop_call_ok()
             self._active = False
             self._target_soc = 0.0
             _LOGGER.info("Huawei forced charge stopped")
@@ -405,10 +448,11 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 message="Forced charge stopped",
             )
         except Exception as exc:
-            _LOGGER.error("Failed to stop Huawei forced charge: %s", exc)
+            _LOGGER.error("Failed to stop Huawei forced charge: %s", _said(exc))
+            self._stop_call_failed(f"Stop failed: {_said(exc)}")
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message=f"Stop failed: {exc}",
+                message=f"Stop failed: {_said(exc)}",
             )
 
     async def get_status(self) -> ChargeStatus:
@@ -523,12 +567,17 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
                 self, "no inverter_work_mode_entity configured")
 
         readable = self.actuator_charging() is not None   # (#1181)
+        waits = self._stop_waits()                  # (#1362)
+        if waits is not None:
+            return waits
         try:
-            await self.hass.services.async_call(
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass,
                 "select",
                 "select_option",
                 {"entity_id": work_mode_entity, "option": normal_mode},
             )
+            self._stop_call_ok()
             self._active = False
             self._target_soc = 0.0
             await self._note_stopped(readable)   # (#1181)
@@ -546,10 +595,11 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
             # (#1181) Off retries a failed stop every cycle: say it once
             log_on_change(_LOGGER, f"goodwe_stop:{work_mode_entity}",
                           logging.ERROR,
-                          "Failed to stop GoodWe forced charge: %s", exc)
+                          "Failed to stop GoodWe forced charge: %s", _said(exc))
+            self._stop_call_failed(f"Stop failed: {_said(exc)}")
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message=f"Stop failed: {exc}",
+                message=f"Stop failed: {_said(exc)}",
             )
 
     async def get_status(self) -> ChargeStatus:
@@ -668,12 +718,17 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 self, "no battery_force_charge_switch configured")
 
         readable = self.actuator_charging() is not None   # (#1181)
+        waits = self._stop_waits()                  # (#1362)
+        if waits is not None:
+            return waits
         try:
-            await self.hass.services.async_call(
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass,
                 "switch",
                 "turn_off",
                 {"entity_id": charge_switch},
             )
+            self._stop_call_ok()
             self._active = False
             self._target_soc = 0.0
             await self._note_stopped(readable)   # (#1181)
@@ -685,9 +740,10 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 message="Force charge switch disabled",
             )
         except Exception as exc:
+            self._stop_call_failed(f"Stop failed: {_said(exc)}")
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message=f"Stop failed: {exc}",
+                message=f"Stop failed: {_said(exc)}",
             )
 
     # ── (#1346) the select path ──────────────────────────────────────
@@ -880,8 +936,9 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 return
             if await self.charge_record.others(entity, self._battery()):
                 return
-            self._sel_prior_sent = True
-            await self._put_select_back(entity, option, prior, options)
+            # (#1362) sent once means a call the select took
+            if await self._put_select_back(entity, option, prior, options) is None:
+                self._sel_prior_sent = True
         except Exception:  # noqa: BLE001 — the end has happened regardless
             _LOGGER.debug("old option not sent again", exc_info=True)
 
@@ -1290,6 +1347,11 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             if prior == state:           # (#1377) it showed the option before
                 return None
             return await self._put_select_back(entity, option, prior, options)
+        if not shared and state == prior and self._stop_fails:
+            # (#1362) the last stop call failed: a cloud select can show the
+            # option of a call it refused, so this read is no proof — it
+            # goes out again (after the stop's wait) until a call is taken
+            return await self._put_select_back(entity, option, prior, options)
         if not shared and state == prior:
             # (#1377) it reads the old option: SEM's write may still land
             await self._send_prior_once(entity)
@@ -1366,13 +1428,18 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         # is still on its way, and lands later. Off is never the user's on.
         if prior == "off" and (state == "on" or self._permit_writes > 0
                                or resend_off or self._sel_joined):
+            waits = self._stop_waits() if state == "on" else None
+            if waits is not None:                   # (#1362)
+                return waits
             try:
-                await self.hass.services.async_call(
-                    "switch", "turn_off", {"entity_id": entity})
+                await async_call_answered(          # (#1362) its "no" too
+                    self.hass, "switch", "turn_off", {"entity_id": entity})
                 await self._note_put_back(entity, "on", "off")   # (#1426)
+                self._stop_call_ok()
             except Exception as exc:  # noqa: BLE001
                 if state == "on":
-                    return self._select_failed(f"stop failed: {exc}")
+                    self._stop_call_failed(f"stop failed: {_said(exc)}")
+                    return self._select_failed(f"stop failed: {_said(exc)}")
                 # it reads off: the "off" was sent once, in case; a cloud
                 # that keeps failing is not asked again every cycle
                 _LOGGER.debug("permit off not sent again", exc_info=True)
@@ -1391,13 +1458,18 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             if count >= self.SELECT_STOP_STRIKES:
                 self._raise_stuck_repair(entity, option)
             return self._select_failed(f"{entity} no longer lists '{prior}'")
+        waits = self._stop_waits()                  # (#1362)
+        if waits is not None:
+            return waits
         try:
-            await self.hass.services.async_call(
-                "select", "select_option",
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass, "select", "select_option",
                 {"entity_id": entity,
                  "option": listed_option(self.hass, entity, prior)})
         except Exception as exc:  # noqa: BLE001
-            return self._select_failed(f"stop failed: {exc}")
+            self._stop_call_failed(f"stop failed: {_said(exc)}")
+            return self._select_failed(f"stop failed: {_said(exc)}")
+        self._stop_call_ok()
         # (#1426) a cloud may show SEM's option for minutes after this write
         await self._note_put_back(entity, charge_option(self.hass, entity, option),
                                   listed_option(self.hass, entity, prior))
@@ -1533,14 +1605,14 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             return True
         if entity.startswith("switch."):                 # (#1377) the permit
             if state == "on" and prior == "off":
-                await self.hass.services.async_call(
-                    "switch", "turn_off", {"entity_id": entity})
+                await async_call_answered(          # (#1362) its "no" too
+                    self.hass, "switch", "turn_off", {"entity_id": entity})
         elif option and state == charge_option(self.hass, entity, option):
             if prior not in options:
                 self._select_failed(f"{entity} no longer lists '{prior}'")
                 return False
-            await self.hass.services.async_call(
-                "select", "select_option",
+            await async_call_answered(              # (#1362) its "no" too
+                self.hass, "select", "select_option",
                 {"entity_id": entity,
                  "option": listed_option(self.hass, entity, prior)})
             _LOGGER.info("Battery: %s put back to '%s' after a restart with "

@@ -1,5 +1,5 @@
 {
- "total": 132,
+ "total": 133,
  "sites": {
   "__init__.py::_async_register_phase_services::async_call": 4,
   "__init__.py::_async_register_services::async_call": 4,
@@ -18,16 +18,16 @@
   "coordinator/battery_adapters/charge_target.py::write::async_call": 1,
   "coordinator/battery_adapters/deye.py::_write_and_verify::async_call": 1,
   "coordinator/battery_adapters/force_charge.py::_permit_on::async_call": 1,
-  "coordinator/battery_adapters/force_charge.py::_put_permit_back::async_call": 1,
-  "coordinator/battery_adapters/force_charge.py::_put_select_back::async_call": 1,
-  "coordinator/battery_adapters/force_charge.py::_restore_one::async_call": 2,
+  "coordinator/battery_adapters/force_charge.py::_put_permit_back::async_call_answered": 1,
+  "coordinator/battery_adapters/force_charge.py::_put_select_back::async_call_answered": 1,
+  "coordinator/battery_adapters/force_charge.py::_restore_one::async_call_answered": 2,
   "coordinator/battery_adapters/force_charge.py::_write_charge_option::async_call": 1,
   "coordinator/battery_adapters/force_charge.py::start_forced_charge::async_call": 3,
-  "coordinator/battery_adapters/force_charge.py::stop_forced_charge::async_call": 3,
+  "coordinator/battery_adapters/force_charge.py::stop_forced_charge::async_call_answered": 3,
   "coordinator/battery_adapters/generic.py::_set_strategy::async_call": 1,
   "coordinator/battery_adapters/generic.py::command_limit_export::async_call": 1,
   "coordinator/battery_adapters/generic.py::command_release_export::async_call": 1,
-  "coordinator/battery_adapters/hold_select.py::_select::async_call": 1,
+  "coordinator/battery_adapters/hold_select.py::_select::async_call_answered": 1,
   "coordinator/battery_adapters/huawei.py::_issue_stop::async_call": 1,
   "coordinator/battery_adapters/huawei.py::command_force_discharge::async_call": 1,
   "coordinator/battery_adapters/huawei.py::command_limit_export::async_call": 2,
@@ -98,6 +98,7 @@
   "features/shed_ledger.py::_one::async_call": 1,
   "switch.py::_arm_plan_execution::async_call": 1,
   "tariff/calendar_provider.py::async_refresh_service_prices::async_call": 1,
-  "tariff/tariff_provider.py::async_refresh_service_prices::async_call": 1
+  "tariff/tariff_provider.py::async_refresh_service_prices::async_call": 1,
+  "utils/answered_call.py::async_call_answered::async_call": 1
  }
 }
