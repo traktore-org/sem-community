@@ -48,23 +48,31 @@ UNCAPPED = "set_maximum_feed_grid_power_percent"
 DI_RECIPE = {"domain": "huawei_solar", "service": DI, "data": {"device_id": INV}}
 
 
-def _adapter(mode="unavailable", override=True, attrs=None):
+def _adapter(mode="unavailable", override=True, attrs=None, world=None):
     """A Huawei adapter over a mode sensor the test can change, a clock the
-    test moves, and the list of services it called."""
-    hass = MagicMock()
-    calls: list = []
+    test moves, and the list of services it called. ``world``: an earlier
+    adapter's ``(hass, read, calls, clock)``, for a reload in the same Home
+    Assistant run."""
+    if world is None:
+        hass = MagicMock()
+        hass.data = {}
+        calls: list = []
 
-    async def _call(domain, service, data, *args, **kw):
-        calls.append(service)
-    hass.services.async_call = MagicMock(side_effect=_call)
-    read = {"mode": mode, "attrs": dict(attrs or {})}
-    hass.states.get = MagicMock(side_effect=lambda e: {
-        APC: SimpleNamespace(state=read["mode"], attributes=read["attrs"])}.get(e))
+        async def _call(domain, service, data, *args, **kw):
+            calls.append(service)
+            hass.sent.append((service, dict(data)))
+        hass.sent = []
+        hass.services.async_call = MagicMock(side_effect=_call)
+        read = {"mode": mode, "attrs": dict(attrs or {})}
+        hass.states.get = MagicMock(side_effect=lambda e: {
+            APC: SimpleNamespace(state=read["mode"], attributes=read["attrs"])}.get(e))
+        clock = {"t": 1000.0}
+    else:
+        hass, read, calls, clock = world
     a = HuaweiBatteryAdapter(hass, {
         "inverter_device_id": "dev-battery", "export_device_id": INV,
         "export_guard_override_external": override,
         "export_control_readback_entity": APC})
-    clock = {"t": 1000.0}
     a._mono = lambda: clock["t"]
     return a, read, calls, clock
 
@@ -120,6 +128,70 @@ class TestTheModeDoesNotRead:
         with pytest.raises(ExportNotNow):         # asked after a gap: new wait
             await a.command_limit_export(0.0)
         assert calls == []
+
+    async def test_without_the_override_a_known_mode_is_no_leave_to_cut_blind(self):
+        """The operator may have taken the inverter over since the last read."""
+        a, read, calls, clock = _adapter("Unlimited", override=False)
+        await a.command_limit_export(0.0)
+        await a.command_release_export()
+        read["mode"] = "unavailable"
+        row = a.export_dry_run(ExportIntent.LIMIT, 0.0)
+        assert row["service"] is None and "cannot read" in row["why"]
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+        assert calls == [ZERO, "reset_maximum_feed_grid_power"]
+
+    async def test_asked_now_and_then_it_still_ends_as_a_refusal(self):
+        """Export comes and goes, so the guard asks once a minute, not every
+        cycle: the same wait, not a new one each time."""
+        a, read, calls, clock = _adapter()
+        for _ in range(4):
+            with pytest.raises(ExportNotNow):
+                await a.command_limit_export(0.0)
+            clock["t"] += 70
+        clock["t"] += 70
+        with pytest.raises(NotImplementedError) as exc:
+            await a.command_limit_export(0.0)
+        assert not isinstance(exc.value, ExportNotNow)
+
+    async def test_the_window_after_a_refusal_waits_again(self):
+        a, read, calls, clock = _adapter()
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+        clock["t"] += a.EXPORT_MODE_WAIT_S
+        with pytest.raises(NotImplementedError) as exc:
+            await a.command_limit_export(0.0)
+        assert not isinstance(exc.value, ExportNotNow)
+        clock["t"] += 330                         # the shortest time to a new window
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+
+    async def test_a_read_that_came_ends_the_wait(self):
+        """290 s unread, then a read and a cut: the next blind moment starts
+        its own wait, it is not refused on the old one."""
+        a, read, calls, clock = _adapter(override=False)
+        for _ in range(29):
+            with pytest.raises(ExportNotNow):
+                await a.command_limit_export(0.0)
+            clock["t"] += 10
+        read["mode"] = "Unlimited"
+        await a.command_limit_export(0.0)
+        clock["t"] += 10
+        await a.command_release_export()
+        read["mode"] = "unavailable"
+        clock["t"] += 10
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+
+    async def test_a_sensor_with_no_state_says_so(self):
+        """huawei_solar ships the mode sensor switched off."""
+        a, read, calls, clock = _adapter()
+        a._hass.states.get = MagicMock(return_value=None)
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+        clock["t"] += a.EXPORT_MODE_WAIT_S
+        with pytest.raises(NotImplementedError, match="switched off"):
+            await a.command_limit_export(0.0)
 
     async def test_an_operators_mode_without_the_override_is_refused_at_once(self):
         a, read, calls, clock = _adapter("DI Active Scheduling", override=False)
@@ -190,19 +262,104 @@ class TestAfterARestart:
         read["mode"] = "Limited to 70.0 %"
         read["attrs"] = {"maximum_power_percent": 70.0}
         await a.command_limit_export(0.0)
-        assert a.export_release_recipe()["data"]["power_percentage"] == 70.0
         await a.command_release_export()
-        assert calls[-1] == UNCAPPED
+        assert a._hass.sent[-1] == (UNCAPPED, {"device_id": INV,
+                                               "power_percentage": 70.0})
 
     async def test_the_released_adapter_holds_no_cut_and_no_adopted_recipe(self):
         a, read, calls, clock = await self._restarted_and_released()
         assert not a.holds_export_cut() and a._adopted_recipe is None
+
+    async def test_a_put_back_in_another_adapters_words_is_not_kept(self):
+        """A cut made through an export-limit number, taken over by this
+        adapter: the number's old value is not this inverter's mode."""
+        a, read, calls, clock = _adapter("unavailable")
+        number = {"domain": "number", "service": "set_value",
+                  "data": {"entity_id": "number.inv_export_limit", "value": 9000.0}}
+        a.adopt_export_prior(dict(number))
+        await a.command_release_export()
+        assert calls == ["set_value"] and a._export_found_recipe is None
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+        assert calls == ["set_value"], "a cut went out with a number's value to put back"
+
+    async def test_a_cut_still_held_can_be_cut_in_the_dry_run(self):
+        """A cut taken over from the store with the read out: the dry run of
+        a cut still names the service."""
+        a, read, calls, clock = _adapter("unavailable")
+        a.adopt_export_prior(dict(DI_RECIPE))
+        assert a.export_dry_run(ExportIntent.LIMIT, 0.0)["service"].endswith(ZERO)
+
+    async def test_the_dry_run_of_a_held_cut_is_what_the_release_sends(self):
+        """The cut was made on the saved put-back; the read came later. The
+        dry run shows the saved one, as the release sends it."""
+        a, read, calls, clock = await self._restarted_and_released()
+        saved = {"domain": "huawei_solar", "service": UNCAPPED,
+                 "data": {"device_id": INV, "power_percentage": 60.0}}
+        a._export_found_recipe = dict(saved)
+        await a.command_limit_export(0.0)         # the read still shows the cut
+        read["mode"] = "DI Active Scheduling"     # … and catches up later
+        row = a.export_dry_run(ExportIntent.RELEASE, 0.0)
+        await a.command_release_export()
+        assert row["data"] == saved["data"] == a._hass.sent[-1][1]
 
     async def test_the_dry_run_shows_the_saved_put_back(self):
         a, read, calls, clock = await self._restarted_and_released()
         row = a.export_dry_run(ExportIntent.RELEASE, 0.0)
         assert row["service"].endswith(DI), row
         assert a.export_dry_run(ExportIntent.LIMIT, 0.0)["service"].endswith(ZERO)
+
+
+# ── a reload: a new adapter in the same Home Assistant run ──────────────
+@pytest.mark.asyncio
+class TestAfterAReload:
+    """Saving the options builds a new adapter. huawei_solar still shows the
+    old cut for minutes, and the new adapter knew nothing of it."""
+
+    async def test_a_cut_after_a_reload_puts_the_operators_mode_back(self):
+        world = _adapter("DI Active Scheduling")
+        a, read, calls, clock = world
+        await a.command_limit_export(0.0)
+        await a.command_release_export()
+        read["mode"] = "Zero Power"               # the read still shows the cut
+        b, *_ = _adapter(world=(a._hass, read, calls, clock))     # the reload
+        for _ in range(2):
+            await b.command_limit_export(0.0)
+            await b.command_release_export()
+        assert calls == [ZERO, DI, ZERO, DI, ZERO, DI], (
+            "the new adapter took SEM's own cut for the inverter's mode")
+
+    async def test_a_restart_then_a_reload(self):
+        world = _adapter("Zero Power")
+        a, read, calls, clock = world
+        a.adopt_export_prior(dict(DI_RECIPE))
+        await a.command_release_export()
+        b, *_ = _adapter(world=(a._hass, read, calls, clock))
+        await b.command_limit_export(0.0)
+        await b.command_release_export()
+        assert calls == [DI, ZERO, DI]
+
+    async def test_the_dry_run_after_a_reload(self):
+        world = _adapter("DI Active Scheduling")
+        a, read, calls, clock = world
+        await a.command_limit_export(0.0)
+        await a.command_release_export()
+        read["mode"] = "Zero Power"
+        b, *_ = _adapter(world=(a._hass, read, calls, clock))
+        assert b.export_dry_run(ExportIntent.RELEASE, 0.0)["service"].endswith(DI)
+
+    async def test_another_inverter_knows_nothing_of_it(self):
+        world = _adapter("DI Active Scheduling")
+        a, read, calls, clock = world
+        await a.command_limit_export(0.0)
+        await a.command_release_export()
+        other = HuaweiBatteryAdapter(a._hass, {
+            "inverter_device_id": "dev-battery-2", "export_device_id": "dev-inverter-2",
+            "export_guard_override_external": True,
+            "export_control_readback_entity": APC})
+        other._export_recall()
+        assert getattr(other, "_export_prior_mode", None) is None
+        assert getattr(other, "_export_cut_sent_w", None) is None
 
 
 # ── the seam and the guard: "not now" is not a "no" ──────────────────────

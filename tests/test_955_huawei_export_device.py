@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from custom_components.solar_energy_management.coordinator.charger_types import ExportNotNow
 from custom_components.solar_energy_management.coordinator.battery_adapters.huawei import (
     HuaweiBatteryAdapter,
 )
@@ -375,7 +376,7 @@ class TestAnUnreadableModeIsNotPermission:
         a = self._no_override(_State("unavailable"))
         a._config["export_guard_override_external"] = True
         with _registry(_prod_shaped()):
-            with pytest.raises(NotImplementedError, match="cannot read"):
+            with pytest.raises(ExportNotNow, match="asks again"):
                 await a.command_limit_export(0.0)
         a._hass.services.async_call.assert_not_called()
 

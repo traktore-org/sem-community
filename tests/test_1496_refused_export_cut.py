@@ -48,7 +48,7 @@ from custom_components.solar_energy_management.coordinator.battery_adapters.huaw
     HuaweiBatteryAdapter,
 )
 from custom_components.solar_energy_management.coordinator.charger_types import (
-    ExportDecision, ExportIntent,
+    ExportDecision, ExportIntent, ExportNotNow,
 )
 from custom_components.solar_energy_management.coordinator.export_guard import (
     LIMIT_EXPORT, RELEASE_EXPORT, ExportGuard,
@@ -405,7 +405,7 @@ class TestTheHuaweiOldMode:
         """Second fix of this issue: the cut waits for a mode it can put
         back (test_1496_huawei_mode_to_put_back.py has the whole story)."""
         a, mode, calls = self._a()
-        with pytest.raises(NotImplementedError):
+        with pytest.raises(ExportNotNow):
             await a.command_limit_export(0.0)      # the mode reads unavailable
         assert calls == []
         mode["now"] = "DI Active Scheduling"
@@ -421,7 +421,7 @@ class TestTheHuaweiOldMode:
         a.adopt_export_prior({})
         await a.command_release_export()
         mode["now"] = "Zero Power"                 # the read lags SEM's own cut
-        with pytest.raises(NotImplementedError):
+        with pytest.raises(ExportNotNow):
             await a.command_limit_export(0.0)
         assert "set_zero_power_grid_connection" not in calls, (
             "SEM's own cut was taken for the inverter's mode")
