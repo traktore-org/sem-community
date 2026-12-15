@@ -761,15 +761,25 @@ async def test_a_refused_switch_stop_in_a_real_home_assistant(sem_real_hass, mon
     hass.services.async_register("dess_cloud", "charge_off", _off)
     assert await async_setup_component(hass, "input_boolean", {
         "input_boolean": {"fc": {"initial": True}}})
-    assert await async_setup_component(hass, "switch", {"switch": [{
-        "platform": "template",
-        "switches": {"force_charge": {
-            "value_template": "{{ is_state('input_boolean.fc', 'on') }}",
-            "turn_on": {"action": "input_boolean.turn_on",
-                        "target": {"entity_id": "input_boolean.fc"}},
-            "turn_off": {"action": "dess_cloud.charge_off"},
-        }}}]})
+    on = {"action": "input_boolean.turn_on",
+          "target": {"entity_id": "input_boolean.fc"}}
+    off = {"action": "dess_cloud.charge_off"}
+    from homeassistant.components.template import switch as template_switch
+    if hasattr(template_switch, "SWITCH_YAML_SCHEMA"):
+        # HA 2026.10 (the floor CI runs) refuses a template switch under
+        # the ``switch:`` key: it lives under ``template:`` there.
+        assert await async_setup_component(hass, "template", {"template": [{
+            "switch": [{"name": "force_charge",
+                        "state": "{{ is_state('input_boolean.fc', 'on') }}",
+                        "turn_on": on, "turn_off": off}]}]})
+    else:                                   # an older local Home Assistant
+        assert await async_setup_component(hass, "switch", {"switch": [{
+            "platform": "template",
+            "switches": {"force_charge": {
+                "value_template": "{{ is_state('input_boolean.fc', 'on') }}",
+                "turn_on": on, "turn_off": off}}}]})
     await hass.async_block_till_done()
+    assert hass.states.get("switch.force_charge").state == "on"
     ca = fc.GenericChargeAdapter(hass, {
         "battery_force_charge_switch": "switch.force_charge",
         "forced_charge_record": ForcedChargeRecord(_Store())})

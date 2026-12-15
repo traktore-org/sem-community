@@ -143,9 +143,13 @@ async def test_a_restart_mid_hold_in_a_real_home_assistant(sem_real_hass):
     await b.async_adopt_hold()
     await _cycle(hass, b, NORMAL)
     # (#1362) the source waits until the mode reads back: the hold mode
-    # with a mains source charges from the grid. A template select shows
-    # its write a moment later, so the source goes on the next cycle.
-    assert hass.states.get(SOURCE).state == "Only solar"
+    # with a mains source charges from the grid. How soon a template
+    # select shows its write depends on the Home Assistant version: on an
+    # older one it shows on the next cycle, on HA 2026.10 at once.
+    if hass.states.get(MODE).state == "Utility":
+        assert hass.states.get(SOURCE).state == "Only solar"
+    else:
+        assert hass.states.get(MODE).state == "SBU"
     await _cycle(hass, b, NORMAL)
     assert hass.states.get(MODE).state == "SBU"
     assert hass.states.get(SOURCE).state == "Solar and mains"

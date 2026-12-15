@@ -67,10 +67,10 @@ def test_a_committed_growth_needs_the_issue_in_the_commit(tmp_path, monkeypatch)
     (tmp_path / "thing_baseline.json.loosen").write_text(
         f"{rg.LOOSEN_TAG} #1300 to=225 — why\n")
     monkeypatch.setattr(rg, "modified_in_worktree", lambda path: False)
-    monkeypatch.setattr(rg, "committed_issues", lambda path: {1299})
-    with pytest.raises(AssertionError, match="names none"):
+    monkeypatch.setattr(rg, "committed_issues", lambda path, since=None: {1299})
+    with pytest.raises(AssertionError, match="name none"):
         rg.assert_not_loosened(p, TOTAL, "thing")
-    monkeypatch.setattr(rg, "committed_issues", lambda path: {1300})
+    monkeypatch.setattr(rg, "committed_issues", lambda path, since=None: {1300})
     rg.assert_not_loosened(p, TOTAL, "thing")
 
 
@@ -121,3 +121,23 @@ def test_without_a_pull_request_develop_stays_the_reference(monkeypatch):
     monkeypatch.setattr(rg, "_git", _fake_git({"origin/main": "main", "origin/develop": "develop"}))
     monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
     assert rg.reference(rg.ROOT / "tests" / "thing_baseline.json") == ("develop", "origin/develop")
+
+
+def test_a_later_commit_without_growth_keeps_the_link(monkeypatch):
+    """(#1362) #1495 renamed two keys of the writer inventory with no
+    growth; the guard then read only that newest commit and lost the #1362
+    growth declared before it. Every commit since the reference counts."""
+    calls = []
+
+    def _git(*args):
+        calls.append(args)
+        if "-1" in args:
+            return "fix(#1495): rename\n"
+        return "fix(#1495): rename\n\ntest(#1362): growth\n"
+
+    monkeypatch.setattr(rg, "_git", _git)
+    p = rg.ROOT / "tests" / "charger_writer_inventory_baseline.json"
+    assert rg.committed_issues(p, since="v2.4.0-beta.11") == {1495, 1362}
+    assert any("v2.4.0-beta.11..HEAD" in a for a in calls[0])
+    calls.clear()
+    assert rg.committed_issues(p) == {1495}
