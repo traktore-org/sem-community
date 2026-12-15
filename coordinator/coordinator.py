@@ -12974,8 +12974,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 out[str(bid)] = rec
         # (#1498) a saved put-back no adapter holds is still SEM's cut: the
         # store and the removal replay keep it, or it is lost for good
+        # The saved one is the older value: it wins over a newer cut of the
+        # same battery, whose capture can read SEM's own cut back.
         for bid, rec in (getattr(self, "_export_priors_pending", None) or {}).items():
-            out.setdefault(str(bid), dict(rec))
+            out[str(bid)] = dict(rec)
         return out
 
     async def _export_guard_persist(self, engaged: bool) -> None:
@@ -13099,7 +13101,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         pending = getattr(self, "_export_priors_pending", None)
         if not isinstance(pending, dict):
             pending = self._export_priors_pending = {}
-        pending[str(battery_id)] = dict(rec)
+        # an older saved value for this battery stays: it is what SEM found
+        pending.setdefault(str(battery_id), dict(rec))
 
     async def async_release_export_guard(self, *, reason: str):
         """(#955, the #908 rule) Put the inverter's feed-in back if — and only
@@ -13225,10 +13228,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # try 1, 2, 4, 8 …: said, not repeated every 15 min
                 _LOGGER.warning("export guard: the old export limit was not "
                                 "put back (try %d) — %s", _n, guard.reason)
-            if (decision.intent is ExportIntent.RELEASE
-                    and len(_pending or {}) < _saved_before):
-                # (#1498) part went back: the store keeps only what is
-                # still owed, or a restart sends a landed put-back again
+            if decision.intent is ExportIntent.RELEASE and _saved_before:
+                # (#1498) part may have gone back: the store keeps only what
+                # is still owed, or a restart sends a landed put-back again
                 _persist = getattr(self, "_export_guard_persist", None)
                 if callable(_persist):
                     await _persist(True)

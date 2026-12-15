@@ -538,3 +538,108 @@ async def test_with_the_battery_removed_the_saved_put_back_still_goes_out():
                            {"device_id": "dev-inv"}, True)]
     assert store.rec == {"engaged": False}
     assert fake._battery_adapters == {}, "no battery adapter is built"
+
+
+# ── review 2 ─────────────────────────────────────────────────────────────
+def _absent(fake):
+    from custom_components.solar_energy_management.coordinator.install_modules import (
+        Module,
+        Presence,
+    )
+    fake.setup_presence = {Module.BATTERY: Presence.ABSENT}
+    fake._run_battery_pipeline = partial(
+        battery_cycle.BatteryCycleMixin._run_battery_pipeline, fake)
+
+    async def _cycle_absent(verdict, export_w, now):
+        await fake._ensure_export_guard()
+        _tick(fake, verdict, export_w, now)
+        fake._cycle_fleet_state = SimpleNamespace(
+            export_command=fake._export_command, export_guard_enabled=True)
+        await fake._run_battery_pipeline(SimpleNamespace(), SimpleNamespace(), "idle")
+    return _cycle_absent
+
+
+@pytest.mark.asyncio
+class TestNoBatteryModule:
+    async def test_an_adapter_from_the_first_refresh_makes_no_new_cut(self):
+        """The first refresh runs before the module answer and may cache an
+        adapter. With the battery absent SEM cuts nothing through it."""
+        hass = _Hass()
+        hass._states[LIMIT] = SimpleNamespace(state="9000", attributes={})
+        fake = _live(hass, _Store(), {"primary": _generic(hass, LIMIT)})
+        cycle = _absent(fake)
+        for t in (0.0, 60.0, ENGAGE + 10):
+            await cycle(CLOSED, 3000.0, t)
+        assert hass.calls == []
+        assert fake._export_guard.state == "refused"
+        assert "no battery module" in fake._export_guard.reason
+        for t in (1000.0, 1000.0 + RELEASE + 1):
+            await cycle(OPEN, 0.0, t)
+        assert hass.calls == [], "nothing was cut, nothing is released"
+
+    async def test_a_cached_adapter_that_never_cut_gets_no_release(self):
+        hass = _Hass()
+        store = _engaged({"b2": DI})
+        other = _huawei(hass, device="dev-other")
+        fake = _live(hass, store, {"primary": other})
+        cycle = _absent(fake)
+        await cycle(OPEN, 0.0, 1000.0)
+        await cycle(OPEN, 0.0, 1000.0 + RELEASE + 1)
+        assert hass.services_called() == [
+            ("huawei_solar", "set_di_active_power_scheduling", "dev-inv")]
+        assert store.rec == {"engaged": False}
+
+
+@pytest.mark.asyncio
+class TestTheOlderValueWins:
+    async def test_the_store_keeps_the_saved_value_over_a_newer_cut(self):
+        """A refused saved put-back, then a new cut through the same battery
+        reads SEM's own "Zero Power" as what it found. The store must keep
+        the saved mode, or a restart puts back zero export."""
+        hass = _Hass()
+        store = _engaged({"b1": DI})
+        fake = _live(hass, store)
+        await _cycle(fake, OPEN, 0.0, 1000.0)
+        hw = _huawei(hass)
+        _tick(fake, OPEN, 0.0, 1000.0 + RELEASE + 1)       # the release is due
+        _build(fake, "b1", hw)                             # built in that cycle
+        hass.refuse = 1
+        await _write(fake)
+        assert not hw.holds_export_cut() and fake._export_priors_pending == {"b1": DI}
+        for t in (2000.0, 2060.0, 2000.0 + ENGAGE + 10):   # the price dips again
+            await _cycle(fake, CLOSED, 3000.0, t)
+        assert hw.holds_export_cut()
+        assert hw.export_release_recipe()["service"] == "set_zero_power_grid_connection"
+        assert store.rec["recipes"] == {"b1": DI}
+        await _cycle(fake, OPEN, 0.0, 3000.0)
+        await _cycle(fake, OPEN, 0.0, 3000.0 + RELEASE + 1)
+        assert hass.calls[-1][1] == "set_di_active_power_scheduling", "the older value last"
+        assert store.rec == {"engaged": False}
+
+    async def test_keeping_an_old_adapters_cut_does_not_replace_a_saved_value(self):
+        hass = _Hass()
+        hass._states[LIMIT] = SimpleNamespace(state="9000", attributes={})
+        fake = _live(hass, _engaged({"b1": DI}))
+        await _cycle(fake, CLOSED, 3000.0, 0.0)
+        gen = _generic(hass, LIMIT)
+        await gen.command_limit_export(0.0)                # holds a cut of its own
+        fake._keep_export_cut_of("b1", gen)
+        assert fake._export_priors_pending == {"b1": DI}
+
+    async def test_a_holder_that_went_back_leaves_the_store(self):
+        hass = _Hass()
+        store = _engaged({"b1": NUMBER, "b2": DI})
+        fake = _live(hass, store, {"b1": _generic(hass, LIMIT)})
+        await _cycle(fake, OPEN, 0.0, 1000.0)
+
+        async def _refuse_huawei(domain, service, data, blocking=False, **kw):
+            hass.calls.append((domain, service, dict(data), blocking))
+            if domain == "huawei_solar":
+                raise CloudError("integration not loaded")
+            hass._states[data["entity_id"]] = SimpleNamespace(
+                state=str(data["value"]), attributes={})
+        hass.services.async_call = _refuse_huawei
+        await _cycle(fake, OPEN, 0.0, 1000.0 + RELEASE + 1)
+        assert hass._states[LIMIT].state == "9000.0"
+        assert store.rec["engaged"] is True
+        assert store.rec["recipes"] == {"b2": DI}, "b1 went back"

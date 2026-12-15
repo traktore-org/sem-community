@@ -281,16 +281,24 @@ class BatteryCycleMixin:
         # battery removed. PRESENT and UNKNOWN run exactly as before.
         if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
             self._last_battery_decisions = {}
-            # (#1498) The export limit needs no battery module. A cut saved
-            # before the battery went away is still put back; before, the
-            # release was never sent and the store stayed "engaged". With no
-            # adapter a new cut is refused, not shown as made.
+            # (#1498) A cut saved before the battery went away is still put
+            # back; before, the release was never sent and the store stayed
+            # "engaged". No NEW cut: an adapter cached by the first refresh
+            # (built before the module answer) is not SEM's to cut with, so
+            # the cut is refused, not shown as made (#923).
             _fs = getattr(self, "_cycle_fleet_state", None)
+            _cmd = getattr(_fs, "export_command", None)
             try:
-                await self._apply_export_decision(SimpleNamespace(
-                    export_command=getattr(_fs, "export_command", None),
-                    export_guard_enabled=bool(
-                        getattr(_fs, "export_guard_enabled", False))))
+                from .export_guard import LIMIT_EXPORT
+                _guard = getattr(self, "_export_guard", None)
+                if getattr(_cmd, "intent", None) == LIMIT_EXPORT:
+                    if _guard is not None:
+                        _guard.report_refused("no battery module — SEM cuts no export")
+                else:
+                    await self._apply_export_decision(SimpleNamespace(
+                        export_command=_cmd,
+                        export_guard_enabled=bool(
+                            getattr(_fs, "export_guard_enabled", False))))
             except Exception:  # noqa: BLE001 — never costs a cycle
                 _c._LOGGER.warning("Export guard FAILED this cycle (#955)",
                                    exc_info=True)

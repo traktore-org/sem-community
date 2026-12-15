@@ -94,11 +94,14 @@ class TestNoBatteryModuleNoBatteryControl:
     must not pick an adapter or decide for a battery it cannot see."""
 
     async def test_absent_battery_skips_the_pipeline(self):
-        from unittest.mock import MagicMock
+        from unittest.mock import AsyncMock, MagicMock
         stub = MagicMock()
         stub.setup_presence = {m: Presence.ABSENT for m in Module}
+        stub._apply_export_decision = AsyncMock()
         await SEMCoordinator._run_battery_pipeline(stub, MagicMock(), MagicMock(), MagicMock())
         assert stub._last_battery_decisions == {}
+        # (#1498) only the export write: a saved put-back still goes back
+        stub._apply_export_decision.assert_awaited_once()
         # nothing past the gate ran
         stub.time_manager.is_night_mode.assert_not_called()
         stub._per_battery_config.assert_not_called()
