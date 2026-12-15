@@ -78,10 +78,12 @@ class TestRelease:
         assert await SEMCoordinator.async_release_export_guard(fake, reason="unloaded") is None
 
     async def test_an_adapter_that_raises_never_stops_the_teardown(self):
+        """(#1495) It finishes, and says the cut was kept: a release that
+        failed is not saved as released (the next start sends it again)."""
         fake, g, adapter = _fake("engaged")
         adapter.command_release_export = AsyncMock(side_effect=RuntimeError("modbus gone"))
         said = await SEMCoordinator.async_release_export_guard(fake, reason="unloaded")
-        assert g.state == "idle" and "nothing to release" in said
+        assert g.state == "engaged" and "could not release" in said and "b1" in said
 
 
 class TestTheUnloadHookOrder:
@@ -294,5 +296,5 @@ class TestUnloadSemantics:
             for c in rel), "the unload release is only ever the DISABLE release"
         assert names(init_mod.async_unload_entry, "_PENDING_EXPORT_RELEASE"), "reload must stash"
         assert names(init_mod.async_remove_entry, "_PENDING_EXPORT_RELEASE") and \
-            calls(init_mod.async_remove_entry, "async_call"), "removal must replay the stash"
+            calls(init_mod.async_remove_entry, "async_call_answered"), "removal must replay the stash"
         assert names(init_mod.async_setup_entry, "_PENDING_EXPORT_RELEASE"), "setup must clear a stale stash"

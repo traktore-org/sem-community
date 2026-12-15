@@ -21,6 +21,7 @@ from ..power_control import (
 from .base import BatteryControlAdapter
 from .charge_select import select_setup
 from .hold_select import SETTLING, SelectHold, hold_setup
+from ...utils.answered_call import async_call_answered
 from ...utils.select_option import listed_option
 
 _LOGGER = logging.getLogger(__name__)
@@ -521,8 +522,11 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         ent = str(self._config.get("export_limit_entity", "") or "")
         prior = getattr(self, "_export_prior", None)
         if ent and prior is not None:
-            await self._hass.services.async_call(
-                "number", "set_value", {"entity_id": ent, "value": float(prior)})
+            # (#1495) wait for the answer: a "no" raises here, before the
+            # old value is dropped, so the guard sends it again
+            await async_call_answered(
+                self._hass, "number", "set_value",
+                {"entity_id": ent, "value": float(prior)})
         self._export_prior = None
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE

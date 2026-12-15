@@ -116,7 +116,8 @@ async def actuate_export(decision: "ExportDecision",
     except NotImplementedError as exc:
         return f"export control not available: {exc}"
     except Exception as exc:  # noqa: BLE001 — a refused cut is a state, not a crash
-        return f"export control failed: {exc}"
+        # (#1495) a timeout has no text of its own
+        return f"export control failed: {str(exc) or type(exc).__name__}"
     # (#1174) the write left: the decision log's export row
     record_export(log_of(controller), decision)
     log_on_change(   # (#762) transition-gated

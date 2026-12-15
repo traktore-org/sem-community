@@ -13030,7 +13030,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if not pending:
             return
         guard = getattr(self, "_export_guard", None)
-        if getattr(guard, "state", None) != "engaged":
+        # (#1495) Asked of the cut, not of "engaged": with the meter open on
+        # the first tick the guard is already "releasing" before any adapter
+        # exists, and clearing then lost the old value, so the release wrote
+        # nothing or took the cap off instead of the mode SEM found.
+        if (getattr(guard, "state", None) == "idle"
+                or not getattr(guard, "_applied", False)):
             pending.clear()   # the cut was handed back; an old recipe must not re-arm it
             return
         prior = pending.pop(str(battery_id), None)
@@ -13058,7 +13063,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             guard.state = "idle"
             guard.reason = f"observer — nothing was written, nothing to release ({reason})"
             return None
-        released = []
+        released, failed = [], []
         for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
             try:
                 if not adapter.holds_export_cut():
@@ -13071,11 +13076,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 await adapter.command_release_export()
                 released.append(str(bid))
             except Exception as exc:  # noqa: BLE001 — teardown must finish
+                failed.append(str(bid))
                 _LOGGER.warning("export guard: could not release %s on %s: %s",
                                 bid, reason, exc)
+        _persist = getattr(self, "_export_guard_persist", None)
+        if failed:
+            # (#1495) The old export limit did not go back. The store keeps
+            # the cut and its old value, so the next start of SEM adopts it
+            # and sends it again. Before, it was saved as released, and
+            # nothing ever put the export limit back.
+            guard.reason = f"export limit put back failed on {reason}"
+            if callable(_persist):
+                await _persist(True)
+            return (f"export guard could not release on {reason}: "
+                    f"{', '.join(failed)} (kept, sent again on the next start)"
+                    + (f"; released {', '.join(released)}" if released else ""))
         guard.state = "idle"
         guard.reason = f"released on {reason}"
-        _persist = getattr(self, "_export_guard_persist", None)
         if callable(_persist):
             await _persist(False)
         return (f"export guard released on {reason}: "
@@ -13101,6 +13118,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         _rows: list = []
         _ask = getattr(self, "external_yielding", None)
         _yielded = bool(callable(_ask) and _ask("battery"))
+        import time as _time
+        _ticked = getattr(self, "_export_tick_mono", None)
+        _sent_at = _ticked if isinstance(_ticked, float) else _time.monotonic()
         refused = await actuate_export(
             decision, self._export_control_adapter(),
             observer=self._observer_mode,
@@ -13118,7 +13138,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # not count it as made, or it never sends it once SEM steers
             guard.command_withheld()
         if refused and guard is not None:
-            guard.report_refused(refused)   # a refusal is a state (#925)
+            # (#1495) the wait before a release goes out again counts from
+            # the answer, not from the tick: a slow write can take 60 s
+            guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at)
+            _n = int(getattr(guard, "_release_refusals", 0) or 0)
+            if decision.intent is ExportIntent.RELEASE and _n & (_n - 1) == 0:
+                # try 1, 2, 4, 8 …: said, not repeated every 15 min
+                _LOGGER.warning("export guard: the old export limit was not "
+                                "put back (try %d) — %s", _n, guard.reason)
         elif (decision.intent is not ExportIntent.NONE
               and not self._observer_mode and not _yielded):
             # (#1460) a yielded cycle wrote nothing, so it claims no cut
@@ -13170,6 +13197,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from . import reason_codes as RC
         from .export_guard import ExportGuard
         from .sink_verdicts import OPEN
+        # (#1495) the real clock of this tick: a refused write's wait counts
+        # from its answer, which comes after the battery pipeline
+        self._export_tick_mono = _time.monotonic()
         if getattr(self, "_export_guard", None) is None:
             # Only a rig-shaped stand-in reaches here un-adopted: on a real
             # install ``_ensure_export_guard`` has already run, awaited, this
