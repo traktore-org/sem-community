@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A refused switch back from a battery hold is sent again** (#1362), so the house no longer stays on the grid for hours.
+
 # [2.4.0-beta.11] — 14.12.2026
 
 - 🐛 **A charger set to one phase no longer shows "2 phases"** (#1494), so SEM plans its charge on one phase again.
