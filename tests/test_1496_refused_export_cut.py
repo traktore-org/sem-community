@@ -48,7 +48,7 @@ from custom_components.solar_energy_management.coordinator.battery_adapters.huaw
     HuaweiBatteryAdapter,
 )
 from custom_components.solar_energy_management.coordinator.charger_types import (
-    ExportDecision, ExportIntent,
+    ExportDecision, ExportIntent, ExportNotNow,
 )
 from custom_components.solar_energy_management.coordinator.export_guard import (
     LIMIT_EXPORT, RELEASE_EXPORT, ExportGuard,
@@ -401,27 +401,30 @@ class TestTheHuaweiOldMode:
             "export_control_readback_entity": APC})
         return a, mode, calls
 
-    async def test_an_unread_mode_is_not_kept_for_later_cuts(self):
+    async def test_an_unread_mode_gets_no_cut_and_is_not_kept(self):
+        """Second fix of this issue: the cut waits for a mode it can put
+        back (test_1496_huawei_mode_to_put_back.py has the whole story)."""
         a, mode, calls = self._a()
-        await a.command_limit_export(0.0)          # the mode reads unavailable
-        await a.command_release_export()
-        assert calls[-1] == "set_maximum_feed_grid_power_percent"   # last resort
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)      # the mode reads unavailable
+        assert calls == []
         mode["now"] = "DI Active Scheduling"
         await a.command_limit_export(0.0)
         await a.command_release_export()
-        assert calls[-1] == "set_di_active_power_scheduling", (
-            "the unread mode was kept: the operator's mode was never put back")
+        assert calls[-1] == "set_di_active_power_scheduling"
         assert a.export_release_recipe()["service"] == "set_di_active_power_scheduling"
 
     async def test_sems_own_cut_read_back_is_not_the_old_mode(self):
+        """A cut from before a restart, with a saved put-back that cannot be
+        read: the read shows SEM's own cut for minutes."""
         a, mode, calls = self._a()
-        await a.command_limit_export(0.0)          # unread
+        a.adopt_export_prior({})
         await a.command_release_export()
         mode["now"] = "Zero Power"                 # the read lags SEM's own cut
-        await a.command_limit_export(0.0)
-        await a.command_release_export()
-        assert calls[-1] != "set_zero_power_grid_connection", (
-            "the release put SEM's own cut back: zero export for good")
+        with pytest.raises(ExportNotNow):
+            await a.command_limit_export(0.0)
+        assert "set_zero_power_grid_connection" not in calls, (
+            "SEM's own cut was taken for the inverter's mode")
 
     async def test_a_first_read_of_zero_power_is_still_the_old_mode(self):
         """Zero Power read before SEM ever cut is the owner's own setting."""
@@ -534,7 +537,7 @@ class TestReview:
 
     async def test_the_huawei_dry_run_does_not_show_sems_own_cut(self):
         a, mode, calls = TestTheHuaweiOldMode()._a()
-        await a.command_limit_export(0.0)          # unread
+        a.adopt_export_prior({})                   # a cut with no saved put-back
         mode["now"] = "Zero Power"
         row = a.export_dry_run(ExportIntent.RELEASE, 0.0)
         assert row["service"] == "huawei_solar.set_maximum_feed_grid_power_percent"

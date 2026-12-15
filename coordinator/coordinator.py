@@ -13314,7 +13314,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#1479) the yield held the cut or release back: the guard must
                 # not count it as made, or it never sends it once SEM steers
                 guard.command_withheld()
-            if refused and guard is not None:
+            if getattr(refused, "not_now", False):
+                # (#1496) the adapter could not cut in this cycle and sent
+                # nothing: the guard steps back and asks again next cycle
+                if guard is not None:
+                    guard.command_withheld(str(refused))
+            elif refused and guard is not None:
                 # (#1495) the wait before a release goes out again counts from
                 # the answer, not from the tick: a slow write can take 60 s
                 _sent = bool(getattr(refused, "sent", False))

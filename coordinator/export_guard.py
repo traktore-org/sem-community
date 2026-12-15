@@ -108,12 +108,15 @@ class ExportGuard:
                 self._release_retry_at, self._release_refusals,
                 self._release_owed)
 
-    def command_withheld(self) -> None:
+    def command_withheld(self, why: Optional[str] = None) -> None:
         """(#1479) This cycle's cut or release was not written: SEM yields to
         another party. Undo the step, so the guard sends it again on the
         first cycle SEM steers. Left as it was, the guard sat "engaged" over
         a cut it never made: no cut once the yield ended, and later a
-        release of it (#908: hand back only what you took)."""
+        release of it (#908: hand back only what you took).
+
+        (#1496) ``why``: the adapter could not cut in this cycle (it cannot
+        read what it would replace yet) — the same undo, said in its words."""
         before, self._before_write = self._before_write, None
         self._emitted = None          # (#1495) not sent: neither taken nor refused
         if before is None:
@@ -122,7 +125,7 @@ class ExportGuard:
          self._open_since, self._refusals, self.repair_wanted,
          self._release_retry_at, self._release_refusals,
          self._release_owed) = before
-        self.reason = "export command withheld — another party steers"
+        self.reason = why or "export command withheld — another party steers"
 
     def report_refused(self, why: str, elapsed_s: float = 0.0,
                        sent: bool = False) -> None:

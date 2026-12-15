@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from custom_components.solar_energy_management.coordinator.charger_types import ExportNotNow
 from custom_components.solar_energy_management.coordinator.battery_adapters.huawei import (
     HuaweiBatteryAdapter,
 )
@@ -217,15 +218,19 @@ class TestTheReleaseRestoresWhatWasFound:
         assert calls[-1][1] == "set_maximum_feed_grid_power_percent"
         assert calls[-1][2]["power_percentage"] == 60.0
 
-    async def test_an_unreadable_mode_takes_the_cap_off_in_a_dialect_that_lands(self):
+    async def test_a_mode_with_no_put_back_takes_the_cap_off_in_a_dialect_that_lands(self):
         """Unknown is not a licence to invent — but it is also no excuse to
         ask for something the hardware refuses. Measured on the reference
         SUN2000 (17.09.2026): `reset_maximum_feed_grid_power` (mode 0,
         Unlimited) returns cleanly and the register then reads DI Active
         Scheduling — a value that call never wrote. Mode 7 at 100 % is the
         same intent — 100 % of nominal IS the inverter's maximum — and it
-        lands."""
-        a, calls = _with_mode(None)
+        lands.
+
+        (#1496) The last resort is for a mode SEM read but has no put-back
+        for. A mode that did not read gets no cut at all: see
+        test_1496_huawei_mode_to_put_back.py."""
+        a, calls = _with_mode(_State("Power-factor closed loop"))
         with _registry(_prod_shaped()):
             await a.command_limit_export(0.0)
             await a.command_release_export()
@@ -358,11 +363,22 @@ class TestAnUnreadableModeIsNotPermission:
         assert a._hass.services.async_call.call_count == 1
 
     async def test_the_override_still_lets_a_deliberate_cut_through(self):
-        a = self._no_override(_State("unavailable"))
+        """The override is for an operator's mode SEM can SEE. (#1496) It
+        used to let a cut out over a mode that did not read as well: nothing
+        was kept to put back, and the release took the cap off."""
+        a = self._no_override(_State("DI Active Scheduling"))
         a._config["export_guard_override_external"] = True
         with _registry(_prod_shaped()):
             await a.command_limit_export(0.0)
         assert a._hass.services.async_call.called
+
+    async def test_the_override_does_not_cut_over_a_mode_it_cannot_read(self):
+        a = self._no_override(_State("unavailable"))
+        a._config["export_guard_override_external"] = True
+        with _registry(_prod_shaped()):
+            with pytest.raises(ExportNotNow, match="asks again"):
+                await a.command_limit_export(0.0)
+        a._hass.services.async_call.assert_not_called()
 
 class TestTheModeReadIsThreeState:
     def _a(self, mode_state):

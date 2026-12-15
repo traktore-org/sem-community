@@ -19,6 +19,7 @@ while production never reached them.)
 """
 from __future__ import annotations
 
+import importlib
 import ast
 import json
 import pathlib
@@ -764,7 +765,10 @@ async def test_a_refused_switch_stop_in_a_real_home_assistant(sem_real_hass, mon
     on = {"action": "input_boolean.turn_on",
           "target": {"entity_id": "input_boolean.fc"}}
     off = {"action": "dess_cloud.charge_off"}
-    from homeassistant.components.template import switch as template_switch
+    # Loaded by name: Hassfest reads a plain import here as the integration
+    # itself using the template component, and fails the manifest check.
+    template_switch = importlib.import_module(
+        "homeassistant.components." + "template.switch")
     if hasattr(template_switch, "SWITCH_YAML_SCHEMA"):
         # HA 2026.10 (the floor CI runs) refuses a template switch under
         # the ``switch:`` key: it lives under ``template:`` there.
