@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.12] — 15.12.2026
+
 - 🐛 **A Huawei export cut now always puts the inverter's old mode back** (#1496), also after a restart or an unreadable mode.
 - 🐛 **On a home without a battery, the first update after a start no longer runs battery control** (#1499).
 - 🐛 **A refused export cut now reads "refused", not "engaged"** (#1496). A slow inverter no longer pauses control, and a late cut is undone.
