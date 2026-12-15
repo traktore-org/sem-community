@@ -654,6 +654,9 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
   after the fee. Default 0. It needs the export guard.
 - **Export guard**: while the export price is negative, SEM caps the feed-in at zero at
   the inverter. It needs a dynamic feed-in price. Huawei, Deye and other brands are supported.
+  The **Export guard** sensor shows `engaged` while SEM caps the feed-in, and
+  `refused` when the inverter says no. When the price is no longer negative, SEM
+  sets the inverter's old limit or mode again, also after a restart.
 - An option lets the car start on negative export and buy the missing watts.
 
 ### The same price in HA's Energy Dashboard
