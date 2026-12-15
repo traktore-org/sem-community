@@ -124,6 +124,10 @@ class ExportGuard:
         if emitted == RELEASE_EXPORT:
             self._release_refused(why, max(0.0, float(elapsed_s or 0.0)))
             return
+        if emitted == LIMIT_EXPORT and self._before_write and self._before_write[1]:
+            # (#1495) a re-cut refused over a cut SEM already made: that
+            # first cut still stands, so its release stays owed
+            self._release_owed = True
         self._refusals += 1
         self.state = "refused"
         self.reason = f"export cut refused: {why}"

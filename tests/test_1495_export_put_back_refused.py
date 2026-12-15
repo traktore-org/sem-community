@@ -361,6 +361,26 @@ class TestTheGuard:
         g.update(t + 1000, OPEN, 0.0)
         assert g.update(t + 1000 + RELEASE + 1, OPEN, 0.0).intent == RELEASE_EXPORT
 
+    def test_a_refused_re_cut_over_a_held_cut_still_releases(self):
+        """Review 2: the cut taken, the meter opens and closes again before
+        the release, and the re-cut is refused. The first cut still stands."""
+        g = ExportGuard()
+        g.update(0.0, CLOSED, 3000.0)
+        assert g.update(ENGAGE + 1, CLOSED, 3000.0).intent == LIMIT_EXPORT
+        g.update(500.0, OPEN, 0.0)                           # releasing, no write yet
+        g.update(600.0, CLOSED, 3000.0)
+        assert g.update(600.0 + ENGAGE + 1, CLOSED, 3000.0).intent == LIMIT_EXPORT
+        g.report_refused("work mode write did not verify")
+        g.update(2000.0, OPEN, 0.0)
+        assert g.update(2000.0 + RELEASE + 1, OPEN, 0.0).intent == RELEASE_EXPORT
+
+    def test_a_refused_first_cut_releases_nothing(self):
+        g = ExportGuard()
+        g.update(0.0, CLOSED, 3000.0)
+        assert g.update(ENGAGE + 1, CLOSED, 3000.0).intent == LIMIT_EXPORT
+        g.report_refused("no export control")
+        assert g._release_owed is False
+
     def test_a_withheld_retry_is_sent_once_sem_steers(self):
         """(#1479) a yield holds the retry back: it is still owed after."""
         g = ExportGuard()
@@ -483,6 +503,33 @@ def test_off_lets_only_a_release_through():
     assert off(RELEASE_EXPORT).intent is ExportIntent.RELEASE
     assert off(LIMIT_EXPORT).intent is ExportIntent.NONE
     assert off(None).intent is ExportIntent.NONE
+
+
+def test_deye_adopted_cut_is_held():
+    """Review 2: a Deye cut adopted after a restart did not count as SEM's,
+    so the disable hand-back skipped it and saved "released"."""
+    a = DeyeBatteryAdapter.__new__(DeyeBatteryAdapter)
+    a.adopt_export_prior({"domain": "select", "service": "select_option",
+                          "data": {"entity_id": "select.deye_mode",
+                                   "option": "Self Consumption"}})
+    assert a.holds_export_cut()
+
+
+@pytest.mark.asyncio
+async def test_a_refused_put_back_is_said_but_not_every_time(caplog):
+    hass = _Hass()
+    fake, _ = _live(hass)
+    await _cut(fake)
+    hass.refuse = 99
+    t = await _release_due(fake)
+    for _ in range(4):                                       # tries 2 to 5
+        t = fake._export_guard._release_retry_at + 1
+        await _cycle(fake, OPEN, 0.0, t)
+    said = [r.getMessage() for r in caplog.records
+            if "was not put back" in r.getMessage()]
+    assert [m.split("(try ")[1].split(")")[0] for m in said] == ["1", "2", "4"]
+    assert all(r.levelname == "WARNING" for r in caplog.records
+               if "was not put back" in r.getMessage())
 
 
 # ── the hand-backs ──────────────────────────────────────────────────────

@@ -13119,7 +13119,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         _ask = getattr(self, "external_yielding", None)
         _yielded = bool(callable(_ask) and _ask("battery"))
         import time as _time
-        _sent_at = _time.monotonic()
+        _ticked = getattr(self, "_export_tick_mono", None)
+        _sent_at = _ticked if isinstance(_ticked, float) else _time.monotonic()
         refused = await actuate_export(
             decision, self._export_control_adapter(),
             observer=self._observer_mode,
@@ -13140,9 +13141,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # (#1495) the wait before a release goes out again counts from
             # the answer, not from the tick: a slow write can take 60 s
             guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at)
-            if decision.intent is ExportIntent.RELEASE:
+            _n = int(getattr(guard, "_release_refusals", 0) or 0)
+            if decision.intent is ExportIntent.RELEASE and _n & (_n - 1) == 0:
+                # try 1, 2, 4, 8 …: said, not repeated every 15 min
                 _LOGGER.warning("export guard: the old export limit was not "
-                                "put back — %s", guard.reason)
+                                "put back (try %d) — %s", _n, guard.reason)
         elif (decision.intent is not ExportIntent.NONE
               and not self._observer_mode and not _yielded):
             # (#1460) a yielded cycle wrote nothing, so it claims no cut
@@ -13194,6 +13197,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from . import reason_codes as RC
         from .export_guard import ExportGuard
         from .sink_verdicts import OPEN
+        # (#1495) the real clock of this tick: a refused write's wait counts
+        # from its answer, which comes after the battery pipeline
+        self._export_tick_mono = _time.monotonic()
         if getattr(self, "_export_guard", None) is None:
             # Only a rig-shaped stand-in reaches here un-adopted: on a real
             # install ``_ensure_export_guard`` has already run, awaited, this

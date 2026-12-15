@@ -498,6 +498,9 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
     def adopt_export_prior(self, recipe) -> None:
         self._export_mode_prior = (recipe or {}).get("data", {}).get("option") or None
         self._last_export_limit_w = 0.0
+        # (#1495) the cut is SEM's, as on the base and generic adapters: the
+        # disable hand-back and the saved record skipped a cut adopted here
+        self._last_export_intent = ExportIntent.LIMIT
 
     async def command_release_export(self) -> None:
         ent = self._system_work_mode_entity
