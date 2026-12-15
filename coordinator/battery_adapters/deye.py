@@ -480,8 +480,13 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         if current == target:
             self._last_export_limit_w = 0.0
             return
-        if current and current in self._system_work_mode_options.values():
-            self._export_mode_prior = str(current)
+        if not (current and current in self._system_work_mode_options.values()):
+            # (#1498) the generic adapter's rule: a cut over a mode SEM
+            # cannot read has nothing to put back, so the release would
+            # leave the inverter at zero export for good
+            raise NotImplementedError(
+                f"{ent} is unreadable — nothing to restore to")
+        self._export_mode_prior = str(current)
         if not await self._write_and_verify(ent, target, "select"):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0
@@ -525,6 +530,11 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return {"service": None, "data": None,
                     "why": "no Deye system work mode select configured"}
         if intent is ExportIntent.LIMIT:
+            current = self._select_option(ent)
+            if current != target and not (
+                    current and current in self._system_work_mode_options.values()):
+                return {"service": None, "data": None,
+                        "why": f"{ent} is unreadable — nothing to restore to"}
             option = target
         else:
             # the prior the real release restores — captured, else what the

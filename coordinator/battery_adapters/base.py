@@ -18,6 +18,7 @@ register in ``adapter_for()``.
 """
 from __future__ import annotations
 
+import copy
 import logging
 from abc import ABC, abstractmethod
 from typing import Optional
@@ -27,6 +28,15 @@ from ..power_control import entity_max_watts
 from ...utils.select_option import listed_option
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def export_recipe_well_formed(recipe) -> bool:
+    """(#1498) A saved export put-back that can be sent as it is:
+    ``{"domain": str, "service": str, "data": dict}``."""
+    return (isinstance(recipe, dict)
+            and isinstance(recipe.get("domain"), str) and bool(recipe["domain"])
+            and isinstance(recipe.get("service"), str) and bool(recipe["service"])
+            and isinstance(recipe.get("data", {}), dict))
 
 
 def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
@@ -856,6 +866,25 @@ class BatteryControlAdapter(ABC):
         self._last_export_intent = ExportIntent.LIMIT
         if isinstance(recipe, dict) and recipe.get("service"):
             self._adopted_recipe = dict(recipe)
+
+    def replays_export_prior(self, recipe) -> bool:
+        """(#1498) Would this adapter's release send exactly ``recipe``?
+
+        A saved put-back belongs to an adapter only if so. Asked on a copy,
+        so nothing is adopted here. A generic battery built before its brand
+        loads cannot send a Huawei put-back: before, it took the saved
+        value, kept nothing of it, and the Huawei adapter built later found
+        nothing, so the release took the cap off instead of the mode SEM
+        found. A brand with no export control sends nothing at all.
+        """
+        if not export_recipe_well_formed(recipe):
+            return False
+        try:
+            probe = copy.copy(self)
+            probe.adopt_export_prior(recipe)
+            return probe.export_release_recipe() == recipe
+        except Exception:  # noqa: BLE001 — an adapter that cannot say does not take it
+            return False
 
     def export_control_wired(self) -> bool:
         """(#1183) Does this adapter have something to cut export with?

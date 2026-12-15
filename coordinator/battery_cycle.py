@@ -832,6 +832,9 @@ class BatteryCycleMixin:
                         and auto_brand(self.hass, _pbc) is not None):
                     _rebuilt = adapter_for(self.hass, _pbc)
                     if type(_rebuilt).__name__ != "GenericBatteryAdapter":
+                        # (#1498) a cut the generic one holds is saved
+                        # first, not dropped with it
+                        self._keep_export_cut_of(battery_id, adapter)
                         adapter = _rebuilt
                         if hasattr(adapter, "_orphan_guard"):
                             if not hasattr(self, "_battery_orphan_guard"):

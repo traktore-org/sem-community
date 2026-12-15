@@ -342,12 +342,14 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 "data": {"device_id": device_id, "power_percentage": 100.0}}
 
     async def command_release_export(self) -> None:
-        device_id = self._export_device_id()
-        if not device_id:
-            raise NotImplementedError("no Huawei battery/inverter device found (inverter_device_id)")
         # Put back the mode SEM found — NOT always 'Unlimited'. One register,
         # five mutually exclusive values (#908).
-        recipe = self.export_release_recipe() or self._uncapped_recipe(device_id)
+        # (#1498) A saved put-back carries its own device, so it goes out
+        # without the lookup: taken, then refused for a device not found,
+        # it could never be sent in this lifetime.
+        recipe = self.export_release_recipe()
+        if not recipe:
+            raise NotImplementedError("no Huawei battery/inverter device found (inverter_device_id)")
         # (#1495) wait for the answer: a "no" raises here, before the record
         # is dropped, so the guard sends it again. The longer wait: a wait
         # cut short cancels this slow Modbus write.

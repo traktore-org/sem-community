@@ -12972,6 +12972,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 rec = None
             if rec:
                 out[str(bid)] = rec
+        # (#1498) a saved put-back no adapter holds is still SEM's cut: the
+        # store and the removal replay keep it, or it is lost for good
+        for bid, rec in (getattr(self, "_export_priors_pending", None) or {}).items():
+            out.setdefault(str(bid), dict(rec))
         return out
 
     async def _export_guard_persist(self, engaged: bool) -> None:
@@ -13008,28 +13012,41 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         guard._applied = True
         guard.reason = f"adopted an export cut from a previous lifetime (since {rec.get('since')})"
         recipes = rec.get("recipes") or {}
+        if not isinstance(recipes, dict):
+            recipes = {}
         # (#1274) Adapters are built later in the battery pipeline, so on a
         # real first tick there are none yet: a recipe with no adapter waits
         # for its battery instead of being dropped.
-        adapters = getattr(self, "_battery_adapters", None) or {}
+        # (#1498) It waits until an adapter that sends exactly it takes it,
+        # or until it is sent and lands: a battery that is gone, or a generic
+        # one built before its brand loads, never takes it.
+        from .battery_adapters.base import export_recipe_well_formed
         self._export_priors_pending = {
-            str(bid): prior for bid, prior in recipes.items()
-            if prior and bid not in adapters}
-        for bid, adapter in adapters.items():
-            prior = recipes.get(str(bid))
+            str(bid): dict(prior) for bid, prior in recipes.items()
+            if export_recipe_well_formed(prior)}
+        for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
+            prior = self._export_priors_pending.get(str(bid))
             if not prior:
                 continue   # the previous lifetime held nothing on this one
             try:
+                if not adapter.replays_export_prior(prior):
+                    continue   # (#1498) it cannot send it: the record stays
                 adapter.adopt_export_prior(prior)
             except Exception:  # noqa: BLE001
-                pass
+                continue
+            self._export_priors_pending.pop(str(bid), None)
 
     def _adopt_pending_export_prior(self, battery_id, adapter) -> None:
-        """Hand a battery the prior a previous lifetime saved for it, once."""
+        """Hand a battery the prior a previous lifetime saved for it, once,
+        and only if its adapter sends exactly that put-back (#1498)."""
         pending = getattr(self, "_export_priors_pending", None)
         if not pending:
             return
         guard = getattr(self, "_export_guard", None)
+        if getattr(guard, "release_in_flight", False) is True:
+            # (#1498) the release goes out after the battery loop, this
+            # cycle, and sends what is still saved: keep it until it lands
+            return
         # (#1495) Asked of the cut, not of "engaged": with the meter open on
         # the first tick the guard is already "releasing" before any adapter
         # exists, and clearing then lost the old value, so the release wrote
@@ -13038,13 +13055,40 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 or not getattr(guard, "_applied", False)):
             pending.clear()   # the cut was handed back; an old recipe must not re-arm it
             return
-        prior = pending.pop(str(battery_id), None)
+        prior = pending.get(str(battery_id))
         if not prior:
             return   # the previous lifetime held nothing on this one
         try:
+            if not adapter.replays_export_prior(prior):
+                # (#1498) a generic battery built before its brand loads: the
+                # record waits for the brand's adapter, or is sent as saved
+                return
             adapter.adopt_export_prior(prior)
         except Exception:  # noqa: BLE001
-            pass
+            return
+        pending.pop(str(battery_id), None)
+
+    def _keep_export_cut_of(self, battery_id, adapter) -> None:
+        """(#1498) An adapter about to be replaced (a generic battery whose
+        brand finished loading) may hold SEM's cut. Its put-back is saved
+        first, so the new adapter takes it or the release sends it; before,
+        it was dropped with the old adapter."""
+        guard = getattr(self, "_export_guard", None)
+        if guard is None or not getattr(guard, "_applied", False):
+            return
+        try:
+            if not adapter.holds_export_cut():
+                return
+            rec = adapter.export_release_recipe()
+        except Exception:  # noqa: BLE001 — a brand that cannot answer holds nothing
+            return
+        from .battery_adapters.base import export_recipe_well_formed
+        if not export_recipe_well_formed(rec):
+            return
+        pending = getattr(self, "_export_priors_pending", None)
+        if not isinstance(pending, dict):
+            pending = self._export_priors_pending = {}
+        pending[str(battery_id)] = dict(rec)
 
     async def async_release_export_guard(self, *, reason: str):
         """(#955, the #908 rule) Put the inverter's feed-in back if — and only
@@ -13064,6 +13108,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             guard.reason = f"observer — nothing was written, nothing to release ({reason})"
             return None
         released, failed = [], []
+        # (#1498) A cut no adapter holds lives in its saved put-back (a
+        # battery that is gone, or a brand still loading): it is sent as
+        # saved, and stays saved if refused.
+        _pending = getattr(self, "_export_priors_pending", None) or {}
+        if _pending:
+            from .actuate_export import replay_saved_cuts
+            _before = set(_pending)
+            _refused = await replay_saved_cuts(self.hass, _pending)
+            released += sorted(_before - set(_pending))
+            failed += sorted(set(_pending))
+            for _line in _refused:
+                _LOGGER.warning("export guard: could not put back %s on %s",
+                                _line, reason)
         for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
             try:
                 if not adapter.holds_export_cut():
@@ -13121,8 +13178,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         import time as _time
         _ticked = getattr(self, "_export_tick_mono", None)
         _sent_at = _ticked if isinstance(_ticked, float) else _time.monotonic()
+        _adapter = self._export_control_adapter()
+        _pending = getattr(self, "_export_priors_pending", None)
+        if (_pending and decision.intent is ExportIntent.RELEASE
+                and not self._observer_mode and not _yielded):
+            # (#1498) a cut no adapter holds: its saved put-back is the
+            # release, and the picked adapter is asked only if it holds a
+            # cut of its own — never its own "no cap" over the saved one
+            from .actuate_export import SavedCutRelease
+            _adapter = SavedCutRelease(self.hass, _pending, _adapter)
         refused = await actuate_export(
-            decision, self._export_control_adapter(),
+            decision, _adapter,
             observer=self._observer_mode,
             controller=getattr(self, "_surplus_controller", None),
             # (#764) the roster is swept every cycle; a held cut has to keep
