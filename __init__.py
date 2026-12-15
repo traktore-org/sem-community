@@ -3633,6 +3633,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     # so sensor, number, switch, the dashboard and the welcome text can never
     # disagree about what this install has. A verdict that cannot be formed
     # must never fail setup: None means "keep every entity".
+    # (#1499) Until here each cycle formed its own verdict (the first refresh
+    # commands the battery). From here this one stands: the cycle forms none
+    # again, and its last one is dropped, so a failed verdict below still
+    # keeps every entity. No await in between, so no cycle sees the gap.
+    coordinator._setup_verdict_taken = True
+    coordinator.boot_presence = None
     try:
         from .coordinator.install_modules import presence_summary
         coordinator.setup_presence = coordinator.install_presence()

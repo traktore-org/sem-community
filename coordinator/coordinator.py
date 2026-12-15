@@ -1804,6 +1804,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # async_setup_entry, after the Energy Dashboard read and before any
         # platform loads, so every platform gates on the SAME answer.
         self.setup_presence: Optional[Dict[Module, Presence]] = None
+        # (#1499) The verdict a cycle acts on before setup has taken its own:
+        # the first refresh runs before the platforms, and with no verdict
+        # it ran the battery steps on a home without a battery. Formed each
+        # cycle until ``_setup_verdict_taken``; ``presence_of`` reads it only
+        # while ``setup_presence`` holds none.
+        self.boot_presence: Optional[Dict[Module, Presence]] = None
+        self._setup_verdict_taken: bool = False
         # (#1071) Which battery mode/reserve controls the platforms build —
         # () = the one global select/number, ("b1", "b2", …) = one per
         # battery. Captured in async_setup_entry before the first refresh;
@@ -3601,6 +3608,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         and only then may it pull the EV rows down."""
         own = self._own_ev_counters()
         return bool(own) and all(own.values())
+
+    def _take_boot_presence(self) -> None:
+        """(#1499) The module verdict for a cycle that runs before setup has
+        taken its own — the first refresh, and any cycle before the
+        platforms are built. Same rules as the setup one (``install_presence``),
+        asked after this cycle's sensor read, so a battery SEM reads counts.
+        Once setup has taken its verdict (or failed to), nothing is formed
+        here again: the platforms' answer stands, and a failed one keeps
+        every entity. A verdict that cannot be formed is None — UNKNOWN,
+        which runs as before."""
+        if getattr(self, "_setup_verdict_taken", False):
+            return
+        try:
+            self.boot_presence = SEMCoordinator.install_presence(self)
+        except Exception:  # noqa: BLE001 — no verdict is UNKNOWN, never a crash
+            self.boot_presence = None
+            _LOGGER.debug("#1499 boot module verdict failed", exc_info=True)
 
     def install_presence(self) -> Dict[Module, Presence]:
         """(#923) What this install has right now — see install_modules.py."""
@@ -5430,6 +5454,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 flipped = self._check_sign_flip(power)
                 if flipped:
                     power = self._sensor_reader.read_power()
+
+            # (#1499) Before setup has taken its module verdict, this cycle
+            # forms one: on its reads, before any reader of it below.
+            self._take_boot_presence()
 
             # (#1140) …and this cycle's reads are in: a sensor, battery entity
             # or device SEM no longer uses has nobody left to clear its Repair.
