@@ -415,6 +415,35 @@ class TariffProvider(ABC):
         kWh costs. All value fields at 0 returns ``price + surcharge``."""
         return self.value_settings.import_value(price, surcharge)
 
+    def _grid_import_surcharge(self) -> float:
+        """Return the configured per-kWh import surcharge, defaulting off."""
+        return getattr(self, "grid_import_surcharge", 0.0)
+
+    def import_rate_for(self, price: float) -> float:
+        """(#1501) A price from the tariff's price list → what a bought kWh
+        costs: the basis of ``get_current_import_rate`` and ``get_price_at``.
+        Every price SEM shows from the list goes through here, so the chart's
+        future and the sensor's value (its past) never differ by the fees."""
+        return self._import_value(price, self._grid_import_surcharge())
+
+    def published_curve(self, data: "TariffData") -> List[Dict[str, Any]]:
+        """(#1501) ``upcoming_prices`` as the price sensor's ``upcoming``:
+        ``[{"t", "price", "level"}]``, each price on the sensor's own basis.
+
+        The list itself stays raw (levels, order and the sell break-even read
+        it). Published raw, the chart drew the past with fees (the sensor's
+        history) and the future without, a drop at "now"."""
+        return [
+            {"t": p.timestamp.isoformat(),
+             "price": round(self.import_rate_for(p.price), 4),
+             # (#994) None is a value the price card must render,
+             # not an AttributeError that drops the whole curve.
+             "level": (p.level.value if p.level is not None
+                       else (getattr(p, "level_absence", None)
+                             or data.level_absence))}
+            for p in (data.upcoming_prices or [])
+        ]
+
     def _export_value(self, spot_export: float) -> float:
         """(#1077) The export price SEM read → what a sold kWh earns."""
         return self.value_settings.export_value(
@@ -2187,12 +2216,7 @@ class DynamicTariffProvider(TariffProvider):
         # (#1077) …as a VALUE: markup, energy tax and VAT join here when the
         # price sensor is bare spot (``import_price_basis``). All zero is
         # exactly the old ``price + surcharge``.
-        return self._import_value(
-            self._read_current_price(), self._grid_import_surcharge())
-
-    def _grid_import_surcharge(self) -> float:
-        """Return the configured per-kWh import surcharge, defaulting off."""
-        return getattr(self, "grid_import_surcharge", 0.0)
+        return self.import_rate_for(self._read_current_price())
 
     def effective_import_floor(self, raw_min: float) -> float:
         """Scale a raw forecast minimum to the all-in import rate (#531).
@@ -2448,7 +2472,7 @@ class DynamicTariffProvider(TariffProvider):
         interval = self._detect_interval(prices)
         for p in prices:
             if p.timestamp <= when < p.timestamp + interval:
-                return self._import_value(p.price, self._grid_import_surcharge())
+                return self.import_rate_for(p.price)
         return None
 
     def known_until(self) -> Optional[datetime]:
@@ -2564,16 +2588,14 @@ class DynamicTariffProvider(TariffProvider):
                 # These attributes accompany current_import_rate on the
                 # import-rate sensor, so expose the same effective all-in
                 # convention. Keep upcoming_prices raw: optimisation applies
-                # the surcharge later via effective_import_floor().
+                # the surcharge later via effective_import_floor(), and the
+                # sensor publishes it through published_curve() (#1501).
                 # (#1077) …and the same value layer, which is monotonic in
                 # the price, so min stays min.
-                surcharge = self._grid_import_surcharge()
-                data.today_min_price = self._import_value(
-                    min(today_prices), surcharge)
-                data.today_max_price = self._import_value(
-                    max(today_prices), surcharge)
-                data.today_avg_price = self._import_value(
-                    sum(today_prices) / len(today_prices), surcharge)
+                data.today_min_price = self.import_rate_for(min(today_prices))
+                data.today_max_price = self.import_rate_for(max(today_prices))
+                data.today_avg_price = self.import_rate_for(
+                    sum(today_prices) / len(today_prices))
 
             # Find next cheap window
             for p in prices:
@@ -2776,7 +2798,12 @@ class DynamicTariffProvider(TariffProvider):
 
         def _close_block(end_time_str: str) -> None:
             if current_level is not None and block_start is not None and block_prices:
-                avg = sum(block_prices) / len(block_prices)
+                # (#1501) on the sensor's basis, as the calendar's blocks
+                # are: the chart draws it beside the sensor's own history.
+                # The value layer is linear, so this is the average of
+                # the slots' import rates.
+                avg = self.import_rate_for(
+                    sum(block_prices) / len(block_prices))
                 schedule.append({
                     "start": block_start, "end": end_time_str,
                     # An unclassified block is neither NT nor HT; saying "HT"
@@ -2837,8 +2864,11 @@ class SpotMarketProvider(DynamicTariffProvider):
 
     def get_current_import_rate(self) -> float:
         """Spot price + grid fees + taxes."""
-        spot_price = self._read_current_price()
-        return max(0, spot_price + self.grid_fees + self.taxes)
+        return self.import_rate_for(self._read_current_price())
+
+    def import_rate_for(self, price: float) -> float:
+        """(#1501) This provider's own sum, for every list price too."""
+        return max(0, price + self.grid_fees + self.taxes)
 
     def has_negative_prices(self, hours: int = 24) -> bool:
         """Check if negative prices are expected in the next N hours."""
