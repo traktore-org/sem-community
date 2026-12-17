@@ -64,6 +64,7 @@ def clock(monkeypatch):
 def _coord(state=CoreState.running):
     c = SEMCoordinator.__new__(SEMCoordinator)
     c.hass = SimpleNamespace(state=state)
+    c.config = {}
     c._storage = None
     c._forecast_ledger = None
     c._source_ledgers = None
@@ -73,14 +74,18 @@ def _coord(state=CoreState.running):
 
 def _cycle(c, fd, now):
     """One cycle of the real method. Its publish tail needs a full
-    coordinator; the record and the warning run before it."""
+    coordinator; the record and the warning run before it. The tail's
+    failure is allowed only past the record: the source ledgers (#822) run
+    after the record block, so a failure before it would leave
+    ``_source_ledgers`` unset."""
     with patch("homeassistant.util.dt.now", return_value=now):
         try:
             c._record_forecast_horizons(
                 fd, SimpleNamespace(daily_solar=1.0), now,
                 SimpleNamespace(solar_downtime_min_today=0.0))
-        except Exception:  # noqa: BLE001
-            pass
+        except (AttributeError, TypeError):
+            assert c._source_ledgers is not None, (
+                "the method failed before the record and the warning ran")
 
 
 def _ledger_warnings(caplog):
@@ -154,6 +159,7 @@ class TestWarnOncePerDayWhenItStaysEmpty:
         msg = warns[0].getMessage()
         # (#778's own point) the line says what it read
         assert str(DAY1.date()) in msg and "today=0.0" in msg
+        assert f"{WAIT // 60}+ minutes" in msg
 
     def test_once_however_long_the_day_stays_empty(self, caplog, clock):
         caplog.set_level(logging.WARNING, logger=LOGGER)
@@ -185,6 +191,36 @@ class TestWarnOncePerDayWhenItStaysEmpty:
         _run(c, clock, LOADED, t, 60)
         assert c._forecast_ledger_day == "2026-12-18"
         assert not _ledger_warnings(caplog)
+
+
+    def test_restart_then_record_then_empty_at_midnight(self, caplog, clock):
+        """The real restart: empty while loading, then the record. One empty
+        read at the next midnight must wait again — the restart's empty
+        start is not the new day's (review)."""
+        caplog.set_level(logging.WARNING, logger=LOGGER)
+        c = _coord()
+        t = _run(c, clock, EMPTY, datetime(2026, 12, 17, 23, 46,
+                                           tzinfo=timezone.utc), 120)
+        t = _run(c, clock, LOADED, t, 600)
+        assert c._forecast_ledger_day == "2026-12-17"
+        t = _run(c, clock, EMPTY, t, WAIT - 30)
+        assert t.date().isoformat() == "2026-12-18"
+        assert not _ledger_warnings(caplog)
+
+    def test_a_source_back_after_midnight_has_not_failed_the_new_day(
+            self, caplog, clock):
+        """Empty all of day 1 (one warning), back a minute into day 2:
+        day 2 waits on its own and records, with no second warning."""
+        caplog.set_level(logging.WARNING, logger=LOGGER)
+        c = _coord()
+        t = _run(c, clock, EMPTY, datetime(2026, 12, 17, 22, 0,
+                                           tzinfo=timezone.utc), 7200, step=30)
+        assert len(_ledger_warnings(caplog)) == 1
+        assert t.date().isoformat() == "2026-12-18"
+        t = _run(c, clock, EMPTY, t, 60)
+        _run(c, clock, LOADED, t, 60)
+        assert c._forecast_ledger_day == "2026-12-18"
+        assert len(_ledger_warnings(caplog)) == 1
 
 
 class TestCallSite:

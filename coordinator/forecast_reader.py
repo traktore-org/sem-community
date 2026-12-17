@@ -497,6 +497,11 @@ class ForecastReader:
         self._source = None
         self._entities = {}
         self._entity_groups = {}
+        # (#1502) A new choice gets its own wait and its own warning: the
+        # old miss said nothing about this source.
+        self._preferred_miss_streak = 0
+        self._preferred_warned = False
+        self._preferred_miss_since = None
         _LOGGER.info("Solar forecast source changed to %s — re-detecting",
                      norm or "auto")
 
@@ -703,12 +708,14 @@ class ForecastReader:
             self._preferred_miss_streak += 1
             if not self._preferred_miss_waited():
                 # The expected case: detection outran the integration's
-                # entity registration. Visible to us, silent to the user.
-                _LOGGER.debug(
-                    "Chosen solar forecast source %s not visible yet "
-                    "(attempt %d) — using auto-detection meanwhile",
-                    self._preferred_source, self._preferred_miss_streak,
-                )
+                # entity registration. Visible to us, silent to the user —
+                # and said once per wait, not every cycle (#762).
+                if self._preferred_miss_streak == 1:
+                    _LOGGER.debug(
+                        "Chosen solar forecast source %s not visible yet — "
+                        "using auto-detection meanwhile",
+                        self._preferred_source,
+                    )
             elif not self._preferred_warned:
                 # Once, not per cycle: a 10 s loop would write 8,640 lines a
                 # day and teach people to ignore the log (#762).

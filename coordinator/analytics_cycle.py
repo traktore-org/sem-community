@@ -1182,8 +1182,9 @@ class AnalyticsCycleMixin:
         all day on a home with no forecast. An empty read counts only once
         Home Assistant runs and it has stayed empty for
         ``UNAVAILABLE_REPAIR_THRESHOLD_S`` (the wait a missing sensor gets
-        before its Repair); then one warning per day. A recorded day clears
-        the wait (``_forecast_empty_since``), so the next day waits again.
+        before its Repair); then one warning per day. The wait
+        (``_forecast_empty_since``: day, monotonic start) belongs to one
+        day, so each day waits again — also the day after a restart's wait.
         """
         from . import repair_issues as _ri
         from .forecast_reader import ha_is_running
@@ -1197,9 +1198,11 @@ class AnalyticsCycleMixin:
         if ha_is_running(getattr(self, "hass", None)):
             now = _c.time.monotonic()
             since = getattr(self, "_forecast_empty_since", None)
-            if since is None:
-                since = self._forecast_empty_since = now
-            waited = now - since
+            # Each day waits on its own: a source that is back a minute
+            # after midnight has not failed the new day.
+            if since is None or since[0] != today_s:
+                since = self._forecast_empty_since = (today_s, now)
+            waited = now - since[1]
         else:
             self._forecast_empty_since = None   # not started: wait again
         if waited is None or waited < _ri.UNAVAILABLE_REPAIR_THRESHOLD_S:
@@ -1213,8 +1216,8 @@ class AnalyticsCycleMixin:
         self._forecast_empty_warned_day = today_s
         _c._LOGGER.warning(
             "#778 ledger: nothing recorded for %s — the solar forecast read "
-            "empty for %d+ minutes: today=%r tomorrow=%r d2=%r",
-            today_s, int(waited // 60), *values)
+            "0 for %d+ minutes: today=%r tomorrow=%r d2=%r",
+            today_s, _ri.UNAVAILABLE_REPAIR_THRESHOLD_S // 60, *values)
 
     def _record_forecast_horizons(
         self, forecast_data, energy, now_time, power=None,
@@ -1272,7 +1275,6 @@ class AnalyticsCycleMixin:
                     recorded += 1
             if recorded:
                 self._forecast_ledger_day = today_s
-                self._forecast_empty_since = None   # (#1502) the next day waits again
                 _c._LOGGER.info(
                     "#778 ledger: recorded %d horizon(s) for %s "
                     "(today=%s tomorrow=%s d2=%s)",

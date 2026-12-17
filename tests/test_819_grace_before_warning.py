@@ -156,6 +156,59 @@ class TestAPersistentMissDoesWarn:
         )
 
 
+class TestTheWaitStartsAgain:
+    """(#1502) Each reset of the wall-clock wait, pinned (review)."""
+
+    def test_finding_it_resets_the_wait(self, caplog):
+        caplog.set_level(logging.DEBUG, logger=LOGGER_NAME)
+        r = _reader(found=False)
+        _miss_for(r, WAIT - 6 * STEP)
+        r._locate_integration = MagicMock(return_value={"today": "sensor.x"})
+        r.detect_source()
+        r._locate_integration = MagicMock(return_value={})
+        _miss_for(r, WAIT - 6 * STEP)
+        assert not _warnings(caplog), (
+            "a source found and lost again starts a new wait")
+
+    def test_home_assistant_not_running_resets_the_wait(self, caplog):
+        caplog.set_level(logging.DEBUG, logger=LOGGER_NAME)
+        r = _reader(found=False)
+        _miss_for(r, WAIT - 6 * STEP)
+        r.hass.state = CoreState.starting
+        _miss_for(r, 6 * STEP)
+        r.hass.state = CoreState.running
+        _miss_for(r, WAIT - 6 * STEP)
+        assert not _warnings(caplog)
+
+    def test_a_new_choice_gets_its_own_wait(self, caplog):
+        caplog.set_level(logging.DEBUG, logger=LOGGER_NAME)
+        r = _reader(found=False)
+        _miss_for(r, WAIT - 6 * STEP)
+        r.set_preferred_source("open_meteo")
+        _miss_for(r, WAIT - 6 * STEP)
+        assert not _warnings(caplog)
+        _miss_for(r, 12 * STEP)
+        warns = _warnings(caplog)
+        assert len(warns) == 1 and "open_meteo" in warns[0].getMessage()
+
+    def test_a_new_choice_after_a_warning_is_warned_about_too(self, caplog):
+        caplog.set_level(logging.DEBUG, logger=LOGGER_NAME)
+        r = _reader(found=False)
+        _miss_for(r, WAIT)
+        r.set_preferred_source("open_meteo")
+        _miss_for(r, WAIT)
+        msgs = [w.getMessage() for w in _warnings(caplog)]
+        assert len(msgs) == 2 and "open_meteo" in msgs[1]
+
+    def test_the_wait_is_one_debug_line_not_one_per_cycle(self, caplog):
+        caplog.set_level(logging.DEBUG, logger=LOGGER_NAME)
+        r = _reader(found=False)
+        _miss_for(r, WAIT - STEP)
+        lines = [x for x in caplog.records
+                 if "not visible yet" in x.getMessage()]
+        assert len(lines) == 1
+
+
 class TestRecoveryIsAnnounced:
     def test_finding_it_after_misses_logs_the_resolution(self, caplog):
         caplog.set_level(logging.INFO, logger=LOGGER_NAME)
