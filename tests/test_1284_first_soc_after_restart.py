@@ -257,6 +257,9 @@ class TestTheNightSchedulerWaitsForALevel:
             soc_state, {"battery_charge_scheduler_enabled": True})
         sched = coord._battery_charge_scheduler
         sched._in_planning_window = lambda now: True
+        # (#1503) a house with no forecast integration: the plan does not
+        # wait for a forecast, so only the battery level is in question
+        coord._forecast_reader.installed_answer = lambda: False
         planned = []
         real = sched.evaluate
 
