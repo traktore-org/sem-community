@@ -1172,6 +1172,50 @@ class AnalyticsCycleMixin:
             hot_water_data,
         )
 
+    def _warn_empty_forecast(self, forecast_data, today_s) -> None:
+        """(#1502, class 86) Say once a day that the day's forecast could
+        not be recorded — not while the forecast is still loading.
+
+        After a restart the forecast integration loads after SEM, and until
+        then every value reads 0. The record is tried again each cycle, so a
+        warning on each try wrote one line per cycle on every restart, and
+        all day on a home with no forecast. An empty read counts only once
+        Home Assistant runs and it has stayed empty for
+        ``UNAVAILABLE_REPAIR_THRESHOLD_S`` (the wait a missing sensor gets
+        before its Repair); then one warning per day. A recorded day clears
+        the wait (``_forecast_empty_since``), so the next day waits again.
+        """
+        from . import repair_issues as _ri
+        from .forecast_reader import ha_is_running
+
+        values = (
+            getattr(forecast_data, "forecast_today_kwh", None),
+            getattr(forecast_data, "forecast_tomorrow_kwh", None),
+            getattr(forecast_data, "forecast_d2_kwh", None),
+        )
+        waited = None
+        if ha_is_running(getattr(self, "hass", None)):
+            now = _c.time.monotonic()
+            since = getattr(self, "_forecast_empty_since", None)
+            if since is None:
+                since = self._forecast_empty_since = now
+            waited = now - since
+        else:
+            self._forecast_empty_since = None   # not started: wait again
+        if waited is None or waited < _ri.UNAVAILABLE_REPAIR_THRESHOLD_S:
+            _c.log_on_change(
+                _c._LOGGER, f"forecast_ledger_wait:{today_s}", _c.logging.DEBUG,
+                "#778 ledger: no forecast to record for %s yet — waiting for "
+                "it to load (today=%r tomorrow=%r d2=%r)", today_s, *values)
+            return
+        if getattr(self, "_forecast_empty_warned_day", None) == today_s:
+            return
+        self._forecast_empty_warned_day = today_s
+        _c._LOGGER.warning(
+            "#778 ledger: nothing recorded for %s — the solar forecast read "
+            "empty for %d+ minutes: today=%r tomorrow=%r d2=%r",
+            today_s, int(waited // 60), *values)
+
     def _record_forecast_horizons(
         self, forecast_data, energy, now_time, power=None,
     ) -> None:
@@ -1228,6 +1272,7 @@ class AnalyticsCycleMixin:
                     recorded += 1
             if recorded:
                 self._forecast_ledger_day = today_s
+                self._forecast_empty_since = None   # (#1502) the next day waits again
                 _c._LOGGER.info(
                     "#778 ledger: recorded %d horizon(s) for %s "
                     "(today=%s tomorrow=%s d2=%s)",
@@ -1237,14 +1282,7 @@ class AnalyticsCycleMixin:
                     getattr(forecast_data, "forecast_d2_kwh", None),
                 )
             else:
-                _c._LOGGER.warning(
-                    "#778 ledger: nothing recorded for %s — forecast reads "
-                    "today=%r tomorrow=%r d2=%r",
-                    today_s,
-                    getattr(forecast_data, "forecast_today_kwh", None),
-                    getattr(forecast_data, "forecast_tomorrow_kwh", None),
-                    getattr(forecast_data, "forecast_d2_kwh", None),
-                )
+                self._warn_empty_forecast(forecast_data, today_s)
             if recorded and self._storage is not None:
                 try:
                     self._storage.set_forecast_ledger_state(led.to_dict())

@@ -159,14 +159,6 @@ _SUFFIX_MAPS = {
 # guide already described an override that did not exist for solar.
 # ``solar_forecast_source`` names one of these; anything else (unset,
 # "auto", a stale value) leaves the ladder exactly as it was.
-#: (#819) How many detection attempts a chosen source gets to appear before
-#: SEM says anything alarming about it. Detection runs at coordinator
-#: construction and after a config reload, either of which can precede a
-#: slower forecast integration registering its entities — so the FIRST miss
-#: is the expected case, not the exceptional one, and ``should_retry_preference``
-#: already exists to resolve it. At the 10 s default cycle this is about a
-#: minute of quiet before we conclude anything.
-PREFERRED_GRACE_CYCLES: int = 6
 
 def ha_is_running(hass) -> bool:
     """(#996) True only once Home Assistant has finished starting. A
@@ -278,6 +270,10 @@ class ForecastReader:
         # way to tell "not loaded YET" from "not there".
         self._preferred_miss_streak: int = 0
         self._preferred_warned: bool = False
+        # (#1502, class 86) When the miss started, on the monotonic clock,
+        # counted from Home Assistant running. None = not missing, or HA
+        # not running yet.
+        self._preferred_miss_since: Optional[float] = None
         self.__detection_path: Optional[str] = None
         self._source: Optional[str] = None
         self._entities: Dict[str, str] = {}
@@ -598,6 +594,26 @@ class ForecastReader:
             return False
         return self._source == want
 
+    def _preferred_miss_waited(self) -> bool:
+        """(#1502, class 86) Has the chosen source been missing long enough
+        to say so?
+
+        Detection runs at coordinator construction and after a config reload,
+        either of which can precede a slower forecast integration — so the
+        first misses are the expected case (#819). They used to be counted
+        in detection attempts (six, about a minute at the 10 s cycle), while
+        a restart keeps an integration away for minutes. The wait is now the
+        one a missing sensor gets before its Repair: until Home Assistant
+        runs, then ``UNAVAILABLE_REPAIR_THRESHOLD_S`` more."""
+        from .repair_issues import UNAVAILABLE_REPAIR_THRESHOLD_S
+        if not ha_is_running(self.hass):
+            self._preferred_miss_since = None
+            return False
+        now = self._mono_time()
+        if self._preferred_miss_since is None:
+            self._preferred_miss_since = now
+        return now - self._preferred_miss_since >= UNAVAILABLE_REPAIR_THRESHOLD_S
+
     @property
     def should_retry_preference(self) -> bool:
         """Is a chosen source still waiting to be found?
@@ -681,17 +697,17 @@ class ForecastReader:
                     )
                 self._preferred_miss_streak = 0
                 self._preferred_warned = False
+                self._preferred_miss_since = None
                 self._clear_no_forecast_repair()
                 return self._source
             self._preferred_miss_streak += 1
-            if self._preferred_miss_streak < PREFERRED_GRACE_CYCLES:
+            if not self._preferred_miss_waited():
                 # The expected case: detection outran the integration's
                 # entity registration. Visible to us, silent to the user.
                 _LOGGER.debug(
                     "Chosen solar forecast source %s not visible yet "
-                    "(attempt %d/%d) — using auto-detection meanwhile",
+                    "(attempt %d) — using auto-detection meanwhile",
                     self._preferred_source, self._preferred_miss_streak,
-                    PREFERRED_GRACE_CYCLES,
                 )
             elif not self._preferred_warned:
                 # Once, not per cycle: a 10 s loop would write 8,640 lines a
