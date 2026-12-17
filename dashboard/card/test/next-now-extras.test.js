@@ -43,12 +43,33 @@ test('the strip joins equal levels and knows the level now', () => {
     const start = Date.UTC(2026, 10, 13, 0), win = { start, end: start + 24 * H };
     const upcoming = [];
     for (let h = 0; h < 24; h += 1) for (let q = 0; q < 4; q += 1) {
-        upcoming.push({ t: new Date(start + h * H + q * 15 * 60e3).toISOString(), price: h < 6 ? 0.10 : (h < 18 ? 0.20 : 0.40) });
+        upcoming.push({ t: new Date(start + h * H + q * 15 * 60e3).toISOString(), price: h < 6 ? 0.10 : (h < 18 ? 0.20 : 0.40),
+            level: h < 3 ? 'very_cheap' : (h < 6 ? 'cheap' : (h < 18 ? 'normal' : 'very_expensive')) });
     }
     const pm = priceModel({ win, tz: 'UTC', nowMs: start + 7 * H, upcoming, isDynamic: true, level: 'normal' });
-    const s = priceStrip(pm, win, start + 7 * H, { cheap: 0.15, expensive: 0.30 });
+    const s = priceStrip(pm, win, start + 7 * H, upcoming);
     assert.deepEqual(s.runs.map((r) => [r.level, (r.e - r.s) / H]), [['cheap', 6], ['normal', 12], ['expensive', 6]]);
     assert.equal(s.nowLevel, 'normal');
+});
+
+test('(#1501) the strip shows the level SEM gave each price, not a threshold', () => {
+    // @appel1: prices with fees (3.7 SEK and up), thresholds typed for the
+    // price before fees. SEM rated 17:00-19:00 cheap; the strip says so.
+    const start = Date.UTC(2026, 11, 17, 16), win = { start, end: start + 6 * H };
+    const upcoming = [];
+    for (let q = 0; q < 24; q += 1) {
+        upcoming.push({ t: new Date(start + q * 15 * 60e3).toISOString(), price: 3.7 + 0.01 * q,
+            level: q < 8 ? 'cheap' : (q < 16 ? 'expensive' : 'no_prices') });
+    }
+    const pm = priceModel({ win, tz: 'UTC', nowMs: start, upcoming, isDynamic: true, level: 'cheap' });
+    const s = priceStrip(pm, win, start, upcoming);
+    assert.deepEqual(s.runs.map((r) => [r.level, (r.e - r.s) / H]), [['cheap', 2], ['expensive', 2], ['unknown', 2]]);
+    assert.equal(s.nowLevel, 'cheap');
+    // a price from no list point (here the plan's slot) is placed in the window's thirds
+    const slots = [{ start: new Date(start).toISOString(), end: new Date(start + 3 * H).toISOString(), price: 1 },
+        { start: new Date(start + 3 * H).toISOString(), end: new Date(start + 6 * H).toISOString(), price: 3 }];
+    const pm2 = priceModel({ win, tz: 'UTC', nowMs: start, slots, isDynamic: true, level: 'normal' });
+    assert.deepEqual(priceStrip(pm2, win, start, []).runs.map((r) => [r.level, (r.e - r.s) / H]), [['cheap', 3], ['expensive', 3]]);
 });
 
 test('a flat tariff gives no strip', () => {

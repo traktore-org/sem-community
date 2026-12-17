@@ -7664,17 +7664,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # curve + today's summary so the price card can render a live chart.
             # (#1418) The provider's whole list, which it bounds by time: a
             # cap of 48 points here was 12 h of a 15-minute market.
+            # (#1501) …each price with the fees, as the sensor's value: the
+            # raw list drew the future a third below the past.
             try:
                 _td = self._tariff_provider.get_tariff_data()
-                result["tariff_upcoming"] = [
-                    {"t": p.timestamp.isoformat(), "price": round(p.price, 4),
-                     # (#994) None is a value the price card must render,
-                     # not an AttributeError that drops the whole curve.
-                     "level": (p.level.value if p.level is not None
-                               else (getattr(p, "level_absence", None)
-                                     or _td.level_absence))}
-                    for p in (_td.upcoming_prices or [])
-                ]
+                result["tariff_upcoming"] = (
+                    self._tariff_provider.published_curve(_td))
                 # (#1390) A schedule or a two-rate tariff has no curve in
                 # ``upcoming``, and ``schedule_today`` ends at midnight: the
                 # plan card drew tomorrow from the plan's night hours alone,

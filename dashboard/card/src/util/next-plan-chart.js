@@ -197,13 +197,14 @@ export function priceModel({ win, tz, nowMs, upcoming = [], slots = [], rates = 
  * step the tariff reader takes when it cannot tell.
  */
 export function curveSpans(upcoming) {
-    const pts = (Array.isArray(upcoming) ? upcoming : []).map((u) => [Date.parse(u?.t), num(u?.price)])
+    const pts = (Array.isArray(upcoming) ? upcoming : []).map((u) => [Date.parse(u?.t), num(u?.price), u?.level])
         .filter(([s, p]) => Number.isFinite(s) && Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
     const gaps = pts.slice(1).map((x, i) => x[0] - pts[i][0]).filter((g) => g > 0).sort((a, b) => a - b);
     const step = gaps.length ? Math.min(gaps[Math.floor(gaps.length / 2)], HOUR) : HOUR;
-    return pts.map(([s, p], i) => {
+    // (#1501) the 4th item is the level SEM gave the point (the price strip's colour)
+    return pts.map(([s, p, level], i) => {
         const next = i + 1 < pts.length ? pts[i + 1][0] : Infinity;
-        return [s, s + Math.min(step, next > s ? next - s : step), p];
+        return [s, s + Math.min(step, next > s ? next - s : step), p, level];
     });
 }
 
