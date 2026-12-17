@@ -502,8 +502,8 @@ class SEMNextNowCard extends SEMNextBase {
         const plan = this._attrs('sensor.sem_energy_plan');
         const pm = priceModel({ win, tz, nowMs: now, upcoming: tar.upcoming, slots: plan.slots, rates: tar.rate_steps, schedule: tar.schedule_today,
             isDynamic: tar.is_dynamic, level: tar.price_level || this._str('sensor.sem_tariff_price_level'), todayAvg: tar.today_avg });
-        const strip = priceStrip(pm, win, now, {
-            cheap: this._num('number.sem_cheap_price_threshold'), expensive: this._num('number.sem_expensive_price_threshold') });
+        // (#1501) each price's level as SEM rated it, not the thresholds
+        const strip = priceStrip(pm, win, now, tar.upcoming);
         if (!strip) return nothing;
         const W = 240, H = 12, span = win.end - win.start;
         const x = (t) => (t - win.start) / span * W;
