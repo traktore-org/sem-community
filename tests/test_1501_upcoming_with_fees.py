@@ -105,7 +105,7 @@ def test_every_point_is_what_the_plans_pay():
         data = prov.get_tariff_data()
         curve = prov.published_curve(data)
         assert len(curve) == len(data.upcoming_prices) > 96
-        for pt, raw in zip(curve, data.upcoming_prices):
+        for pt, raw in zip(curve, data.upcoming_prices, strict=True):
             t = datetime.fromisoformat(pt["t"])
             assert t == raw.timestamp
             assert pt["price"] == pytest.approx(prov.get_price_at(t), abs=1e-4)
