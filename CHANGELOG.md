@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The price chart now shows future prices with your taxes and fees** (#1501), like past prices. Before, the line dropped at "now".
 - 🐛 **After a restart, SEM no longer warns about the solar forecast while it loads** (#1502). It warns once a day if the forecast stays empty.
 
 # [2.4.0-beta.12] — 15.12.2026
