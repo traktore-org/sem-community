@@ -1124,6 +1124,66 @@ def battery_soc_ready_for_plan(coordinator, power) -> bool:
     )
 
 
+#: (#1503) How long after a start the battery plan waits for the solar
+#: forecast to load: the wait an unseen battery gets
+#: (``battery_soc_ready_for_plan``).
+FORECAST_PLAN_WAIT_S: float = 600.0
+
+
+def _forecast_planes(reader) -> tuple:
+    """(#1503) ``(planes that read, planes there are)`` over the forecast's
+    today and tomorrow entities. A source with several planes (two roofs)
+    counts as available once ONE plane reads (#838), and its sum then holds
+    only that plane: after a start, half a forecast. ``(0, 0)`` when the
+    reader keeps no planes or cannot be asked."""
+    groups = getattr(reader, "_entity_groups", None)
+    state_ok = getattr(reader, "_entity_state_ok", None)
+    if not isinstance(groups, dict) or not callable(state_ok):
+        return 0, 0
+    try:
+        planes = [entity
+                  for role in ("forecast_today", "forecast_tomorrow")
+                  for entity in (groups.get(role) or ())]
+        return sum(1 for entity in planes if state_ok(entity)), len(planes)
+    except Exception:  # noqa: BLE001 — a failed look does not hold the plan
+        return 0, 0
+
+
+def forecast_ready_for_plan(coordinator) -> bool:
+    """(#1503) May the battery plan be made on this cycle's solar forecast?
+
+    A forecast that has not loaded YET is not a day without sun. After a
+    restart the forecast integration loads after SEM; a night plan made in
+    that gap counted no sun and could book a grid charge, and stood until
+    the next half-hourly evaluation. So, for the first
+    ``FORECAST_PLAN_WAIT_S`` of uptime: plan with a forecast from the chosen
+    source whose planes all read. Plan without one on a house that has no
+    forecast integration — a registry fact (``installed_answer``), False
+    only once Home Assistant runs. Else wait. Past the wait the plan is made
+    on what there is, as before; one made with no forecast at all is made
+    again when a forecast arrives (``_plan_made_without_forecast``).
+    """
+    boot = getattr(coordinator, "_boot_monotonic", None)
+    if (isinstance(boot, bool) or not isinstance(boot, (int, float))
+            or not math.isfinite(boot)):
+        return True                 # no start time (a stand-in): never hang
+    if time.monotonic() - boot >= FORECAST_PLAN_WAIT_S:
+        return True
+    reader = getattr(coordinator, "_forecast_reader", None)
+    if available_forecast(coordinator) is not None:
+        # A stand-in for the chosen source is not the forecast yet: the
+        # reader looks again every cycle until the chosen one is found.
+        if getattr(reader, "honoured", True) is False:
+            return False
+        reading, planes = _forecast_planes(reader)
+        return reading == planes
+    try:
+        installed = reader.installed_answer() if reader is not None else False
+    except Exception:  # noqa: BLE001 — a failed look is "could not ask"
+        installed = None
+    return installed is False
+
+
 def _entity_device_lookup(hass):
     """(#1159) ``entity_id → device id`` from the entity registry, or None.
     No registry (no hass, a test double) or any failure answers None."""
@@ -2084,6 +2144,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # minutes after boot is the sensor stack loading, not the car.
         import time as _time
         self._boot_monotonic = _time.monotonic()
+        # (#1503) True while the battery plan in force was made with no
+        # solar forecast: it is made again as soon as one arrives.
+        self._plan_made_without_forecast = False
         self._session_data_per_charger: Dict[str, SessionData] = {}
         self._last_ev_connected = False
         self._last_ev_connected_per_charger: Dict[str, bool] = {}
@@ -10555,6 +10618,24 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                       "Battery scheduler: battery SOC read")
 
         if not scheduler.should_trigger_evaluation(now):
+            # (#1503) The plan in force counted no sun because there was no
+            # forecast, and one has arrived: plan again on the next cycle,
+            # not at the next half hour. Armed once: inside a window a
+            # cleared date makes the next cycle evaluate, and that sets the
+            # mark anew. Only inside a window: outside one nothing can plan,
+            # and the window's own first evaluation reads the forecast.
+            # Only none → a forecast: another source or one more plane is
+            # the half-hourly evaluation's (a source that drops out and
+            # comes back would plan twice on every blink).
+            if (getattr(self, "_plan_made_without_forecast", False) is True
+                    and available_forecast(self) is not None
+                    and (scheduler._in_planning_window(now) is True
+                         or scheduler.in_day_window(now) is True)):
+                scheduler._last_evaluation_date = None
+                _LOGGER.info(
+                    "Battery scheduler: the solar forecast arrived after a "
+                    "plan made without it — planning again (#1503)")
+                return
             # Check for re-plan trigger (price update / SOC drift / EV change).
             # Operationally gated: a phantom EV (legacy sensor, no registered
             # charger) must not force scheduler re-plans either.
@@ -10579,6 +10660,24 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     "Battery scheduler: re-plan triggered, will re-evaluate"
                 )
             return
+
+        # (#1503) Not on a forecast still loading after a start: no reading
+        # is not "no sun". The window stays open, so the next cycle with a
+        # forecast evaluates; a verdict restored from before the start
+        # keeps running meanwhile.
+        if not forecast_ready_for_plan(self):
+            log_on_change(
+                _LOGGER, "scheduler:forecast_wait", logging.DEBUG,
+                "Battery scheduler: waiting for the solar forecast to load "
+                "(#1503)")
+            return
+        log_on_change(_LOGGER, "scheduler:forecast_wait", logging.DEBUG,
+                      "Battery scheduler: solar forecast wait over")
+        # The ONE place the mark is set, before any path below can return:
+        # every evaluation says anew whether it had a forecast. Set per
+        # path, a day window that ended early kept an old mark and the
+        # re-plan above ran in a loop.
+        self._plan_made_without_forecast = available_forecast(self) is None
 
         # (#1362) The DAY window (switch ``battery_day_cheap_charge``): the
         # same evaluate(), fed the dear hours after the next cheap day window.
