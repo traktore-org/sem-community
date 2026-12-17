@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **After a restart, SEM no longer warns about the solar forecast while it loads** (#1502). It warns once a day if the forecast stays empty.
+
 # [2.4.0-beta.12] — 15.12.2026
 
 - 🐛 **A Huawei export cut now always puts the inverter's old mode back** (#1496), also after a restart or an unreadable mode.
