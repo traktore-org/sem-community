@@ -2245,9 +2245,6 @@ class DynamicTariffProvider(TariffProvider):
         again below — double counting (regression guard, #531 follow-up).
         """
         try:
-            # Configured surcharge (0.0 when absent — e.g. providers built
-            # via ``__new__`` in legacy tests, or surcharge disabled).
-            surcharge = self._grid_import_surcharge()
             # Raw live rate (pre-surcharge) for like-for-like correction.
             live_raw = float(self._read_current_price())
             curve_now = self._cached_price_for(dt_util.now())
@@ -2255,13 +2252,14 @@ class DynamicTariffProvider(TariffProvider):
                 factor = live_raw / float(curve_now)
                 if factor > 1.0:
                     # (#1077) The value layer goes on AFTER the like-for-like
-                    # correction, once, exactly like the surcharge.
-                    return self._import_value(float(raw_min) * factor, surcharge)
+                    # correction, once, exactly like the surcharge (#1501:
+                    # through the one list-price reader).
+                    return self.import_rate_for(float(raw_min) * factor)
         except Exception:  # noqa: BLE001
             pass
         # No correction applied (identity path): the surcharge still
         # applies once to every imported kWh.
-        return self._import_value(float(raw_min), self._grid_import_surcharge())
+        return self.import_rate_for(float(raw_min))
 
     def _signed_export(self, val: float) -> float:
         """The feed-in price as SEM reads it — one sign rule for the live
@@ -2691,9 +2689,7 @@ class DynamicTariffProvider(TariffProvider):
         # grid import surcharge exactly once — it applies
         # to every imported kWh, and each selected slot is one kWh of
         # import. The raw ``PricePoint`` objects stay untouched.
-        return self._import_value(
-            sum(p.price for p in slots) / len(slots),
-            self._grid_import_surcharge())
+        return self.import_rate_for(sum(p.price for p in slots) / len(slots))
 
     def get_next_daytime_rate(
         self, peak_start: int = 7, peak_end: int = 20,
@@ -2725,8 +2721,7 @@ class DynamicTariffProvider(TariffProvider):
             return None
         # Average of the raw future daytime slots, then apply the
         # configured grid import surcharge exactly once (per imported kWh).
-        return self._import_value(
-            sum(day_prices) / len(day_prices), self._grid_import_surcharge())
+        return self.import_rate_for(sum(day_prices) / len(day_prices))
 
     def price_series_fingerprint(self) -> Optional[int]:
         """Stable fingerprint of the known price series.
@@ -2800,8 +2795,7 @@ class DynamicTariffProvider(TariffProvider):
             if current_level is not None and block_start is not None and block_prices:
                 # (#1501) on the sensor's basis, as the calendar's blocks
                 # are: the chart draws it beside the sensor's own history.
-                # The value layer is linear, so this is the average of
-                # the slots' import rates.
+                # The average first, then the fees, as ``today_avg`` does.
                 avg = self.import_rate_for(
                     sum(block_prices) / len(block_prices))
                 schedule.append({

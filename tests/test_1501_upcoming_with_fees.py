@@ -138,14 +138,19 @@ def test_the_day_schedule_price_has_the_fees():
         prov = _provider()
         data = prov.get_tariff_data()
         blocks = prov.get_schedule_for_day()
-    assert blocks
+    assert len(blocks) > 1
+    raw_today = _quarter_prices()["today"]
+
+    def _quarter(hhmm: str) -> int:
+        h, m = hhmm.split(":")
+        return int(h) * 4 + int(m) // 15
+
     for b in blocks:
         assert data.today_min_price - 1e-4 <= b["avg_price"] <= data.today_max_price + 1e-4
-    raw_all = _quarter_prices()["today"]
-    whole = [b for b in blocks if b["start"] == "00:00" and b["end"] == "24:00"]
-    if whole:   # one block: its average is the day's average
-        assert whole[0]["avg_price"] == pytest.approx(
-            _all_in(sum(raw_all) / len(raw_all)), abs=1e-4)
+        raw = raw_today[_quarter(b["start"]):_quarter(b["end"])]
+        assert raw, b
+        assert b["avg_price"] == pytest.approx(
+            _all_in(sum(raw) / len(raw)), abs=1e-4)
 
 
 @pytest.mark.unit
@@ -176,33 +181,62 @@ def test_a_point_with_no_level_keeps_its_absence_word():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("make", ["static", "calendar", "spot_market"])
-def test_every_provider_kind_prices_a_list_point_like_its_rate(make):
-    """``import_rate_for`` is the one way from a list price to a bought
-    kWh's price, on every provider kind: the rate now is that of the price
-    now. A kind with its own rate sum must answer with the same sum."""
+def test_a_provider_with_its_own_sum_publishes_that_sum():
+    """``SpotMarketProvider`` adds its own grid fees and taxes. Its curve
+    must carry the same sum as its rate now, not the value layer's."""
+    hass = MagicMock()
+    state = MagicMock()
+    state.state = "0.20"
+    state.entity_id = "sensor.spot"
+    state.attributes = {"today": [0.20] * 24, "tomorrow": [0.30] * 24}
+    hass.states.get = MagicMock(return_value=state)
+    hass.states.async_all = MagicMock(return_value=[])
+    prov = SpotMarketProvider(hass, price_entity="sensor.spot",
+                              grid_fees=0.10, taxes=0.05)
+    with freeze_time(AT, tz_offset=0):
+        data = prov.get_tariff_data()
+        curve = prov.published_curve(data)
+        now = dt_util.now()
+        assert prov.get_price_at(now) == pytest.approx(0.35)
+    assert data.current_import_rate == pytest.approx(0.35)
+    assert curve[0]["price"] == pytest.approx(0.35)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("make", ["static", "calendar"])
+def test_a_tariff_without_a_list_publishes_no_curve(make):
+    """A typed price or a schedule has no list: nothing new is published."""
     hass = MagicMock()
     hass.states.get = MagicMock(return_value=None)
     if make == "static":
-        prov = StaticTariffProvider(peak_rate=0.30, off_peak_rate=0.30,
-                                    export_rate=0.08)
-        prov.value_settings = settings_from_config(VALUE_OPTIONS)
-        raw = 0.30
-    elif make == "calendar":
-        prov = CalendarTariffProvider(hass, peak_rate=0.30, off_peak_rate=0.30,
-                                      export_rate=0.08)
-        prov.value_settings = settings_from_config(VALUE_OPTIONS)
-        raw = 0.30
+        prov = StaticTariffProvider(peak_rate=0.30, off_peak_rate=0.20)
     else:
-        state = MagicMock()
-        state.state = "0.20"
-        state.attributes = {}
-        hass.states.get = MagicMock(return_value=state)
-        prov = SpotMarketProvider(hass, price_entity="sensor.spot",
-                                  grid_fees=0.10, taxes=0.05)
-        raw = 0.20
-    assert prov.import_rate_for(raw) == pytest.approx(
-        prov.get_current_import_rate())
+        prov = CalendarTariffProvider(hass, peak_rate=0.30, off_peak_rate=0.20)
+    prov.value_settings = settings_from_config(VALUE_OPTIONS)
+    assert prov.published_curve(prov.get_tariff_data()) == []
+
+
+@pytest.mark.unit
+def test_the_dynamic_tariff_has_one_way_from_a_list_price_to_a_rate():
+    """Every rate the dynamic tariff makes from its list goes through
+    ``import_rate_for``. A second ``_import_value`` call there is how one
+    reading gets the fees and its neighbour does not."""
+    import ast
+    import inspect
+
+    from custom_components.solar_energy_management.tariff import tariff_provider
+
+    tree = ast.parse(inspect.getsource(tariff_provider))
+    found = {}
+    for cls in tree.body:
+        if isinstance(cls, ast.ClassDef) and cls.name in (
+                "DynamicTariffProvider", "SpotMarketProvider"):
+            found[cls.name] = [
+                n.lineno for n in ast.walk(cls)
+                if isinstance(n, ast.Attribute) and n.attr == "_import_value"]
+    assert set(found) == {"DynamicTariffProvider", "SpotMarketProvider"}
+    assert found == {"DynamicTariffProvider": [], "SpotMarketProvider": []}, (
+        "use import_rate_for, not _import_value, in the dynamic tariff")
 
 
 # ── the real coordinator and the real sensor, as on the install ──
