@@ -13,7 +13,12 @@ Two rules now:
 * a plan that had to be made without a forecast is made AGAIN on the cycle
   after one arrives.
 
-A house with no forecast integration plans at once, as it always did.
+A house with no forecast integration plans as soon as Home Assistant runs
+(until then nobody can say there is none).
+
+The same two rules hold for a forecast that is only partly there: a stand-in
+read in place of the chosen source, and a source with two roofs of which one
+reads.
 """
 from __future__ import annotations
 
@@ -62,6 +67,8 @@ class _Reader:
         #: role → the planes' entities; and the entities that read
         self._entity_groups = {}
         self.reading = set()
+        #: False while a stand-in reads in place of the chosen source
+        self.honoured = True
 
     def _entity_state_ok(self, entity_id):
         return entity_id in self.reading
@@ -71,10 +78,10 @@ class _Reader:
             raise RuntimeError("no registry")
         return self.installed
 
-    def load(self, now, today=20.0, tomorrow=30.0):
+    def load(self, now, today=20.0, tomorrow=30.0, source="solcast"):
         """The forecast integration has loaded: a read succeeds."""
         self.forecast_data = ForecastData(
-            source="solcast", available=True, last_update=now,
+            source=source, available=True, last_update=now,
             forecast_today_kwh=today, forecast_tomorrow_kwh=tomorrow)
 
 
@@ -116,7 +123,7 @@ def _coord(scheduler=None, *, installed=True, uptime_s=5.0):
     coord._ev_devices = {}
     coord.config = {"battery_reserve_soc": 10}
     coord._boot_monotonic = time.monotonic() - uptime_s
-    coord._plan_made_without_forecast = False
+    coord._plan_forecast_basis = coord_mod._NO_PLAN
     return coord
 
 
@@ -189,6 +196,23 @@ class TestTheRule:
         coord = _coord()
         coord._boot_monotonic = "soon"
         assert forecast_ready_for_plan(coord) is True
+
+    @pytest.mark.parametrize("start", [float("nan"), float("inf"),
+                                       float("-inf"), True, None])
+    def test_a_start_time_that_cannot_be_counted_does_not_wait(self, start):
+        coord = _coord()
+        coord._boot_monotonic = start
+        # a machine up for two minutes: True would count as "1 s"
+        with patch.object(coord_mod.time, "monotonic", return_value=120.0):
+            assert forecast_ready_for_plan(coord) is True
+
+    def test_the_wait_ends_on_the_second(self):
+        coord = _coord()
+        with patch.object(coord_mod.time, "monotonic", return_value=1000.0):
+            coord._boot_monotonic = 1000.0 - FORECAST_PLAN_WAIT_S
+            assert forecast_ready_for_plan(coord) is True
+            coord._boot_monotonic = 1000.0 - FORECAST_PLAN_WAIT_S + 0.5
+            assert forecast_ready_for_plan(coord) is False
 
     def test_a_stale_forecast_is_no_forecast(self):
         """Read seven hours ago (limit six): it does not count as loaded."""
@@ -265,11 +289,42 @@ class TestEveryPlaneMustRead:
         coord._forecast_reader._entity_groups = {}
         assert forecast_ready_for_plan(coord) is True
 
+    def test_a_reader_that_keeps_no_planes_is_ready(self):
+        """A stand-in reader, or one that names its planes differently."""
+        coord = self._two_planes(())
+        coord._forecast_reader._entity_groups = None
+        assert forecast_ready_for_plan(coord) is True
+
     def test_a_failed_look_does_not_hold_the_plan(self):
         coord = self._two_planes(self.ALL)
         coord._forecast_reader._entity_state_ok = MagicMock(
             side_effect=RuntimeError("no state machine"))
         assert forecast_ready_for_plan(coord) is True
+
+    def test_the_real_reader_answers_the_plane_question(self):
+        """Tied to ``ForecastReader``: a rename there must fail here, not
+        switch the rule off."""
+        from types import SimpleNamespace
+        from custom_components.solar_energy_management.coordinator.forecast_reader import (
+            ForecastReader,
+        )
+        states = {"sensor.west_today": "4.0"}
+        hass = MagicMock()
+        hass.states.async_all.return_value = []
+        hass.states.get = lambda eid: (
+            SimpleNamespace(state=states[eid], attributes={})
+            if eid in states else None)
+        reader = ForecastReader(hass, custom_entities=None,
+                                preferred_source=None)
+        assert isinstance(reader._entity_groups, dict)
+        reader._entity_groups = {
+            "forecast_today": ["sensor.west_today", "sensor.east_today"]}
+        assert coord_mod._forecast_planes(reader) == (1, 2)
+        states["sensor.east_today"] = "unavailable"
+        assert coord_mod._forecast_planes(reader) == (1, 2)
+        states["sensor.east_today"] = "2.5"
+        assert coord_mod._forecast_planes(reader) == (2, 2)
+        assert reader.honoured is True, "nothing chosen, nothing denied"
 
     async def test_no_plan_on_half_a_forecast(self):
         coord = self._two_planes(self.ALL[:1])
@@ -299,7 +354,7 @@ class TestTheNightPlanWaits:
         kw = sched.evaluate.call_args.kwargs
         assert kw["forecast_available"] is True
         assert kw["forecast_tomorrow_kwh"] == 20.0     # 02:00 plans today
-        assert coord._plan_made_without_forecast is False
+        assert coord._plan_forecast_basis is not None
 
     async def test_after_the_wait_the_plan_is_made_without_it(self):
         coord = _coord(uptime_s=FORECAST_PLAN_WAIT_S + 1)
@@ -307,7 +362,7 @@ class TestTheNightPlanWaits:
         kw = coord._battery_charge_scheduler.evaluate.call_args.kwargs
         assert kw["forecast_available"] is False
         assert kw["forecast_tomorrow_kwh"] == 0.0
-        assert coord._plan_made_without_forecast is True
+        assert coord._plan_forecast_basis is None
 
     async def test_a_house_without_a_forecast_plans_at_once(self):
         coord = _coord(installed=False)
@@ -345,7 +400,7 @@ class TestTheNightPlanWaits:
         noon = NIGHT.replace(hour=12)
         await _cycle(coord, noon)
         assert sched._last_evaluation_date is not None, "the day plan ran"
-        assert coord._plan_made_without_forecast is True
+        assert coord._plan_forecast_basis is None
 
     async def test_outside_the_window_nothing_waits_or_logs(self, caplog):
         """No evaluation is due: the wait says nothing."""
@@ -416,18 +471,18 @@ class TestThePlanIsMadeAgainWhenTheForecastArrives:
 
         await _cycle(coord, NIGHT)
         assert sched.decision.state == SchedulerState.SCHEDULED
-        assert coord._plan_made_without_forecast is True
+        assert coord._plan_forecast_basis is None
 
         coord._forecast_reader.load(NIGHT + timedelta(seconds=10), today=40.0)
         with caplog.at_level(logging.INFO, logger=coord_mod._LOGGER.name):
             await _cycle(coord, NIGHT + timedelta(seconds=10))
         assert sched._last_evaluation_date is None, "the re-plan is armed"
-        assert "the solar forecast arrived" in caplog.text
+        assert "planning again (#1503)" in caplog.text
         assert sched.decision.state == SchedulerState.SCHEDULED, "not yet"
 
         await _cycle(coord, NIGHT + timedelta(seconds=20))
         assert sched.decision.state != SchedulerState.SCHEDULED, sched.decision.reason
-        assert coord._plan_made_without_forecast is False
+        assert coord._plan_forecast_basis is not None
 
     async def test_restart_with_a_forecast_in_time(self):
         """The usual restart: nothing is planned until the forecast is
@@ -442,7 +497,7 @@ class TestThePlanIsMadeAgainWhenTheForecastArrives:
         await _cycle(coord, NIGHT + timedelta(seconds=30))
         assert sched._last_evaluation_date is not None
         assert sched.decision.state != SchedulerState.SCHEDULED
-        assert coord._plan_made_without_forecast is False
+        assert coord._plan_forecast_basis is not None
 
     async def test_without_the_fix_the_charge_was_booked(self):
         """Guard the premise: the same night with no sun counted books a
@@ -484,7 +539,7 @@ class TestThePlanIsMadeAgainWhenTheForecastArrives:
         with caplog.at_level(logging.INFO, logger=coord_mod._LOGGER.name):
             for i in range(5):
                 await _cycle(coord, day + timedelta(seconds=10 * i))
-        assert "the solar forecast arrived" not in caplog.text
+        assert "planning again (#1503)" not in caplog.text
         assert sched._last_evaluation_date == stamp
 
     async def test_the_second_plan_is_asked_for_once(self, caplog):
@@ -497,7 +552,7 @@ class TestThePlanIsMadeAgainWhenTheForecastArrives:
         with caplog.at_level(logging.INFO, logger=coord_mod._LOGGER.name):
             for i in range(1, 30):
                 await _cycle(coord, NIGHT + timedelta(seconds=10 * i))
-        assert caplog.text.count("the solar forecast arrived") == 1
+        assert caplog.text.count("planning again (#1503)") == 1
 
     async def test_a_stand_in_coordinator_without_the_mark_plans_as_before(self):
         """A coordinator built without ``__init__`` has no mark: no re-plan
@@ -505,10 +560,10 @@ class TestThePlanIsMadeAgainWhenTheForecastArrives:
         sched = _real_scheduler()
         coord = _coord(sched)
         coord._forecast_reader.load(NIGHT, today=40.0)
-        del coord._plan_made_without_forecast
+        del coord._plan_forecast_basis
         await _cycle(coord, NIGHT)
         stamp = sched._last_evaluation_date
-        del coord._plan_made_without_forecast
+        del coord._plan_forecast_basis
         await _cycle(coord, NIGHT + timedelta(seconds=10))
         assert sched._last_evaluation_date == stamp
 
@@ -538,7 +593,7 @@ class TestTheDayWindowDoesNotLoop:
             self, caplog):
         coord, sched, runs = self._day()        # dear 06-21: no cheap day hours
         await _cycle(coord, NIGHT.replace(hour=5, minute=55))
-        assert coord._plan_made_without_forecast is True
+        assert coord._plan_forecast_basis is None
         day = NIGHT.replace(hour=6, minute=10)
         coord._forecast_reader.load(day, today=40.0)
         del runs[:]
@@ -546,8 +601,8 @@ class TestTheDayWindowDoesNotLoop:
             for i in range(60):                 # ten minutes of cycles
                 await _cycle(coord, day + timedelta(seconds=10 * i))
         assert runs == ["none"], runs
-        assert "the solar forecast arrived" not in caplog.text
-        assert coord._plan_made_without_forecast is False
+        assert "planning again (#1503)" not in caplog.text
+        assert coord._plan_forecast_basis is not None
 
     async def test_a_day_plan_without_a_forecast_then_no_window_left(
             self, caplog):
@@ -556,7 +611,7 @@ class TestTheDayWindowDoesNotLoop:
                                               or when.hour < 6) else DEAR)
         coord, sched, runs = self._day(cheap_13_15)
         await _cycle(coord, NIGHT.replace(hour=12))
-        assert coord._plan_made_without_forecast is True
+        assert coord._plan_forecast_basis is None
         late = NIGHT.replace(hour=15, minute=30)
         coord._forecast_reader.load(late, today=40.0)
         del runs[:]
@@ -564,8 +619,8 @@ class TestTheDayWindowDoesNotLoop:
             for i in range(60):
                 await _cycle(coord, late + timedelta(seconds=10 * i))
         assert len(runs) <= 2, runs
-        assert caplog.text.count("the solar forecast arrived") <= 1
-        assert coord._plan_made_without_forecast is False
+        assert caplog.text.count("planning again (#1503)") <= 1
+        assert coord._plan_forecast_basis is not None
 
     async def test_a_day_plan_is_made_again_when_the_forecast_arrives(self):
         """Inside the day window, before the cheap hours: the second plan
@@ -583,4 +638,112 @@ class TestTheDayWindowDoesNotLoop:
             day.assert_not_called()
             await _cycle(coord, noon + timedelta(seconds=20))    # planned
             day.assert_called_once()
-        assert coord._plan_made_without_forecast is False
+        assert coord._plan_forecast_basis is not None
+
+
+class TestAStandInIsNotTheForecast:
+    """Review: the chosen source (two roofs) still loading, another source
+    with one plane already reading — the reader uses the stand-in meanwhile.
+    The plan went ahead on its 3 kWh, booked a charge, and was not made
+    again when the chosen source came with 40."""
+
+    def _stand_in(self, uptime_s=5.0, sched=None):
+        coord = _coord(sched, uptime_s=uptime_s)
+        r = coord._forecast_reader
+        r.load(NIGHT, today=3.0, source="forecast_solar")
+        r.honoured = False
+        return coord
+
+    def test_a_stand_in_is_not_ready(self):
+        coord = self._stand_in()
+        coord._forecast_reader.load(dt_util.now(), today=3.0,
+                                    source="forecast_solar")
+        assert forecast_ready_for_plan(coord) is False
+
+    def test_the_chosen_source_is_ready(self):
+        coord = self._stand_in()
+        coord._forecast_reader.load(dt_util.now(), today=40.0,
+                                    source="open_meteo")
+        coord._forecast_reader.honoured = True
+        assert forecast_ready_for_plan(coord) is True
+
+    def test_a_choice_that_never_comes_does_not_hold_the_plan(self):
+        coord = self._stand_in(uptime_s=FORECAST_PLAN_WAIT_S + 1)
+        coord._forecast_reader.load(dt_util.now(), today=3.0,
+                                    source="forecast_solar")
+        assert forecast_ready_for_plan(coord) is True
+
+    async def test_a_plan_on_the_stand_in_is_made_again_on_the_chosen_source(
+            self, caplog):
+        """Past the wait: the stand-in's plan books a charge; the chosen
+        source arrives; two cycles later the charge is gone."""
+        sched = _real_scheduler()
+        coord = self._stand_in(uptime_s=FORECAST_PLAN_WAIT_S + 1, sched=sched)
+        await _cycle(coord, NIGHT)
+        assert sched.decision.state == SchedulerState.SCHEDULED
+        assert coord._plan_forecast_basis == ("forecast_solar", 0)
+
+        coord._forecast_reader.load(NIGHT, today=40.0, source="open_meteo")
+        coord._forecast_reader.honoured = True
+        with caplog.at_level(logging.INFO, logger=coord_mod._LOGGER.name):
+            for i in range(1, 30):
+                await _cycle(coord, NIGHT + timedelta(seconds=10 * i))
+        assert sched.decision.state != SchedulerState.SCHEDULED
+        assert caplog.text.count("planning again (#1503)") == 1
+        assert coord._plan_forecast_basis == ("open_meteo", 0)
+
+
+class TestMorePlanesIsMoreForecast:
+    def _planes(self, reading, sched=None):
+        coord = _coord(sched, uptime_s=FORECAST_PLAN_WAIT_S + 1)
+        r = coord._forecast_reader
+        r.load(NIGHT, today=3.0)
+        r._entity_groups = {
+            "forecast_today": ["sensor.west_today", "sensor.east_today"]}
+        r.reading = set(reading)
+        return coord
+
+    async def test_a_plan_on_one_roof_is_made_again_on_two(self, caplog):
+        sched = _real_scheduler()
+        coord = self._planes(["sensor.west_today"], sched)
+        await _cycle(coord, NIGHT)
+        assert sched.decision.state == SchedulerState.SCHEDULED
+        coord._forecast_reader.load(NIGHT, today=40.0)
+        coord._forecast_reader.reading.add("sensor.east_today")
+        with caplog.at_level(logging.INFO, logger=coord_mod._LOGGER.name):
+            for i in range(1, 30):
+                await _cycle(coord, NIGHT + timedelta(seconds=10 * i))
+        assert sched.decision.state != SchedulerState.SCHEDULED
+        assert caplog.text.count("planning again (#1503)") == 1
+
+    async def test_a_roof_going_dark_asks_for_no_second_plan(self, caplog):
+        """A loss is the half-hourly evaluation's: a flapping plane must
+        not plan on every flap."""
+        sched = _real_scheduler()
+        coord = self._planes(["sensor.west_today", "sensor.east_today"], sched)
+        await _cycle(coord, NIGHT)
+        stamp = sched._last_evaluation_date
+        coord._forecast_reader.reading.discard("sensor.east_today")
+        with caplog.at_level(logging.INFO, logger=coord_mod._LOGGER.name):
+            for i in range(1, 30):
+                await _cycle(coord, NIGHT + timedelta(seconds=10 * i))
+        assert sched._last_evaluation_date == stamp
+        assert "planning again (#1503)" not in caplog.text
+
+
+class TestWhatCountsAsAGain:
+    @pytest.mark.parametrize("made_on, now_on, gained", [
+        (None, ("solcast", 0), True),                  # none → a forecast
+        (None, None, False),                           # still none
+        (("solcast", 0), None, False),                 # lost: not a gain
+        (("solcast", 0), ("solcast", 0), False),       # the same
+        (("forecast_solar", 1), ("open_meteo", 2), True),   # another source
+        (("open_meteo", 1), ("open_meteo", 2), True),  # one more plane
+        (("open_meteo", 2), ("open_meteo", 1), False),  # one plane fewer
+    ])
+    def test_the_rule(self, made_on, now_on, gained):
+        assert coord_mod.forecast_basis_gained(made_on, now_on) is gained
+
+    def test_no_plan_yet_is_never_a_gain(self):
+        assert coord_mod.forecast_basis_gained(
+            coord_mod._NO_PLAN, ("solcast", 0)) is False
