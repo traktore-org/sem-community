@@ -16,8 +16,11 @@ reads, so their step across the outage still counts (class 178, round 2).
 """
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
@@ -395,3 +398,34 @@ class TestTheCarRows:
             values[LINKS] += 2.0
             _ev_cycle(after)
             assert _ev_rows(after) == (5.0, 5.0)
+
+
+# --------------------------------------------------------------------------
+# Guard: every place that starts a day's start reads checks them
+# --------------------------------------------------------------------------
+
+def _builds_start_reads(node: ast.AST) -> bool:
+    """A dict with both ``base`` and ``last`` keys: a day's start reads."""
+    return any(isinstance(n, ast.Dict)
+               and {"base", "last"} <= {k.value for k in n.keys
+                                        if isinstance(k, ast.Constant)}
+               for n in ast.walk(node))
+
+
+def _calls(node: ast.AST, name: str) -> bool:
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+               and n.func.id == name for n in ast.walk(node))
+
+
+@pytest.mark.unit
+def test_every_counter_model_checks_its_start_reads_against_the_set():
+    """A delta model (``anchor + Σ (read − base)``) whose start reads can come
+    back from the store must drop the counters the set no longer names, or a
+    restart brings #1512 back on that row."""
+    tree = ast.parse(Path(inspect.getsourcefile(ec)).read_text())
+    builders = {fn.name: fn for fn in ast.walk(tree)
+                if isinstance(fn, ast.FunctionDef) and _builds_start_reads(fn)}
+    assert set(builders) == {"_reconcile_solar_energy", "_ev_counter_target",
+                             "_reconcile_metered_energy"}
+    for name, fn in builders.items():
+        assert _calls(fn, "_drop_gone_counters"), name
