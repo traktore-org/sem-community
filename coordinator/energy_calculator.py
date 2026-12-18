@@ -737,7 +737,8 @@ def _hours_record(record: Any, held: bool = False) -> Optional[Dict[str, Any]]:
             and all(isinstance(b, dict) and all(_finite(v) for v in b.values())
                     for b in record["base"].values())):
         return None
-    if held and not (_finite(record.get("hours")) and record["hours"] >= 0.0):
+    # held time is inside one day: never more than its 25 hours
+    if held and not (_finite(record.get("hours")) and 0.0 <= record["hours"] <= 25.0):
         return None
     kept = {k: record.get(k) for k in ("day", "run", "full", "rise")}
     solar = record.get("solar")
@@ -3628,6 +3629,10 @@ class EnergyCalculator:
         span = bl["span"]
         steps = {e: max(0.0, readings[e] - bl["last"][e]) for e in gap}
         total = sum(steps.values())
+        if any(step <= 0.0 for step in steps.values()):
+            # (#1511) still its value from before, read again: its real
+            # step may come later, in the dark, and be dropped there
+            self._outage_short("a solar counter did not move over a sunrise or sunset")
         if total <= 0:
             return 0.0
         before = span.get("outs")
@@ -3657,6 +3662,16 @@ class EnergyCalculator:
             span.get("at"), total, held,
         )
         return total - held
+
+    def _dark_step_dropped(self, bl: Dict[str, Any], readings: Dict[str, float],
+                           entity_ids) -> None:
+        """(#1511) A solar counter that moved, read in the dark, is not
+        credited (#681). While time SEM did not see waits, that step may be
+        the day's sun, so its hours are not added; unless the sun stayed
+        down all along (``_outage_solar_unread``)."""
+        if any(e in bl["last"] and readings[e] > bl["last"][e] + 0.001
+               for e in entity_ids):
+            self._outage_short("a solar counter moved in the dark after that time")
 
     def _note_solar_span(
         self, bl: Dict[str, Any], readings: Dict[str, float], now: datetime,
@@ -3778,6 +3793,7 @@ class EnergyCalculator:
             # for free — there is nothing to re-anchor because nothing was
             # adopted, and ``anchor`` stays unset until the first daylight
             # cycle, where it lands on the integrated value at sunrise.
+            self._dark_step_dropped(bl, readings, readings)   # (#1511)
             for entity_id, value in readings.items():
                 bl["base"][entity_id] = value
                 bl["last"][entity_id] = value
@@ -3812,6 +3828,9 @@ class EnergyCalculator:
             if ("anchor" not in bl and credited > 0 and _finite(row)
                     and 0 <= row <= integrated):
                 bl["anchor"] = row
+        if dark:   # (#1511) a counter read late, not judged by the span
+            self._dark_step_dropped(bl, readings,
+                                    [e for e in readings if e not in gap])
         for entity_id, value in readings.items():
             if dark and entity_id not in gap:
                 bl["base"][entity_id] = value   # (#681) as above

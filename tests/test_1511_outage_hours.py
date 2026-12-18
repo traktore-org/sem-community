@@ -334,6 +334,29 @@ class TestReview:
         home.pv = 2.0                      # the inverter started again
         assert _hours(home.run(1)) == pytest.approx(37.0, abs=0.05)
 
+    def test_a_stale_first_read_over_a_sunset(self, freezer):
+        # (review 2) down 12:00-20:00: the counter first shows its noon
+        # value again; the afternoon's 6 kWh come 3 min later, in the dark,
+        # and are not credited (#681)
+        home = Home(freezer, solar_counter=True)
+        home.sun(True, rise=RISE_NEXT)
+        home.run(36)                       # 12:00 on the 18th
+        home.down(8, import_kwh=10.0)
+        home.sun(False, rise=RISE_NEXT, setting="2026-12-19T16:21:00+00:00")
+        home.run(0.05)
+        home.pv += 6.0
+        assert _hours(home.run(1)) == pytest.approx(37.05, abs=0.05)
+
+    def test_no_sun_entity_at_the_start(self, freezer):
+        # (review 2) no sunset known at the start: the step read in the
+        # dark is not credited, so the row may lack the day's sun
+        home = Home(freezer, solar_counter=True)
+        home.run(36)
+        home.down(8, import_kwh=10.0)
+        home.pv += 6.0
+        home.sun(False, rise=RISE_NEXT, setting="2026-12-19T16:21:00+00:00")
+        assert _hours(home.run(1)) == pytest.approx(37.0, abs=0.05)
+
     def test_an_inverter_asleep_all_night(self, freezer):
         # its counter unavailable at night: no sun to hold, the time counts
         home = Home(freezer, solar_counter=True)
@@ -427,6 +450,8 @@ class TestTheStore:
         "x", {"mark": 1, "gap": []},
         {"gap": {"day": "2026-12-18", "run": "r", "full": True, "rise": None,
                  "base": {}, "hours": float("nan")}},
+        {"gap": {"day": "2026-12-18", "run": "r", "full": True, "rise": None,
+                 "base": {}, "hours": 1e308}},
         {"gap": {"day": "2026-12-18", "run": "r", "full": True, "rise": None,
                  "base": {"grid_import": {IMPORT: "x"}}, "hours": 1.0}},
         {"mark": {"day": "2026-12-18", "run": "r", "full": "yes", "base": {}}},
