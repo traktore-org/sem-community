@@ -534,6 +534,10 @@ class TestReview:
         g = fake._export_guard
         assert g.state == "refused" and "no answer" in g.reason
         assert g._release_owed is True
+        # (#1362) the bound ends SEM's wait, not the write: it is still out
+        # until the device answers
+        gate.set()
+        await asyncio.sleep(0.05)
 
     async def test_the_huawei_dry_run_does_not_show_sems_own_cut(self):
         a, mode, calls = TestTheHuaweiOldMode()._a()

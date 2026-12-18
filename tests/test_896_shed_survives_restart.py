@@ -234,11 +234,16 @@ async def test_a_hung_device_does_not_hold_the_rest(lm):
     lm._devices_shed.clear()
     lm._WRITE_TIMEOUT_S = 0.05
 
+    answer = asyncio.Event()
+
     async def hang(*a, **k):
-        await asyncio.sleep(5)
+        await answer.wait()
     lm.hass.services.async_call = AsyncMock(side_effect=hang)
     await lm.async_recover_pass()               # returns; record kept
     assert "fridge" in lm._ledger.records
+    # (#1362) the wait ended, not the write: it lands when the device answers
+    answer.set()
+    await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
