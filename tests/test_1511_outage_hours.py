@@ -39,11 +39,14 @@ from custom_components.solar_energy_management.coordinator.types import (
 from custom_components.solar_energy_management.utils.time_manager import TimeManager
 
 IMPORT = "sensor.p1_import_total"
+IMPORT_2 = "sensor.p1_import_tariff_2"
+SOLAR_2 = "sensor.inverter_2_total_yield"
 EXPORT = "sensor.p1_export_total"
 SOLAR = "sensor.inverter_total_yield"
 T0 = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)
 STEP = 100   # seconds between cycles, under the integrator's 120 s limit
 RISE = "2026-12-18T07:40:00+00:00"
+RISE_NEXT = "2026-12-19T07:41:00+00:00"   # the next rising once the sun is up
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +76,8 @@ class Home:
         self.hass.state = CoreState.running
         self.hass.states.get = lambda eid: self.states.get(eid)
         self.hass.config.config_dir = "/config"
-        self.solar_counter = solar_counter
+        self.imports = [IMPORT]
+        self.solars = [SOLAR] if solar_counter else []
         self.pv_made = pv_made
         self.imp, self.exp, self.pv = 5000.0, 800.0, 9000.0
         self.dark = set()   # counters HA shows unavailable
@@ -85,9 +89,10 @@ class Home:
         # as at setup: the Energy Dashboard is read before the first refresh
         # restores the store
         calc.configure_meter_counters(
-            self.hass, {"grid_import": [IMPORT], "grid_export": [EXPORT]}, True)
-        if self.solar_counter:
-            calc.configure_solar_counters(self.hass, [SOLAR], True)
+            self.hass, {"grid_import": list(self.imports),
+                        "grid_export": [EXPORT]}, True)
+        if self.solars:
+            calc.configure_solar_counters(self.hass, list(self.solars), True)
         if state is not None:
             calc.restore_state(state)
         else:
@@ -99,7 +104,8 @@ class Home:
 
     def _show(self):
         for entity_id, value in ((IMPORT, self.imp), (EXPORT, self.exp),
-                                 (SOLAR, self.pv)):
+                                 (SOLAR, self.pv), (IMPORT_2, 100.0),
+                                 (SOLAR_2, 300.0)):
             self.states[entity_id] = (
                 SimpleNamespace(state="unavailable", attributes={})
                 if entity_id in self.dark else _kwh(value))
@@ -128,10 +134,10 @@ class Home:
         self.now += timedelta(hours=hours)
         self.imp += 2.0 * hours if import_kwh is None else import_kwh
 
-    def sun(self, up, rise=RISE):
+    def sun(self, up, rise=RISE, setting="2026-12-18T16:20:00+00:00"):
         self.states["sun.sun"] = SimpleNamespace(
             state="above_horizon" if up else "below_horizon",
-            attributes={"next_rising": rise})
+            attributes={"next_rising": rise, "next_setting": setting})
 
 
 def _hours(energy):
@@ -284,13 +290,102 @@ class TestSolar:
         assert _hours(_reported(home)) == pytest.approx(37.0, abs=0.05)
 
     def test_a_solar_counter_not_read_at_the_start(self, freezer):
+        # asleep at the start, a sunrise inside: its row may lack the sun
         home = Home(freezer, solar_counter=True)
         home.sun(False)
         home.dark = {SOLAR}
         home.run(30)
         home.down(6)
         home.dark = set()
+        home.sun(True, rise=RISE_NEXT)
         assert _hours(home.run(1)) == pytest.approx(31.0, abs=0.05)
+
+
+@pytest.mark.unit
+class TestReview:
+    """(review) Rows that add to the house must hold the outage's kWh."""
+
+    def test_a_solar_step_kept_out_over_a_sunrise(self, freezer):
+        # dark at the start, sun up at the end: #1187 keeps up to the
+        # import out of the solar row, so it may lack the outage's sun
+        home = Home(freezer, solar_counter=True)
+        home.sun(False)
+        home.run(30)                       # 06:00 on the 18th
+        home.down(6, import_kwh=7.0)
+        home.pv += 5.0
+        home.sun(True, rise=RISE_NEXT)
+        assert _hours(home.run(1)) == pytest.approx(31.0, abs=0.05)
+
+    def test_a_solar_step_in_daylight_all_along(self, freezer):
+        home = Home(freezer, solar_counter=True)
+        home.sun(True, rise=RISE_NEXT)
+        home.run(36)                       # 12:00 on the 18th
+        home.down(2, import_kwh=1.0)
+        home.pv += 3.0
+        energy = home.run(1)
+        assert _hours(energy) == pytest.approx(39.0, abs=0.05)
+        assert _house_w(energy) == pytest.approx(2000.0, abs=5.0)
+
+    def test_a_solar_counter_that_went_back(self, freezer):
+        home = Home(freezer, solar_counter=True)
+        home.sun(True, rise=RISE_NEXT)
+        home.run(36)
+        home.down(2, import_kwh=1.0)
+        home.pv = 2.0                      # the inverter started again
+        assert _hours(home.run(1)) == pytest.approx(37.0, abs=0.05)
+
+    def test_an_inverter_asleep_all_night(self, freezer):
+        # its counter unavailable at night: no sun to hold, the time counts
+        home = Home(freezer, solar_counter=True)
+        home.sun(False)
+        home.dark = {SOLAR}
+        assert _hours(_reported(home)) == pytest.approx(37.0, abs=0.05)
+
+    def test_a_battery_with_no_discharge_counter(self, freezer):
+        home = Home(freezer)
+        home.calc._lifetime_accumulators["lifetime_battery_discharge"] = 40.0
+        assert _hours(_reported(home)) == pytest.approx(31.0, abs=0.05)
+
+    def test_a_meter_set_changed_over_a_restart(self, freezer):
+        home = Home(freezer)
+        home.imports = [IMPORT, IMPORT_2]
+        home.calc = home._new()
+        home.run(30)
+        home.imports = [IMPORT]            # tariff 2 removed while down
+        home.down(6)
+        assert _hours(home.run(1)) == pytest.approx(31.0, abs=0.05)
+
+    def test_a_solar_set_changed_over_a_restart(self, freezer):
+        home = Home(freezer, solar_counter=True)
+        home.sun(True, rise=RISE_NEXT)
+        home.run(36)
+        home.solars = [SOLAR, SOLAR_2]
+        home.down(2, import_kwh=1.0)
+        home.pv += 3.0
+        assert _hours(home.run(1)) == pytest.approx(37.0, abs=0.05)
+
+    def test_the_sun_entity_loads_late_after_a_restart(self, freezer):
+        home = Home(freezer, pv_made=500.0)
+        home.sun(False)
+        home.run(30)
+        sun = home.states.pop("sun.sun")
+        home.down(6)
+        home.run(0.1)
+        assert home.calc._hours_gap is not None   # waits for the sun
+        home.states["sun.sun"] = sun
+        energy = home.run(1)
+        assert _hours(energy) == pytest.approx(37.1, abs=0.05)
+        assert _house_w(energy) == pytest.approx(2000.0, abs=5.0)
+
+    def test_the_sun_entity_never_loads(self, freezer):
+        home = Home(freezer, pv_made=500.0)
+        home.sun(False)
+        home.run(30)
+        del home.states["sun.sun"]
+        home.down(6)
+        energy = home.run(1)
+        assert home.calc._hours_gap is None
+        assert _hours(energy) == pytest.approx(31.0, abs=0.05)
 
 
 # --------------------------------------------------------------------------
@@ -315,6 +410,18 @@ class TestTheStore:
         fresh = home._new(state)
         assert fresh._hours_gap == home.calc._hours_gap
         assert fresh._hours_mark == home.calc._hours_mark
+
+    def test_a_mark_with_no_sun_key_reads_back(self, freezer):
+        # (review) a missing optional key must not stop the restore
+        home = Home(freezer)
+        home.run(1)
+        state = json.loads(json.dumps(home.calc.get_state()))
+        del state["outage_hours"]["mark"]["rise"]
+        del state["outage_hours"]["mark"]["solar"]
+        fresh = home._new(state)
+        assert fresh._hours_mark["rise"] is None
+        assert fresh._hours_mark["solar"] == []
+        assert fresh._hours_mark["full"] is True
 
     @pytest.mark.parametrize("junk", [
         "x", {"mark": 1, "gap": []},
