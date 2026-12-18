@@ -24,7 +24,7 @@ from typing import Any, Optional
 
 from homeassistant.util import dt as dt_util
 
-from ...utils.answered_call import async_call_answered
+from ...utils.answered_call import AnswerLate, async_call_answered, write_out
 from ...utils.log_gate import log_on_change
 from ...utils.select_option import listed_option
 from .charge_record import ForcedChargeRecord
@@ -94,6 +94,14 @@ def _said(exc: BaseException) -> str:
     return str(exc) or type(exc).__name__
 
 
+def _failed(exc: BaseException) -> str:
+    """(#1362) What a write that raised says: a late answer did not fail,
+    it has not answered yet, and the write goes on."""
+    if isinstance(exc, AnswerLate):
+        return f"sent, {_said(exc)}"
+    return f"failed: {_said(exc)}"
+
+
 def hold_setup(config: dict) -> Optional[tuple]:
     """``(select entity, hold option)`` when both are set, else None. The
     grid charge's own select is never the hold select: one entity, two
@@ -159,9 +167,20 @@ class SelectHold:
         self._sent_ok: set = set()
         #: (#1362) hold writes that raised in a row, when the last did, why
         self._hold_fails, self._hold_failed_at, self._hold_why = 0, None, ""
+        #: (#1362) the last hold write had no answer in time and went on
+        self._hold_late = False
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
+
+    def _own_write_out(self) -> bool:
+        """(#1362) A write SEM sent to the hold select or to the charge
+        source still waits for its answer. It was not cancelled and may
+        still land: until it answers, no read is taken as its result, no
+        record is dropped and no other write goes to either select."""
+        return any(write_out(self.hass, e) for e in (
+            (hold_setup(self.config) or ("",))[0],
+            (guard_setup(self.config) or ("",))[0]) if e)
 
     def refused_text(self, entity: str) -> str:
         """(#1427) What a hold refused lately says — the hold's own error
@@ -188,6 +207,9 @@ class SelectHold:
         self._for_charge = False
         self._away_since = None
         self._hold_fails = 0                    # (#1362)
+        # (#1362, review 2) a late hold write still out stays SEM's: a
+        # release in between must not lose it before it lands
+        self._hold_late = self._hold_late and self._own_write_out()
 
     @staticmethod
     def _day() -> str:
@@ -258,6 +280,10 @@ class SelectHold:
             return "no hold select set"
         entity, option = chosen
         self._for_charge = for_charge
+        if self._own_write_out():
+            # (#1362) a write of SEM's has had no answer yet: what the
+            # selects show says nothing about it, so nothing is decided
+            return SETTLING
         await self._read_refusal(entity)
         if self.refused:
             await self._release(entity, option, urgent=True)
@@ -288,6 +314,11 @@ class SelectHold:
                     await self._release(entity, option, urgent=True)
                 return self._fail(blocked)
         if state == wanted:
+            if self._hold_late and not self._writes:
+                # (#1362) the hold write that had no answer in time landed:
+                # it is SEM's write, with its time, like one answered at once
+                self._writes, self._wrote_at = 1, self._hold_failed_at
+                self._hold_fails, self._hold_late = 0, False
             # (#1377) seen once a read SHOW_WITHIN_S after the write still
             # shows it: a cloud select shows a write at once, before a poll
             if self._writes and self._since_write() >= self.SHOW_WITHIN_S:
@@ -447,11 +478,16 @@ class SelectHold:
             # SEM's name, so a write that lands late is still put back.
             self._hold_fails += 1
             self._hold_failed_at = time.monotonic()
-            self._hold_why = self._fail(f"write failed: {_said(exc)} — SEM "
+            # (#1362) a late answer: the write goes on and may land, so the
+            # hold may be in force (the unload hands it back)
+            self._hold_late = isinstance(exc, AnswerLate)
+            if self._hold_late:
+                self.active = True
+            self._hold_why = self._fail(f"write {_failed(exc)} — SEM "
                                         "tries again")
             await self.record.count_write(entity, self._day())
             return self._hold_why
-        self._hold_fails = 0
+        self._hold_fails, self._hold_late = 0, False
         self._writes += 1
         self._discharging_since = None
         self.active = True
@@ -501,9 +537,12 @@ class SelectHold:
         try:
             await self._select(src, target)
         except Exception as exc:  # noqa: BLE001
-            if read_select(self.hass, src)[0] != target:
+            # (#1362) a write still out may land: SEM's name stays on it,
+            # so it is put back after
+            if (not write_out(self.hass, src)
+                    and read_select(self.hass, src)[0] != target):
                 await self.record.left(src, self._battery())
-            return f"{src}: write failed: {exc} — the battery is not held"
+            return f"{src}: write {_failed(exc)} — the battery is not held"
         _LOGGER.info("Battery: %s set to '%s' for the hold, so the inverter "
                      "takes no grid charge; it goes back to '%s' after (#1362)",
                      src, target, state)
@@ -544,6 +583,8 @@ class SelectHold:
                 return
             src = g[0]
             chosen = hold_setup(self.config)
+            if self._own_write_out():
+                return                          # put back once it answers
             if not for_charge and chosen is not None:
                 if await self.record.others(chosen[0], ""):
                     # the mode is not back: a pack holds it, or its put-back
@@ -603,6 +644,10 @@ class SelectHold:
             self.active = False
             self._back.pop(entity, None)
             return None
+        if self._own_write_out():
+            # (#1362) a hold or put-back of SEM's has had no answer yet and
+            # may still land: nothing is read, sent or dropped until it has
+            return SETTLING
         # (#1362) a put-back gives the battery back to the house: the day's
         # write limit never holds it back, only the writes that take it away.
         # One that went out is followed to its end, with no new wait.
@@ -729,7 +774,7 @@ class SelectHold:
         try:
             await self._select(entity, prior)
         except Exception as exc:  # noqa: BLE001 — tried again after the wait
-            back.failed = f"put back failed: {_said(exc)} — SEM tries again"
+            back.failed = f"put back {_failed(exc)} — SEM tries again"
             return back.failed
         back.failed, back.taken = None, back.taken + 1
         self._sent_ok.add(entity)
@@ -747,6 +792,8 @@ class SelectHold:
         if self._adopted or chosen is None:
             return
         entity, option = chosen
+        if self._own_write_out():
+            return                  # (#1362) a write of the last lifetime
         if not await self.record.running(entity, self._battery()):
             self._adopted = True
             await self._unguard()               # (#1362) no hold, no guard

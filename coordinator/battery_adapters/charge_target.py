@@ -52,6 +52,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
+from ...utils.answered_call import async_call_answered
 from ...utils.log_gate import log_on_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -422,13 +423,13 @@ class ChargeTargetHold:
         t.tried_at = self._clock()
         try:
             # blocking: a refusal must reach SEM, not only HA's log — and
-            # bounded, so a device that never answers cannot hold the cycle
-            async with asyncio.timeout(self.SEND_TIMEOUT_S):
-                await self._hass.services.async_call(
-                    "number", "set_value",
-                    {"entity_id": entity_id, "value": _wire(t.prior)},
-                    blocking=True,
-                )
+            # bounded, so a device that never answers cannot hold the cycle.
+            # (#1362) Only the wait is bounded: a wait cut short cancelled
+            # the put-back itself on a slow cloud or Modbus device.
+            await async_call_answered(
+                self._hass, "number", "set_value",
+                {"entity_id": entity_id, "value": _wire(t.prior)},
+                timeout_s=self.SEND_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001 — tried again, never fatal
             self._say(entity_id, logging.WARNING,
                       "Battery: putting %s back to %s failed (%s) — SEM "

@@ -120,6 +120,14 @@ async def async_release_batteries_on_unload(coordinator) -> dict:
         pass
     outcome: dict = {}
     adapters = getattr(coordinator, "_battery_adapters", {}) or {}
+    hass = getattr(coordinator, "hass", None)
+    if adapters and hass is not None and not was_observer:
+        # (#1362) a write of SEM's still out answers first: a hold that
+        # lands after the hand-back would stay, and a put-back sent while
+        # it is out is refused
+        from ...utils.answered_call import (
+            SLOW_ANSWER_TIMEOUT_S, async_settle_writes)
+        await async_settle_writes(hass, SLOW_ANSWER_TIMEOUT_S)
     for bid, adapter in adapters.items():
         # (#1178) a cycle still running may have left another battery as
         # this one's limit writer; the hand-back is every battery's own.

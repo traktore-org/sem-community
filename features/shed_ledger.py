@@ -232,12 +232,15 @@ class OrphanRecovery:
                     "a security device is never a load" if why == "security"
                     else "a charger owns it")
                 return
-            import asyncio
+            from ..utils.answered_call import AnotherWriteOut, async_call_answered
             try:
-                await asyncio.wait_for(self.hass.services.async_call(
-                    domain, service, dict(data), blocking=True), 10)
-            except asyncio.TimeoutError:
-                _LOGGER.warning("Restoring %s timed out", rec.get("entity"))
+                # (#1362) the wait is bounded, the write is not cancelled: a
+                # wait cut short killed a slow restore
+                await async_call_answered(
+                    self.hass, domain, service, dict(data), timeout_s=10)
+            except (TimeoutError, AnotherWriteOut) as exc:
+                _LOGGER.warning("Restoring %s timed out (%s)", rec.get("entity"),
+                                str(exc) or type(exc).__name__)
                 return
             _LOGGER.info("Restored %s from the shed ledger", rec.get("entity"))
         await self.ledger.async_drop(device_id)

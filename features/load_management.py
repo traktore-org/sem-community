@@ -2090,12 +2090,16 @@ class LoadManagementCoordinator:
         if self._observer_mode and device_id in self._recover_noted:
             return "held"     # said once already; nothing written, record kept
         self._recover_noted.add(device_id)
+        from ..utils.answered_call import AnotherWriteOut
         try:
-            sent = await asyncio.wait_for(
-                self._send(device_id, *call), self._WRITE_TIMEOUT_S)
-        except asyncio.TimeoutError:
-            _LOGGER.warning("Restoring %s timed out — one hung device must "
-                            "not hold the rest", rec.get("entity"))
+            # (#1362) the wait is bounded, the write is not cancelled: a
+            # wait cut short killed a slow restore
+            sent = await self._send(device_id, *call,
+                                    answer_s=self._WRITE_TIMEOUT_S)
+        except (TimeoutError, AnotherWriteOut) as exc:
+            _LOGGER.warning("Restoring %s timed out (%s) — one hung device "
+                            "must not hold the rest", rec.get("entity"),
+                            str(exc) or type(exc).__name__)
             return "held"
         if not sent:
             return "held"     # observer mode: nothing written, record kept
@@ -2427,11 +2431,13 @@ class LoadManagementCoordinator:
             return False
 
     async def _send(self, device_id: str, domain: str, service: str,
-                    data: dict) -> bool:
+                    data: dict, answer_s: Optional[float] = None) -> bool:
         """(#1335) THE one place the load manager writes to a load (peak-only
         and unregistered loads; surplus loads are the load engine's, #649).
         Observer mode withholds the write here, for every caller —
-        the peak shed, the phase guard, a restore. True = it went out."""
+        the peak shed, the phase guard, a restore. True = it went out.
+        (#1362) ``answer_s``: wait that long for the answer and no longer;
+        the write itself goes on (``utils.answered_call``)."""
         # (#1443) A security device is never a load: a camera, an alarm panel,
         # a siren or a lock answers to nobody here — judged on the service
         # domain and on every entity the call names, by the one rule the
@@ -2451,6 +2457,12 @@ class LoadManagementCoordinator:
         # service is refused here, whichever caller got this far.
         if self._charger_fenced(device_id, domain, service, data):
             return False
+        if answer_s is not None:
+            # (#1362) the restore: a bounded wait that does not cancel
+            from ..utils.answered_call import async_call_answered
+            await async_call_answered(self.hass, domain, service, dict(data),
+                                      timeout_s=answer_s)
+            return True
         # OBSERVER-GATED: ``_withheld`` above returned for observer mode —
         # this is the seam, the same shape as ``send()``.
         await self.hass.services.async_call(domain, service, dict(data), blocking=True)

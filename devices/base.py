@@ -4768,7 +4768,12 @@ class CurrentControlDevice(ControllableDevice):
         # setup lock. The removal would simply never finish. A hand-back is
         # best-effort by nature; nothing here is worth blocking a removal.
         async def _bounded(coro):
-            return await asyncio.wait_for(coro, timeout=_RELEASE_TIMEOUT_S)
+            # (#1362) the WAIT is bounded, not the write: a wait cut short
+            # cancelled a slow cloud's hand-back, and the park record
+            # below was still cleared as paid
+            from ..utils.answered_call import async_await_answered
+            return await async_await_answered(
+                coro, _RELEASE_TIMEOUT_S, f"{self.name} hand-back")
 
         try:
             # (#940) The same ONE resolver ``start_session`` dispatches on —
