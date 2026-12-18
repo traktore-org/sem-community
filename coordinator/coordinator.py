@@ -1124,8 +1124,8 @@ def battery_soc_ready_for_plan(coordinator, power) -> bool:
     )
 
 
-#: (#1503) How long after a start the battery plan waits for the solar
-#: forecast to load: the wait an unseen battery gets
+#: (#1503) How long after a start a plan waits for the solar forecast to
+#: load: the wait an unseen battery gets
 #: (``battery_soc_ready_for_plan``).
 FORECAST_PLAN_WAIT_S: float = 600.0
 
@@ -1150,7 +1150,8 @@ def _forecast_planes(reader) -> tuple:
 
 
 def forecast_ready_for_plan(coordinator) -> bool:
-    """(#1503) May the battery plan be made on this cycle's solar forecast?
+    """(#1503) May a plan be made on this cycle's solar forecast? One rule
+    for the battery plan and the energy plan (the car and the loads).
 
     A forecast that has not loaded YET is not a day without sun. After a
     restart the forecast integration loads after SEM; a night plan made in
@@ -2147,6 +2148,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1503) True while the battery plan in force was made with no
         # solar forecast: it is made again as soon as one arrives.
         self._plan_made_without_forecast = False
+        # (#1503) True when a path owed the energy plan a rebuild while the
+        # forecast loaded: the plan tick makes it once the forecast reads.
+        self._replan_after_forecast = False
         self._session_data_per_charger: Dict[str, SessionData] = {}
         self._last_ev_connected = False
         self._last_ev_connected_per_charger: Dict[str, bool] = {}
@@ -10608,7 +10612,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     and isinstance(getattr(scheduler.decision, "day_deadline",
                                            None), datetime)):
                 scheduler.no_day_window(now, switched_off=True)
-                self._shadow_energy_plan(scheduler, energy, power)
+                # (#1503) Not on a forecast still loading after a start:
+                # the plan tick makes the plan again once it has loaded.
+                if forecast_ready_for_plan(self):
+                    self._shadow_energy_plan(scheduler, energy, power)
+                else:
+                    self._replan_after_forecast = True
         if not battery_soc_ready_for_plan(self, power):
             log_on_change(
                 _LOGGER, "scheduler:soc_wait", logging.DEBUG,
