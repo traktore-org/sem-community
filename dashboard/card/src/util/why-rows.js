@@ -160,7 +160,8 @@ export function commandLabel(cmd, t) {
     const [verb, ...rest] = String(cmd).split(' ');
     const value = rest.join(' ');
     if (verb === 'charge' && value) return value;
-    // (#1321) a battery limit is a plain fact: it stops powering the car; the watts are noise
+    // (#1321) a battery limit is a plain fact; the watts are noise. (#1510) Its words name no
+    // cause: the same limit holds the pack for a car, cheap grid hours or the peak limit
     if (verb === 'limit_discharge') return t('why_verb_limit_discharge') || 'limit discharge';
     const key = `why_verb_${verb}`;
     const word = t(key);

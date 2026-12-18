@@ -65,7 +65,7 @@ RESTING_VERBS = frozenset({"idle", "off", "normal", "release", "disable",
 
 #: (#1427) A battery asked to limit discharge that has no way to cap it: the
 #: decision is ``limit_discharge``, but SEM sends no limit. The row says
-#: that, so no screen reads "stops powering the car" for a pack that cannot.
+#: that, so no screen reads "discharge limited" for a pack that cannot.
 NO_LIMIT_VERB = "no_limit"
 #: …and the decision each such verb stands for, to compare a row with what
 #: the battery was decided to do now.
