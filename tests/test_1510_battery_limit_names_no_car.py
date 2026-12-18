@@ -46,9 +46,9 @@ TR = json.loads((ROOT / "dashboard" / "translations.json").read_text("utf-8"))
 CAR = {
     "en": r"\bcars?\b", "de": r"\bautos?\b", "cs": r"\baut(?:o|a|u|em|y)\b",
     "da": r"\bbil(?:en|er|erne)?\b", "es": r"\bcoches?\b",
-    "fi": r"\baut(?:o|on|oa|ot|oon|ojen)\b", "fr": r"\bvoitures?\b",
+    "fi": r"\baut(?:o|on|oa|ot|oon|ojen|olle|olla|osta|ossa)\b", "fr": r"\bvoitures?\b",
     "hu": r"\bautó\w*", "it": r"\bauto\b", "nl": r"\bauto(?:'s)?\b",
-    "no": r"\bbil(?:en|er|ene)?\b", "pl": r"samoch\w*|\bauto\b",
+    "no": r"\bbil(?:en|er|ene)?\b", "pl": r"samoch\w*|\baut(?:o|a|u|em)\b",
     "pt": r"\bcarros?\b", "ro": r"\bmașin\w*", "sv": r"\bbil(?:en|ar|arna)?\b",
     "zh": r"车",
 }
@@ -169,3 +169,27 @@ def test_the_card_loader_ships_the_new_english_words():
     loader = (ROOT / "dashboard" / "card" / "sem-localize.js").read_text("utf-8")
     assert "powering the car" not in loader
     assert '"why_verb_limit_discharge":"discharge limited"' in loader
+
+
+#: (#1510) the battery sentence a home with no charger gets (Now, Plan)
+NO_CHARGER = ("next_batt_holds_house_plain", "next_batt_need_plain",
+              "next_why_batt_floor_plain")
+
+
+@pytest.mark.parametrize("lang", sorted(TR))
+def test_the_no_charger_battery_words_name_no_car(lang):
+    for key in NO_CHARGER:
+        text = TR[lang].get(key)
+        assert text, f"{lang} has no {key}"
+        assert not _names_car(lang, text), f"{lang} {key}: {text!r}"
+        if lang != "en":
+            assert text != TR["en"][key], f"{lang} {key} is English"
+    # the twin with a charger keeps its car
+    for key in ("next_batt_holds_house", "next_batt_need_above", "next_why_batt_floor"):
+        assert _names_car(lang, TR[lang][key]), f"{lang} {key}"
+
+
+def test_the_bundle_picks_the_no_charger_words():
+    bundle = (ROOT / "dashboard" / "card" / "dist" / "sem-cards.js").read_text("utf-8")
+    for key in NO_CHARGER:
+        assert key in bundle, key

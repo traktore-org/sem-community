@@ -738,7 +738,8 @@ class SEMNextNowCard extends SEMNextBase {
                 : (batt !== null && batt > 50 ? this._t('next_why_batt_charging') : this._t('next_why_batt_rest'));
             const parts = [];
             if (holding) { const bl = this._batteryLine(); if (bl) parts.push(bl); }
-            else if (floor !== null && soc < floor) parts.push(this._tf('next_why_batt_floor', { soc: Math.round(soc), floor: Math.round(floor) }));
+            // (#1510) "No car assist" only where a charger is: a home without one has no car to help
+            else if (floor !== null && soc < floor) parts.push(this._tf(this._chargers.length ? 'next_why_batt_floor' : 'next_why_batt_floor_plain', { soc: Math.round(soc), floor: Math.round(floor) }));
             else if (prio !== null) parts.push(this._tf(soc >= prio ? 'next_why_batt_above_prio' : 'next_why_batt_below_prio', { soc: Math.round(soc), prio: Math.round(prio) }));
             else parts.push(this._tf('next_sub_battery_at', { soc: Math.round(soc) }));
             if (!holding && this._chargers.some((cid) => this._attrs('select.sem_charger_' + cid + '_charge_mode').battery_help === true) && !(floor !== null && soc < floor)) parts.push(this._t('next_why_batt_assist'));

@@ -37,3 +37,62 @@ for (const lang of Object.keys(CAR)) {
 test('the reporter\'s Swedish row reads the new words', () => {
     assert.equal(changeLabel(held, tOf('sv')), 'auto → urladdning begränsad');
 });
+
+// ── (#1510) the battery sentence on Now and Plan: a home with no charger has no car to help ──
+import { batteryFactsFrom, batterySentence, hasCharger } from '../src/util/next-battery-line.js';
+import { mount, S, text } from './card-harness.js';
+
+const en = tOf('en');
+const battStates = (phase, charger, soc = 30) => ({
+    'sensor.sem_battery_soc': S(soc),
+    'sensor.sem_battery_dynamic_floor_pct': S(50),
+    'sensor.sem_battery_spendable_kwh': S(2, { phase, overnight_need_kwh: phase === 'spending' ? 4 : undefined }),
+    ...(charger ? { 'sensor.sem_charger_keba_power': S(0, { unit_of_measurement: 'W' }) } : {}),
+    // a flow sensor is no charger
+    'sensor.sem_charger_flow_power': S(0),
+});
+
+test('hasCharger reads the charger power sensors, not the flow ones', () => {
+    assert.equal(hasCharger(battStates('spending', false)), false);
+    assert.equal(hasCharger(battStates('spending', true)), true);
+    assert.equal(hasCharger({}), false);
+});
+
+test('no charger: the battery sentence names no car; with one it still does', () => {
+    // 60 % is above tonight's 50 % floor: the car could use what is above it
+    for (const phase of ['spending', 'holding']) {
+        const none = batterySentence(battStates(phase, false, 60), en);
+        const one = batterySentence(battStates(phase, true, 60), en);
+        assert.ok(none, phase);
+        assert.doesNotMatch(none, CAR.en, `${phase}: ${none}`);
+        assert.equal(batteryFactsFrom(battStates(phase, false)).car, false);
+        if (phase === 'spending') {
+            assert.equal(none, 'Tonight needs 4.0 kWh.');
+            assert.match(one, CAR.en, 'twin: a home with a charger keeps the car');
+        }
+    }
+    // holding with no need: the house keeps the charge, and only the house
+    const held = { ...battStates('holding', false) };
+    held['sensor.sem_battery_spendable_kwh'] = S(2, { phase: 'holding' });
+    assert.equal(batterySentence(held, en), en('next_batt_holds_house_plain'));
+    held['sensor.sem_charger_keba_power'] = S(0);
+    assert.equal(batterySentence(held, en), en('next_batt_holds_house'));
+});
+
+test('Now card: under tonight\'s floor with no charger says no "car assist"', () => {
+    // the harness prints keys, not texts
+    const whyOf = (charger) => text(mount('sem-next-now-card', battStates('spending', charger))._why());
+    assert.match(whyOf(false), /next_why_batt_floor_plain/);
+    assert.match(whyOf(true), /next_why_batt_floor(?!_plain)/, 'twin: with a charger the line keeps the car');
+    assert.doesNotMatch(whyOf(true), /next_why_batt_floor_plain/);
+    assert.doesNotMatch(en('next_why_batt_floor_plain'), CAR.en);
+});
+
+test('every language has the car-free battery words, none English copies', () => {
+    for (const key of ['next_batt_holds_house_plain', 'next_batt_need_plain', 'next_why_batt_floor_plain']) {
+        for (const [lang, table] of Object.entries(tr)) {
+            assert.ok(table[key], `${lang} ${key}`);
+            if (lang !== 'en') assert.notEqual(table[key], tr.en[key], `${lang} ${key} is English`);
+        }
+    }
+});
