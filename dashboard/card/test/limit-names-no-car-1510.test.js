@@ -41,6 +41,7 @@ test('the reporter\'s Swedish row reads the new words', () => {
 // ── (#1510) the battery sentence on Now and Plan: a home with no charger has no car to help ──
 import { batteryFactsFrom, batterySentence, hasCharger } from '../src/util/next-battery-line.js';
 import { mount, S, text } from './card-harness.js';
+import { groups } from '../src/util/next-settings.js';
 
 const en = tOf('en');
 const battStates = (phase, charger, soc = 30) => ({
@@ -89,10 +90,31 @@ test('Now card: under tonight\'s floor with no charger says no "car assist"', ()
 });
 
 test('every language has the car-free battery words, none English copies', () => {
-    for (const key of ['next_batt_holds_house_plain', 'next_batt_need_plain', 'next_why_batt_floor_plain']) {
+    for (const key of ['next_batt_holds_house_plain', 'next_batt_need_plain', 'next_why_batt_floor_plain', 'next_batt_zones_plain']) {
         for (const [lang, table] of Object.entries(tr)) {
             assert.ok(table[key], `${lang} ${key}`);
             if (lang !== 'en') assert.notEqual(table[key], tr.en[key], `${lang} ${key} is English`);
         }
     }
+});
+
+test('Settings: the battery levels name the car help only where a charger is', () => {
+    const states = {
+        'sensor.sem_battery_soc': S(55),
+        'number.sem_battery_priority_soc': S(50, { min: 0, max: 100, step: 1 }),
+        'number.sem_battery_buffer_soc': S(20, { min: 0, max: 100, step: 1 }),
+        'number.sem_battery_auto_start_soc': S(30, { min: 0, max: 100, step: 1 }),
+    };
+    const words = (chargers) => {
+        const batt = groups(states, en, { chargers }).find((g) => g.key === 'battery');
+        return batt.sentence.map((p) => (typeof p === 'string' ? p : (p && p.value) || '')).join('');
+    };
+    const none = words([]);
+    assert.match(none, /^fill the battery first below 50 %\.\s*$/i);
+    assert.doesNotMatch(none, CAR.en, none);
+    assert.doesNotMatch(none, /20 %|30 %/, 'the car-help levels are not read back');
+    assert.match(words([{ cid: 'keba', name: 'Keba' }]), CAR.en, 'twin: with a charger the car help stays');
+    // no list handed in: the states decide
+    const fromStates = groups({ ...states, 'sensor.sem_charger_keba_power': S(0) }, en).find((g) => g.key === 'battery');
+    assert.match(fromStates.sentence.filter((p) => typeof p === 'string').join(''), CAR.en);
 });

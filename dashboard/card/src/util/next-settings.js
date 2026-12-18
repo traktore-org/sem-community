@@ -30,6 +30,7 @@ import { BATTERY_QUESTIONS, batteryLevels } from './battery-questions.js';
 import { fmtNum } from './next-number.js';
 import { capacityUnset } from './charger-questions.js';
 import { sibling } from './setup-checklist.js';
+import { hasCharger } from './next-battery-line.js';
 
 // (#528) option keys that reload the entry when written — a subset of
 // `__init__.py:_SET_OPTION_STRUCTURAL_KEYS` (tests/test_528).
@@ -904,9 +905,15 @@ export function groups(states, t, ctx = {}) {
         const lv = batteryLevels(states);
         const ro = (x) => (x === null ? null : { ro: true, value: Math.round(x) + ' %' });
         const lvSlots = { priority: ro(lv.priority), buffer: ro(lv.buffer), autostart: ro(lv.autostart) };
+        // (#1510) the buffer and auto-start levels say when the battery may help a car:
+        // a home with no charger reads only the first level
+        const anyCharger = Array.isArray(ctx.chargers) ? ctx.chargers.length > 0 : hasCharger(states);
+        const zones = anyCharger
+            ? (frag(t, 'next_batt_zones', lvSlots)
+                || frag(t, 'next_batt_zones_two', { priority: lvSlots.priority, buffer: lvSlots.buffer }))
+            : frag(t, 'next_batt_zones_plain', { priority: lvSlots.priority });
         const sentence = join(
-            clause([frag(t, 'next_batt_zones', lvSlots)
-                || frag(t, 'next_batt_zones_two', { priority: lvSlots.priority, buffer: lvSlots.buffer })], ', ', '. '),
+            clause([zones], ', ', '. '),
             [{ kind: 'action', action: 'open_battery', labelKey: 'next_bq_levels_open', nav: true }],
             // (#1321) the switch reads as a full sentence, never "...will refill: on."
             spendSentence(switchSlot(states, 'switch.sem_forecast_spending_enabled')),

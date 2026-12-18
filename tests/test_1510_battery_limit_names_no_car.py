@@ -173,7 +173,7 @@ def test_the_card_loader_ships_the_new_english_words():
 
 #: (#1510) the battery sentence a home with no charger gets (Now, Plan)
 NO_CHARGER = ("next_batt_holds_house_plain", "next_batt_need_plain",
-              "next_why_batt_floor_plain")
+              "next_why_batt_floor_plain", "next_batt_zones_plain")
 
 
 @pytest.mark.parametrize("lang", sorted(TR))
@@ -185,7 +185,8 @@ def test_the_no_charger_battery_words_name_no_car(lang):
         if lang != "en":
             assert text != TR["en"][key], f"{lang} {key} is English"
     # the twin with a charger keeps its car
-    for key in ("next_batt_holds_house", "next_batt_need_above", "next_why_batt_floor"):
+    for key in ("next_batt_holds_house", "next_batt_need_above", "next_why_batt_floor",
+                "next_batt_zones_two"):
         assert _names_car(lang, TR[lang][key]), f"{lang} {key}"
 
 
