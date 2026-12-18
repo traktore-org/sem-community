@@ -719,6 +719,10 @@ CO2_KG_PER_TREE_PER_YEAR = 22  # EPA estimate
 #: price was known, and that price × those hours. Pruned with the cost rows.
 PRICE_HOURS = "price_hours"
 PRICE_X_HOURS = "price_x_hours"
+#: (#1508) Cost-row category: the hours SEM booked in the period — the time
+#: its kWh rows cover. A month's kWh over these hours is its average power;
+#: over the days since the 1st it reads low on a month SEM began late.
+SEEN_HOURS = "seen_hours"
 
 
 def _kept_period_row(row) -> bool:
@@ -1413,6 +1417,9 @@ class EnergyCalculator:
 
         # Check for day/month/year rollover and reset accumulators
         self._check_rollover(today, month_key, year_key)
+        # (#1508) the time this cycle books, beside the kWh it books: the
+        # span a period's rows cover is these hours, not the calendar's
+        self._accumulate_cost(SEEN_HOURS, today, month_key, year_key, interval_hours)
 
         # (#628) This cycle's counter-backing starts empty — each reconciler
         # below records its own category only when it actually read a COMPLETE
@@ -1716,6 +1723,7 @@ class EnergyCalculator:
         self._settle_meter_gaps(today, month_key, year_key, now)
         energy.daily_home = self._get_daily("home", today)
         energy.monthly_home = self._get_monthly("home", month_key)
+        energy.monthly_hours = self._get_monthly_cost(SEEN_HOURS, month_key)   # (#1508)
         energy.yearly_home = self._get_yearly("home", year_key)
         # (#825) The HA-comparable twin travels WITH home, on every
         # path that publishes it — a row assembled in two places is a
@@ -1793,6 +1801,7 @@ class EnergyCalculator:
         energy.lifetime_solar = self._get_lifetime("solar")  # #573
         energy.daily_home = self._get_daily("home", today)
         energy.monthly_home = self._get_monthly("home", month_key)
+        energy.monthly_hours = self._get_monthly_cost(SEEN_HOURS, month_key)   # (#1508)
         energy.yearly_home = self._get_yearly("home", year_key)
         # (#825) The HA-comparable twin travels WITH home, on every
         # path that publishes it — a row assembled in two places is a
@@ -7132,6 +7141,21 @@ class EnergyCalculator:
             for key in cost_yearly_remove:
                 del self._yearly_cost_accumulators[key]
 
+    def _seed_month_hours(self) -> None:
+        """(#1508) A store from before the hours were counted: this month's
+        rows began at a time nobody kept. They are taken to cover the time
+        since the 1st — what every reader assumed until then — so the month
+        reads as it did; the next month counts its own hours."""
+        now = dt_util.now()
+        month_key = self._month_key(now.date())
+        key = f"{SEEN_HOURS}_{month_key}"
+        if key in self._monthly_cost_accumulators or not any(
+                k.endswith(f"_{month_key}") for k in self._monthly_accumulators):
+            return
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        self._monthly_cost_accumulators[key] = max(0.0, (
+            dt_util.as_utc(now) - dt_util.as_utc(start)).total_seconds() / 3600.0)
+
     def get_state(self) -> Dict[str, Any]:
         """Get calculator state for persistence."""
         return {
@@ -7330,6 +7354,7 @@ class EnergyCalculator:
             self._daily_cost_accumulators = state.get("daily_cost_accumulators", {})
             self._monthly_cost_accumulators = state.get("monthly_cost_accumulators", {})
             self._yearly_cost_accumulators = state.get("yearly_cost_accumulators", {})
+            self._seed_month_hours()   # (#1508)
             self._yearly_seeded = state.get("yearly_seeded", False)
             self._yearly_cost_seeded = state.get("yearly_cost_seeded", False)
             self._sale_history_read = state.get("sale_history_read") is True

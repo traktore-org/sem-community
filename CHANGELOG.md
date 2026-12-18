@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **After a restart, the car and load plan waits for the solar forecast too** (#1503). Before, it could plan grid charging without it.
 - 🐛 **After a restart, SEM uses the same solar forecast every time** (#1507). Before, it kept whichever forecast loaded first.
 - 🐛 **A forecast source name SEM does not know no longer logs a line on every update** (#1507).
+- 🐛 **In its first days, SEM no longer plans with far too little house use** (#1508). It divided by the date, not the hours it saw.
 
 # [2.4.0-beta.12] — 15.12.2026
 

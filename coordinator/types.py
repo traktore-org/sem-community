@@ -507,6 +507,11 @@ class PowerFlows:
     solar_per_string_held: "Dict[str, float]" = field(default_factory=dict)
 
 
+#: (#1508) The fewest booked hours a month's average power is read from: one
+#: day, so the average holds a night and a day.
+MIN_MONTH_HOURS = 24.0
+
+
 @dataclass
 class EnergyTotals:
     """Daily/monthly energy totals.
@@ -591,6 +596,9 @@ class EnergyTotals:
     # Monthly totals (kWh)
     monthly_solar: float = 0.0
     monthly_home: float = 0.0
+    # (#1508) the hours SEM booked this month: the time the monthly rows
+    # cover. 0 = unknown; a month SEM began late covers less than its days.
+    monthly_hours: float = 0.0
     monthly_grid_import: float = 0.0
     monthly_grid_export: float = 0.0
     monthly_battery_charge: float = 0.0
