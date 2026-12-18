@@ -42,16 +42,20 @@ from .test_970_keep_for_the_peak import _view
 ROOT = Path(__file__).resolve().parents[1]
 TR = json.loads((ROOT / "dashboard" / "translations.json").read_text("utf-8"))
 
-#: Each language's word for "car", with its usual endings.
+#: Each language's word for "car", with its usual endings and compounds
+#: (electric car, vehicle). "EV" is checked in every language, below.
 CAR = {
-    "en": r"\bcars?\b", "de": r"\bautos?\b", "cs": r"\baut(?:o|a|u|em|y)\b",
-    "da": r"\bbil(?:en|er|erne)?\b", "es": r"\bcoches?\b",
-    "fi": r"\baut(?:o|on|oa|ot|oon|ojen|olle|olla|osta|ossa)\b", "fr": r"\bvoitures?\b",
-    "hu": r"\bautó\w*", "it": r"\bauto\b", "nl": r"\bauto(?:'s)?\b",
-    "no": r"\bbil(?:en|er|ene)?\b", "pl": r"samoch\w*|\baut(?:o|a|u|em)\b",
-    "pt": r"\bcarros?\b", "ro": r"\bmașin\w*", "sv": r"\bbil(?:en|ar|arna)?\b",
-    "zh": r"车",
+    "en": r"\bcars?\b|\bvehicles?\b", "de": r"\b\w*autos?\b|fahrzeug\w*",
+    "cs": r"\b\w*aut(?:o|a|u|em|y)\b|vozidl\w*", "da": r"\b(?:el)?bil(?:en|ens|er|erne)?\b",
+    "es": r"\bcoches?\b|veh[ií]culo\w*", "fi": r"\b\w*aut(?:o|on|oa|ot|oon|ojen|olle|olla|osta|ossa)\b",
+    "fr": r"\bvoitures?\b|v[ée]hicule\w*", "hu": r"\b\w*autó\w*|jármű\w*",
+    "it": r"\b\w*auto\b|veicol\w*", "nl": r"\b\w*auto(?:'s)?\b|voertuig\w*",
+    "no": r"\b(?:el)?bil(?:en|ens|er|ene)?\b", "pl": r"samoch\w*|\baut(?:o|a|u|em)\b|pojazd\w*",
+    "pt": r"\bcarros?\b|ve[ií]culo\w*", "ro": r"\bmașin\w*|vehicul\w*",
+    "sv": r"\b(?:el)?bil(?:en|ens|ar|arna)?\b|fordon\w*", "zh": r"车",
 }
+#: "EV" (and Finnish "EV:lle") in any language; upper case only.
+EV = r"\bEVs?\b|\bEV:"
 
 #: The words a limit shows on every screen, whatever its cause.
 SHARED = ("why_verb_limit_discharge", "next_act_limit_discharge",
@@ -60,7 +64,8 @@ SHARED = ("why_verb_limit_discharge", "next_act_limit_discharge",
 
 
 def _names_car(lang: str, text: str) -> bool:
-    return bool(re.search(CAR[lang], str(text), re.IGNORECASE))
+    return bool(re.search(CAR[lang], str(text), re.IGNORECASE)
+                or re.search(EV, str(text)))
 
 
 def test_every_language_has_its_car_word():
@@ -173,7 +178,10 @@ def test_the_card_loader_ships_the_new_english_words():
 
 #: (#1510) the battery sentence a home with no charger gets (Now, Plan)
 NO_CHARGER = ("next_batt_holds_house_plain", "next_batt_need_plain",
-              "next_why_batt_floor_plain", "next_batt_zones_plain")
+              "next_why_batt_floor_plain", "next_batt_zones_plain",
+              # the Devices battery panel
+              "bq_buffer_plain", "bq_assist_max_plain", "bq_solar_gate_plain",
+              "bq_priority_sub_plain")
 
 
 @pytest.mark.parametrize("lang", sorted(TR))
@@ -186,7 +194,8 @@ def test_the_no_charger_battery_words_name_no_car(lang):
             assert text != TR["en"][key], f"{lang} {key} is English"
     # the twin with a charger keeps its car
     for key in ("next_batt_holds_house", "next_batt_need_above", "next_why_batt_floor",
-                "next_batt_zones_two"):
+                "next_batt_zones_two", "bq_buffer", "bq_assist_max", "bq_solar_gate",
+                "bq_priority_sub"):
         assert _names_car(lang, TR[lang][key]), f"{lang} {key}"
 
 

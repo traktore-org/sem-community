@@ -443,7 +443,9 @@ const DEV = { ...BASE,
     'number.sem_battery_priority_soc': numE(30, 0, 100, 1, '%'), 'number.sem_battery_buffer_soc': numE(70, 0, 100, 1, '%'),
     'number.sem_battery_auto_start_soc': numE(85, 0, 100, 1, '%'), 'switch.sem_battery_may_assist_ev': S('on'),
     'number.sem_battery_assist_max_power': numE(3000, 0, 10000, 100, 'W'), 'number.sem_battery_assist_min_surplus': numE(500, 0, 5000, 50, 'W'),
-    'select.sem_battery_mode': S('auto', { options: ['auto', 'off'] }) };
+    'select.sem_battery_mode': S('auto', { options: ['auto', 'off'] }),
+    // (#1510) a home with a charger: the car-help rows show only there
+    'sensor.sem_charger_keba_power': S(0) };
 test('Devices: the battery levels are rows; a tap opens a number dialog that writes the entity', () => {
     const calls = [];
     const el = mk('sem-next-devices-card', DEV, { callService: async (d, s, data) => { calls.push([d, s, data]); } });

@@ -124,17 +124,21 @@ export function batteryBody(card, row) {
                 unit: a.unit_of_measurement || '', onCommit: (x) => card._setNumber(id, x) }) });
     };
     const levelRows = [];
-    if (card._has(ids.priority)) levelRows.push(numRow({ key: 'bq_priority', sub: 'bq_priority_sub' }, ids.priority, Math.round(num(ids.priority)) + ' %'));
+    // (#1510) a home with no charger has no car to help: the buffer, the most and the sun
+    // gate still pace the battery's help for loads, so they stay, named for the devices;
+    // auto-start is the car's alone (decide.py `soc_zone`), so it goes
+    const car = (card._chargers || []).length > 0;
+    if (card._has(ids.priority)) levelRows.push(numRow({ key: 'bq_priority', sub: car ? 'bq_priority_sub' : 'bq_priority_sub_plain' }, ids.priority, Math.round(num(ids.priority)) + ' %'));
     // (#1381) whether the battery helps a car is each charger's own switch;
     // these levels say how, for every charger that allows it
     // (#1354) the help starts at the buffer and is full from auto-start
     // (coordinator/decide.py `soc_zone`, flow_calculator.py `battery_assist_potential_w`)
     {
-        levelRows.push(html`<p class="sub2 helpnote">${t('next_batt_help_used_when')}</p>`);
-        if (card._has(ids.buffer)) levelRows.push(numRow({ key: 'bq_buffer', sub: 'bq_buffer_sub' }, ids.buffer, Math.round(num(ids.buffer)) + ' %'));
-        if (card._has(ids.auto)) levelRows.push(numRow({ key: 'bq_autostart', sub: 'bq_autostart_sub' }, ids.auto, Math.round(num(ids.auto)) + ' %'));
-        if (maxId) levelRows.push(numRow(Q.assist_max, maxId, card._kw(num(maxId))));
-        if (gateId) levelRows.push(numRow(Q.solar_gate, gateId, card._power(num(gateId))));
+        if (car) levelRows.push(html`<p class="sub2 helpnote">${t('next_batt_help_used_when')}</p>`);
+        if (card._has(ids.buffer)) levelRows.push(numRow({ key: car ? 'bq_buffer' : 'bq_buffer_plain', sub: 'bq_buffer_sub' }, ids.buffer, Math.round(num(ids.buffer)) + ' %'));
+        if (car && card._has(ids.auto)) levelRows.push(numRow({ key: 'bq_autostart', sub: 'bq_autostart_sub' }, ids.auto, Math.round(num(ids.auto)) + ' %'));
+        if (maxId) levelRows.push(numRow(car ? Q.assist_max : { ...Q.assist_max, key: 'bq_assist_max_plain' }, maxId, card._kw(num(maxId))));
+        if (gateId) levelRows.push(numRow(car ? Q.solar_gate : { ...Q.solar_gate, key: 'bq_solar_gate_plain' }, gateId, card._power(num(gateId))));
     }
 
     // ── rows ──
