@@ -18,10 +18,13 @@ import ast
 import inspect
 import pathlib
 from datetime import date, datetime, timedelta, timezone
+from dataclasses import asdict
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
+from zoneinfo import ZoneInfo
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.solar_energy_management.analytics.consumption_predictor import (
     ConsumptionPredictor,
@@ -41,6 +44,7 @@ from custom_components.solar_energy_management.coordinator.types import (
     EnergyTotals,
     PowerReadings,
 )
+from custom_components.solar_energy_management.utils.time_manager import TimeManager
 
 PKG = pathlib.Path(ec.__file__).resolve().parents[1]
 DEFAULT_W = 18.0 / 24.0 * 1000.0   # the config estimate: 18 kWh a day
@@ -58,7 +62,8 @@ def _night_w(host, energy):
 
 
 def _calculator():
-    return ec.EnergyCalculator({"update_interval": 10}, MagicMock())
+    """A calculator on a real time manager (its state must save as JSON)."""
+    return _MeteredHome(metered=False).calc
 
 
 def _run(calc, freezer, start, hours, step_s=110, home_w=2000.0):
@@ -163,7 +168,7 @@ def test_the_hours_survive_a_restart(freezer):
     calc = _calculator()
     start = datetime(2026, 12, 17, 7, 0, tzinfo=timezone.utc)
     _run(calc, freezer, start, 25)
-    saved = calc.get_state()
+    saved = _through_the_store(calc.get_state())
     again = _calculator()
     again.restore_state(saved)
     hours = again._monthly_cost_accumulators[f"{ec.SEEN_HOURS}_2026_12"]
@@ -206,6 +211,45 @@ def test_a_store_with_the_hours_or_without_the_month_is_left_alone(freezer):
     assert f"{ec.SEEN_HOURS}_2026_12" not in other._monthly_cost_accumulators
 
 
+@pytest.fixture
+def zurich():
+    dt_util.set_default_time_zone(ZoneInfo("Europe/Zurich"))
+    yield ZoneInfo("Europe/Zurich")
+    dt_util.set_default_time_zone(timezone.utc)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("now, hours", [
+    # March: the clocks go forward an hour on the 29th
+    ((2026, 3, 31, 12, 0), 30 * 24 + 12 - 1),
+    # October: back an hour on the 25th
+    ((2026, 10, 31, 12, 0), 30 * 24 + 12 + 1),
+    ((2026, 12, 18, 12, 0), 17 * 24 + 12),
+])
+def test_the_seed_counts_real_hours_in_the_homes_zone(freezer, zurich, now, hours):
+    freezer.move_to(datetime(*now, tzinfo=zurich))
+    mk = f"{now[0]}_{now[1]}"
+    calc = _calculator()
+    calc.restore_state({"monthly_accumulators": {f"home_{mk}": 100.0}})
+    assert calc._monthly_cost_accumulators[f"{ec.SEEN_HOURS}_{mk}"] == pytest.approx(hours)
+
+
+@pytest.mark.unit
+def test_the_hours_are_never_counted_as_money(freezer):
+    freezer.move_to(datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
+    def _costs(with_hours):
+        calc = ec.EnergyCalculator({"update_interval": 10, "tariff_mode": "dynamic"},
+                                   MagicMock())
+        today = date(2026, 12, 18)
+        calc._accumulate_cost("cost_import", today, "2026_12", "2026", 4.0)
+        calc._accumulate_cost("cost_export", today, "2026_12", "2026", 1.0)
+        if with_hours:
+            calc._accumulate_cost(ec.SEEN_HOURS, today, "2026_12", "2026", 400.0)
+        return asdict(calc.calculate_costs(EnergyTotals(
+            daily_grid_import=10.0, monthly_grid_import=10.0, yearly_grid_import=10.0)))
+    assert _costs(True) == _costs(False)
+
+
 @pytest.mark.unit
 def test_every_totals_path_carries_the_hours():
     # the gap path returns stored totals: they must carry the hours too
@@ -215,6 +259,130 @@ def test_every_totals_path_carries_the_hours():
     calc._monthly_cost_accumulators[f"{ec.SEEN_HOURS}_2026_12"] = 25.0
     energy = calc._build_current_totals(today, "2026_12", "2026")
     assert energy.monthly_home == 51.73 and energy.monthly_hours == 25.0
+
+
+# --------------------------------------------------------------------------
+# A home row the meters back covers the time SEM did not see (review)
+# --------------------------------------------------------------------------
+
+IMPORT = "sensor.p1_import"
+HOUSE_W = 2000.0
+
+
+class _MeteredHome:
+    """A battery-less, sun-less house on a grid import counter: from its
+    second day the home row is the counters' balance (#628)."""
+
+    def __init__(self, metered=True):
+        self.values = {IMPORT: 1000.0}
+        hass = Mock()
+        hass.data = {}
+        hass.config = Mock()
+        hass.config.config_dir = "/config"
+        hass.states.get = self._get
+        self.hass = hass
+        self.metered = metered
+        self.calc = self._calc()
+
+    def _get(self, eid):
+        if eid not in self.values:
+            return None
+        return SimpleNamespace(state=str(self.values[eid]),
+                               attributes={"unit_of_measurement": "kWh"})
+
+    def _calc(self):
+        calc = ec.EnergyCalculator({"update_interval": 10}, TimeManager(self.hass))
+        if self.metered:
+            calc.configure_solar_counters(self.hass, [], True)
+            calc.configure_meter_counters(self.hass, {"grid_import": [IMPORT]}, True)
+        return calc
+
+    def run(self, freezer, t, seconds, step=10):
+        energy = None
+        end = t + timedelta(seconds=seconds)
+        while t < end:
+            freezer.move_to(t)
+            energy = self.calc.calculate_energy(PowerReadings(
+                home_consumption_power=HOUSE_W, grid_import_power=HOUSE_W))
+            t += timedelta(seconds=step)
+            self.values[IMPORT] += HOUSE_W * step / 3600 / 1000
+        return energy, t
+
+    def outage(self, seconds):
+        # SEM sees nothing; the house draws and the meter counts on
+        self.values[IMPORT] += HOUSE_W * seconds / 3600 / 1000
+
+
+def _through_the_store(state):
+    """The real save and load path, and JSON between them."""
+    import json
+    from custom_components.solar_energy_management.coordinator import storage
+    store = SimpleNamespace(_daily_data={}, _energy_data={})
+    storage.SEMStorage.import_energy_calculator_state(store, state)
+    store._daily_data = json.loads(json.dumps(store._daily_data))
+    store._energy_data = json.loads(json.dumps(store._energy_data))
+    return storage.SEMStorage.export_energy_calculator_state(store)
+
+
+def _avg_w(energy):
+    return energy.monthly_home / energy.monthly_hours * 1000.0
+
+
+@pytest.mark.unit
+def test_an_outage_the_meter_counted_is_in_the_hours_too(freezer):
+    home = _MeteredHome()
+    t0 = datetime(2026, 12, 17, 7, 0, tzinfo=timezone.utc)
+    energy, t = home.run(freezer, t0, 30 * 3600)
+    assert "home" in home.calc._counter_backed
+    assert _avg_w(energy) == pytest.approx(HOUSE_W, rel=0.01)
+    home.outage(6 * 3600)          # the 18th, 13:00 to 19:00
+    energy, t = home.run(freezer, t + timedelta(hours=6), 600)
+    # the row took the meter's 12 kWh; the hours take the 6 hours with them
+    assert energy.monthly_home == pytest.approx(72.3, abs=0.2)
+    assert energy.monthly_hours == pytest.approx(36.2, abs=0.1)
+    assert _avg_w(energy) == pytest.approx(HOUSE_W, rel=0.01)
+    assert _night_w(_host(), energy) == pytest.approx(HOUSE_W, rel=0.01)
+
+
+@pytest.mark.unit
+def test_a_restart_the_meter_counted_is_in_the_hours_too(freezer):
+    home = _MeteredHome()
+    t0 = datetime(2026, 12, 17, 7, 0, tzinfo=timezone.utc)
+    _, t = home.run(freezer, t0, 30 * 3600)
+    saved = _through_the_store(home.calc.get_state())
+    home.outage(3 * 3600)          # HA restarts for 3 hours
+    home.calc = home._calc()
+    home.calc.restore_state(saved)
+    assert home.calc._day_began["day"] == "2026-12-18"
+    energy, _ = home.run(freezer, t + timedelta(hours=3), 600)
+    assert "home" in home.calc._counter_backed
+    assert energy.monthly_hours == pytest.approx(33.2, abs=0.1)
+    assert _avg_w(energy) == pytest.approx(HOUSE_W, rel=0.01)
+
+
+@pytest.mark.unit
+def test_a_row_the_integrator_keeps_counts_only_the_booked_hours(freezer):
+    # no counter: the outage's kWh are not in the row, so neither are its hours
+    home = _MeteredHome(metered=False)
+    t0 = datetime(2026, 12, 17, 7, 0, tzinfo=timezone.utc)
+    _, t = home.run(freezer, t0, 30 * 3600)
+    energy, _ = home.run(freezer, t + timedelta(hours=6), 600)
+    assert "home" not in home.calc._counter_backed
+    assert energy.monthly_hours == pytest.approx(30.17, abs=0.05)
+    assert _avg_w(energy) == pytest.approx(HOUSE_W, rel=0.01)
+
+
+@pytest.mark.unit
+def test_the_day_start_survives_only_whole(freezer):
+    freezer.move_to(datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
+    for bad in (None, "x", {"day": "2026-12-18"}, {"day": 1, "at": 5.0},
+                {"day": "2026-12-18", "at": float("nan")}):
+        calc = _calculator()
+        calc.restore_state({"day_began": bad, "monthly_accumulators": {}})
+        assert calc._day_began == {}
+    calc = _calculator()
+    calc.restore_state({"day_began": {"day": "2026-12-18", "at": 1.5e9}})
+    assert calc._day_began == {"day": "2026-12-18", "at": 1.5e9}
 
 
 # --------------------------------------------------------------------------
@@ -260,32 +428,50 @@ def test_the_cycle_hands_the_hours_to_the_pv_analyzer():
 # Guard: no reader divides by the day of the month
 # --------------------------------------------------------------------------
 
+def _day_divisions(tree):
+    """Divisions whose divisor reads a day of the month or year, or a count
+    of calendar days: ``x / now.day``, ``x / max(1, day)``,
+    ``x / (now - start).days``, ``x / t.tm_yday``."""
+    def _calendar(node):
+        # ``len(day)`` counts a list's items, not days of the calendar
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "len"):
+            return False
+        if ((isinstance(node, ast.Attribute) and node.attr in ("day", "days", "tm_yday"))
+                or (isinstance(node, ast.Name) and node.id in ("day", "days"))):
+            return True
+        return any(_calendar(child) for child in ast.iter_child_nodes(node))
+    return [n for n in ast.walk(tree)
+            if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Div, ast.FloorDiv))
+            and _calendar(n.right)]
+
+
 @pytest.mark.unit
-def test_no_reader_divides_a_total_by_the_day_of_the_month():
+def test_no_reader_divides_a_total_by_calendar_days():
     """A period's kWh cover the hours SEM booked them in. ``x / now.day``
-    (or ``/ day``) assumes SEM saw every day since the 1st."""
+    assumes SEM saw every day since the 1st."""
     found = []
     for path in PKG.rglob("*.py"):
         if {"tests", "tools", "__pycache__"} & set(path.relative_to(PKG).parts):
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not (isinstance(node, ast.BinOp)
-                    and isinstance(node.op, (ast.Div, ast.FloorDiv))):
-                continue
-            right = node.right
-            if ((isinstance(right, ast.Attribute) and right.attr == "day")
-                    or (isinstance(right, ast.Name) and right.id == "day")):
-                found.append(f"{path.relative_to(PKG)}:{node.lineno} {ast.unparse(node)}")
+        for node in _day_divisions(ast.parse(path.read_text(encoding="utf-8"))):
+            found.append(f"{path.relative_to(PKG)}:{node.lineno} {ast.unparse(node)}")
     assert not found, found
 
 
 @pytest.mark.unit
 def test_the_guard_sees_the_old_division():
-    # the lint must catch the exact shape #1508 removed
-    old = ast.parse("w = energy.monthly_home / day / 24.0 * 1000.0\n"
-                    "a = y / today.day\n")
-    hits = [n for n in ast.walk(old) if isinstance(n, ast.BinOp)
-            and isinstance(n.op, ast.Div)
-            and ((isinstance(n.right, ast.Attribute) and n.right.attr == "day")
-                 or (isinstance(n.right, ast.Name) and n.right.id == "day"))]
-    assert len(hits) == 2
+    # the lint catches the shape #1508 removed, and its near forms
+    old = ast.parse(
+        "w = energy.monthly_home / day / 24.0 * 1000.0\n"
+        "a = y / today.day\n"
+        "b = y / max(1, now.day)\n"
+        "c = y / float(today.day * 24)\n"
+        "d = y / (now - start).days\n"
+        "e = y / now.timetuple().tm_yday\n")
+    assert len(_day_divisions(old)) == 6
+    # a division by a fixed span is not a calendar read
+    fine = ast.parse("f = y / timedelta(days=1).total_seconds()\n"
+                     "g = (now - start).days / 365.25\n"
+                     "h = sum(day) / len(day)\n")
+    assert _day_divisions(fine) == []

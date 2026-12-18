@@ -120,6 +120,7 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     "ev_counter_pending",
     # (#628) grid/battery meter baselines, keyed by category
     "meter_baselines",
+    "day_began",         # (#1508) when the day's hours began (epoch s)
     # (#628) the CALENDAR-day EV mirror the home balance subtracts, and the
     # first day it was tracking. The latter must persist, or every restart
     # would look like the upgrade day and suppress the balance for good.

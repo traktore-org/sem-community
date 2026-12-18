@@ -1005,6 +1005,9 @@ class EnergyCalculator:
         self.published_flows: Optional[Dict[str, Any]] = None
         #: (#1382) the day whose home row was the balance last cycle too
         self._home_balance_day: Optional[date] = None
+        #: (#1508) the day the hours were first booked and when (epoch s):
+        #: a day whose home row is the meters' balance covers the time since
+        self._day_began: Dict[str, Any] = {}
         self._home_was_balance: bool = False
         #: (#1382) categories whose row was the meter's last cycle
         self._backed_prev: Set[str] = set()
@@ -1420,6 +1423,9 @@ class EnergyCalculator:
         # (#1508) the time this cycle books, beside the kWh it books: the
         # span a period's rows cover is these hours, not the calendar's
         self._accumulate_cost(SEEN_HOURS, today, month_key, year_key, interval_hours)
+        if self._day_began.get("day") != str(today):
+            self._day_began = {"day": str(today),
+                               "at": now.timestamp() - interval_hours * 3600.0}
 
         # (#628) This cycle's counter-backing starts empty — each reconciler
         # below records its own category only when it actually read a COMPLETE
@@ -1721,6 +1727,7 @@ class EnergyCalculator:
         # (#1228) an own meter's step over time no cycle booked, against the
         # house rows over the same time — read once every row is final
         self._settle_meter_gaps(today, month_key, year_key, now)
+        self._book_balance_hours(today, month_key, year_key, now)   # (#1508)
         energy.daily_home = self._get_daily("home", today)
         energy.monthly_home = self._get_monthly("home", month_key)
         energy.monthly_hours = self._get_monthly_cost(SEEN_HOURS, month_key)   # (#1508)
@@ -7141,6 +7148,22 @@ class EnergyCalculator:
             for key in cost_yearly_remove:
                 del self._yearly_cost_accumulators[key]
 
+    def _book_balance_hours(self, today: date, month_key: str, year_key: str,
+                            now: datetime) -> None:
+        """(#1508) A day whose home row is the meters' balance this cycle
+        covers the time since the day's first booking, a time SEM did not
+        see included: the counters kept counting, and their step is in the
+        row. Its hours are raised to that span, so kWh over hours stays the
+        house's power. A row the integrator alone keeps covers only the
+        cycles it booked."""
+        began = self._day_began
+        if "home" not in self._counter_backed or began.get("day") != str(today):
+            return
+        span_h = (now.timestamp() - float(began["at"])) / 3600.0
+        have = self._daily_cost_accumulators.get(f"{SEEN_HOURS}_{today}", 0.0)
+        if span_h - have > MAX_INTEGRATION_GAP_SECONDS / 3600.0:
+            self._accumulate_cost(SEEN_HOURS, today, month_key, year_key, span_h - have)
+
     def _seed_month_hours(self) -> None:
         """(#1508) A store from before the hours were counted: this month's
         rows began at a time nobody kept. They are taken to cover the time
@@ -7244,6 +7267,7 @@ class EnergyCalculator:
             "meter_baselines": {
                 cat: dict(bl) for cat, bl in self._meter_baselines.items()
             },
+            "day_began": dict(self._day_began),   # (#1508)
             # (#628) The calendar-day EV mirror the home balance subtracts.
             # ``midnight_ev_since`` must survive a restart or every restart
             # would look like the upgrade day and suppress the balance forever.
@@ -7457,6 +7481,12 @@ class EnergyCalculator:
                     cat: bl for cat, bl in meter_baselines.items()
                     if isinstance(bl, dict)
                 }
+            # (#1508) a damaged record starts the day's span again
+            _began = state.get("day_began")
+            self._day_began = (
+                {"day": _began["day"], "at": float(_began["at"])}
+                if isinstance(_began, dict) and isinstance(_began.get("day"), str)
+                and _finite(_began.get("at")) else {})
             midnight_ev = state.get("midnight_ev_baselines")
             if isinstance(midnight_ev, dict):
                 self._midnight_ev_baselines = midnight_ev
