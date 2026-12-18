@@ -685,8 +685,13 @@ class ForecastReader:
         the live case, because that flag is only set when the preferred BRANCH
         runs and finds nothing — it says nothing about a preference that never
         got that far. Asking the honest question covers both.
+
+        (#1507) Only for a source SEM knows. A stored name it does not know
+        is never found, so looking again re-ran detection and logged
+        "Detected …" every cycle. It reads as auto (it moves up the order
+        like auto); ``honoured`` still says the request was not met.
         """
-        return not self.honoured
+        return self._preferred_source is not None and not self.honoured
 
     @property
     def higher_source_loading(self) -> bool:
