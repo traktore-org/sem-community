@@ -316,6 +316,43 @@ def _aware(value: Any) -> Optional[datetime]:
     return None
 
 
+def _drop_gone_counters(bl: Dict[str, Any], entities: List[str],
+                        extra: Tuple[str, ...] = ()) -> List[str]:
+    """(#1512) Take each counter the set no longer names out of a day's
+    start reads; return their ids.
+
+    A row's target is ``anchor + Σ (read − base)``, and the start reads name
+    their own counters: the keys of ``base`` and ``last``. At setup the
+    counters are set before the store loads, so a counter taken out of the
+    Energy Dashboard while SEM was off is still in the saved start reads,
+    and only here is it seen. What it added to the day (``last − base``)
+    moves into the anchor, so the row keeps it. The other counters go on
+    from their own start reads: their step while SEM was off still counts.
+    When that share is not known (a damaged store), the start reads begin
+    again, as after a reset: the next full read anchors on the row.
+    ``extra``: more per-counter maps of the same start reads.
+    """
+    keep = set(entities)
+    base, last = bl.get("base"), bl.get("last")
+    base = base if isinstance(base, dict) else {}
+    last = last if isinstance(last, dict) else {}
+    gone = sorted((set(base) | set(last)) - keep)
+    for entity_id in gone:
+        start, end = base.pop(entity_id, None), last.pop(entity_id, None)
+        for key in extra:
+            if isinstance(bl.get(key), dict):
+                bl[key].pop(entity_id, None)
+        if "anchor" not in bl or start is None:
+            continue   # none of it is in the row's target
+        if _finite(bl["anchor"]) and _finite(start) and _finite(end):
+            bl["anchor"] = float(bl["anchor"]) + float(end) - float(start)
+        else:
+            bl["base"] = {}
+            bl.pop("anchor", None)
+            bl.pop("beside_mark", None)   # (#1191) set with the anchor
+    return gone
+
+
 def _ev_day_after(before: Any, day: str) -> bool:
     """(#1160) ``day`` is the day right after ``before`` (ISO dates)."""
     try:
@@ -2005,7 +2042,11 @@ class EnergyCalculator:
             cleaned = [e for e in dict.fromkeys(entity_ids or []) if e]
             if cleaned:
                 new_map[category] = cleaned
-        for category in set(new_map) | set(self._meter_counter_entities):
+        # (#1512) With no set held yet (setup, before the store loads, or
+        # after it) there is nothing to compare with: the reconciler checks
+        # the start reads against the set (``_drop_gone_counters``).
+        for category in (set(new_map) | set(self._meter_counter_entities)
+                         if self._meter_counter_entities else ()):
             if new_map.get(category) != self._meter_counter_entities.get(category):
                 # Entity set changed for this category (ED re-read, meter
                 # added/removed): its anchor was calibrated to the old set.
@@ -3746,6 +3787,12 @@ class EnergyCalculator:
             }
             # (#1511) a step since the last read is not in the row
             self._outage_short("the solar counters started again")
+        gone = _drop_gone_counters(bl, self._solar_counter_entities)   # (#1512)
+        if gone:
+            # (#1511) its step while SEM was off is in no row
+            self._outage_short("a solar counter left the set")
+            _LOGGER.info("solar: %s no longer counted; what it counted today "
+                         "stays in the row (#1512)", ", ".join(gone))
 
         daily_key = f"solar_{today}"
         integrated = self._daily_accumulators.get(daily_key, 0.0)
@@ -4057,6 +4104,13 @@ class EnergyCalculator:
             bl.update({"date": day_str, "base": {}, "last": {}})
             if closing is not None:
                 bl["closing"] = closing
+        # (#1512) a counter gone since the store was saved: the set's
+        # ``whole`` still differs, so the target only moves the row up
+        gone = _drop_gone_counters(bl, entities,
+                                   extra=("owed", "carried", "drawn_at"))
+        if gone:
+            _LOGGER.info("EV: %s no longer counted; what it counted today "
+                         "stays in the row (#1512)", ", ".join(gone))
         bl.pop("late", None)  # (#1161) a store from #1160
         readings: Dict[str, float] = {}
         for entity_id in entities:
@@ -4796,6 +4850,10 @@ class EnergyCalculator:
             bl = self._meter_baselines[category] = {
                 "date": today_str, "base": {}, "last": {},
             }
+        gone = _drop_gone_counters(bl, entities)   # (#1512)
+        if gone:
+            _LOGGER.info("%s: %s no longer counted; what it counted today "
+                         "stays in the row (#1512)", category, ", ".join(gone))
 
         daily_key = f"{category}_{today}"
         integrated = self._daily_accumulators.get(daily_key, 0.0)
@@ -6552,7 +6610,7 @@ class EnergyCalculator:
         self._hours_mark = {
             "day": str(today), "run": self._run_token, "full": full,
             # the solar counters read here, by name: a set changed over a
-            # restart keeps its old baselines (setup reads the counters first)
+            # restart is then seen here too, not only by its start reads
             "solar": (sorted(self._solar_counter_entities)
                       if full and "solar" in self._counter_backed else []),
             "rise": self._dark_rise() if full else None,
