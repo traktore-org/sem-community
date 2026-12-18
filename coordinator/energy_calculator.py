@@ -4893,7 +4893,8 @@ class EnergyCalculator:
         # integrator booked it meanwhile (counters still loading, or none
         # set before the store loaded). At this read the row is not pulled
         # below where it stands for that; a step the other counters made
-        # while SEM was off still counts.
+        # while SEM was off still counts. A power read above the meter
+        # before this read stays too, as at a set change while SEM runs.
         changed = bl.pop("set_changed", False)
         known = {e: bl["base"][e] for e in readings if e in bl["base"]}
         regrown = "anchor" in bl and (changed or len(known) < len(readings))
