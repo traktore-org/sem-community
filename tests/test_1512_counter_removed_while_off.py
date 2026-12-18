@@ -264,6 +264,19 @@ class TestTheMeterRows:
         home.back(6000.0)
         assert home.row("grid_import") >= booked - 1e-6   # not 8.0
 
+    def test_a_counter_added_while_off_and_read_late(self, freezer):
+        home = Home(freezer, T0, imports=[IMPORT])
+        home.run(4)
+        home.imports = [IMPORT, IMPORT_2]
+        home.restart(1, {})
+        home.dark = {IMPORT_2}
+        home.run(WAIT_H, house_w=6000.0, counting={IMPORT_2: 1.0})
+        booked = home.row("grid_import")
+        assert booked == pytest.approx(8.0 + WAIT_KWH, abs=0.05)
+        home.dark = set()
+        home.back(6000.0)
+        assert home.row("grid_import") >= booked - 1e-6   # not 8.0
+
     def test_the_twin_with_the_same_set_read_late(self, freezer):
         # the counters own the row: what they counted, all of it
         home = Home(freezer, T0, imports=[IMPORT, IMPORT_2])
