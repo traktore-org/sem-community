@@ -420,6 +420,9 @@ class TestPlanReadinessUsesBatteryPresence:
         fake._surplus_controller = None
         fake.time_manager.get_night_end_time.return_value = "07:00"
         fake._energy_plan_demand_signature.return_value = ("sig",)
+        # (#1503) a house with no forecast integration: the plan does not
+        # wait for a forecast, so only the battery is in question
+        fake._forecast_reader.installed_answer = lambda: False
         type(fake).battery_capacity_kwh = property(
             lambda s: SEMCoordinator.battery_capacity_kwh.fget(s))
         return fake
