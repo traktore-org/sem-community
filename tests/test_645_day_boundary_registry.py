@@ -141,8 +141,6 @@ DECLARED_AUTHORITIES = {
     ("analytics/energy_assistant.py", "_record_daily_stats"):
         ("calendar", "n/a — keys an in-memory trend list; a lost day costs "
                      "one trend point, nothing accumulates wrong"),
-    ("analytics/pv_performance.py", "month-to-date divisor"):
-        ("calendar", "n/a — read once per calculation"),
     ("devices/appliance_scheduler.py", "completed today"):
         ("calendar", "n/a — filters a history list for display"),
     ("devices/appliance_scheduler.py", "missed today"):

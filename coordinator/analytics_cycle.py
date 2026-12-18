@@ -596,6 +596,7 @@ class AnalyticsCycleMixin:
                 monthly_solar_kwh=energy.monthly_solar,
                 current_solar_power_w=power.solar_power,
                 forecast_today_kwh=forecast_data.forecast_today_kwh,
+                monthly_hours=energy.monthly_hours,   # (#1508)
             )
             pv_data.pv_daily_specific_yield = pv.daily_specific_yield
             pv_data.pv_performance_vs_forecast = pv.performance_vs_forecast

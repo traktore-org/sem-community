@@ -13,7 +13,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from homeassistant.core import HomeAssistant
-from homeassistant.util import dt as dt_util
+
+from ..coordinator.types import MIN_MONTH_HOURS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,8 +114,13 @@ class PVPerformanceAnalyzer:
         current_solar_power_w: float,
         forecast_today_kwh: float = 0.0,
         forecast_remaining_kwh: float = 0.0,
+        monthly_hours: float = 0.0,
     ) -> PVPerformanceData:
-        """Update performance metrics with current data."""
+        """Update performance metrics with current data.
+
+        ``monthly_hours``: the hours SEM booked this month, the time
+        ``monthly_solar_kwh`` covers (#1508). 0 = unknown: no annual figure.
+        """
         data = PVPerformanceData()
         data.system_size_kwp = self.system_size_kwp
 
@@ -133,13 +139,11 @@ class PVPerformanceAnalyzer:
         if self.system_size_kwp > 0:
             data.daily_specific_yield = daily_solar_kwh / self.system_size_kwp
             data.monthly_specific_yield = monthly_solar_kwh / self.system_size_kwp
-            # Annualize from monthly (rough estimate)
-            # (#645) HA-local — the OS clock is often UTC in the container.
-            # ``today.day`` is the divisor for the month-to-date average, so a
-            # naive clock divides by the wrong day count at a month boundary.
-            today = dt_util.now().date()
-            if data.monthly_specific_yield > 0 and today.day > 0:
-                daily_avg = data.monthly_specific_yield / today.day
+            # Annualize from monthly (rough estimate). (#1508) Per day of the
+            # hours the month's kWh cover: over the days since the 1st, a
+            # month SEM began late read low (and so did each day's morning).
+            if data.monthly_specific_yield > 0 and monthly_hours >= MIN_MONTH_HOURS:
+                daily_avg = data.monthly_specific_yield / (monthly_hours / 24.0)
                 data.annual_specific_yield = daily_avg * 365
                 data.yield_path = "computed_with_annual_projection"
             else:

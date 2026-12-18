@@ -31,7 +31,7 @@ from ..const import (
     DEFAULT_VOLTAGE_PER_PHASE,
 )
 from . import reason_codes as RC  # (#1174)
-from .types import PowerReadings, PowerFlows, SessionData
+from .types import MIN_MONTH_HOURS, PowerReadings, PowerFlows, SessionData
 from .departure import departure_for, departure_hhmm
 from .ev_tariff_planner import NightChargePlan, plan_night_charge
 from .price_view import PriceView  # (#1372)
@@ -1098,9 +1098,15 @@ class EVControlMixin:
 
         Reuses the learned hourly consumption pattern (ConsumptionPredictor) when
         it's trained — averaging the first ``window_hours`` of its 24h forecast,
-        which are the night hours — then falls back to the rolling monthly-average
-        daily home / 24h, then the config estimate. Pulled out so the
-        peak-aware night plan (#274/C1) sizes the charge rate from real data.
+        which are the night hours — then falls back to this month's home kWh
+        over the hours SEM booked them in, then the config estimate. Pulled
+        out so the peak-aware night plan (#274/C1) sizes the charge rate from
+        real data.
+
+        (#1508) The month's kWh were divided by the days since the 1st. On a
+        month SEM began late they cover far fewer: 25 hours of a 2 kW house
+        read 120 W on the 18th. A day of hours is the least that averages a
+        night with a day.
         """
         now = dt_util.now()
         predictor = getattr(self, "_predictor", None)
@@ -1113,9 +1119,9 @@ class EVControlMixin:
                     return max(0.0, sum(window) / len(window))
             except Exception:
                 pass
-        day = now.day
-        if energy is not None and day >= 7 and getattr(energy, "monthly_home", 0) > 0:
-            return max(0.0, energy.monthly_home / day / 24.0 * 1000.0)
+        hours = getattr(energy, "monthly_hours", 0.0) if energy is not None else 0.0
+        if hours >= MIN_MONTH_HOURS and getattr(energy, "monthly_home", 0) > 0:
+            return max(0.0, energy.monthly_home / hours * 1000.0)
         return max(0.0, self.config.get("daily_home_consumption_estimate", 18.0) / 24.0 * 1000.0)
 
     async def _maybe_warn_unreachable_deadline(
