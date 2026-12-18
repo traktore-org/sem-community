@@ -197,7 +197,7 @@ test('8: the decisions list merges repeats inside a day, never across midnight',
     assert.equal(rows.length, 2);
     assert.equal(rows[0].count, undefined, 'today row stands alone');
     assert.equal(rows[1].count, 2);
-    assert.equal(commandLabel('limit_discharge 1500 W', (k) => (k === 'why_verb_limit_discharge' ? 'stops powering the car' : k)), 'stops powering the car');
+    assert.equal(commandLabel('limit_discharge 1500 W', (k) => (k === 'why_verb_limit_discharge' ? 'discharge limited' : k)), 'discharge limited');
 });
 
 test('9: one rule for on; an unavailable switch is not on', () => {

@@ -1,6 +1,6 @@
 /**
  * (#1427) A battery SEM cannot cap: the watch-only list and the Why? log say
- * "cannot stop powering the car" with no "limited to" figure.
+ * "cannot limit discharge" with no "limited to" figure.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
