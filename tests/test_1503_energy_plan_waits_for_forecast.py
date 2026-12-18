@@ -130,6 +130,15 @@ def _tick(coord):
     SEMCoordinator._energy_plan_tick(coord, power, None)
 
 
+def _stamped_before(now):
+    """The plan made with the forecast before the restart, and stored."""
+    before = _coord(uptime_s=FORECAST_PLAN_WAIT_S + 3600)
+    before._forecast_reader.load(now)
+    _tick(before)
+    assert before.built == [("initial", 30.0)]
+    return before
+
+
 def _restarted_from(before):
     """The same house after a restart: the stored plan restored, the
     forecast not loaded yet, five seconds of uptime."""
@@ -143,15 +152,8 @@ class TestARestoredPlanSurvivesTheLoadingForecast:
     """The reboot must not reshuffle the night (#638): a forecast that has
     not loaded yet is not a day without sun."""
 
-    def _stamped_before(self, now):
-        before = _coord(uptime_s=FORECAST_PLAN_WAIT_S + 3600)
-        before._forecast_reader.load(now)
-        _tick(before)
-        assert before.built == [("initial", 30.0)]
-        return before
-
     def test_the_restored_plan_stands_while_the_forecast_loads(self, at_night):
-        after = _restarted_from(self._stamped_before(at_night))
+        after = _restarted_from(_stamped_before(at_night))
         plan = after._energy_plan_shadow
         for _ in range(3):
             _tick(after)
@@ -163,7 +165,7 @@ class TestARestoredPlanSurvivesTheLoadingForecast:
             "the stamp stays: clearing it ends the night's record"
 
     def test_the_loaded_forecast_does_not_remake_the_same_night(self, at_night):
-        after = _restarted_from(self._stamped_before(at_night))
+        after = _restarted_from(_stamped_before(at_night))
         plan = after._energy_plan_shadow
         _tick(after)
         after._forecast_reader.load(at_night)
@@ -175,7 +177,7 @@ class TestARestoredPlanSurvivesTheLoadingForecast:
 
     def test_a_changed_sky_still_remakes_the_plan(self, at_night):
         """The wait holds the compare back; it does not swallow news."""
-        after = _restarted_from(self._stamped_before(at_night))
+        after = _restarted_from(_stamped_before(at_night))
         _tick(after)
         after._forecast_reader.load(at_night, tomorrow=10.0)
         _tick(after)
@@ -258,18 +260,19 @@ class TestAFirstPlanWaitsForTheForecast:
 
 class TestTheDaySwitchOffInTheWait:
     """(sibling) The day charge found switched off on the first cycle after
-    a start ends the day verdict and used to make the plan at once — with
-    no sun, and the tick would never make it again (the solar term matched
-    the restored one). Now the tick makes it once the forecast reads."""
+    a start ends the day verdict, and made the plan at once — with no sun.
+    The tick's wait alone would have left that plan standing: the solar
+    term then matched the restored one. Now the tick makes it once the
+    forecast reads, and keeps the restored stamp meanwhile."""
 
-    def _coord_with_day_verdict(self, uptime_s=5.0):
+    @staticmethod
+    def _day_verdict(coord):
         from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (
             BatteryChargeScheduler,
             SchedulerConfig,
             SchedulerDecision,
             SchedulerState,
         )
-        coord = _coord(uptime_s=uptime_s)
         sched = BatteryChargeScheduler(MagicMock(), SchedulerConfig(
             enabled=True, day_charge_enabled=True))
         sched._decision = SchedulerDecision(
@@ -277,9 +280,10 @@ class TestTheDaySwitchOffInTheWait:
             evaluated_at=NIGHT, day_deadline=NIGHT)
         coord._battery_charge_scheduler = sched
         coord.config["battery_day_cheap_charge"] = False   # switched off
-        return coord, sched
+        return sched
 
-    async def _evaluate(self, coord):
+    @staticmethod
+    async def _evaluate(coord):
         """Only the switch-off step: the night plan's own wait for a
         battery level ends the evaluation right after it."""
         power = MagicMock(battery_soc=50.0, ev_connected=False)
@@ -288,27 +292,95 @@ class TestTheDaySwitchOffInTheWait:
             await coord._maybe_run_scheduler_evaluation(power, None)
 
     async def test_in_the_wait_the_plan_is_owed_not_made(self, at_night):
-        coord, sched = self._coord_with_day_verdict()
-        await self._evaluate(coord)
+        after = _restarted_from(_stamped_before(at_night))
+        stamp = after._shadow_plan_date
+        sched = self._day_verdict(after)
+        await self._evaluate(after)
         assert sched.decision.day_deadline is None, \
             "the day verdict ends at once: the battery stops"
-        assert coord.built == []
-        assert coord._replan_after_forecast is True
-        _tick(coord)
-        assert coord.built == []
-        coord._forecast_reader.load(at_night)
-        _tick(coord)
-        _tick(coord)
-        assert coord.built == [("forecast loaded", 30.0)]
-        assert coord._replan_after_forecast is False
+        assert after.built == []
+        assert after._replan_after_forecast is True
+        _tick(after)
+        assert after.built == []
+        assert after._shadow_plan_date == stamp
+        after._forecast_reader.load(at_night)
+        _tick(after)
+        _tick(after)
+        assert after.built == [("forecast loaded", 30.0)], (
+            "the owed plan is made once the forecast reads — the restored "
+            "stamp and the same sun would never have made it again")
+        assert after._replan_after_forecast is False
+        assert after._shadow_plan_date == stamp
+        assert after._storage.state["plan"]["sun_tomorrow"] == 30.0
+
+    async def test_the_stamp_stays_while_the_owed_plan_cannot_be_made(
+            self, at_night):
+        """No battery level yet: the night's record stays open and the
+        plan is still owed."""
+        after = _restarted_from(_stamped_before(at_night))
+        stamp = after._shadow_plan_date
+        self._day_verdict(after)
+        await self._evaluate(after)
+        after._forecast_reader.load(at_night)
+        with patch.object(coord_mod, "battery_soc_ready_for_plan",
+                          return_value=False):
+            _tick(after)
+            _tick(after)
+        assert after.built == []
+        assert after._shadow_plan_date == stamp, \
+            "a cleared stamp closes the night's record"
+        assert after._replan_after_forecast is True
+        _tick(after)
+        assert after.built == [("forecast loaded", 30.0)]
+        assert after._replan_after_forecast is False
+
+    async def test_a_changed_sky_keeps_the_owed_cause(self, at_night):
+        """The owed plan is made whatever else moved; it is not kept back
+        as an identical repack of the night it replaces."""
+        after = _restarted_from(_stamped_before(at_night))
+        self._day_verdict(after)
+        await self._evaluate(after)
+        after._forecast_reader.load(at_night, tomorrow=10.0)
+        _tick(after)
+        assert after.built == [("forecast loaded", 10.0)]
+
+    async def test_a_wait_that_runs_out_says_so(self, at_night):
+        after = _restarted_from(_stamped_before(at_night))
+        self._day_verdict(after)
+        await self._evaluate(after)
+        after._boot_monotonic -= FORECAST_PLAN_WAIT_S
+        _tick(after)
+        assert after.built == [("forecast wait over", None)]
 
     async def test_with_the_forecast_the_plan_is_made_at_once(self, at_night):
-        coord, sched = self._coord_with_day_verdict()
+        coord = _coord()
+        sched = self._day_verdict(coord)
         coord._forecast_reader.load(at_night)
         await self._evaluate(coord)
         assert sched.decision.day_deadline is None
         assert coord.built == [("initial", 30.0)]
         assert coord._replan_after_forecast is False
+
+
+class TestARestartAfterTheNightEnd:
+    """The restored stamp names a night that has ended (07:00). That night
+    is over whatever the plan waits for: its record closes at once, and
+    the new day's plan is made once the forecast reads."""
+
+    def test_the_ended_night_is_closed_in_the_wait(self, monkeypatch):
+        monkeypatch.setattr(coord_mod.dt_util, "now", lambda *a, **k: NIGHT)
+        before = _stamped_before(NIGHT)
+        morning = NIGHT.replace(hour=7, minute=5)
+        monkeypatch.setattr(coord_mod.dt_util, "now",
+                            lambda *a, **k: morning)
+        after = _restarted_from(before)
+        _tick(after)
+        assert after.built == []
+        assert after._shadow_plan_date is None
+        after._forecast_reader.load(morning)
+        _tick(after)
+        assert after.built == [("initial", 30.0)]
+        assert after._shadow_plan_date == NIGHT.date().replace(day=18)
 
 
 def test_one_rule_for_both_plans():

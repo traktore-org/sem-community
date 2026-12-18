@@ -657,6 +657,12 @@ class EnergyPlanAssemblyMixin:
             # path sets False, so bare test fakes keep their behaviour.
             if not getattr(self, "_runtimes_restored", True):
                 return
+            # (#1503) A stamp whose period has ended is cleared at once, wait
+            # or not: that night is over, and its record closes now, not
+            # when the next plan can be made (a restart at 07:05 kept the
+            # night open through the forecast's wait).
+            if getattr(self, "_shadow_plan_date", None) not in (None, _night_of):
+                self._shadow_plan_date = None
             # (#1503) A forecast still loading after a start is a cold world
             # too: no reading is not "no sun". Compared, its 0 kWh moved the
             # solar term and restamped a restored plan; built, the plan
@@ -686,14 +692,15 @@ class EnergyPlanAssemblyMixin:
             _demand_sig = self._energy_plan_demand_signature(power, energy)
             cause = "initial"
             # (#1503) A plan another path owed while the forecast loaded
-            # (the day charge found switched off): made now, with it.
-            if getattr(self, "_replan_after_forecast", False) is True:
-                self._replan_after_forecast = False
-                self._shadow_plan_date = None
-                cause = "forecast loaded"
-                _c._LOGGER.info(
-                    "ENERGY-PLAN (#1503): the solar forecast loaded — "
-                    "planning again")
+            # (the day charge found switched off) is made now. The stamp
+            # stays: cleared, it would close the night's record, and a
+            # build that cannot run yet (no battery level) would leave it
+            # cleared. The flag ends only when the plan is made.
+            owed = getattr(self, "_replan_after_forecast", False) is True
+            if owed:
+                cause = ("forecast loaded"
+                         if _c.available_forecast(self) is not None
+                         else "forecast wait over")
             # (00:30 on 08-09) the explicit re-plan lever — now
             # that the plan survives reboots, restart-as-replan retires
             # and the service is the honest test/ops lever.
@@ -709,7 +716,8 @@ class EnergyPlanAssemblyMixin:
             # answer — so the sig diff and the outgoing plan are carried
             # to the stamp site instead of logged here.
             _prev_sig_775 = _prev_plan_775 = None
-            if (getattr(self, "_shadow_plan_date", None) == _night_of
+            if (not owed
+                    and getattr(self, "_shadow_plan_date", None) == _night_of
                     and self._plan_ev_conn_sig is not None
                     and _c.demand_signature_changed(
                         self._plan_ev_conn_sig, _demand_sig)):
@@ -720,7 +728,7 @@ class EnergyPlanAssemblyMixin:
                 # shrinking the ASK to 0.5 kWh silently became "the"
                 # night, indistinguishable from the first answer.
                 cause = "ask changed"
-            if getattr(self, "_shadow_plan_date", None) != _night_of:
+            if owed or getattr(self, "_shadow_plan_date", None) != _night_of:
                 # Stamp only on a READY-world answer: the first refresh
                 # after a restart sees zero registered devices (delayed
                 # rediscovery) — that degenerate shape retries next cycle.
@@ -775,6 +783,12 @@ class EnergyPlanAssemblyMixin:
                             "changed (%s → %s) — replanning",
                             _c.signature_for_log(_prev_sig_775),
                             _c.signature_for_log(_demand_sig))
+                    if owed:
+                        self._replan_after_forecast = False
+                        _c._LOGGER.info(
+                            "ENERGY-PLAN (#1503): the plan is made again "
+                            "after the wait for the solar forecast (%s)",
+                            cause)
                     self._shadow_plan_date = _night_of
                     self._plan_ev_conn_sig = _demand_sig
                     # (#638) the stamp is state — persist it so a reboot
