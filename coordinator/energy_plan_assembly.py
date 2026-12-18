@@ -657,6 +657,24 @@ class EnergyPlanAssemblyMixin:
             # path sets False, so bare test fakes keep their behaviour.
             if not getattr(self, "_runtimes_restored", True):
                 return
+            # (#1503) A forecast still loading after a start is a cold world
+            # too: no reading is not "no sun". Compared, its 0 kWh moved the
+            # solar term and restamped a restored plan; built, the plan
+            # booked the car and the loads on the grid for sun that was on
+            # its way. Neither compare NOR stamp until the forecast reads
+            # (``forecast_ready_for_plan``: the battery plan's rule, at most
+            # ``FORECAST_PLAN_WAIT_S`` of uptime). A restored plan steers
+            # meanwhile; the samples above keep running.
+            if not _c.forecast_ready_for_plan(self):
+                _c.log_on_change(
+                    _c._LOGGER, "energy_plan:forecast_wait",
+                    _c.logging.DEBUG,
+                    "ENERGY-PLAN: waiting for the solar forecast to load "
+                    "(#1503)")
+                return
+            _c.log_on_change(_c._LOGGER, "energy_plan:forecast_wait",
+                             _c.logging.DEBUG,
+                             "ENERGY-PLAN: solar forecast wait over")
             # (#638) DEMAND-SHAPE replan. #638 specified the triggers as
             # "price update, floor change, unplug, big deviation"; only
             # unplug shipped, so raising the EV target at 22:19 on armed
@@ -667,6 +685,15 @@ class EnergyPlanAssemblyMixin:
             # runtime deficit, and the night's price curve.
             _demand_sig = self._energy_plan_demand_signature(power, energy)
             cause = "initial"
+            # (#1503) A plan another path owed while the forecast loaded
+            # (the day charge found switched off): made now, with it.
+            if getattr(self, "_replan_after_forecast", False) is True:
+                self._replan_after_forecast = False
+                self._shadow_plan_date = None
+                cause = "forecast loaded"
+                _c._LOGGER.info(
+                    "ENERGY-PLAN (#1503): the solar forecast loaded — "
+                    "planning again")
             # (00:30 on 08-09) the explicit re-plan lever — now
             # that the plan survives reboots, restart-as-replan retires
             # and the service is the honest test/ops lever.
