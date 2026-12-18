@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **In its first days, SEM no longer plans with far too little house use** (#1508). It divided by the date, not the hours it saw.
 - 🐛 **In its first days, SEM no longer reads house use too high after an outage** (#1511). With grid meters, the hours now include the outage.
 - 🐛 **A slow cloud no longer keeps the battery from going back to normal** (#1362). SEM cut its own write after 10 seconds.
+- 🐛 **A meter removed from the Energy Dashboard while SEM was off no longer makes today's grid kWh drop** (#1512).
 
 # [2.4.0-beta.12] — 15.12.2026
 
