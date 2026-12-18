@@ -117,13 +117,20 @@ async def settle_export_write(coord, timeout_s: float = 70.0) -> None:
     release does not cross it and a reload saves what it did. Bounded by
     ``timeout_s``, not by the write (``EXPORT_WRITE_MAX_S``): a teardown
     must finish. Never raises."""
+    started = time.monotonic()
     task = getattr(coord, "_export_write", None)
-    if task is None or task.done():
-        return
-    try:
-        await asyncio.wait({task}, timeout=timeout_s)
-    except Exception:  # noqa: BLE001 — teardown must finish
-        _LOGGER.debug("export write not settled", exc_info=True)
+    if task is not None and not task.done():
+        try:
+            await asyncio.wait({task}, timeout=timeout_s)
+        except Exception:  # noqa: BLE001 — teardown must finish
+            _LOGGER.debug("export write not settled", exc_info=True)
+    # (#1362) the write itself can outlive the task above: that task ends
+    # at its answer wait, and the write goes on until the device answers
+    hass = getattr(coord, "hass", None)
+    if hass is not None:
+        from ..utils.answered_call import async_settle_writes
+        await async_settle_writes(
+            hass, max(0.0, timeout_s - (time.monotonic() - started)))
 
 
 class ExportRefusal(str):

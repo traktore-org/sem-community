@@ -167,6 +167,8 @@ class SelectHold:
         self._sent_ok: set = set()
         #: (#1362) hold writes that raised in a row, when the last did, why
         self._hold_fails, self._hold_failed_at, self._hold_why = 0, None, ""
+        #: (#1362) the last hold write had no answer in time and went on
+        self._hold_late = False
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
@@ -205,6 +207,7 @@ class SelectHold:
         self._for_charge = False
         self._away_since = None
         self._hold_fails = 0                    # (#1362)
+        self._hold_late = False
 
     @staticmethod
     def _day() -> str:
@@ -309,6 +312,11 @@ class SelectHold:
                     await self._release(entity, option, urgent=True)
                 return self._fail(blocked)
         if state == wanted:
+            if self._hold_late and not self._writes:
+                # (#1362) the hold write that had no answer in time landed:
+                # it is SEM's write, with its time, like one answered at once
+                self._writes, self._wrote_at = 1, self._hold_failed_at
+                self._hold_fails, self._hold_late = 0, False
             # (#1377) seen once a read SHOW_WITHIN_S after the write still
             # shows it: a cloud select shows a write at once, before a poll
             if self._writes and self._since_write() >= self.SHOW_WITHIN_S:
@@ -468,11 +476,16 @@ class SelectHold:
             # SEM's name, so a write that lands late is still put back.
             self._hold_fails += 1
             self._hold_failed_at = time.monotonic()
+            # (#1362) a late answer: the write goes on and may land, so the
+            # hold may be in force (the unload hands it back)
+            self._hold_late = isinstance(exc, AnswerLate)
+            if self._hold_late:
+                self.active = True
             self._hold_why = self._fail(f"write {_failed(exc)} — SEM "
                                         "tries again")
             await self.record.count_write(entity, self._day())
             return self._hold_why
-        self._hold_fails = 0
+        self._hold_fails, self._hold_late = 0, False
         self._writes += 1
         self._discharging_since = None
         self.active = True

@@ -91,6 +91,20 @@ def write_out(hass: Any, entity_or_device: str) -> bool:
     return task is not None and not task.done()
 
 
+async def async_settle_writes(hass: Any, timeout_s: float) -> None:
+    """(#1362) A teardown: let SEM's writes that are still out answer first,
+    for at most ``timeout_s``, without cancelling them. A release sent while
+    one is out is refused (``AnotherWriteOut``), and a late cut that lands
+    after it would stay. Never raises."""
+    tasks = {t for t in list(_calls_out(hass).values()) if not t.done()}
+    if not tasks:
+        return
+    try:
+        await asyncio.wait(tasks, timeout=timeout_s)
+    except Exception:  # noqa: BLE001 — a teardown must finish
+        _LOGGER.debug("writes still out not settled", exc_info=True)
+
+
 def _late_answer(label: str, key: Optional[str], started: float, out: dict):
     """What a write that outlived its wait does when it ends: it leaves the
     record of writes out, and says how it ended."""

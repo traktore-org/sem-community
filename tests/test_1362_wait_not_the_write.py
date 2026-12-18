@@ -95,6 +95,11 @@ class _SlowCloud:
     def read(self, entity=MODE):
         return self._states[entity].state
 
+    def put(self, entity, value):
+        old = self._states[entity]
+        self._states[entity] = SimpleNamespace(state=value,
+                                               attributes=old.attributes)
+
     def sent(self, entity=MODE):
         return [k[1] for k in self.calls if k[0] == entity]
 
@@ -369,6 +374,78 @@ class TestTheReportersAfternoon:
         assert _running(store) == {}
 
 
+class TestReview:
+    async def test_a_late_hold_that_lands_is_semss_own_write(self, clock):
+        """Review MEDIUM: a late hold write that landed was not counted as
+        SEM's, so a hand change after it was written over."""
+        hass, store = _SlowCloud(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        hass.slow.add((MODE, UTILITY))
+        await actuate_battery(_hold(), a)
+        await hass.open()
+        assert hass.read() == UTILITY
+        clock += 60
+        await actuate_battery(_hold(), a)
+        assert a.hold_active is True
+        hass.put(MODE, SOLAR)                           # the user, by hand
+        clock += 120
+        await actuate_battery(_hold(), a)
+        clock += 120
+        await actuate_battery(_hold(), a)
+        assert hass.read() == SOLAR, "SEM wrote its hold over the user's choice"
+        assert hass.sent() == [UTILITY]
+
+    async def test_the_unload_waits_for_a_late_hold_and_puts_it_back(self, clock):
+        """Review MEDIUM: the unload read "nothing commanded" while a hold
+        write was out; it landed after and stayed."""
+        from custom_components.solar_energy_management.coordinator.battery_adapters.base import (
+            async_release_batteries_on_unload,
+        )
+        hass, store = _SlowCloud(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        hass.slow.add((MODE, UTILITY))
+        await actuate_battery(_hold(), a)
+        assert a.hold_active is True, "a hold that may land is SEM's to give back"
+        coord = SimpleNamespace(hass=hass, _observer_mode=False,
+                                _battery_adapters={"b1": a})
+        asyncio.get_running_loop().call_later(0.05, hass.gate.set)
+        out = await async_release_batteries_on_unload(coord)
+        assert "nothing commanded" not in out["b1"]
+        assert hass.read() == SBU, "the late hold stayed after the unload"
+
+    async def test_a_teardown_waits_for_a_write_still_out(self):
+        """Review HIGH: the export task ended at its answer wait, so the
+        teardown saw nothing out while the cut itself went on."""
+        from custom_components.solar_energy_management.coordinator.actuate_export import (
+            settle_export_write,
+        )
+        hass = _SlowCloud()
+        hass.slow.add((TARGET, 0.0))
+        with pytest.raises(AnswerLate):
+            await async_call_answered(hass, "number", "set_value",
+                                      {"entity_id": TARGET, "value": 0.0},
+                                      timeout_s=WAIT_S)
+        asyncio.get_running_loop().call_later(0.05, hass.gate.set)
+        await settle_export_write(SimpleNamespace(hass=hass, _export_write=None),
+                                  timeout_s=5.0)
+        assert hass.read(TARGET) == "0.0" and not write_out(hass, TARGET)
+        await async_call_answered(hass, "number", "set_value",
+                                  {"entity_id": TARGET, "value": 5000.0})
+        assert hass.read(TARGET) == "5000.0", "the release was refused"
+
+    async def test_the_settle_is_bounded_and_cancels_nothing(self):
+        hass = _SlowCloud()
+        hass.slow.add((MODE, UTILITY))
+        with pytest.raises(AnswerLate):
+            await async_call_answered(hass, "select", "select_option",
+                                      {"entity_id": MODE, "option": UTILITY},
+                                      timeout_s=WAIT_S)
+        await answered_call.async_settle_writes(hass, 0.05)
+        assert write_out(hass, MODE) and hass.cancelled == []
+        await hass.open()
+        assert hass.read() == UTILITY
+
+
 class TestTheChargeTargetPutBack:
     async def test_a_slow_target_put_back_is_not_cancelled(self, monkeypatch):
         hass = _SlowCloud(target="100")
@@ -388,56 +465,71 @@ class TestTheChargeTargetPutBack:
 
 # ── the guard ──────────────────────────────────────────────────────────
 PKG = pathlib.Path(__file__).resolve().parents[1]
-#: the one place a timeout may wrap a service call: the hard limit on a
-#: write that never answers
-ALLOWED = {"utils/answered_call.py"}
+#: Every place in the package that may cut a wait short with a cancel
+#: (``file::function``). A timeout around a service call cancels the write in
+#: Home Assistant (a blocking call runs in the caller's task), and a timeout
+#: around any coroutine that writes does the same, so each one is listed
+#: here with its reason. The list may only shrink.
+ALLOWED = {
+    # the hard limit on one write that never answers (``WRITE_MAX_S``)
+    "utils/answered_call.py::_bounded",
+    # (#1496) the 5 min bound on the export guard's own task; its writes go
+    # through ``async_call_answered``, so the bound ends the wait only
+    "coordinator/coordinator.py::_write_and_answer",
+}
+_CUTTERS = {"wait_for", "timeout", "timeout_at"}
 
 
-def _calls_service(node: ast.AST) -> bool:
-    for sub in ast.walk(node):
-        if isinstance(sub, ast.Call):
-            f = sub.func
-            name = getattr(f, "attr", None) or getattr(f, "id", None)
-            if name in ("async_call", "async_call_answered"):
-                return True
-    return False
-
-
-def _cancelling_waits(tree: ast.AST):
+def _cuts(tree: ast.AST):
+    """``(function, line)`` of every ``asyncio.wait_for`` / ``timeout`` /
+    ``timeout_at`` call, and of a ``from asyncio import`` of one (an alias
+    would hide the call)."""
+    owner = {}
+    for scope in ast.walk(tree):
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for node in ast.walk(scope):
+                owner[id(node)] = scope.name     # innermost wins: walked last
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            f = node.func
-            if getattr(f, "attr", None) == "wait_for" and node.args:
-                if _calls_service(node.args[0]):
-                    yield node.lineno
-        if isinstance(node, ast.AsyncWith):
-            for item in node.items:
-                ctx = item.context_expr
-                if (isinstance(ctx, ast.Call)
-                        and getattr(ctx.func, "attr", None) == "timeout"
-                        and any(_calls_service(s) for s in node.body)):
-                    yield node.lineno
+        if isinstance(node, ast.ImportFrom) and node.module == "asyncio":
+            if any(a.name in _CUTTERS for a in node.names):
+                yield owner.get(id(node), "<module>"), node.lineno
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if (isinstance(f, ast.Attribute) and f.attr in _CUTTERS
+                and isinstance(f.value, ast.Name)
+                and f.value.id in ("asyncio", "_asyncio", "async_timeout")):
+            yield owner.get(id(node), "<module>"), node.lineno
 
 
-def test_no_wait_in_the_package_cancels_a_service_write():
-    """A timeout around a service call cancels the write in Home Assistant
-    (a blocking call runs in the caller's task). The wait goes through
-    ``utils.answered_call``; only its own hard limit may wrap the call."""
-    found = []
+def test_no_wait_in_the_package_cancels_a_write():
+    found, seen = [], set()
     for path in sorted(PKG.rglob("*.py")):
         rel = path.relative_to(PKG).as_posix()
-        if rel.startswith("tests/") or rel in ALLOWED:
+        if rel.startswith("tests/") or "/." in rel or "node_modules" in rel:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        found += [f"{rel}:{line}" for line in _cancelling_waits(tree)]
+        for fn, line in _cuts(tree):
+            site = f"{rel}::{fn}"
+            seen.add(site)
+            if site not in ALLOWED:
+                found.append(f"{site} (line {line})")
     assert found == [], (
-        "a wait that cancels the write it waits for (#1362): "
-        + ", ".join(found))
+        "a wait that cancels what it waits for (#1362): " + ", ".join(found)
+        + ". Wait through utils.answered_call (async_call_answered or "
+        "async_await_answered): the wait ends, the write goes on.")
+    assert ALLOWED <= seen, f"gone, shrink the list: {sorted(ALLOWED - seen)}"
 
 
-def test_the_guard_sees_both_shapes():
-    src = ("async def f(hass):\n"
-           "    await asyncio.wait_for(hass.services.async_call('a', 'b', {}), 10)\n"
-           "    async with asyncio.timeout(10):\n"
-           "        await hass.services.async_call('a', 'b', {}, blocking=True)\n")
-    assert len(list(_cancelling_waits(ast.parse(src)))) == 2
+@pytest.mark.parametrize("body", [
+    "    await asyncio.wait_for(hass.services.async_call('a', 'b', {}), 10)\n",
+    "    async with asyncio.timeout(10):\n"
+    "        await hass.services.async_call('a', 'b', {}, blocking=True)\n",
+    "    await asyncio.wait_for(self._send('d', 'switch', 'turn_on', {}), 10)\n",
+    "    await asyncio.wait_for(coro, timeout=15)\n",
+    "    from asyncio import timeout\n",
+    "    async with asyncio.timeout_at(t):\n        await w()\n",
+], ids=["service", "async_with", "own_send", "any_coroutine", "alias", "at"])
+def test_the_guard_sees_each_shape(body):
+    tree = ast.parse("async def f(self, hass, coro, t, w):\n" + body)
+    assert [fn for fn, _ in _cuts(tree)] == ["f"]

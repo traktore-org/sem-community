@@ -4085,7 +4085,11 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     # Assistant's log, and this said "released" over a limit still cut.
     # The longer wait for every recipe: a removal runs once, and a slow
     # inverter's write is cancelled by a wait cut short.
-    from .utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
+    from .utils.answered_call import (
+        SLOW_ANSWER_TIMEOUT_S, async_call_answered, async_settle_writes)
+    # (#1362) a cut still out answers first: the replay would be refused
+    # while it is out, and the cut would land after it
+    await async_settle_writes(hass, SLOW_ANSWER_TIMEOUT_S)
     for _bid, _rec in (_PENDING_EXPORT_RELEASE.pop(entry.entry_id, None) or {}).items():
         try:
             await async_call_answered(
