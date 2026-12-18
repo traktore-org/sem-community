@@ -120,6 +120,7 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     "ev_counter_pending",
     # (#628) grid/battery meter baselines, keyed by category
     "meter_baselines",
+    "outage_hours",      # (#1511) the rows' mark and held time not booked
     # (#628) the CALENDAR-day EV mirror the home balance subtracts, and the
     # first day it was tracking. The latter must persist, or every restart
     # would look like the upgrade day and suppress the balance for good.
