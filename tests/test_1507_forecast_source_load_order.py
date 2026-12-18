@@ -277,6 +277,23 @@ class TestTheSourceFollowsTheOrder:
             if eid == "sensor.energy_production_today" else get(eid))
         assert house.read(reader).source == "forecast_solar"
 
+    def test_an_unknown_stored_name_reads_as_auto(self, caplog):
+        """A name SEM does not know is never found. It used to re-run
+        detection and log "Detected …" every cycle (review)."""
+        import logging
+        house = _House(["forecast_solar", "open_meteo"])
+        house.load("open_meteo")
+        reader = house.reader(preferred="meteo")
+        with caplog.at_level(logging.INFO):
+            house.read(reader)
+            for _ in range(3):
+                house.read(reader)
+        assert caplog.text.count("Detected ") == 1
+        assert reader.should_retry_preference is False
+        assert reader.honoured is False, "the request is still not met"
+        house.load("forecast_solar")
+        assert house.read(reader).source == "forecast_solar"
+
     def test_a_custom_map_never_moves(self):
         house = _House(["solcast"])
         house.load("solcast")
