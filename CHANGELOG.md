@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **After a restart, SEM no longer warns about the solar forecast while it loads** (#1502). It warns once a day if the forecast stays empty.
 - 🐛 **After a restart, the battery plan waits up to 10 minutes for the solar forecast** (#1503). Before, it could plan a grid charge without it.
 - 🐛 **After a restart, the car and load plan waits for the solar forecast too** (#1503). Before, it could plan grid charging without it.
+- 🐛 **After a restart, SEM uses the same solar forecast every time** (#1507). Before, it kept whichever forecast loaded first.
 
 # [2.4.0-beta.12] — 15.12.2026
 

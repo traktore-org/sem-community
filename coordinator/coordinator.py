@@ -1160,7 +1160,9 @@ def forecast_ready_for_plan(coordinator) -> bool:
     ``FORECAST_PLAN_WAIT_S`` of uptime: plan with a forecast from the chosen
     source whose planes all read. Plan without one on a house that has no
     forecast integration — a registry fact (``installed_answer``), False
-    only once Home Assistant runs. Else wait. Past the wait the plan is made
+    only once Home Assistant runs. Else wait. A source read in place of a
+    higher one that is installed and still loading is not it either (#1507).
+    Past the wait the plan is made
     on what there is, as before; one made with no forecast at all is made
     again when a forecast arrives (``_plan_made_without_forecast``).
     """
@@ -1174,7 +1176,11 @@ def forecast_ready_for_plan(coordinator) -> bool:
     if available_forecast(coordinator) is not None:
         # A stand-in for the chosen source is not the forecast yet: the
         # reader looks again every cycle until the chosen one is found.
-        if getattr(reader, "honoured", True) is False:
+        # (#1507) Nor, with none chosen, one read while a source higher in
+        # the order is installed and still loading: the reader moves up to
+        # it once it reads.
+        if (getattr(reader, "honoured", True) is False
+                or getattr(reader, "higher_source_loading", False) is True):
             return False
         reading, planes = _forecast_planes(reader)
         return reading == planes

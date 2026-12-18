@@ -1262,12 +1262,22 @@ class AnalyticsCycleMixin:
         # showed `horizons=[]` against a settled actual, for a day whose
         # forecast was sitting right there.
         if getattr(self, "_forecast_ledger_day", None) != today_s:
-            recorded = 0
-            for horizon, value in (
+            horizons = (
                 (0, getattr(forecast_data, "forecast_today_kwh", None)),
                 (1, getattr(forecast_data, "forecast_tomorrow_kwh", None)),
                 (2, getattr(forecast_data, "forecast_d2_kwh", None)),
-            ):
+            )
+            # (#1507, class 86) A figure read while the right forecast still
+            # loads is not the day's figure: a source read in place of a
+            # higher or a chosen one, or one roof of two. A restart records
+            # the day again, and the record then stands until tomorrow. Wait
+            # as the plan waits (``forecast_ready_for_plan``, at most its ten
+            # minutes). An empty read does not wait here: it goes on to
+            # #1502's warning, which has a wait of its own.
+            loading = (any(value for _h, value in horizons)
+                       and not _c.forecast_ready_for_plan(self))
+            recorded = 0
+            for horizon, value in (() if loading else horizons):
                 # 0.0 means "this source does not publish that far" — recording
                 # it as a forecast of nothing would teach the ledger a lie.
                 if value:
@@ -1283,7 +1293,7 @@ class AnalyticsCycleMixin:
                     getattr(forecast_data, "forecast_tomorrow_kwh", None),
                     getattr(forecast_data, "forecast_d2_kwh", None),
                 )
-            else:
+            elif not loading:
                 self._warn_empty_forecast(forecast_data, today_s)
             if recorded and self._storage is not None:
                 try:
