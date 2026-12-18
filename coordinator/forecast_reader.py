@@ -470,9 +470,26 @@ class ForecastReader:
         groups = self._registry_entity_groups(platform)
         if any(self._entity_state_ok(e) for e in groups.get("forecast_today", ())):
             return {role: ents[0] for role, ents in groups.items() if ents}
-        if self._entity_state_ok(fallback.get("forecast_today")):
+        today = fallback.get("forecast_today")
+        if self._entity_state_ok(today) and not self._owned_elsewhere(
+                today, platform):
             return fallback
         return None
+
+    def _owned_elsewhere(self, entity_id: str, platform: str) -> bool:
+        """(#1507) Is this fallback entity id registered to ANOTHER
+        integration? ``sensor.energy_production_today`` can be an inverter's
+        own "Energy production today" — what the roof made, not a forecast.
+        Since SEM moves up the order while it runs, such a sensor loading
+        late would otherwise be taken for Forecast.Solar. Not registered, or
+        no registry: the fallback stands, as before."""
+        try:
+            from homeassistant.helpers import entity_registry as er
+            entry = er.async_get(self.hass).async_get(entity_id)
+        except Exception:  # noqa: BLE001 — no registry, no owner known
+            return False
+        owner = getattr(entry, "platform", None)
+        return isinstance(owner, str) and owner != platform
 
     def _locate_source(self, name: str) -> Optional[Dict[str, str]]:
         """``_locate_integration`` for a source of the order, by its name."""
@@ -677,10 +694,15 @@ class ForecastReader:
 
         With no source chosen: a source higher in the order is installed (an
         enabled entity for today's forecast in the entity registry, which
-        is kept across restarts) and does not read yet. After a restart the
+        is kept across restarts) and may still load. After a restart the
         integrations load in any order, so the one in use may be the one
         that loaded first, not the one SEM takes once all have loaded.
-        ``read_forecast`` moves up on the read after it reads.
+        ``read_forecast`` moves up to it on the first read after it reads.
+
+        "May still load": Home Assistant is still starting, or the source's
+        setup is running or waiting to retry. A source whose setup is done
+        and that reads nothing is broken, not loading; waiting for it would
+        cost every restart the plan's whole wait.
 
         False when nothing is in use, for a custom map, and for a chosen
         source: ``honoured`` answers for a choice."""
@@ -689,7 +711,25 @@ class ForecastReader:
         return any(
             self._registry_entity_groups(FORECAST_SOURCES[name][0]).get(
                 "forecast_today")
+            and self._setup_not_done(FORECAST_SOURCES[name][0])
             for name in _sources_above(self._source))
+
+    def _setup_not_done(self, platform: str) -> bool:
+        """(#1507) May this integration still load? True while Home
+        Assistant starts, and while one of its config entries is being set
+        up or waits to retry. A look that fails answers False: no wait."""
+        if not ha_is_running(self.hass):
+            return True
+        try:
+            from homeassistant.config_entries import ConfigEntryState
+            entries = list(self.hass.config_entries.async_entries(platform))
+            return any(
+                getattr(entry, "state", None) in (
+                    ConfigEntryState.SETUP_IN_PROGRESS,
+                    ConfigEntryState.SETUP_RETRY)
+                for entry in entries)
+        except Exception:  # noqa: BLE001 — no answer is no wait
+            return False
 
     def detect_source(self) -> Optional[str]:
         """Auto-detect available forecast integration.
@@ -788,7 +828,8 @@ class ForecastReader:
             entities = self._locate_source(name)
             if entities:
                 self._take_source(name, entities)
-                _LOGGER.info("Detected %s integration", _SOURCE_LABELS[name])
+                _LOGGER.info("Detected %s integration",
+                             _SOURCE_LABELS.get(name, name))
                 self._clear_no_forecast_repair()
                 return self._source
 
@@ -818,12 +859,14 @@ class ForecastReader:
     def read_forecast(self) -> ForecastData:
         """Read current forecast data from detected source.
 
-        Caches the detected source — only re-detects if source becomes
-        unavailable (#26).
+        Caches the detected source (#26). Re-detects when it becomes
+        unavailable, or while a chosen source is not found yet (#819); moves
+        up the order when a higher source starts to read (#562, #1507).
 
         Records the read path on ``self._last_read_path`` (#434):
         ``cold_detect`` (first call) / ``cached_source_valid`` /
         ``cached_source_lost_redetected`` / ``upgraded_to_<source>`` (#1507) /
+        ``preference_retried`` /
         ``no_source_after_detect`` / ``read_complete``.
         """
         # Reset unit-conversion counter per read so we can see how
@@ -860,7 +903,7 @@ class ForecastReader:
                     _LOGGER.info(
                         "%s became available — upgrading forecast source "
                         "from %s to %s",
-                        _SOURCE_LABELS[name], self._source, name,
+                        _SOURCE_LABELS.get(name, name), self._source, name,
                     )
                     self._take_source(name, entities)
                     self._last_read_path = f"upgraded_to_{name}"

@@ -28,6 +28,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import CoreState
 from homeassistant.util import dt as dt_util
 
 from custom_components.solar_energy_management.coordinator.coordinator import (
@@ -41,6 +43,7 @@ from custom_components.solar_energy_management.coordinator.forecast_reader impor
     HELIOS_PLATFORM,
     OPEN_METEO_SOLAR_PLATFORM,
     SOLCAST_PLATFORM,
+    _SOURCE_LABELS,
     ForecastReader,
 )
 
@@ -75,12 +78,16 @@ def test_every_source_is_covered():
     """A new source in the order must be added here, so every pair is
     tried."""
     assert set(SPEC) == set(FORECAST_SOURCES)
+    assert set(_SOURCE_LABELS) == set(FORECAST_SOURCES)
     assert ORDER == ("solcast", "forecast_solar", "open_meteo", "helios")
 
 
 class _House:
     """The entity registry (kept across restarts, so it knows every source
-    at once) and the states (only of the sources that have loaded)."""
+    at once) and the states (only of the sources that have loaded).
+
+    Home Assistant is still starting unless ``run()`` is called; then each
+    source's config entry has the state given in ``setup``."""
 
     def __init__(self, installed, disabled=()):
         self.entries = [
@@ -89,8 +96,20 @@ class _House:
             for name in installed for (p, u, e) in SPEC[name]]
         self.loaded: set = set()
         self.dark: set = set()
+        #: platform → its config entries' states, once HA runs
+        self.setup: dict = {}
         self.hass = MagicMock()
         self.hass.states.get = self._state
+        self.hass.state = CoreState.starting
+        self.hass.config_entries.async_entries = lambda domain: [
+            SimpleNamespace(state=st) for st in self.setup.get(domain, ())]
+
+    def run(self, **setup):
+        """Home Assistant runs; ``setup`` maps a source to its entry state
+        (default: set up)."""
+        self.hass.state = CoreState.running
+        for name, (platform, _map) in FORECAST_SOURCES.items():
+            self.setup[platform] = [setup.get(name, ConfigEntryState.LOADED)]
 
     def load(self, *names):
         self.loaded.update(names)
@@ -110,6 +129,8 @@ class _House:
     def registry(self):
         reg = MagicMock()
         reg.entities.values.return_value = self.entries
+        reg.async_get.side_effect = lambda eid: next(
+            (e for e in self.entries if e.entity_id == eid), None)
         return reg
 
     def reader(self, preferred=None):
@@ -222,6 +243,40 @@ class TestTheSourceFollowsTheOrder:
             data = house.read(reader)
         assert data.source == "open_meteo"
 
+    def test_an_inverter_sensor_is_never_taken_for_forecast_solar(self):
+        """Review: ``sensor.energy_production_today`` can be an inverter's
+        own counter. Loading late, it must not be taken as a higher source;
+        nor at the first look."""
+        house = _House(["open_meteo"])
+        house.entries.append(SimpleNamespace(
+            platform="growatt_server", unique_id="inv_today",
+            entity_id="sensor.energy_production_today", disabled_by=None))
+        house.load("open_meteo")
+        reader = house.reader()
+        assert house.read(reader).source == "open_meteo"
+        get = house.hass.states.get
+        house.hass.states.get = lambda eid: (
+            SimpleNamespace(state="23.0", attributes={})
+            if eid == "sensor.energy_production_today" else get(eid))
+        for _ in range(3):
+            data = house.read(reader)
+        assert data.source == "open_meteo"
+        assert data.forecast_today_kwh == 16.6
+        fresh = house.reader()
+        assert house.read(fresh).source == "open_meteo"
+
+    def test_an_unregistered_fallback_still_counts(self):
+        """No owner known: the fallback stands, as before (#562)."""
+        house = _House(["open_meteo"])
+        house.load("open_meteo")
+        reader = house.reader()
+        house.read(reader)
+        get = house.hass.states.get
+        house.hass.states.get = lambda eid: (
+            SimpleNamespace(state="8.6", attributes={})
+            if eid == "sensor.energy_production_today" else get(eid))
+        assert house.read(reader).source == "forecast_solar"
+
     def test_a_custom_map_never_moves(self):
         house = _House(["solcast"])
         house.load("solcast")
@@ -271,6 +326,17 @@ class TestAHigherSourceStillLoading:
         house.read(reader)
         assert house.ask(reader) is False
 
+    def test_only_today_switched_off(self):
+        """Today's sensor decides, not any sensor of the source."""
+        house = _House(["forecast_solar", "open_meteo"])
+        for entry in house.entries:
+            if entry.entity_id == "sensor.fs_today":
+                entry.disabled_by = "user"
+        house.load("open_meteo")
+        reader = house.reader()
+        house.read(reader)
+        assert house.ask(reader) is False
+
     def test_only_a_lower_source_loading(self):
         house = _House(["forecast_solar", "open_meteo"])
         house.load("forecast_solar")
@@ -291,6 +357,45 @@ class TestAHigherSourceStillLoading:
         house = _House(["forecast_solar"])
         reader = house.reader()
         house.read(reader)
+        assert house.ask(reader) is False
+
+    @pytest.mark.parametrize("setup,waits", [
+        (ConfigEntryState.SETUP_IN_PROGRESS, True),
+        (ConfigEntryState.SETUP_RETRY, True),
+        (ConfigEntryState.LOADED, False),
+        (ConfigEntryState.SETUP_ERROR, False),
+        (ConfigEntryState.NOT_LOADED, False),
+    ])
+    def test_once_home_assistant_runs_only_a_setup_still_going_waits(
+            self, setup, waits):
+        """A source set up that reads nothing is broken, not loading: it
+        must not cost every restart the plan's whole wait (review)."""
+        house = _House(["forecast_solar", "open_meteo"])
+        house.load("open_meteo")
+        reader = house.reader()
+        house.read(reader)
+        house.run(forecast_solar=setup)
+        assert house.ask(reader) is waits
+
+    def test_once_home_assistant_runs_no_entry_does_not_wait(self):
+        house = _House(["forecast_solar", "open_meteo"])
+        house.load("open_meteo")
+        reader = house.reader()
+        house.read(reader)
+        house.run()
+        house.setup.clear()
+        assert house.ask(reader) is False
+
+    def test_a_failed_entry_look_does_not_wait(self):
+        house = _House(["forecast_solar", "open_meteo"])
+        house.load("open_meteo")
+        reader = house.reader()
+        house.read(reader)
+        house.run()
+
+        def boom(domain):
+            raise RuntimeError("no config entries")
+        house.hass.config_entries.async_entries = boom
         assert house.ask(reader) is False
 
     def test_no_registry(self):
@@ -338,6 +443,15 @@ class TestThePlanWaits:
         house, reader, coord = self._restart()
         house.load("forecast_solar")
         house.read(reader)
+        assert reader.source == "forecast_solar"
+        assert self._ready(house, coord) is True
+
+    def test_a_broken_higher_source_does_not_hold_the_plan(self):
+        """Home Assistant runs, Forecast.Solar is set up and reads nothing:
+        plan on Open-Meteo at once."""
+        house, reader, coord = self._restart()
+        house.run()
+        assert reader.source == "open_meteo"
         assert self._ready(house, coord) is True
 
     def test_a_higher_source_that_never_reads_does_not_hold_the_plan(self):
@@ -368,7 +482,11 @@ class TestTheDayRecordWaits:
                     data, SimpleNamespace(daily_solar=0.0), at,
                     SimpleNamespace(solar_downtime_min_today=0.0))
             except (AttributeError, TypeError):
-                pass    # the publish tail needs a full coordinator
+                # The publish tail needs a full coordinator. The source
+                # ledgers (#822) run after the record block: a failure
+                # before them would leave this unset.
+                assert coord._source_ledgers is not None, (
+                    "the method failed before the record ran")
 
     def test_the_stand_in_is_not_recorded(self):
         house = _House(["forecast_solar", "open_meteo"])
