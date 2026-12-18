@@ -4852,6 +4852,7 @@ class EnergyCalculator:
             }
         gone = _drop_gone_counters(bl, entities)   # (#1512)
         if gone:
+            bl["set_changed"] = True   # read at the next full read
             _LOGGER.info("%s: %s no longer counted; what it counted today "
                          "stays in the row (#1512)", category, ", ".join(gone))
 
@@ -4886,10 +4887,23 @@ class EnergyCalculator:
             bl["base"] = {}
             bl.pop("anchor", None)
             bl.pop("beside_mark", None)
+        # (#1512 review) A set changed since the anchor: a counter gone, or
+        # one new to it. What a new one counted before its first read is in
+        # no delta, nor what a gone one counted after its last: the
+        # integrator booked it meanwhile (counters still loading, or none
+        # set before the store loaded). At this read the row is not pulled
+        # below where it stands for that; a step the other counters made
+        # while SEM was off still counts.
+        changed = bl.pop("set_changed", False)
+        known = {e: bl["base"][e] for e in readings if e in bl["base"]}
+        regrown = "anchor" in bl and (changed or len(known) < len(readings))
         for entity_id, value in readings.items():
             bl["base"].setdefault(entity_id, value)
             bl["last"][entity_id] = value
         bl.setdefault("anchor", integrated)
+        if regrown and _finite(bl["anchor"]):
+            bl["anchor"] = max(float(bl["anchor"]), integrated - sum(
+                readings[e] - start for e, start in known.items()))
         # (#1191 review) where the beside rows stood when the anchor was set:
         # the first correction is split as what came after it
         if _ROWS_BESIDE.get(category) and not isinstance(bl.get("beside_mark"), dict):

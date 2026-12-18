@@ -63,7 +63,8 @@ class Home:
     is a real JSON store round trip, and the counters are configured before
     the store loads, as at setup."""
 
-    def __init__(self, freezer, start, *, imports, solars=(), late=False):
+    def __init__(self, freezer, start, *, imports, solars=(), late=False,
+                 unset=False):
         self.freezer = freezer
         self.counters = {IMPORT: 5000.0, IMPORT_2: 300.0, IMPORT_NEW: 300.0,
                          EXPORT: 800.0, SOLAR: 9000.0, SOLAR_2: 4000.0}
@@ -74,6 +75,8 @@ class Home:
         self.imports = list(imports)
         self.solars = list(solars)
         self.late = late   # the Energy Dashboard read after the store loaded
+        self.unset = False  # no counters set at the restart (read later)
+        self.dark = set()   # counters HA shows unavailable
         self.now = start
         self.sun = None
         self.calc = self._new()
@@ -81,6 +84,8 @@ class Home:
     def _state(self, entity_id):
         if entity_id == "sun.sun":
             return self.sun
+        if entity_id in self.dark:
+            return SimpleNamespace(state="unavailable", attributes={})
         if entity_id in self.counters:
             return _kwh(self.counters[entity_id])
         return None
@@ -94,11 +99,11 @@ class Home:
 
     def _new(self, state=None):
         calc = ec.EnergyCalculator({"update_interval": 10}, TimeManager(self.hass))
-        if not self.late:
+        if not (self.late or self.unset):
             self._configure(calc)
         if state is not None:
             calc.restore_state(state)
-        if self.late:
+        if self.late and not self.unset:
             self._configure(calc)
         return calc
 
@@ -156,6 +161,8 @@ class Home:
 
 
 T0 = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)
+WAIT_H = 5 * STEP / 3600       # five whole cycles
+WAIT_KWH = 6.0 * WAIT_H        # at 6 kW
 NOON = datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)
 
 
@@ -240,6 +247,60 @@ class TestTheMeterRows:
         home.restart(1, {IMPORT: 2.0})
         home.back()
         assert home.row("grid_import") == pytest.approx(10.0, abs=0.05)
+
+    def test_a_new_counter_read_late_after_the_restart(self, freezer):
+        """Tariff 2 renamed while SEM was off, and the new id loads 500 s
+        after the restart while the house runs on it at 6 kW: the integrator
+        booked those 0.83 kWh, and no counter delta holds them."""
+        home = Home(freezer, T0, imports=[IMPORT, IMPORT_2])
+        _two_tariff_morning(home)
+        home.imports = [IMPORT, IMPORT_NEW]
+        home.restart(1, {})
+        home.dark = {IMPORT_NEW}
+        home.run(WAIT_H, house_w=6000.0, counting={IMPORT_NEW: 1.0})
+        booked = home.row("grid_import")
+        assert booked == pytest.approx(8.0 + WAIT_KWH, abs=0.05)
+        home.dark = set()
+        home.back(6000.0)
+        assert home.row("grid_import") >= booked - 1e-6   # not 8.0
+
+    def test_the_twin_with_the_same_set_read_late(self, freezer):
+        # the counters own the row: what they counted, all of it
+        home = Home(freezer, T0, imports=[IMPORT, IMPORT_2])
+        _two_tariff_morning(home)
+        home.restart(1, {IMPORT: 2.0})
+        home.dark = {IMPORT_2}
+        home.run(WAIT_H, house_w=6000.0, counting={IMPORT_2: 1.0})
+        home.dark = set()
+        home.back(6000.0)
+        assert home.row("grid_import") == pytest.approx(10.0 + WAIT_KWH, abs=0.05)
+
+    def test_an_outage_step_beside_a_new_counter_still_counts(self, freezer):
+        # tariff 1 counted 2 kWh while down: more than the wait booked
+        home = Home(freezer, T0, imports=[IMPORT, IMPORT_2])
+        _two_tariff_morning(home)
+        home.imports = [IMPORT, IMPORT_NEW]
+        home.restart(1, {IMPORT: 2.0})
+        home.dark = {IMPORT_NEW}
+        home.run(WAIT_H, house_w=6000.0, counting={IMPORT_NEW: 1.0})
+        home.dark = set()
+        home.back(6000.0)
+        assert home.row("grid_import") == pytest.approx(10.0, abs=0.05)
+
+    def test_the_set_read_first_well_after_the_restart(self, freezer):
+        """No counters at the restart (the dashboard read later, after an
+        edit): the house ran on tariff 2, which is gone by then."""
+        home = Home(freezer, T0, imports=[IMPORT, IMPORT_2])
+        _two_tariff_morning(home)
+        home.unset = True
+        home.restart(0, {})
+        home.run(0.5, counting={IMPORT_2: 1.0})
+        booked = home.row("grid_import")
+        assert booked == pytest.approx(9.0, abs=0.05)
+        home.imports = [IMPORT]
+        home._configure(home.calc)
+        home.run(1)
+        assert home.row("grid_import") == pytest.approx(11.0, abs=0.05)
 
     def test_a_new_day_starts_from_the_counters_named_now(self, freezer):
         home = Home(freezer, T0, imports=[IMPORT, IMPORT_2])
