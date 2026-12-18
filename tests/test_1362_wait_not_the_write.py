@@ -395,6 +395,27 @@ class TestReview:
         assert hass.read() == SOLAR, "SEM wrote its hold over the user's choice"
         assert hass.sent() == [UTILITY]
 
+    async def test_a_release_between_does_not_lose_the_late_hold(self, clock):
+        """Review 2 MEDIUM: a release while the late hold write was out
+        cleared its mark, so the hand change after it was written over."""
+        hass, store = _SlowCloud(), _Store()
+        a = _adapter(hass, ForcedChargeRecord(store))
+        hass.slow.add((MODE, UTILITY))
+        await actuate_battery(_hold(), a)
+        clock += 60
+        await actuate_battery(BatteryDecision(           # a 500 W cap: release
+            battery_id="b1", intent=BatteryIntent.LIMIT_DISCHARGE,
+            discharge_limit_w=500.0), a)
+        await hass.open()
+        clock += 60
+        await actuate_battery(_hold(), a)
+        hass.put(MODE, SOLAR)                           # the user, by hand
+        for _ in range(2):
+            clock += 120
+            await actuate_battery(_hold(), a)
+        assert hass.read() == SOLAR, "SEM wrote its hold over the user's choice"
+        assert hass.sent() == [UTILITY]
+
     async def test_the_unload_waits_for_a_late_hold_and_puts_it_back(self, clock):
         """Review MEDIUM: the unload read "nothing commanded" while a hold
         write was out; it landed after and stayed."""

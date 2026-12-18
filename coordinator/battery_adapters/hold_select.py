@@ -207,7 +207,9 @@ class SelectHold:
         self._for_charge = False
         self._away_since = None
         self._hold_fails = 0                    # (#1362)
-        self._hold_late = False
+        # (#1362, review 2) a late hold write still out stays SEM's: a
+        # release in between must not lose it before it lands
+        self._hold_late = self._hold_late and self._own_write_out()
 
     @staticmethod
     def _day() -> str:
