@@ -725,6 +725,36 @@ PRICE_X_HOURS = "price_x_hours"
 SEEN_HOURS = "seen_hours"
 
 
+def _hours_record(record: Any, held: bool = False) -> Optional[Dict[str, Any]]:
+    """(#1511) A stored hours mark (``held``: a held gap) that reads back:
+    its day, run, sun and meter bases, and a gap's hours. Anything else is
+    dropped: the hours then stay the cycles booked."""
+    if not (isinstance(record, dict) and isinstance(record.get("day"), str)
+            and isinstance(record.get("run"), str)
+            and isinstance(record.get("full"), bool)
+            and (record.get("rise") is None or isinstance(record.get("rise"), str))
+            and isinstance(record.get("base"), dict)
+            and all(isinstance(b, dict) and all(_finite(v) for v in b.values())
+                    for b in record["base"].values())):
+        return None
+    # held time is inside one day: never more than its 25 hours
+    if held and not (_finite(record.get("hours")) and 0.0 <= record["hours"] <= 25.0):
+        return None
+    kept = {k: record.get(k) for k in ("day", "run", "full", "rise")}
+    solar = record.get("solar")
+    kept["solar"] = ([str(e) for e in solar] if isinstance(solar, list)
+                     and all(isinstance(e, str) for e in solar) else [])
+    kept["base"] = {str(c): {str(e): float(v) for e, v in b.items()}
+                    for c, b in record["base"].items()}
+    if held:
+        kept["hours"] = float(record["hours"])
+        if isinstance(record.get("wait"), dict):
+            kept["wait"] = dict(record["wait"])
+        if isinstance(record.get("short"), str):
+            kept["short"] = record["short"]
+    return kept
+
+
 def _kept_period_row(row) -> bool:
     """(#1432) A stored ``[first day, start]`` pair that reads back: an ISO
     date and an ISO time with its zone. Anything else is dropped, and the
@@ -1006,6 +1036,12 @@ class EnergyCalculator:
         #: (#1382) the day whose home row was the balance last cycle too
         self._home_balance_day: Optional[date] = None
         self._home_was_balance: bool = False
+        #: (#1511) the rows at the last booked cycle: the day, the run, all
+        #: counters read and home their balance, the sun's next rising and
+        #: each meter's bases. Time no cycle booked after it is held in
+        #: ``_hours_gap`` until the rows show they hold its kWh.
+        self._hours_mark: Optional[Dict[str, Any]] = None
+        self._hours_gap: Optional[Dict[str, Any]] = None
         #: (#1382) categories whose row was the meter's last cycle
         self._backed_prev: Set[str] = set()
         #: (#1382) daily key -> kWh a row is held above its meter right now
@@ -1405,6 +1441,7 @@ class EnergyCalculator:
                     "to prevent accumulator spike (sensor restart/update?)",
                     interval_seconds, MAX_INTEGRATION_GAP_SECONDS,
                 )
+                self._hold_outage_hours(interval_seconds)   # (#1511)
                 self._last_update = now
                 return self._build_current_totals(today, month_key, year_key)
             interval_hours = interval_seconds / 3600
@@ -1721,6 +1758,8 @@ class EnergyCalculator:
         # (#1228) an own meter's step over time no cycle booked, against the
         # house rows over the same time — read once every row is final
         self._settle_meter_gaps(today, month_key, year_key, now)
+        # (#1511) …and the hours of that time, once the rows hold its kWh
+        self._book_outage_hours(today, month_key, year_key, now)
         energy.daily_home = self._get_daily("home", today)
         energy.monthly_home = self._get_monthly("home", month_key)
         energy.monthly_hours = self._get_monthly_cost(SEEN_HOURS, month_key)   # (#1508)
@@ -3590,6 +3629,10 @@ class EnergyCalculator:
         span = bl["span"]
         steps = {e: max(0.0, readings[e] - bl["last"][e]) for e in gap}
         total = sum(steps.values())
+        if any(step <= 0.0 for step in steps.values()):
+            # (#1511) still its value from before, read again: its real
+            # step may come later, in the dark, and be dropped there
+            self._outage_short("a solar counter did not move over a sunrise or sunset")
         if total <= 0:
             return 0.0
         before = span.get("outs")
@@ -3610,6 +3653,8 @@ class EnergyCalculator:
         held = min(total, max(0.0, out))
         for entity_id, step in steps.items():
             bl["base"][entity_id] += held * step / total
+        if held > 0:   # (#1511) the row may lack that much solar
+            self._outage_short("part of the solar counter's step was kept out")
         _LOGGER.info(
             "Solar counter step since %s, with a sunrise or sunset SEM did "
             "not watch: %.2f kWh, %.2f kWh of it kept out as possible "
@@ -3617,6 +3662,16 @@ class EnergyCalculator:
             span.get("at"), total, held,
         )
         return total - held
+
+    def _dark_step_dropped(self, bl: Dict[str, Any], readings: Dict[str, float],
+                           entity_ids) -> None:
+        """(#1511) A solar counter that moved, read in the dark, is not
+        credited (#681). While time SEM did not see waits, that step may be
+        the day's sun, so its hours are not added; unless the sun stayed
+        down all along (``_outage_solar_unread``)."""
+        if any(e in bl["last"] and readings[e] > bl["last"][e] + 0.001
+               for e in entity_ids):
+            self._outage_short("a solar counter moved in the dark after that time")
 
     def _note_solar_span(
         self, bl: Dict[str, Any], readings: Dict[str, float], now: datetime,
@@ -3689,6 +3744,8 @@ class EnergyCalculator:
             bl = self._solar_counter_baselines = {
                 "date": today_str, "base": {}, "last": {},
             }
+            # (#1511) a step since the last read is not in the row
+            self._outage_short("the solar counters started again")
 
         daily_key = f"solar_{today}"
         integrated = self._daily_accumulators.get(daily_key, 0.0)
@@ -3736,6 +3793,7 @@ class EnergyCalculator:
             # for free — there is nothing to re-anchor because nothing was
             # adopted, and ``anchor`` stays unset until the first daylight
             # cycle, where it lands on the integrated value at sunrise.
+            self._dark_step_dropped(bl, readings, readings)   # (#1511)
             for entity_id, value in readings.items():
                 bl["base"][entity_id] = value
                 bl["last"][entity_id] = value
@@ -3759,6 +3817,7 @@ class EnergyCalculator:
             bl["base"] = {}
             bl.pop("anchor", None)
             gap = set()   # (#1187) nothing of the gap is known then
+            self._outage_short("a solar counter went back")   # (#1511)
         elif gap:
             credited = self._hold_back_battery_output(bl, readings, gap, outs_now)
             # (#1187 review) The step runs from the last read: so does the
@@ -3769,6 +3828,9 @@ class EnergyCalculator:
             if ("anchor" not in bl and credited > 0 and _finite(row)
                     and 0 <= row <= integrated):
                 bl["anchor"] = row
+        if dark:   # (#1511) a counter read late, not judged by the span
+            self._dark_step_dropped(bl, readings,
+                                    [e for e in readings if e not in gap])
         for entity_id, value in readings.items():
             if dark and entity_id not in gap:
                 bl["base"][entity_id] = value   # (#681) as above
@@ -6418,21 +6480,157 @@ class EnergyCalculator:
             needed.add("solar")
         if needed <= self._counter_backed:
             return None
+        return self._counter_wait(gap, now)
+
+    def _counter_wait(self, record: Dict[str, Any], now: datetime) -> str:
+        """(#1228) "wait" while the counters may still load after a
+        restart, kept in ``record``; else why they never will."""
         from homeassistant.core import CoreState
         if getattr(self._hass, "state", None) is not CoreState.running:
             return "wait"   # entities still loading (bug class 86)
         # the clock runs while HA runs: a restart starts it again
-        wait = gap.get("wait") if isinstance(gap.get("wait"), dict) else {}
+        wait = record.get("wait") if isinstance(record.get("wait"), dict) else {}
         try:
             if wait.get("run") != self._run_token:
                 raise ValueError
             waited = (now - datetime.fromisoformat(str(wait["at"]))).total_seconds()
         except (KeyError, TypeError, ValueError):
-            gap["wait"] = {"at": now.isoformat(), "run": self._run_token}
+            record["wait"] = {"at": now.isoformat(), "run": self._run_token}
             return "wait"
         if waited < SOLAR_GAP_WAIT_S:
             return "wait"
         return "its counters were not all read in time"
+
+    def _hold_outage_hours(self, gap_s: float) -> None:
+        """(#1511) Time no cycle booked (SEM down or a skipped cycle) is
+        held, not booked: the hours stay the cycles booked until the rows
+        show they hold its kWh (``_book_outage_hours``). A gap while one
+        still waits joins it: the checks from its start cover both."""
+        hours = max(0.0, gap_s) / 3600.0
+        if isinstance(self._hours_gap, dict):
+            self._hours_gap["hours"] += hours
+            return
+        mark = self._hours_mark
+        # rows at its start not all the counters' balance (a counter not
+        # read yet, a home row the integrator keeps): its step is not theirs
+        if isinstance(mark, dict) and mark.get("full"):
+            self._hours_gap = {**mark, "hours": hours}
+
+    def _book_outage_hours(self, today: date, month_key: str, year_key: str,
+                           now: datetime) -> None:
+        """(#1511) Add held time to the hours once the rows hold its kWh.
+
+        After an outage the meters' step is in the rows, so the home row,
+        their balance (#628), holds what the house used while SEM was down.
+        The hours (#1508) counted only the cycles booked: a 6 h outage
+        after 30 h read a 2 kW house as 2.4 kW. The time is added when the
+        rows cover it, by the checks an own meter's step makes
+        (``_meter_gap_unread``); else it is dropped and the hours stay the
+        cycles booked, as the kWh do. Then this cycle's rows are stamped.
+        """
+        gap = self._hours_gap
+        if isinstance(gap, dict):
+            why = self._outage_hours_unread(gap, today, now)
+            if why != "wait":
+                self._hours_gap = None
+                if why is None:
+                    self._accumulate_cost(SEEN_HOURS, today, month_key,
+                                          year_key, float(gap["hours"]))
+                    _LOGGER.debug("%.2f h SEM did not book counted in the "
+                                  "hours: the meters' rows hold them (#1511)",
+                                  gap["hours"])
+                else:
+                    _LOGGER.info("%.2f h SEM did not book left out of the "
+                                 "hours: %s (#1511)", gap["hours"], why)
+        # the meters read and home their balance; solar is judged when the
+        # time is added: read here too, or the sun stayed down all along
+        # (an inverter asleep at night has no counter to read)
+        full = bool(self._meter_counter_enabled and self._hass
+                    and self._meter_counter_entities.get("grid_import")
+                    and (set(self._meter_counter_entities) | {"home"})
+                    <= self._counter_backed)
+        self._hours_mark = {
+            "day": str(today), "run": self._run_token, "full": full,
+            # the solar counters read here, by name: a set changed over a
+            # restart keeps its old baselines (setup reads the counters first)
+            "solar": (sorted(self._solar_counter_entities)
+                      if full and "solar" in self._counter_backed else []),
+            "rise": self._dark_rise() if full else None,
+            "base": {cat: dict(bl.get("base") or {})
+                     for cat, bl in self._meter_baselines.items()
+                     if isinstance(bl, dict)} if full else {},
+        }
+
+    def _outage_short(self, why: str) -> None:
+        """(#1511) A row kept part of a held time's step out: its hours
+        are not added."""
+        if isinstance(self._hours_gap, dict):
+            self._hours_gap["short"] = why
+
+    def _outage_hours_unread(self, gap: Dict[str, Any], today: date,
+                             now: datetime) -> Optional[str]:
+        """(#1511) None = the rows hold the held time's kWh; "wait" = not
+        yet; else why they never will."""
+        if gap.get("day") != str(today):
+            return "a new day began"   # the day's rows started again
+        # a row that adds to the house (import, battery output, solar) must
+        # hold that time's kWh, or the house reads low; one that takes from
+        # it (export, charge, car) without them reads high, as before
+        if not (self._meter_counter_enabled
+                and self._meter_counter_entities.get("grid_import")):
+            return "no grid import counter covers that time"
+        if (self._battery_known()
+                and not self._meter_counter_entities.get("battery_discharge")):
+            return "no battery discharge counter covers that time"
+        why = self._outage_solar_unread(gap)
+        if why:
+            # ``sun.sun`` may not be loaded yet after a restart
+            if self._hass.states.get("sun.sun") is None:
+                return "wait" if self._counter_wait(gap, now) == "wait" else why
+            return why
+        # a counter HA computes does not count while HA is down (#1187);
+        # in the same run HA ran, and it counted
+        if gap.get("run") != self._run_token:
+            counters = [e for ids in self._meter_counter_entities.values()
+                        for e in ids]
+            if self._solar_counter_enabled:
+                counters += self._solar_counter_entities
+            for entity_id in counters:
+                if self._counts_only_while_ha_runs(entity_id):
+                    return f"{entity_id} counts only while Home Assistant runs"
+        # a meter that started again since (first read after the outage, a
+        # reset, a changed set): its step is not in its row
+        bases = gap.get("base") if isinstance(gap.get("base"), dict) else {}
+        for category, entities in self._meter_counter_entities.items():
+            bl = self._meter_baselines.get(category)
+            base = bases.get(category)
+            if (not isinstance(bl, dict) or bl.get("date") != str(today)
+                    or not isinstance(base, dict) or set(base) != set(entities)
+                    or bl.get("base") != base):
+                return f"the {category} counters started again"
+        needed = set(self._meter_counter_entities) | {"home"}
+        if self._solar_counter_enabled and not self._sun_stayed_down(gap):
+            needed.add("solar")
+        if needed <= self._counter_backed:
+            return None
+        return self._counter_wait(gap, now)
+
+    def _sun_stayed_down(self, gap: Dict[str, Any]) -> bool:
+        """(#1511) The sun's next rising the same at the held time's start
+        and now: no sunrise inside, so no solar to hold."""
+        return gap.get("rise") is not None and gap.get("rise") == self._dark_rise()
+
+    def _outage_solar_unread(self, gap: Dict[str, Any]) -> Optional[str]:
+        """(#1511) None = the solar row holds the held time's solar."""
+        if self._sun_stayed_down(gap):
+            return None
+        if not self._solar_counter_enabled:
+            if self._lifetime_accumulators.get("lifetime_solar", 0.0) > 0:
+                return "no solar counter covers that time, and the sun may have been up"
+            return None
+        if gap.get("solar") != sorted(self._solar_counter_entities):
+            return "the solar counters were not all read before that time"
+        return gap.get("short")   # set by ``_reconcile_solar_energy``
 
     def _book_meter_gaps(self, ready: List[Tuple[str, Dict[str, Any]]],
                          rows: Dict[str, Any], today: date, month_key: str,
@@ -7244,6 +7442,14 @@ class EnergyCalculator:
             "meter_baselines": {
                 cat: dict(bl) for cat, bl in self._meter_baselines.items()
             },
+            # (#1511) the rows at the last booked cycle, and time no cycle
+            # booked still waiting for them: an outage is a restart
+            "outage_hours": {
+                "mark": (dict(self._hours_mark)
+                         if isinstance(self._hours_mark, dict) else None),
+                "gap": (dict(self._hours_gap)
+                        if isinstance(self._hours_gap, dict) else None),
+            },
             # (#628) The calendar-day EV mirror the home balance subtracts.
             # ``midnight_ev_since`` must survive a restart or every restart
             # would look like the upgrade day and suppress the balance forever.
@@ -7448,6 +7654,10 @@ class EnergyCalculator:
                     str(cid): bl for cid, bl in charger_baselines.items()
                     if isinstance(bl, dict)
                 }
+            _hours = state.get("outage_hours")   # (#1511)
+            _hours = _hours if isinstance(_hours, dict) else {}
+            self._hours_mark = _hours_record(_hours.get("mark"))
+            self._hours_gap = _hours_record(_hours.get("gap"), held=True)
             meter_baselines = state.get("meter_baselines")
             if isinstance(meter_baselines, dict):
                 # Per-category shape check — a damaged blob for one category
