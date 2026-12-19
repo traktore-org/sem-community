@@ -55,6 +55,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | Limit | Way around |
 |---|---|
 | Forecast features need a forecast source: Solcast, Forecast.Solar, Open-Meteo or Helios. | Install one. "Auto" uses the installed one. |
+| After a restart, the battery, car and load plans wait up to 10 minutes for the solar forecast. The saved plan runs meanwhile. Homes with no forecast source do not wait. | None needed. |
 | Forecast-led battery spending shows *Learning* until 5 nights of battery history exist. | Use *Rebuild from history* on the battery card. |
 | Prices come from one tariff model: fixed, dynamic or by schedule. SEM does not read the tariff from the utility. | Type the rates, or the price entity. |
 | Critical peak events and block tariffs are not modelled. | See [TARIFF_MODELS.md](TARIFF_MODELS.md#what-each-model-gets). |
