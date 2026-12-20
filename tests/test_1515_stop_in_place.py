@@ -254,6 +254,7 @@ async def test_a_draw_against_the_off_switch_then_dark_is_still_stopped(
     rig = _rig("always_max", guard=True)
     t = await _cycles(rig, freezer, T0, _values(house_a=17.0), 12)
     assert _stops(rig) == [], _stops(rig)
+    assert rig.coord._charger_adapters[CID]._quiet_spell is not None
     t = await _cycles(rig, freezer, t, _values(house_a=17.0, power=2000.0),
                       12)
     start = len(rig.calls)
@@ -709,7 +710,7 @@ def test_every_charger_reading_says_if_its_power_is_real_and_raw():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    missing = []
+    missing, found = [], []
     for path in root.rglob("*.py"):
         rel = path.relative_to(root)
         if rel.parts[0] in ("tests", "scripts", "tools") or "site-packages" in rel.parts:
@@ -720,8 +721,12 @@ def test_every_charger_reading_says_if_its_power_is_real_and_raw():
                     and getattr(node.func, "id", getattr(node.func, "attr", None))
                     == "ChargerPower"):
                 continue
+            found.append(str(rel))
             kws = {k.arg for k in node.keywords}
             if not {"power_known", "power_raw_w"} <= kws:
                 missing.append(f"{rel}:{node.lineno}")
+    # never vacuous: the main path and the night pass are in what it read
+    assert "coordinator/build_view.py" in found, found
+    assert "coordinator/ev_control.py" in found, found
     assert missing == [], missing
 
