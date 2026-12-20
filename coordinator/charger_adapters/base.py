@@ -289,15 +289,18 @@ class ChargerAdapter(ABC):
 
         Called once per reading (``charger_reconciler.observe``). A power
         that reads no draw while the stop control reads "stopped" proves the
-        stop took: the spell is kept (``_stop_spell``). A measured draw, or
-        a stop control that does not read "stopped", forgets it. A dark read
-        changes nothing: it proves nothing either way. Neither does a caller
-        that has no raw read of this cycle (#1425: a start shows there
-        first), so only a draw it shows counts."""
-        if getattr(power, "power_known", True) is False:
-            return
+        stop took: the spell is kept (``_stop_spell``). A measured draw (the
+        power, or this cycle's raw read even while the power is not yet a
+        reading), or a stop control that does not read "stopped", forgets
+        it. A dark read changes nothing: it proves nothing either way.
+        Neither does a caller that has no raw read of this cycle (#1425: a
+        start shows there first), so only a draw it shows counts."""
         if self._draw_measured(power):
+            # first: with the smoothed power not yet a reading, a raw read
+            # over the floor is still a draw
             self._quiet_spell = None
+            return
+        if getattr(power, "power_known", True) is False:
             return
         if getattr(power, "power_raw_w", None) is None:
             return

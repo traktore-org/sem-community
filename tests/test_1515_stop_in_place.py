@@ -248,10 +248,13 @@ async def test_the_guard_stop_goes_again_with_power_dark_since_the_stop(
 @pytest.mark.asyncio
 async def test_a_draw_against_the_off_switch_then_dark_is_still_stopped(
         freezer):
-    """2 kW measured with the switch off, then the power goes dark: the
-    draw is what was seen last, so the stop keeps going out."""
+    """0 W read with the switch off (kept), then 2 kW measured against the
+    off switch, then the power goes dark: the draw is what was seen last,
+    so the stop keeps going out."""
     rig = _rig("always_max", guard=True)
-    t = await _cycles(rig, freezer, T0, _values(house_a=17.0, power=2000.0),
+    t = await _cycles(rig, freezer, T0, _values(house_a=17.0), 12)
+    assert _stops(rig) == [], _stops(rig)
+    t = await _cycles(rig, freezer, t, _values(house_a=17.0, power=2000.0),
                       12)
     start = len(rig.calls)
     await _cycles(rig, freezer, t, _values(house_a=17.0, **ASLEEP),
@@ -288,6 +291,78 @@ async def test_a_new_adapter_keeps_nothing(freezer):
     start = len(rig.calls)
     await _cycles(rig, freezer, t, _values(**ASLEEP), 30)
     assert _to_car(rig, start) == [], _to_car(rig, start)
+
+
+# ── The night pass for a Sun-mode charger (review) ────────────────────
+
+
+class _PoliceAdapter(GenericAdapter):
+    """The real adapter's readings; its commands only counted."""
+
+    def __init__(self, device):
+        super().__init__(device)
+        self.disables = 0
+
+    async def command_disable(self):
+        self.disables += 1
+
+    async def command_current(self, amps, **kw):
+        pass
+
+    async def command_idle(self):
+        pass
+
+    async def command_max(self):
+        pass
+
+
+def _night_reading(*, dark):
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        ev_power=0.0,
+        ev_power_per_charger={CID: 0.0},
+        ev_power_per_charger_read={CID: not dark},
+        ev_power_per_charger_raw={} if dark else {CID: 0.0},
+        ev_connected_per_charger={CID: True},
+        ev_charging_per_charger={CID: True},     # the cloud flag says so
+        ev_connected=True, ev_charging=True,
+    )
+
+
+def test_the_night_pass_keeps_the_no_draw_read():
+    """Another car charges at night, so the Tesla in Sun mode gets only the
+    night pass (``_police_opted_out_charger``). It must pass this cycle's
+    raw read too: else nothing is kept, and each sleep brings a stop that
+    wakes the car."""
+    import asyncio
+
+    from custom_components.solar_energy_management.coordinator.ev_control import (
+        EVControlMixin,
+    )
+    coord = EVControlMixin.__new__(EVControlMixin)
+    coord.hass = MagicMock()
+    coord.config = {}
+    coord._charger_reconcilers = {}
+    coord._observer_mode = False
+    coord._surplus_controller = None
+    dev = MagicMock()
+    dev.hass = _hass({STATUS: "on", SWITCH: "off"})
+    dev.start_stop_entity = SWITCH
+    dev.charging_status_entity = STATUS
+    dev.stop_select = lambda: None
+    dev.current_entity_id = None
+    dev._current_setpoint = 0
+    adapter = _PoliceAdapter(dev)
+    coord._charger_adapters = {CID: adapter}
+    cfg = {"id": CID, "charge_mode": "solar_only",
+           "ev_charging_sensor": STATUS}
+    asyncio.run(coord._police_opted_out_charger(
+        CID, dev, cfg, _night_reading(dark=False)))
+    assert adapter._quiet_spell is not None
+    for _ in range(12):
+        asyncio.run(coord._police_opted_out_charger(
+            CID, dev, cfg, _night_reading(dark=True)))
+    assert adapter.disables == 0
 
 
 # ── The adapter's reading ─────────────────────────────────────────────
@@ -483,6 +558,14 @@ def test_a_measured_draw_forgets_the_kept_read():
     assert a.stop_in_place(_p(0.0, known=False)) is False
 
 
+def test_a_raw_draw_forgets_while_the_power_is_not_yet_a_reading():
+    """Review: after dark reads the median stands on their 0 W, so the
+    first live read is not yet a reading. Its raw 2 kW still forgets."""
+    a = _kept()
+    a.note_power_reading(_p(0.0, known=False, raw=2000.0))
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+
+
 def test_a_dark_read_neither_keeps_nor_forgets():
     a = _kept()
     a.note_power_reading(_p(0.0, known=False))
@@ -611,3 +694,34 @@ def test_a_select_on_its_stop_option_is_not_blind():
     o2 = ObservedState(charging=False, setpoint_a=0, self_charging=False,
                        power_w=0.0, draw_known=False, stop_held=False)
     assert o2.blind is True
+
+
+# ── Guard: every reading built in SEM says what it knows ──────────────
+
+
+def test_every_charger_reading_says_if_its_power_is_real_and_raw():
+    """(#1422, #1425, #1515) A ``ChargerPower`` built without
+    ``power_known`` reads a dark sensor as 0 W; one without
+    ``power_raw_w`` keeps no "no draw" read and misses a start that shows
+    in the raw read first (the night pass did both). Every one built
+    outside the tests passes both."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    missing = []
+    for path in root.rglob("*.py"):
+        rel = path.relative_to(root)
+        if rel.parts[0] in ("tests", "scripts", "tools") or "site-packages" in rel.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call)
+                    and getattr(node.func, "id", getattr(node.func, "attr", None))
+                    == "ChargerPower"):
+                continue
+            kws = {k.arg for k in node.keywords}
+            if not {"power_known", "power_raw_w"} <= kws:
+                missing.append(f"{rel}:{node.lineno}")
+    assert missing == [], missing
+

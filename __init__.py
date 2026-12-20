@@ -7846,13 +7846,16 @@ async def _async_register_phase_services(
                     # (#1515) a state that is not a number is a dark read,
                     # not 0 W: then only a kept "no draw" read counts
                     p = ChargerPower(charger_id=cid, power_w=pw,
-                                     power_known=pw_known)
+                                     power_known=pw_known,
+                                     power_raw_w=pw if pw_known else None)
                     # (#1515) the stop control reads "stopped", no draw
                     entry["stop_in_place"] = adapter.stop_in_place(p)
-                    # (#1515) a "no draw" read since the stop, kept for
-                    # the dark spell (a car asleep on Bluetooth)
-                    entry["stop_quiet_kept"] = (
-                        getattr(adapter, "_quiet_spell", None) is not None)
+                    # (#1515) would a dark read still count as stopped now:
+                    # a "no draw" read since this stop is kept (a car asleep
+                    # on Bluetooth)
+                    entry["stop_quiet_kept"] = adapter.stop_in_place(
+                        ChargerPower(charger_id=cid, power_known=False,
+                                     power_raw_w=None))
                     entry["actual_charging"] = adapter.actual_charging(p)
                     entry["is_self_charging"] = adapter.is_self_charging(p)
                 except Exception as e:  # noqa: BLE001
