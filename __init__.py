@@ -7827,6 +7827,8 @@ async def _async_register_phase_services(
                     pw = 0.0
                 try:
                     p = ChargerPower(charger_id=cid, power_w=pw)
+                    # (#1515) the stop control reads "stopped", no draw
+                    entry["stop_in_place"] = adapter.stop_in_place(p)
                     entry["actual_charging"] = adapter.actual_charging(p)
                     entry["is_self_charging"] = adapter.is_self_charging(p)
                 except Exception as e:  # noqa: BLE001

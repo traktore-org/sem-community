@@ -164,6 +164,10 @@ class GenericAdapter(ChargerAdapter):
 
     def actual_charging(self, power: ChargerPower) -> bool:
         answer = self.status_answer()
+        if answer is True and self.stop_in_place(power):
+            # (#1515) the stop control reads "stopped" and no draw shows:
+            # a "charging" status does not overrule both
+            return False
         if answer is not None:
             return answer
         # unknown / no status sensor → power-based fallback (unchanged).
