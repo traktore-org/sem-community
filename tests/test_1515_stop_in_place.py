@@ -12,10 +12,16 @@ every 60 s. A Bluetooth command wakes a sleeping car.
 Now a charger whose stop control reads "stopped" (switch off, or the stop
 select on SEM's stop option) and whose power shows no draw is not drawing,
 whatever a status or the brand's flag says. A measured draw still is.
+
+Round 2 (the open case on the issue, 20.12): with the power dark, a switch
+that did not act still reads off, so the status says it draws again. Only
+a "no draw" read after that stop, with neither the stop control nor the
+status changed since, holds through the dark spell. The sleeping car reads
+nothing, so that kept read is what lets it sleep.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -80,10 +86,12 @@ def _charger(mode):
 
 
 def _fresh(rig):
-    """Every reading is fresh (the guard reads ``last_reported``)."""
+    """Every reading is fresh (the guard reads ``last_reported``), and
+    ``last_changed`` moves only when the state does, as in HA."""
     from homeassistant.util import dt as dt_util
     store = rig.hass.states
     orig = store.get
+    changed = {}
 
     def _get(entity_id, _orig=orig):
         st = _orig(entity_id)
@@ -91,6 +99,10 @@ def _fresh(rig):
             now = dt_util.utcnow()
             st.last_reported = now
             st.last_updated = now
+            seen = changed.get(entity_id)
+            if seen is None or seen[0] != st.state:
+                seen = changed[entity_id] = (st.state, now)
+            st.last_changed = seen[1]
         return st
 
     store.get = _get
@@ -218,23 +230,99 @@ async def test_a_charger_stopped_by_0_a_alone_gets_no_repeat(freezer):
     assert _to_car(rig) == [], _to_car(rig)
 
 
+# ── The open case of 20.12: the power dark ───────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_guard_stop_goes_again_with_power_dark_since_the_stop(
+        freezer):
+    """The power has read nothing since the switch went off, the status
+    says "charging". The switch may not have acted, so the phase guard's
+    stop goes out again at the dwell."""
+    rig = _rig("always_max", guard=True)
+    await _cycles(rig, freezer, T0, _values(house_a=17.0, **ASLEEP),
+                  int(3 * STOP_REASSERT_DWELL_S / 10) + 1)
+    assert len(_stops(rig)) >= 2, rig.calls
+
+
+@pytest.mark.asyncio
+async def test_a_draw_against_the_off_switch_then_dark_is_still_stopped(
+        freezer):
+    """2 kW measured with the switch off, then the power goes dark: the
+    draw is what was seen last, so the stop keeps going out."""
+    rig = _rig("always_max", guard=True)
+    t = await _cycles(rig, freezer, T0, _values(house_a=17.0, power=2000.0),
+                      12)
+    start = len(rig.calls)
+    await _cycles(rig, freezer, t, _values(house_a=17.0, **ASLEEP),
+                  int(3 * STOP_REASSERT_DWELL_S / 10) + 1)
+    assert len(_stops(rig, start)) >= 2, rig.calls[start:]
+
+
+@pytest.mark.asyncio
+async def test_a_status_that_turns_on_in_the_dark_gets_the_stop(freezer):
+    """Awake: switch off, 0 W, status "off". Asleep, the status turns
+    "charging": that is news the 0 W read cannot answer, so Sun mode with
+    no sun sends the stop."""
+    rig = _rig("solar_only")
+    t = await _cycles(rig, freezer, T0, _values(status="off"), 12)
+    assert _to_car(rig) == [], _to_car(rig)
+    await _cycles(rig, freezer, t, _values(status="on", **ASLEEP),
+                  int(2 * STOP_REASSERT_DWELL_S / 10) + 1)
+    assert _stops(rig), rig.calls
+
+
+@pytest.mark.asyncio
+async def test_a_new_adapter_keeps_nothing(freezer):
+    """The kept read lives on the adapter: a charger rebuilt (a reload)
+    starts with nothing kept, so the status counts until power reads."""
+    rig = _rig("solar_only")
+    t = await _cycles(rig, freezer, T0, _values(), 12)
+    rig.coord._charger_adapters.clear()
+    start = len(rig.calls)
+    t = await _cycles(rig, freezer, t, _values(**ASLEEP),
+                      int(2 * STOP_REASSERT_DWELL_S / 10) + 1)
+    assert _stops(rig, start), rig.calls[start:]
+    # awake again: 0 W read, kept; asleep: nothing more reaches the car
+    t = await _cycles(rig, freezer, t, _values(), 12)
+    start = len(rig.calls)
+    await _cycles(rig, freezer, t, _values(**ASLEEP), 30)
+    assert _to_car(rig, start) == [], _to_car(rig, start)
+
+
 # ── The adapter's reading ─────────────────────────────────────────────
+
+
+class _Store:
+    """States with a ``last_changed`` that moves only when the state does,
+    as in HA. ``set`` changes a state one minute later than the last."""
+
+    def __init__(self, states):
+        self._t = datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc)
+        self._m = {}
+        for eid, val in states.items():
+            self.set(eid, val)
+
+    def set(self, eid, val):
+        state, attrs = val if isinstance(val, tuple) else (val, {})
+        old = self._m.get(eid)
+        if old is not None and old.state == state:
+            old.attributes = attrs
+            return
+        self._t += timedelta(minutes=1)
+        st = MagicMock()
+        st.state = state
+        st.attributes = attrs
+        st.last_changed = self._t
+        self._m[eid] = st
+
+    def get(self, eid):
+        return self._m.get(eid)
 
 
 def _hass(states):
     hass = MagicMock()
-
-    def _get(eid):
-        if eid not in states:
-            return None
-        val = states[eid]
-        state, attrs = val if isinstance(val, tuple) else (val, {})
-        st = MagicMock()
-        st.state = state
-        st.attributes = attrs
-        return st
-
-    hass.states.get = _get
+    hass.states = _Store(states)
     return hass
 
 
@@ -255,7 +343,8 @@ def _p(power_w=0.0, *, known=True, charging=False, raw=None):
 
 @pytest.mark.parametrize("switch,power,known,expected", [
     ("off", 0.0, True, False),     # the 20.12 diagnostics
-    ("off", 0.0, False, False),    # the car asleep: no power reading
+    ("off", 0.0, False, True),     # dark power, no "no draw" kept: the
+                                   # status counts (the switch may not act)
     ("off", 400.0, True, False),   # standby under the handshake floor
     ("off", 2000.0, True, True),   # a measured draw: the stop is not taking
     ("on", 0.0, True, True),       # #548: power lags a box that started
@@ -353,17 +442,114 @@ def test_a_switch_named_for_the_pause_reads_on_as_stopped(monkeypatch):
     assert a.actual_charging(_p()) is False
 
 
+# ── The "no draw" read kept for the dark spell ────────────────────────
+
+
+def _kept(states=None):
+    a = _adapter(states or {STATUS: "on", SWITCH: "off"})
+    a.note_power_reading(_p(0.0, raw=0.0))
+    return a
+
+
+def test_a_no_draw_read_is_kept_for_the_dark_spell():
+    a = _kept()
+    assert a.stop_in_place(_p(0.0, known=False)) is True
+    assert a.actual_charging(_p(0.0, known=False)) is False
+
+
+def test_a_new_stop_needs_a_new_read():
+    """The switch went on and off again: a new stop, not yet proved."""
+    a = _kept()
+    a._device.hass.states.set(SWITCH, "on")
+    a._device.hass.states.set(SWITCH, "off")
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+    assert a.actual_charging(_p(0.0, known=False)) is True
+
+
+def test_a_status_that_changes_ends_the_kept_read():
+    a = _kept()
+    a._device.hass.states.set(STATUS, "off")
+    a._device.hass.states.set(STATUS, "on")
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+
+
+def test_a_measured_draw_forgets_the_kept_read():
+    """A box that draws against its off switch: the draw is seen last."""
+    a = _kept()
+    a.note_power_reading(_p(2000.0, raw=2000.0))
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+    a = _kept()
+    a.note_power_reading(_p(0.0, raw=1800.0))       # (#1425) raw first
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+
+
+def test_a_dark_read_neither_keeps_nor_forgets():
+    a = _kept()
+    a.note_power_reading(_p(0.0, known=False))
+    assert a.stop_in_place(_p(0.0, known=False)) is True
+    b = _adapter({STATUS: "on", SWITCH: "off"})
+    b.note_power_reading(_p(0.0, known=False))
+    assert b.stop_in_place(_p(0.0, known=False)) is False
+
+
+def test_a_read_without_its_raw_value_keeps_nothing():
+    """A caller with no raw read of this cycle proves nothing new."""
+    a = _adapter({STATUS: "on", SWITCH: "off"})
+    a.note_power_reading(_p(0.0))
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+
+
+def test_a_switch_that_reads_on_keeps_nothing():
+    a = _adapter({STATUS: "on", SWITCH: "on"})
+    a.note_power_reading(_p(0.0, raw=0.0))
+    a._device.hass.states.set(SWITCH, "off")
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+
+
+def test_a_state_with_no_change_time_keeps_nothing():
+    a = _kept()
+    a._device.hass.states.get(SWITCH).last_changed = None
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+
+
+def test_the_select_and_the_number_keep_their_read_too():
+    a = _adapter({STATUS: "on", "select.goe_mode": "off"}, start_stop=None)
+    a._device.stop_select = lambda: ("select.goe_mode", "off")
+    a.stop_reads_held = lambda: True
+    assert a.stop_in_place(_p(0.0, known=False)) is False
+    a.note_power_reading(_p(0.0, raw=0.0))
+    assert a.stop_in_place(_p(0.0, known=False)) is True
+    n = _adapter({STATUS: "on", NUMBER: "0"}, start_stop=None)
+    n._device.current_entity_id = NUMBER
+    assert n.stop_in_place(_p(0.0, known=False)) is False
+    n.note_power_reading(_p(0.0, raw=0.0))
+    assert n.stop_in_place(_p(0.0, known=False)) is True
+    n._device.hass.states.set(NUMBER, "unknown")   # asleep: number dark
+    assert n.stop_in_place(_p(0.0, known=False)) is False
+
+
 # ── observe(): the brand's flag with a dark power read ────────────────
 
 
 def test_the_flag_does_not_overrule_the_switch_when_power_is_dark():
     """The car asleep, no status answer: the brand flag (the same cloud
-    sensor) says charging, the switch reads off. Not a draw, not blind."""
+    sensor) says charging, the switch reads off, and 0 W was read after
+    the stop. Not a draw, not blind."""
     a = _adapter({SWITCH: "off"})          # status sensor gone
+    observe(a, _p(0.0, raw=0.0, charging=True))      # awake: 0 W read
     o = observe(a, _p(0.0, known=False, charging=True))
     assert o.charging is False
     assert o.blind is False
     assert charger_draws(a, _p(0.0, known=False, charging=True)) is False
+
+
+def test_the_flag_counts_with_dark_power_and_nothing_kept():
+    """The open case of 20.12: the power dark since the switch went off.
+    The switch may not have acted, so the flag says it draws."""
+    a = _adapter({SWITCH: "off"})
+    o = observe(a, _p(0.0, known=False, charging=True))
+    assert o.charging is True
+    assert charger_draws(a, _p(0.0, known=False, charging=True)) is True
 
 
 def test_the_flag_still_counts_while_the_switch_reads_on():
@@ -372,13 +558,24 @@ def test_the_flag_still_counts_while_the_switch_reads_on():
     assert o.charging is True
 
 
-def test_a_number_on_0_with_dark_power_stays_blind():
-    """Review: with the power dark, a current number on 0 A is no answer
-    on its own. The status that said "charging" is set aside, and the
-    charger is blind like one whose status is silent: a demand stop goes
-    out once per blind spell."""
+def test_a_number_on_0_with_dark_power_and_nothing_kept_is_a_draw():
+    """With the power dark and no "no draw" read since the 0 A, the
+    status says it draws: the stop goes out at the dwell."""
     a = _adapter({STATUS: "on", NUMBER: "0"}, start_stop=None)
     a._device.current_entity_id = NUMBER
+    o = observe(a, _p(0.0, known=False))
+    assert o.charging is True
+    assert charger_draws(a, _p(0.0, known=False)) is True
+
+
+def test_a_number_on_0_with_dark_power_stays_blind():
+    """Review: with the power dark, a current number on 0 A is no answer
+    on its own. With a "no draw" kept, the status that said "charging" is
+    set aside, and the charger is blind like one whose status is silent:
+    a demand stop goes out once per blind spell."""
+    a = _adapter({STATUS: "on", NUMBER: "0"}, start_stop=None)
+    a._device.current_entity_id = NUMBER
+    observe(a, _p(0.0, raw=0.0))
     o = observe(a, _p(0.0, known=False))
     assert o.charging is False
     assert o.blind is True
