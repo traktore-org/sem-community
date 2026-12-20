@@ -1282,6 +1282,10 @@ class UnifiedDeviceRegistry:
         # charger behind the EV controller's back, and plans the same physical
         # charger twice.
         charger_entities = self._configured_charger_entities()
+        # (#1409) …and the heat pump / hot water fold, for the same reasons:
+        # a twin here is driven beside SEM's own pump and planned twice.
+        direct_entities = self._direct_registration_entities()
+        appliance_devices = self._direct_appliance_devices()
 
         # (#882 follow-up) The wrong-unit repair follows the MAPPING, not the
         # device. Its clear used to live inside the current-control branch
@@ -1303,6 +1307,15 @@ class UnifiedDeviceRegistry:
                 _LOGGER.debug(
                     "#748 not registering %s for surplus — it is a configured "
                     "charger's own entity", device.device_id,
+                )
+                continue
+            if (device.device_id not in self._service_registrations
+                    and self._is_direct_twin(
+                        device, direct_entities, appliance_devices)):
+                _LOGGER.debug(
+                    "#1409 not registering %s for surplus — it is the same "
+                    "appliance as a heat pump / hot water SEM controls",
+                    device.device_id,
                 )
                 continue
 
@@ -1679,6 +1692,13 @@ class UnifiedDeviceRegistry:
             if spec.get("entity_id")
         }
         written: set = set()
+        # (#1409) The heat pump / hot water twin is folded here too. The
+        # surplus sync no longer registers it, so its row here would read
+        # "not surplus-managed" and the shedder would take it as its own:
+        # switched behind the heat pump, on a row the card no longer shows.
+        # Left out, the prune below drops a row an earlier pass wrote.
+        direct_entities = self._direct_registration_entities()
+        appliance_devices = self._direct_appliance_devices()
 
         for device in self._devices:
             device_id = device.device_id
@@ -1687,6 +1707,8 @@ class UnifiedDeviceRegistry:
                 continue  # the registration's own row is written below
             if device.control_entity and device.control_entity in service_entities:
                 continue  # one switch, one row — the registration's
+            if self._is_direct_twin(device, direct_entities, appliance_devices):
+                continue  # (#1409) one appliance, the heat pump's own row
 
             # Build device info dict compatible with LoadManagementCoordinator
             device_info = {
@@ -1935,6 +1957,8 @@ class UnifiedDeviceRegistry:
         # water / climate device. An ED individual-device row for the SAME
         # physical appliance is suppressed so it never appears twice.
         direct_entities = self._direct_registration_entities()
+        # (#1409) …or whose sensors sit on that appliance's own HA device.
+        appliance_devices = self._direct_appliance_devices()
         for device in self._devices:
             did = device.device_id
             if device.control_entity and device.control_entity in service_entities:
@@ -1955,12 +1979,9 @@ class UnifiedDeviceRegistry:
             # pump / hot water registration (deduped on the shared entity, not
             # the id — the ED id ``energy_dashboard_<slug>`` differs from the
             # control id ``heat_pump``/``hot_water``). Drop the ED row; the
-            # authoritative control-id row is emitted below.
-            if direct_entities and (
-                (device.energy_sensor and device.energy_sensor in direct_entities)
-                or (device.power_sensor and device.power_sensor in direct_entities)
-                or (device.control_entity and device.control_entity in direct_entities)
-            ):
+            # authoritative control-id row is emitted below. (#1409) Same
+            # appliance by its own HA device too, not only a shared entity.
+            if self._is_direct_twin(device, direct_entities, appliance_devices):
                 continue
             # Get live power reading
             current_power = 0.0
@@ -2524,22 +2545,153 @@ class UnifiedDeviceRegistry:
         authoritative control-id row.
         """
         reserved: set = set()
-        for did, dev in getattr(
-            self._surplus_controller, "_devices", {}
-        ).items():
-            # ED-synced rows live here too (id ``energy_dashboard_*``) — they
-            # ARE the ED devices, so skip them. EV chargers have their own
-            # suppression path. Only the direct (heat_pump/hot_water/climate)
-            # registrations reserve entities here.
-            if did.startswith("energy_dashboard_") or getattr(dev, "is_ev", False):
-                continue
-            if did in self._service_registrations:
-                continue
-            for attr in ("power_entity_id", "energy_entity_id", "entity_id"):
+        for dev in self._direct_registrations():
+            # (#1409) the climate entity and SG-Ready contacts too: a row
+            # controlling one of them is the pump
+            for attr in ("power_entity_id", "energy_entity_id", "entity_id",
+                         "climate_entity_id", "relay1_entity_id",
+                         "relay2_entity_id"):
                 ent = getattr(dev, attr, None)
                 if ent:
                     reserved.add(ent)
         return reserved
+
+    def _direct_registrations(self) -> List[Any]:
+        """(#615) The live surplus devices registered DIRECTLY — heat pump,
+        hot water, climate. ED-synced rows live in the same dict (id
+        ``energy_dashboard_*``) — they ARE the ED devices, so skip them. EV
+        chargers have their own fold; service registrations theirs (#559)."""
+        out = []
+        for did, dev in getattr(
+            self._surplus_controller, "_devices", {}
+        ).items():
+            if did.startswith("energy_dashboard_") or getattr(dev, "is_ev", False):
+                continue
+            if did in self._service_registrations:
+                continue
+            out.append(dev)
+        return out
+
+    # (#1409) An entity of these domains IS the appliance — never a meter
+    # beside it, never a relay that also switches something else.
+    _APPLIANCE_DOMAINS = ("climate", "water_heater")
+
+    def _direct_appliance_devices(self) -> set:
+        """(#1409) The HA registry devices that ARE a directly registered
+        appliance: the device holding its climate / water_heater entity.
+
+        #615 folded an ED row only when it named the SAME entity as SEM's heat
+        pump. One heat pump's HA device holds the climate system, the power sensor SEM
+        reads AND the energy counter the user put in the Energy settings —
+        three entity ids, one heat pump, listed twice. The device of the
+        climate entity is the identity, as the charger's own device is for
+        #700.
+
+        Only an appliance entity names the device, never a power sensor or a
+        switch: a three-channel meter measuring the heat pump on one channel and a
+        dryer on another is one HA device too, and the dryer is its own load.
+        And only the device's OWN appliance entity: HA links a helper (a
+        generic thermostat) to the device of the switch it drives, so a
+        climate entity from another integration names nothing.
+
+        A registration with no power or energy sensor names no device: its
+        row has no reading, and the twin's would be lost with the fold.
+        Defensive: an unanswerable registry reads as "no device"."""
+        ents = set()
+        for dev in self._direct_registrations():
+            if not (getattr(dev, "power_entity_id", None)
+                    or getattr(dev, "energy_entity_id", None)):
+                continue
+            for attr in ("climate_entity_id", "entity_id"):
+                ent = getattr(dev, attr, None)
+                if (isinstance(ent, str)
+                        and ent.split(".", 1)[0] in self._APPLIANCE_DOMAINS):
+                    ents.add(ent)
+        if not ents:
+            return set()
+        out: set = set()
+        try:
+            from homeassistant.helpers import device_registry as dr
+            from homeassistant.helpers import entity_registry as er
+            reg = er.async_get(self.hass)
+            dreg = dr.async_get(self.hass)
+            for ent in ents:
+                entry = reg.async_get(ent)
+                did = getattr(entry, "device_id", None)
+                if not isinstance(did, str):
+                    continue
+                hdev = dreg.async_get(did)
+                # HA 2026.10+: one config entry per device; before: primary
+                own = getattr(hdev, "config_entry_id", None)
+                if not isinstance(own, str):
+                    own = getattr(hdev, "primary_config_entry", None)
+                if (isinstance(own, str)
+                        and getattr(entry, "config_entry_id", None) == own):
+                    out.add(did)
+        except Exception:  # noqa: BLE001 — no registry answer, no fold
+            return set()
+        return out
+
+    def _is_direct_twin(self, device, direct_entities: set,
+                        appliance_devices: set) -> bool:
+        """(#615/#1409) Is this ED row the same appliance as a directly
+        registered heat pump / hot water / climate device?
+
+        ONE predicate for every roster built from the ED list — the card
+        payload and the surplus controller (class 12: #748 had the fold in
+        the card only, so the twin stayed controllable). The row names an
+        entity the registration owns, or its power / energy sensor sits on
+        the appliance's own HA device."""
+        if any(e and e in direct_entities for e in (
+                device.energy_sensor, device.power_sensor, device.control_entity)):
+            return True
+        if not appliance_devices:
+            return False
+        try:
+            from homeassistant.helpers import entity_registry as er
+            reg = er.async_get(self.hass)
+            for ent in (device.power_sensor, device.energy_sensor):
+                if not ent:
+                    continue
+                did = getattr(reg.async_get(ent), "device_id", None)
+                if isinstance(did, str) and did in appliance_devices:
+                    return True
+        except Exception:  # noqa: BLE001 — no registry answer, no fold
+            return False
+        return False
+
+    def drop_direct_twins(self) -> None:
+        """(#1409) Remove an ED twin the rosters already hold.
+
+        The registry syncs at setup BEFORE ``__init__`` builds the heat pump
+        and hot water, so that first sync has nothing to fold against and the
+        twin sits in the surplus roster AND the load manager (its row saying
+        "surplus-managed", stale once it leaves the surplus roster) until the
+        35 s re-discovery. Setup calls this once both exist. Only ever
+        removes; a row SEM holds shed is put back by the load manager's own
+        clean-up. Service registrations are the user's own (#559) and stay."""
+        direct_entities = self._direct_registration_entities()
+        appliance_devices = self._direct_appliance_devices()
+        if not direct_entities and not appliance_devices:
+            return
+        lm_rows = getattr(self._load_manager, "_devices", None)
+        if not isinstance(lm_rows, dict):
+            lm_rows = {}
+        for device in list(self._devices):
+            did = device.device_id
+            if did in self._service_registrations:
+                continue
+            in_surplus = did in self._surplus_controller._devices
+            if not (in_surplus or did in lm_rows):
+                continue
+            if not self._is_direct_twin(device, direct_entities, appliance_devices):
+                continue
+            if in_surplus:
+                self._surplus_controller.unregister_device(did)
+            lm_rows.pop(did, None)
+            _LOGGER.info(
+                "#1409 dropped %s — it is the same appliance as a heat pump "
+                "/ hot water SEM controls", did)
 
     def _ev_charger_row(self, charger: Dict[str, Any]) -> Dict[str, Any]:
         """Build the priority-list payload for one configured charger, keyed
