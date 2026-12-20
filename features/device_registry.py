@@ -1692,6 +1692,13 @@ class UnifiedDeviceRegistry:
             if spec.get("entity_id")
         }
         written: set = set()
+        # (#1409) The heat pump / hot water twin is folded here too. The
+        # surplus sync no longer registers it, so its row here would read
+        # "not surplus-managed" and the shedder would take it as its own:
+        # switched behind the heat pump, on a row the card no longer shows.
+        # Left out, the prune below drops a row an earlier pass wrote.
+        direct_entities = self._direct_registration_entities()
+        appliance_devices = self._direct_appliance_devices()
 
         for device in self._devices:
             device_id = device.device_id
@@ -1700,6 +1707,8 @@ class UnifiedDeviceRegistry:
                 continue  # the registration's own row is written below
             if device.control_entity and device.control_entity in service_entities:
                 continue  # one switch, one row — the registration's
+            if self._is_direct_twin(device, direct_entities, appliance_devices):
+                continue  # (#1409) one appliance, the heat pump's own row
 
             # Build device info dict compatible with LoadManagementCoordinator
             device_info = {
@@ -2537,9 +2546,11 @@ class UnifiedDeviceRegistry:
         """
         reserved: set = set()
         for dev in self._direct_registrations():
-            # (#1409) the climate entity too: a row controlling it is the pump
+            # (#1409) the climate entity and SG-Ready contacts too: a row
+            # controlling one of them is the pump
             for attr in ("power_entity_id", "energy_entity_id", "entity_id",
-                         "climate_entity_id"):
+                         "climate_entity_id", "relay1_entity_id",
+                         "relay2_entity_id"):
                 ent = getattr(dev, attr, None)
                 if ent:
                     reserved.add(ent)
@@ -2579,9 +2590,18 @@ class UnifiedDeviceRegistry:
         Only an appliance entity names the device, never a power sensor or a
         switch: a three-channel meter measuring the heat pump on one channel and a
         dryer on another is one HA device too, and the dryer is its own load.
+        And only the device's OWN appliance entity: HA links a helper (a
+        generic thermostat) to the device of the switch it drives, so a
+        climate entity from another integration names nothing.
+
+        A registration with no power or energy sensor names no device: its
+        row has no reading, and the twin's would be lost with the fold.
         Defensive: an unanswerable registry reads as "no device"."""
         ents = set()
         for dev in self._direct_registrations():
+            if not (getattr(dev, "power_entity_id", None)
+                    or getattr(dev, "energy_entity_id", None)):
+                continue
             for attr in ("climate_entity_id", "entity_id"):
                 ent = getattr(dev, attr, None)
                 if (isinstance(ent, str)
@@ -2591,11 +2611,22 @@ class UnifiedDeviceRegistry:
             return set()
         out: set = set()
         try:
+            from homeassistant.helpers import device_registry as dr
             from homeassistant.helpers import entity_registry as er
             reg = er.async_get(self.hass)
+            dreg = dr.async_get(self.hass)
             for ent in ents:
-                did = getattr(reg.async_get(ent), "device_id", None)
-                if isinstance(did, str):
+                entry = reg.async_get(ent)
+                did = getattr(entry, "device_id", None)
+                if not isinstance(did, str):
+                    continue
+                hdev = dreg.async_get(did)
+                # HA 2026.10+: one config entry per device; before: primary
+                own = getattr(hdev, "config_entry_id", None)
+                if not isinstance(own, str):
+                    own = getattr(hdev, "primary_config_entry", None)
+                if (isinstance(own, str)
+                        and getattr(entry, "config_entry_id", None) == own):
                     out.add(did)
         except Exception:  # noqa: BLE001 — no registry answer, no fold
             return set()

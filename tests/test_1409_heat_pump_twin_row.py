@@ -12,16 +12,19 @@ The rule: an Energy-settings row whose power or energy sensor sits on the
 HA device of a directly registered appliance's climate / water_heater entity
 is that appliance. Never on a meter's device: a Shelly 3EM that measures the
 heat pump on one channel and a dryer on another holds no climate entity, so
-the dryer stays.
+the dryer stays. Only the device's OWN climate entity counts: a generic
+thermostat helper is linked to its heater switch's device and names nothing.
+A heat pump with no power or energy sensor names no device either: the
+twin's reading would be lost with the fold.
 
-The fold runs in BOTH rosters built from the Energy-settings list: the card
-payload (Health card, priority list) and the surplus controller (what the
-day loop drives and the planner packs) — class 12's lesson from #748.
+The fold runs in every roster built from the Energy-settings list: the card
+payload (Health card, priority list), the surplus controller (what the day
+loop drives and the planner packs) and the load manager (what sheds) —
+class 12's lesson from #748.
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -29,14 +32,21 @@ import pytest
 from custom_components.solar_energy_management.coordinator.surplus_controller import (
     SurplusController,
 )
+from custom_components.solar_energy_management.devices.heat_pump_controller import (
+    HeatPumpController,
+)
+from custom_components.solar_energy_management.devices.hot_water_controller import (
+    HotWaterController,
+)
 from custom_components.solar_energy_management.features.device_registry import (
     UnifiedDevice,
     UnifiedDeviceRegistry,
 )
 
 
-def _box(hass, *, domain, name, entities):
-    """One HA device in the real registries holding ``entities``."""
+def _box(hass, *, domain, name, entities, helper=()):
+    """One HA device in the real registries holding ``entities``; ``helper``
+    entities come from another integration linked to the same device."""
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
     from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
@@ -50,28 +60,15 @@ def _box(hass, *, domain, name, entities):
         platform, obj = eid.split(".", 1)
         reg.async_get_or_create(platform, domain, obj, suggested_object_id=obj,
                                 config_entry=entry, device_id=dev.id)
+    if helper:
+        other = MockConfigEntry(domain="generic_thermostat")
+        other.add_to_hass(hass)
+        for eid in helper:
+            platform, obj = eid.split(".", 1)
+            reg.async_get_or_create(platform, "generic_thermostat", obj,
+                                    suggested_object_id=obj,
+                                    config_entry=other, device_id=dev.id)
     return dev
-
-
-class _FakeHP:
-    """SEM's own heat pump / hot water as held in ``SurplusController._devices``."""
-
-    def __init__(self, did, *, climate=None, entity=None, power=None, energy=None):
-        self.device_id = did
-        self.name = did
-        self.priority = 4
-        self.rated_power = 2000
-        self.is_active = False
-        self.climate_entity_id = climate
-        self.entity_id = entity
-        self.power_entity_id = power
-        self.energy_entity_id = energy
-        self.is_ev = False
-        self.device_type = SimpleNamespace(value="setpoint")
-        self.control_mode = SimpleNamespace(value="surplus")
-
-    def get_current_consumption(self):
-        return 0.0
 
 
 class _FakeLoadManager:
@@ -108,9 +105,11 @@ def _warmtepomp(control=None) -> UnifiedDevice:
     )
 
 
-def _nibe_hp() -> _FakeHP:
-    return _FakeHP("heat_pump", climate="climate.climate_system_s1",
-                   power="sensor.current_power_used")
+def _nibe_hp(hass, *, power="sensor.current_power_used") -> HeatPumpController:
+    """SEM's own heat pump, as ``__init__`` builds it from the reporter's row."""
+    return HeatPumpController(hass=hass, device_id="heat_pump", name="Heat pump",
+                              climate_entity_id="climate.climate_system_s1",
+                              power_entity_id=power, rated_power=2000.0)
 
 
 @pytest.mark.asyncio
@@ -119,7 +118,7 @@ class TestCardPayload:
         _box(hass, domain="nibe_heatpump", name="SMOS40", entities=NIBE)
         ed = _warmtepomp()
         sc = SurplusController(hass)
-        sc._devices["heat_pump"] = _nibe_hp()
+        sc._devices["heat_pump"] = _nibe_hp(hass)
         rows = _reg(hass, sc, [ed]).get_devices_for_sensor()
         assert "heat_pump" in rows
         assert ed.device_id not in rows
@@ -132,7 +131,7 @@ class TestCardPayload:
         _box(hass, domain="nibe_heatpump", name="SMOS40", entities=NIBE)
         ed = _warmtepomp()
         sc = SurplusController(hass)
-        sc._devices["heat_pump"] = _nibe_hp()
+        sc._devices["heat_pump"] = _nibe_hp(hass)
         reg = _reg(hass, sc, [ed])
         shared = reg._direct_registration_entities() & {
             ed.power_sensor, ed.energy_sensor, ed.control_entity}
@@ -145,12 +144,13 @@ class TestCardPayload:
     async def test_hot_water_heater_device_folds_its_twin(self, hass):
         _box(hass, domain="econet", name="Boiler",
              entities=("water_heater.boiler", "sensor.boiler_energy",
-                       "sensor.boiler_power"))
+                       "sensor.boiler_power", "sensor.boiler_power_in"))
         ed = UnifiedDevice(energy_sensor="sensor.boiler_energy",
                            power_sensor="sensor.boiler_power",
                            name="Boiler", priority=6)
         sc = SurplusController(hass)
-        sc._devices["hot_water"] = _FakeHP("hot_water", entity="water_heater.boiler")
+        sc._devices["hot_water"] = HotWaterController(
+            hass, entity_id="water_heater.boiler", power_entity_id="sensor.boiler_power_in")
         rows = _reg(hass, sc, [ed]).get_devices_for_sensor()
         assert "hot_water" in rows
         assert ed.device_id not in rows
@@ -161,13 +161,16 @@ class TestCardPayload:
         device as the appliance: the dryer is its own load."""
         _box(hass, domain="shelly", name="Pro 3EM",
              entities=("sensor.pro3em_phase_a_power", "sensor.pro3em_phase_b_power",
-                       "sensor.pro3em_phase_b_energy"))
+                       "sensor.pro3em_phase_b_energy", "switch.pro3em_sg1",
+                       "switch.pro3em_sg2"))
         dryer = UnifiedDevice(energy_sensor="sensor.pro3em_phase_b_energy",
                               power_sensor="sensor.pro3em_phase_b_power",
                               name="Dryer", priority=6)
         sc = SurplusController(hass)
-        sc._devices["heat_pump"] = _FakeHP(
-            "heat_pump", entity="switch.sg1", power="sensor.pro3em_phase_a_power")
+        sc._devices["heat_pump"] = HeatPumpController(
+            hass=hass, device_id="heat_pump", name="Heat pump", rated_power=2000.0,
+            relay1_entity_id="switch.pro3em_sg1", relay2_entity_id="switch.pro3em_sg2",
+            power_entity_id="sensor.pro3em_phase_a_power")
         rows = _reg(hass, sc, [dryer]).get_devices_for_sensor()
         assert dryer.device_id in rows
 
@@ -179,7 +182,7 @@ class TestCardPayload:
                               power_sensor="sensor.pro3em_phase_b_power",
                               name="Dryer", priority=6)
         sc = SurplusController(hass)
-        sc._devices["heat_pump"] = _nibe_hp()
+        sc._devices["heat_pump"] = _nibe_hp(hass)
         rows = _reg(hass, sc, [dryer]).get_devices_for_sensor()
         assert dryer.device_id in rows
 
@@ -189,6 +192,64 @@ class TestCardPayload:
         rows = _reg(hass, SurplusController(hass), [ed]).get_devices_for_sensor()
         assert ed.device_id in rows
 
+    async def test_hot_water_switch_on_a_meter_keeps_the_other_channel(self, hass):
+        """Hot water on a relay channel of a 2-channel plug: a switch names no
+        device, so the other channel's load stays."""
+        _box(hass, domain="shelly", name="Plus 2PM",
+             entities=("switch.plus2pm_ch1", "sensor.plus2pm_ch1_power",
+                       "sensor.plus2pm_ch2_power", "sensor.plus2pm_ch2_energy"))
+        dryer = UnifiedDevice(energy_sensor="sensor.plus2pm_ch2_energy",
+                              power_sensor="sensor.plus2pm_ch2_power",
+                              name="Dryer", priority=6)
+        sc = SurplusController(hass)
+        sc._devices["hot_water"] = HotWaterController(
+            hass, entity_id="switch.plus2pm_ch1",
+            power_entity_id="sensor.plus2pm_ch1_power")
+        rows = _reg(hass, sc, [dryer]).get_devices_for_sensor()
+        assert dryer.device_id in rows
+
+    async def test_a_thermostat_helper_on_a_meter_names_nothing(self, hass):
+        """A generic thermostat is linked to its heater switch's device. Its
+        climate entity is not that device's own, so the dryer stays."""
+        _box(hass, domain="shelly", name="Plus 2PM",
+             entities=("switch.plus2pm_ch1", "sensor.plus2pm_ch1_power",
+                       "sensor.plus2pm_ch2_power", "sensor.plus2pm_ch2_energy"),
+             helper=("climate.boiler",))
+        dryer = UnifiedDevice(energy_sensor="sensor.plus2pm_ch2_energy",
+                              power_sensor="sensor.plus2pm_ch2_power",
+                              name="Dryer", priority=6)
+        sc = SurplusController(hass)
+        sc._devices["hot_water"] = HotWaterController(
+            hass, entity_id="climate.boiler",
+            power_entity_id="sensor.plus2pm_ch1_power")
+        reg = _reg(hass, sc, [dryer])
+        assert reg._direct_appliance_devices() == set()
+        assert dryer.device_id in reg.get_devices_for_sensor()
+
+    async def test_heat_pump_with_no_reading_keeps_the_twin(self, hass):
+        """No power or energy sensor on SEM's heat pump: the twin's 1,160 W is
+        the only reading, so it is not folded away."""
+        _box(hass, domain="nibe_heatpump", name="SMOS40", entities=NIBE)
+        ed = _warmtepomp()
+        sc = SurplusController(hass)
+        sc._devices["heat_pump"] = _nibe_hp(hass, power=None)
+        rows = _reg(hass, sc, [ed]).get_devices_for_sensor()
+        assert ed.device_id in rows
+
+    async def test_ed_row_on_a_contact_folds(self, hass):
+        """A row controlling the heat pump's SG-Ready contact is the pump."""
+        ed = UnifiedDevice(energy_sensor="sensor.other_energy", power_sensor=None,
+                           name="Pump", priority=5,
+                           control={"type": "number",
+                                    "entity": "number.desired_room_temperature_42506"})
+        sc = SurplusController(hass)
+        sc._devices["heat_pump"] = HeatPumpController(
+            hass=hass, device_id="heat_pump", name="Heat pump", rated_power=2000.0,
+            climate_entity_id="climate.climate_system_s1",
+            relay2_entity_id="number.desired_room_temperature_42506")
+        rows = _reg(hass, sc, [ed]).get_devices_for_sensor()
+        assert ed.device_id not in rows
+
     async def test_ed_row_on_the_climate_entity_itself_folds(self, hass):
         """A row whose control IS the heat pump's climate entity is the pump."""
         ed = UnifiedDevice(energy_sensor="sensor.other_energy", power_sensor=None,
@@ -196,7 +257,7 @@ class TestCardPayload:
                            control={"type": "climate",
                                     "entity": "climate.climate_system_s1"})
         sc = SurplusController(hass)
-        sc._devices["heat_pump"] = _nibe_hp()
+        sc._devices["heat_pump"] = _nibe_hp(hass)
         rows = _reg(hass, sc, [ed]).get_devices_for_sensor()
         assert ed.device_id not in rows
 
@@ -214,7 +275,7 @@ class TestSurplusRoster:
             power_sensor="sensor.dishwasher_power", name="Dishwasher",
             priority=6, control={"type": "switch", "entity": "switch.dishwasher"})
         sc = SurplusController(hass)
-        sc._devices["heat_pump"] = _nibe_hp()
+        sc._devices["heat_pump"] = _nibe_hp(hass)
         _reg(hass, sc, [ed, dishwasher])._sync_to_surplus_controller()
         assert ed.device_id not in sc._devices
         assert "energy_dashboard_dishwasher" in sc._devices
@@ -231,7 +292,7 @@ class TestSurplusRoster:
         reg = _reg(hass, sc, [ed])
         reg._sync_to_surplus_controller()
         assert ed.device_id in sc._devices          # no heat pump yet
-        sc._devices["heat_pump"] = _nibe_hp()        # __init__ builds it
+        sc._devices["heat_pump"] = _nibe_hp(hass)        # __init__ builds it
         reg.drop_direct_twins_from_surplus()
         assert ed.device_id not in sc._devices
         assert "heat_pump" in sc._devices
@@ -244,18 +305,50 @@ class TestSurplusRoster:
         reg = _reg(hass, sc, [ed])
         reg._sync_to_surplus_controller()
         reg._service_registrations[ed.device_id] = {"entity_id": "switch.x"}
-        sc._devices["heat_pump"] = _nibe_hp()
+        sc._devices["heat_pump"] = _nibe_hp(hass)
         reg.drop_direct_twins_from_surplus()
         assert ed.device_id in sc._devices
+
+
+@pytest.mark.asyncio
+class TestLoadManagerRoster:
+    async def test_twin_gets_no_load_manager_row(self, hass):
+        """Out of the surplus roster, the twin's row here would read "not
+        surplus-managed" and the shedder would switch it as its own."""
+        _box(hass, domain="nibe_heatpump", name="SMOS40", entities=NIBE)
+        ed = _warmtepomp(control={"type": "switch",
+                                  "entity": "switch.use_room_sensor_s1"})
+        dishwasher = UnifiedDevice(
+            energy_sensor="sensor.dishwasher_energy",
+            power_sensor="sensor.dishwasher_power", name="Dishwasher",
+            priority=6, control={"type": "switch", "entity": "switch.dishwasher"})
+        sc = SurplusController(hass)
+        reg = _reg(hass, sc, [ed, dishwasher])
+        reg._sync_to_surplus_controller()
+        reg._sync_to_load_manager()
+        assert ed.device_id in reg._load_manager._devices   # no heat pump yet
+        sc._devices["heat_pump"] = _nibe_hp(hass)
+        reg._sync_to_surplus_controller()
+        reg._sync_to_load_manager()
+        assert ed.device_id not in reg._load_manager._devices
+        assert "energy_dashboard_dishwasher" in reg._load_manager._devices
 
 
 @pytest.mark.unit
 def test_setup_drops_twins_after_building_heat_pump_and_hot_water():
     """Source check: __init__ asks the registry to drop twins after the heat
-    pump and hot water are built, not before."""
+    pump and hot water are built, outside the hot water branch."""
     from pathlib import Path
     src = (Path(__file__).resolve().parent.parent / "__init__.py").read_text()
     hw = src.index("coordinator._surplus_controller.register_device(hw_device)")
     hp = src.index("coordinator._surplus_controller.register_device(hp_extra)")
     drop = src.index(".drop_direct_twins_from_surplus()")
     assert drop > hw and drop > hp
+
+    def indent(line_start):
+        line = src[src.rindex("\n", 0, line_start) + 1:line_start]
+        return len(line) - len(line.lstrip())
+
+    gate = src.rindex("if _dev_reg is not None:", 0, drop)
+    branch = src.index("if hw_entity:")
+    assert indent(gate) == indent(branch)
