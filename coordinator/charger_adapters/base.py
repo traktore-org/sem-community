@@ -17,6 +17,8 @@ import inspect
 import logging
 import math
 
+from datetime import datetime
+
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Optional
 
@@ -249,11 +251,10 @@ class ChargerAdapter(ABC):
 
         True when its stop control reads "stopped" (the start/stop switch
         reads off, the stop select reads SEM's stop option, or the current
-        number reads the 0 A SEM's stop writes) and its power sensor shows
-        no draw (its value and this cycle's raw read at most
-        ``handshake_power_w``, or no reading). A status or the brand's flag
-        that says "charging" then does not make it a charger that draws:
-        only a measured draw does.
+        number reads the 0 A SEM's stop writes) and its power shows no draw
+        (its value and this cycle's raw read at most ``handshake_power_w``).
+        A status or the brand's flag that says "charging" then does not make
+        it a charger that draws: only a measured draw does.
 
         Why: a status sensor can be about something else. @ViperRNMC's
         status was the car's own "Charging" flag from the Tesla cloud. It
@@ -261,37 +262,92 @@ class ChargerAdapter(ABC):
         0 W, so SEM sent the stop again every minute. Each stop went to the
         car over Bluetooth and woke it.
 
+        With the power dark, the stop control alone is no answer: a switch
+        that did not act still reads off, and then only the status can say
+        the charger draws. So the status keeps the say, unless this
+        charger's power read no draw after the stop control went to
+        "stopped", and neither the stop control nor the status has changed
+        since (``note_power_reading``). That car reads nothing while it
+        sleeps; without the reading kept, each stop would wake it again.
+
         Only a reading the device reports counts: a helper (``input_*``) or
         an entity with ``assumed_state`` may only show SEM's last write
         (the #976 rule). A switch that reads "running" ends the check.
         Anything that cannot be read answers False: today's meaning."""
+        if self._draw_measured(power):
+            return False
+        ent = self._stopped_control()
+        if ent is None:
+            return False
+        if getattr(power, "power_known", True) is not False:
+            return True
+        quiet = getattr(self, "_quiet_spell", None)
+        return quiet is not None and quiet == self._stop_spell(ent)
+
+    def note_power_reading(self, power: "ChargerPower") -> None:
+        """(#1515) Keep a measured "no draw" for the dark spell after it.
+
+        Called once per reading (``charger_reconciler.observe``). A power
+        that reads no draw while the stop control reads "stopped" proves the
+        stop took: the spell is kept (``_stop_spell``). A measured draw (the
+        power, or this cycle's raw read even while the power is not yet a
+        reading), or a stop control that does not read "stopped", forgets
+        it. A dark read changes nothing: it proves nothing either way.
+        Neither does a caller that has no raw read of this cycle (#1425: a
+        start shows there first), so only a draw it shows counts."""
+        if self._draw_measured(power):
+            # first: with the smoothed power not yet a reading, a raw read
+            # over the floor is still a draw
+            self._quiet_spell = None
+            return
+        if getattr(power, "power_known", True) is False:
+            return
+        if getattr(power, "power_raw_w", None) is None:
+            return
+        ent = self._stopped_control()
+        self._quiet_spell = self._stop_spell(ent) if ent else None
+
+    def _draw_measured(self, power: "ChargerPower") -> bool:
+        """(#1515) Does a reading show a draw above ``handshake_power_w``?
+        The smoothed power when it is a reading, and this cycle's raw read
+        (#1425: a start shows there first). A value that is not a number
+        counts as a draw: no answer is never "stopped"."""
         floor = self.handshake_power_w
         if getattr(power, "power_known", True) is not False:
             try:
                 if abs(float(getattr(power, "power_w", 0.0) or 0.0)) > floor:
-                    return False
+                    return True
             except (TypeError, ValueError):
-                return False
+                return True
         raw = getattr(power, "power_raw_w", None)
         if raw is not None:
             try:
                 if abs(float(raw)) > floor:
-                    return False        # (#1425) a start shows here first
+                    return True
             except (TypeError, ValueError):
-                return False
+                return True
+        return False
+
+    def _stopped_control(self) -> Optional[str]:
+        """(#1515) The stop control that reads "stopped", as the device
+        reports it, or None: the start/stop switch reads off, the stop
+        select reads SEM's stop option, or the current number reads 0 A."""
         dev = getattr(self, "_device", None)
         try:
             enabled, _ = self.enable_state()
         except Exception:  # noqa: BLE001 — a reading, never fatal
             enabled = None
         if enabled is True:
-            return False
+            return None
         if enabled is False:
-            return self._device_reports(getattr(dev, "start_stop_entity", None))
+            ent = getattr(dev, "start_stop_entity", None)
+            return ent if self._device_reports(ent) else None
         try:
             if self.stop_reads_held() is True:
                 chosen = dev.stop_select()
-                return bool(chosen) and self._device_reports(chosen[0])
+                if chosen and self._device_reports(chosen[0]):
+                    return chosen[0]
+                return None
         except Exception:  # noqa: BLE001 — a reading, never fatal
             pass
         # A charger stopped by the current write alone: its current number
@@ -299,12 +355,38 @@ class ChargerAdapter(ABC):
         ent = getattr(dev, "current_entity_id", None)
         if not (isinstance(ent, str) and ent.startswith("number.")
                 and self._device_reports(ent)):
-            return False
+            return None
         try:
             amps = float(getattr(dev.hass.states.get(ent), "state", None))
         except (AttributeError, TypeError, ValueError):
-            return False
-        return math.isfinite(amps) and amps <= 0
+            return None
+        return ent if math.isfinite(amps) and amps <= 0 else None
+
+    def _stop_spell(self, entity_id: str):
+        """(#1515) Which "stopped" spell this is: the stop control and the
+        status sensor, each with the time its state last changed. A new
+        stop, a restart of the charge or a status that changes is a new
+        spell. None when a time cannot be read: then nothing kept matches."""
+        dev = getattr(self, "_device", None)
+        try:
+            hass = dev.hass
+            changed = getattr(hass.states.get(entity_id), "last_changed", None)
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            return None
+        if not isinstance(changed, datetime):
+            return None
+        status = getattr(dev, "charging_status_entity", None)
+        status_changed = None
+        if isinstance(status, str) and status:
+            try:
+                st = hass.states.get(status)
+            except Exception:  # noqa: BLE001 — a reading, never fatal
+                return None
+            if st is not None:
+                status_changed = getattr(st, "last_changed", None)
+                if not isinstance(status_changed, datetime):
+                    return None
+        return (entity_id, changed, status or None, status_changed)
 
     def _device_reports(self, entity_id) -> bool:
         """(#1515) Does this entity's state come from the device? Not for a

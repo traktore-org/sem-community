@@ -7831,14 +7831,31 @@ async def _async_register_phase_services(
                     entry["stop_held"] = adapter.stop_reads_held()
                 except Exception as e:  # noqa: BLE001
                     entry["stop_held"] = f"err:{e}"
+                # (#1515) in watts, as the reader takes it (a kW sensor's
+                # "2.5" is 2500 W, not 2.5 W)
                 try:
-                    pw = float(entry["power_w"])
-                except (TypeError, ValueError):
+                    from .coordinator.units import power_state_to_watts
+                    _pe = getattr(dev, "power_entity_id", None)
+                    pw = power_state_to_watts(hass.states.get(_pe)) if _pe else None
+                    pw_known = isinstance(pw, (int, float)) and math.isfinite(pw)
+                except Exception:  # noqa: BLE001 — a reading, never fatal
+                    pw, pw_known = None, False
+                if not pw_known:
                     pw = 0.0
                 try:
-                    p = ChargerPower(charger_id=cid, power_w=pw)
+                    # (#1515) a state that is not a number is a dark read,
+                    # not 0 W: then only a kept "no draw" read counts
+                    p = ChargerPower(charger_id=cid, power_w=pw,
+                                     power_known=pw_known,
+                                     power_raw_w=pw if pw_known else None)
                     # (#1515) the stop control reads "stopped", no draw
                     entry["stop_in_place"] = adapter.stop_in_place(p)
+                    # (#1515) would a dark read still count as stopped now:
+                    # a "no draw" read since this stop is kept (a car asleep
+                    # on Bluetooth)
+                    entry["stop_quiet_kept"] = adapter.stop_in_place(
+                        ChargerPower(charger_id=cid, power_known=False,
+                                     power_raw_w=None))
                     entry["actual_charging"] = adapter.actual_charging(p)
                     entry["is_self_charging"] = adapter.is_self_charging(p)
                 except Exception as e:  # noqa: BLE001

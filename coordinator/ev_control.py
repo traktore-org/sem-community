@@ -1591,7 +1591,8 @@ class EVControlMixin:
         # (#1153) …and an unknown plug is not a departure the reconciler
         # parks on.
         from .ev_availability import (
-            charger_power_known, charger_state, has_plug_sensor,
+            charger_power_known, charger_power_raw_w, charger_state,
+            has_plug_sensor,
         )
         _config = getattr(self, "config", {}) or {}
         _connected = charger_state(cid, power, _config, "connected")
@@ -1602,6 +1603,9 @@ class EVControlMixin:
             charging=charger_state(cid, power, _config, "charging"),
             plug_known=_connected or has_plug_sensor(charger_cfg, _config),
             power_known=charger_power_known(cid, power),     # (#1422)
+            # (#1425) a start shows in the raw read first; (#1515) a "no
+            # draw" is kept for the dark spell only with this cycle's read
+            power_raw_w=charger_power_raw_w(cid, power),
         )
         # (#1460) The yield goes in like on the main path: actuate() stamps
         # it on the device every call, so a call without it erased the yield
