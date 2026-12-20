@@ -121,11 +121,13 @@ class ObservedState:
     def blind(self) -> bool:
         """(#1422) No reading says it draws, and none says it does not. A
         car known to be gone and a readable switch that reads off are
-        answers: that box cannot draw."""
+        answers: that box cannot draw. (#1515) So is a stop select that
+        reads SEM's stop option: sending that option again changes nothing."""
         return (not self.draw_known
                 and not (self.charging or self.self_charging)
                 and self.connected
-                and self.enabled is not False)
+                and self.enabled is not False
+                and self.stop_held is not True)
 
 
 def desired_from_decision(decision: ChargerDecision) -> Tuple[DesiredState, int]:
@@ -1750,6 +1752,15 @@ def observe(adapter, power) -> ObservedState:
                 _LOGGER.debug("status_answer() failed: %s", exc)
         if not draw_known and getattr(power, "charging", False) is True:
             charging = draw_known = True
+            # (#1515) …unless the charger's stop control reads "stopped":
+            # with no draw measured, the flag does not overrule it
+            _in_place = getattr(adapter, "stop_in_place", None)
+            if callable(_in_place):
+                try:
+                    if _in_place(power) is True:
+                        charging = False
+                except Exception as exc:  # noqa: BLE001 — never let observe() throw
+                    _LOGGER.debug("stop_in_place() failed: %s", exc)
     return ObservedState(
         charging=charging,
         setpoint_a=setpoint,
@@ -1777,8 +1788,10 @@ def charger_draws(adapter, power, *,
     """(#1423) Does THIS charger draw, by the reconciler's own reading?
 
     True: it draws (a status that says charging, the brand's own flag, or
-    the power). False: a reading says it does not, or it cannot (a car
-    known gone, a readable switch that reads off). None: no reading either
+    the power; #1515: a status or flag only while the stop control does not
+    read "stopped" with no draw measured). False: a reading says it does not, or it cannot (a car
+    known gone, a readable switch that reads off, a stop select that
+    reads SEM's stop option). None: no reading either
     way (``ObservedState.blind``). The phase switch asks it, so a dark 0 W
     is never taken as a charger at rest.
 
@@ -1797,6 +1810,6 @@ def charger_draws(adapter, power, *,
     if o.blind:
         return None
     if (not o.draw_known and not o.connected and not plug_reading_known
-            and o.enabled is not False):
+            and o.enabled is not False and o.stop_held is not True):
         return None
     return False

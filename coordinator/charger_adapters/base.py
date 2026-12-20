@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import math
 
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Optional
@@ -242,6 +243,52 @@ class ChargerAdapter(ABC):
         if running is None:
             return (None, False)
         return (running, True)
+
+    def stop_in_place(self, power: "ChargerPower") -> bool:
+        """(#1515) The charger's own readings say it is stopped.
+
+        True when its stop control reads "stopped" (the start/stop switch
+        reads off, the stop select reads SEM's stop option, or the current
+        number reads the 0 A SEM's stop writes) and its power
+        sensor shows no draw (at most ``handshake_power_w``, or no reading).
+        A status or the brand's flag that says "charging" then does not make
+        it a charger that draws: only a measured draw does.
+
+        Why: a status sensor can be about something else. @ViperRNMC's
+        status was the car's own "Charging" flag from the Tesla cloud. It
+        read "on" while the charger's switch read off and its power read
+        0 W, so SEM sent the stop again every minute. Each stop went to the
+        car over Bluetooth and woke it.
+
+        Anything that cannot be read answers False: today's meaning."""
+        if (getattr(power, "power_known", True) is not False
+                and float(getattr(power, "power_w", 0.0) or 0.0)
+                > self.handshake_power_w):
+            return False
+        try:
+            enabled, _ = self.enable_state()
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            enabled = None
+        if enabled is False:
+            return True
+        try:
+            if self.stop_reads_held() is True:
+                return True
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            pass
+        # A charger stopped by the current write alone: its current number
+        # reads the 0 A that stop writes.
+        dev = getattr(self, "_device", None)
+        ent = getattr(dev, "current_entity_id", None)
+        if not (isinstance(ent, str)
+                and ent.startswith(("number.", "input_number."))):
+            return False
+        try:
+            st = dev.hass.states.get(ent)
+            amps = float(getattr(st, "state", None))
+        except (AttributeError, TypeError, ValueError):
+            return False
+        return math.isfinite(amps) and amps <= 0
 
     def stop_reads_held(self) -> Optional[bool]:
         """(#1474) Does the charger's own stop setting still read "stop"?

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **SEM no longer stops a stopped charger every minute** (#1515). A car's "Charging" sensor read on, and each stop woke the Tesla.
+
 # [2.4.0-beta.13] — 18.12.2026
 
 - 🐛 **The price chart now shows future prices with your taxes and fees** (#1501), like past prices. Before, the line dropped at "now".
