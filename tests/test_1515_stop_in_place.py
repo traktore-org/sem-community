@@ -209,11 +209,12 @@ async def test_a_switch_that_reads_on_leaves_the_status_in_charge(freezer):
 @pytest.mark.asyncio
 async def test_a_charger_stopped_by_0_a_alone_gets_no_repeat(freezer):
     """The same car with no switch saved: SEM stops it by writing 0 A. The
-    number reads 0, 0 W, the flag "on": no write, awake or asleep."""
+    number reads 0, 0 W, the flag "on": no write while the car is awake.
+    (Asleep, number and power both read nothing, so the status decides
+    again: left open in class 219.)"""
     rig = _rig("solar_only")
     rig.coord._ev_devices[CID].start_stop_entity = None
-    t = await _cycles(rig, freezer, T0, _values(current=0), 66)
-    await _cycles(rig, freezer, t, _values(power="unknown", current=0), 30)
+    await _cycles(rig, freezer, T0, _values(current=0), 66)
     assert _to_car(rig) == [], _to_car(rig)
 
 
@@ -226,9 +227,11 @@ def _hass(states):
     def _get(eid):
         if eid not in states:
             return None
+        val = states[eid]
+        state, attrs = val if isinstance(val, tuple) else (val, {})
         st = MagicMock()
-        st.state = states[eid]
-        st.attributes = {}
+        st.state = state
+        st.attributes = attrs
         return st
 
     hass.states.get = _get
@@ -244,9 +247,10 @@ def _adapter(states, *, start_stop=SWITCH):
     return GenericAdapter(dev)
 
 
-def _p(power_w=0.0, *, known=True, charging=False):
+def _p(power_w=0.0, *, known=True, charging=False, raw=None):
     return ChargerPower(charger_id=CID, power_w=power_w, connected=True,
-                        charging=charging, power_known=known)
+                        charging=charging, power_known=known,
+                        power_raw_w=raw)
 
 
 @pytest.mark.parametrize("switch,power,known,expected", [
@@ -277,7 +281,8 @@ def test_a_status_that_says_stopped_still_says_so():
 def test_the_stop_select_on_its_stop_option_is_in_place():
     """go-e and friends stop by a select: reading SEM's stop option is the
     same answer as a switch that reads off."""
-    a = _adapter({STATUS: "on"}, start_stop=None)
+    a = _adapter({STATUS: "on", "select.goe_mode": "off"}, start_stop=None)
+    a._device.stop_select = lambda: ("select.goe_mode", "off")
     a.stop_reads_held = lambda: True
     assert a.stop_in_place(_p()) is True
     assert a.actual_charging(_p()) is False
@@ -297,6 +302,44 @@ def test_the_current_number_on_0_a_is_in_place(amps, power, expected):
     a = _adapter({STATUS: "on", NUMBER: amps}, start_stop=None)
     a._device.current_entity_id = NUMBER
     assert a.actual_charging(_p(power)) is expected
+
+
+def test_a_switch_that_reads_on_ends_the_check():
+    """Review: a switch charger reads 0 A after SEM's stop (stop_session
+    writes both). With the switch on again, the status decides (#548)."""
+    a = _adapter({STATUS: "on", SWITCH: "on", NUMBER: "0"})
+    a._device.current_entity_id = NUMBER
+    assert a.stop_in_place(_p()) is False
+    assert a.actual_charging(_p()) is True
+
+
+@pytest.mark.parametrize("states", [
+    {STATUS: "on", SWITCH: ("off", {"assumed_state": True})},
+    {STATUS: "on", "input_boolean.wb_enable": "off"},
+])
+def test_a_reading_that_may_echo_sems_write_is_no_answer(states):
+    """Review (the #976 rule): an optimistic switch or a helper may only
+    show SEM's last write, so the status keeps the say."""
+    ent = next(e for e in states if e != STATUS)
+    a = _adapter(states, start_stop=ent)
+    assert a.enable_state() == (False, True)
+    assert a.stop_in_place(_p()) is False
+    assert a.actual_charging(_p()) is True
+
+
+def test_an_input_number_on_0_is_no_answer():
+    a = _adapter({STATUS: "on", "input_number.wb_amps": "0"}, start_stop=None)
+    a._device.current_entity_id = "input_number.wb_amps"
+    assert a.stop_in_place(_p()) is False
+
+
+def test_a_raw_read_over_the_floor_is_a_draw():
+    """Review (#1425): a start shows in the raw read a cycle before the
+    smoothed value; it counts as a draw."""
+    a = _adapter({STATUS: "on", SWITCH: "off"})
+    assert a.stop_in_place(_p(0.0, raw=1800.0)) is False
+    assert a.actual_charging(_p(0.0, raw=1800.0)) is True
+    assert a.stop_in_place(_p(0.0, raw=120.0)) is True
 
 
 def test_a_switch_named_for_the_pause_reads_on_as_stopped(monkeypatch):
@@ -327,6 +370,24 @@ def test_the_flag_still_counts_while_the_switch_reads_on():
     a = _adapter({SWITCH: "on"})
     o = observe(a, _p(0.0, known=False, charging=True))
     assert o.charging is True
+
+
+def test_a_number_on_0_with_dark_power_stays_blind():
+    """Review: with the power dark, a current number on 0 A is no answer
+    on its own. The status that said "charging" is set aside, and the
+    charger is blind like one whose status is silent: a demand stop goes
+    out once per blind spell."""
+    a = _adapter({STATUS: "on", NUMBER: "0"}, start_stop=None)
+    a._device.current_entity_id = NUMBER
+    o = observe(a, _p(0.0, known=False))
+    assert o.charging is False
+    assert o.blind is True
+    r = ChargerReconciler(charger_id=CID, heartbeat_s=30.0)
+    kinds = [[x.kind for x in r.reconcile(DesiredState.OFF, 0, o,
+                                          1000.0 + i * 70)]
+             for i in range(10)]
+    assert kinds.count([ActionKind.DISABLE]) == 1, kinds
+    assert charger_draws(a, _p(0.0, known=False)) is None
 
 
 def test_observe_reads_the_diagnostics_as_stopped():

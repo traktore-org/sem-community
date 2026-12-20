@@ -249,10 +249,11 @@ class ChargerAdapter(ABC):
 
         True when its stop control reads "stopped" (the start/stop switch
         reads off, the stop select reads SEM's stop option, or the current
-        number reads the 0 A SEM's stop writes) and its power
-        sensor shows no draw (at most ``handshake_power_w``, or no reading).
-        A status or the brand's flag that says "charging" then does not make
-        it a charger that draws: only a measured draw does.
+        number reads the 0 A SEM's stop writes) and its power sensor shows
+        no draw (its value and this cycle's raw read at most
+        ``handshake_power_w``, or no reading). A status or the brand's flag
+        that says "charging" then does not make it a charger that draws:
+        only a measured draw does.
 
         Why: a status sensor can be about something else. @ViperRNMC's
         status was the car's own "Charging" flag from the Tesla cloud. It
@@ -260,35 +261,65 @@ class ChargerAdapter(ABC):
         0 W, so SEM sent the stop again every minute. Each stop went to the
         car over Bluetooth and woke it.
 
+        Only a reading the device reports counts: a helper (``input_*``) or
+        an entity with ``assumed_state`` may only show SEM's last write
+        (the #976 rule). A switch that reads "running" ends the check.
         Anything that cannot be read answers False: today's meaning."""
-        if (getattr(power, "power_known", True) is not False
-                and float(getattr(power, "power_w", 0.0) or 0.0)
-                > self.handshake_power_w):
-            return False
+        floor = self.handshake_power_w
+        if getattr(power, "power_known", True) is not False:
+            try:
+                if abs(float(getattr(power, "power_w", 0.0) or 0.0)) > floor:
+                    return False
+            except (TypeError, ValueError):
+                return False
+        raw = getattr(power, "power_raw_w", None)
+        if raw is not None:
+            try:
+                if abs(float(raw)) > floor:
+                    return False        # (#1425) a start shows here first
+            except (TypeError, ValueError):
+                return False
+        dev = getattr(self, "_device", None)
         try:
             enabled, _ = self.enable_state()
         except Exception:  # noqa: BLE001 — a reading, never fatal
             enabled = None
+        if enabled is True:
+            return False
         if enabled is False:
-            return True
+            return self._device_reports(getattr(dev, "start_stop_entity", None))
         try:
             if self.stop_reads_held() is True:
-                return True
+                chosen = dev.stop_select()
+                return bool(chosen) and self._device_reports(chosen[0])
         except Exception:  # noqa: BLE001 — a reading, never fatal
             pass
         # A charger stopped by the current write alone: its current number
         # reads the 0 A that stop writes.
-        dev = getattr(self, "_device", None)
         ent = getattr(dev, "current_entity_id", None)
-        if not (isinstance(ent, str)
-                and ent.startswith(("number.", "input_number."))):
+        if not (isinstance(ent, str) and ent.startswith("number.")
+                and self._device_reports(ent)):
             return False
         try:
-            st = dev.hass.states.get(ent)
-            amps = float(getattr(st, "state", None))
+            amps = float(getattr(dev.hass.states.get(ent), "state", None))
         except (AttributeError, TypeError, ValueError):
             return False
         return math.isfinite(amps) and amps <= 0
+
+    def _device_reports(self, entity_id) -> bool:
+        """(#1515) Does this entity's state come from the device? Not for a
+        helper (``input_*``) or a state with ``assumed_state``: those may
+        only echo SEM's own last write."""
+        if not isinstance(entity_id, str) or "." not in entity_id:
+            return False
+        if entity_id.split(".", 1)[0].startswith("input_"):
+            return False
+        try:
+            st = self._device.hass.states.get(entity_id)
+            attrs = getattr(st, "attributes", None) or {}
+            return st is not None and not attrs.get("assumed_state")
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            return False
 
     def stop_reads_held(self) -> Optional[bool]:
         """(#1474) Does the charger's own stop setting still read "stop"?

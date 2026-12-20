@@ -1742,25 +1742,34 @@ def observe(adapter, power) -> ObservedState:
     # (#1422) A dark power read is no answer; a status that answers is,
     # and so is the brand's own charging flag when it says "charging".
     charging = adapter.actual_charging(power)
-    draw_known = getattr(power, "power_known", True) is not False
+    power_known = getattr(power, "power_known", True) is not False
+    draw_known = power_known
+    said_charging = False      # (#1515) a status or the flag says "charging"
     if not draw_known:
         _status = getattr(adapter, "status_answer", None)
         if callable(_status):
             try:
-                draw_known = isinstance(_status(), bool)
+                _answer = _status()
+                draw_known = isinstance(_answer, bool)
+                said_charging = _answer is True
             except Exception as exc:  # noqa: BLE001 — never let observe() throw
                 _LOGGER.debug("status_answer() failed: %s", exc)
         if not draw_known and getattr(power, "charging", False) is True:
-            charging = draw_known = True
-            # (#1515) …unless the charger's stop control reads "stopped":
-            # with no draw measured, the flag does not overrule it
-            _in_place = getattr(adapter, "stop_in_place", None)
-            if callable(_in_place):
-                try:
-                    if _in_place(power) is True:
-                        charging = False
-                except Exception as exc:  # noqa: BLE001 — never let observe() throw
-                    _LOGGER.debug("stop_in_place() failed: %s", exc)
+            charging = draw_known = said_charging = True
+    # (#1515) The charger's stop control reads "stopped" and no draw is
+    # measured: a status or flag that says "charging" does not overrule it.
+    # With the power dark, only a switch or select that reads "stopped" is
+    # an answer (``blind``); a current number on 0 A leaves the charger
+    # blind, as a charger whose status is silent would be.
+    if said_charging:
+        _in_place = getattr(adapter, "stop_in_place", None)
+        if callable(_in_place):
+            try:
+                if _in_place(power) is True:
+                    charging = False
+                    draw_known = enabled is False or stop_held is True
+            except Exception as exc:  # noqa: BLE001 — never let observe() throw
+                _LOGGER.debug("stop_in_place() failed: %s", exc)
     return ObservedState(
         charging=charging,
         setpoint_a=setpoint,
