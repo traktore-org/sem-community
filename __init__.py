@@ -3581,6 +3581,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 "Hot water NOT registered: hot_water_entity not set"
             )
 
+        # (#1409) The registry synced before the heat pump and hot water
+        # existed; an Energy-settings row for the same appliance is no second
+        # load. Drop it now, not at the 35 s re-discovery.
+        _dev_reg = getattr(coordinator, "_device_registry", None)
+        if _dev_reg is not None:
+            try:
+                _dev_reg.drop_direct_twins_from_surplus()
+            except Exception:  # noqa: BLE001 — the 35 s re-discovery folds it
+                _LOGGER.debug("#1409 twin drop skipped", exc_info=True)
+
     except Exception:
         # Optional feature — keep setup alive so SEM still loads with
         # solar / EV / battery control. Use ``exception`` so the full
