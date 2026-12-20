@@ -2660,30 +2660,38 @@ class UnifiedDeviceRegistry:
             return False
         return False
 
-    def drop_direct_twins_from_surplus(self) -> None:
-        """(#1409) Unregister an ED twin the surplus roster already holds.
+    def drop_direct_twins(self) -> None:
+        """(#1409) Remove an ED twin the rosters already hold.
 
         The registry syncs at setup BEFORE ``__init__`` builds the heat pump
         and hot water, so that first sync has nothing to fold against and the
-        twin sits registered until the 35 s re-discovery. Setup calls this
-        once both exist. Only ever removes; service registrations are the
-        user's own (#559) and stay."""
+        twin sits in the surplus roster AND the load manager (its row saying
+        "surplus-managed", stale once it leaves the surplus roster) until the
+        35 s re-discovery. Setup calls this once both exist. Only ever
+        removes; a row SEM holds shed is put back by the load manager's own
+        clean-up. Service registrations are the user's own (#559) and stay."""
         direct_entities = self._direct_registration_entities()
         appliance_devices = self._direct_appliance_devices()
         if not direct_entities and not appliance_devices:
             return
+        lm_rows = getattr(self._load_manager, "_devices", None)
+        if not isinstance(lm_rows, dict):
+            lm_rows = {}
         for device in list(self._devices):
             did = device.device_id
             if did in self._service_registrations:
                 continue
-            if did not in self._surplus_controller._devices:
+            in_surplus = did in self._surplus_controller._devices
+            if not (in_surplus or did in lm_rows):
                 continue
             if not self._is_direct_twin(device, direct_entities, appliance_devices):
                 continue
-            self._surplus_controller.unregister_device(did)
+            if in_surplus:
+                self._surplus_controller.unregister_device(did)
+            lm_rows.pop(did, None)
             _LOGGER.info(
-                "#1409 unregistered surplus device %s — it is the same "
-                "appliance as a heat pump / hot water SEM controls", did)
+                "#1409 dropped %s — it is the same appliance as a heat pump "
+                "/ hot water SEM controls", did)
 
     def _ev_charger_row(self, charger: Dict[str, Any]) -> Dict[str, Any]:
         """Build the priority-list payload for one configured charger, keyed

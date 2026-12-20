@@ -291,10 +291,13 @@ class TestSurplusRoster:
         sc = SurplusController(hass)
         reg = _reg(hass, sc, [ed])
         reg._sync_to_surplus_controller()
+        reg._sync_to_load_manager()
         assert ed.device_id in sc._devices          # no heat pump yet
+        assert ed.device_id in reg._load_manager._devices
         sc._devices["heat_pump"] = _nibe_hp(hass)        # __init__ builds it
-        reg.drop_direct_twins_from_surplus()
+        reg.drop_direct_twins()
         assert ed.device_id not in sc._devices
+        assert ed.device_id not in reg._load_manager._devices
         assert "heat_pump" in sc._devices
 
     async def test_drop_keeps_a_service_registration(self, hass):
@@ -306,7 +309,7 @@ class TestSurplusRoster:
         reg._sync_to_surplus_controller()
         reg._service_registrations[ed.device_id] = {"entity_id": "switch.x"}
         sc._devices["heat_pump"] = _nibe_hp(hass)
-        reg.drop_direct_twins_from_surplus()
+        reg.drop_direct_twins()
         assert ed.device_id in sc._devices
 
 
@@ -342,7 +345,7 @@ def test_setup_drops_twins_after_building_heat_pump_and_hot_water():
     src = (Path(__file__).resolve().parent.parent / "__init__.py").read_text()
     hw = src.index("coordinator._surplus_controller.register_device(hw_device)")
     hp = src.index("coordinator._surplus_controller.register_device(hp_extra)")
-    drop = src.index(".drop_direct_twins_from_surplus()")
+    drop = src.index(".drop_direct_twins()")
     assert drop > hw and drop > hp
 
     def indent(line_start):

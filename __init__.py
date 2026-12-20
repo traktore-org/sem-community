@@ -3587,7 +3587,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         _dev_reg = getattr(coordinator, "_device_registry", None)
         if _dev_reg is not None:
             try:
-                _dev_reg.drop_direct_twins_from_surplus()
+                _dev_reg.drop_direct_twins()
             except Exception:  # noqa: BLE001 — the 35 s re-discovery folds it
                 _LOGGER.debug("#1409 twin drop skipped", exc_info=True)
 
