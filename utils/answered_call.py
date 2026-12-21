@@ -45,6 +45,8 @@ WRITE_MAX_S = 300.0
 
 #: where the writes still out are kept, per Home Assistant
 _OUT_KEY = "sem_answered_calls_out"
+#: (#1516) how the last late write to each entity ended, per Home Assistant
+_LATE_KEY = "sem_answered_calls_late"
 
 
 class AnswerLate(TimeoutError):
@@ -70,18 +72,32 @@ def _key(data: dict) -> Optional[str]:
     return None
 
 
-def _calls_out(hass: Any) -> dict:
+def _per_hass(hass: Any, key: str) -> dict:
     data = getattr(hass, "data", None)
     if isinstance(data, dict):
-        return data.setdefault(_OUT_KEY, {})
-    out = getattr(hass, "_sem_answered_calls_out", None)
+        return data.setdefault(key, {})
+    attr = f"_{key}"
+    out = getattr(hass, attr, None)
     if not isinstance(out, dict):
         out = {}
         try:
-            hass._sem_answered_calls_out = out
+            setattr(hass, attr, out)
         except Exception:  # noqa: BLE001 — a frozen stand-in: no record
             pass
     return out
+
+
+def _calls_out(hass: Any) -> dict:
+    return _per_hass(hass, _OUT_KEY)
+
+
+def late_answer(hass: Any, entity_or_device: str) -> Optional[bool]:
+    """(#1516) How SEM's last write to this entity (or device) ended when
+    its answer came after the wait: True taken, False refused or given up,
+    None not known (no late write, one still out, or Home Assistant stopped
+    it). A cloud that took a write can show it on a later poll only, so an
+    old value read after a late answer is a "no" only when this says so."""
+    return _per_hass(hass, _LATE_KEY).get(entity_or_device)
 
 
 def write_out(hass: Any, entity_or_device: str) -> bool:
@@ -105,9 +121,11 @@ async def async_settle_writes(hass: Any, timeout_s: float) -> None:
         _LOGGER.debug("writes still out not settled", exc_info=True)
 
 
-def _late_answer(label: str, key: Optional[str], started: float, out: dict):
+def _late_answer(label: str, key: Optional[str], started: float, out: dict,
+                 answers: Optional[dict] = None):
     """What a write that outlived its wait does when it ends: it leaves the
-    record of writes out, and says how it ended."""
+    record of writes out, says how it ended, and (#1516) keeps how it ended
+    for ``late_answer``."""
     def _done(task: asyncio.Task) -> None:
         if key is not None and out.get(key) is task:
             out.pop(key, None)
@@ -115,6 +133,8 @@ def _late_answer(label: str, key: Optional[str], started: float, out: dict):
         if task.cancelled():
             return                       # Home Assistant is stopping
         exc = task.exception()           # read here, so never "not retrieved"
+        if key is not None and answers is not None and not out.get(key):
+            answers[key] = exc is None   # (#1516) unless a newer write is out
         if isinstance(exc, WriteGivenUp):
             _LOGGER.warning("%s: SEM's write had no answer after %.0f s and "
                             "was given up (#1362)", label, took)
@@ -136,7 +156,8 @@ async def async_await_answered(coro: Any, timeout_s: float,
 
 
 async def _answered(coro: Any, timeout_s: float, label: str,
-                    key: Optional[str], out: Optional[dict]) -> Any:
+                    key: Optional[str], out: Optional[dict],
+                    answers: Optional[dict] = None) -> Any:
     async def _bounded() -> Any:
         limit = asyncio.timeout(WRITE_MAX_S)
         try:
@@ -151,8 +172,11 @@ async def _answered(coro: Any, timeout_s: float, label: str,
     task = asyncio.get_running_loop().create_task(_bounded())
     if key is not None and out is not None:
         out[key] = task
+    if key is not None and answers is not None:
+        answers.pop(key, None)           # (#1516) a new write: not known yet
     started = time.monotonic()
-    late = _late_answer(label, key, started, out if out is not None else {})
+    late = _late_answer(label, key, started, out if out is not None else {},
+                        answers)
     try:
         done, _ = await asyncio.wait({task}, timeout=timeout_s)
     except BaseException:
@@ -185,4 +209,5 @@ async def async_call_answered(hass: Any, domain: str, service: str,
     async def _call() -> None:
         await hass.services.async_call(domain, service, data, blocking=True)
 
-    await _answered(_call(), timeout_s, key or f"{domain}.{service}", key, out)
+    await _answered(_call(), timeout_s, key or f"{domain}.{service}", key, out,
+                    _per_hass(hass, _LATE_KEY))

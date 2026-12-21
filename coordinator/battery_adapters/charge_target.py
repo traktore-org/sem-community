@@ -53,7 +53,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
 from ...utils.answered_call import (
-    AnotherWriteOut, AnswerLate, async_call_answered, write_out)
+    AnotherWriteOut, AnswerLate, async_call_answered, late_answer, write_out)
 from ...utils.log_gate import log_on_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -271,9 +271,11 @@ class ChargeTargetHold:
         answered. True (once) when the number does not show it but shows
         the value it had before: the integration said no, and the value in
         force is that one again (``in_force``), so a charge that asks more
-        writes it again. A cloud number shows a write it took at once. An
-        unreadable number is asked again on the next call; a value set
-        since is the user's (``in_force`` says so). Never raises."""
+        writes it again. (review 2) A write the integration took
+        (``late_answer``) is no "no", shown or not: a cloud number can show
+        it on a later poll. An unreadable number is asked again on the next
+        call; a value set since is the user's (``in_force`` says so). Never
+        raises."""
         entity_id = str(entity_id or "")
         try:
             async with self._lock:
@@ -286,7 +288,9 @@ class ChargeTargetHold:
                     return False
                 late, t.late = t.late, None
                 tol = self._tol(entity_id)
-                if abs(read - late) < tol:
+                if (abs(read - late) < tol
+                        # (review 2) taken: a cloud shows it on a later poll
+                        or late_answer(self._hass, entity_id) is True):
                     return False                # it landed
                 for v in (*t.sent, t.prior):
                     if v is not None and abs(read - v) < tol:

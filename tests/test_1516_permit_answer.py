@@ -92,6 +92,7 @@ class _Cloud:
         self.lost: list[str] = []
         self.refuse: dict = {}
         self.lands: set = set()             # refused, but the device did it
+        self.hide: set = set()              # taken, a read still shows the old
         self.slow: dict = {}
         self.gate = asyncio.Event()
         self.tasks: list = []
@@ -134,7 +135,7 @@ class _Cloud:
                 if key in self.lands and entity in self._states:
                     self.put(entity, value)
                 raise CloudError("request timed out")
-            if entity in self._states:
+            if entity in self._states and key not in self.hide:
                 self.put(entity, value)
 
         how = self.slow.get(key)
@@ -600,3 +601,178 @@ class TestReview:
             await hold.write(RESERVE, 100)
         again = ChargeTargetHold(hass, store, configured=(RESERVE,))   # restart
         assert await again.in_force(RESERVE) == 60
+
+
+class _CountingStore(_Store):
+    def __init__(self):
+        super().__init__()
+        self.saves = 0
+
+    async def async_save(self, data):
+        self.saves += 1
+        await super().async_save(data)
+
+
+def _gaps(times):
+    return [b - a for a, b in zip(times, times[1:], strict=False)]
+
+
+async def _open_cycles(clock, hass, adapters, decide, n):
+    """Cycles where each slow request answers before the next cycle."""
+    for _ in range(n):
+        await _cycles(clock, adapters, decide, 1)
+        await hass.open()
+
+
+@pytest.mark.asyncio
+class TestReview2:
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_target_that_always_refuses_waits(self, clock, kind):
+        """HIGH: written, and its record saved three times, on every cycle."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        store = _CountingStore()
+        ca.target_hold = ChargeTargetHold(hass, store, configured=(TARGET,))
+        hass.refuse[(TARGET, "60")] = 999
+        for _ in range(60):                                 # 10 min
+            st = await ca.start_forced_charge(_CMD)
+            assert st.status is ChargeCommandStatus.CHARGING
+            clock.t += CYCLE_S
+        sent = hass.sent(TARGET, "60")
+        assert _gaps(sent)[:3] == [60, 120, 240], sent
+        assert len(hass.sent(actuator, on)) <= len(sent)
+        assert store.saves <= 3 * len(sent), store.saves
+        assert hass.read(actuator) == on
+
+    @pytest.mark.parametrize("kind", ["switch"])
+    async def test_a_refused_raise_under_a_charge_keeps_the_hold(self, clock, kind):
+        """HIGH (same path): released, the old value came back only 5 min
+        after the stop."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        await ca.start_forced_charge(_CMD)
+        hass.refuse[(TARGET, "70")] = 1
+        clock.t += CYCLE_S
+        st = await ca.start_forced_charge(ChargeCommand(target_soc=70.0,
+                                                        max_power_w=3000))
+        assert st.status is ChargeCommandStatus.CHARGING
+        await ca.stop_forced_charge()
+        assert hass.read(TARGET) == "90", "the stop puts the target back at once"
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_fractional_target_that_shows_is_not_written_again(
+            self, clock, kind):
+        """MEDIUM: the hold keeps 79, the check compared 79.67."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        cmd = ChargeCommand(target_soc=79.67, max_power_w=3000)
+        for _ in range(10):
+            st = await ca.start_forced_charge(cmd)
+            assert st.status is ChargeCommandStatus.CHARGING
+            clock.t += CYCLE_S
+        assert len(hass.sent(TARGET, "79")) == 1
+        assert len(hass.sent(actuator, on)) == 1
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_late_no_on_the_start_is_no_charge(self, clock, kind):
+        """MEDIUM: sent again at each answer, late again, and read as a
+        charge that ran."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.slow[(actuator, on)] = "refuse"
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.CHARGING
+        clock.t += CYCLE_S
+        await hass.open()                                   # the late "no"
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.FAILED
+        assert not ca.is_active and ca.owes_stop
+        assert len(hass.sent(actuator, on)) == 1, "the next try waits"
+        del hass.slow[(actuator, on)]
+        for _ in range(7):
+            clock.t += CYCLE_S
+            st = await ca.start_forced_charge(_CMD)
+        assert len(hass.sent(actuator, on)) == 2
+        assert st.status is ChargeCommandStatus.CHARGING
+        assert hass.read(actuator) == on
+
+    async def test_a_late_no_on_the_huawei_start_is_no_charge(self, clock):
+        hass = _Cloud(clock)
+        ca = HuaweiChargeAdapter(hass, {"inverter_device_id": "dev1"})
+        hass.slow[("dev1", "forcible_charge_soc")] = "refuse"
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.CHARGING
+        clock.t += CYCLE_S
+        await hass.open()
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.FAILED and not ca.is_active
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_late_target_that_landed_is_not_written_again(self, clock, kind):
+        """MEDIUM: only the select path read a late target; here each late
+        answer that landed sent both writes again."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.slow[(TARGET, "60")] = "take"
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.CHARGING
+        clock.t += CYCLE_S
+        await hass.open()
+        for _ in range(12):
+            st = await ca.start_forced_charge(_CMD)
+            assert st.status is ChargeCommandStatus.CHARGING
+            clock.t += CYCLE_S
+            await hass.open()
+        assert len(hass.sent(TARGET, "60")) == 1, hass.sent(TARGET)
+        assert len(hass.sent(actuator, on)) == 1
+
+    async def test_an_on_taken_in_time_ends_an_older_late_on(self, clock):
+        """LOW: the permit's "on" was late and refused, the select said no;
+        the next try's "on" was taken in time, and its first off read (a
+        cloud that shows it a poll later) still counted as a "no"."""
+        hass = _Cloud(clock)
+        pw = _powerwall(hass)
+        hass.slow[(PERMIT, "on")] = "refuse"
+        hass.refuse[(MODE, "autonomous")] = 1
+        await _cycles(clock, [pw], _charge, 1)
+        await hass.open()                                   # its late "no"
+        del hass.slow[(PERMIT, "on")]
+        hass.hide.add((PERMIT, "on"))                       # shows on later
+        await _cycles(clock, [pw], _charge, 7)              # past the wait
+        assert len(hass.sent(PERMIT, "on")) == 2
+        assert hass.read(MODE) == "autonomous"
+        await _cycles(clock, [pw], _charge, 1)
+        assert "SEM tries again" not in (pw.last_error or ""), pw.last_error
+        hass.hide.clear()
+        hass.put(PERMIT, "on")
+        await _cycles(clock, [pw], _charge, 2)
+        assert _charging(pw)
+
+    async def test_a_late_yes_on_a_permit_that_never_shows_is_given_up(self, clock):
+        """LOW: a late answer that took the write, and a switch that never
+        shows on, read as a cloud's "no" each time: never given up."""
+        hass = _Cloud(clock)
+        pw = _powerwall(hass)
+        hass.slow[(PERMIT, "on")] = "take"
+        hass.hide.add((PERMIT, "on"))
+        await _open_cycles(clock, hass, [pw], _charge, 20)
+        ca = pw._charge_adapter
+        assert len(hass.sent(PERMIT, "on")) == 2, "the start and one re-send"
+        assert ca.charge_refused is True
+        assert "did not turn on" in (pw.last_error or "")
+
+    async def test_a_late_yes_on_a_select_that_never_shows_is_given_up(self, clock):
+        """LOW, the select's own start (#1362): the same."""
+        hass = _Cloud(clock)
+        pw = _powerwall(hass)
+        hass.slow[(MODE, "autonomous")] = "take"
+        hass.hide.add((MODE, "autonomous"))
+        await _open_cycles(clock, hass, [pw], _charge, 40)
+        ca = pw._charge_adapter
+        assert len(hass.sent(MODE, "autonomous")) == 2, hass.sent(MODE)
+        assert ca.charge_refused is True
