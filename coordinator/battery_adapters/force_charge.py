@@ -208,7 +208,7 @@ class BatteryChargeAdapter(ABC):
     #: answer in time and went on
     _start_late: bool = False
 
-    def _late_start_no(self, key: str) -> "ChargeStatus | None":
+    async def _late_start_no(self, key: str) -> "ChargeStatus | None":
         """(#1516, review 2) The last start had no answer in time and has
         answered since. Taken (``late_answer``), or the actuator reads the
         charge: it counts as sent. Refused, or not known while the actuator
@@ -226,6 +226,7 @@ class BatteryChargeAdapter(ABC):
         if charging is None and taken is None:
             return None                     # not known: the next send asks
         self._active, self._target_soc = False, 0.0
+        await self._release_target()        # (review 3) as a "no" in time
         self._start_call_failed("the start's late answer left no charge")
         return ChargeStatus(status=ChargeCommandStatus.FAILED,
                             message=self._start_failed_why)
@@ -233,15 +234,20 @@ class BatteryChargeAdapter(ABC):
     #: (#1516, review 2) the wait after the charge target of a switch or
     #: GoodWe start said no; None when its next write may go out
     _target_wait: "PutBackWait | None" = None
+    #: (review 3) the value the number refused: another value goes out
+    _target_refused: "int | None" = None
 
-    def _target_waits(self) -> bool:
+    def _target_waits(self, value: float) -> bool:
         wait = self._target_wait
-        return wait is not None and not wait.due(time.monotonic())
+        return (wait is not None and not wait.due(time.monotonic())
+                and self._target_refused == int(value))
 
     def _target_no(self, entity: str, value: float, why: str) -> None:
+        if self._target_refused != int(value):
+            self._target_wait = None        # (review 3) a new value: 60 s
         wait = self._target_wait if self._target_wait is not None else PutBackWait()
         secs = wait.failed(time.monotonic())
-        self._target_wait = wait
+        self._target_wait, self._target_refused = wait, int(value)
         log_on_change(_LOGGER, f"charge_target_no:{entity}", logging.WARNING,
                       "Battery: %s did not take the charge target %s: %s — "
                       "the charge runs to SEM's own target, and SEM tries "
@@ -268,7 +274,7 @@ class BatteryChargeAdapter(ABC):
         min: a number that refuses every value (one out of its range) was
         written, and its record saved three times, on every cycle. Under a
         charge that runs the hold stays: the stop puts it back at once."""
-        if self._target_waits():
+        if self._target_waits(value):
             return
         try:
             await self.target_hold.write(entity, int(value))
@@ -297,7 +303,7 @@ class BatteryChargeAdapter(ABC):
             if await self.target_hold.late_refused(target):
                 self._target_no(target, value, "it does not show SEM's value "
                                 "after the write answered late")
-            if self._target_waits():
+            if self._target_waits(value):
                 return True         # the charge runs; the target waits
             return await self.target_hold.shows(target, value)
         except Exception:  # noqa: BLE001 — a read never costs a cycle
@@ -536,7 +542,7 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
             )
 
         waits = (self._start_write_out(device_id)
-                 or self._late_start_no(device_id)   # (review 2)
+                 or await self._late_start_no(device_id)   # (review 2)
                  or self._start_call_waits())
         if waits is not None:                       # (#1516)
             return waits
@@ -703,7 +709,7 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
                 message="No inverter_work_mode_entity configured",
             )
         waits = (self._start_write_out(work_mode_entity, soc_target_entity)
-                 or self._late_start_no(work_mode_entity)   # (review 2)
+                 or await self._late_start_no(work_mode_entity)   # (review 2)
                  or self._start_call_waits())        # (#1516)
         if waits is not None:
             return waits
@@ -884,7 +890,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 message="No battery_force_charge_switch configured",
             )
         waits = (self._start_write_out(charge_switch, soc_target_entity)
-                 or self._late_start_no(charge_switch)   # (review 2)
+                 or await self._late_start_no(charge_switch)   # (review 2)
                  or self._start_call_waits())        # (#1516)
         if waits is not None:
             return waits
@@ -1214,6 +1220,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         if not isinstance(wait, PutBackWait):
             wait = waits[entity] = PutBackWait()
             wait.late_by = None             # the pack whose write is late
+            wait.taken_at = None            # (#1516) a late write taken at
         wait.owner = self._battery()        # the pack whose try set it
         return wait
 
@@ -1353,13 +1360,17 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                     entity, f"{entity} does not show '{wanted}' after SEM's "
                     "write answered late")
             self._sel_writes += 1           # it landed: SEM's write, its time
+            self._sel_owed = False
+            self.charge_record.start_waits.pop(entity, None)
             if state != wanted:
                 # (#1516, review 2) taken, not shown yet: a cloud select
                 # shows it on a later poll. Its time runs from the answer,
-                # and a select that never shows it is given up as before
+                # and a select that never shows it is given up as before.
+                # (review 3) Another pack on the select joins it from the
+                # answer on: the record's time is the send's, and a pack
+                # that found it too old started over and dropped this one
                 self._sel_wrote_at = time.monotonic()
-            self._sel_owed = False
-            self.charge_record.start_waits.pop(entity, None)
+                self._start_wait(entity).taken_at = self._sel_wrote_at
         waits = self._start_waits(entity) if state != wanted else None
         if waits is not None and not self._sel_writes:
             # (#1362) before a join: a pack whose write the cloud refused
@@ -1457,7 +1468,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         here stayed off under the charge that landed). The stop and the
         unload look at all of it (``owes_stop``)."""
         wait = self._start_wait(entity)
-        wait.late_by = None
+        wait.late_by = wait.taken_at = None
         wait.failed(time.monotonic())
         wait.why = f"start failed: {why} — SEM tries again"
         self._sel_late = False
@@ -1475,6 +1486,13 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 return False
             if await self.charge_record.option_of(entity) != wanted:
                 return False
+            # (#1516, review 3) a late write taken but not shown yet counts
+            # from its answer (``_sel_late``)
+            mark = self.charge_record.start_waits.get(entity)
+            taken_at = getattr(mark, "taken_at", None)
+            if (taken_at is not None
+                    and 0.0 <= time.monotonic() - taken_at < self.JOIN_WITHIN_S):
+                return True
             age = await self.charge_record.age_h(entity)
             return age is not None and age * 3600.0 < self.JOIN_WITHIN_S
         except Exception:  # noqa: BLE001 — no join is the old way

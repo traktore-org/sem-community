@@ -645,7 +645,7 @@ class TestReview2:
         assert store.saves <= 3 * len(sent), store.saves
         assert hass.read(actuator) == on
 
-    @pytest.mark.parametrize("kind", ["switch"])
+    @pytest.mark.parametrize("kind", list(_STARTS))
     async def test_a_refused_raise_under_a_charge_keeps_the_hold(self, clock, kind):
         """HIGH (same path): released, the old value came back only 5 min
         after the stop."""
@@ -776,3 +776,121 @@ class TestReview2:
         ca = pw._charge_adapter
         assert len(hass.sent(MODE, "autonomous")) == 2, hass.sent(MODE)
         assert ca.charge_refused is True
+
+
+@pytest.mark.asyncio
+class TestReview3:
+    async def test_a_late_yes_on_a_shared_select_is_joined_not_written_over(self, clock):
+        """MEDIUM: the second pack found the record too old to join (its time
+        is the send's), started over and dropped the first pack's name."""
+        hass = _Cloud(clock)
+        rec = ForcedChargeRecord(_Store())
+        hold = ChargeTargetHold(hass, _Store(), configured=(RESERVE,))
+        a = _powerwall(hass, "b1", rec, hold)
+        b = _powerwall(hass, "b2", rec, hold)
+        hass.slow[(MODE, "autonomous")] = "take"
+        hass.hide.add((MODE, "autonomous"))
+        await _cycles(clock, [a, b], _charge, 7)            # 70 s out
+        rec._since[MODE] -= 7 * CYCLE_S     # the record's time is wall time
+        await hass.open()                                   # taken, not shown
+        await _cycles(clock, [a, b], _charge, 1)
+        assert hass.sent(MODE, "autonomous") == [1000.0], hass.sent(MODE)
+        assert await rec.running(MODE, "b1") and await rec.running(MODE, "b2")
+        hass.hide.clear()
+        hass.put(MODE, "autonomous")                        # the next poll
+        await _cycles(clock, [a, b], _charge, 3)
+        assert _charging(a) and _charging(b)
+        assert len(hass.sent(MODE, "autonomous")) == 1
+
+    async def test_late_answer_says_how_a_late_write_ended(self, clock):
+        hold = {"gate": asyncio.Event(), "no": False}
+
+        async def call(domain, service, data, blocking=False, **kw):
+            if data.get("slow"):
+                await hold["gate"].wait()
+                if hold["no"]:
+                    raise CloudError("no")
+        hass = SimpleNamespace(data={}, services=SimpleNamespace(async_call=call))
+
+        async def late(no):
+            hold["gate"], hold["no"] = asyncio.Event(), no
+            with pytest.raises(answered_call.AnswerLate):
+                await answered_call.async_call_answered(
+                    hass, "switch", "turn_on", {"entity_id": "switch.a", "slow": 1})
+            assert answered_call.late_answer(hass, "switch.a") is None, "still out"
+            hold["gate"].set()
+            for _ in range(5):
+                await asyncio.sleep(0)
+        await late(False)
+        assert answered_call.late_answer(hass, "switch.a") is True
+        await answered_call.async_call_answered(
+            hass, "switch", "turn_on", {"entity_id": "switch.a"})
+        assert answered_call.late_answer(hass, "switch.a") is None, "a new write"
+        await late(True)
+        assert answered_call.late_answer(hass, "switch.a") is False
+        assert answered_call.late_answer(hass, "switch.b") is None
+
+    async def test_a_late_target_taken_but_not_shown_is_no_no(self, clock):
+        hass = _Cloud(clock)
+        hold = ChargeTargetHold(hass, None, configured=(RESERVE,))
+        assert await hold.write(RESERVE, 60)
+        hass.slow[(RESERVE, "100")] = "take"
+        hass.hide.add((RESERVE, "100"))
+        assert await hold.write(RESERVE, 100)               # late: it goes on
+        await hass.open()
+        assert await hold.late_refused(RESERVE) is False
+        assert await hold.in_force(RESERVE) == 100
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_late_start_taken_but_not_shown_is_no_no(self, clock, kind):
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.slow[(actuator, on)] = "take"
+        hass.hide.add((actuator, on))
+        await ca.start_forced_charge(_CMD)
+        clock.t += CYCLE_S
+        await hass.open()
+        del hass.slow[(actuator, on)]
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.CHARGING, st.message
+        assert not ca.owes_stop
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_late_no_on_the_start_releases_the_target(self, clock, kind):
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.slow[(actuator, on)] = "refuse"
+        await ca.start_forced_charge(_CMD)
+        assert ca.target_hold.snapshot()[TARGET]["held"] is True
+        clock.t += CYCLE_S
+        await hass.open()
+        st = await ca.start_forced_charge(_CMD)
+        assert st.status is ChargeCommandStatus.FAILED
+        assert ca.target_hold.snapshot()[TARGET]["held"] is False
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_stop_ends_the_target_wait(self, clock, kind):
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.refuse[(TARGET, "60")] = 1
+        await ca.start_forced_charge(_CMD)
+        clock.t += CYCLE_S
+        await ca.stop_forced_charge()
+        clock.t += CYCLE_S
+        await ca.start_forced_charge(_CMD)                  # the next block
+        assert len(hass.sent(TARGET, "60")) == 2
+        assert hass.read(TARGET) == "60"
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_new_target_does_not_wait_for_a_refused_one(self, clock, kind):
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.refuse[(TARGET, "100")] = 99
+        await ca.start_forced_charge(ChargeCommand(target_soc=100.0, max_power_w=3000))
+        clock.t += CYCLE_S
+        await ca.start_forced_charge(ChargeCommand(target_soc=80.0, max_power_w=3000))
+        assert hass.read(TARGET) == "80"
