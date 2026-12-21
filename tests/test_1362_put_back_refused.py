@@ -799,17 +799,13 @@ async def test_a_refused_switch_stop_in_a_real_home_assistant(sem_real_hass, mon
 ADAPTERS = pathlib.Path(__file__).resolve().parents[1] / "coordinator" / "battery_adapters"
 
 #: (file, function) of the service calls in ``battery_adapters`` that still
-#: go out without waiting for the answer. Starts only: each is read back
-#: (class 198 "Left open (1)"). The export cut waits since #1496 (its
-#: release since #1495), the charge select's start since 21.12.2026
-#: (#1362: a slow cloud read as the inverter refusing). This list may only
-#: shrink. A put-back (a stop, a
-#: restore, a hold select write, the export release) is never on it.
-NOT_ANSWERED = frozenset({
-    ("charge_target.py", "write"),
-    ("force_charge.py", "start_forced_charge"),
-    ("force_charge.py", "_permit_on"),
-})
+#: go out without waiting for the answer. The export cut waits since #1496
+#: (its release since #1495), the charge select's start since 21.12.2026
+#: (#1362: a slow cloud read as the inverter refusing), and the permit, the
+#: charge target and the switch, GoodWe and Huawei starts since #1516 (a
+#: cloud's "no" on the permit read as the switch refusing). Empty: every
+#: battery write waits for its answer, and none may be added.
+NOT_ANSWERED: frozenset = frozenset()
 
 
 def _unanswered(source: str, name: str) -> set:

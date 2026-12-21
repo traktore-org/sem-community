@@ -18,7 +18,8 @@ from enum import Enum
 
 from homeassistant.core import HomeAssistant
 
-from ...utils.answered_call import AnswerLate, async_call_answered, write_out
+from ...utils.answered_call import (
+    AnotherWriteOut, AnswerLate, async_call_answered, write_out)
 from ...utils.log_gate import log_on_change
 from .charge_record import ForcedChargeRecord
 from .charge_select import (
@@ -164,6 +165,53 @@ class BatteryChargeAdapter(ABC):
 
     def _stop_call_ok(self) -> None:
         self._stop_fails, self._stop_failed_at, self._stop_failed_why = 0, None, ""
+
+    # ── (#1516) a start whose call the integration refused waits too ──
+    START_RETRY_S = STOP_RETRY_S
+    START_RETRY_MAX_S = STOP_RETRY_MAX_S
+    _start_fails: int = 0
+    _start_failed_at: "float | None" = None
+    _start_failed_why: str = ""
+
+    def _start_call_waits(self) -> "ChargeStatus | None":
+        """The wait after a start the integration refused (60 s, doubling to
+        15 min, as a stop's): FAILED with its reason, or CHARGING while a
+        charge SEM started still reads on (its next send just waits). None
+        when a start may go out."""
+        if not self._start_fails or self._start_failed_at is None:
+            return None
+        wait = min(self.START_RETRY_S * 2 ** min(self._start_fails - 1, 10),
+                   self.START_RETRY_MAX_S)
+        if time.monotonic() - self._start_failed_at >= wait:
+            return None
+        if self._active and self.actuator_charging() is True:
+            return ChargeStatus(status=ChargeCommandStatus.CHARGING,
+                                target_soc=self._target_soc,
+                                message=self._start_failed_why)
+        return ChargeStatus(status=ChargeCommandStatus.FAILED,
+                            message=self._start_failed_why)
+
+    def _start_call_failed(self, why: str) -> None:
+        self._start_fails += 1
+        self._start_failed_at = time.monotonic()
+        self._start_failed_why = f"{why} — SEM tries again"
+
+    def _start_call_ok(self) -> None:
+        self._start_fails, self._start_failed_at = 0, None
+        self._start_failed_why = ""
+
+    def _start_write_out(self, *entities: str) -> "ChargeStatus | None":
+        """(#1516) SEM's last write to one of ``entities`` has had no answer
+        yet: nothing goes out over it, and nothing is decided from a read.
+        CHARGING while SEM counts a charge, else FAILED. None: none is out."""
+        for entity in entities:
+            if entity and write_out(self.hass, entity):
+                return ChargeStatus(
+                    status=(ChargeCommandStatus.CHARGING if self._active
+                            else ChargeCommandStatus.FAILED),
+                    target_soc=self._target_soc,
+                    message=f"SEM's write to {entity} has had no answer yet")
+        return None
 
     @property
     def is_active(self) -> bool:
@@ -379,8 +427,13 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 message="No inverter_device_id configured",
             )
 
+        waits = self._start_write_out(device_id) or self._start_call_waits()
+        if waits is not None:                       # (#1516)
+            return waits
         try:
-            await self.hass.services.async_call(
+            # (#1516) it waits for the answer: a "no" reaches the except
+            await async_call_answered(
+                self.hass,
                 "huawei_solar",
                 "forcible_charge_soc",
                 {
@@ -390,6 +443,7 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                     "duration": command.duration_minutes,
                 },
             )
+            self._start_call_ok()
             self._active = True
             self._target_soc = command.target_soc
             _LOGGER.info(
@@ -404,11 +458,19 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 charge_power_w=command.max_power_w,
                 message="Forced charge active",
             )
+        except AnswerLate:
+            # (#1516) the write goes on and may land: SEM's, as before
+            self._active, self._target_soc = True, command.target_soc
+            return ChargeStatus(
+                status=ChargeCommandStatus.CHARGING,
+                target_soc=command.target_soc,
+                message="Forced charge sent — no answer yet")
         except Exception as exc:
-            _LOGGER.error("Failed to start Huawei forced charge: %s", exc)
+            _LOGGER.error("Failed to start Huawei forced charge: %s", _said(exc))
+            self._start_call_failed(f"Service call failed: {_said(exc)}")
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message=f"Service call failed: {exc}",
+                message=f"Service call failed: {_said(exc)}",
             )
 
     async def stop_forced_charge(self) -> ChargeStatus:
@@ -457,6 +519,7 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 {"device_id": device_id},
             )
             self._stop_call_ok()
+            self._start_call_ok()                   # (#1516)
             self._active = False
             self._target_soc = 0.0
             _LOGGER.info("Huawei forced charge stopped")
@@ -527,6 +590,10 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
                 status=ChargeCommandStatus.FAILED,
                 message="No inverter_work_mode_entity configured",
             )
+        waits = (self._start_write_out(work_mode_entity, soc_target_entity)
+                 or self._start_call_waits())        # (#1516)
+        if waits is not None:
+            return waits
         unsaved = await self._note_started()     # (#1181)
         if unsaved is not None:
             return unsaved
@@ -537,28 +604,39 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
                 await self.target_hold.write(
                     soc_target_entity, int(command.target_soc))
 
-            await self.hass.services.async_call(
+            # (#1516) it waits for the answer: a "no" reaches the except
+            await async_call_answered(
+                self.hass,
                 "select",
                 "select_option",
                 {"entity_id": work_mode_entity, "option": "Eco Charge"},
             )
-
-            self._active = True
-            self._target_soc = command.target_soc
-            _LOGGER.info("GoodWe forced charge started: target=%d%%", command.target_soc)
+        except AnswerLate:
+            # (#1516) the write goes on and may land: SEM's (the record
+            # stays), and the next cycle sends it again once it answered
+            self._active, self._target_soc = True, command.target_soc
             return ChargeStatus(
                 status=ChargeCommandStatus.CHARGING,
                 target_soc=command.target_soc,
-                message="Eco Charge mode active",
-            )
+                message="Eco Charge sent — no answer yet")
         except Exception as exc:
-            _LOGGER.error("Failed to start GoodWe forced charge: %s", exc)
+            _LOGGER.error("Failed to start GoodWe forced charge: %s", _said(exc))
             await self._release_target()
             await self._note_failed_start()      # (#1181)
+            self._start_call_failed(f"Service call failed: {_said(exc)}")
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message=f"Service call failed: {exc}",
+                message=f"Service call failed: {_said(exc)}",
             )
+        self._start_call_ok()
+        self._active = True
+        self._target_soc = command.target_soc
+        _LOGGER.info("GoodWe forced charge started: target=%d%%", command.target_soc)
+        return ChargeStatus(
+            status=ChargeCommandStatus.CHARGING,
+            target_soc=command.target_soc,
+            message="Eco Charge mode active",
+        )
 
     async def stop_forced_charge(self) -> ChargeStatus:
         """Restore normal work mode.
@@ -595,6 +673,7 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
                 {"entity_id": work_mode_entity, "option": normal_mode},
             )
             self._stop_call_ok()
+            self._start_call_ok()                   # (#1516)
             self._active = False
             self._target_soc = 0.0
             await self._note_stopped(readable)   # (#1181)
@@ -678,6 +757,10 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 status=ChargeCommandStatus.UNSUPPORTED,
                 message="No battery_force_charge_switch configured",
             )
+        waits = (self._start_write_out(charge_switch, soc_target_entity)
+                 or self._start_call_waits())        # (#1516)
+        if waits is not None:
+            return waits
         unsaved = await self._note_started()     # (#1181)
         if unsaved is not None:
             return unsaved
@@ -688,26 +771,37 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 await self.target_hold.write(
                     soc_target_entity, int(command.target_soc))
 
-            await self.hass.services.async_call(
+            # (#1516) it waits for the answer: a "no" reaches the except
+            await async_call_answered(
+                self.hass,
                 "switch",
                 "turn_on",
                 {"entity_id": charge_switch},
             )
-
-            self._active = True
-            self._target_soc = command.target_soc
+        except AnswerLate:
+            # (#1516) the write goes on and may land: SEM's (the record
+            # stays), and the next cycle sends it again once it answered
+            self._active, self._target_soc = True, command.target_soc
             return ChargeStatus(
                 status=ChargeCommandStatus.CHARGING,
                 target_soc=command.target_soc,
-                message="Force charge switch enabled",
-            )
+                message="Force charge switch sent — no answer yet")
         except Exception as exc:
             await self._release_target()
             await self._note_failed_start()      # (#1181)
+            self._start_call_failed(f"Failed: {_said(exc)}")
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message=f"Failed: {exc}",
+                message=f"Failed: {_said(exc)}",
             )
+        self._start_call_ok()
+        self._active = True
+        self._target_soc = command.target_soc
+        return ChargeStatus(
+            status=ChargeCommandStatus.CHARGING,
+            target_soc=command.target_soc,
+            message="Force charge switch enabled",
+        )
 
     async def stop_forced_charge(self) -> ChargeStatus:
         """Disable forced charge switch.
@@ -746,6 +840,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 {"entity_id": charge_switch},
             )
             self._stop_call_ok()
+            self._start_call_ok()                   # (#1516)
             self._active = False
             self._target_soc = 0.0
             await self._note_stopped(readable)   # (#1181)
@@ -804,6 +899,11 @@ class GenericChargeAdapter(BatteryChargeAdapter):
     _permit_off_reads: int = 0
     PERMIT_RESEND_AT = 3
     PERMIT_GIVE_UP_AT = 6
+    #: (#1516) the permit's last "on" had no answer in time and went on;
+    #: and how many "on" writes of this attempt the integration refused
+    #: (a cloud's "no" is not a write the switch ignored)
+    _permit_late: bool = False
+    _permit_noes: int = 0
     _sel_seen: bool = False
     _sel_spent: "str | None" = None
     _sel_stop_miss: tuple = (0, ())
@@ -975,16 +1075,57 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         wait.owner = self._battery()        # the pack whose try set it
         return wait
 
+    def _start_parts(self) -> tuple:
+        """(#1516) The entities a select charge writes: the select, the
+        permit, the charge target ("" when not set up)."""
+        return ((select_setup(self.config) or ("", ""))[0],
+                permit_switch(self.config),
+                str(self.config.get("battery_target_soc_entity", "") or ""))
+
+    def _charge_waits(self, why: str) -> ChargeStatus:
+        """(#1516) No charge counts while a part of it waits after a cloud's
+        "no", but what SEM set stays SEM's: the stop and the unload look at
+        it (``owes_stop``), for this pack too when it joined the charge."""
+        self._active, self._target_soc = False, 0.0
+        self._sel_owed = True
+        return self._select_failed(why)
+
+    def _part_no(self, entity: str, why: str) -> ChargeStatus:
+        """(#1516, 21.12.2026) The integration did not take SEM's write to
+        the permit or the charge target of a select charge: it raised, or
+        its late answer left the old value. Before, those writes did not
+        wait for the answer: a cloud's "no" on the permit read as a switch
+        that ignores SEM, six off reads gave the charge up, and the plan
+        left it out for 24 h. Now it is the select's rule (``_cloud_no``):
+        no give-up, no 24 h refusal; every pack on the entity waits 60 s,
+        doubling to 15 min, then the write goes out again."""
+        wait = self._start_wait(entity)
+        wait.late_by = None
+        wait.failed(time.monotonic())
+        wait.why = f"start failed: {why} — SEM tries again"
+        if entity == permit_switch(self.config):
+            self._permit_late = False
+            self._permit_off_reads = 0
+        return self._charge_waits(wait.why)
+
+    def _part_waits(self, entity: str) -> "PutBackWait | None":
+        """(#1516) The wait after a cloud's "no" on ``entity``, or None."""
+        wait = self.charge_record.start_waits.get(entity) if entity else None
+        return wait if isinstance(wait, PutBackWait) and wait.tries else None
+
     def _forget_attempt(self) -> None:
         """(#1346) A stop ends the attempt: the next start may try again."""
         self._sel_late = self._sel_owed = False     # (#1362)
+        self._permit_late, self._permit_noes = False, 0     # (#1516)
         self._stop_call_ok()        # (#1362, review 2) the stop is over too
-        entity = (select_setup(self.config) or ("", ""))[0]
-        wait = self.charge_record.start_waits.get(entity) if entity else None
-        if getattr(wait, "owner", None) == self._battery():
-            # only the pack whose try set the wait: a sibling in NORMAL
-            # runs this every cycle and dropped it for the pack still trying
-            self.charge_record.start_waits.pop(entity, None)
+        # (#1516) the select's, the permit's and the target's waits
+        for entity in self._start_parts():
+            wait = self.charge_record.start_waits.get(entity) if entity else None
+            if getattr(wait, "owner", None) == self._battery():
+                # only the pack whose try set the wait: a sibling in NORMAL
+                # runs this every cycle and dropped it for the pack still
+                # trying
+                self.charge_record.start_waits.pop(entity, None)
         self._sel_writes, self._sel_seen = 0, False
         self._permit_writes = self._permit_off_reads = 0
         self._sel_spent = None
@@ -1040,14 +1181,16 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         already shows it is not written again. A select that keeps its old
         option gets ONE retry, then no more writes in this attempt."""
         entity, option = select_setup(self.config)
-        if write_out(self.hass, entity):
-            # (#1362) a write of SEM's to this select has had no answer yet:
-            # what it shows says nothing about it, so nothing is decided
-            return ChargeStatus(
-                status=(ChargeCommandStatus.CHARGING if self._active
-                        else ChargeCommandStatus.FAILED),
-                target_soc=command.target_soc,
-                message=f"SEM's write to {entity} has had no answer yet")
+        for part in self._start_parts():
+            if part and write_out(self.hass, part):
+                # (#1362) a write of SEM's to this select has had no answer
+                # yet: what it shows says nothing about it, so nothing is
+                # decided. (#1516) The same for the permit and the target
+                return ChargeStatus(
+                    status=(ChargeCommandStatus.CHARGING if self._active
+                            else ChargeCommandStatus.FAILED),
+                    target_soc=command.target_soc,
+                    message=f"SEM's write to {part} has had no answer yet")
         state, options = read_select(self.hass, entity)
         if state is None:
             return self._select_failed(f"{entity} is unavailable — SEM cannot "
@@ -1362,7 +1505,9 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             refused = await self._check_permit(entity)
             if refused is not None:
                 return refused
-            await self._raise_target(command)               # (#1439 r2)
+            refused = await self._raise_target(command)     # (#1439 r2)
+            if refused is not None:                         # (#1516)
+                return refused
         elif self._join_needs_writes():
             # (#1377) The option was set by someone else, but where a permit
             # switch or a charge target is set up, the option alone is a
@@ -1378,26 +1523,45 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         return bool(permit_switch(self.config)
                     or self.config.get("battery_target_soc_entity", ""))
 
-    async def _raise_target(self, command: ChargeCommand) -> None:
+    async def _raise_target(self, command: ChargeCommand
+                            ) -> "ChargeStatus | None":
         """(#1439 r2, class 177) SEM's charge runs and asks a higher target
         than the one in force: the higher one is written. The start writes
         the target once, and every later cycle found the select showing the
         option and wrote nothing. So a hold kept at 40 % from 20:00 stayed
         at 40 % when the night charge to 100 % began at 23:00, and no charge
         ran. A lower target is not written: the charge ends by its stop,
-        and a level that settles never steps the reserve down."""
+        and a level that settles never steps the reserve down.
+
+        (#1516) The write waits for its answer. A "no" (in time, or a late
+        answer that left the old value) is a cloud's: no charge counts, the
+        charge waits 60 s doubling to 15 min (``_part_no``), and then the
+        target goes out again. A FAILED status then; None otherwise."""
         target = str(self.config.get("battery_target_soc_entity", "") or "")
-        if not target:
-            return
+        if not target or write_out(self.hass, target):
+            return None                     # (#1516) its answer first
+        wait = self._part_waits(target)
+        if wait is not None and not wait.due(time.monotonic()):
+            return self._charge_waits(wait.why)
         try:
+            if await self.target_hold.late_refused(target):
+                return self._part_no(target, f"{target} does not show SEM's "
+                                     "charge target after its write answered "
+                                     "late")
             in_force = await self.target_hold.in_force(target)
             want = int(command.target_soc)
             if in_force is None or want <= in_force:
-                return
+                return None
             if await self.target_hold.write(target, want):
                 self._sel_unset_at = None          # (#1413) it wrote
-        except Exception:  # noqa: BLE001 — the charge runs at the old target
-            _LOGGER.debug("charge target not raised", exc_info=True)
+                if not write_out(self.hass, target):
+                    # taken in time: the wait after an earlier "no" ends
+                    self.charge_record.start_waits.pop(target, None)
+        except AnotherWriteOut:
+            return None                     # an earlier write answers first
+        except Exception as exc:  # noqa: BLE001
+            return self._part_no(target, _said(exc))
+        return None
 
     async def _join_with_permit_and_target(
             self, entity: str, command: ChargeCommand) -> ChargeStatus:
@@ -1408,6 +1572,9 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         branch above, so this runs once per charge."""
         if self._sel_spent:              # given up in this attempt: no rewrite
             return self._select_failed(self._sel_spent)
+        waits = self._start_waits(entity)                   # (#1516)
+        if waits is not None:
+            return waits
         unreadable = self._unreadable_part()                # (#1377)
         if unreadable is not None:
             return unreadable
@@ -1439,7 +1606,14 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             await self._release_target()
             await self._put_permit_back()
             await self.charge_record.stopped(entity)
-            return self._select_failed(f"start failed: {exc}")
+            # (#1516) now that the writes wait for their answer, a cloud's
+            # "no" lands here: the next try waits, as a start's does
+            wait = self._start_wait(entity)
+            wait.late_by = None
+            wait.failed(time.monotonic())
+            wait.why = f"start failed: {_said(exc)} — SEM tries again"
+            return self._select_failed(wait.why)
+        self.charge_record.start_waits.pop(entity, None)    # (#1516)
         self._active, self._target_soc = True, command.target_soc
         # the option counts as seen: a mode changed by hand since ends the
         # charge (the "went back by itself" rule), SEM does not force it back
@@ -1456,11 +1630,51 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         refused. Shown on, now off: a cloud read may show the old value for
         minutes, so the charge ends only once it has read off for
         ``AWAY_FOR_S`` (a read of "on" starts the wait again), and nothing
-        is sent meanwhile."""
+        is sent meanwhile.
+
+        (#1516) SEM's "on" waits for its answer. A "no" (in time, or a late
+        answer after which it reads off) is a cloud's, not a switch that
+        ignores SEM: it counts no off read and gives nothing up; the charge
+        waits (``_part_no``) and then "on" goes out again. While SEM's "on"
+        has had no answer, nothing is read or counted."""
         permit = permit_switch(self.config)
         if not permit or await self.charge_record.prior_of(permit) is None:
             return None
+        if write_out(self.hass, permit):
+            return None                     # (#1516) its answer first
         state = self._permit_state(permit)
+        wait = self.charge_record.start_waits.get(permit)
+        wait = wait if isinstance(wait, PutBackWait) else None
+        if self._permit_late:
+            # (#1516) this pack's "on" had no answer in time; it has now
+            if state is None:
+                return None                 # unreadable: read it next cycle
+            self._permit_late = False
+            if state != "on":
+                self._permit_noes += 1      # a "no": not a write ignored
+                return self._part_no(permit, f"{permit} does not show on "
+                                     "after SEM's write answered late")
+            self.charge_record.start_waits.pop(permit, None)    # it took
+            wait = None
+        elif wait is not None and wait.late_by not in (None, self._battery()):
+            # (#1516) another pack's late "on" has answered and that pack
+            # has not read it yet: an off read here says nothing
+            return None
+        if wait is not None and wait.tries:
+            if not wait.due(time.monotonic()):
+                return self._charge_waits(wait.why)
+            if state == "off":
+                # (#1516) the next try after a cloud's "no"
+                try:
+                    await self._permit_on()
+                except Exception as exc:  # noqa: BLE001
+                    return self._part_no(permit, _said(exc))
+                self._permit_off_reads = 0
+                if not self._permit_late:
+                    self.charge_record.start_waits.pop(permit, None)
+                return None
+            if state == "on":
+                self.charge_record.start_waits.pop(permit, None)
         if state == "on":                   # SEM's "on" (its record)
             # it took, once a read ``SHOW_WITHIN_S`` after SEM's last write
             # still says so (a cloud switch shows "on" at once); an "on"
@@ -1490,8 +1704,13 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             self._permit_off_reads += 1
             if self._permit_off_reads < self.PERMIT_GIVE_UP_AT:
                 if (self._permit_off_reads == self.PERMIT_RESEND_AT
-                        and self._permit_writes < self.SELECT_WRITES_PER_ATTEMPT):
-                    await self._permit_on()
+                        # (#1516) a write the cloud refused was not ignored
+                        and self._permit_writes - self._permit_noes
+                        < self.SELECT_WRITES_PER_ATTEMPT):
+                    try:
+                        await self._permit_on()
+                    except Exception as exc:  # noqa: BLE001
+                        return self._part_no(permit, _said(exc))
                 return None
             why = (f"{permit} did not turn on — could not start the charge, "
                    "no more writes for it")
@@ -1505,12 +1724,14 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         since is the user's and is never written over. A select that other
         packs still charge through goes back with the last of them."""
         entity, option = select_setup(self.config)
-        if write_out(self.hass, entity):
-            # (#1362) SEM's start write has had no answer yet and may still
-            # land: the stop waits for it, or it would land with no record
-            return ChargeStatus(status=ChargeCommandStatus.FAILED,
-                                message=f"SEM's write to {entity} has had no "
-                                "answer yet — the stop waits for it")
+        for part in self._start_parts():
+            if part and write_out(self.hass, part):
+                # (#1362) SEM's start write has had no answer yet and may
+                # still land: the stop waits for it, or it would land with
+                # no record. (#1516) The permit's and the target's too
+                return ChargeStatus(status=ChargeCommandStatus.FAILED,
+                                    message=f"SEM's write to {part} has had "
+                                    "no answer yet — the stop waits for it")
         await self._refresh_put_backs()                    # (#1426)
         prior = await self.charge_record.prior_of(entity)
         # (#1377) the reserve goes back FIRST and each restore is tried on
@@ -1592,6 +1813,11 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         return self._select_failed("SEM could not save its record")
 
     async def _permit_on(self) -> None:
+        """"on" to the permit when it reads off and SEM's record holds it.
+        (#1516) It waits for the answer: the integration's "no" is raised
+        (the caller waits and tries again); a write with no answer in time
+        goes on (``_permit_late``), and ``_check_permit`` reads it once it
+        has answered."""
         entity = permit_switch(self.config)
         if not entity:
             return
@@ -1601,8 +1827,17 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 and await self.charge_record.prior_of(entity) is not None):
             self._permit_writes += 1
             self._permit_wrote_at = time.monotonic()       # (#1377)
-            await self.hass.services.async_call(
-                "switch", "turn_on", {"entity_id": entity})
+            try:
+                await async_call_answered(
+                    self.hass, "switch", "turn_on", {"entity_id": entity})
+            except AnswerLate:
+                # it may land: SEM's again, and another pack waits for this
+                # pack to read the answer (as on the select, ``late_by``)
+                self._permit_late = True
+                self._start_wait(entity).late_by = self._battery()
+            except Exception:
+                self._permit_noes += 1
+                raise
             await self.charge_record.forget_put_back(entity)
 
     async def _put_permit_back(self, resend_off: bool = False
@@ -1618,6 +1853,11 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         prior = await self.charge_record.prior_of(entity) if entity else None
         if prior is None:
             return None
+        if write_out(self.hass, entity):
+            # (#1516) SEM's "on" has had no answer yet and may still land:
+            # the record stays, so it is put back after it
+            return self._select_failed(f"SEM's write to {entity} has had no "
+                                       "answer yet — it is put back after")
         if await self.charge_record.others(entity, self._battery()):
             await self.charge_record.left(entity, self._battery())
             return None
