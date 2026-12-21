@@ -422,6 +422,8 @@ On **Devices** the battery shows three levels:
 - **Forcible-discharge power entity**: sets the discharge power for a forced sale.
 - **Charge switch** and **Charge target level entity**: for a grid charge from the battery.
   Shown only with one battery.
+  If the battery or its cloud says no to a grid charge, or answers late, SEM
+  waits and tries again. The charge stays planned.
 - **End-of-charge level** and **End-of-discharge level**: the inverter's own limits.
   SEM reads them and counts from there.
 - **How SEM sends the power value**: how SEM's watts reach the inverter.
