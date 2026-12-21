@@ -89,6 +89,9 @@ def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
     charge = getattr(adapter, "_charge_adapter", None)
     if charge is not None and bool(getattr(charge, "is_active", False)):
         return "a forced charge SEM started is still active"
+    if charge is not None and getattr(charge, "owes_stop", False) is True:
+        # (#1362) a start the cloud refused may still have landed
+        return "a forced charge start SEM sent may still have landed"
     if (getattr(adapter, "_sem_forced_charge", None) is True
             or getattr(adapter, "_sem_forced_discharge", None) is True):
         return "a forced charge or sale SEM started has not been seen to stop"
@@ -1099,7 +1102,11 @@ class BatteryControlAdapter(ABC):
         #1066 protection cycle must still write its limit) and only records
         no NORMAL / OFF, so the next cycle tries the stop again (#589)."""
         charge = getattr(self, "_charge_adapter", None)
-        if charge is None or not bool(getattr(charge, "is_active", False)):
+        if charge is None or not (
+                bool(getattr(charge, "is_active", False))
+                # (#1362) a start the cloud refused may still have landed:
+                # its record stays, and the stop looks at the select
+                or getattr(charge, "owes_stop", False) is True):
             return True
         from .force_charge import ChargeCommandStatus
         status = await charge.stop_forced_charge()

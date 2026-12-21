@@ -169,6 +169,13 @@ class SelectHold:
         self._hold_fails, self._hold_failed_at, self._hold_why = 0, None, ""
         #: (#1362) the last hold write had no answer in time and went on
         self._hold_late = False
+        #: (#1362, 21.12.2026) this pack holds through a hold option SEM's
+        #: record names and this pack did not write (another pack's write,
+        #: the last lifetime's)
+        self._joined = False
+        #: (#1362, review 2) this pack's own hold of the last lifetime,
+        #: adopted: it is written again as before, not joined
+        self._adopted_hold = False
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
@@ -207,6 +214,7 @@ class SelectHold:
         self._for_charge = False
         self._away_since = None
         self._hold_fails = 0                    # (#1362)
+        self._joined = self._adopted_hold = False
         # (#1362, review 2) a late hold write still out stays SEM's: a
         # release in between must not lose it before it lands
         self._hold_late = self._hold_late and self._own_write_out()
@@ -327,6 +335,11 @@ class SelectHold:
             return await self._join(entity, pack_w)
         return await self._not_shown(entity, option, wanted, state)
 
+    def readable(self) -> bool:
+        """(#1362) The hold select gives a value now."""
+        chosen = hold_setup(self.config)
+        return chosen is not None and read_select(self.hass, chosen[0])[0] is not None
+
     def shows(self) -> bool:
         """(#1362) The hold select shows the hold option now."""
         chosen = hold_setup(self.config)
@@ -341,13 +354,20 @@ class SelectHold:
             return self._spent
         went_back = (f"{entity} went back to '{state}' by itself — SEM "
                      "does not hold it again")
-        if self._writes:
+        # (#1362, 21.12.2026) a pack that joined a hold SEM's record names
+        # (another pack's write, or the last lifetime's) and wrote nothing
+        # itself: with no write of its own it wrote the hold option again,
+        # over the user's hand change, and its first-write path dropped the
+        # other pack's name from the record
+        joined = (self._joined and not self._writes
+                  and await self.record.running(entity, self._battery()))
+        if self._writes or joined:
             # (#1377) neither SEM's option nor the old one: set since, and a
             # cloud read only lags to the old one — over at once, seen or not
             prior = await self.record.prior_of(entity)
             if prior is not None and state != prior:
                 return await self._give_up(entity, went_back)
-        if self._writes and self._seen:
+        if (self._writes and self._seen) or joined:
             if await self._away_waits(entity, state, wanted):
                 return SETTLING
             return await self._give_up(entity, went_back)
@@ -382,6 +402,8 @@ class SelectHold:
         if not await self.record.started(entity, self._battery()):
             return self._fail("SEM could not save its record")
         self._back.pop(entity, None)            # (#1362) held again
+        if not self._writes and not self._adopted_hold:
+            self._joined = True                 # (#1362) not this pack's write
         self.active = True
         return await self._watch(entity, pack_w)
 
@@ -461,6 +483,7 @@ class SelectHold:
 
     async def _write(self, entity: str, wanted: str, state: str) -> Optional[str]:
         retry = self._writes > 0
+        self._joined = False                    # (#1362) this pack's own write
         if not retry:
             await self.record.stopped(entity)   # a name from a hold that ended
             saved = await self.record.started(
@@ -804,6 +827,7 @@ class SelectHold:
         self._adopted = True
         if state == listed_option(self.hass, entity, option):
             self.active = True
+            self._adopted_hold = True
         else:
             await self.record.left(entity, self._battery())
 

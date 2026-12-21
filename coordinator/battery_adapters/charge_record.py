@@ -86,6 +86,11 @@ class ForcedChargeRecord:
         #: that read is SEM's, not the user's. (#1429) The time is when the
         #: entity began to show that value, not when SEM wrote
         self._put_back: dict[str, list] = {}
+        #: (#1362, 21.12.2026) entity → the wait after a charge start that
+        #: the integration refused (a cloud's "no"). In memory only, and
+        #: one per entity, so two packs on one select share it: a cloud
+        #: that says no is not asked once per pack.
+        self.start_waits: dict[str, Any] = {}
         self._loaded = store is None
         self._readable = store is not None
         self._lock = asyncio.Lock()

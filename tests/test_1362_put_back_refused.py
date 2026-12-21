@@ -801,12 +801,13 @@ ADAPTERS = pathlib.Path(__file__).resolve().parents[1] / "coordinator" / "batter
 #: (file, function) of the service calls in ``battery_adapters`` that still
 #: go out without waiting for the answer. Starts only: each is read back
 #: (class 198 "Left open (1)"). The export cut waits since #1496 (its
-#: release since #1495). This list may only shrink. A put-back (a stop, a
+#: release since #1495), the charge select's start since 21.12.2026
+#: (#1362: a slow cloud read as the inverter refusing). This list may only
+#: shrink. A put-back (a stop, a
 #: restore, a hold select write, the export release) is never on it.
 NOT_ANSWERED = frozenset({
     ("charge_target.py", "write"),
     ("force_charge.py", "start_forced_charge"),
-    ("force_charge.py", "_write_charge_option"),
     ("force_charge.py", "_permit_on"),
 })
 

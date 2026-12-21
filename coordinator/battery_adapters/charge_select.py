@@ -51,6 +51,8 @@ class PutBackWait:
     def __init__(self) -> None:
         self.tries = 0
         self._at: Optional[float] = None
+        #: (#1362) what the last "no" said, for the cycles that wait
+        self.why = ""
 
     def due(self, now: float) -> bool:
         return self._at is None or now >= self._at
