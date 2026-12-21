@@ -743,6 +743,8 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         # until the select shows it, and goes out only then. A mode that
         # cannot be set means no charge, said, never a charge counted that
         # the inverter cannot make.
+        if await self._start_blocked():
+            return
         if not await self._hold_for_charge():
             return
         from .force_charge import ChargeCommand, ChargeCommandStatus
@@ -761,8 +763,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 # (#1346) a select that refused or flipped back: an earlier
                 # write left FORCE_CHARGE here, and nothing may count it
                 self._last_intent = None
-            if self._charge_took_hold:                  # (#1362) no charge: give it back
-                await self._release_hold(urgent=True)
+            await self._give_back_charge_hold()        # (#1362)
         else:
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_CHARGE
@@ -770,6 +771,36 @@ class GenericBatteryAdapter(BatteryControlAdapter):
     #: (#1362) the select went to the hold option for a grid charge (it did
     #: not show it before): a charge that does not start gives it back
     _charge_took_hold = False
+
+    async def _give_back_charge_hold(self) -> None:
+        """(#1362, 21.12.2026) The mode the charge took goes back only once
+        the charge is given up for this block. A start that waits to try
+        again (a cloud's "no", a read it lacks) keeps it: before, each
+        failed start put the mode back and the next cycle set it again, a
+        mode write every minute (13:07–13:30 on the reporter's log)."""
+        if (self._charge_took_hold
+                and getattr(self._charge_adapter, "start_given_up", False) is True):
+            await self._release_hold(urgent=True)
+
+    async def _start_blocked(self) -> bool:
+        """(#1362) True: no start can go out now, whatever the mode shows
+        (the charge adapter's ``start_blocked``), so the mode is not set for
+        it. ``last_error`` says why, nothing counts a charge, and a charge
+        given up gives back the mode it took."""
+        if not self._hold_wired():
+            return False
+        try:
+            why = await self._charge_adapter.start_blocked()
+        except Exception:  # noqa: BLE001 — the start reads it again itself
+            _LOGGER.debug("charge start pre-check failed", exc_info=True)
+            return False
+        if not isinstance(why, str) or not why:
+            return False
+        self._last_error = f"start_forced_charge failed: {why}"
+        if select_setup(self._config) and not self._charge_adapter.is_active:
+            self._last_intent = None
+        await self._give_back_charge_hold()
+        return True
 
     async def _hold_for_charge(self) -> bool:
         """(#1362) Put the hold select on its option for a grid charge. True:
@@ -792,6 +823,14 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             # reset here, or the next cycle would write the mode again.
             if not self._hold.active:
                 self._charge_took_hold = False
+            if (self._last_intent is BatteryIntent.FORCE_CHARGE
+                    and not self._hold.readable()):
+                # (#1362, 21.12.2026) a mode that cannot be read is not a
+                # mode lost: the charge runs on and nothing is written.
+                # Before, a cloud select's one "unavailable" read stopped
+                # the charge, and the next cycle started it again.
+                self._last_error = f"{self.HOLD_ERROR}: {err}"
+                return False
             if self._last_intent is BatteryIntent.FORCE_CHARGE:
                 # a charge that was running loses its mode: stop it, so the
                 # charge source goes back and nothing counts a charge

@@ -327,6 +327,11 @@ class SelectHold:
             return await self._join(entity, pack_w)
         return await self._not_shown(entity, option, wanted, state)
 
+    def readable(self) -> bool:
+        """(#1362) The hold select gives a value now."""
+        chosen = hold_setup(self.config)
+        return chosen is not None and read_select(self.hass, chosen[0])[0] is not None
+
     def shows(self) -> bool:
         """(#1362) The hold select shows the hold option now."""
         chosen = hold_setup(self.config)
@@ -341,9 +346,12 @@ class SelectHold:
             return self._spent
         went_back = (f"{entity} went back to '{state}' by itself — SEM "
                      "does not hold it again")
-        if self._writes:
+        if self._writes or await self.record.running(entity, self._battery()):
             # (#1377) neither SEM's option nor the old one: set since, and a
-            # cloud read only lags to the old one — over at once, seen or not
+            # cloud read only lags to the old one — over at once, seen or not.
+            # (#1362, 21.12.2026) a pack that joined another pack's hold too:
+            # with no write of its own it wrote the hold option again over
+            # the user's hand change
             prior = await self.record.prior_of(entity)
             if prior is not None and state != prior:
                 return await self._give_up(entity, went_back)
