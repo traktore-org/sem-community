@@ -205,8 +205,16 @@ class TestStart:
         assert json.loads(store.raw)["running"] == {SELECT: ["b1"]}
         assert a.last_intent is not BatteryIntent.FORCE_CHARGE
         hass.raise_on = False
-        await actuate_battery(BatteryDecision(battery_id="b1",
-                                              intent=BatteryIntent.NORMAL), a)
+        normal = BatteryDecision(battery_id="b1", intent=BatteryIntent.NORMAL)
+        await actuate_battery(normal, a)
+        # (#1362, review 3) the select reads its old option, but the write
+        # may still land: the name stays while SEM watches for it
+        assert json.loads(store.raw)["running"] == {SELECT: ["b1"]}
+        assert hass.read() == SOLAR
+        # ...and goes once the watch is over
+        ca = a._charge_adapter
+        ca._sel_wrote_at -= ca.LATE_LAND_WATCH_S + 1
+        await actuate_battery(normal, a)
         assert json.loads(store.raw).get("running", {}) == {}
         assert hass.read() == SOLAR
 
