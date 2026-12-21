@@ -244,11 +244,27 @@ class ChargeTargetHold:
             except Exception:
                 # a "no": the value is not in force. It stays among SEM's
                 # values (a cloud's timeout may still have set it), and the
-                # caller releases the hold or tries again
+                # caller releases the hold or tries again. (review) Saved,
+                # or a restart reads the refused value as in force
                 new.last, new.late = (was_last if new is t else before), None
+                await self._save()
                 raise
             new.late = None
             return True
+
+    async def shows(self, entity_id: str, value: float) -> bool:
+        """(#1516) SEM holds this number, its last write was ``value`` and
+        had its answer, and the number reads it. Reads only."""
+        entity_id = str(entity_id or "")
+        async with self._lock:
+            await self._adopt()
+            t = self._targets.get(entity_id)
+            if (t is None or not t.held or t.adopted or t.late is not None
+                    or t.last is None or abs(t.last - float(value)) >= 0.5
+                    or write_out(self._hass, entity_id)):
+                return False
+            read = self._read(entity_id)
+            return read is not None and abs(read - float(value)) < self._tol(entity_id)
 
     async def late_refused(self, entity_id: str) -> bool:
         """(#1516) SEM's write whose answer came late, read once it has

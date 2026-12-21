@@ -81,6 +81,10 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
         status = await self._charge_adapter.start_forced_charge(cmd)
         if getattr(status, "status", None) is ChargeCommandStatus.FAILED:
             self._last_error = "start_forced_charge failed"
+            if getattr(self._charge_adapter, "owes_stop", False) is True:
+                # (#1516) a start the integration refused may still have
+                # landed: a STOP of an earlier cycle must not latch its stop
+                self._last_intent = None
         else:
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_CHARGE

@@ -46,6 +46,9 @@ from custom_components.solar_energy_management.coordinator.battery_adapters.forc
 from custom_components.solar_energy_management.coordinator.battery_adapters.generic import (
     GenericBatteryAdapter,
 )
+from custom_components.solar_energy_management.coordinator.battery_adapters.goodwe import (
+    GoodWeBatteryAdapter,
+)
 from custom_components.solar_energy_management.coordinator.charger_types import (
     BatteryDecision,
     BatteryIntent,
@@ -88,6 +91,7 @@ class _Cloud:
         self.calls: list[tuple] = []        # (entity, value, blocking, t)
         self.lost: list[str] = []
         self.refuse: dict = {}
+        self.lands: set = set()             # refused, but the device did it
         self.slow: dict = {}
         self.gate = asyncio.Event()
         self.tasks: list = []
@@ -127,6 +131,8 @@ class _Cloud:
             if how == "refuse" or (how is None and self.refuse.get(key, 0) > 0):
                 if how is None:
                     self.refuse[key] -= 1
+                if key in self.lands and entity in self._states:
+                    self.put(entity, value)
                 raise CloudError("request timed out")
             if entity in self._states:
                 self.put(entity, value)
@@ -450,15 +456,37 @@ class TestTheStarts:
         assert hass.read(actuator) == on
 
     @pytest.mark.parametrize("kind", list(_STARTS))
-    async def test_a_refused_target_is_no_start(self, clock, kind):
+    async def test_a_refused_target_still_starts(self, clock, kind):
+        """(review) A number that always refuses (out of its range) must not
+        block the charge: the scheduler stops it at its own target."""
         make, actuator, on = _STARTS[kind]
         hass = _Cloud(clock)
         ca = make(hass)
-        hass.refuse[(TARGET, "60")] = 1
+        hass.refuse[(TARGET, "60")] = 99
         st = await ca.start_forced_charge(_CMD)
-        assert st.status is ChargeCommandStatus.FAILED
-        assert hass.sent(actuator, on) == [], "no start without its target"
+        assert st.status is ChargeCommandStatus.CHARGING
+        assert hass.read(actuator) == on
+        assert hass.read(TARGET) == "90"
         assert hass.lost == []
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_charge_that_shows_is_not_written_every_cycle(self, clock, kind):
+        """(review) The start is asked every cycle and each write waits for
+        its answer: a charge that shows is not written again."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        for _ in range(10):
+            st = await ca.start_forced_charge(_CMD)
+            assert st.status is ChargeCommandStatus.CHARGING
+            clock.t += CYCLE_S
+        assert len(hass.sent(actuator, on)) == 1
+        assert len(hass.sent(TARGET, "60")) == 1
+        hass.put(actuator, "off" if kind == "switch" else "General")
+        await ca.start_forced_charge(_CMD)
+        assert len(hass.sent(actuator, on)) == 2, "a charge that went is sent again"
+        await ca.start_forced_charge(ChargeCommand(target_soc=70.0, max_power_w=3000))
+        assert hass.read(TARGET) == "70", "a new target is written"
 
     async def test_huawei(self, clock):
         hass = _Cloud(clock)
@@ -470,3 +498,105 @@ class TestTheStarts:
         clock.t += 60
         st = await ca.start_forced_charge(_CMD)
         assert st.status is ChargeCommandStatus.CHARGING
+
+
+# ── review ─────────────────────────────────────────────────────────────
+def _battery(kind, hass):
+    record = ForcedChargeRecord(_Store())
+    hold = ChargeTargetHold(hass, None, configured=(TARGET,))
+    if kind == "switch":
+        return GenericBatteryAdapter(hass, {
+            "battery_force_charge_switch": SWITCH,
+            "battery_target_soc_entity": TARGET,
+            "forced_charge_record": record, "charge_target_hold": hold,
+            "battery_id": "b1"})
+    return GoodWeBatteryAdapter(hass, {
+        "inverter_work_mode_entity": WORK_MODE,
+        "battery_target_soc_entity": TARGET,
+        "forced_charge_record": record, "charge_target_hold": hold,
+        "battery_id": "b1"})
+
+
+_OFF = {"switch": "off", "goodwe": "General"}
+
+
+@pytest.mark.asyncio
+class TestReview:
+    @pytest.mark.parametrize("end", ["stop", "normal"])
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_refused_start_that_landed_is_stopped(self, clock, kind, end):
+        """HIGH: the start raised, the device did it. A STOP of an earlier
+        cycle latched, and nothing counted a charge: no stop went out."""
+        _, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        bat = _battery(kind, hass)
+        await actuate_battery(_stop(), bat)                 # before the block
+        hass.refuse[(actuator, on)] = 1
+        hass.lands.add((actuator, on))
+        await actuate_battery(_charge(soc=60.0), bat)
+        assert hass.read(actuator) == on, "the device did it"
+        assert bat._charge_adapter.owes_stop
+        clock.t += CYCLE_S
+        decide = _stop() if end == "stop" else BatteryDecision(
+            battery_id="b1", intent=BatteryIntent.NORMAL)
+        await actuate_battery(decide, bat)
+        assert hass.read(actuator) == _OFF[kind], "the block end stops it"
+        assert not bat._charge_adapter.owes_stop
+
+    @pytest.mark.parametrize("kind", list(_STARTS))
+    async def test_a_stop_while_the_start_is_out_is_no_strike(self, clock, kind):
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        hass.slow[(actuator, on)] = "take"
+        await ca.start_forced_charge(_CMD)
+        st = await ca.stop_forced_charge()
+        assert st.status is ChargeCommandStatus.FAILED
+        assert hass.sent(actuator, _OFF[kind]) == [], "nothing crosses the start"
+        await hass.open()
+        clock.t += CYCLE_S
+        st = await ca.stop_forced_charge()
+        assert st.status is ChargeCommandStatus.IDLE, "no wait for a failed stop"
+        assert hass.read(actuator) == _OFF[kind]
+
+    @pytest.mark.parametrize("kind", ["switch"])
+    async def test_a_no_on_a_re_send_under_a_running_charge_keeps_the_target(
+            self, clock, kind):
+        """LOW: released, the target went back only 5 min after the block."""
+        make, actuator, on = _STARTS[kind]
+        hass = _Cloud(clock)
+        ca = make(hass)
+        await ca.start_forced_charge(_CMD)
+        hass.refuse[(actuator, on)] = 1
+        st = await ca.start_forced_charge(ChargeCommand(target_soc=70.0,
+                                                        max_power_w=3000))
+        assert st.status is ChargeCommandStatus.FAILED
+        await ca.stop_forced_charge()
+        assert hass.read(TARGET) == "90", "the stop puts the target back at once"
+
+    async def test_an_unreadable_permit_after_a_no_is_no_charge(self, clock):
+        hass = _Cloud(clock)
+        pw = _powerwall(hass)
+        hass.slow[(PERMIT, "on")] = "refuse"
+        await _cycles(clock, [pw], _charge, 1)
+        await hass.open()
+        await _cycles(clock, [pw], _charge, 1)              # the late "no"
+        del hass.slow[(PERMIT, "on")]
+        hass.put(PERMIT, "unavailable")
+        await _cycles(clock, [pw], _charge, 8)              # past the wait
+        assert not _charging(pw), "a refused permit that reads nothing"
+        hass.put(PERMIT, "off")
+        await _cycles(clock, [pw], _charge, 2)
+        assert hass.read(PERMIT) == "on"
+        assert _charging(pw)
+
+    async def test_a_refused_raise_is_not_saved_as_in_force(self, clock):
+        hass = _Cloud(clock)
+        store = _Store()
+        hold = ChargeTargetHold(hass, store, configured=(RESERVE,))
+        assert await hold.write(RESERVE, 60)
+        hass.refuse[(RESERVE, "100")] = 1
+        with pytest.raises(CloudError):
+            await hold.write(RESERVE, 100)
+        again = ChargeTargetHold(hass, store, configured=(RESERVE,))   # restart
+        assert await again.in_force(RESERVE) == 60
