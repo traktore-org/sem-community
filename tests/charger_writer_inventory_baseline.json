@@ -22,7 +22,7 @@
   "coordinator/battery_adapters/force_charge.py::_put_permit_back::async_call_answered": 1,
   "coordinator/battery_adapters/force_charge.py::_put_select_back::async_call_answered": 1,
   "coordinator/battery_adapters/force_charge.py::_restore_one::async_call_answered": 2,
-  "coordinator/battery_adapters/force_charge.py::_write_charge_option::async_call": 1,
+  "coordinator/battery_adapters/force_charge.py::_write_charge_option::async_call_answered": 1,
   "coordinator/battery_adapters/force_charge.py::start_forced_charge::async_call": 3,
   "coordinator/battery_adapters/force_charge.py::stop_forced_charge::async_call_answered": 3,
   "coordinator/battery_adapters/generic.py::_set_strategy::async_call": 1,
