@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 🐛 **A heat pump you also list in the Energy settings now shows once** (#1409). SEM knows it by its Home Assistant device, not one sensor.
 - 🐛 **SEM no longer stops a stopped charger every minute** (#1515). A car's "Charging" sensor read on, and each stop woke the Tesla.
+- 🐛 **A slow cloud no longer flips the battery mode every minute during a grid charge** (#1362). SEM tries again; the charge stays planned.
 
 # [2.4.0-beta.13] — 18.12.2026
 
