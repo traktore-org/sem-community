@@ -187,6 +187,8 @@ A new device starts in **Off**. Drag rows to change the priority. Priority decid
 
 Devices that Home Assistant's Energy settings measure under **Individual devices** appear here by themselves. Every device starts at Mode **Off**: SEM controls it only after you turn it on.
 
+A heat pump or hot water tank you added in SEM appears once, also when the Energy settings list the same Home Assistant device.
+
 Security devices (with a camera, alarm, lock or siren) are never listed and never offered.
 
 A device with its own meter and price has a **Device tariff** row.
