@@ -173,6 +173,9 @@ class SelectHold:
         #: record names and this pack did not write (another pack's write,
         #: the last lifetime's)
         self._joined = False
+        #: (#1362, review 2) this pack's own hold of the last lifetime,
+        #: adopted: it is written again as before, not joined
+        self._adopted_hold = False
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
@@ -211,7 +214,7 @@ class SelectHold:
         self._for_charge = False
         self._away_since = None
         self._hold_fails = 0                    # (#1362)
-        self._joined = False
+        self._joined = self._adopted_hold = False
         # (#1362, review 2) a late hold write still out stays SEM's: a
         # release in between must not lose it before it lands
         self._hold_late = self._hold_late and self._own_write_out()
@@ -399,7 +402,7 @@ class SelectHold:
         if not await self.record.started(entity, self._battery()):
             return self._fail("SEM could not save its record")
         self._back.pop(entity, None)            # (#1362) held again
-        if not self._writes:
+        if not self._writes and not self._adopted_hold:
             self._joined = True                 # (#1362) not this pack's write
         self.active = True
         return await self._watch(entity, pack_w)
@@ -824,6 +827,7 @@ class SelectHold:
         self._adopted = True
         if state == listed_option(self.hass, entity, option):
             self.active = True
+            self._adopted_hold = True
         else:
             await self.record.left(entity, self._battery())
 

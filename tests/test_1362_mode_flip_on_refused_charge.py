@@ -535,3 +535,41 @@ class TestReviewLate:
         assert b.charge_refused is False and a.charge_refused is False
         assert not b._charge_adapter.start_given_up
         await hass.open()
+
+
+class TestReview2:
+    async def test_a_refused_put_back_of_a_landed_start_goes_out_again(self, clock):
+        hass = _Hass()
+        a, _b = _home(hass)
+        hass.refuse[(SOURCE, MAINS)] = 1
+        await actuate_battery(_charge("b1"), a)
+        hass.put(SOURCE, MAINS)                     # it landed after all
+        hass.refuse[(SOURCE, SOLAR_ONLY)] = 1       # the first put-back: "no"
+        for every in (CYCLE_S,) * 6 + (hold_select.AWAY_FOR_S + 1,) * 3:
+            await actuate_battery(_normal("b1"), a)
+            clock += every
+        assert hass.sent(SOURCE).count(SOLAR_ONLY) >= 2, hass.sent(SOURCE)
+        assert hass.read(SOURCE) == SOLAR_ONLY
+
+    async def test_the_permit_stays_on_under_a_start_that_landed(self, clock):
+        hass = _Hass()
+        a, _b = _home(hass, permit=True)
+        hass.refuse[(SOURCE, MAINS)] = 1
+        await actuate_battery(_charge("b1"), a)
+        hass.put(SOURCE, MAINS)                     # it landed after all
+        for _ in range(4):
+            clock += CYCLE_S
+            await actuate_battery(_charge("b1"), a)
+        assert a.last_intent is BatteryIntent.FORCE_CHARGE
+        assert hass.read(PERMIT) == "on", hass.sent(PERMIT)
+        for every in (CYCLE_S,) * 3 + (hold_select.AWAY_FOR_S + 1,) * 3:
+            await actuate_battery(_normal("b1"), a)
+            clock += every
+        assert hass.read(PERMIT) == "off" and hass.read(SOURCE) == SOLAR_ONLY
+
+    async def test_the_users_option_with_an_unreadable_permit_takes_no_mode(self, clock):
+        hass = _Hass(source=MAINS)
+        hass.put(PERMIT, "unavailable")
+        a, b = _home(hass, permit=True)
+        await _cycles(clock, a, b, _charge, 5)
+        assert hass.sent(MODE) == []

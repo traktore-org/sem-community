@@ -949,8 +949,14 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                         and await self.charge_record.prior_of(entity) is None):
                     return self._sel_spent  # ``_join_with_permit_and_target``
                 return None
-            if state != wanted and not self._sel_writes and not self._sel_late:
-                return self._unreadable_why()   # a join reads none of them
+            if not self._sel_writes and not self._sel_late:
+                if state != wanted:
+                    return self._unreadable_why()
+                if (self._join_needs_writes()
+                        and await self.charge_record.prior_of(entity) is None):
+                    # (review 2) the user's option with a permit or target to
+                    # set: ``_join_with_permit_and_target`` reads them
+                    return self._unreadable_why()
         except Exception:  # noqa: BLE001 — the start reads it again itself
             _LOGGER.debug("start pre-check failed", exc_info=True)
         return None
@@ -972,6 +978,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
     def _forget_attempt(self) -> None:
         """(#1346) A stop ends the attempt: the next start may try again."""
         self._sel_late = self._sel_owed = False     # (#1362)
+        self._stop_call_ok()        # (#1362, review 2) the stop is over too
         entity = (select_setup(self.config) or ("", ""))[0]
         wait = self.charge_record.start_waits.get(entity) if entity else None
         if getattr(wait, "owner", None) == self._battery():
@@ -1152,11 +1159,12 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         left out of the plan for 24 h. Every pack on this select waits 60 s,
         doubling to 15 min, then the next try goes out.
 
-        No charge runs meanwhile: the target and the permit go back, and
-        nothing counts a charge. SEM's record stays (review): a cloud that
-        timed out may have done the write, and a re-send writes no record
-        of its own, so the stop and the unload look at the select
-        (``owes_stop``)."""
+        Nothing counts a charge meanwhile (``_active`` is False), but what
+        SEM set stays SEM's (review): a cloud that timed out may have done
+        the write, and a re-send or a join of SEM's own record writes no
+        record, target or permit of its own (review 2: a permit put back
+        here stayed off under the charge that landed). The stop and the
+        unload look at all of it (``owes_stop``)."""
         wait = self._start_wait(entity)
         wait.late_by = None
         wait.failed(time.monotonic())
@@ -1164,8 +1172,6 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         self._sel_late = False
         self._active, self._target_soc = False, 0.0
         self._sel_owed = True
-        await self._release_target()
-        await self._put_permit_back()               # (#1377) best effort
         return self._select_failed(wait.why)
 
     async def _another_pack_just_wrote(self, entity: str, wanted: str) -> bool:
@@ -1272,6 +1278,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             if unsaved is not None:
                 await self._note_failed_start()
                 return unsaved
+        sent = False        # (#1362) the select write itself went out
         try:
             if not retry and self.config.get("battery_target_soc_entity", ""):
                 wrote = await self.target_hold.write(
@@ -1284,6 +1291,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 await self._permit_on()                # (#1377)
             # (#1362) it waits for the answer: sent without it, a cloud's
             # "no" reached only Home Assistant's log
+            sent = True
             await async_call_answered(
                 self.hass, "select", "select_option",
                 # (#1039) the option as the select lists it (mapped again
@@ -1305,7 +1313,19 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                                 message=f"Charge option sent — {entity} has "
                                 "not answered yet")
         except Exception as exc:  # noqa: BLE001
-            return await self._cloud_no(entity, _said(exc))
+            if sent:
+                return await self._cloud_no(entity, _said(exc))
+            # (#1377) the reserve or the permit said no before the select
+            # was written: nothing of the charge went out, so they go back
+            # and the name goes with them. (#1362) The next try waits too.
+            await self._release_target()
+            await self._put_permit_back()              # (#1377) best effort
+            await self._note_failed_start()
+            wait = self._start_wait(entity)
+            wait.late_by = None
+            wait.failed(time.monotonic())
+            wait.why = f"start failed: {_said(exc)} — SEM tries again"
+            return self._select_failed(wait.why)
         await self.charge_record.forget_put_back(entity)   # (#1426) SEM's again
         self.charge_record.start_waits.pop(entity, None)   # (#1362) taken
         self._sel_owed = False

@@ -564,7 +564,11 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         # (#1346) the block is over: a select that refused may be asked
         # again in the next block (at most two writes each)
         _ca = self._charge_adapter
-        if _ca is not None and not getattr(_ca, "_active", False) and hasattr(_ca, "_forget_attempt"):
+        if (_ca is not None and not getattr(_ca, "_active", False)
+                # (#1362, review 2) a start the cloud refused may have landed:
+                # its stop failed this cycle and must be asked again
+                and getattr(_ca, "owes_stop", False) is not True
+                and hasattr(_ca, "_forget_attempt")):
             _ca._forget_attempt()
         await self._zero_setpoint()  # #523 mutual exclusion (#1005)
         # AC-coupled (Sessy): self-consumption is its OWN power strategy
