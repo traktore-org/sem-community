@@ -85,14 +85,23 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          REQS=tests/requirements_test.txt
           if [ -n "${{ matrix.plugin }}" ]; then
             # (#1313) Home Assistant's own test plugin, one release per HA
             # version. It cannot share a venv with the retired one.
-            grep -v '^pytest-homeassistant-custom-component' tests/requirements_test.txt > /tmp/requirements_test.txt
-            pip install -r /tmp/requirements_test.txt "pytest-homeassistant==${{ matrix.plugin }}"
-          else
-            pip install -r tests/requirements_test.txt
+            REQS=/tmp/requirements_test.txt
+            grep -v '^pytest-homeassistant-custom-component' tests/requirements_test.txt > "$REQS"
+            echo "pytest-homeassistant==${{ matrix.plugin }}" >> "$REQS"
           fi
+          pip install -r "$REQS"
+          # (21.12.2026) Home Assistant runs with its own pins, its
+          # package_constraints.txt. pip read none of them here, so it took
+          # habluetooth 10.0.1 where HA pins 7.1.2. The plugin's Bluetooth
+          # mock could not patch it, and every test errored at setup.
+          # Install again under HA's pins, then stop if one still differs.
+          HA_PINS=$(cd /tmp && python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name('package_constraints.txt'))")
+          pip install -r "$REQS" -c "$HA_PINS"
+          (cd /tmp && python "$GITHUB_WORKSPACE/scripts/check_ha_pins.py" "$HA_PINS")
           # From /tmp: at the repo root SEM's select.py shadows the stdlib
           # select and the import goes circular (CI red on 03.11, #1298).
           (cd /tmp && python -c "import homeassistant.const as c; print('homeassistant', c.__version__)")

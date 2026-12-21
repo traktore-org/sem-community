@@ -385,3 +385,70 @@ def test_1313_no_test_names_a_plugin():
     assert not offenders, (
         f"import test helpers from tests/ha_plugin.py, not from a plugin: {offenders}"
     )
+
+
+# (21.12.2026) Home Assistant runs with its own pins, package_constraints.txt.
+# CI installed without them, pip took habluetooth 10.0.1 where HA 2026.10.4
+# pins 7.1.2, and every test errored at setup on a patch of a function that
+# release removed.
+PIN_CHECK = REPO / "scripts" / "check_ha_pins.py"
+
+
+def _load_pin_check():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("check_ha_pins", PIN_CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_install_runs_under_home_assistants_own_pins():
+    """Both workflows install again under HA's pins, then run the check,
+    and every rung's install line goes through the same requirement list."""
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        text = workflow.read_text(encoding="utf-8")
+        assert "with_name('package_constraints.txt')" in text, workflow.name
+        assert 'pip install -r "$REQS" -c "$HA_PINS"' in text, workflow.name
+        assert 'scripts/check_ha_pins.py" "$HA_PINS"' in text, workflow.name
+        pinned = text.index('pip install -r "$REQS" -c "$HA_PINS"')
+        checked = text.index('scripts/check_ha_pins.py" "$HA_PINS"')
+        assert pinned < checked, f"{workflow.name}: check before the pinned install"
+        plain = [line.strip() for line in text.splitlines()
+                 if re.match(r"\s*pip install -r ", line)]
+        assert plain == ['pip install -r "$REQS"',
+                         'pip install -r "$REQS" -c "$HA_PINS"'], (workflow.name, plain)
+
+
+def test_the_pin_check_names_a_package_off_its_pin(tmp_path, capsys):
+    """A real installed package pinned at another version fails the check by
+    name; its own version, a marker line and a package not installed pass."""
+    from importlib import metadata
+
+    check = _load_pin_check()
+    have = metadata.version("pytest")
+    good = tmp_path / "good.txt"
+    good.write_text(
+        "# comment\n"
+        f"pytest=={have}\n"
+        "pytest==0.0.1; python_version < '3.0'\n"
+        "no-such-package-sem==1.0\n"
+        "certifi>=2021.5.30\n",
+        encoding="utf-8",
+    )
+    assert check.main(["check_ha_pins.py", str(good)]) == 0
+
+    bad = tmp_path / "bad.txt"
+    bad.write_text("Pytest==0.0.1\nno-such-package-sem==1.0\n", encoding="utf-8")
+    assert check.main(["check_ha_pins.py", str(bad)]) == 1
+    err = capsys.readouterr().err
+    assert f"pytest: installed {have}, Home Assistant pins 0.0.1" in err
+    assert "no-such-package-sem" not in err
+
+
+def test_the_pin_check_refuses_a_file_with_no_pins(tmp_path):
+    """A wrong path or an empty file is not "everything matches"."""
+    check = _load_pin_check()
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# nothing\ncertifi>=2021.5.30\n", encoding="utf-8")
+    assert check.main(["check_ha_pins.py", str(empty)]) == 1
