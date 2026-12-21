@@ -158,6 +158,7 @@ class TestHuaweiAdapter:
             "huawei_solar",
             "forcible_charge_soc",
             {"device_id": "abc123", "target_soc": 80, "power": 3000, "duration": 240},
+            blocking=True,      # (#1516) a "no" must reach SEM
         )
 
     @pytest.mark.asyncio

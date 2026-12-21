@@ -762,10 +762,13 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if status.status is ChargeCommandStatus.FAILED:
             self._last_error = f"start_forced_charge failed: {status.message}"
             # _last_intent intentionally NOT updated — retry next cycle (#589)
-            if (select_setup(self._config)
+            if ((select_setup(self._config)
+                    or getattr(self._charge_adapter, "owes_stop", False) is True)
                     and not self._charge_adapter.is_active):
                 # (#1346) a select that refused or flipped back: an earlier
-                # write left FORCE_CHARGE here, and nothing may count it
+                # write left FORCE_CHARGE here, and nothing may count it.
+                # (#1516) A switch start the integration refused may still
+                # have landed: a STOP of an earlier cycle must not latch
                 self._last_intent = None
             await self._give_back_charge_hold()        # (#1362)
         else:

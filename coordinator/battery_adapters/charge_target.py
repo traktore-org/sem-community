@@ -52,7 +52,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
-from ...utils.answered_call import async_call_answered
+from ...utils.answered_call import (
+    AnotherWriteOut, AnswerLate, async_call_answered, late_answer, write_out)
 from ...utils.log_gate import log_on_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,6 +84,9 @@ class _Target:
     #: ``sent`` can carry values of an earlier hold (a put-back still in
     #: memory), so its highest is not what the number holds now
     last: Optional[float] = None
+    #: (#1516) the value of SEM's last write when its answer came late (the
+    #: write went on); read once it has answered. In memory only
+    late: Optional[float] = None
 
 
 def _as_number(raw) -> Optional[float]:
@@ -139,9 +143,18 @@ class ChargeTargetHold:
 
         False when nothing was written: the value could never be put back.
         The charge goes on without it — the scheduler stops the charge at
-        its own target anyway."""
+        its own target anyway. (#1516) Raises the integration's "no" (the
+        caller releases the hold or tries again), and ``AnotherWriteOut``,
+        with nothing changed, while SEM's last write to it has had no
+        answer. A write with no answer in ``SEND_TIMEOUT_S`` goes on and
+        counts as written."""
         entity_id = str(entity_id)
         value = float(value)
+        if write_out(self._hass, entity_id):
+            # (#1516) SEM's last write to it has had no answer yet: nothing
+            # is changed or sent over it
+            raise AnotherWriteOut(
+                f"{entity_id}: SEM's last write has had no answer yet")
         async with self._lock:
             await self._adopt()
             if self._blind:
@@ -153,6 +166,8 @@ class ChargeTargetHold:
             t = self._targets.get(entity_id)
             if t is not None and self._landed_out(t):
                 t = None        # (#1426) its time is up: a read is the user's
+            #: (#1516) the value in force before this write, for a "no"
+            before = t.last if t is not None and t.held else None
             new = t if t is not None and t.held and not t.adopted else None
             if new is None:
                 read = self._read(entity_id)
@@ -212,11 +227,83 @@ class ChargeTargetHold:
                     self._say(entity_id, logging.INFO,
                               "Battery: %s saved at %s before SEM's charge "
                               "target (#1180)", entity_id, new.prior)
-            await self._hass.services.async_call(
-                "number", "set_value",
-                {"entity_id": entity_id, "value": _wire(value)},
-            )
+            try:
+                # (#1516) it waits for the answer: sent without it, a
+                # cloud's "no" reached only Home Assistant's log, and SEM
+                # took a charge target for set that the battery never got
+                await async_call_answered(
+                    self._hass, "number", "set_value",
+                    {"entity_id": entity_id, "value": _wire(value)},
+                    timeout_s=self.SEND_TIMEOUT_S)
+            except AnswerLate:
+                # the write goes on and may land: SEM's value stays held
+                # (the stop puts it back), and ``late_refused`` reads it
+                # once it has answered
+                new.late = value
+                return True
+            except Exception:
+                # a "no": the value is not in force. It stays among SEM's
+                # values (a cloud's timeout may still have set it), and the
+                # caller releases the hold or tries again. (review) Saved,
+                # or a restart reads the refused value as in force
+                new.last, new.late = (was_last if new is t else before), None
+                await self._save()
+                raise
+            new.late = None
             return True
+
+    async def shows(self, entity_id: str, value: float) -> bool:
+        """(#1516) SEM holds this number, its last write was ``value`` and
+        had its answer, and the number reads it. Reads only."""
+        entity_id = str(entity_id or "")
+        async with self._lock:
+            await self._adopt()
+            t = self._targets.get(entity_id)
+            if (t is None or not t.held or t.adopted or t.late is not None
+                    or t.last is None or abs(t.last - float(value)) >= 0.5
+                    or write_out(self._hass, entity_id)):
+                return False
+            read = self._read(entity_id)
+            return read is not None and abs(read - float(value)) < self._tol(entity_id)
+
+    async def late_refused(self, entity_id: str) -> bool:
+        """(#1516) SEM's write whose answer came late, read once it has
+        answered. True (once) when the number does not show it but shows
+        the value it had before: the integration said no, and the value in
+        force is that one again (``in_force``), so a charge that asks more
+        writes it again. (review 2) A write the integration took
+        (``late_answer``) is no "no", shown or not: a cloud number can show
+        it on a later poll. An unreadable number is asked again on the next
+        call; a value set since is the user's (``in_force`` says so). Never
+        raises."""
+        entity_id = str(entity_id or "")
+        try:
+            async with self._lock:
+                t = self._targets.get(entity_id)
+                if (t is None or t.late is None or not t.held
+                        or write_out(self._hass, entity_id)):
+                    return False
+                read = self._read(entity_id)
+                if read is None:
+                    return False
+                late, t.late = t.late, None
+                tol = self._tol(entity_id)
+                if (abs(read - late) < tol
+                        # (review 2) taken: a cloud shows it on a later poll
+                        or late_answer(self._hass, entity_id) is True):
+                    return False                # it landed
+                for v in (*t.sent, t.prior):
+                    if v is not None and abs(read - v) < tol:
+                        t.last = v
+                        self._say(entity_id, logging.WARNING,
+                                  "Battery: %s reads %s after SEM's write of "
+                                  "%s answered late — the write was refused "
+                                  "(#1516)", entity_id, read, _wire(late))
+                        return True
+                return False
+        except Exception:  # noqa: BLE001 — a read never costs a cycle
+            _LOGGER.debug("late charge target not read", exc_info=True)
+            return False
 
     async def put_back(self, entity_id: str) -> None:
         """The stop: write the saved value back now."""
