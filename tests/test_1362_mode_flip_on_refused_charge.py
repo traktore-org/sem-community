@@ -442,3 +442,96 @@ class TestTheLateAnswers:
                            every=hold_select.AWAY_FOR_S + 1)
         assert hass.read(SOURCE) == SOLAR_ONLY, "the late write is put back"
         assert hass.read(MODE) == SBU
+
+
+# ── review: the record, a sibling's NORMAL, the reading, the join ─────
+class TestReview:
+    async def test_a_refused_re_send_keeps_the_record(self, clock):
+        # the first write is taken and not shown; the re-send is refused.
+        # The next re-send writes no record of its own, so the first one's
+        # must stay, or the block end leaves "Solar and mains" behind
+        hass = _Hass()
+        a, _b = _home(hass)
+        hass.ignore.add((SOURCE, MAINS))
+        await actuate_battery(_charge("b1"), a)
+        clock += CYCLE_S
+        hass.ignore.clear()
+        hass.refuse[(SOURCE, MAINS)] = 1
+        for _ in range(4):
+            await actuate_battery(_charge("b1"), a)
+            clock += CYCLE_S
+        assert hass.sent(SOURCE) == [MAINS] * 3, "taken, refused, landed"
+        assert hass.read(SOURCE) == MAINS
+        assert await a._charge_adapter.charge_record.prior_of(SOURCE) == SOLAR_ONLY
+        for every in (CYCLE_S, CYCLE_S, hold_select.AWAY_FOR_S + 1,
+                      hold_select.AWAY_FOR_S + 1):
+            await actuate_battery(_normal("b1"), a)
+            clock += every
+        assert hass.read(SOURCE) == SOLAR_ONLY and hass.read(MODE) == SBU
+
+    async def test_a_sibling_in_normal_keeps_the_wait(self, clock):
+        hass = _Hass()
+        a, b = _home(hass)
+        hass.refuse[(SOURCE, MAINS)] = 999
+        for _ in range(60):                         # 10 min of 10 s cycles
+            await actuate_battery(_charge("b1"), a)
+            await actuate_battery(_normal("b2"), b)
+            clock += 10
+        assert len(hass.sent(SOURCE)) <= 4, hass.sent(SOURCE)
+
+    async def test_a_refused_write_that_lands_later_is_put_back(self, clock):
+        # "HTTP request timed out" is no proof the cloud did nothing
+        hass = _Hass()
+        a, _b = _home(hass)
+        hass.refuse[(SOURCE, MAINS)] = 1
+        await actuate_battery(_charge("b1"), a)
+        assert a._charge_adapter.is_active is False
+        hass.put(SOURCE, MAINS)                     # it landed after all
+        clock += CYCLE_S
+        for every in (CYCLE_S, hold_select.AWAY_FOR_S + 1,
+                      hold_select.AWAY_FOR_S + 1):
+            await actuate_battery(_normal("b1"), a)
+            clock += every
+        assert hass.read(SOURCE) == SOLAR_ONLY
+
+    async def test_a_joined_pack_waits_out_a_cloud_lag(self, clock):
+        # the mode reads its old value for a cycle: neither pack writes the
+        # hold option again
+        hass = _Hass()
+        a, b = _home(hass)
+        await _cycles(clock, a, b, _charge, 3)
+        hass.put(MODE, SBU)
+        await _cycles(clock, a, b, _charge, 2)
+        hass.put(MODE, UTILITY)
+        await _cycles(clock, a, b, _charge, 2)
+        assert hass.sent(MODE) == [UTILITY], hass.sent(MODE)
+        rec = a._hold.record
+        assert await rec.running(MODE, "b1") and await rec.running(MODE, "b2")
+
+
+class TestReviewLate:
+    async def test_after_a_late_no_nothing_reads_as_charging(self, slow_clock):
+        hass = _SlowCloud()
+        a, b = _home(hass)
+        hass.slow[(SOURCE, MAINS)] = "refuse"
+        await _slow_cycles(slow_clock, a, b, _charge, 1)
+        await hass.open()
+        await _slow_cycles(slow_clock, a, b, _charge, 1)
+        assert a._charge_adapter.is_active is False
+        assert a.last_intent is not BatteryIntent.FORCE_CHARGE
+        assert a._charge_adapter.owes_stop is True
+        await hass.open()
+
+    async def test_a_late_no_read_first_by_the_other_pack_is_no_join(self, slow_clock):
+        hass = _SlowCloud()
+        a, b = _home(hass)
+        hass.slow[(SOURCE, MAINS)] = "refuse"
+        await _slow_cycles(slow_clock, a, b, _charge, 1)
+        await hass.open()                           # answered before b2's turn
+        slow_clock.t += CYCLE_S
+        await actuate_battery(_charge("b2"), b)
+        await actuate_battery(_charge("b1"), a)
+        await _slow_cycles(slow_clock, a, b, _charge, 4)
+        assert b.charge_refused is False and a.charge_refused is False
+        assert not b._charge_adapter.start_given_up
+        await hass.open()

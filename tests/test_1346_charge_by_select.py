@@ -191,13 +191,24 @@ class TestStart:
             assert "unavailable" in a.last_error
             assert a.last_intent is not BatteryIntent.FORCE_CHARGE
 
-    async def test_a_failed_write_drops_the_name_and_says_so(self):
+    async def test_a_failed_write_keeps_the_name_until_a_stop_looks(self):
+        # (#1362, 21.12.2026) a start that raised may still have landed (a
+        # cloud's timeout is no proof it did nothing), and a re-send writes
+        # no name of its own: the name stays until a stop reads the select.
+        # (Before, the name went at once: a refused re-send then landed with
+        # no record, and the block end left the charge option behind.)
         hass, store = _Hass(), _Store()
         hass.raise_on = True
         a = _adapter(hass, store)
         await actuate_battery(_charge(), a)
         assert "start failed" in a.last_error
+        assert json.loads(store.raw)["running"] == {SELECT: ["b1"]}
+        assert a.last_intent is not BatteryIntent.FORCE_CHARGE
+        hass.raise_on = False
+        await actuate_battery(BatteryDecision(battery_id="b1",
+                                              intent=BatteryIntent.NORMAL), a)
         assert json.loads(store.raw).get("running", {}) == {}
+        assert hass.read() == SOLAR
 
     async def test_a_record_that_cannot_be_saved_means_no_start(self):
         hass, store = _Hass(), _Store()
