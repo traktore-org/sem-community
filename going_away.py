@@ -494,6 +494,17 @@ async def async_check_going_away(
         return {}
 
 
+def clear_all(hass: Any) -> None:
+    """SEM is being removed: none of its notices has anything left to say."""
+    try:
+        from .coordinator import repair_issues
+        repair_issues.clear_sensors_going_away(hass)
+        repair_issues.clear_features_going_away(hass)
+        repair_issues.clear_actions_going_away(hass)
+    except Exception as err:  # noqa: BLE001 — a removal always completes
+        _LOGGER.debug("going-away notice: not cleared at removal: %s", err)
+
+
 def schedule_check(hass: Any, entry: Any) -> None:
     """Run the first check ``START_DELAY_S`` after Home Assistant has started
     (a reload of the entry counts as started). After that, a change to what
@@ -515,7 +526,6 @@ def schedule_check(hass: Any, entry: Any) -> None:
         from homeassistant.helpers.event import async_call_later
         from homeassistant.helpers.start import async_at_started
 
-        from .coordinator import repair_issues
 
         state: Dict[str, Any] = {
             "first_ran": False, "timer": None, "stopped": False,
@@ -567,9 +577,11 @@ def schedule_check(hass: Any, entry: Any) -> None:
             if state["timer"] is not None:
                 state["timer"]()
                 state["timer"] = None
-            repair_issues.clear_sensors_going_away(hass)
-            repair_issues.clear_features_going_away(hass)
-            repair_issues.clear_actions_going_away(hass)
+            # (review) The Repairs STAY at unload. A reload is an unload:
+            # deleting one there also deleted the user's "Ignore", and the
+            # Repair came back after every options save. The next start
+            # check raises or clears it; a removed SEM clears it
+            # (``clear_all``, called from ``async_remove_entry``).
 
         entry.async_on_unload(_stop)
         entry.async_on_unload(async_at_started(hass, _started))

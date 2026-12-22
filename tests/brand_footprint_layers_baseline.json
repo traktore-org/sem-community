@@ -1,13 +1,13 @@
 {
   "_comment": "#855 layers: brand mentions per generic file; may only shrink. Regenerate: scripts/audit_brand_footprint.py --layers-baseline",
-  "total": 1033,
+  "total": 1031,
   "per_file": {
     "__init__.py": 50,
     "analytics/day_tags.py": 1,
     "button.py": 1,
     "charger_refs.py": 14,
     "cleanup.py": 8,
-    "config_flow.py": 203,
+    "config_flow.py": 201,
     "coordinator/__init__.py": 1,
     "coordinator/actuate.py": 2,
     "coordinator/actuate_battery.py": 3,

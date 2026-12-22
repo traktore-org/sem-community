@@ -4090,6 +4090,12 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     # leaves the inverter's max-charge-power at its last cap throttles the
     # battery with nothing left on the system that knows why, and a re-install
     # would capture that cap as the hardware maximum.
+    # (#1522) a removed SEM has no "will be removed" notice left to give
+    try:
+        from . import going_away as _going_away
+        _going_away.clear_all(hass)
+    except Exception as e:  # noqa: BLE001 — a removal always completes
+        _LOGGER.debug("SEM removed: notices not cleared: %s", e)
     # (#935) The wallbox first: it is the one leftover a person meets rather
     # than finds — a box that will not charge and gives no reason.
     for _dev in _PENDING_CHARGER_RELEASE.pop(entry.entry_id, None) or []:

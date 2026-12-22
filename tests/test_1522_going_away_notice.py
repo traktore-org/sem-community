@@ -90,7 +90,8 @@ def test_the_table_is_whole_and_names_one_release():
     assert len({(i.platform, i.key) for i in GOING_AWAY}) == len(GOING_AWAY)
     # no binary sensor is announced; the table still takes the platform
     assert {i.platform for i in SENSORS} <= {"sensor"}
-    assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
+    # (#1529) everything listed has gone by now: the real table may be empty
+    assert {i.gone_in for i in GOING_AWAY} <= {GONE_IN} == {"2.5.0"}
 
 
 def _reader_files() -> dict:
@@ -710,7 +711,7 @@ async def test_a_registry_event_for_another_domain_arms_nothing(hass, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_unload_cancels_an_armed_check_and_deletes_the_repair(hass, monkeypatch):
+async def test_unload_cancels_an_armed_check_and_keeps_the_repair(hass, monkeypatch):
     entity_id = _entity(hass)
     await _automation(hass, entity_id)
     run = _Scheduled(hass, monkeypatch)
@@ -721,9 +722,12 @@ async def test_unload_cancels_an_armed_check_and_deletes_the_repair(hass, monkey
         hass.bus.async_fire("automation_reloaded", {})       # arms a check
         await hass.async_block_till_done()
         run.unload()
-        assert _issue(hass) is None                            # deleted at unload
+        # (review) kept at unload: a reload must not drop the user's "Ignore"
+        assert _issue(hass) is not None
         await run.after(going_away.RECHECK_DELAY_S + 1)
-        assert run.checks == 1 and _issue(hass) is None       # and it stays so
+        assert run.checks == 1 and _issue(hass) is not None   # the armed check never ran
+        going_away.clear_all(hass)                             # a removed SEM clears it
+        assert _issue(hass) is None
 
         hass.bus.async_fire("automation_reloaded", {})       # nobody listens now
         await run.after(going_away.RECHECK_DELAY_S + 1)

@@ -38,7 +38,8 @@ from custom_components.solar_energy_management.tests.ha_plugin import (
 )
 
 from .test_1522_going_away_notice import (
-    _INTERNAL_DOCS, _Scheduled, _dashboard, _description_keys, _entity, _texts,
+    INJECTED, _INTERNAL_DOCS, _Scheduled, _dashboard, _description_keys, _entity,
+    _texts,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +76,8 @@ def _real(kind: str):
 def _own_table(monkeypatch):
     """The real sensors, and features and actions of our own."""
     monkeypatch.setattr(going_away, "GOING_AWAY", (
+        # (#1522) the real sensors have gone; the sensor file's own stand in
+        *(GoingAway("sensor", key, GONE_IN) for key in INJECTED),
         *_real(KIND_SENSOR), *OWN_FEATURES,
         *(GoingAway("action", key, GONE_IN, KIND_ACTION) for key in LISTED)))
 
@@ -109,7 +112,8 @@ def test_the_real_table_holds_one_release_and_no_key_twice():
 def test_the_table_of_these_tests_is_the_one_the_notice_reads():
     assert [i.key for i in of_kind(KIND_FEATURE)] == list(ON)
     assert tuple(i.key for i in of_kind(KIND_ACTION)) == LISTED
-    assert of_kind(KIND_SENSOR) == _real(KIND_SENSOR)
+    assert tuple(i.key for i in of_kind(KIND_SENSOR)) == (
+        *INJECTED, *(i.key for i in _real(KIND_SENSOR)))
 
 
 def test_every_real_feature_is_an_option_that_is_off_by_default():
@@ -601,7 +605,7 @@ async def test_a_burst_of_flips_gives_one_check_and_none_before_the_first(
 
 
 @pytest.mark.asyncio
-async def test_unload_deletes_all_three_repairs_and_stops_listening(hass, monkeypatch):
+async def test_unload_keeps_all_three_repairs_and_stops_listening(hass, monkeypatch):
     entry = _sem(hass, **{FIELD: True})
     sensor = _entity(hass)
     await _dashboard(hass, "my-home", {"views": [{"cards": [
@@ -613,12 +617,15 @@ async def test_unload_deletes_all_three_repairs_and_stops_listening(hass, monkey
         assert all(_issue(hass, key) for key in (SENSORS, FEATURES, ACTIONS))
 
         run.unload()
-        assert all(_issue(hass, key) is None for key in (SENSORS, FEATURES, ACTIONS))
+        # (review) kept at unload, so a reload does not drop the user's "Ignore"
+        assert all(_issue(hass, key) for key in (SENSORS, FEATURES, ACTIONS))
 
         hass.config_entries.async_update_entry(
             entry, options={FIELD: False})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 1                               # nobody listens now
+        going_away.clear_all(hass)                           # a removed SEM clears them
+        assert all(_issue(hass, key) is None for key in (SENSORS, FEATURES, ACTIONS))
     finally:
         run.unload()
 
