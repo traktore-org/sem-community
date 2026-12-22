@@ -196,3 +196,26 @@ class TestAForecastWithNoLeftTodayFigure:
             reader, fr = self._reader(now, (self.RISE, self.SET))
             monkeypatch.setattr(fr.dt_util, "now", lambda *a, _n=now, **k: _n)
             assert reader._remaining_day_fraction() == pytest.approx(want)
+
+    def test_no_real_place_gives_no_sun_times(self):
+        """A test double for Home Assistant has no latitude: sun times for
+        nowhere must not reach the estimate."""
+        from custom_components.solar_energy_management.coordinator import forecast_reader as fr
+        reader = fr.ForecastReader.__new__(fr.ForecastReader)
+        reader.hass = MagicMock()
+        assert reader._todays_daylight(self.RISE) is None
+        reader.hass.config.latitude, reader.hass.config.longitude = None, None
+        assert reader._todays_daylight(self.RISE) is None
+
+    def test_a_real_place_gives_todays_sun_times(self):
+        from custom_components.solar_energy_management.coordinator import forecast_reader as fr
+        reader = fr.ForecastReader.__new__(fr.ForecastReader)
+        reader.hass = MagicMock()
+        reader.hass.config.latitude, reader.hass.config.longitude = 47.4, 8.5
+        reader.hass.config.elevation, reader.hass.config.time_zone = 400, "Europe/Zurich"
+        span = reader._todays_daylight(datetime(2026, 12, 15, 12, 0, tzinfo=TZ))
+        if span is None:
+            pytest.skip("the sun maths need a real Home Assistant here")
+        rise, sunset = span
+        assert rise.date() == sunset.date() == datetime(2026, 12, 15).date()
+        assert 7.0 < (sunset - rise).total_seconds() / 3600.0 < 9.5, "a December day"

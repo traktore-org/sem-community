@@ -1362,6 +1362,12 @@ class ForecastReader:
         Assistant's own sun maths (the place SEM is set up at), or ``None``.
         The ten minutes are the plan's (``get_sunset_plus_10_time``)."""
         try:
+            cfg = self.hass.config
+            # a real place only: anything else (no place set, a test double)
+            # would give sun times for nowhere
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                       for v in (cfg.latitude, cfg.longitude)):
+                return None
             from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
             from homeassistant.helpers.sun import get_astral_event_date
             day = now.date()
