@@ -200,7 +200,7 @@ def test_the_shared_grant_helpers_of_the_probe_stay():
 
 def test_what_the_removed_actions_shared_with_others_stays():
     """The battery-night backfill reads statistics through the same module,
-    and both setup steps still skip a second registration."""
+    and the actions are registered once (#1523)."""
     from custom_components.solar_energy_management.coordinator import (
         ledger_backfill, night_backfill,
     )
@@ -209,9 +209,11 @@ def test_what_the_removed_actions_shared_with_others_stays():
     assert not hasattr(ledger_backfill, "run_backfill")
     assert callable(night_backfill.run_backfill)
     setup = _read("__init__.py")
-    # each asks for all of its block (tests/test_1529_action_blocks.py)
-    assert "_all_registered(hass, _SERVICE_BLOCK_ACTIONS)" in setup
-    assert "_all_registered(hass, _PHASE_BLOCK_ACTIONS)" in setup
+    # (#1523) once, in async_setup: no "already registered" check is left
+    # (tests/test_1523_action_setup.py)
+    assert "await _async_register_services(hass)" in setup
+    assert "await _async_register_phase_services(hass)" in setup
+    assert "has_service(DOMAIN" not in setup
     described = yaml.safe_load(_read("services.yaml"))
     assert "backfill_battery_nights" in described
 

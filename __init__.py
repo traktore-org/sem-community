@@ -12,7 +12,7 @@ Best Practices Implementation:
 - Async-first with proper error handling
 - Graceful degradation for optional features
 - Non-blocking initialization for better startup performance
-- Service registry checks to prevent conflicts
+- Actions registered once, at integration load
 - Comprehensive logging and diagnostics
 """
 
@@ -25,7 +25,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform, EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
@@ -33,6 +33,7 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .coordinator.charge_pause import forget_on_mode_write
 from .consts.ev_charge_modes import BATTERY_HELP_KEY, apply_user_mode_write   # (#1381 S9)
@@ -235,6 +236,9 @@ class _SEMYAMLModeSkip(Exception):
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
+# (#1523) SEM is set up from the UI only; ``async_setup`` registers actions.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.SWITCH,
@@ -364,6 +368,50 @@ _SET_OPTION_STRUCTURAL_KEYS: frozenset[str] = frozenset({
     # restart. Joined from the oracle, not listed here, so the two cannot
     # drift — and so this file never names a key it must not write (#845).
 }) | MODULE_EVIDENCE_KEYS
+
+
+def _sem_entry(hass: HomeAssistant, entry_id: str | None = None) -> SEMConfigEntry:
+    """(#1523) The SEM config entry an action is for, found when the action
+    is called: the one named by ``entry_id``, or the only one.
+
+    Loaded or not. An action that only reads or writes the entry also works
+    on one that did not start, which is how a wrong option is put right.
+    """
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="set_option_no_entry",
+        )
+    if not entry_id:
+        return entries[0]
+    for entry in entries:
+        if entry.entry_id == entry_id:
+            return entry
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="energy_setup_unknown_entry",
+        translation_placeholders={"entry_id": str(entry_id)},
+    )
+
+
+def _loaded_coordinator(
+    hass: HomeAssistant, entry_id: str | None = None,
+) -> SEMCoordinator:
+    """(#1523) The coordinator of the loaded SEM entry, found when the
+    action is called. The actions are registered once, in ``async_setup``,
+    so no handler holds a coordinator: one from before a reload is gone.
+
+    Raises a translated error when SEM is not set up or is not running.
+    """
+    entry = _sem_entry(hass, entry_id)
+    coordinator = getattr(entry, "runtime_data", None)
+    if entry.state is not ConfigEntryState.LOADED or coordinator is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="entry_not_loaded",
+        )
+    return coordinator
 
 
 def _require_load_manager(coordinator):
@@ -2600,7 +2648,6 @@ async def _async_listen_energy_prefs(hass: HomeAssistant) -> None:
         return
 
     async def _on_energy_prefs_updated() -> None:
-        from homeassistant.config_entries import ConfigEntryState
         for sem_entry in hass.config_entries.async_entries(DOMAIN):
             if sem_entry.state is not ConfigEntryState.LOADED:
                 continue
@@ -2624,6 +2671,18 @@ _OWN_CARD_CONTROL_KEYS = ("ev_start_stop_entity", "ev_start_service",
                           "ev_charge_mode_entity")
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """(#1523) Register SEM's actions once, when the integration loads.
+
+    An action is there for as long as Home Assistant runs, with or without
+    a config entry. Each handler finds its entry when it is called and says
+    so when there is none.
+    """
+    await _async_register_services(hass)
+    await _async_register_phase_services(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     """Set up Solar Energy Management from a config entry.
 
@@ -2631,7 +2690,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     1. Fast initialization - non-blocking operations deferred
     2. Proper error handling with ConfigEntryNotReady
     3. Graceful degradation for optional features
-    4. Service registry checks to prevent conflicts
+    4. Actions are registered in ``async_setup``, not here
     """
     _LOGGER.info(
         "Starting Solar Energy Management setup (entry_id: %s, version: %s)",
@@ -3686,10 +3745,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         await _async_end_store(coordinator, "failed setup")   # (#1209)
         raise ConfigEntryNotReady(f"Platform setup failed: {err}") from err
 
-    # Register services (with duplicate check)
+    # The websocket commands and intents. (#1523) The actions are not
+    # registered here: ``async_setup`` did that once.
     try:
-        await _async_register_services(hass, coordinator)
-        await _async_register_phase_services(hass, coordinator)
         # (#1024) The EV card reads the session list over this command.
         from .session_history import async_register_websocket
         async_register_websocket(hass)
@@ -3713,11 +3771,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         sim_job = getattr(coordinator, "_simulation_job", None)
         if sim_job is not None:
             entry.async_on_unload(lambda: sim_job.cancel(persist=False))
-        _LOGGER.debug("Services registered successfully")
+        _LOGGER.debug("Websocket commands and intents registered")
     except Exception as err:
         _LOGGER.warning(
-            "Service registration failed (non-critical): %s. "
-            "Services may not be available.",
+            "Websocket command or intent registration failed "
+            "(non-critical): %s.",
             err
         )
 
@@ -4530,45 +4588,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
         from .features.load_management import forget_charger_owned
         forget_charger_owned(hass, entry.entry_id)        # (#1460)
 
-        # Remove all registered services (quality scale: config-entry-unloading)
-        for service_name in (
-            "generate_dashboard",
-            "set_device_control_mapping",
-            "update_device_priorities",
-            "update_device_config",
-            "update_target_peak",
-            "register_surplus_device",
-            "remove_leftovers",
-            "start_battery_boost",
-            "stop_battery_boost",
-            "set_charger_departure",
-        ):
-            hass.services.async_remove(DOMAIN, service_name)
+        # (#1523) No action is removed here: they are registered once, in
+        # ``async_setup``, and stay for as long as Home Assistant runs.
 
     return unload_ok
-
-
-#: (#1529) The actions each of the two blocks registers, in the order of the
-#: code. A block is skipped only when ALL of its actions are registered: a
-#: registration that failed half-way is done again at the next setup, and a
-#: reload (the unload removes some of them) registers the block again.
-#: ``tests/test_1529_action_blocks.py`` holds each list against the code.
-_SERVICE_BLOCK_ACTIONS: tuple = (
-    "generate_dashboard", "set_device_control_mapping",
-    "remove_device_control_mapping", "update_device_priorities",
-    "update_device_config", "update_target_peak",
-)
-_PHASE_BLOCK_ACTIONS: tuple = (
-    "register_surplus_device", "unregister_surplus_device", "set_option",
-    "remove_charger", "get_config", "export_session_history",
-    "reset_sign_detection", "flip_grid_sign", "flip_battery_sign",
-    "diagnose", "energy_setup",
-)
-
-
-def _all_registered(hass: HomeAssistant, actions) -> bool:
-    """Is every one of ``actions`` a registered SEM action?"""
-    return all(hass.services.has_service(DOMAIN, name) for name in actions)
 
 
 async def _async_end_store(coordinator, why: str) -> None:
@@ -4585,21 +4608,16 @@ async def _async_end_store(coordinator, why: str) -> None:
         _LOGGER.warning("could not save SEM's store on %s", why, exc_info=True)
 
 
-async def _async_register_services(
-    hass: HomeAssistant,
-    coordinator: SEMCoordinator,
-) -> None:
-    """Register services for the integration.
+async def _async_register_services(hass: HomeAssistant) -> None:
+    """Register the first block of SEM's actions.
 
-    Implements best practices:
-    - Checks for existing services to prevent conflicts
-    - Proper error handling for each service
-    - Schema validation for all services
-    - Clear logging for debugging
+    (#1523) Called once, from ``async_setup``. No handler holds a
+    coordinator: each asks ``_loaded_coordinator`` when it is called.
     """
 
     async def async_replan_service(call) -> None:
         """(#638) Force a fresh energy-day plan on the next cycle."""
+        coordinator = _loaded_coordinator(hass)
         coordinator.request_replan()
         _LOGGER.info("Service replan: fresh plan requested")
 
@@ -4610,6 +4628,7 @@ async def _async_register_services(
         so anything carrying long-term statistics — every energy and power
         sensor — is excluded automatically, including sensors added later.
         """
+        coordinator = _loaded_coordinator(hass)
         from .coordinator.retention import run_purge
         days = call.data.get("keep_days")
         if days is None:
@@ -4636,6 +4655,7 @@ async def _async_register_services(
         overwritten — live separates house drain from EV assist and export,
         and this cannot.
         """
+        coordinator = _loaded_coordinator(hass)
         from .coordinator.night_backfill import run_backfill as _night_backfill
 
         days = call.data.get("days") or 365
@@ -4801,6 +4821,7 @@ async def _async_register_services(
         """(#1025) The house battery into this car for this one charge,
         down to a floor. Refused — with the sentence the user gets — when it
         may not start."""
+        coordinator = _loaded_coordinator(hass)
         from .coordinator.battery_boost import BoostRefused
         try:
             coordinator.start_battery_boost(
@@ -4832,6 +4853,7 @@ async def _async_register_services(
 
     async def async_stop_battery_boost(call) -> None:
         """(#1025) End the running battery boost."""
+        coordinator = _loaded_coordinator(hass)
         coordinator.stop_battery_boost("stopped")
         await coordinator.async_request_refresh()
 
@@ -4854,6 +4876,7 @@ async def _async_register_services(
     async def async_plan_override_service(call) -> None:
         """(#1085 Part B) One-off: this device only, for this many
         minutes — then it's gone, even across a restart."""
+        coordinator = _loaded_coordinator(hass)
         try:
             if call.data.get("user_now"):
                 coordinator.leave_untimed_now(call.data["device_id"])    # (#1424)
@@ -4868,6 +4891,7 @@ async def _async_register_services(
 
     async def async_plan_override_clear_service(call) -> None:
         """(#1085 Part B) End a device's override now."""
+        coordinator = _loaded_coordinator(hass)
         coordinator.clear_plan_override(call.data["device_id"])
         await coordinator.async_request_refresh()
 
@@ -4903,6 +4927,7 @@ async def _async_register_services(
         entities write — no reload, so a click never tears down the
         coordinator (or a running boost) — and the plan's demand signature
         re-plans the night."""
+        coordinator = _loaded_coordinator(hass)
         from .coordinator.departure import (
             LATE_CHARGE_KEY, WEEKDAY_KEY, WEEKDAYS, _hm,
         )
@@ -4963,6 +4988,7 @@ async def _async_register_services(
         Documented as "run this BEFORE removing SEM", because after removal
         there is no SEM left to run it.
         """
+        coordinator = _loaded_coordinator(hass)
         from . import cleanup
         from .coordinator.repair_issues import clear_previous_install_leftovers
 
@@ -5010,18 +5036,10 @@ async def _async_register_services(
     except Exception as err:  # noqa: BLE001
         _LOGGER.error("Failed to register remove_leftovers service: %s", err)
 
-    # Check if services are already registered (prevents conflicts on reload)
-    services_already_registered = _all_registered(hass, _SERVICE_BLOCK_ACTIONS)
-    if services_already_registered:
-        _LOGGER.debug(
-            "Services already registered for domain '%s', skipping re-registration",
-            DOMAIN
-        )
-        return
-
     # Dashboard generation service
     async def async_generate_dashboard_service(call) -> None:
         """Generate and install the SEM dashboard with all assets."""
+        _loaded_coordinator(hass)   # the dashboard is made from a running SEM
         from .features.dashboard_generator import (
             NEXT_DASHBOARD_ICON, NEXT_DASHBOARD_PATH, NEXT_DASHBOARD_TITLE,
         )
@@ -5448,6 +5466,7 @@ async def _async_register_services(
 
     async def async_set_device_control_mapping(call) -> None:
         """Manually map a control entity for an Energy Dashboard device."""
+        coordinator = _loaded_coordinator(hass)
         registry = getattr(coordinator, '_device_registry', None)
         if not registry:
             raise HomeAssistantError(
@@ -5519,6 +5538,7 @@ async def _async_register_services(
 
     async def async_remove_device_control_mapping(call) -> None:
         """Remove a manual mapping; device reverts to auto-discovery."""
+        coordinator = _loaded_coordinator(hass)
         registry = getattr(coordinator, '_device_registry', None)
         if not registry:
             raise HomeAssistantError(
@@ -5544,6 +5564,7 @@ async def _async_register_services(
 
     async def async_update_device_priorities(call) -> None:
         """Batch update device priorities from drag-and-drop reorder."""
+        coordinator = _loaded_coordinator(hass)
         priorities = call.data.get("priorities", [])
 
         # Update via unified registry if available
@@ -5590,6 +5611,7 @@ async def _async_register_services(
         with "not initialized — wait", for a manager that was never going
         to arrive. The three flag properties tolerate its absence below.
         """
+        coordinator = _loaded_coordinator(hass)
         device_id = call.data.get("device_id")
         prop = call.data.get("property")
         value = call.data.get("value")
@@ -5938,6 +5960,7 @@ async def _async_register_services(
         re-plan); without one it takes the same ``set_option`` path the key
         already falls into today.
         """
+        coordinator = _loaded_coordinator(hass)
         target = call.data.get("target_peak_limit")
         unlimited = call.data.get("peak_limit_unlimited")
         lm = getattr(coordinator, "_load_manager", None)
@@ -6340,15 +6363,9 @@ async def _async_install_card_assets(
         _LOGGER.debug("All card assets up to date")
 
 
-async def _async_register_phase_services(
-    hass: HomeAssistant,
-    coordinator: SEMCoordinator,
-) -> None:
-    """Register services for new phases (surplus control, etc.)."""
-    # Skip if already registered
-    if _all_registered(hass, _PHASE_BLOCK_ACTIONS):
-        return
-
+async def _async_register_phase_services(hass: HomeAssistant) -> None:
+    """Register the second block of SEM's actions (#1523: once, from
+    ``async_setup``; each handler finds its entry when it is called)."""
     # Phase 0: Register/unregister surplus devices
     async def async_register_surplus_device(call):
         """Register a device for surplus control (#559 Phase 0).
@@ -6357,6 +6374,7 @@ async def _async_register_phase_services(
         control_mode=surplus (that's what you register a device FOR;
         auto-discovered devices keep peak_only), and returns a summary.
         """
+        coordinator = _loaded_coordinator(hass)
         # (#1419) A security device is never a load SEM may switch.
         from .features.load_device_discovery import is_security_entity
         if is_security_entity(hass, call.data.get("entity_id"), chosen=True):
@@ -6497,6 +6515,7 @@ async def _async_register_phase_services(
 
     async def async_unregister_surplus_device(call):
         """Remove a service-registered surplus device (#559 Phase 0)."""
+        coordinator = _loaded_coordinator(hass)
         device_id = call.data.get("device_id")
         registry = getattr(coordinator, "_device_registry", None)
         removed = False

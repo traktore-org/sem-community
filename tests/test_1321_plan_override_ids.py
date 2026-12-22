@@ -78,7 +78,12 @@ async def test_the_service_turns_a_refusal_into_a_validation_error(
         side_effect=lambda d, n, h, **k: handlers.__setitem__(n, h))
     mock_coordinator.set_plan_override = MagicMock(
         side_effect=ValueError("not a charger, a battery or a load: 'x'"))
-    await _async_register_services(mock_hass, mock_coordinator)
+    await _async_register_services(mock_hass)
+    # (#1523) the handler finds the running coordinator when it is called
+    from homeassistant.config_entries import ConfigEntryState
+    mock_hass.config_entries.async_entries = MagicMock(return_value=[
+        SimpleNamespace(entry_id="e1", state=ConfigEntryState.LOADED,
+                        runtime_data=mock_coordinator)])
     call = SimpleNamespace(data={"device_id": "x", "action": "skip", "minutes": 30})
     with pytest.raises(ServiceValidationError, match="not a charger"):
         await handlers["plan_override"](call)

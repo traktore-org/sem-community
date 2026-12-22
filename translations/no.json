@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant tok ikke imot de nye oppføringene: {error}. Ingenting ble skrevet. Opprettede tellere: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM kjører ikke. Sjekk det under Innstillinger → Enheter og tjenester, og prøv igjen."
     }
   },
   "issues": {

@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant tog ikke imod de nye poster: {error}. Intet blev skrevet. Oprettede tællere: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM kører ikke. Tjek det under Indstillinger → Enheder og tjenester, og prøv igen."
     }
   },
   "issues": {

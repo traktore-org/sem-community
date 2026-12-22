@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant hat die neuen Einträge nicht angenommen: {error}. Nichts wurde geschrieben. Erstellte Zähler: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM läuft nicht. Prüfe es unter Einstellungen → Geräte & Dienste und versuche es erneut."
     }
   },
   "issues": {

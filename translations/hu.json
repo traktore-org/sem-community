@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "A Home Assistant nem fogadta el az új bejegyzéseket: {error}. Semmi sem lett kiírva. Létrehozott számlálók: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "A SEM nem fut. Ellenőrizze a Beállítások → Eszközök és szolgáltatások alatt, majd próbálja újra."
     }
   },
   "issues": {

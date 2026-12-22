@@ -172,7 +172,7 @@ views:
         mock_hass.services.has_service = MagicMock(return_value=False)
         handlers = self._capture_service_handlers(mock_hass)
 
-        await _async_register_services(mock_hass, mock_coordinator)
+        await _async_register_services(mock_hass)
 
         expected_services = [
             "generate_dashboard",

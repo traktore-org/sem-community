@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant heeft de nieuwe items niet aangenomen: {error}. Er is niets geschreven. Gemaakte tellers: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM draait niet. Controleer het onder Instellingen → Apparaten en diensten en probeer het opnieuw."
     }
   },
   "issues": {

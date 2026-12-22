@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant nu a acceptat noile intrări: {error}. Nu s-a scris nimic. Contoare create: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM nu rulează. Verificați-l în Setări → Dispozitive și servicii, apoi încercați din nou."
     }
   },
   "issues": {

@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant 未接受新条目：{error}。未写入任何内容。已创建的计数器：{helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM 未在运行。请在 设置 → 设备与服务 中检查，然后重试。"
     }
   },
   "issues": {

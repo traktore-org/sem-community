@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant did not take the new entries: {error}. Nothing was written. Counters made: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM is not running. Check it under Settings → Devices & services, then try again."
     }
   },
   "issues": {

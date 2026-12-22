@@ -55,7 +55,7 @@ class TestService:
         from homeassistant.core import SupportsResponse
 
         handlers = _capture(mock_hass)
-        await _async_register_phase_services(mock_hass, mock_coordinator)
+        await _async_register_phase_services(mock_hass)
         handler, kwargs = handlers["export_session_history"]
         assert kwargs.get("supports_response") is SupportsResponse.ONLY
 
@@ -76,7 +76,7 @@ class TestService:
         from custom_components.solar_energy_management import _async_register_phase_services
 
         handlers = _capture(mock_hass)
-        await _async_register_phase_services(mock_hass, mock_coordinator)
+        await _async_register_phase_services(mock_hass)
         handler, _ = handlers["export_session_history"]
         mock_hass.config_entries.async_entries.return_value = []
         response = await handler(SimpleNamespace(data={}))

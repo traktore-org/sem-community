@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant tog inte emot de nya posterna: {error}. Inget skrevs. Skapade räknare: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM körs inte. Kontrollera det under Inställningar → Enheter och tjänster och försök igen."
     }
   },
   "issues": {

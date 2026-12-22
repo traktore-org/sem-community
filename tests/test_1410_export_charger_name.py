@@ -208,7 +208,7 @@ class TestCsv:
         from custom_components.solar_energy_management import _async_register_phase_services
 
         handlers = _capture(mock_hass)
-        await _async_register_phase_services(mock_hass, mock_coordinator)
+        await _async_register_phase_services(mock_hass)
         handler, _ = handlers["export_session_history"]
         mock_coordinator._storage = MagicMock()
         mock_coordinator._storage.get_session_history.return_value = list(HISTORY)

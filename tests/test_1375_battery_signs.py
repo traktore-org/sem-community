@@ -176,7 +176,7 @@ async def _press(options, reader, data):
     )
     hass = MagicMock()
     hass.services.has_service = MagicMock(return_value=False)
-    await _async_register_phase_services(hass, MagicMock())
+    await _async_register_phase_services(hass)
     handlers = {c.args[1]: c.args[2]
                 for c in hass.services.async_register.call_args_list}
     entry = MagicMock()

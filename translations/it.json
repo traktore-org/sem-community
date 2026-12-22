@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant non ha accettato le nuove voci: {error}. Nulla è stato scritto. Contatori creati: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM non è in funzione. Controllalo in Impostazioni → Dispositivi e servizi, poi riprova."
     }
   },
   "issues": {

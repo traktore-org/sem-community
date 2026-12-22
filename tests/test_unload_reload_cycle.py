@@ -74,18 +74,21 @@ async def test_unload_clears_hass_data(
 
 
 @pytest.mark.asyncio
-async def test_unload_removes_all_services(
+async def test_unload_keeps_the_actions_and_they_say_sem_is_not_running(
     hass, sem_config_entry, enable_custom_integrations,
 ) -> None:
-    """HA Quality Scale (config-entry-unloading) requires services
-    registered by the entry to be removed on unload. Pre-fix the
-    services lingered after unload and pointed at a coordinator that
-    was about to be gc'd — calling them would raise."""
+    """(#1523) Home Assistant's rules ``action-setup`` and
+    ``config-entry-unloading``: actions are registered once, in
+    ``async_setup``, and an unload removes none of them. Before, the unload
+    removed ten and left the others on a coordinator that was gone. Now each
+    handler finds its entry when it is called, and with the entry unloaded
+    it says SEM is not running."""
+    from homeassistant.exceptions import ServiceValidationError
+
     sem_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    # All registered after setup.
     for svc in _SERVICES:
         assert hass.services.has_service(DOMAIN, svc), (
             f"service not registered before unload: {svc}"
@@ -94,11 +97,12 @@ async def test_unload_removes_all_services(
     assert await hass.config_entries.async_unload(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    # None present after unload.
-    still_present = [s for s in _SERVICES if hass.services.has_service(DOMAIN, s)]
-    assert not still_present, (
-        f"services not removed after unload: {still_present}"
-    )
+    gone = [s for s in _SERVICES if not hass.services.has_service(DOMAIN, s)]
+    assert not gone, f"actions removed by the unload: {gone}"
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "stop_battery_boost", {}, blocking=True)
+    assert err.value.translation_key == "entry_not_loaded"
 
 
 @pytest.mark.asyncio

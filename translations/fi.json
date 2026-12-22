@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant ei hyväksynyt uusia merkintöjä: {error}. Mitään ei kirjoitettu. Luodut laskurit: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM ei ole käynnissä. Tarkista se kohdasta Asetukset → Laitteet ja palvelut ja yritä uudelleen."
     }
   },
   "issues": {

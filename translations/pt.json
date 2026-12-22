@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "O Home Assistant não aceitou as novas entradas: {error}. Nada foi escrito. Contadores criados: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "O SEM não está a funcionar. Verifique-o em Definições → Dispositivos e serviços e tente novamente."
     }
   },
   "issues": {

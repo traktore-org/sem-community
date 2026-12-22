@@ -1850,6 +1850,9 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant nie przyjął nowych wpisów: {error}. Nic nie zapisano. Utworzone liczniki: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM nie działa. Sprawdź to w Ustawienia → Urządzenia i usługi i spróbuj ponownie."
     }
   },
   "issues": {

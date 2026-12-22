@@ -10,9 +10,7 @@
 
 rules:
   # ── Bronze ────────────────────────────────────────────────────────────
-  action-setup:
-    status: todo
-    comment: The 29 actions are registered in async_setup_entry, not once in async_setup.
+  action-setup: done
   appropriate-polling: done
   brands: done
   common-modules:
@@ -51,9 +49,7 @@ rules:
   action-exceptions:
     status: todo
     comment: Some actions log and return when they fail; they should raise.
-  config-entry-unloading:
-    status: todo
-    comment: Unload removes 13 of the 29 actions.
+  config-entry-unloading: done
   docs-configuration-parameters:
     status: todo
     comment: About a third of the option fields are described in the user docs.
