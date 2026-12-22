@@ -13388,7 +13388,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 departure=self._ev_departure_dt(),
                 morning_hours=float(self.config.get("ev_morning_window_hours", 2.0) or 2.0),
                 forecast_refills_pack=self._forecast_refills_pack(),
-                pacing_horizon_end=self._pacing_horizon_end(),
                 # (#970) keep the battery for the peak limit — own switch;
                 # nothing is read for it while the switch is off
                 **self._peak_hold_inputs(power),

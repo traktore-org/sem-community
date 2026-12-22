@@ -113,7 +113,7 @@ def _house(level, **kw):
         export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=True, morning_window_enabled=False,
         departure=None, morning_hours=2.0, forecast_refills_pack=False,
-        pacing_horizon_end=None, keep_full=False, **kw)["house"]
+        keep_full=False, **kw)["house"]
 
 
 def _rows(decision, **kw):

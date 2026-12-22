@@ -522,8 +522,7 @@ def _view(state, *, forced=False, in_block=True, held=False, cfg=None):
         now=_at(13, 10), tariff_level="cheap", upcoming=None,
         export_rate=None, export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=held, morning_window_enabled=False, departure=None,
-        morning_hours=2.0, forecast_refills_pack=False,
-        pacing_horizon_end=None)
+        morning_hours=2.0, forecast_refills_pack=False)
     return BatteryView(
         runtime=BatteryRuntime(battery_id="b1", last_known_soc=5.0),
         config=cfg or {}, fleet=FleetContext(), charging_state="idle",

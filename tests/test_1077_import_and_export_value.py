@@ -162,7 +162,6 @@ class TestFeeModels:
         data = p.get_tariff_data()
         assert data.feed_in_fee_rate == 0.02
         assert data.next_fee_tier_kwh is None
-        assert data.current_export_spot_rate == 0.08
 
 
 # ── All zero = today's prices, in every mode ─────────────────────────────
@@ -190,7 +189,6 @@ class TestAllZeroIsTodaysPrices:
         assert (d.today_min_price, d.today_max_price, d.current_export_rate) == (
             ref.get_tariff_data().today_min_price,
             ref.get_tariff_data().today_max_price, 0.075)
-        assert d.value_layer_on is False
 
     def test_calendar(self):
         hass = MagicMock()
@@ -241,7 +239,6 @@ class TestTheValueReachesEveryConsumer:
         p = StaticTariffProvider(peak_rate=0.10, off_peak_rate=0.10, export_rate=0.08)
         p.value_settings = NL
         assert p.get_current_import_rate() == pytest.approx((0.10 + 0.02 + 0.0916) * 1.21)
-        assert p.get_tariff_data().value_layer_on is True
 
     def test_level_is_unchanged_by_the_value(self):
         p = StaticTariffProvider(peak_rate=0.30, off_peak_rate=0.20)

@@ -71,8 +71,7 @@ def _house(**kw):
         now=NOW, tariff_level="flat", upcoming=None, export_rate=None,
         export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=False, morning_window_enabled=False,
-        departure=None, morning_hours=2.0, forecast_refills_pack=False,
-        pacing_horizon_end=None)
+        departure=None, morning_hours=2.0, forecast_refills_pack=False)
     base.update(kw)
     return sink_verdicts(**base)["house"]
 

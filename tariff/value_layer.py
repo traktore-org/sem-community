@@ -182,13 +182,6 @@ class ValueSettings:
                     or (self.basis == BASIS_SPOT and self.vat_percent))
 
     @property
-    def configured(self) -> bool:
-        """Any value field set — the capability that makes the value
-        sensors exist (#1077)."""
-        return bool(self.markup or self.energy_tax or self.vat_percent
-                    or self.fee_model != FEE_NONE)
-
-    @property
     def changes_export(self) -> bool:
         """(#1090) Can the export VALUE differ from the spot export? Only a
         feed-in fee does; every import field leaves each exported kWh worth
