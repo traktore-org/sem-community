@@ -2628,10 +2628,15 @@ async def async_setup_entry(
             # "Battery b1 — battery_1_lade_entladeleistung" form and computed
             # the label for it, but no description ever used the value; the
             # battery card supplies the readable name via ``friendly_name``.
+            # (#1523) The name is translated: one translation key per kind,
+            # with the battery's number as a placeholder (as the chargers,
+            # #1053). ``name`` stays as the fallback; English reads the same.
             per_battery_descriptions.extend([
                 SensorEntityDescription(
                     key=f"battery_{bid}_power",
                     name=f"Battery {bid} Power",
+                    translation_key="per_battery_power",
+                    translation_placeholders={"battery": bid},
                     device_class=SensorDeviceClass.POWER,
                     state_class=SensorStateClass.MEASUREMENT,
                     native_unit_of_measurement=UnitOfPower.WATT,
@@ -2640,6 +2645,8 @@ async def async_setup_entry(
                 SensorEntityDescription(
                     key=f"battery_{bid}_soc",
                     name=f"Battery {bid} SOC",
+                    translation_key="per_battery_soc",
+                    translation_placeholders={"battery": bid},
                     device_class=SensorDeviceClass.BATTERY,
                     state_class=SensorStateClass.MEASUREMENT,
                     native_unit_of_measurement=PERCENTAGE,
@@ -2648,6 +2655,8 @@ async def async_setup_entry(
                 SensorEntityDescription(
                     key=f"battery_{bid}_status",
                     name=f"Battery {bid} Status",
+                    translation_key="per_battery_status",
+                    translation_placeholders={"battery": bid},
                     # No device_class — values are localised strings
                     # ("charging" / "discharging" / "idle"); same shape
                     # as the existing fleet ``battery_status``.
@@ -2655,6 +2664,8 @@ async def async_setup_entry(
                 SensorEntityDescription(
                     key=f"battery_{bid}_capacity_kwh",
                     name=f"Battery {bid} Capacity",
+                    translation_key="per_battery_capacity",
+                    translation_placeholders={"battery": bid},
                     device_class=SensorDeviceClass.ENERGY_STORAGE,
                     native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                     suggested_display_precision=1,

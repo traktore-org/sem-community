@@ -595,7 +595,7 @@ async def async_setup_entry(
             coordinator, desc, entry, idx, len(batt_slugs),
             float(cur) if cur not in (None, "") else None,
             slot_list="battery_capacity_kwhs",
-            translation="battery_unit_capacity", name="Capacity",
+            translation="battery_unit_capacity",
         ))
 
     # SINGLE-battery install (#523): global ``number.sem_battery_reserve_soc``.
@@ -953,13 +953,13 @@ class SEMPerBatteryNumber(SEMEntity, NumberEntity):
         *,
         slot_list: str = "battery_reserve_socs",
         translation: str = "battery_reserve_soc",
-        name: str = "Reserve SOC",
     ) -> None:
         super().__init__(coordinator, description)
         self._list_key = slot_list
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        # (#1523) the name comes from strings.json ("Reserve SOC",
+        # "Capacity"), so it is translated; the entity id does not use it
         self._attr_translation_key = translation
-        self._attr_name = name
         self._attr_suggested_object_id = f"sem_{description.key}"
         self._entry = entry
         self._idx = idx

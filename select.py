@@ -652,8 +652,8 @@ class SEMPerBatterySelect(SEMEntity, SelectEntity):
         self._idx = idx
         self._count = count
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        # (#1523) named "Mode" in strings.json, so the name is translated
         self._attr_translation_key = "battery_mode"
-        self._attr_name = "Mode"
         self._attr_suggested_object_id = f"sem_{description.key}"
         opts = list(description.options or [])
         self._value = initial_value if initial_value in opts else (

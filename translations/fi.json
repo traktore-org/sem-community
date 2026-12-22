@@ -1492,6 +1492,18 @@
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffikustannus tänään"
+      },
+      "per_battery_power": {
+        "name": "Akkuteho {battery}"
+      },
+      "per_battery_soc": {
+        "name": "Akun SOC {battery}"
+      },
+      "per_battery_status": {
+        "name": "Akun tila {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Akun kapasiteetti {battery}"
       }
     },
     "binary_sensor": {
@@ -1707,7 +1719,10 @@
         "name": "{charger} Vaiheet"
       },
       "battery_unit_capacity": {
-        "name": "Akun kapasiteetti"
+        "name": "Kapasiteetti"
+      },
+      "battery_reserve_soc": {
+        "name": "Reservi-SOC"
       }
     },
     "select": {
@@ -1750,6 +1765,9 @@
           "8_hours": "8 tuntia",
           "12_hours": "12 tuntia"
         }
+      },
+      "battery_mode": {
+        "name": "Tila"
       }
     },
     "button": {

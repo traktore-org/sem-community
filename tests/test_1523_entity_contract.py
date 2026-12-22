@@ -178,9 +178,8 @@ async def test_two_chargers_keep_every_entity(
     _check("two_chargers", dumped)
 
 
-@pytest.mark.asyncio
-async def test_two_batteries_keep_every_entity(
-        hass, enable_custom_integrations, monkeypatch):
+def two_battery_entry(hass, monkeypatch):
+    """An entry for a home whose Energy dashboard names two batteries."""
     from custom_components.solar_energy_management.const import DOMAIN
     from custom_components.solar_energy_management.ha_energy_reader import _parse_prefs
     from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
@@ -191,10 +190,15 @@ async def test_two_batteries_keep_every_entity(
         f"{COORDINATOR_MODULE}.read_energy_dashboard_config_outcome",
         AsyncMock(return_value=(
             _parse_prefs(MagicMock(), _TWO_BATTERIES, quiet=True), True)))
-    entry = MockConfigEntry(domain=DOMAIN, version=12, minor_version=1,
-                            data=dict(_TWO_BATTERY_DATA), options={},
-                            title="SEM two batteries")
-    dumped = await _start(hass, entry)
+    return MockConfigEntry(domain=DOMAIN, version=12, minor_version=1,
+                           data=dict(_TWO_BATTERY_DATA), options={},
+                           title="SEM two batteries")
+
+
+@pytest.mark.asyncio
+async def test_two_batteries_keep_every_entity(
+        hass, enable_custom_integrations, monkeypatch):
+    dumped = await _start(hass, two_battery_entry(hass, monkeypatch))
     assert "select.sem_battery_b1_mode" in dumped
     assert "number.sem_battery_b2_reserve_soc" in dumped
     _check("two_batteries", dumped)

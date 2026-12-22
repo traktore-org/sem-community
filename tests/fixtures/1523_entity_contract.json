@@ -5039,7 +5039,7 @@
    "icon": null,
    "name": "Battery b1 Capacity",
    "state_class": null,
-   "translation_key": "battery_b1_capacity_kwh",
+   "translation_key": "per_battery_capacity",
    "unique_id": "sem_battery_b1_capacity_kwh",
    "unit": "kWh"
   },
@@ -5052,7 +5052,7 @@
    "icon": null,
    "name": "Battery b1 Power",
    "state_class": "measurement",
-   "translation_key": "battery_b1_power",
+   "translation_key": "per_battery_power",
    "unique_id": "sem_battery_b1_power",
    "unit": "W"
   },
@@ -5065,7 +5065,7 @@
    "icon": null,
    "name": "Battery b1 SOC",
    "state_class": "measurement",
-   "translation_key": "battery_b1_soc",
+   "translation_key": "per_battery_soc",
    "unique_id": "sem_battery_b1_soc",
    "unit": "%"
   },
@@ -5080,7 +5080,7 @@
    "icon": null,
    "name": "Battery b1 Status",
    "state_class": null,
-   "translation_key": "battery_b1_status",
+   "translation_key": "per_battery_status",
    "unique_id": "sem_battery_b1_status",
    "unit": null
   },
@@ -5093,7 +5093,7 @@
    "icon": null,
    "name": "Battery b2 Capacity",
    "state_class": null,
-   "translation_key": "battery_b2_capacity_kwh",
+   "translation_key": "per_battery_capacity",
    "unique_id": "sem_battery_b2_capacity_kwh",
    "unit": "kWh"
   },
@@ -5106,7 +5106,7 @@
    "icon": null,
    "name": "Battery b2 Power",
    "state_class": "measurement",
-   "translation_key": "battery_b2_power",
+   "translation_key": "per_battery_power",
    "unique_id": "sem_battery_b2_power",
    "unit": "W"
   },
@@ -5119,7 +5119,7 @@
    "icon": null,
    "name": "Battery b2 SOC",
    "state_class": "measurement",
-   "translation_key": "battery_b2_soc",
+   "translation_key": "per_battery_soc",
    "unique_id": "sem_battery_b2_soc",
    "unit": "%"
   },
@@ -5134,7 +5134,7 @@
    "icon": null,
    "name": "Battery b2 Status",
    "state_class": null,
-   "translation_key": "battery_b2_status",
+   "translation_key": "per_battery_status",
    "unique_id": "sem_battery_b2_status",
    "unit": null
   },

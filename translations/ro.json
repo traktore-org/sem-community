@@ -1492,6 +1492,18 @@
       },
       "per_device_tariff_cost": {
         "name": "{device} cost tarif azi"
+      },
+      "per_battery_power": {
+        "name": "Putere baterie {battery}"
+      },
+      "per_battery_soc": {
+        "name": "SOC baterie {battery}"
+      },
+      "per_battery_status": {
+        "name": "Stare baterie {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Capacitatea bateriei {battery}"
       }
     },
     "binary_sensor": {
@@ -1707,7 +1719,10 @@
         "name": "{charger} Faze"
       },
       "battery_unit_capacity": {
-        "name": "Capacitatea bateriei"
+        "name": "Capacitate"
+      },
+      "battery_reserve_soc": {
+        "name": "SOC rezervă"
       }
     },
     "select": {
@@ -1750,6 +1765,9 @@
           "8_hours": "8 ore",
           "12_hours": "12 ore"
         }
+      },
+      "battery_mode": {
+        "name": "Mod"
       }
     },
     "button": {

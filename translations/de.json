@@ -1492,6 +1492,18 @@
       },
       "per_device_tariff_cost": {
         "name": "{device} Tarifkosten heute"
+      },
+      "per_battery_power": {
+        "name": "Batterieleistung {battery}"
+      },
+      "per_battery_soc": {
+        "name": "Batterie-SOC {battery}"
+      },
+      "per_battery_status": {
+        "name": "Batteriestatus {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Batteriekapazität {battery}"
       }
     },
     "binary_sensor": {
@@ -1707,7 +1719,10 @@
         "name": "{charger} Phasen"
       },
       "battery_unit_capacity": {
-        "name": "Batteriekapazität"
+        "name": "Kapazität"
+      },
+      "battery_reserve_soc": {
+        "name": "Reserve-SOC"
       }
     },
     "select": {
@@ -1750,6 +1765,9 @@
           "8_hours": "8 Stunden",
           "12_hours": "12 Stunden"
         }
+      },
+      "battery_mode": {
+        "name": "Modus"
       }
     },
     "button": {
