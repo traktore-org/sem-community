@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM holder ikke batteriet: det ville lade fra nettet",
       "description": "SEM holder batteriet med {hold_entity}. I den tilstand lader inverteren også batteriet fra nettet, hvis ladekilden {entity_id} tillader det; den viser “{state}”. SEM fandt ingen mulighed der, der sikkert ikke bruger nettet, så det holder ikke. Sæt {entity_id} til en mulighed, der aldrig lader fra nettet, eller slå Huset som batteriaftager fra."
+    },
+    "sensors_going_away": {
+      "title": "Sensorer, du bruger, bliver fjernet",
+      "description": "Disse sensorer bliver fjernet i SEM {version}. Dine automatiseringer, scripts eller dashboards bruger dem stadig:\n\n{uses}\n\nBrug en anden sensor dér, før du installerer SEM {version}. Denne besked forsvinder, når intet længere bruger disse sensorer."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensorer, du bruger, bliver fjernet",
+      "description": "Disse sensorer bliver fjernet i SEM {version}. Dine automatiseringer, scripts eller dashboards bruger dem stadig:\n\n{uses}\n\nOg {more} til. Brug en anden sensor dér, før du installerer SEM {version}. Denne besked forsvinder, når intet længere bruger disse sensorer."
     }
   },
   "selector": {

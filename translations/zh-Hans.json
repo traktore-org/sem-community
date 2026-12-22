@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM 未保持电池：它会从电网充电",
       "description": "SEM 通过 {hold_entity} 保持电池。在该模式下，如果充电来源 {entity_id} 允许，逆变器也会从电网给电池充电；它当前显示“{state}”。SEM 在其中找不到确定不使用电网的选项，因此不保持电池。请将 {entity_id} 设为从不从电网充电的选项，或关闭“住宅作为电池去向”。"
+    },
+    "sensors_going_away": {
+      "title": "您使用的传感器将被移除",
+      "description": "这些传感器将在 SEM {version} 中移除。您的自动化、脚本或仪表板仍在使用它们：\n\n{uses}\n\n请在安装 SEM {version} 之前改用其他传感器。不再使用这些传感器后，此提示会自动消失。"
+    },
+    "sensors_going_away_more": {
+      "title": "您使用的传感器将被移除",
+      "description": "这些传感器将在 SEM {version} 中移除。您的自动化、脚本或仪表板仍在使用它们：\n\n{uses}\n\n另有 {more} 个。 请在安装 SEM {version} 之前改用其他传感器。不再使用这些传感器后，此提示会自动消失。"
     }
   },
   "selector": {

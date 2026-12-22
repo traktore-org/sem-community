@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM nie wstrzymuje baterii: ładowałaby się z sieci",
       "description": "SEM wstrzymuje baterię przez {hold_entity}. W tym trybie falownik ładuje baterię także z sieci, jeśli źródło ładowania {entity_id} na to pozwala; pokazuje „{state}”. SEM nie znalazł tam opcji na pewno bez sieci, więc nie wstrzymuje. Ustaw {entity_id} na opcję, która nigdy nie ładuje z sieci, albo wyłącz Dom jako odbiorca baterii."
+    },
+    "sensors_going_away": {
+      "title": "Czujniki, których używasz, zostaną usunięte",
+      "description": "Te czujniki zostaną usunięte w SEM {version}. Twoje automatyzacje, skrypty lub panele nadal ich używają:\n\n{uses}\n\nUżyj tam innego czujnika, zanim zainstalujesz SEM {version}. Ta informacja zniknie, gdy nic nie będzie już używać tych czujników."
+    },
+    "sensors_going_away_more": {
+      "title": "Czujniki, których używasz, zostaną usunięte",
+      "description": "Te czujniki zostaną usunięte w SEM {version}. Twoje automatyzacje, skrypty lub panele nadal ich używają:\n\n{uses}\n\nI jeszcze {more}. Użyj tam innego czujnika, zanim zainstalujesz SEM {version}. Ta informacja zniknie, gdy nic nie będzie już używać tych czujników."
     }
   },
   "selector": {

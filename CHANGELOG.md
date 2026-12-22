@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 📣 **SEM tells you one release ahead when a sensor you use will go** (#1522). A Repair lists each one and where.
 - 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
 
 # [2.4.0-beta.14] — 21.12.2026

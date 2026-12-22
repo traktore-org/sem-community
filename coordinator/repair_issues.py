@@ -35,6 +35,8 @@ Issues filed today:
   * ``unseen_power_row_<kind>`` — a second inverter or battery whose counter
     SEM set aside gained kWh that the power SEM reads does not explain
     (#1236). Cleared when no counter is set aside any more.
+  * ``sensors_going_away`` — an automation, script or dashboard of this home
+    uses a sensor the next release removes (#1522). Cleared when none does.
 
 The legacy log-channel feedback ("the solar_energy_management
 component should handle unavailability gracefully instead of
@@ -336,6 +338,9 @@ _DOCS_ANCHORS = {
     "old_found_loads_removed": "sem-no-longer-uses-old-automatically-found-devices",
     # (#1419) A device SEM knew is a security device and left alone now.
     "security_devices_not_used": "sem-leaves-security-devices-alone",
+    # (#1522) a sensor the home uses goes in the next release
+    "sensors_going_away": "a-sensor-you-use-will-be-removed",
+    "sensors_going_away_more": "a-sensor-you-use-will-be-removed",
 }
 
 
@@ -1336,6 +1341,51 @@ def raise_security_devices_not_used(hass: HomeAssistant, names: list) -> None:
         )
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.create security_devices_not_used failed: %s", e)
+
+
+#: (#1522) the going-away notice lists this many sensors, then counts the rest
+GOING_AWAY_MAX_LINES: int = 10
+
+
+def raise_sensors_going_away(hass: HomeAssistant, *, version: str, uses: list) -> None:
+    """(#1522) Sensors this home uses will be removed in SEM ``version``.
+    ``uses``: ``(entity_id, places)`` rows, ``places`` naming where the
+    sensor is used ("automation", "script", "dashboard"). One Repair for all
+    of them; a long list is cut and the rest counted. Non-persistent: the
+    check runs again after every start (``going_away.py``)."""
+    tr_key = "sensors_going_away"
+    rows = list(uses)
+    shown, more = rows[:GOING_AWAY_MAX_LINES], len(rows[GOING_AWAY_MAX_LINES:])
+    placeholders = {
+        "version": str(version),
+        "uses": "\n".join(f"- {entity_id} ({', '.join(places)})"
+                          for entity_id, places in shown),
+    }
+    if more:
+        tr_key = "sensors_going_away_more"
+        placeholders["more"] = str(more)
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="sensors_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=tr_key,
+            learn_more_url=next_step_url("docs", tr_key, **_versions(hass)),
+            translation_placeholders=placeholders,
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create sensors_going_away failed: %s", e)
+
+
+def clear_sensors_going_away(hass: HomeAssistant) -> None:
+    """(#1522) Nothing in this home uses a sensor that will go."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "sensors_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete sensors_going_away failed: %s", e)
 
 
 def raise_no_forecast_integration(hass: HomeAssistant) -> None:

@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM nedrží baterii: nabíjela by se ze sítě",
       "description": "SEM drží baterii pomocí {hold_entity}. V tomto režimu střídač nabíjí baterii i ze sítě, pokud to zdroj nabíjení {entity_id} dovolí; ukazuje „{state}“. SEM tam nenašel volbu jistě bez sítě, proto nedrží. Nastavte {entity_id} na volbu, která nikdy nenabíjí ze sítě, nebo vypněte Dům jako odběratel baterie."
+    },
+    "sensors_going_away": {
+      "title": "Senzory, které používáte, budou odstraněny",
+      "description": "Tyto senzory budou v SEM {version} odstraněny. Vaše automatizace, skripty nebo panely je stále používají:\n\n{uses}\n\nPoužijte tam jiný senzor, než nainstalujete SEM {version}. Toto upozornění zmizí, až tyto senzory nebude nic používat."
+    },
+    "sensors_going_away_more": {
+      "title": "Senzory, které používáte, budou odstraněny",
+      "description": "Tyto senzory budou v SEM {version} odstraněny. Vaše automatizace, skripty nebo panely je stále používají:\n\n{uses}\n\nA {more} dalších. Použijte tam jiný senzor, než nainstalujete SEM {version}. Toto upozornění zmizí, až tyto senzory nebude nic používat."
     }
   },
   "selector": {

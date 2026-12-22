@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM did not hold the battery: it would charge from the grid",
       "description": "SEM holds the battery with {hold_entity}. In that mode the inverter also charges the battery from the grid when the charge source {entity_id} allows it, and it shows “{state}”. SEM found no option there that surely takes no grid, so it does not hold. Set {entity_id} to an option that never charges from the grid, or turn off House as a battery sink."
+    },
+    "sensors_going_away": {
+      "title": "Sensors you use will be removed",
+      "description": "These sensors will be removed in SEM {version}. Your automations, scripts or dashboards still use them:\n\n{uses}\n\nUse another sensor there before you install SEM {version}. This notice goes away when nothing uses these sensors any more."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensors you use will be removed",
+      "description": "These sensors will be removed in SEM {version}. Your automations, scripts or dashboards still use them:\n\n{uses}\n\nAnd {more} more. Use another sensor there before you install SEM {version}. This notice goes away when nothing uses these sensors any more."
     }
   },
   "selector": {
