@@ -1871,6 +1871,18 @@
     },
     "battery_flip_not_possible": {
       "message": "A(z) „{battery}” nem fordítható meg. A megfordítható akkumulátorok: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Ez az egyszeri művelet nem indult el: {reason}"
+    },
+    "setup_failed": {
+      "message": "A SEM nem tudott elindulni: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "A SEM nem tudta beolvasni az első adatait. Ellenőrizze, hogy léteznek-e az általa olvasott érzékelők: {error}"
+    },
+    "update_failed": {
+      "message": "A SEM nem tudott frissülni: {error}"
     }
   },
   "issues": {

@@ -1871,6 +1871,18 @@
     },
     "battery_flip_not_possible": {
       "message": "”{battery}” kan inte vändas. Dessa batterier kan: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Den här engångsåtgärden startades inte: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM kunde inte starta: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM kunde inte läsa sina första data. Kontrollera att sensorerna det läser finns: {error}"
+    },
+    "update_failed": {
+      "message": "SEM kunde inte uppdatera: {error}"
     }
   },
   "issues": {

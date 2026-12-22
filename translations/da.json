@@ -1871,6 +1871,18 @@
     },
     "battery_flip_not_possible": {
       "message": "“{battery}” kan ikke vendes. Disse batterier kan: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Denne engangshandling blev ikke startet: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM kunne ikke starte: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM kunne ikke læse sine første data. Tjek, at de sensorer, det læser, findes: {error}"
+    },
+    "update_failed": {
+      "message": "SEM kunne ikke opdatere: {error}"
     }
   },
   "issues": {

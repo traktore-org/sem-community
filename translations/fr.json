@@ -1871,6 +1871,18 @@
     },
     "battery_flip_not_possible": {
       "message": "« {battery} » ne peut pas être inversée. Les batteries qui le peuvent : {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Cette action ponctuelle n'a pas été lancée : {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM n'a pas pu démarrer : {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM n'a pas pu lire ses premières données. Vérifiez que les capteurs qu'il lit existent : {error}"
+    },
+    "update_failed": {
+      "message": "SEM n'a pas pu se mettre à jour : {error}"
     }
   },
   "issues": {

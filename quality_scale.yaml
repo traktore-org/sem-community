@@ -102,9 +102,7 @@ rules:
   entity-translations:
     status: todo
     comment: Two classes set a fixed English name (number.py, select.py).
-  exception-translations:
-    status: todo
-    comment: Five errors are raised without a translation key.
+  exception-translations: done
   icon-translations:
     status: todo
     comment: 57 icons are still set in code; none for actions.

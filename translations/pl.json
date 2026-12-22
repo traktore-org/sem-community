@@ -1871,6 +1871,18 @@
     },
     "battery_flip_not_possible": {
       "message": "„{battery}” nie można odwrócić. Baterie, które można: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Ta jednorazowa akcja nie została uruchomiona: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM nie mógł się uruchomić: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM nie mógł odczytać pierwszych danych. Sprawdź, czy czujniki, które odczytuje, istnieją: {error}"
+    },
+    "update_failed": {
+      "message": "SEM nie mógł się zaktualizować: {error}"
     }
   },
   "issues": {

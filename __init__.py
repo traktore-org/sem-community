@@ -2932,7 +2932,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         _LOGGER.debug("SEMCoordinator created successfully")
     except Exception as err:
         _LOGGER.error("Failed to create coordinator: %s", err, exc_info=True)
-        raise ConfigEntryNotReady(f"Coordinator creation failed: {err}") from err
+        raise ConfigEntryNotReady(
+            f"Coordinator creation failed: {err}",
+            translation_domain=DOMAIN,
+            translation_key="setup_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
 
     # Try to initialize from HA Energy Dashboard (HA 2025.12+)
     # This reads sensor configuration from the Energy Dashboard instead of manual config
@@ -3004,7 +3009,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         # (#1209) the first cycle loads the store before it can fail
         await _async_end_store(coordinator, "failed setup")
         raise ConfigEntryNotReady(
-            f"Could not fetch initial data. Check that all required sensors exist: {err}"
+            f"Could not fetch initial data. Check that all required sensors exist: {err}",
+            translation_domain=DOMAIN,
+            translation_key="setup_no_first_data",
+            translation_placeholders={"error": str(err)},
         ) from err
 
     # Store coordinator in runtime_data (quality scale: runtime-data)
@@ -3751,7 +3759,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         from .features.load_management import forget_charger_owned
         forget_charger_owned(hass, entry.entry_id)        # (#1460)
         await _async_end_store(coordinator, "failed setup")   # (#1209)
-        raise ConfigEntryNotReady(f"Platform setup failed: {err}") from err
+        raise ConfigEntryNotReady(
+            f"Platform setup failed: {err}",
+            translation_domain=DOMAIN,
+            translation_key="setup_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
 
     # The websocket commands and intents. (#1523) The actions are not
     # registered here: ``async_setup`` did that once.
@@ -4903,7 +4916,14 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                 user_now=bool(call.data.get("user_now", False)),
                 fixed_end=bool(call.data.get("fixed_end", False)))
         except ValueError as err:
-            raise ServiceValidationError(str(err)) from err
+            # (#1523) the reason is the coordinator's own sentence; the
+            # English text stays the message for a log or a script
+            raise ServiceValidationError(
+                str(err),
+                translation_domain=DOMAIN,
+                translation_key="plan_override_refused",
+                translation_placeholders={"reason": str(err)},
+            ) from err
         await coordinator.async_request_refresh()
 
     async def async_plan_override_clear_service(call) -> None:

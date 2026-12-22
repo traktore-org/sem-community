@@ -1871,6 +1871,18 @@
     },
     "battery_flip_not_possible": {
       "message": "“{battery}”无法翻转。可以翻转的电池：{batteries}"
+    },
+    "plan_override_refused": {
+      "message": "此一次性操作未启动：{reason}"
+    },
+    "setup_failed": {
+      "message": "SEM 无法启动：{error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM 无法读取首批数据。请检查它读取的传感器是否存在：{error}"
+    },
+    "update_failed": {
+      "message": "SEM 无法更新：{error}"
     }
   },
   "issues": {

@@ -8121,7 +8121,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     )
                 return core_result
             _LOGGER.error("Error updating SEM data: %s", e, exc_info=True)
-            raise UpdateFailed(f"Update failed: {e}") from e
+            raise UpdateFailed(
+                f"Update failed: {e}",
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(e)},
+            ) from e
 
     # (#824) The capabilities SEM commands on a charger, and the phrase that
     # goes into the Repair so it says what was actually lost rather than
