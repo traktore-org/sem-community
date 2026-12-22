@@ -26,6 +26,8 @@ type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
 _LOGGER = logging.getLogger(__name__)
 
+PARALLEL_UPDATES = 0  # Coordinator handles all updates
+
 BUTTONS: tuple[ButtonEntityDescription, ...] = (
     ButtonEntityDescription(
         key="backfill_battery_nights",

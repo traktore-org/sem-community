@@ -63,9 +63,7 @@ rules:
   log-when-unavailable:
     status: todo
     comment: A failed update logs an error every cycle.
-  parallel-updates:
-    status: todo
-    comment: button.py has no PARALLEL_UPDATES.
+  parallel-updates: done
   reauthentication-flow:
     status: exempt
     comment: SEM has no login or token.
