@@ -56,9 +56,7 @@ rules:
     status: todo
     comment: A lost source reads as 0, not unavailable. A design choice to revisit.
   integration-owner: done
-  log-when-unavailable:
-    status: todo
-    comment: A failed update logs an error every cycle.
+  log-when-unavailable: done
   parallel-updates:
     status: todo
     comment: button.py has no PARALLEL_UPDATES.

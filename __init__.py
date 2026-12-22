@@ -127,6 +127,29 @@ _VERSION_STORE_KEY_PREFIX = "sem_seen_version_"
 # without deactivating anything.
 _PENDING_LOAD_TEARDOWN: Dict[str, List["ControllableDevice"]] = {}
 
+#: (#1523) How many setups of an entry failed in a row. Home Assistant tries
+#: a failed setup again and again; the first failure is an error with its
+#: traceback, a failure after it is a debug line, and the setup that works
+#: says once that SEM is back. ``_note_setup_failure`` / ``_note_setup_ok``.
+_SETUP_FAILURES: Dict[str, int] = {}
+
+
+def _note_setup_failure(entry_id: str, what: str, err: BaseException) -> None:
+    """Log a failed setup: loudly the first time, quietly on a retry."""
+    tries = _SETUP_FAILURES.get(entry_id, 0) + 1
+    _SETUP_FAILURES[entry_id] = tries
+    if tries == 1:
+        _LOGGER.error("%s: %s", what, err, exc_info=True)
+    else:
+        _LOGGER.debug("%s (try %d): %s", what, tries, err)
+
+
+def _note_setup_ok(entry_id: str) -> None:
+    """Say once that SEM started after failed tries."""
+    tries = _SETUP_FAILURES.pop(entry_id, 0)
+    if tries:
+        _LOGGER.info("SEM started after %d failed setup(s)", tries)
+
 # (#949, #1529) Same shape, for a cap the removed charge pacing left on the
 # inverter's charge-power limit and SEM has not put back yet
 # (``coordinator/retired_charge_cap.py``): ``(entity_id, watts, store)``
@@ -2931,7 +2954,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         coordinator.config_entry = entry
         _LOGGER.debug("SEMCoordinator created successfully")
     except Exception as err:
-        _LOGGER.error("Failed to create coordinator: %s", err, exc_info=True)
+        _note_setup_failure(entry.entry_id, "Failed to create coordinator", err)
         raise ConfigEntryNotReady(
             f"Coordinator creation failed: {err}",
             translation_domain=DOMAIN,
@@ -3000,12 +3023,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         await coordinator.async_config_entry_first_refresh()
         _LOGGER.info("Initial data fetch successful")
     except Exception as err:
-        _LOGGER.error(
-            "Failed to fetch initial data. This may indicate missing sensors or "
-            "connectivity issues: %s",
-            err,
-            exc_info=True
-        )
+        _note_setup_failure(
+            entry.entry_id,
+            "Failed to fetch initial data. This may indicate missing sensors "
+            "or connectivity issues", err)
         # (#1209) the first cycle loads the store before it can fail
         await _async_end_store(coordinator, "failed setup")
         raise ConfigEntryNotReady(
@@ -3753,7 +3774,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Entity sweep skipped: %s", exc)
     except Exception as err:
-        _LOGGER.error("Failed to setup platforms: %s", err, exc_info=True)
+        _note_setup_failure(entry.entry_id, "Failed to setup platforms", err)
         # Cleanup coordinator data
         hass.data[DOMAIN].pop(entry.entry_id, None)
         from .features.load_management import forget_charger_owned
@@ -3946,6 +3967,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         from homeassistant.helpers.event import async_call_later as _acl
         _acl(hass, 2, _run_once_install_dashboard)
 
+    _note_setup_ok(entry.entry_id)
     _LOGGER.info("Solar Energy Management integration setup completed successfully")
     return True
 
@@ -4165,6 +4187,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
     re-install won't fix it either: ``DeviceReconciler`` classifies a
     leftover-ON load as ``external_on`` and deliberately refuses to fight it.
     """
+    _SETUP_FAILURES.pop(entry.entry_id, None)   # (#1523) a removed entry counts no tries
     # (#949) The charge pacer's hold, before the loads: a removed SEM that
     # leaves the inverter's max-charge-power at its last cap throttles the
     # battery with nothing left on the system that knows why, and a re-install

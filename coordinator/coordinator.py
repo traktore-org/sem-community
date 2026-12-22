@@ -1467,6 +1467,25 @@ def comfort_deadline(ask: dict, night_end):
         pass
     return deadline
 
+def failure_site(err: BaseException) -> str:
+    """(#1523) Where ``err`` was raised: ``file.py:123 in function``.
+
+    The innermost frame inside SEM, or the innermost frame of all. One log
+    line then names the place without a traceback.
+    """
+    import os
+    import traceback
+    frames = traceback.extract_tb(err.__traceback__)
+    if not frames:
+        return "no traceback"
+    package = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    own = [f for f in frames if os.path.abspath(f.filename).startswith(package)]
+    frame = (own or frames)[-1]
+    name = os.path.relpath(frame.filename, package) if own else os.path.basename(
+        frame.filename)
+    return f"{name}:{frame.lineno} in {frame.name}"
+
+
 class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                      EnergyPlanAssemblyMixin, AnalyticsCycleMixin,
                      BatteryCycleMixin, ChargerCycleMixin):
@@ -8120,12 +8139,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         "battery, EV) is unaffected.", e, exc_info=True,
                     )
                 return core_result
-            _LOGGER.error("Error updating SEM data: %s", e, exc_info=True)
+            # (#1523) No error line of SEM's own here. It was written on
+            # every failed cycle, every ten seconds. Home Assistant's
+            # coordinator writes one when the failing starts ("Error
+            # fetching … data") and one when it works again ("Fetching …
+            # data recovered"), through this logger. Its line has no
+            # traceback, so the error says where it was raised.
+            _what = f"{type(e).__name__}: {e} ({failure_site(e)})"
+            if self.last_update_success:
+                # the first failed cycle: the traceback, for a debug log
+                _LOGGER.debug("SEM update failed: %s", _what, exc_info=True)
             raise UpdateFailed(
-                f"Update failed: {e}",
+                f"Update failed: {_what}",
                 translation_domain=DOMAIN,
                 translation_key="update_failed",
-                translation_placeholders={"error": str(e)},
+                translation_placeholders={"error": _what},
             ) from e
 
     # (#824) The capabilities SEM commands on a charger, and the phrase that
