@@ -95,14 +95,12 @@ Tax moves every hour the same way, so the level (cheap, dear) does not change.
 |---|---|
 | **Per kWh** | The fee |
 | **Tiers by kWh per year** | The fee of the tier this year's export is in |
-| **Fixed per month** | Nothing. The month costs the same. |
 
 Tiers are written `kWh this year : fee`, for example `0:0, 1000:0.02, 3000:0.05`.
 The yearly export counter starts at 0 on 1 January.
 
 SEM has no sensors for the fees, the export value or the self-consumption
 value any more. Your export revenue has the fee per kWh already taken off.
-A fixed fee per month is not counted.
 
 ## Stop exporting below
 

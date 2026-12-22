@@ -283,7 +283,7 @@
           "daily_ev_target": "A SEM éjjel a hálózatról tölt, hogy reggelre az autóban legalább ennyi legyen. Ez alsó határ, nem korlát — a nap többet is adhat. 0 = soha ne használja a hálózatot.",
           "observer_mode": "Bekapcsolva a SEM mindent figyel, de soha nem küld parancsot a hardvernek.",
           "minimum_solar_power": "A minimális napenergia-többlet (W), amely szükséges ahhoz, hogy a SEM elindítsa a napelemes EV-töltést.",
-          "export_limit_entity": "Az inverter exportkorlát-entitása (üresen hagyva automatikusan felismert Huawei, GoodWe, SolaX, Victron stb. esetén)."
+          "export_limit_entity": "Az inverter exportkorlát-entitása. Az export-őr ebbe ír, ezért number entitást válasszon. A SEM nem választ helyette."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Amit a szolgáltató vett kWh-nként felszámol, ÁFA nélkül.",
           "import_energy_tax": "Energiaadó vett kWh-nként, ÁFA nélkül.",
           "import_vat_percent": "ÁFA a vett kWh-ra, százalékban.",
-          "feed_in_fee_model": "Mit kér a szolgáltató a hálózatba küldött energiáért: kWh-nként, sávosan az idei kWh szerint, vagy fix havi összeget.",
-          "feed_in_fee": "kWh-nként: a díj kWh-nként. Fix havi: a havi összeg.",
+          "feed_in_fee_model": "Mit kér a szolgáltató a hálózatba küldött energiáért: kWh-nként, vagy sávosan az idei kWh szerint.",
+          "feed_in_fee": "kWh-nként: a díj kWh-nként.",
           "feed_in_fee_tiers": "Csak sávokhoz. Idén betáplált kWh : díj kWh-nként, például 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Ha egy eladott kWh ennél kevesebbet ér, a SEM leállítja az exportot: az akkumulátor és a fogyasztók kapják először a napot. 0 = csak nulla alatt. Az Export-őr kapcsoló kell hozzá."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Az általad használt műveletek megszűnnek",
       "description": "Ezek a SEM-műveletek a SEM {version} verzióban megszűnnek. Még meghívod őket egy automatizálásban, szkriptben vagy irányítópulton:\n\n{uses}\n\nHa valamelyikre továbbra is szükséged van, jelezd nekünk előtte egy GitHub-issue-ban."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Az akkumulátor töltési korlátja nem állt vissza",
+      "description": "A SEM már nem lassítja az akkumulátor töltését. Ez a funkció csökkentette a(z) **{entity}** töltési korlátot, és a SEM nem tudta visszaállítani: az entitás nem olvasható, vagy nem fogadta el az értéket. Az utolsó ismert érték {current} W. Állítsa be kézzel {target} W-ra, vagy a kívánt értékre. A SEM tovább próbálkozik. Eltűnik, amint a korlát visszaállt."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Az akkumulátor töltési korlátja nem állt vissza",
+      "description": "A SEM már nem lassítja az akkumulátor töltését. Ez a funkció csökkentette a(z) **{entity}** töltési korlátot, és a SEM nem tudta visszaállítani: az entitás nem olvasható, vagy nem fogadta el az értéket. Állítsa be kézzel {target} W-ra, vagy a kívánt értékre. A SEM tovább próbálkozik. Eltűnik, amint a korlát visszaállt."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Nincs",
         "per_kwh": "kWh-nként",
-        "tiered": "Sávok éves kWh szerint",
-        "fixed_monthly": "Fix havi"
+        "tiered": "Sávok éves kWh szerint"
       }
     },
     "setup_grid_answer": {

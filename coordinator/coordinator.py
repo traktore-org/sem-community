@@ -10059,8 +10059,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         await job.step(
             self.hass, observer=self._observer_mode,
             yielded=self.external_yielding("battery"),
-            hw_max_w=float(self.config.get(
-                "battery_max_charge_power_w", 5000.0) or 5000.0))
+            # None when no full charge power is configured: the limit's
+            # own maximum is used then, not a fixed 5000 W
+            hw_max_w=self.config.get("battery_max_charge_power_w"))
 
     async def _maybe_run_scheduler_evaluation(self, power, energy=None) -> None:
         """Trigger the scheduler's ``evaluate()`` at the daily time.
@@ -13387,7 +13388,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 departure=self._ev_departure_dt(),
                 morning_hours=float(self.config.get("ev_morning_window_hours", 2.0) or 2.0),
                 forecast_refills_pack=self._forecast_refills_pack(),
-                pacing_horizon_end=self._pacing_horizon_end(),
                 # (#970) keep the battery for the peak limit — own switch;
                 # nothing is read for it while the switch is off
                 **self._peak_hold_inputs(power),

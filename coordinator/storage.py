@@ -76,6 +76,16 @@ ACCUMULATOR_ROW_BOUNDS: Dict[str, Optional[float]] = {
     "yearly_cost_accumulators": None,
 }
 
+# (#1522) What an older version wrote to the daily store and nothing reads
+# now: the two totals behind the removed lifetime grid cost, and the lifetime
+# row of the removed "exported at a negative price" counter. An old file
+# still loads; these are dropped at load, so the next save leaves them out.
+RETIRED_DAILY_KEYS: tuple[str, ...] = (
+    "accumulated_cost", "accumulated_grid_import_kwh")
+RETIRED_ACCUMULATOR_ROWS: Dict[str, tuple[str, ...]] = {
+    "lifetime_accumulators": ("lifetime_grid_export_negative",),
+}
+
 # (#668) The keys of ``EnergyCalculator.get_state()`` that this layer carries.
 #
 # ONE list, deliberately. Before #668 the export and the import each had their
@@ -270,6 +280,7 @@ class SEMStorage:
                     _LOGGER.warning("Daily data failed validation, starting fresh")
                     self._daily_data = self._get_default_daily_data()
                 else:
+                    self._drop_retired(stored)
                     self._daily_data = stored
                     _LOGGER.info(
                         "Loaded daily data: %d baselines",
@@ -281,6 +292,16 @@ class SEMStorage:
         except (OSError, ValueError, TypeError) as e:
             _LOGGER.warning("Failed to load daily data: %s", e)
             self._daily_data = self._get_default_daily_data()
+
+    @staticmethod
+    def _drop_retired(data: Dict[str, Any]) -> None:
+        """(#1522) Take out what an older version stored and nothing reads."""
+        for key in RETIRED_DAILY_KEYS:
+            data.pop(key, None)
+        for row, names in RETIRED_ACCUMULATOR_ROWS.items():
+            if isinstance(data.get(row), dict):
+                for name in names:
+                    data[row].pop(name, None)
 
     @staticmethod
     def _validate_energy_data(data: Dict[str, Any]) -> bool:

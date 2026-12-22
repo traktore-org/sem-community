@@ -11,13 +11,23 @@ entity it no longer paced (#949, #1497):
 
 * the value put back is the larger of the value held before and the
   battery's full charge power; a "value held before" that is SEM's own cap
-  is no value;
+  is no value. Full charge power is the configured one; when none is
+  configured it is the limit's own maximum, and 5000 W only when that
+  cannot be read either;
 * the write waits for its answer. A "no" keeps the record and the write
   goes out again after a wait that doubles from 1 to 15 minutes;
-* an entity that cannot be read is waited for (15 minutes when Home
-  Assistant does not know it, a day when it is unavailable), then said in
-  the log and let go;
+* an entity that cannot be read is waited for without end: it is looked at
+  every cycle (a read, nothing is sent) and at every start, and the value
+  goes back in the cycle it can be read again. The record is never dropped
+  while the cap may still be on;
+* a put-back that has not happened after an hour is said once, in the log
+  and as ONE Repair that names the entity to set by hand. The Repair goes
+  when the put-back is taken or the value is seen back;
 * observer mode and a battery yielded to another party write nothing.
+
+When no value held before was saved, the limit the home had before the cap
+is not known. Full charge power is put back then, as the removed switch-off
+did; a lower limit that was set by hand before pacing is not restored.
 
 A home with no record is asked once per start and never again. The record
 is removed when the put-back was taken; this module can go once no install
@@ -39,10 +49,12 @@ STORE_KEY_FORMAT = "sem.pacing.{entry_id}"
 #: the maximum; it is never given up
 RETRY_S = 60.0
 RETRY_MAX_S = 900.0
-#: (#1497) an entity missing from Home Assistant this long was removed
-GONE_AFTER_S = 900.0
-#: (#1497) one Home Assistant knows but cannot read: a device offline
-OFFLINE_AFTER_S = 86400.0
+#: a put-back still owed this long after SEM could first act is said once:
+#: a WARNING and one Repair. Nothing is given up
+REPAIR_AFTER_S = 3600.0
+#: the battery's full charge power when none is configured and the limit's
+#: own maximum cannot be read
+DEFAULT_FULL_POWER_W = 5000.0
 #: (#1497) after a refusal, a limit that reads the put-back value this long
 #: holds it: it landed late, or was set by hand
 SEEN_S = 900.0
@@ -95,6 +107,40 @@ def _fit(hass, entity_id: str, watts: float):
     return round(fitted / scale, 6), fitted
 
 
+def full_power_w(hass, entity_id: str, configured) -> float:
+    """The battery's full charge power in watts: the configured one; when
+    none is configured, the limit's own maximum; else the default."""
+    value = _as_float(configured)
+    if value is not None and value > 0:
+        return value
+    if hass is not None and entity_id:
+        state = hass.states.get(entity_id)
+        attrs = getattr(state, "attributes", None) if state is not None else None
+        scale = _scale(hass, entity_id)
+        top = _as_float(attrs.get("max")) if isinstance(attrs, dict) else None
+        if scale is not None and top is not None and top > 0:
+            return top * scale
+    return DEFAULT_FULL_POWER_W
+
+
+def _say_not_put_back(hass, entity_id: str, target_w: float, current_w) -> None:
+    """The one Repair. Never raises."""
+    try:
+        from .repair_issues import raise_battery_charge_limit_not_put_back
+        raise_battery_charge_limit_not_put_back(
+            hass, entity_id=entity_id, target_w=target_w, current_w=current_w)
+    except Exception:  # noqa: BLE001 — a Repair never costs a cycle
+        _LOGGER.debug("retired charge cap: Repair not raised", exc_info=True)
+
+
+def _unsay_not_put_back(hass) -> None:
+    try:
+        from .repair_issues import clear_battery_charge_limit_not_put_back
+        clear_battery_charge_limit_not_put_back(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("retired charge cap: Repair not cleared", exc_info=True)
+
+
 def owed_from_record(record, hw_max_w) -> Optional[tuple]:
     """``(entity_id, watts, value held before)`` a record still owes, or
     None."""
@@ -136,10 +182,14 @@ class RetiredChargeCap:
         #: nothing is owed (any more) in this lifetime
         self.done: bool = store is None
         self._owed: Optional[tuple] = None
+        self._record: Any = None
         self._loaded: bool = False
+        #: when SEM could first act on a put-back that is still owed
+        self._owed_since: Optional[float] = None
+        #: the hour has passed and the home was told, once
+        self._said: bool = False
         self._refusals: int = 0
         self._retry_at: Optional[float] = None
-        self._unreadable_since: Optional[float] = None
         self._seen_since: Optional[float] = None
         self._clock = time.monotonic
 
@@ -151,7 +201,9 @@ class RetiredChargeCap:
             _LOGGER.debug("retired charge cap: record unreadable", exc_info=True)
             self.done = True
             return
-        self._owed = owed_from_record(record, hw_max_w)
+        self._record = record
+        self._owed = owed_from_record(
+            record, full_power_w(None, "", hw_max_w))
         if self._owed is None:
             self.done = True
 
@@ -162,7 +214,7 @@ class RetiredChargeCap:
             _LOGGER.debug("retired charge cap: could not clear the record",
                           exc_info=True)
 
-    async def pending(self, hw_max_w) -> Optional[tuple]:
+    async def pending(self, hw_max_w, hass=None) -> Optional[tuple]:
         """``(entity_id, watts, store)`` still owed, for an unload: read
         from the record when no cycle has asked yet. Never raises."""
         if self._store is None:
@@ -172,9 +224,11 @@ class RetiredChargeCap:
                 record = await self._store.async_load()
             except Exception:  # noqa: BLE001 — a lost record is not a lost unload
                 return None
-            owed = owed_from_record(record, hw_max_w)
         else:
-            owed = None if self.done else self._owed
+            record = None if self.done else self._record
+        entity = (str(record.get("entity_id") or "")
+                  if isinstance(record, dict) else "")
+        owed = owed_from_record(record, full_power_w(hass, entity, hw_max_w))
         return (owed[0], owed[1], self._store) if owed else None
 
     async def step(self, hass, *, hw_max_w, observer: bool,
@@ -184,59 +238,78 @@ class RetiredChargeCap:
         if self.done:
             return None
         if yielded or observer:
-            # the 15 minutes of reads count only cycles in which SEM acted
+            # the 15 minutes of reads count only cycles in which SEM acted,
+            # and so does the hour before the home is told
             self._seen_since = None
+            self._owed_since = None
             return "yielded" if yielded else "observer"
         if not self._loaded:
             await self._load(hw_max_w)
             if self.done:
                 return None
-        entity, watts, restore = self._owed
+        entity = self._owed[0]
+        # asked every cycle: a limit read only now may name its own maximum
+        entity, watts, restore = owed_from_record(
+            self._record, full_power_w(hass, entity, hw_max_w)) or self._owed
         prepared = _fit(hass, entity, watts)
         now = self._clock()
+        if self._owed_since is None:
+            self._owed_since = now
         if prepared is None:
-            # After a restart the entity may only be loading, and a device
-            # may be offline for a while. One that stays unreadable was
-            # removed or its device is gone.
-            if self._unreadable_since is None:
-                self._unreadable_since = now
-            limit = (GONE_AFTER_S if hass.states.get(entity) is None
-                     else OFFLINE_AFTER_S)
-            if now - self._unreadable_since < limit:
-                return "unreadable"
-            _LOGGER.warning(
-                "Battery charge pacing was removed. %s could not be read for "
-                "%.0f min, so its charge limit was not put back to %.0f W. "
-                "If the battery still charges slowly, set the limit by hand.",
-                entity, limit / 60.0, watts)
-            await self._finish()
-            return None
-        self._unreadable_since = None
+            # After a restart the entity may only be loading, a device may
+            # be offline for days, and an entity may be gone from Home
+            # Assistant. The cap may still be on in each case, so the
+            # record stays and the read is tried again next cycle.
+            self._say_once(hass, entity, watts, now)
+            return "unreadable"
         native, fitted = prepared
         if self._refusals and self._seen(hass, entity, fitted, restore, now):
             _LOGGER.info(
                 "Battery charge pacing was removed: %s has read a value that "
                 "is no cap of SEM's for %.0f min — the put-back is done",
                 entity, SEEN_S / 60.0)
-            await self._finish()
+            await self._finish(hass)
             return "restored"
         if self._retry_at is not None and now < self._retry_at:
+            self._say_once(hass, entity, fitted, now)
             return "waiting"
         try:
             await async_send(hass, entity, native)
         except Exception as err:  # noqa: BLE001 — any "no" keeps the record
             self._refused(entity, fitted, err)
+            self._say_once(hass, entity, fitted, now)
             return "refused"
         _LOGGER.info(
             "Battery charge pacing was removed: the charge limit %s is put "
             "back to %.0f W", entity, fitted)
-        await self._finish()
+        await self._finish(hass)
         return "restored"
 
-    async def _finish(self) -> None:
+    async def _finish(self, hass) -> None:
         self.done = True
         self._owed = None
+        self._record = None
+        # always: a Repair raised before a reload is this entry's too
+        self._said = False
+        _unsay_not_put_back(hass)
         await self._forget()
+
+    def _say_once(self, hass, entity: str, watts: float, now) -> None:
+        """An hour after SEM could first act and the cap may still be on:
+        one WARNING and one Repair. The limit's own reading is named when
+        there is one, else the cap the record holds."""
+        if self._said or now - self._owed_since < REPAIR_AFTER_S:
+            return
+        self._said = True
+        current = _read_watts(hass, entity)
+        if current is None and isinstance(self._record, dict):
+            current = _as_float(self._record.get("cap_w"))
+        _LOGGER.warning(
+            "Battery charge pacing was removed, and the charge limit %s was "
+            "not put back to %.0f W in %.0f min. The battery may still "
+            "charge slowly. SEM keeps trying; set the limit by hand to end "
+            "it sooner.", entity, watts, REPAIR_AFTER_S / 60.0)
+        _say_not_put_back(hass, entity, watts, current)
 
     def _seen(self, hass, entity: str, watts: float, restore, now) -> bool:
         """(#1497) Has the limit read a value that is no cap of SEM's for
@@ -302,4 +375,5 @@ async def async_put_back_on_unload(hass, held: Optional[tuple],
             await store.async_remove()
         except Exception:  # noqa: BLE001
             pass
+    _unsay_not_put_back(hass)
     return f"charge limit {entity} restored to {float(value):.0f} W ({reason})"

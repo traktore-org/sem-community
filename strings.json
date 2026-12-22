@@ -484,7 +484,7 @@
           "daily_ev_target": "SEM tops up from the grid overnight so the car has at least this much by morning. This is a floor, not a limit — sunshine can add more. 0 = never use the grid.",
           "observer_mode": "When ON, SEM monitors everything but never sends commands to hardware.",
           "minimum_solar_power": "Minimum surplus solar power (W) required before SEM starts solar EV charging.",
-          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty)."
+          "export_limit_entity": "Your inverter's export-limit entity. The export guard writes it, so pick a number entity. SEM does not pick one for you."
         }
       },
       "settings_tariff": {
@@ -541,8 +541,8 @@
           "import_markup": "What your supplier adds per bought kWh, excl. VAT.",
           "import_energy_tax": "Energy tax per bought kWh, excl. VAT.",
           "import_vat_percent": "VAT on the bought kWh, in percent.",
-          "feed_in_fee_model": "What your supplier charges for the energy you send to the grid: per kWh, in tiers by kWh sent this year, or a fixed amount per month.",
-          "feed_in_fee": "Per kWh: the fee per kWh. Fixed monthly: the amount per month.",
+          "feed_in_fee_model": "What your supplier charges for the energy you send to the grid: per kWh, or in tiers by kWh sent this year.",
+          "feed_in_fee": "Per kWh: the fee per kWh.",
           "feed_in_fee_tiers": "For tiers only. kWh sent this year : fee per kWh, for example 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "When a sold kWh is worth less than this, SEM stops exporting: the battery and loads take the sun first. 0 = only below zero. Needs the Export guard switch."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Actions you use will be removed",
       "description": "These SEM actions will be removed in SEM {version}. You still call them in an automation, a script or a dashboard:\n\n{uses}\n\nIf you still need one, tell us in an issue on GitHub before then."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "The battery's charge limit was not put back",
+      "description": "SEM no longer slows battery charging. That feature had lowered the charge limit **{entity}**, and SEM could not put it back: the entity cannot be read or did not take the value. Its last known value is {current} W. Set it by hand to {target} W, or to the value you want. SEM keeps trying. Clears when the limit is back."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "The battery's charge limit was not put back",
+      "description": "SEM no longer slows battery charging. That feature had lowered the charge limit **{entity}**, and SEM could not put it back: the entity cannot be read or did not take the value. Set it by hand to {target} W, or to the value you want. SEM keeps trying. Clears when the limit is back."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "None",
         "per_kwh": "Per kWh",
-        "tiered": "Tiers by kWh per year",
-        "fixed_monthly": "Fixed per month"
+        "tiered": "Tiers by kWh per year"
       }
     },
     "setup_grid_answer": {

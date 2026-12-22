@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM recarga de la red por la noche para que el coche tenga al menos esto por la mañana. Es un mínimo, no un límite — el sol puede añadir más. 0 = nunca usar la red.",
           "observer_mode": "Si está ACTIVADO, SEM monitoriza todo pero nunca envía órdenes al hardware.",
           "minimum_solar_power": "Excedente solar mínimo (W) necesario antes de que SEM inicie la carga solar del VE.",
-          "export_limit_entity": "La entidad de límite de exportación del inversor (autodetectada para Huawei, GoodWe, SolaX, Victron y otros si se deja vacía)."
+          "export_limit_entity": "La entidad de límite de exportación del inversor. La guardia de exportación escribe en ella, así que elija una entidad number. SEM no elige ninguna por usted."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Lo que añade su proveedor por kWh comprado, sin IVA.",
           "import_energy_tax": "Impuesto sobre la energía por kWh comprado, sin IVA.",
           "import_vat_percent": "IVA sobre el kWh comprado, en porcentaje.",
-          "feed_in_fee_model": "Lo que cobra su proveedor por la energía que vierte a la red: por kWh, por tramos según los kWh del año, o un importe fijo al mes.",
-          "feed_in_fee": "Por kWh: el cargo por kWh. Fijo al mes: el importe mensual.",
+          "feed_in_fee_model": "Lo que cobra su proveedor por la energía que vierte a la red: por kWh, o por tramos según los kWh del año.",
+          "feed_in_fee": "Por kWh: el cargo por kWh.",
           "feed_in_fee_tiers": "Solo para tramos. kWh vertidos este año : cargo por kWh, por ejemplo 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Si un kWh vendido vale menos, SEM detiene la exportación: la batería y las cargas toman el sol primero. 0 = solo por debajo de cero. Requiere el interruptor Guardia de exportación."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Se eliminarán acciones que usas",
       "description": "Estas acciones de SEM se eliminarán en SEM {version}. Aún las llamas en una automatización, un script o un panel:\n\n{uses}\n\nSi aún necesitas alguna, dínoslo antes en un issue de GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "El límite de carga de la batería no se ha restablecido",
+      "description": "SEM ya no frena la carga de la batería. Esa función había bajado el límite de carga **{entity}**, y SEM no pudo restablecerlo: la entidad no se puede leer o no aceptó el valor. Su último valor conocido es {current} W. Ajústalo a mano a {target} W, o al valor que quieras. SEM sigue intentándolo. Desaparece cuando el límite se restablece."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "El límite de carga de la batería no se ha restablecido",
+      "description": "SEM ya no frena la carga de la batería. Esa función había bajado el límite de carga **{entity}**, y SEM no pudo restablecerlo: la entidad no se puede leer o no aceptó el valor. Ajústalo a mano a {target} W, o al valor que quieras. SEM sigue intentándolo. Desaparece cuando el límite se restablece."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Ninguno",
         "per_kwh": "Por kWh",
-        "tiered": "Tramos por kWh al año",
-        "fixed_monthly": "Fijo al mes"
+        "tiered": "Tramos por kWh al año"
       }
     },
     "setup_grid_answer": {

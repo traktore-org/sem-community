@@ -134,8 +134,8 @@ def test_no_label_module_or_counter_list_names_one():
 def test_the_troubleshooting_page_lists_every_removed_sensor():
     """So a user can look up a sensor that is gone from an automation."""
     text = (ROOT / "docs" / "TROUBLESHOOTING.md").read_text(encoding="utf-8")
-    start = text.index("### A sensor you use will be removed")
-    section = text[start:text.index("\n### ", start + 5)]
+    start = text.index("### SEM tells you before it removes something you use")
+    section = text[start:text.index("\n## ", start + 5)]
     assert not [key for key in REMOVED if f"`sensor.sem_{key}`" not in section]
 
 
@@ -294,6 +294,31 @@ async def test_an_old_store_with_the_removed_fields_loads():
         costs = calc.calculate_costs(EnergyTotals())
     assert costs.daily_costs == 2.0
     assert costs.daily_net_cost == 1.5
+
+
+@pytest.mark.asyncio
+async def test_an_old_store_loses_the_keys_nothing_reads():
+    """The file an older version wrote loads, and what nothing reads is
+    not kept in the store: the next save leaves it out."""
+    store = await _loaded_old_store()
+    assert store.is_loaded
+    kept = store._daily_data
+    assert not {"accumulated_cost", "accumulated_grid_import_kwh"} & set(kept)
+    assert kept["lifetime_accumulators"] == {"lifetime_grid_export": 9000.0}
+    # what is read stays
+    assert kept["accumulated_savings"] == 1234.5
+    assert kept["accumulated_export_kwh"] == 4000.0
+    assert kept["daily_accumulators"][f"solar_{TODAY}"] == 12.5
+    # and no code names the three any more
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel.startswith(("tests/", "graphify-out/")) or "node_modules" in rel:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if rel != "coordinator/storage.py":
+            for name in ("accumulated_cost", "accumulated_grid_import_kwh",
+                         "lifetime_grid_export_negative"):
+                assert name not in text, (rel, name)
 
 
 @pytest.mark.asyncio

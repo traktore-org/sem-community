@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM lädt nachts aus dem Netz nach, damit das Auto am Morgen mindestens so viel hat. Das ist eine Untergrenze, kein Limit — Sonne kann mehr hinzufügen. 0 = niemals das Netz nutzen.",
           "observer_mode": "Wenn EIN, überwacht SEM alles, sendet aber nie Befehle an die Hardware.",
           "minimum_solar_power": "Mindest-Solarüberschuss (W), der erforderlich ist, bevor SEM mit dem solaren EV-Laden beginnt.",
-          "export_limit_entity": "Die Einspeiselimit-Entität des Wechselrichters (bei Huawei, GoodWe, SolaX, Victron u. a. automatisch erkannt, wenn leer)."
+          "export_limit_entity": "Die Einspeiselimit-Entität des Wechselrichters. Der Einspeise-Wächter schreibt sie, wähle deshalb eine number-Entität. SEM wählt keine für dich."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Was Ihr Lieferant pro bezogener kWh aufschlägt, ohne MwSt.",
           "import_energy_tax": "Energiesteuer pro bezogener kWh, ohne MwSt.",
           "import_vat_percent": "MwSt. auf die bezogene kWh, in Prozent.",
-          "feed_in_fee_model": "Was Ihr Lieferant für eingespeisten Strom verlangt: pro kWh, in Stufen nach kWh dieses Jahr oder ein fester Betrag pro Monat.",
-          "feed_in_fee": "Pro kWh: die Gebühr pro kWh. Fest pro Monat: der Betrag pro Monat.",
+          "feed_in_fee_model": "Was Ihr Lieferant für eingespeisten Strom verlangt: pro kWh oder in Stufen nach kWh dieses Jahr.",
+          "feed_in_fee": "Pro kWh: die Gebühr pro kWh.",
           "feed_in_fee_tiers": "Nur für Stufen. kWh eingespeist dieses Jahr : Gebühr pro kWh, zum Beispiel 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Ist eine verkaufte kWh weniger wert, stoppt SEM die Einspeisung: Batterie und Verbraucher nehmen zuerst die Sonne. 0 = nur unter null. Braucht den Schalter Einspeise-Wächter."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Aktionen, die du nutzt, werden entfernt",
       "description": "Diese SEM-Aktionen werden in SEM {version} entfernt. Du rufst sie noch in einer Automation, einem Skript oder einem Dashboard auf:\n\n{uses}\n\nWenn du eine weiter brauchst, melde es uns vorher in einem Issue auf GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Die Ladegrenze der Batterie wurde nicht zurückgesetzt",
+      "description": "SEM bremst das Laden der Batterie nicht mehr. Diese Funktion hatte die Ladegrenze **{entity}** gesenkt, und SEM konnte sie nicht zurücksetzen: die Entität ist nicht lesbar oder hat den Wert nicht angenommen. Ihr letzter bekannter Wert ist {current} W. Stelle sie von Hand auf {target} W oder auf den Wert, den du willst. SEM versucht es weiter. Verschwindet, sobald die Grenze zurück ist."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Die Ladegrenze der Batterie wurde nicht zurückgesetzt",
+      "description": "SEM bremst das Laden der Batterie nicht mehr. Diese Funktion hatte die Ladegrenze **{entity}** gesenkt, und SEM konnte sie nicht zurücksetzen: die Entität ist nicht lesbar oder hat den Wert nicht angenommen. Stelle sie von Hand auf {target} W oder auf den Wert, den du willst. SEM versucht es weiter. Verschwindet, sobald die Grenze zurück ist."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Keine",
         "per_kwh": "Pro kWh",
-        "tiered": "Stufen nach kWh pro Jahr",
-        "fixed_monthly": "Fest pro Monat"
+        "tiered": "Stufen nach kWh pro Jahr"
       }
     },
     "setup_grid_answer": {

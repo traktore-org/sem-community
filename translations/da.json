@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM lader op fra nettet om natten, så bilen har mindst dette om morgenen. Det er en bundgrænse, ikke en grænse — solen kan tilføje mere. 0 = brug aldrig nettet.",
           "observer_mode": "Når denne er slået TIL, overvåger SEM alt, men sender aldrig kommandoer til hardwaren.",
           "minimum_solar_power": "Det mindste soloverskud (W), der kræves, før SEM starter solopladning af EV'en.",
-          "export_limit_entity": "Inverterens eksportgrænse-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom)."
+          "export_limit_entity": "Inverterens eksportgrænse-entitet. Eksportvagten skriver til den, så vælg en number-entitet. SEM vælger ikke en for dig."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Hvad leverandøren lægger på pr. købt kWh, ekskl. moms.",
           "import_energy_tax": "Elafgift pr. købt kWh, ekskl. moms.",
           "import_vat_percent": "Moms på den købte kWh, i procent.",
-          "feed_in_fee_model": "Hvad leverandøren tager for strøm, du sender ud på nettet: pr. kWh, i trin efter kWh i år, eller et fast beløb pr. måned.",
-          "feed_in_fee": "Pr. kWh: gebyret pr. kWh. Fast pr. måned: beløbet pr. måned.",
+          "feed_in_fee_model": "Hvad leverandøren tager for strøm, du sender ud på nettet: pr. kWh, eller i trin efter kWh i år.",
+          "feed_in_fee": "Pr. kWh: gebyret pr. kWh.",
           "feed_in_fee_tiers": "Kun for trin. kWh sendt ud i år : gebyr pr. kWh, for eksempel 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Er en solgt kWh mindre værd, stopper SEM eksporten: batteri og forbrugere tager solen først. 0 = kun under nul. Kræver kontakten Eksportvagt."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Handlinger, du bruger, bliver fjernet",
       "description": "Disse SEM-handlinger bliver fjernet i SEM {version}. Du kalder dem stadig i en automatisering, et script eller et dashboard:\n\n{uses}\n\nHar du stadig brug for en af dem, så skriv det til os i et issue på GitHub inden da."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Batteriets ladegrænse blev ikke sat tilbage",
+      "description": "SEM bremser ikke længere opladningen af batteriet. Funktionen havde sænket ladegrænsen **{entity}**, og SEM kunne ikke sætte den tilbage: entiteten kan ikke læses eller tog ikke imod værdien. Den sidst kendte værdi er {current} W. Sæt den selv til {target} W eller til den værdi, du ønsker. SEM bliver ved med at prøve. Forsvinder, når grænsen er tilbage."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Batteriets ladegrænse blev ikke sat tilbage",
+      "description": "SEM bremser ikke længere opladningen af batteriet. Funktionen havde sænket ladegrænsen **{entity}**, og SEM kunne ikke sætte den tilbage: entiteten kan ikke læses eller tog ikke imod værdien. Sæt den selv til {target} W eller til den værdi, du ønsker. SEM bliver ved med at prøve. Forsvinder, når grænsen er tilbage."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Ingen",
         "per_kwh": "Pr. kWh",
-        "tiered": "Trin efter kWh pr. år",
-        "fixed_monthly": "Fast pr. måned"
+        "tiered": "Trin efter kWh pr. år"
       }
     },
     "setup_grid_answer": {

@@ -840,8 +840,6 @@ class SensorReader:
         # until the first successful read: a hold needs something to hold,
         # and 0.0 before the first report was published as an empty pack.
         self._last_valid_soc: Optional[float] = None
-        # (#934) monotonic stamp of that read — a held value carries its age.
-        self._last_valid_soc_mono: Optional[float] = None
         # (#902) a SOC level rejected as an impossible step, and how many
         # consecutive reads have repeated it — see _accept_battery_soc.
         self._soc_step_candidate: Optional[float] = None
@@ -4341,7 +4339,6 @@ class SensorReader:
             self._unit_soc_last.update(self._unit_soc_cycle)
         readings.battery_soc = soc_val
         self._last_valid_soc = soc_val
-        self._last_valid_soc_mono = float(self._now_monotonic())
 
     def _gate_battery_power(self, readings: PowerReadings) -> None:
         """(#902) A battery power no home battery can produce is a dark read.
@@ -4470,15 +4467,6 @@ class SensorReader:
             readings.battery_soc_known = False
             return
         readings.battery_soc = self._last_valid_soc
-        # (#934) The flag says "dark this cycle"; it cannot say for how
-        # long. A limit-type consumer (the #820 charge cap) holds through a
-        # blink and lets go only past the dark-read grace — so the held
-        # value carries its age, counted from the last ACCEPTED read.
-        # Rounded UP, so "age <= grace" here is the entity layer's own
-        # float comparison and not a second boundary one second wide.
-        if self._last_valid_soc_mono is not None:
-            readings.battery_soc_stale_s = max(0, math.ceil(
-                float(self._now_monotonic()) - self._last_valid_soc_mono))
 
     def _read_battery_temperature(self, readings) -> None:
         """(#564) Fill battery_temperature honestly.

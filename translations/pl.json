@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM doładowuje z sieci w nocy, aby rano samochód miał co najmniej tyle. To dolna granica, nie limit — słońce może dodać więcej. 0 = nigdy nie używaj sieci.",
           "observer_mode": "Gdy WŁĄCZONE, SEM wszystko monitoruje, ale nigdy nie wysyła poleceń do sprzętu.",
           "minimum_solar_power": "Minimalna nadwyżka mocy solarnej (W) wymagana, zanim SEM rozpocznie ładowanie EV ze słońca.",
-          "export_limit_entity": "Encja limitu eksportu falownika (wykrywana automatycznie dla Huawei, GoodWe, SolaX, Victron i innych, gdy pusta)."
+          "export_limit_entity": "Encja limitu eksportu falownika. Strażnik eksportu zapisuje do niej, więc wybierz encję number. SEM nie wybierze jej za Ciebie."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Co sprzedawca dolicza do kupionej kWh, bez VAT.",
           "import_energy_tax": "Akcyza na kupioną kWh, bez VAT.",
           "import_vat_percent": "VAT od kupionej kWh, w procentach.",
-          "feed_in_fee_model": "Ile sprzedawca pobiera za energię oddaną do sieci: za kWh, progowo według kWh w tym roku, lub stała kwota miesięcznie.",
-          "feed_in_fee": "Za kWh: opłata za kWh. Stała miesięcznie: kwota na miesiąc.",
+          "feed_in_fee_model": "Ile sprzedawca pobiera za energię oddaną do sieci: za kWh, lub progowo według kWh w tym roku.",
+          "feed_in_fee": "Za kWh: opłata za kWh.",
           "feed_in_fee_tiers": "Tylko dla progów. kWh oddane w tym roku : opłata za kWh, na przykład 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Gdy sprzedana kWh jest warta mniej, SEM zatrzymuje eksport: bateria i odbiorniki biorą słońce najpierw. 0 = tylko poniżej zera. Wymaga przełącznika Strażnik eksportu."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Akcje, których używasz, zostaną usunięte",
       "description": "Te akcje SEM zostaną usunięte w SEM {version}. Nadal wywołujesz je w automatyzacji, skrypcie lub panelu:\n\n{uses}\n\nJeśli nadal potrzebujesz którejś z nich, napisz nam o tym wcześniej w zgłoszeniu na GitHubie."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Limit ładowania baterii nie został przywrócony",
+      "description": "SEM nie spowalnia już ładowania baterii. Ta funkcja obniżyła limit ładowania **{entity}**, a SEM nie mógł go przywrócić: encji nie da się odczytać albo nie przyjęła wartości. Ostatnia znana wartość to {current} W. Ustaw go ręcznie na {target} W albo na wybraną wartość. SEM próbuje dalej. Zniknie, gdy limit zostanie przywrócony."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Limit ładowania baterii nie został przywrócony",
+      "description": "SEM nie spowalnia już ładowania baterii. Ta funkcja obniżyła limit ładowania **{entity}**, a SEM nie mógł go przywrócić: encji nie da się odczytać albo nie przyjęła wartości. Ustaw go ręcznie na {target} W albo na wybraną wartość. SEM próbuje dalej. Zniknie, gdy limit zostanie przywrócony."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Brak",
         "per_kwh": "Za kWh",
-        "tiered": "Progi według kWh rocznie",
-        "fixed_monthly": "Stała miesięcznie"
+        "tiered": "Progi według kWh rocznie"
       }
     },
     "setup_grid_answer": {

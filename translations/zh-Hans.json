@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM 会在夜间从电网补充，使车辆在早晨至少有这么多电量。这是下限而非上限——阳光可以充得更多。0 = 从不使用电网。",
           "observer_mode": "启用时，SEM 将监控所有数据，但绝不向硬件发送指令。",
           "minimum_solar_power": "SEM 启动太阳能电动汽车充电所需的最低富余太阳能功率 (W)。",
-          "export_limit_entity": "逆变器的输出限制实体(留空时对华为、GoodWe、SolaX、Victron 等自动检测)。"
+          "export_limit_entity": "逆变器的输出限制实体。出口守护会写入它，因此请选择 number 实体。SEM 不会替您选择。"
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "供应商对每度购电的加价，不含增值税。",
           "import_energy_tax": "每度购电的能源税，不含增值税。",
           "import_vat_percent": "购电的增值税，百分比。",
-          "feed_in_fee_model": "供应商对送入电网的电收取的费用：按度、按今年送出度数分阶梯，或每月固定金额。",
-          "feed_in_fee": "按度：每度费用。每月固定：每月金额。",
+          "feed_in_fee_model": "供应商对送入电网的电收取的费用：按度，或按今年送出度数分阶梯。",
+          "feed_in_fee": "按度：每度费用。",
           "feed_in_fee_tiers": "仅用于阶梯。今年送出度数 : 每度费用，例如 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "售出每 kWh 的价值低于此值时，SEM 停止出口：电池和负载优先使用太阳能。0 = 仅低于零时。需要开启“出口守护”开关。"
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "您使用的动作将被移除",
       "description": "这些 SEM 动作将在 SEM {version} 中移除。您仍在自动化、脚本或仪表板中调用它们：\n\n{uses}\n\n如果您仍需要其中某项，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "电池充电限值未能恢复",
+      "description": "SEM 不再放慢电池充电。该功能曾调低充电限值 **{entity}**，而 SEM 无法将其恢复：该实体无法读取，或未接受该值。其最后已知值为 {current} W。请手动将其设为 {target} W，或设为您想要的值。SEM 会继续尝试。限值恢复后此提示消失。"
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "电池充电限值未能恢复",
+      "description": "SEM 不再放慢电池充电。该功能曾调低充电限值 **{entity}**，而 SEM 无法将其恢复：该实体无法读取，或未接受该值。请手动将其设为 {target} W，或设为您想要的值。SEM 会继续尝试。限值恢复后此提示消失。"
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "无",
         "per_kwh": "按度",
-        "tiered": "按年度度数分阶梯",
-        "fixed_monthly": "每月固定"
+        "tiered": "按年度度数分阶梯"
       }
     },
     "setup_grid_answer": {

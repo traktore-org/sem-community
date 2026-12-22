@@ -186,7 +186,7 @@ Each group has a short sentence and then its rows.
 | Group | What it holds |
 |---|---|
 | **How I pay** | Tariff mode, prices, taxes, fees, VAT, export price |
-| **What SEM may do** | Peak limit, load management, AC limit, export guard, virtual power plant |
+| **What SEM may do** | Peak limit, load management, AC limit, export guard |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler |
 | **Chargers** | Add or remove chargers. Charger entities and phases |
 | **Heat pump and hot water** | Heat pump entities, hot water entities and temperatures. COP is on the heat pump row on **Devices** |
@@ -706,7 +706,7 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
 
 ### Feed-in fee and export
 
-- **Feed-in fee**: **Per kWh**, **Tiers by kWh per year**, or **Fixed per month**.
+- **Feed-in fee**: **Per kWh** or **Tiers by kWh per year**.
 - **Stop exporting below**: SEM stops selling when the price is below this
   after the fee. Default 0. It needs the export guard.
 - **Export guard**: while the export price is negative, SEM caps the feed-in at zero at

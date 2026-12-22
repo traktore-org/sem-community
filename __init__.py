@@ -4447,8 +4447,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             _held = None
             try:
                 _held = await coordinator._retired_charge_cap_job().pending(
-                    coordinator.config.get("battery_max_charge_power_w", 5000.0)
-                    or 5000.0)
+                    coordinator.config.get("battery_max_charge_power_w"),
+                    hass)
             except Exception:  # noqa: BLE001 — teardown must finish
                 _LOGGER.debug("retired charge cap: unload read failed",
                               exc_info=True)
@@ -4546,6 +4546,29 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             hass.services.async_remove(DOMAIN, service_name)
 
     return unload_ok
+
+
+#: (#1529) The actions each of the two blocks registers, in the order of the
+#: code. A block is skipped only when ALL of its actions are registered: a
+#: registration that failed half-way is done again at the next setup, and a
+#: reload (the unload removes some of them) registers the block again.
+#: ``tests/test_1529_action_blocks.py`` holds each list against the code.
+_SERVICE_BLOCK_ACTIONS: tuple = (
+    "generate_dashboard", "set_device_control_mapping",
+    "remove_device_control_mapping", "update_device_priorities",
+    "update_device_config", "update_target_peak",
+)
+_PHASE_BLOCK_ACTIONS: tuple = (
+    "register_surplus_device", "unregister_surplus_device", "set_option",
+    "remove_charger", "get_config", "export_session_history",
+    "reset_sign_detection", "flip_grid_sign", "flip_battery_sign",
+    "diagnose", "energy_setup",
+)
+
+
+def _all_registered(hass: HomeAssistant, actions) -> bool:
+    """Is every one of ``actions`` a registered SEM action?"""
+    return all(hass.services.has_service(DOMAIN, name) for name in actions)
 
 
 async def _async_end_store(coordinator, why: str) -> None:
@@ -4988,7 +5011,7 @@ async def _async_register_services(
         _LOGGER.error("Failed to register remove_leftovers service: %s", err)
 
     # Check if services are already registered (prevents conflicts on reload)
-    services_already_registered = hass.services.has_service(DOMAIN, "generate_dashboard")
+    services_already_registered = _all_registered(hass, _SERVICE_BLOCK_ACTIONS)
     if services_already_registered:
         _LOGGER.debug(
             "Services already registered for domain '%s', skipping re-registration",
@@ -6323,7 +6346,7 @@ async def _async_register_phase_services(
 ) -> None:
     """Register services for new phases (surplus control, etc.)."""
     # Skip if already registered
-    if hass.services.has_service(DOMAIN, "register_surplus_device"):
+    if _all_registered(hass, _PHASE_BLOCK_ACTIONS):
         return
 
     # Phase 0: Register/unregister surplus devices

@@ -105,6 +105,16 @@ def test_the_total_never_grows():
     assert_not_loosened(BASELINE, lambda d: d["total"], "option surface")
 
 
+def test_the_baseline_total_is_the_sum_of_its_lists():
+    """(#1529) ``total`` said 224 while the lists held 222: a removal took
+    its entries out and left the number. ``live <= total`` passed, so two
+    new controls could have arrived unseen. The number is the lists."""
+    base = _baseline()
+    assert base["total"] == sum(len(base[kind]) for kind in KINDS), (
+        f"option_surface_baseline.json: total {base['total']} is not the "
+        f"length of its lists. {REGEN}")
+
+
 def test_the_baseline_matches_what_the_audit_reports():
     """Guard the guard. If the audit's counter and the baseline's total ever
     disagree, this ratchet is measuring one thing and reporting another."""

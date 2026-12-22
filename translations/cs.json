@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM v noci dobíjí ze sítě, aby auto mělo ráno alespoň tolik. Je to spodní mez, ne limit — slunce může přidat víc. 0 = nikdy nepoužívat síť.",
           "observer_mode": "Je-li ZAPNUTO, SEM vše sleduje, ale nikdy neposílá příkazy do hardwaru.",
           "minimum_solar_power": "Minimální přebytečný solární výkon (W) potřebný k tomu, aby SEM zahájil solární nabíjení EV.",
-          "export_limit_entity": "Entita limitu exportu střídače (automaticky detekována pro Huawei, GoodWe, SolaX, Victron a další, pokud je prázdná)."
+          "export_limit_entity": "Entita limitu exportu střídače. Hlídač exportu do ní zapisuje, vyberte proto entitu typu number. SEM ji sám nevybere."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Co dodavatel přidá za koupenou kWh, bez DPH.",
           "import_energy_tax": "Daň za koupenou kWh, bez DPH.",
           "import_vat_percent": "DPH z koupené kWh, v procentech.",
-          "feed_in_fee_model": "Co dodavatel účtuje za energii poslanou do sítě: za kWh, v pásmech podle kWh za tento rok, nebo pevnou částku měsíčně.",
-          "feed_in_fee": "Za kWh: poplatek za kWh. Pevně měsíčně: částka za měsíc.",
+          "feed_in_fee_model": "Co dodavatel účtuje za energii poslanou do sítě: za kWh, nebo v pásmech podle kWh za tento rok.",
+          "feed_in_fee": "Za kWh: poplatek za kWh.",
           "feed_in_fee_tiers": "Jen pro pásma. kWh poslané letos : poplatek za kWh, například 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Když má prodaná kWh menší hodnotu, SEM zastaví export: baterie a spotřebiče berou slunce jako první. 0 = jen pod nulou. Vyžaduje přepínač Hlídač exportu."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Akce, které používáte, budou odstraněny",
       "description": "Tyto akce SEM budou v SEM {version} odstraněny. Stále je voláte v automatizaci, skriptu nebo panelu:\n\n{uses}\n\nPokud některou stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Limit nabíjení baterie nebyl vrácen zpět",
+      "description": "SEM už nabíjení baterie nezpomaluje. Tato funkce snížila limit nabíjení **{entity}** a SEM ho nedokázal vrátit: entitu nelze přečíst nebo hodnotu nepřijala. Poslední známá hodnota je {current} W. Nastavte ho ručně na {target} W, nebo na hodnotu, kterou chcete. SEM to zkouší dál. Zmizí, až bude limit zpět."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Limit nabíjení baterie nebyl vrácen zpět",
+      "description": "SEM už nabíjení baterie nezpomaluje. Tato funkce snížila limit nabíjení **{entity}** a SEM ho nedokázal vrátit: entitu nelze přečíst nebo hodnotu nepřijala. Nastavte ho ručně na {target} W, nebo na hodnotu, kterou chcete. SEM to zkouší dál. Zmizí, až bude limit zpět."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Žádný",
         "per_kwh": "Za kWh",
-        "tiered": "Pásma podle kWh za rok",
-        "fixed_monthly": "Pevně měsíčně"
+        "tiered": "Pásma podle kWh za rok"
       }
     },
     "setup_grid_answer": {

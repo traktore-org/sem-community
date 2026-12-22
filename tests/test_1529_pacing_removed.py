@@ -145,8 +145,12 @@ def test_the_docs_say_it_is_removed_and_describe_it_nowhere():
     assert ("Battery charge pacing was removed; an inverter's own charge "
             "limit can do this") in limits
     for name in ("USER_GUIDE.md", "SETUP_GUIDE.md", "QUICK_START.md",
-                 "TROUBLESHOOTING.md", "DASHBOARD_GUIDE.md", "README.md"):
+                 "DASHBOARD_GUIDE.md", "README.md"):
         assert "pacing" not in _read(f"docs/{name}").lower(), name
+    # the troubleshooting page names it once: in the list of what was removed
+    named = [line for line in _read("docs/TROUBLESHOOTING.md").splitlines()
+             if "pacing" in line.lower()]
+    assert len(named) == 1 and named[0].startswith("| Battery charge pacing |")
     assert "charge_pacing.py" not in _read("docs/ARCHITECTURE.md")
 
 
@@ -359,8 +363,33 @@ class TestARefusedPutBackGoesOutAgain:
         assert len(hass.calls) == 1 and store.record is None
 
 
+@pytest.fixture
+def repair(monkeypatch):
+    """What the put-back says in Repairs: each raise, and how often it was
+    cleared."""
+    from custom_components.solar_energy_management.coordinator import (
+        repair_issues,
+    )
+    seen = SimpleNamespace(raised=[], cleared=0)
+
+    def _raise(hass, *, entity_id, target_w, current_w=None):
+        seen.raised.append((entity_id, target_w, current_w))
+
+    def _clear(hass):
+        seen.cleared += 1
+
+    monkeypatch.setattr(
+        repair_issues, "raise_battery_charge_limit_not_put_back", _raise)
+    monkeypatch.setattr(
+        repair_issues, "clear_battery_charge_limit_not_put_back", _clear)
+    return seen
+
+
+HOUR = retired_charge_cap.REPAIR_AFTER_S
+
+
 class TestALimitThatCannotBeRead:
-    def test_one_still_loading_is_waited_for(self):
+    def test_one_still_loading_is_waited_for(self, repair):
         clock = _Clock()
         hass = _Hass(None)                                   # not there yet
         job, store = _job(_record(), clock)
@@ -368,27 +397,211 @@ class TestALimitThatCannotBeRead:
         clock.t += 120
         hass.put(LIMIT, 1500)
         assert _step(job, hass) == "restored"
-        assert hass.writes() == [5000.0]
+        assert hass.writes() == [5000.0] and repair.raised == []
 
-    def test_one_that_is_gone_is_said_and_let_go(self, caplog):
+    @pytest.mark.parametrize("state", ["unavailable", None])
+    def test_a_day_unreadable_keeps_the_record_and_says_it_once(
+            self, state, repair, caplog):
+        """Offline for a day, or gone from Home Assistant: the cap may
+        still be on, so the record stays and the home is told once."""
         clock = _Clock()
-        hass = _Hass(None)
+        hass = _Hass(state)
         job, store = _job(_record(), clock)
         assert _step(job, hass) == "unreadable"
-        clock.t += retired_charge_cap.GONE_AFTER_S + 1
+        clock.t += HOUR - 1
+        assert _step(job, hass) == "unreadable"
+        assert repair.raised == []                           # inside the hour
+        clock.t += 2
         with caplog.at_level(logging.WARNING, logger=retired_charge_cap.__name__):
-            assert _step(job, hass) is None
+            assert _step(job, hass) == "unreadable"
+        # the entity, what SEM tries to set, and the cap the record holds
+        assert repair.raised == [(LIMIT, 5000.0, 1500.0)]
         assert "set the limit by hand" in caplog.text
-        assert hass.calls == [] and store.record is None and job.done is True
+        for _ in range(4):
+            clock.t += 86400
+            assert _step(job, hass) == "unreadable"
+        assert len(repair.raised) == 1 and repair.cleared == 0
+        assert hass.calls == [] and store.record is not None
+        assert job.done is False and store.removes == 0
+        # readable again: it goes back, and the record and the Repair go
+        hass.put(LIMIT, 1500)
+        assert _step(job, hass) == "restored"
+        assert hass.writes() == [5000.0]
+        assert store.record is None and repair.cleared == 1
+        assert _step(job, hass) is None
 
-    def test_an_offline_one_is_waited_for_a_day(self):
+    def test_the_next_start_tries_again(self, repair):
         clock = _Clock()
         hass = _Hass("unavailable")
         job, store = _job(_record(), clock)
+        _step(job, hass)
+        clock.t += 2 * 86400
         assert _step(job, hass) == "unreadable"
-        clock.t += retired_charge_cap.GONE_AFTER_S + 1
+        again = RetiredChargeCap(store=store)                # a restart
+        hass.put(LIMIT, 1500)
+        assert _step(again, hass) == "restored"
+        assert hass.writes() == [5000.0] and store.record is None
+
+    def test_a_record_without_a_cap_names_no_value(self, repair):
+        clock = _Clock()
+        hass = _Hass("unavailable")
+        job, _store = _job(_record(cap=None), clock)
+        _step(job, hass)
+        clock.t += HOUR + 1
+        _step(job, hass)
+        assert repair.raised == [(LIMIT, 5000.0, None)]
+
+
+class TestARefusalThatLasts:
+    def test_an_hour_of_refusals_is_said_once_with_the_reading(self, repair):
+        clock = _Clock()
+        hass = _Hass(1500)
+        hass.refuse = 10 ** 6
+        job, store = _job(_record(), clock)
+        assert _step(job, hass) == "refused"
+        for _ in range(12):
+            clock.t += retired_charge_cap.RETRY_MAX_S + 1
+            assert _step(job, hass) in ("refused", "waiting")
+        assert repair.raised == [(LIMIT, 5000.0, 1500.0)]
+        assert store.record is not None and job.done is False
+
+    def test_the_users_value_seen_back_clears_it(self, repair):
+        clock = _Clock()
+        hass = _Hass(1500)
+        hass.refuse = 10 ** 6
+        job, store = _job(_record(), clock)
+        _step(job, hass)
+        clock.t += HOUR + 1
+        _step(job, hass)
+        assert len(repair.raised) == 1 and repair.cleared == 0
+        hass.put(LIMIT, 3000)                    # the value held before the cap
+        _step(job, hass)
+        clock.t += retired_charge_cap.SEEN_S + 1
+        writes = len(hass.calls)
+        assert _step(job, hass) == "restored"
+        assert len(hass.calls) == writes
+        assert store.record is None and repair.cleared == 1
+
+
+class TestNothingIsSaidOrWrittenWithoutCause:
+    def test_no_record_writes_nothing_ever(self, repair):
+        clock = _Clock()
+        hass = _Hass(1500)
+        job, store = _job(None, clock)
+        for _ in range(5):
+            clock.t += 86400
+            assert _step(job, hass) is None
+        assert hass.calls == [] and store.removes == 0 and store.loads == 1
+        assert repair.raised == [] and repair.cleared == 0
+
+    def test_watch_only_writes_nothing_and_says_nothing(self, repair):
+        clock = _Clock()
+        hass = _Hass(1500)
+        job, store = _job(_record(), clock)
+        for _ in range(5):
+            clock.t += HOUR
+            assert _step(job, hass, observer=True) == "observer"
+        assert hass.calls == [] and repair.raised == []
+        assert store.record is not None and store.loads == 0
+
+    def test_the_hour_counts_only_while_sem_may_act(self, repair):
+        clock = _Clock()
+        hass = _Hass("unavailable")
+        job, _store = _job(_record(), clock)
         assert _step(job, hass) == "unreadable"
-        assert store.record is not None
+        clock.t += 2 * HOUR
+        assert _step(job, hass, observer=True) == "observer"
+        assert _step(job, hass) == "unreadable"
+        assert repair.raised == []
+
+
+class TestFullChargePower:
+    """No full charge power configured: the limit's own maximum, not a
+    fixed 5000 W."""
+
+    def test_the_limits_own_maximum_is_used(self):
+        hass = _Hass(1500, max=8000)
+        job, _store = _job(_record(restore=None))
+        assert _run(job.step(hass, hw_max_w=None, observer=False)) == "restored"
+        assert hass.writes() == [8000.0]
+
+    def test_in_the_limits_unit(self):
+        hass = _Hass(1.5, unit="kW", max=3.6, step=0.1)
+        job, _store = _job(_record(restore=None))
+        assert _run(job.step(hass, hw_max_w=None, observer=False)) == "restored"
+        assert hass.writes() == [3.6]
+
+    def test_a_configured_power_wins(self):
+        hass = _Hass(1500, max=8000)
+        job, _store = _job(_record(restore=None))
+        assert _run(job.step(hass, hw_max_w=4600, observer=False)) == "restored"
+        assert hass.writes() == [4600.0]
+
+    def test_a_limit_that_names_no_maximum_gets_the_default(self):
+        full = retired_charge_cap.full_power_w
+        hass = _Hass(1500)
+        hass._states[LIMIT].attributes.pop("max")
+        assert full(hass, LIMIT, None) == retired_charge_cap.DEFAULT_FULL_POWER_W
+        assert full(hass, LIMIT, 0) == retired_charge_cap.DEFAULT_FULL_POWER_W
+        assert full(None, "", None) == retired_charge_cap.DEFAULT_FULL_POWER_W
+
+    def test_the_unload_uses_it_too(self):
+        hass = _Hass(1500, max=8000)
+        job, store = _job(_record(restore=None))
+        assert _run(job.pending(None, hass)) == (LIMIT, 8000.0, store)
+
+    def test_the_coordinator_hands_on_what_is_configured(self):
+        store = _Store(_record(restore=None))
+        fake, hass = _coordinator(store)
+        fake.config = {"battery_max_charge_power_w": None}
+        hass.put(LIMIT, 1500, max=7000)
+        _run(SEMCoordinator._put_back_retired_charge_cap(fake))
+        assert hass.writes() == [7000.0]
+
+
+class TestTheRepair:
+    """The helper itself, against Home Assistant's issue registry."""
+
+    @pytest.mark.asyncio
+    async def test_one_issue_raised_and_cleared(self, hass):
+        from homeassistant.helpers import issue_registry as ir
+
+        from custom_components.solar_energy_management.coordinator import (
+            repair_issues,
+        )
+        key = "battery_charge_limit_not_put_back"
+        repair_issues.raise_battery_charge_limit_not_put_back(
+            hass, entity_id=LIMIT, target_w=5000.0, current_w=1500.0)
+        repair_issues.raise_battery_charge_limit_not_put_back(
+            hass, entity_id=LIMIT, target_w=5000.0, current_w=1500.0)
+        registry = ir.async_get(hass)
+        issue = registry.async_get_issue(DOMAIN, key)
+        assert issue is not None and issue.translation_key == key
+        assert issue.translation_placeholders == {
+            "entity": LIMIT, "target": "5000", "current": "1500"}
+        assert "#the-batterys-charge-limit-was-not-put-back" in issue.learn_more_url
+        assert len([i for i in registry.issues if i[1] == key]) == 1
+        repair_issues.raise_battery_charge_limit_not_put_back(
+            hass, entity_id=LIMIT, target_w=5000.0)
+        issue = registry.async_get_issue(DOMAIN, key)
+        assert issue.translation_key == key + "_unread"
+        assert "current" not in issue.translation_placeholders
+        repair_issues.clear_battery_charge_limit_not_put_back(hass)
+        assert registry.async_get_issue(DOMAIN, key) is None
+
+    def test_every_language_has_both_texts_with_their_values(self):
+        files = [ROOT / "strings.json",
+                 *sorted((ROOT / "translations").glob("*.json"))]
+        assert len(files) == 17
+        for path in files:
+            issues = json.loads(path.read_text(encoding="utf-8"))["issues"]
+            known = issues["battery_charge_limit_not_put_back"]
+            unread = issues["battery_charge_limit_not_put_back_unread"]
+            for text in (known["description"], unread["description"]):
+                assert "{entity}" in text and "{target}" in text, path.name
+            assert "{current}" in known["description"], path.name
+            assert "{current}" not in unread["description"], path.name
+            assert known["title"] == unread["title"], path.name
 
 
 class TestAnEntryThatGoesAway:

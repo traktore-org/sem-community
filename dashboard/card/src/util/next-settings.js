@@ -485,7 +485,7 @@ const CLASS_MODES = [
     { value: 'percentile', labelKey: 'next_class_percentile' },
     { value: 'static', labelKey: 'next_class_static' },
 ];
-const FEE_MODELS = ['none', 'per_kwh', 'tiered', 'fixed_monthly'].map((v) => ({ value: v, labelKey: 'config_fee_model_' + v }));
+const FEE_MODELS = ['none', 'per_kwh', 'tiered'].map((v) => ({ value: v, labelKey: 'config_fee_model_' + v }));
 const PRICE_BASIS = ['all_in', 'spot_incl_vat', 'spot'].map((v) => ({ value: v, labelKey: 'config_price_basis_' + v }));
 const PRESETS = ['none', 'nl_2027', 'custom'].map((v) => ({ value: v, labelKey: 'config_value_preset_' + v }));
 const EXT_MODES = ['none', 'yield', 'observe'].map((v) => ({ value: v, labelKey: 'config_ext_ctrl_mode_' + v }));
@@ -797,6 +797,8 @@ export function groups(states, t, ctx = {}) {
         const basis = modeV === 'dynamic' ? optSelect(o, 'tariff_classification_mode', CLASS_MODES, 'percentile') : null;
         const provider = text(labels.provider);
         const feeModel = optSelect(o, 'feed_in_fee_model', FEE_MODELS, 'none');
+        // (#1529) a saved choice that is gone (the fixed monthly fee) is no fee
+        if (feeModel && !FEE_MODELS.some((m) => m.value === feeModel.value)) feeModel.value = 'none';
         const feeV = feeModel ? feeModel.value : 'none';
         // (#1354) only what changes the price: an all-in price takes no VAT,
         // markup or tax; the grid fee is added by the dynamic tariff only
@@ -829,8 +831,8 @@ export function groups(states, t, ctx = {}) {
                 || optNum(o, 'demand_charge_rate', { min: 0, max: 100000, step: 0.01, unit: `${cur}/kW`, default: 4.32 })],
             ['next_more_off_peak', modeV === 'calendar' || modeV === 'dynamic' ? null : offPeak],
             ['next_more_fee_model', feeModel],
-            ['next_more_fee_amount', feeV === 'per_kwh' || feeV === 'fixed_monthly'
-                ? optNum(o, 'feed_in_fee', { min: 0, max: 100000, step: 0.0001, unit: feeV === 'fixed_monthly' ? `${cur}/${t('next_month_short')}` : perKwh, default: 0 }) : null],
+            ['next_more_fee_amount', feeV === 'per_kwh'
+                ? optNum(o, 'feed_in_fee', { min: 0, max: 100000, step: 0.0001, unit: perKwh, default: 0 }) : null],
             ['next_more_fee_tiers', feeV === 'tiered' ? optText(o, 'feed_in_fee_tiers') : null],
             ['next_more_price_basis', basisSel],
             ['next_more_markup', adds.markup ? markup : null],

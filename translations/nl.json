@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "observer_mode": "Wanneer AAN, bewaakt SEM alles maar stuurt nooit opdrachten naar hardware.",
           "minimum_solar_power": "Minimaal zonne-energieoverschot (W) dat vereist is voordat SEM begint met zonneladen voor de EV.",
-          "export_limit_entity": "De exportlimiet-entiteit van je omvormer (automatisch gedetecteerd voor Huawei, GoodWe, SolaX, Victron e.a. indien leeg)."
+          "export_limit_entity": "De exportlimiet-entiteit van je omvormer. De exportwaker schrijft ernaar, kies dus een number-entiteit. SEM kiest er geen voor je."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Wat uw leverancier per gekochte kWh rekent, excl. btw.",
           "import_energy_tax": "Energiebelasting per gekochte kWh, excl. btw.",
           "import_vat_percent": "Btw op de gekochte kWh, in procent.",
-          "feed_in_fee_model": "Wat uw leverancier rekent voor stroom die u teruglevert: per kWh, in staffels naar kWh dit jaar, of een vast bedrag per maand.",
-          "feed_in_fee": "Per kWh: de kosten per kWh. Vast per maand: het bedrag per maand.",
+          "feed_in_fee_model": "Wat uw leverancier rekent voor stroom die u teruglevert: per kWh, of in staffels naar kWh dit jaar.",
+          "feed_in_fee": "Per kWh: de kosten per kWh.",
           "feed_in_fee_tiers": "Alleen voor staffels. kWh teruggeleverd dit jaar : kosten per kWh, bijvoorbeeld 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Is een verkochte kWh minder waard, dan stopt SEM met terugleveren: accu en verbruikers nemen eerst de zon. 0 = alleen onder nul. Vereist de schakelaar Exportwaker."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Acties die je gebruikt worden verwijderd",
       "description": "Deze SEM-acties worden verwijderd in SEM {version}. Je roept ze nog aan in een automatisering, een script of een dashboard:\n\n{uses}\n\nHeb je er nog een nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "De laadlimiet van de batterij is niet teruggezet",
+      "description": "SEM remt het laden van de batterij niet meer af. Die functie had de laadlimiet **{entity}** verlaagd, en SEM kon die niet terugzetten: de entiteit is niet te lezen of nam de waarde niet aan. De laatst bekende waarde is {current} W. Zet de limiet met de hand op {target} W, of op de waarde die je wilt. SEM blijft het proberen. Verdwijnt zodra de limiet terug is."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "De laadlimiet van de batterij is niet teruggezet",
+      "description": "SEM remt het laden van de batterij niet meer af. Die functie had de laadlimiet **{entity}** verlaagd, en SEM kon die niet terugzetten: de entiteit is niet te lezen of nam de waarde niet aan. Zet de limiet met de hand op {target} W, of op de waarde die je wilt. SEM blijft het proberen. Verdwijnt zodra de limiet terug is."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Geen",
         "per_kwh": "Per kWh",
-        "tiered": "Staffel naar kWh per jaar",
-        "fixed_monthly": "Vast per maand"
+        "tiered": "Staffel naar kWh per jaar"
       }
     },
     "setup_grid_answer": {

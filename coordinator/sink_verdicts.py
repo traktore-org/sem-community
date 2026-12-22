@@ -323,7 +323,6 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
                   house_sink_enabled: bool, morning_window_enabled: bool,
                   departure: Optional[datetime], morning_hours: float,
                   forecast_refills_pack: bool,
-                  pacing_horizon_end: Optional[datetime],
                   export_threshold: float = DEFAULT_EXPORT_VALUE_THRESHOLD,
                   export_at: Optional[Callable[[datetime], Any]] = None,
                   peak_hold_enabled: bool = False,
@@ -393,14 +392,10 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
             until=win[0] if win else None,
             reason_code=RC.EXPORT_RELEASED)
 
-    # battery — HELD headroom when a CLOSED window starts before the day's
-    # sun ends (#926). Charge pacing acted on it; since #1529 it is only said.
-    if win and pacing_horizon_end is not None and win[0] < pacing_horizon_end:
-        out["battery"] = SinkVerdict(
-            "battery", HELD, "hold headroom — the meter closes before the day ends",
-            until=win[0])
-    else:
-        out["battery"] = SinkVerdict("battery", OPEN, "fill as the day model says")
+    # battery — always OPEN. (#1529) It was HELD ("hold headroom") when a
+    # CLOSED window started before the day's sun ended (#926); only charge
+    # pacing acted on that, and it is removed, so nothing holds any more.
+    out["battery"] = SinkVerdict("battery", OPEN, "fill as the day model says")
 
     # house — spent on the house in EXPENSIVE hours, kept in CHEAP/NEGATIVE ones (#879)
     # (#970) …and, by its own switch, kept for the peak limit: the house buys

@@ -43,6 +43,10 @@ Issues filed today:
   * ``actions_going_away`` — an automation, script or dashboard of this
     home calls an action the next release removes (#1529). Cleared when
     none does, and at unload.
+  * ``battery_charge_limit_not_put_back`` — the removed charge pacing left
+    its cap on the battery's charge limit and SEM could not put the limit
+    back within an hour (#1529). Cleared when the put-back is taken or the
+    value is seen back.
 
 The legacy log-channel feedback ("the solar_energy_management
 component should handle unavailability gracefully instead of
@@ -252,6 +256,8 @@ _ENTITY_ID_RE = re.compile(
     r"\b(?:sensor|binary_sensor|number|switch|select|button|input_\w+|climate|"
     r"water_heater|light|cover)\.[a-z0-9_]+")
 
+_GOING_AWAY_ANCHOR = "sem-tells-you-before-it-removes-something-you-use"
+
 #: docs-side repair key → TROUBLESHOOTING.md anchor. Pinned by
 #: tests/test_831_repair_next_step.py — every anchor must resolve to a real
 #: heading, the #219 lesson shape.
@@ -344,12 +350,18 @@ _DOCS_ANCHORS = {
     "old_found_loads_removed": "sem-no-longer-uses-old-automatically-found-devices",
     # (#1419) A device SEM knew is a security device and left alone now.
     "security_devices_not_used": "sem-leaves-security-devices-alone",
-    # (#1522) a sensor the home uses goes in the next release
-    "sensors_going_away": "a-sensor-you-use-will-be-removed",
-    "sensors_going_away_more": "a-sensor-you-use-will-be-removed",
-    # (#1529) the same for a feature that is switched on, and for an action
-    "features_going_away": "a-feature-you-use-will-be-removed",
-    "actions_going_away": "an-action-you-use-will-be-removed",
+    # (#1522, #1529) a sensor, a feature or an action the home uses goes in
+    # the next release: one section for the three. The page keeps the three
+    # older anchors, which a Repair raised by an older version links to.
+    "sensors_going_away": _GOING_AWAY_ANCHOR,
+    "sensors_going_away_more": _GOING_AWAY_ANCHOR,
+    "features_going_away": _GOING_AWAY_ANCHOR,
+    "actions_going_away": _GOING_AWAY_ANCHOR,
+    # (#1529) the removed charge pacing's cap could not be put back
+    "battery_charge_limit_not_put_back":
+        "the-batterys-charge-limit-was-not-put-back",
+    "battery_charge_limit_not_put_back_unread":
+        "the-batterys-charge-limit-was-not-put-back",
 }
 
 
@@ -1460,6 +1472,46 @@ def clear_actions_going_away(hass: HomeAssistant) -> None:
         ir.async_delete_issue(hass, DOMAIN, "actions_going_away")
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete actions_going_away failed: %s", e)
+
+
+def raise_battery_charge_limit_not_put_back(
+        hass: HomeAssistant, *, entity_id: str, target_w: float,
+        current_w: Optional[float] = None) -> None:
+    """(#1529) Charge pacing is removed and its cap is still on the
+    battery's charge limit: SEM could not put the limit back within an hour
+    (``retired_charge_cap.py``). Names the entity to set by hand, the value
+    SEM tries to set, and the last known value when there is one.
+    Non-persistent: after a start the hour runs again."""
+    tr_key = "battery_charge_limit_not_put_back"
+    placeholders = {"entity": str(entity_id), "target": f"{float(target_w):.0f}"}
+    if current_w is None:
+        tr_key = "battery_charge_limit_not_put_back_unread"
+    else:
+        placeholders["current"] = f"{float(current_w):.0f}"
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="battery_charge_limit_not_put_back",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=tr_key,
+            learn_more_url=next_step_url("docs", tr_key, **_versions(hass)),
+            translation_placeholders=placeholders,
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug(
+            "issue_registry.create battery_charge_limit_not_put_back failed: %s", e)
+
+
+def clear_battery_charge_limit_not_put_back(hass: HomeAssistant) -> None:
+    """(#1529) The limit is back, or no cap was left."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "battery_charge_limit_not_put_back")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug(
+            "issue_registry.delete battery_charge_limit_not_put_back failed: %s", e)
 
 
 def raise_no_forecast_integration(hass: HomeAssistant) -> None:

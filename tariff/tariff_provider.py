@@ -359,13 +359,11 @@ class TariffData:
     classifier_path: str = "unknown"
 
     # (#1077) The value layer. ``current_export_rate`` above is the export
-    # VALUE (net of the per-kWh fee); these say how it was made.
-    current_export_spot_rate: Optional[float] = None
+    # VALUE (net of the per-kWh fee); these say where the fee stands. Read
+    # by the diagnose action.
     feed_in_fee_rate: float = 0.0
-    feed_in_fixed_monthly: float = 0.0
     export_ytd_kwh: float = 0.0
     next_fee_tier_kwh: Optional[float] = None
-    value_layer_on: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -451,8 +449,8 @@ class TariffProvider(ABC):
 
     def get_current_spot_export_rate(self) -> float:
         """(#1077) The export price before the feed-in fee — what
-        ``get_current_export_rate`` returned before the value layer. Only
-        the books need it (gross export value next to the fees)."""
+        ``get_current_export_rate`` returned before the value layer. The
+        dynamic provider reads its feed-in entity here."""
         return self.get_current_export_rate()
 
     def feed_in_fee_rate(self) -> float:
@@ -461,17 +459,10 @@ class TariffProvider(ABC):
 
     def _value_fields(self, data: "TariffData") -> "TariffData":
         """(#1077) The value layer's own numbers on the tariff snapshot."""
-        try:
-            data.current_export_spot_rate = float(
-                self.get_current_spot_export_rate())
-        except (TypeError, ValueError):
-            data.current_export_spot_rate = data.current_export_rate
         data.feed_in_fee_rate = self.feed_in_fee_rate()
-        data.feed_in_fixed_monthly = self.value_settings.fixed_monthly_fee()
         data.export_ytd_kwh = float(self.export_ytd_kwh or 0.0)
         data.next_fee_tier_kwh = self.value_settings.next_tier_kwh(
             data.export_ytd_kwh)
-        data.value_layer_on = self.value_settings.configured
         return data
 
     #: (#1487) True when the import price is one typed number all day and

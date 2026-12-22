@@ -209,8 +209,9 @@ def test_what_the_removed_actions_shared_with_others_stays():
     assert not hasattr(ledger_backfill, "run_backfill")
     assert callable(night_backfill.run_backfill)
     setup = _read("__init__.py")
-    assert 'has_service(DOMAIN, "generate_dashboard")' in setup
-    assert 'has_service(DOMAIN, "register_surplus_device")' in setup
+    # each asks for all of its block (tests/test_1529_action_blocks.py)
+    assert "_all_registered(hass, _SERVICE_BLOCK_ACTIONS)" in setup
+    assert "_all_registered(hass, _PHASE_BLOCK_ACTIONS)" in setup
     described = yaml.safe_load(_read("services.yaml"))
     assert "backfill_battery_nights" in described
 

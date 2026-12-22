@@ -7,10 +7,12 @@ is different on each side once net metering ends (the Netherlands, 1 Jan
 * bought:  ``(spot + markup + energy_tax) × (1 + VAT) + surcharge``
 * sold:    ``spot_export − feed_in_fee``
 
-The feed-in fee comes in three shapes: ``per_kwh`` (a price per kWh),
-``tiered`` (the price per kWh steps up with the kWh exported this year)
-and ``fixed_monthly`` (a fixed sum per month — it costs the same whatever
-SEM does, so for decisions its marginal price is 0; it is only counted).
+The feed-in fee comes in two shapes: ``per_kwh`` (a price per kWh) and
+``tiered`` (the price per kWh steps up with the kWh exported this year).
+(#1529) A third, ``fixed_monthly``, is gone: a fixed sum per month costs
+the same whatever SEM does, so it never moved a decision, and the money
+sensors that counted it are removed. A saved ``fixed_monthly`` reads as no
+fee.
 
 Every field defaults to 0 / off, and with every field at 0 both values are
 the price SEM used before, to the last bit — the short-circuits below
@@ -63,8 +65,7 @@ PRICE_BASES: Tuple[str, ...] = (BASIS_ALL_IN, BASIS_SPOT_INCL_VAT, BASIS_SPOT)
 FEE_NONE = "none"
 FEE_PER_KWH = "per_kwh"
 FEE_TIERED = "tiered"
-FEE_FIXED_MONTHLY = "fixed_monthly"
-FEE_MODELS: Tuple[str, ...] = (FEE_NONE, FEE_PER_KWH, FEE_TIERED, FEE_FIXED_MONTHLY)
+FEE_MODELS: Tuple[str, ...] = (FEE_NONE, FEE_PER_KWH, FEE_TIERED)
 
 PRESET_NONE = "none"
 PRESET_NL_2027 = "nl_2027"
@@ -181,17 +182,10 @@ class ValueSettings:
                     or (self.basis == BASIS_SPOT and self.vat_percent))
 
     @property
-    def configured(self) -> bool:
-        """Any value field set — the capability that makes the value
-        sensors exist (#1077)."""
-        return bool(self.markup or self.energy_tax or self.vat_percent
-                    or self.fee_model != FEE_NONE)
-
-    @property
     def changes_export(self) -> bool:
         """(#1090) Can the export VALUE differ from the spot export? Only a
-        per-kWh or tiered feed-in fee does; a fixed monthly fee and every
-        import field leave each exported kWh worth what the meter pays."""
+        feed-in fee does; every import field leaves each exported kWh worth
+        what the meter pays."""
         return self.fee_model in (FEE_PER_KWH, FEE_TIERED)
 
     def import_value(self, spot: float, surcharge: float = 0.0) -> float:
@@ -206,11 +200,7 @@ class ValueSettings:
         return (spot + self.markup + self.energy_tax) * vat + surcharge
 
     def fee_rate(self, exported_this_year_kwh: float = 0.0) -> float:
-        """The feed-in fee on the NEXT exported kWh (the marginal fee).
-
-        ``fixed_monthly`` is 0 here: the month costs the same whatever SEM
-        does, so it must not tip a single decision.
-        """
+        """The feed-in fee on the NEXT exported kWh (the marginal fee)."""
         if self.fee_model == FEE_PER_KWH:
             return self.fee
         if self.fee_model == FEE_TIERED:
@@ -231,9 +221,6 @@ class ValueSettings:
             return spot_export
         return spot_export - fee
 
-    def fixed_monthly_fee(self) -> float:
-        return self.fee if self.fee_model == FEE_FIXED_MONTHLY else 0.0
-
     def next_tier_kwh(self, exported_this_year_kwh: float) -> Optional[float]:
         """Where the next, higher fee starts, in kWh exported this year —
         None when there is no next tier (or no tiered fee)."""
@@ -248,15 +235,20 @@ class ValueSettings:
 NO_VALUE = ValueSettings()
 
 
+def known_fee_model(value: Any) -> str:
+    """A saved fee model as one SEM knows. Anything else is no fee, and so
+    is the removed ``fixed_monthly`` (#1529)."""
+    model = str(value or FEE_NONE)
+    return model if model in FEE_MODELS else FEE_NONE
+
+
 def settings_from_config(config: Mapping[str, Any] | None) -> ValueSettings:
     """Build the settings from the options; anything unreadable is off."""
     cfg = config or {}
     basis = str(cfg.get(CONF_IMPORT_PRICE_BASIS) or BASIS_ALL_IN)
     if basis not in PRICE_BASES:
         basis = BASIS_ALL_IN
-    model = str(cfg.get(CONF_FEED_IN_FEE_MODEL) or FEE_NONE)
-    if model not in FEE_MODELS:
-        model = FEE_NONE
+    model = known_fee_model(cfg.get(CONF_FEED_IN_FEE_MODEL))
     vat = _amount(cfg.get(CONF_IMPORT_VAT_PERCENT))
     return ValueSettings(
         basis=basis,

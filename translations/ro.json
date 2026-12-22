@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM completează din rețea peste noapte ca mașina să aibă cel puțin atât dimineața. Este un prag minim, nu o limită — soarele poate adăuga mai mult. 0 = nu folosi niciodată rețeaua.",
           "observer_mode": "Când este ACTIV, SEM monitorizează totul, dar nu trimite niciodată comenzi către hardware.",
           "minimum_solar_power": "Puterea solară minimă de surplus (W) necesară înainte ca SEM să înceapă încărcarea solară a VE.",
-          "export_limit_entity": "Entitatea limitei de export a invertorului (autodetectată pentru Huawei, GoodWe, SolaX, Victron și altele dacă e goală)."
+          "export_limit_entity": "Entitatea limitei de export a invertorului. Garda de export scrie în ea, deci alegeți o entitate number. SEM nu alege una pentru dvs."
         }
       },
       "settings_tariff": {
@@ -340,8 +340,8 @@
           "import_markup": "Cât adaugă furnizorul pe kWh cumpărat, fără TVA.",
           "import_energy_tax": "Acciza pe kWh cumpărat, fără TVA.",
           "import_vat_percent": "TVA pe kWh cumpărat, în procente.",
-          "feed_in_fee_model": "Cât cere furnizorul pentru energia injectată în rețea: pe kWh, pe praguri după kWh din acest an, sau o sumă fixă pe lună.",
-          "feed_in_fee": "Pe kWh: taxa pe kWh. Fix pe lună: suma pe lună.",
+          "feed_in_fee_model": "Cât cere furnizorul pentru energia injectată în rețea: pe kWh, sau pe praguri după kWh din acest an.",
+          "feed_in_fee": "Pe kWh: taxa pe kWh.",
           "feed_in_fee_tiers": "Doar pentru praguri. kWh injectați anul acesta : taxă pe kWh, de exemplu 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Dacă un kWh vândut valorează mai puțin, SEM oprește exportul: bateria și consumatorii iau întâi soarele. 0 = doar sub zero. Necesită comutatorul Gardă de export."
         }
@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Acțiuni pe care le folosești vor fi eliminate",
       "description": "Aceste acțiuni SEM vor fi eliminate în SEM {version}. Încă le apelezi într-o automatizare, un script sau un panou:\n\n{uses}\n\nDacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Limita de încărcare a bateriei nu a fost restabilită",
+      "description": "SEM nu mai încetinește încărcarea bateriei. Această funcție coborâse limita de încărcare **{entity}**, iar SEM nu a putut-o restabili: entitatea nu poate fi citită sau nu a acceptat valoarea. Ultima valoare cunoscută este {current} W. Setați-o manual la {target} W sau la valoarea dorită. SEM încearcă în continuare. Dispare când limita este restabilită."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Limita de încărcare a bateriei nu a fost restabilită",
+      "description": "SEM nu mai încetinește încărcarea bateriei. Această funcție coborâse limita de încărcare **{entity}**, iar SEM nu a putut-o restabili: entitatea nu poate fi citită sau nu a acceptat valoarea. Setați-o manual la {target} W sau la valoarea dorită. SEM încearcă în continuare. Dispare când limita este restabilită."
     }
   },
   "selector": {
@@ -2210,8 +2218,7 @@
       "options": {
         "none": "Niciuna",
         "per_kwh": "Pe kWh",
-        "tiered": "Praguri după kWh pe an",
-        "fixed_monthly": "Fix pe lună"
+        "tiered": "Praguri după kWh pe an"
       }
     },
     "setup_grid_answer": {
