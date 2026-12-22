@@ -1925,6 +1925,21 @@
     },
     "energy_setup_not_possible": {
       "message": "Ezek az elemek nem adhatók hozzá: {ids}. Az érzékelőjük egy számban méri mindkét irányt. A Home Assistantnak irányonként egy kWh-számláló kell."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Egyik SEM-bejegyzésnek sem {entry_id} az azonosítója."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "A Home Assistant energiabeállításai nem mennek át a saját ellenőrzésén: {error}. Semmi sem változott. Nyisd meg az energiabeállításokat, javítsd ki azt a bejegyzést, és mentsd el."
+    },
+    "energy_setup_changed": {
+      "message": "Az energiabeállítások megváltoztak az ellenőrzés óta. Semmi sem lett kiírva. Futtasd újra az ellenőrzést. Létrehozott számlálók: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "A(z) {sensor} kWh-számlálóját nem sikerült létrehozni: {error}. Semmi sem lett kiírva. Létrehozott számlálók: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "A Home Assistant nem fogadta el az új bejegyzéseket: {error}. Semmi sem lett kiírva. Létrehozott számlálók: {helpers}"
     }
   },
   "issues": {

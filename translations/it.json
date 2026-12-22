@@ -1925,6 +1925,21 @@
     },
     "energy_setup_not_possible": {
       "message": "Questi elementi non possono essere aggiunti: {ids}. Il loro sensore misura le due direzioni in un solo numero. Home Assistant richiede un contatore kWh per direzione."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Nessuna voce SEM ha l'id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Le impostazioni Energia di Home Assistant non superano il suo stesso controllo: {error}. Nulla è stato modificato. Apri le impostazioni Energia, correggi quella voce e salva."
+    },
+    "energy_setup_changed": {
+      "message": "Le impostazioni Energia sono cambiate dopo il controllo. Nulla è stato scritto. Esegui di nuovo il controllo. Contatori creati: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Non è stato possibile creare il contatore kWh per {sensor}: {error}. Nulla è stato scritto. Contatori creati: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant non ha accettato le nuove voci: {error}. Nulla è stato scritto. Contatori creati: {helpers}"
     }
   },
   "issues": {

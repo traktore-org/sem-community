@@ -8107,9 +8107,9 @@ async def _async_register_phase_services(
     )
 
     async def async_energy_setup(call):
-        """(#1526) ``check`` lists what SEM found that Home Assistant's
-        Energy settings do not hold; ``apply`` adds the named items. Only
-        adds, and only what the caller names."""
+        """(#1526) ``check`` lists what the user set in SEM that Home
+        Assistant's Energy settings do not hold; ``apply`` adds the named
+        items. Only adds, and only what the caller names. For admins."""
         from .energy_setup import async_handle_energy_setup
         return await async_handle_energy_setup(hass, call)
 

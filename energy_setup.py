@@ -1,8 +1,8 @@
-"""(#1526) Add what SEM found to Home Assistant's Energy settings.
+"""(#1526) Add what the user set in SEM to Home Assistant's Energy settings.
 
-Home Assistant measures, SEM decides. SEM already finds the solar, grid and
-battery sensors, its chargers and its loads. This module compares that with
-Home Assistant's Energy settings and offers to add what is missing there.
+Home Assistant measures, SEM decides. This module compares the sensors the
+user picked in SEM with Home Assistant's Energy settings and offers to add
+what is missing there.
 
 Two doors:
 
@@ -14,26 +14,41 @@ Rules:
 * Only add. An entry the user made is never changed or removed, and a field
   that holds a value is never written over.
 * Never a second solar, grid or battery entry beside one that exists.
+* Only picks. A sensor is offered when the user picked it in SEM, or when
+  it is a counter SEM saved from the Energy settings. A sensor SEM found by
+  a name or by a device is a guess and is not offered: once in the Energy
+  settings, SEM would read it back as the user's own choice.
+* A sensor an entry already holds, in any field, is never offered again,
+  and no sensor is offered to two entries.
+* A field is added to a battery only when the Energy settings hold one
+  battery and SEM reads one: with two, SEM's one pick cannot say whose it is.
+* The battery size SEM starts every home with (the default) is no pick. A
+  new battery entry never carries a size; a size is always its own item.
 * A power sensor is written only where its direction is certain: solar, a
-  device, or a grid read as an import and an export sensor. A sensor that
-  reads both directions in one number is left out.
+  device, or a grid read as an import and an export sensor.
 * A source with only a power sensor gets its kWh counter from Home
-  Assistant's own Integral helper. A sensor that reads both directions
-  cannot be counted that way and is reported as ``not_possible``.
+  Assistant's own Integral helper: one per sensor, used again when it
+  exists. A sensor that reads both directions in one number cannot be
+  counted that way and is reported as ``not_possible``.
+* Everything is checked before a helper is made, and written in one update.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers import entity_registry as er
 
-from .consts.core import DOMAIN
+from .consts.core import DEFAULT_BATTERY_CAPACITY_KWH, DOMAIN
 from .coordinator.units import is_power_unit
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,20 +63,24 @@ DEVICE_KIND = "device"
 
 _SOURCES = "energy_sources"
 _DEVICES = "device_consumption"
+_DEVICE_LISTS = (_DEVICES, "device_consumption_water", "device_consumption_gas")
 
 _COUNTER_STATE_CLASSES = ("total", "total_increasing")
 _COUNTER_UNITS = ("Wh", "kWh", "MWh")
 
-#: Home Assistant's Integral helper, and the settings that make a kWh
-#: counter from a watt sensor.
+#: Home Assistant's Integral helper, and the settings that make an energy
+#: counter from a power sensor.
 _HELPER_DOMAIN = "integration"
 _HELPER_SETTINGS: Dict[str, Any] = {
     "method": "left",
     "round": 3,
-    "unit_prefix": "k",
     "unit_time": "h",
     "max_sub_interval": {"hours": 0, "minutes": 1, "seconds": 0},
 }
+#: a new helper's sensor is looked for 20 times, this far apart
+_SENSOR_WAIT_S = 0.1
+#: stands for a counter that is not made yet, while the rest is checked
+_PENDING = "sensor.sem_energy_setup_counter_to_make_{n}"
 
 # Names and reasons a user reads. English for now; translated later.
 HELPER_NAMES = {
@@ -76,16 +95,27 @@ REASON_NO_SOURCE = {
     "grid": "Home Assistant has no grid source yet.",
     "battery": "Home Assistant has no battery yet.",
 }
-REASON_NEEDS_COUNTER = (
-    "Home Assistant needs a kWh counter. SEM only knows the power sensor "
-    "{sensor}, so a counter is made from it.")
+FROM_SAVED = "{sensor} is the counter SEM saved at its setup."
+FROM_HELPER = ("{counter} is the counter Home Assistant's Integral helper "
+               "makes from {sensor}, a sensor you picked in SEM.")
+FROM_PICK_COUNTED = (
+    "Home Assistant needs a kWh counter. You picked the power sensor "
+    "{sensor} in SEM; a counter is made from it.")
 REASON_NOT_POSSIBLE = (
-    "{sensor} reads both directions in one number. Home Assistant needs one "
-    "kWh counter for each direction.")
-REASON_BATTERY_SOC = "The battery in Home Assistant has no charge level sensor."
-REASON_BATTERY_CAPACITY = "The battery in Home Assistant has no size."
-REASON_POWER_SENSOR = "This entry in Home Assistant has no power sensor."
-REASON_DEVICE = "{name} is not in Home Assistant's device list."
+    "SEM reads {sensor}. It gives both directions in one number, and Home "
+    "Assistant needs one kWh counter for each direction.")
+REASON_BATTERY_SOC = (
+    "The battery in Home Assistant has no charge level sensor. {sensor} is "
+    "the one you picked in SEM.")
+REASON_BATTERY_CAPACITY = (
+    "The battery in Home Assistant has no size. {size} kWh is the size set "
+    "in SEM.")
+REASON_POWER_SENSOR = (
+    "This entry in Home Assistant has no power sensor. {sensor} is the one "
+    "you picked in SEM.")
+REASON_DEVICE = (
+    "{name} is not in Home Assistant's device list. Its sensors are the "
+    "ones you set for it in SEM.")
 
 _LOCK_KEY = f"{DOMAIN}_energy_setup_lock"
 
@@ -101,7 +131,7 @@ class Counter:
 
 @dataclass(frozen=True)
 class Gap:
-    """One thing SEM knows that the Energy settings do not hold."""
+    """One thing the user set in SEM that the Energy settings do not hold."""
 
     id: str
     kind: str
@@ -134,7 +164,7 @@ class Gap:
 
 
 class _Stale(Exception):
-    """The Energy settings changed between the check and the write."""
+    """The Energy settings no longer fit a gap."""
 
     def __init__(self, gap_id: str) -> None:
         super().__init__(gap_id)
@@ -204,19 +234,33 @@ def _exists(hass: HomeAssistant, entity_id: Any) -> bool:
     return entry is not None and entry.platform != DOMAIN
 
 
-def _helper_counter(hass: HomeAssistant, sensor: str) -> Optional[str]:
-    """The kWh counter an Integral helper already makes from ``sensor``."""
+def _helper_of(hass: HomeAssistant, sensor: Any) -> Tuple[Any, Optional[str]]:
+    """The Integral helper that counts ``sensor`` in hours, and its sensor.
+
+    Found by the source in the helper's own settings, whatever its sensor
+    reads right now: a helper whose source sleeps is still that helper.
+    ``(None, None)`` when there is none; the sensor is None while the
+    helper has not made it yet."""
+    if not isinstance(sensor, str) or not sensor:
+        return None, None
     registry = er.async_get(hass)
+    first = None
     for helper in hass.config_entries.async_entries(_HELPER_DOMAIN):
-        if (helper.options or {}).get("source") != sensor:
+        options = helper.options or {}
+        if options.get("source") != sensor or options.get("unit_time") != "h":
             continue
         for ent in er.async_entries_for_config_entry(registry, helper.entry_id):
-            if ent.domain == "sensor" and _is_counter(hass, ent.entity_id):
-                return ent.entity_id
-    return None
+            if ent.domain == "sensor":
+                return helper, ent.entity_id
+        first = first or helper
+    return first, None
 
 
-# ───────────────────────── what SEM knows ─────────────────────────
+def _helper_counter(hass: HomeAssistant, sensor: Any) -> Optional[str]:
+    return _helper_of(hass, sensor)[1]
+
+
+# ───────────────────────── what the user set in SEM ─────────────────────────
 
 @dataclass(frozen=True)
 class _Battery:
@@ -225,8 +269,6 @@ class _Battery:
     discharge: Optional[str] = None
     soc: Optional[str] = None
     capacity: Optional[float] = None
-    #: from the entry's own settings (one for the home), not one battery's
-    whole_home: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,40 +280,56 @@ class _Device:
 
 @dataclass
 class Known:
-    """What SEM reads, by kind. Entity ids only; nothing checked yet."""
+    """What the user set in SEM, by kind. Entity ids only; nothing checked."""
 
     solar_power: Optional[str] = None
     solar_energy: Optional[str] = None
-    #: power sensor → the counter of the solar source SEM found it for
-    solar_found: Dict[str, str] = field(default_factory=dict)
     grid_power: Optional[str] = None            # both directions in one
     grid_import_power: Optional[str] = None     # the two-sensor pair
     grid_export_power: Optional[str] = None
     grid_import_energy: Optional[str] = None
     grid_export_energy: Optional[str] = None
-    batteries: List[_Battery] = field(default_factory=list)
+    battery: Optional[_Battery] = None
+    #: how many batteries SEM reads; a field is added only with one
+    battery_count: int = 0
     devices: List[_Device] = field(default_factory=list)
 
 
-def _positive(value: Any) -> Optional[float]:
+def _picked_size(value: Any) -> Optional[float]:
+    """A battery size the user set. The size every home starts with is no
+    pick: it cannot be told from one nobody typed."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if value > 0 else None
+    if value <= 0 or float(value) == float(DEFAULT_BATTERY_CAPACITY_KWH):
+        return None
+    return float(value)
+
+
+def _batteries_read(ed: Any) -> int:
+    """How many batteries SEM reads from the Energy settings."""
+    if ed is None:
+        return 0
+    try:
+        from .ha_energy_reader import battery_units
+        return len(battery_units(ed))
+    except Exception:  # noqa: BLE001 — not known is "not one"
+        return 99
 
 
 def collect_known(entry: Any) -> Known:
-    """Read SEM's picks from its config entry and its running coordinator."""
+    """The user's picks: SEM's config entry, and the loads registered by hand.
+
+    Left out on purpose, because they are found, not picked:
+    ``solar_power_sensor`` / ``battery_power_sensor`` as a power sensor to
+    write (the setup may save one it found by name), the reader's charge
+    level per battery, a power sensor found for a counter, a charger role
+    the crawler found, and the heat pump and hot water sensors."""
     cfg: Dict[str, Any] = {**(getattr(entry, "data", None) or {}),
                            **(getattr(entry, "options", None) or {})}
     coordinator = getattr(entry, "runtime_data", None)
-    live = getattr(coordinator, "config", None)
-    live = live if isinstance(live, dict) else {}
-    ed = getattr(coordinator, "_energy_dashboard_config", None)
-    reader = getattr(coordinator, "_sensor_reader", None)
 
     known = Known(
-        solar_power=_entity(cfg.get("solar_production_sensor"))
-        or _entity(cfg.get("solar_power_sensor")),
+        solar_power=_entity(cfg.get("solar_production_sensor")),
         solar_energy=_entity(cfg.get("solar_energy_sensor")),
         grid_power=_entity(cfg.get("grid_power_sensor")),
         grid_import_power=_entity(cfg.get("grid_import_power_entity")),
@@ -280,78 +338,83 @@ def collect_known(entry: Any) -> Known:
         grid_export_energy=_entity(cfg.get("grid_export_energy_sensor")),
     )
 
-    # Power sensors SEM found for a solar source that had only a counter.
-    found = getattr(ed, "derived_units", None)
-    solar_counters = getattr(ed, "solar_energy_list", None)
-    if isinstance(found, dict) and isinstance(solar_counters, (list, tuple)):
-        for power, counter in found.items():
-            if _entity(power) and counter in solar_counters:
-                known.solar_found[power] = counter
-
-    home = _Battery(
+    battery = _Battery(
+        # read for the match and for "not possible" only, never written
         power=_entity(cfg.get("battery_power_sensor")),
         charge=_entity(cfg.get("battery_charge_energy_sensor")),
         discharge=_entity(cfg.get("battery_discharge_energy_sensor")),
         soc=_entity(cfg.get("battery_soc_sensor")),
-        capacity=_positive(cfg.get("battery_capacity_kwh")),
-        whole_home=True,
+        capacity=_picked_size(cfg.get("battery_capacity_kwh")),
     )
-    if home.power or home.charge or home.discharge:
-        known.batteries.append(home)
-    # Each battery's charge level sensor as the reader found it.
-    by_power = getattr(reader, "_soc_entity_by_power", None)
-    unit_counters = getattr(ed, "battery_unit_counters", None)
-    unit_counters = unit_counters if isinstance(unit_counters, dict) else {}
-    if isinstance(by_power, dict):
-        for power, soc in by_power.items():
-            if not (_entity(power) and _entity(soc)):
-                continue
-            pair = unit_counters.get(power)
-            charge, discharge = (pair if isinstance(pair, (list, tuple))
-                                 and len(pair) == 2 else (None, None))
-            known.batteries.append(_Battery(
-                power=power, charge=_entity(charge),
-                discharge=_entity(discharge), soc=soc))
+    if battery.power or battery.charge or battery.discharge:
+        known.battery = battery
+    known.battery_count = max(
+        1 if known.battery else 0,
+        _batteries_read(getattr(coordinator, "_energy_dashboard_config", None)))
 
-    chargers = live.get("ev_chargers")
-    if not isinstance(chargers, list):
-        chargers = cfg.get("ev_chargers")
-    chargers = [c for c in chargers if isinstance(c, dict)] \
-        if isinstance(chargers, list) else []
-    for charger in chargers:
-        name = charger.get("name") or charger.get("id") or "Charger"
-        power = _entity(charger.get("ev_charging_power_sensor"))
-        energy = _entity(charger.get("ev_total_energy_sensor"))
-        if len(chargers) == 1:
-            # an older entry holds its one charger's sensors at the top
-            power = power or _entity(cfg.get("ev_charging_power_sensor"))
-            energy = energy or _entity(cfg.get("ev_total_energy_sensor"))
-        known.devices.append(_Device(name=str(name), power=power, energy=energy))
-
-    rows: Any = None
-    registry = getattr(coordinator, "_device_registry", None)
-    try:
-        if registry is not None:
-            rows = registry.get_devices_for_sensor()
-    except Exception as err:  # noqa: BLE001 — a check never breaks on a load
-        _LOGGER.debug("energy setup: the load list could not be read: %s", err)
-    for did, row in rows.items() if isinstance(rows, dict) else []:
-        if not isinstance(row, dict):
+    # A charger: only the roles the user set by hand (a charger with no
+    # device has all of its roles set that way).
+    refs = cfg.get("ev_charger_refs")
+    for ref in refs if isinstance(refs, list) else []:
+        if not isinstance(ref, dict):
             continue
-        if row.get("is_ev") or row.get("device_type") in ("ev_charger", "battery"):
-            continue
-        # only a load SEM drives
-        if row.get("has_control_handle") is not True or row.get("user_hands_off"):
-            continue
-        name = row.get("name")
+        picks = ref.get("overrides")
+        picks = picks if isinstance(picks, dict) else {}
+        off = set(ref.get("cleared") or ()) | set(ref.get("held") or ())
+        settings = ref.get("settings")
+        name = (settings.get("name") if isinstance(settings, dict) else None) \
+            or ref.get("id") or "Charger"
         known.devices.append(_Device(
-            name=str(name) if isinstance(name, str) and name else str(did),
-            power=_entity(row.get("power_entity")),
-            energy=_entity(row.get("energy_sensor"))))
+            name=str(name),
+            power=None if "ev_charging_power_sensor" in off
+            else _entity(picks.get("ev_charging_power_sensor")),
+            energy=None if "ev_total_energy_sensor" in off
+            else _entity(picks.get("ev_total_energy_sensor"))))
+
+    # A load the user registered, with the sensors named in that call.
+    registry = getattr(coordinator, "_device_registry", None)
+    specs = getattr(registry, "_service_registrations", None)
+    for did, spec in specs.items() if isinstance(specs, dict) else []:
+        if not isinstance(spec, dict):
+            continue
+        try:
+            mode = registry.control_mode_for(did)
+            name = registry.name_for(did, spec.get("name") or did)
+        except Exception:  # noqa: BLE001 — a check never breaks on a load
+            mode, name = spec.get("control_mode"), spec.get("name") or did
+        if mode == "off":
+            continue          # watched only: SEM does not drive it
+        known.devices.append(_Device(
+            name=str(name),
+            power=_entity(spec.get("power_entity_id")),
+            energy=_entity(spec.get("energy_entity_id"))))
     return known
 
 
 # ───────────────────────── the gaps ─────────────────────────
+
+def _strings(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
+
+
+def held_sensors(prefs: Optional[Dict[str, Any]]) -> Set[str]:
+    """Every sensor some entry of the Energy settings holds, in any field."""
+    prefs = prefs if isinstance(prefs, dict) else {}
+    return {s for name in (_SOURCES, *_DEVICE_LISTS)
+            for s in _strings(prefs.get(name) or []) if _entity(s)}
+
+
+def _sensors_of(gap: Gap) -> Set[str]:
+    found = {s for s in _strings(gap.writes) if _entity(s)}
+    return found | {c.sensor for c in gap.counters}
+
 
 def _of_type(sources: Iterable[Any], kind: str) -> List[Dict[str, Any]]:
     return [s for s in sources if isinstance(s, dict) and s.get("type") == kind]
@@ -371,10 +434,23 @@ def _empty_grid() -> Dict[str, Any]:
     }
 
 
-def _solar_gap(hass: HomeAssistant, known: Known) -> Optional[Gap]:
-    power = known.solar_power if _is_power(hass, known.solar_power) else None
-    counter = (known.solar_energy if _is_counter(hass, known.solar_energy)
-               else power and _helper_counter(hass, power))
+def _counter_for(hass: HomeAssistant, saved: Any, power: Optional[str],
+                 held: Set[str]) -> Tuple[Optional[str], Optional[str]]:
+    """The counter for a source and where it comes from: the one SEM saved,
+    else the Integral helper that counts ``power`` already."""
+    if _is_counter(hass, saved) and saved not in held:
+        return saved, FROM_SAVED.format(sensor=saved)
+    made = _helper_counter(hass, power) if power else None
+    if made and made not in held:
+        return made, FROM_HELPER.format(counter=made, sensor=power)
+    return None, None
+
+
+def _solar_gap(hass: HomeAssistant, known: Known, held: Set[str]) -> Optional[Gap]:
+    power = known.solar_power
+    if not _is_power(hass, power) or power in held:
+        power = None
+    counter, origin = _counter_for(hass, known.solar_energy, power, held)
     writes: Dict[str, Any] = {"type": "solar"}
     if counter:
         writes["stat_energy_from"] = counter
@@ -383,42 +459,41 @@ def _solar_gap(hass: HomeAssistant, known: Known) -> Optional[Gap]:
     writes["config_entry_solar_forecast"] = None
     if counter:
         return Gap(id=f"solar:{counter}", kind="solar", status=READY,
-                   reason=REASON_NO_SOURCE["solar"], writes=writes)
+                   reason=f"{REASON_NO_SOURCE['solar']} {origin}", writes=writes)
     if power:
         return Gap(
             id=f"solar:{power}", kind="solar", status=NEEDS_COUNTER,
-            reason=REASON_NEEDS_COUNTER.format(sensor=power), writes=writes,
+            reason=FROM_PICK_COUNTED.format(sensor=power), writes=writes,
             counters=(Counter("stat_energy_from", power, HELPER_NAMES["solar"]),))
     return None
 
 
-def _grid_pair(hass: HomeAssistant, known: Known) -> Optional[Tuple[str, str]]:
-    """The import and export power sensors, when SEM reads the grid as two."""
-    if (_is_power(hass, known.grid_import_power)
-            and _is_power(hass, known.grid_export_power)
-            and known.grid_import_power != known.grid_export_power):
-        return known.grid_import_power, known.grid_export_power  # type: ignore[return-value]
+def _grid_pair(hass: HomeAssistant, known: Known,
+               held: Set[str]) -> Optional[Tuple[str, str]]:
+    """The import and export power sensors, when the user picked two."""
+    imp, exp = known.grid_import_power, known.grid_export_power
+    if (_is_power(hass, imp) and _is_power(hass, exp) and imp != exp
+            and imp not in held and exp not in held):
+        return imp, exp  # type: ignore[return-value]
     return None
 
 
-def _grid_gap(hass: HomeAssistant, known: Known) -> Optional[Gap]:
-    pair = _grid_pair(hass, known)
+def _grid_gap(hass: HomeAssistant, known: Known, held: Set[str]) -> Optional[Gap]:
+    pair = _grid_pair(hass, known, held)
     writes = _empty_grid()
     if pair:
         writes["power_config"] = {"stat_rate_from": pair[0], "stat_rate_to": pair[1]}
     counters: List[Counter] = []
-    imp = known.grid_import_energy if _is_counter(hass, known.grid_import_energy) else None
-    exp = known.grid_export_energy if _is_counter(hass, known.grid_export_energy) else None
+    imp, origin = _counter_for(
+        hass, known.grid_import_energy, pair[0] if pair else None, held)
+    exp, _ = _counter_for(
+        hass, known.grid_export_energy, pair[1] if pair else None, held)
     if imp is None and pair:
-        imp = _helper_counter(hass, pair[0])
-        if imp is None:
-            counters.append(Counter("stat_energy_from", pair[0],
-                                    HELPER_NAMES["grid_import"]))
+        counters.append(Counter("stat_energy_from", pair[0],
+                                HELPER_NAMES["grid_import"]))
     if exp is None and pair:
-        exp = _helper_counter(hass, pair[1])
-        if exp is None:
-            counters.append(Counter("stat_energy_to", pair[1],
-                                    HELPER_NAMES["grid_export"]))
+        counters.append(Counter("stat_energy_to", pair[1],
+                                HELPER_NAMES["grid_export"]))
     if imp:
         writes["stat_energy_from"] = imp
     if exp and exp != imp:
@@ -428,11 +503,11 @@ def _grid_gap(hass: HomeAssistant, known: Known) -> Optional[Gap]:
         if counters:
             return Gap(
                 id=f"grid:{anchor}", kind="grid", status=NEEDS_COUNTER,
-                reason=REASON_NEEDS_COUNTER.format(
+                reason=FROM_PICK_COUNTED.format(
                     sensor=" and ".join(c.sensor for c in counters)),
                 writes=writes, counters=tuple(counters))
         return Gap(id=f"grid:{anchor}", kind="grid", status=READY,
-                   reason=REASON_NO_SOURCE["grid"], writes=writes)
+                   reason=f"{REASON_NO_SOURCE['grid']} {origin}", writes=writes)
     if _is_power(hass, known.grid_power):
         return Gap(
             id=f"grid:{known.grid_power}", kind="grid", status=NOT_POSSIBLE,
@@ -441,23 +516,27 @@ def _grid_gap(hass: HomeAssistant, known: Known) -> Optional[Gap]:
     return None
 
 
-def _battery_gap(hass: HomeAssistant, known: Known) -> Optional[Gap]:
-    home = next((b for b in known.batteries if b.whole_home), None)
+def _battery_gap(hass: HomeAssistant, known: Known, held: Set[str]) -> Optional[Gap]:
+    home = known.battery
     if home is None:
         return None
     if (_is_counter(hass, home.charge) and _is_counter(hass, home.discharge)
-            and home.charge != home.discharge):
+            and home.charge != home.discharge
+            and home.charge not in held and home.discharge not in held):
+        # no size here: a size is its own item, and never the default
         writes: Dict[str, Any] = {
             "type": "battery",
             "stat_energy_from": home.discharge,
             "stat_energy_to": home.charge,
         }
-        if _exists(hass, home.soc):
+        if _exists(hass, home.soc) and home.soc not in held:
             writes["stat_soc"] = home.soc
-        if home.capacity:
-            writes["capacity"] = home.capacity
-        return Gap(id=f"battery:{home.discharge}", kind="battery", status=READY,
-                   reason=REASON_NO_SOURCE["battery"], writes=writes)
+        return Gap(
+            id=f"battery:{home.discharge}", kind="battery", status=READY,
+            reason=(f"{REASON_NO_SOURCE['battery']} "
+                    f"{home.charge} and {home.discharge} are the counters "
+                    "SEM saved at its setup."),
+            writes=writes)
     if _is_power(hass, home.power):
         return Gap(
             id=f"battery:{home.power}", kind="battery", status=NOT_POSSIBLE,
@@ -493,67 +572,58 @@ def _target(kind: str, anchor: Tuple[str, str]) -> Dict[str, Any]:
     return {"list": _SOURCES, "type": kind, "field": anchor[0], "value": anchor[1]}
 
 
-def _battery_field_gaps(hass: HomeAssistant, known: Known,
+def _battery_field_gaps(hass: HomeAssistant, known: Known, held: Set[str],
                         batteries: List[Dict[str, Any]]) -> List[Gap]:
+    """A charge level or a size for THE battery. With two batteries on
+    either side SEM's one pick cannot say whose it is: nothing is offered.
+    A battery's power sensor is never offered: its direction is learned."""
+    home = known.battery
+    if home is None or len(batteries) != 1 or known.battery_count != 1:
+        return []
+    source = batteries[0]
+    anchor = _source_anchor(source)
+    if anchor is None or not _battery_entry_matches(source, home):
+        return []
     gaps: List[Gap] = []
-    for source in batteries:
-        anchor = _source_anchor(source)
-        if anchor is None:
-            continue
-        mine = [b for b in known.batteries
-                if _battery_entry_matches(source, b)
-                # one of SEM's batteries must be one entry here, not two
-                and sum(_battery_entry_matches(s, b) for s in batteries) == 1]
-        if source.get("stat_soc") is None:
-            socs = {b.soc for b in mine if _exists(hass, b.soc)}
-            if len(socs) == 1:
-                soc = socs.pop()
-                gaps.append(Gap(
-                    id=f"battery_soc:{anchor[1]}={soc}", kind="battery_soc",
-                    status=READY, reason=REASON_BATTERY_SOC,
-                    writes={"stat_soc": soc}, target=_target("battery", anchor)))
-        if (len(batteries) == 1 and source.get("capacity") is None
-                and source.get("entity_capacity") is None):
-            sizes = {b.capacity for b in mine if b.whole_home and b.capacity}
-            if len(sizes) == 1:
-                size = sizes.pop()
-                gaps.append(Gap(
-                    id=f"battery_capacity:{anchor[1]}={size}",
-                    kind="battery_capacity", status=READY,
-                    reason=REASON_BATTERY_CAPACITY,
-                    writes={"capacity": size}, target=_target("battery", anchor)))
-    return gaps
-
-
-def _solar_power_gaps(hass: HomeAssistant, known: Known,
-                      solars: List[Dict[str, Any]]) -> List[Gap]:
-    by_counter: Dict[str, set] = {}
-    for power, counter in known.solar_found.items():
-        by_counter.setdefault(counter, set()).add(power)
-    # SEM's own pair is one for the home: it names an entry only when
-    # there is one.
-    if len(solars) == 1 and known.solar_power and known.solar_energy:
-        by_counter.setdefault(known.solar_energy, set()).add(known.solar_power)
-    gaps: List[Gap] = []
-    for source in solars:
-        counter = source.get("stat_energy_from")
-        if source.get("stat_rate") is not None or not isinstance(counter, str):
-            continue
-        powers = {p for p in by_counter.get(counter, ()) if _is_power(hass, p)}
-        if len(powers) != 1:
-            continue
-        power = powers.pop()
+    if (source.get("stat_soc") is None and _exists(hass, home.soc)
+            and home.soc not in held):
         gaps.append(Gap(
-            id=f"power_sensor:{counter}={power}", kind="power_sensor",
-            status=READY, reason=REASON_POWER_SENSOR,
-            writes={"stat_rate": power},
-            target=_target("solar", ("stat_energy_from", counter))))
+            id=f"battery_soc:{anchor[1]}={home.soc}", kind="battery_soc",
+            status=READY, reason=REASON_BATTERY_SOC.format(sensor=home.soc),
+            writes={"stat_soc": home.soc}, target=_target("battery", anchor)))
+    if (home.capacity and source.get("capacity") is None
+            and source.get("entity_capacity") is None):
+        gaps.append(Gap(
+            id=f"battery_capacity:{anchor[1]}={home.capacity}",
+            kind="battery_capacity", status=READY,
+            reason=REASON_BATTERY_CAPACITY.format(size=home.capacity),
+            writes={"capacity": home.capacity},
+            target=_target("battery", anchor)))
     return gaps
 
 
-def _grid_power_gaps(hass: HomeAssistant, known: Known,
+def _solar_power_gaps(hass: HomeAssistant, known: Known, held: Set[str],
+                      solars: List[Dict[str, Any]]) -> List[Gap]:
+    """The user's solar pick stands for the whole home: it names an entry
+    only when there is one, and that one is the counter SEM saved."""
+    power = known.solar_power
+    if len(solars) != 1 or not _is_power(hass, power) or power in held:
+        return []
+    source = solars[0]
+    counter = source.get("stat_energy_from")
+    if (source.get("stat_rate") is not None or not isinstance(counter, str)
+            or counter != known.solar_energy):
+        return []
+    return [Gap(
+        id=f"power_sensor:{counter}={power}", kind="power_sensor",
+        status=READY, reason=REASON_POWER_SENSOR.format(sensor=power),
+        writes={"stat_rate": power},
+        target=_target("solar", ("stat_energy_from", counter)))]
+
+
+def _grid_power_gaps(hass: HomeAssistant, known: Known, held: Set[str],
                      grids: List[Dict[str, Any]]) -> List[Gap]:
-    pair = _grid_pair(hass, known)
+    pair = _grid_pair(hass, known, held)
     if pair is None:
         return []
     hits = []
@@ -571,40 +641,40 @@ def _grid_power_gaps(hass: HomeAssistant, known: Known,
         return []
     return [Gap(
         id=f"power_sensor:{anchor[1]}={pair[0]}+{pair[1]}", kind="power_sensor",
-        status=READY, reason=REASON_POWER_SENSOR,
+        status=READY,
+        reason=REASON_POWER_SENSOR.format(sensor=f"{pair[0]} and {pair[1]}"),
         writes={"power_config": {"stat_rate_from": pair[0],
                                  "stat_rate_to": pair[1]}},
         target=_target("grid", anchor))]
 
 
-def _device_gaps(hass: HomeAssistant, known: Known,
+def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],
                  listed: List[Any]) -> List[Gap]:
     listed = [d for d in listed if isinstance(d, dict)]
     counters = {d.get("stat_consumption") for d in listed}
-    rates = {d.get("stat_rate") for d in listed} - {None}
     gaps: List[Gap] = []
-    seen: set = set()
     for device in known.devices:
         power = device.power if _is_power(hass, device.power) else None
         counter = (device.energy if _is_counter(hass, device.energy)
                    else power and _helper_counter(hass, power))
-        key = counter or power
-        if key is None or key in seen:
-            continue
-        seen.add(key)
         if counter and counter in counters:
             # listed: only its power sensor may be missing
             entry = next(d for d in listed if d.get("stat_consumption") == counter)
-            if power and entry.get("stat_rate") is None and power not in rates:
+            if power and entry.get("stat_rate") is None and power not in held:
                 gaps.append(Gap(
                     id=f"power_sensor:{counter}={power}", kind="power_sensor",
-                    status=READY, reason=REASON_POWER_SENSOR,
+                    status=READY,
+                    reason=REASON_POWER_SENSOR.format(sensor=power),
                     writes={"stat_rate": power},
                     target={"list": _DEVICES, "type": None,
                             "field": "stat_consumption", "value": counter}))
             continue
-        if power in rates:
-            continue          # listed under another counter
+        if (counter in held) or (power in held and not counter):
+            continue          # some entry holds it already
+        if power in held:
+            power = None
+        if not (counter or power):
+            continue
         writes: Dict[str, Any] = {}
         if counter:
             writes["stat_consumption"] = counter
@@ -618,7 +688,8 @@ def _device_gaps(hass: HomeAssistant, known: Known,
         else:
             gaps.append(Gap(
                 id=f"device:{power}", kind=DEVICE_KIND, status=NEEDS_COUNTER,
-                reason=REASON_NEEDS_COUNTER.format(sensor=power), writes=writes,
+                reason=f"{reason} {FROM_PICK_COUNTED.format(sensor=power)}",
+                writes=writes,
                 counters=(Counter("stat_consumption", power,  # type: ignore[arg-type]
                                   HELPER_NAME_DEVICE.format(name=device.name)),)))
     return gaps
@@ -629,28 +700,33 @@ def compute_gaps(hass: HomeAssistant, prefs: Optional[Dict[str, Any]],
     """What ``known`` holds that ``prefs`` (the Energy settings) do not."""
     prefs = prefs if isinstance(prefs, dict) else {}
     sources = [s for s in prefs.get(_SOURCES) or [] if isinstance(s, dict)]
+    held = held_sensors(prefs)
     gaps: List[Gap] = []
 
-    solars = _of_type(sources, "solar")
-    grids = _of_type(sources, "grid")
-    batteries = _of_type(sources, "battery")
-    for existing, find, more in (
-        (solars, _solar_gap, _solar_power_gaps),
-        (grids, _grid_gap, _grid_power_gaps),
-        (batteries, _battery_gap, _battery_field_gaps),
+    for kind, find, more in (
+        ("solar", _solar_gap, _solar_power_gaps),
+        ("grid", _grid_gap, _grid_power_gaps),
+        ("battery", _battery_gap, _battery_field_gaps),
     ):
+        existing = _of_type(sources, kind)
         if existing:
-            gaps.extend(more(hass, known, existing))
+            gaps.extend(more(hass, known, held, existing))
             continue
-        gap = find(hass, known)
+        gap = find(hass, known, held)
         if gap is not None:
             gaps.append(gap)
-    gaps.extend(_device_gaps(hass, known, list(prefs.get(_DEVICES) or [])))
+    gaps.extend(_device_gaps(hass, known, held, list(prefs.get(_DEVICES) or [])))
 
-    unique: Dict[str, Gap] = {}
+    # One id once, and no sensor in two items.
+    kept: Dict[str, Gap] = {}
+    offered: Set[str] = set()
     for gap in gaps:
-        unique.setdefault(gap.id, gap)
-    return list(unique.values())
+        sensors = _sensors_of(gap)
+        if gap.id in kept or sensors & offered:
+            continue
+        offered |= sensors
+        kept[gap.id] = gap
+    return list(kept.values())
 
 
 async def _async_manager(hass: HomeAssistant):
@@ -659,11 +735,12 @@ async def _async_manager(hass: HomeAssistant):
 
 
 async def async_energy_setup_gaps(hass: HomeAssistant, entry: Any) -> List[Gap]:
-    """What SEM knows that Home Assistant's Energy settings do not hold.
+    """What the user set in SEM that Home Assistant's Energy settings do
+    not hold.
 
-    Reads only. Each gap says what would be written and whether it is
-    ``ready``, ``needs_counter`` (a kWh counter is made first) or
-    ``not_possible``."""
+    Reads only. Each gap says what would be written, where the sensor comes
+    from, and whether it is ``ready``, ``needs_counter`` (a kWh counter is
+    made first) or ``not_possible``."""
     manager = await _async_manager(hass)
     return compute_gaps(hass, manager.data, collect_known(entry))
 
@@ -696,38 +773,40 @@ def build_update(
         _SOURCES: list(prefs.get(_SOURCES) or []),
         _DEVICES: list(prefs.get(_DEVICES) or []),
     }
+    held = held_sensors(prefs)
     changed: set = set()
     where: Dict[str, Tuple[str, int]] = {}
     for gap in gaps:
+        new = dict(gap.writes)
+        for counter in gap.counters:
+            new[counter.field] = made[(gap.id, counter.field)]
+        adds = {s for s in _strings(new) if _entity(s)}
+        if adds & held:
+            raise _Stale(gap.id)            # an entry holds that sensor now
+        held |= adds
         if gap.kind in FIELD_KINDS:
             target = gap.target or {}
             entries = lists[target["list"]]
             hits = _find(entries, target)
             if len(hits) != 1:
                 raise _Stale(gap.id)
+            if (target.get("type") == "battery"
+                    and len(_of_type(entries, "battery")) != 1):
+                raise _Stale(gap.id)        # two batteries: whose is it?
             old = entries[hits[0]]
-            guard = set(gap.writes)
+            guard = set(new)
             if "capacity" in guard:
                 guard.add("entity_capacity")
             if "power_config" in guard:
                 guard.add("stat_rate")
             if any(old.get(key) is not None for key in guard):
                 raise _Stale(gap.id)        # a set value is never written over
-            entries[hits[0]] = {**old, **gap.writes}
+            entries[hits[0]] = {**old, **new}
             changed.add(target["list"])
             where[gap.id] = (target["list"], hits[0])
             continue
-        new = dict(gap.writes)
-        for counter in gap.counters:
-            new[counter.field] = made[(gap.id, counter.field)]
         if gap.kind == DEVICE_KIND:
             entries = lists[_DEVICES]
-            if any(isinstance(e, dict)
-                   and (e.get("stat_consumption") == new.get("stat_consumption")
-                        or (new.get("stat_rate") is not None
-                            and e.get("stat_rate") == new.get("stat_rate")))
-                   for e in entries):
-                raise _Stale(gap.id)
             # the counter first, like an entry made by hand
             new = {"stat_consumption": new.pop("stat_consumption"), **new}
             name = _DEVICES
@@ -743,46 +822,80 @@ def build_update(
             if name in changed}, where
 
 
-def _check_shape(update: Dict[str, List[Dict[str, Any]]]) -> None:
-    """Home Assistant's own rules for the Energy settings. Its manager does
-    not check what it is given; the websocket command does, with these."""
+def _schema_output(lists: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    """Home Assistant's own rules for the Energy settings, and what they
+    make of the lists. Its manager does not check what it is given; the
+    ``energy/save_prefs`` command does, with these, and stores the output."""
     from homeassistant.components.energy.data import (
         DEVICE_CONSUMPTION_SCHEMA,
         ENERGY_SOURCE_SCHEMA,
     )
-    if _SOURCES in update:
-        ENERGY_SOURCE_SCHEMA(update[_SOURCES])
-    for device in update.get(_DEVICES, []):
-        DEVICE_CONSUMPTION_SCHEMA(device)
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for name, entries in lists.items():
+        if name == _SOURCES:
+            out[name] = ENERGY_SOURCE_SCHEMA(list(entries))
+        elif name in _DEVICE_LISTS:
+            out[name] = [DEVICE_CONSUMPTION_SCHEMA(e) for e in entries]
+    return out
 
 
-async def _async_make_counter(hass: HomeAssistant, counter: Counter) -> Dict[str, Any]:
-    """Make a kWh counter with Home Assistant's Integral helper. Returns
-    the helper's entry id and its sensor, found by that entry id."""
-    flow = hass.config_entries.flow
-    result = await flow.async_init(_HELPER_DOMAIN, context={"source": "user"})
-    result = await flow.async_configure(result["flow_id"], {
-        "name": counter.name, "source": counter.sensor, **_HELPER_SETTINGS})
-    made = result.get("result")
-    if result.get("type") != FlowResultType.CREATE_ENTRY or made is None:
-        flow_id = result.get("flow_id")
-        if flow_id:
-            try:
-                flow.async_abort(flow_id)
-            except Exception:  # noqa: BLE001 — the flow is gone already
-                pass
-        raise RuntimeError(
-            f"The Integral helper for {counter.sensor} was not created "
-            f"({result.get('errors') or result.get('reason') or result.get('type')}).")
+def _normalised(
+    update: Dict[str, List[Dict[str, Any]]], where: Dict[str, Tuple[str, int]],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """``update`` as Home Assistant stores it: the entries SEM adds or adds
+    a field to are the schema's output; every other entry is the very
+    object that was stored."""
+    checked = _schema_output(update)
+    touched = set(where.values())
+    return {
+        name: [checked[name][i] if (name, i) in touched else entry
+               for i, entry in enumerate(entries)]
+        for name, entries in update.items()
+    }
+
+
+def _helper_settings(hass: HomeAssistant, counter: Counter) -> Dict[str, Any]:
+    settings = {"name": counter.name, "source": counter.sensor, **_HELPER_SETTINGS}
+    # W × h is Wh: "k" makes it kWh. A sensor in kW gives kWh as it is.
+    if _unit_and_class(hass, counter.sensor)[0] == "W":
+        settings["unit_prefix"] = "k"
+    return settings
+
+
+async def _async_counter(hass: HomeAssistant, counter: Counter) -> Dict[str, Any]:
+    """The kWh counter for a power sensor: the Integral helper that counts
+    it already, else a new one. Its sensor is found by the helper's entry
+    id, never by a guessed name."""
+    helper, entity_id = _helper_of(hass, counter.sensor)
+    created = False
+    if helper is None:
+        flow = hass.config_entries.flow
+        result = await flow.async_init(_HELPER_DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(
+            result["flow_id"], _helper_settings(hass, counter))
+        helper = result.get("result")
+        if result.get("type") != FlowResultType.CREATE_ENTRY or helper is None:
+            flow_id = result.get("flow_id")
+            if flow_id:
+                try:
+                    flow.async_abort(flow_id)
+                except Exception:  # noqa: BLE001 — the flow is gone already
+                    pass
+            raise RuntimeError(str(
+                result.get("errors") or result.get("reason") or result.get("type")))
+        created = True
     registry = er.async_get(hass)
     for _ in range(20):
-        for ent in er.async_entries_for_config_entry(registry, made.entry_id):
+        if entity_id:
+            break
+        for ent in er.async_entries_for_config_entry(registry, helper.entry_id):
             if ent.domain == "sensor":
-                return {"entry_id": made.entry_id, "entity_id": ent.entity_id,
-                        "sensor": counter.sensor, "name": counter.name}
-        await asyncio.sleep(0.1)
-    return {"entry_id": made.entry_id, "entity_id": None,
-            "sensor": counter.sensor, "name": counter.name}
+                entity_id = ent.entity_id
+                break
+        else:
+            await asyncio.sleep(_SENSOR_WAIT_S)
+    return {"entry_id": helper.entry_id, "entity_id": entity_id,
+            "sensor": counter.sensor, "name": helper.title, "created": created}
 
 
 def _plain(issues: Any) -> List[Dict[str, Any]]:
@@ -799,10 +912,19 @@ def _plain(issues: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def _result(**changes: Any) -> Dict[str, Any]:
-    return {"ok": False, "applied": [], "helpers_created": [], "written": {},
-            "validation": {}, "validation_error": None, "error": None,
-            **changes}
+def _named(helpers: List[Dict[str, Any]]) -> str:
+    """The counters that exist now, for an error text."""
+    return ", ".join(
+        str(h["entity_id"] or h["name"]) for h in helpers if h["created"]) or "–"
+
+
+def _said(helpers: List[Dict[str, Any]], err: Any = None,
+          **more: str) -> Dict[str, str]:
+    """What a failure's text says: the counters made, and why it failed."""
+    placeholders = {"helpers": _named(helpers), **more}
+    if err is not None:
+        placeholders["error"] = str(err)
+    return placeholders
 
 
 async def async_apply_energy_setup(
@@ -811,10 +933,14 @@ async def async_apply_energy_setup(
     """Add the named gaps to Home Assistant's Energy settings.
 
     The gaps are worked out again now; an id that is not open any more is
-    refused. Everything is built first, then written in one update. Nothing
-    existing is changed. Returns what was written and what Home Assistant's
-    own check says about those entries. A failure after a counter was made
-    names that counter; it is not removed."""
+    refused. The stored settings and the new entries are checked with Home
+    Assistant's rules before any counter is made. Then the counters are
+    made (or found), and everything is written in one update. Nothing
+    existing is changed.
+
+    Returns what was written and what Home Assistant's own check says about
+    those entries. A failure raises; when a counter was made before it, the
+    error names that counter, and the counter stays."""
     wanted = list(dict.fromkeys(str(i) for i in gap_ids or []))
     if not wanted:
         raise ServiceValidationError(
@@ -840,66 +966,106 @@ async def async_apply_energy_setup(
                 translation_key="energy_setup_not_possible",
                 translation_placeholders={"ids": ", ".join(blocked)})
 
+        # Everything that needs no counter is checked before one is made.
+        stored = manager.data or {}
+        try:
+            _schema_output({name: stored.get(name) or []
+                            for name in (_SOURCES, *_DEVICE_LISTS)})
+        except Exception as err:  # noqa: BLE001 — Home Assistant's own no
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_settings_invalid",
+                translation_placeholders={"error": str(err)}) from err
+        pending = {(g.id, c.field): _PENDING.format(n=n)
+                   for n, (g, c) in enumerate(
+                       (g, c) for g in gaps for c in g.counters)}
+        try:
+            _normalised(*build_update(manager.data, gaps, pending))
+        except _Stale as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_changed",
+                translation_placeholders=_said([])) from err
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_write_failed",
+                translation_placeholders=_said([], err)) from err
+
         helpers: List[Dict[str, Any]] = []
         made: Dict[Tuple[str, str], str] = {}
         for gap in gaps:
             for counter in gap.counters:
                 try:
-                    helper = await _async_make_counter(hass, counter)
-                except Exception as err:  # noqa: BLE001 — reported, not raised
-                    return _result(helpers_created=helpers, error=str(err))
+                    helper = await _async_counter(hass, counter)
+                except Exception as err:  # noqa: BLE001
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="energy_setup_counter_failed",
+                        translation_placeholders=_said(
+                            helpers, err, sensor=counter.sensor)) from err
                 helpers.append({"gap": gap.id, **helper})
                 if not helper["entity_id"]:
-                    return _result(
-                        helpers_created=helpers,
-                        error=f"The counter made from {counter.sensor} has "
-                              "no sensor yet.")
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="energy_setup_counter_failed",
+                        translation_placeholders=_said(
+                            helpers, "the helper has no sensor yet",
+                            sensor=counter.sensor))
                 made[(gap.id, counter.field)] = helper["entity_id"]
 
         # From here to the update nothing waits: the settings read here are
         # the settings written to.
         try:
             update, where = build_update(manager.data, gaps, made)
-            _check_shape(update)
+            update = _normalised(update, where)
         except _Stale as err:
-            return _result(
-                helpers_created=helpers,
-                error=f"The Energy settings changed since the check "
-                      f"({err.gap_id}). Nothing was written. Check again.")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_changed",
+                translation_placeholders=_said(helpers)) from err
         except Exception as err:  # noqa: BLE001 — Home Assistant said no
-            return _result(
-                helpers_created=helpers,
-                error=f"Home Assistant does not accept these settings: "
-                      f"{err}. Nothing was written.")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_write_failed",
+                translation_placeholders=_said(helpers, err)) from err
         try:
             await manager.async_update(update)  # type: ignore[arg-type]
         except Exception as err:  # noqa: BLE001
-            return _result(
-                helpers_created=helpers,
-                error=f"Home Assistant could not save the Energy settings: {err}")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_write_failed",
+                translation_placeholders=_said(helpers, err)) from err
 
         data = manager.data or {}
-        written = {gid: dict((data.get(name) or [])[index])
-                   for gid, (name, index) in where.items()}
-        result = _result(ok=True, applied=list(where), helpers_created=helpers,
-                         written=written)
+        result: Dict[str, Any] = {
+            "applied": list(where),
+            "helpers_created": [h for h in helpers if h["created"]],
+            "helpers_reused": [h for h in helpers if not h["created"]],
+            "written": {gid: dict((data.get(name) or [])[index])
+                        for gid, (name, index) in where.items()},
+            "validation": None,
+            "validation_error": None,
+        }
         try:
             from homeassistant.components.energy.validate import async_validate
             checked = await async_validate(hass)
+            result["validation"] = {}
             for gid, (name, index) in where.items():
                 per_entry = getattr(checked, name, [])
                 result["validation"][gid] = (
                     _plain(per_entry[index]) if index < len(per_entry) else [])
         except Exception as err:  # noqa: BLE001 — written; the check is extra
-            result["validation_error"] = (
-                f"Home Assistant's check could not run: {err!r}")
+            result["validation"] = None
+            result["validation_error"] = repr(err)
         return result
 
 
 # ───────────────────────── the action ─────────────────────────
 
 async def _async_require_admin(hass: HomeAssistant, call: Any) -> None:
-    """Changing the Energy settings is an admin's job in Home Assistant."""
+    """The Energy settings are an admin's in Home Assistant: to read what
+    SEM would add to them, and to add it."""
     user_id = getattr(getattr(call, "context", None), "user_id", None)
     if not user_id:
         return
@@ -910,16 +1076,22 @@ async def _async_require_admin(hass: HomeAssistant, call: Any) -> None:
 
 async def async_handle_energy_setup(hass: HomeAssistant, call: Any) -> Dict[str, Any]:
     """The ``energy_setup`` action: ``check`` lists, ``apply`` adds."""
+    await _async_require_admin(hass, call)
     data = call.data or {}
     entries = hass.config_entries.async_entries(DOMAIN)
-    wanted = data.get("entry_id")
-    entry = next((e for e in entries if e.entry_id == wanted),
-                 entries[0] if entries else None)
-    if entry is None:
+    if not entries:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="set_option_no_entry")
+    wanted = data.get("entry_id")
+    entry = entries[0]
+    if wanted:
+        entry = next((e for e in entries if e.entry_id == wanted), None)
+        if entry is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="energy_setup_unknown_entry",
+                translation_placeholders={"entry_id": str(wanted)})
     if data.get("action") == "apply":
-        await _async_require_admin(hass, call)
         return await async_apply_energy_setup(hass, entry, data.get("gaps") or [])
     gaps = await async_energy_setup_gaps(hass, entry)
     return {"gaps": [gap.as_dict() for gap in gaps]}

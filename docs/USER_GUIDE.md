@@ -59,15 +59,15 @@ checked yet, it shows the setting.
 
 ### Set up the Energy dashboard
 
-SEM can add what it found to Home Assistant's Energy settings, so one place
-has all the numbers. It adds:
+SEM can add the sensors you set in SEM to Home Assistant's Energy settings,
+so one place has all the numbers. It adds:
 
 - a solar, grid or battery source, when the Energy settings have none of that kind
 - a charge level sensor, a size or a power sensor to an entry that has none
 - each charger and load SEM drives, as a device
 
 It only adds. It never changes or removes an entry or a value you set. It
-adds nothing until you confirm.
+adds nothing until you confirm. You need to be an admin.
 
 1. Open **Developer tools > Actions** and pick `solar_energy_management.energy_setup`.
 2. Run it with `action: check`. It lists what is missing and changes nothing.
@@ -85,12 +85,28 @@ Each item is `ready`, `needs_counter` or `not_possible`:
 
 - `needs_counter`: SEM only knows a power sensor. On apply, it first makes a
   kWh counter from it with Home Assistant's **Integral** helper. A new
-  counter has no history for the first minutes.
-- `not_possible`: the sensor reads both directions in one number. Home
-  Assistant needs one kWh counter for each direction. Add those by hand.
+  counter has no history for the first minutes. A counter that exists is
+  used again; SEM does not make a second one.
+- `not_possible`: the sensor reads both directions in one number. It cannot
+  get a counter: Home Assistant needs one kWh counter for each direction.
+  Add those by hand.
 
 The answer shows what was written and what Home Assistant's own check says
 about it.
+
+What it does not add:
+
+- A sensor SEM found by itself. Only sensors you picked in SEM, and counters
+  SEM saved at its setup, are offered. For a charger, that is a sensor you
+  set by hand on its card. For a load, the sensors you named when you added it.
+- A sensor that an entry in the Energy settings already uses.
+- A power sensor for a battery, or for a grid read by one sensor.
+- A charge level or a size when you have more than one battery.
+- A size of 15 kWh. That is the size SEM starts with, so SEM cannot tell
+  whether you typed it. Type it in the Energy settings yourself.
+
+If writing fails after a counter was made, the counter stays. The message
+names it, and the next check uses it.
 
 ---
 

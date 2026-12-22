@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
-- ✨ **SEM can add the sensors and devices it found to Home Assistant's Energy settings** (#1526). A new action; it only adds what you confirm.
+- ✨ **SEM can add the sensors you set in it to Home Assistant's Energy settings** (#1526). A new action; it only adds what you confirm.
 
 - ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.
 

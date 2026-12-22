@@ -671,10 +671,10 @@ export_session_history:
 energy_setup:
   name: Set up the Energy dashboard
   description: >-
-    Adds what SEM found to Home Assistant's Energy settings: solar, grid,
-    battery, chargers and loads. "check" lists what is missing and changes
-    nothing. "apply" adds only the items you name. It never changes or
-    removes what is already there.
+    Adds the sensors you set in SEM to Home Assistant's Energy settings:
+    solar, grid, battery, chargers and loads. "check" lists what is missing
+    and changes nothing. "apply" adds only the items you name. It never
+    changes or removes what is already there. For admins.
   fields:
     action:
       name: Action

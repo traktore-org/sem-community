@@ -1925,6 +1925,21 @@
     },
     "energy_setup_not_possible": {
       "message": "Näitä kohteita ei voi lisätä: {ids}. Niiden anturi mittaa molemmat suunnat yhtenä lukuna. Home Assistant tarvitsee yhden kWh-laskurin kumpaankin suuntaan."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Millään SEM-merkinnällä ei ole tunnusta {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistantin energia-asetukset eivät läpäise sen omaa tarkistusta: {error}. Mitään ei muutettu. Avaa energia-asetukset, korjaa se merkintä ja tallenna."
+    },
+    "energy_setup_changed": {
+      "message": "Energia-asetukset ovat muuttuneet tarkistuksen jälkeen. Mitään ei kirjoitettu. Suorita tarkistus uudelleen. Luodut laskurit: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "kWh-laskuria anturille {sensor} ei voitu luoda: {error}. Mitään ei kirjoitettu. Luodut laskurit: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant ei hyväksynyt uusia merkintöjä: {error}. Mitään ei kirjoitettu. Luodut laskurit: {helpers}"
     }
   },
   "issues": {

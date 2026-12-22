@@ -1925,6 +1925,21 @@
     },
     "energy_setup_not_possible": {
       "message": "Estos elementos no se pueden añadir: {ids}. Su sensor mide los dos sentidos en un solo número. Home Assistant necesita un contador de kWh por sentido."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Ninguna entrada de SEM tiene el id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Los ajustes de Energía de Home Assistant no pasan su propia comprobación: {error}. No se ha cambiado nada. Abre los ajustes de Energía, corrige esa entrada y guarda."
+    },
+    "energy_setup_changed": {
+      "message": "Los ajustes de Energía han cambiado desde la comprobación. No se ha escrito nada. Ejecuta la comprobación de nuevo. Contadores creados: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "No se pudo crear el contador de kWh para {sensor}: {error}. No se ha escrito nada. Contadores creados: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant no aceptó las nuevas entradas: {error}. No se ha escrito nada. Contadores creados: {helpers}"
     }
   },
   "issues": {
