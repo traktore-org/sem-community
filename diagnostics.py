@@ -467,12 +467,6 @@ async def async_get_config_entry_diagnostics(
                 if isinstance(pair, (list, tuple))
             } if isinstance(unit_counters, dict) else {},
             "grid_power_list": list(getattr(ed_config, "grid_power_list", []) or []),
-            # (#1517) every counter each battery row adds up: a battery set
-            # up per direction has two per side, the scalar shows the first
-            "battery_charge_energy_list": list(
-                getattr(ed_config, "battery_charge_energy_list", []) or []),
-            "battery_discharge_energy_list": list(
-                getattr(ed_config, "battery_discharge_energy_list", []) or []),
             # (#1226) each power sensor SEM found itself → the counter it
             # was found from, and the counters it found none for
             "derived_units": dict(derived_units)
