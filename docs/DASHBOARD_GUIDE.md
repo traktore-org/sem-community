@@ -143,6 +143,8 @@ Is everything connected, and every setting as a row.
 - **Health**: a tile for each source with its value and age. Each tile shows the entity SEM reads.
   The **watch only** switch is here. **Copy diagnostics** and **Diagnose** are here too.
 - **Setup check**: the grid and battery signs, and what is unavailable.
+  Its **Energy dashboard** block lists what SEM knows that Home Assistant's Energy settings do not have yet.
+  **Add** (admins only) shows what will be written and asks first. SEM only adds; it never changes or removes an entry.
 - **Detected hardware**: what SEM found, and what it could not map.
 - What SEM held back.
 - Seven groups of settings. Each group is a sentence and then rows. See the

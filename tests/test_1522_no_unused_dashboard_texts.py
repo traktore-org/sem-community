@@ -69,6 +69,7 @@ BUILT = (
     (r"config_value_preset_.+", "'config_value_preset_'", "util/next-settings.js"),
     (r"config_hp_relay.+_(on|off)", "`config_hp_relay${n}_", "util/next-settings.js"),
     (r"next_now_end_.+", "'next_now_end_'", "util/next-devices-charger.js"),
+    (r"next_energy_row_.+", "'next_energy_row_'", "util/energy-setup.js (+ a gap's kind)"),
     (r"sim_preset_.+", "`sim_preset_${", "sem-simulation-card.js"),
     # prefix + a code from the plan or the decision log
     (r"energy_plan_review_.+", "'energy_plan_review_'", "util/next-review.js"),

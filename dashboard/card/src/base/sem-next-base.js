@@ -54,6 +54,8 @@ export function segNarrow() {
 const HA_DRAWN = ['ha-switch', 'ha-control-select', 'ha-button-toggle-group', 'ha-button', 'ha-selector', 'ha-textfield', 'ha-dialog', 'ha-alert'];
 
 // (#1321) the SEM services and entities that move a device: refused while SEM only watches
+// (#1526) energy_setup is not in this list on purpose: it adds to Home Assistant's
+// Energy settings and moves no device, so it also runs while SEM only watches
 const WATCH_BLOCKED_SERVICES = new Set(['plan_override', 'plan_override_clear', 'start_battery_boost', 'stop_battery_boost',
     'schedule_appliance', 'cancel_appliance_schedule']);
 const WATCH_BLOCKED_ENTITY = /^select\.sem_battery(_.+)?_mode$|_pause_charging$/;
@@ -216,6 +218,8 @@ export const nextCss = css`
     .vbtn[disabled]::before { display: none; }
     .ed-body { display: flex; flex-direction: column; gap: 12px; min-width: min(320px, 80vw); padding-top: 4px; }
     .ed-body .ed-help { color: var(--n-fg2); font-size: var(--ha-font-size-s, 12px); }
+    .cf-list { margin: 0 0 12px; padding-left: 20px; font-size: var(--ha-font-size-m, 14px); overflow-wrap: anywhere; }
+    .cf-list li { margin: 4px 0; }
     .ed-body .ed-pair { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .ed-body input, .ed-body select { max-width: none; width: 100%; box-sizing: border-box; }
     .ed-body ha-textfield, .ed-body ha-selector, .ed-body ha-entity-picker { max-width: none; width: 100%; display: block; }
@@ -955,17 +959,20 @@ export class SEMNextBase extends SEMLitBase {
     /**
      * (#1321) Every action that changes what SEM does asks first. A tap opens
      * this dialog; only the confirm button runs `run`. Cancel, Escape and a
-     * click outside call nothing. spec = { title, body, okLabel, run }.
+     * click outside call nothing. spec = { title, body, okLabel, run, list }.
+     * (#1526) `list` names what a yes writes, one line each, above the body.
      */
     _confirmDo(spec) {
         const t = (k) => this._t(k);
         const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const ok = spec.okLabel || t('next_yes');
+        const list = Array.isArray(spec.list) && spec.list.length
+            ? `<ul class="cf-list">${spec.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
         const { el, close } = this._dialog({
             id: 'sem-confirm-dlg', title: spec.title || '',
             build: (d) => (d
-                ? `<div class="ed-help">${esc(spec.body)}</div><div class="dlg-actions" style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:16px"><ha-button id="cf-cancel" appearance="plain">${esc(t('next_cancel'))}</ha-button><ha-button id="cf-ok" appearance="filled">${esc(ok)}</ha-button></div>`
-                : `<div class="dlg-box"><div class="dlg-title">${esc(spec.title)}</div><div class="ed-help">${esc(spec.body)}</div>
+                ? `${list}<div class="ed-help">${esc(spec.body)}</div><div class="dlg-actions" style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:16px"><ha-button id="cf-cancel" appearance="plain">${esc(t('next_cancel'))}</ha-button><ha-button id="cf-ok" appearance="filled">${esc(ok)}</ha-button></div>`
+                : `<div class="dlg-box"><div class="dlg-title">${esc(spec.title)}</div>${list}<div class="ed-help">${esc(spec.body)}</div>
                     <div class="dlg-actions"><div class="grow"></div><button type="button" id="cf-cancel" class="btn ghost">${esc(t('next_cancel'))}</button><button type="button" id="cf-ok" class="btn primary">${esc(ok)}</button></div></div>`),
         });
         el.querySelector('#cf-cancel')?.addEventListener('click', () => close());

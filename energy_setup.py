@@ -18,6 +18,11 @@ Rules:
   it is a counter SEM saved from the Energy settings. A sensor SEM found by
   a name or by a device is a guess and is not offered: once in the Energy
   settings, SEM would read it back as the user's own choice.
+* One exception, for a device entry only: the kWh counter SEM's own device
+  reading found on the charger's Home Assistant device. It is a real counter,
+  so it comes before a new helper. The item is marked ``source: "found"``
+  and the user checks it before saying yes. Solar, grid and battery stay
+  picks only.
 * A sensor an entry already holds, in any field, is never offered again,
   and no sensor is offered to two entries.
 * A field is added to a battery only when the Energy settings hold one
@@ -56,6 +61,13 @@ _LOGGER = logging.getLogger(__name__)
 READY = "ready"
 NEEDS_COUNTER = "needs_counter"
 NOT_POSSIBLE = "not_possible"
+
+#: Where an item's sensors come from: the user set them, or (a device's kWh
+#: counter only) SEM found it on the device.
+SOURCE_SET = "set"
+SOURCE_FOUND = "found"
+#: the role a charger's kWh counter is stored under
+_CHARGER_COUNTER_ROLE = "ev_total_energy_sensor"
 
 SOURCE_KINDS = ("solar", "grid", "battery")
 FIELD_KINDS = ("battery_soc", "battery_capacity", "power_sensor")
@@ -116,6 +128,9 @@ REASON_POWER_SENSOR = (
 REASON_DEVICE = (
     "{name} is not in Home Assistant's device list. Its sensors are the "
     "ones you set for it in SEM.")
+REASON_DEVICE_FOUND = (
+    "{name} is not in Home Assistant's device list. SEM found the kWh "
+    "counter {counter} on its device. Check that it is the right one.")
 
 _LOCK_KEY = f"{DOMAIN}_energy_setup_lock"
 
@@ -147,12 +162,16 @@ class Gap:
     target: Optional[Dict[str, Any]] = None
     #: The power sensor that cannot be counted (``not_possible``).
     sensor: Optional[str] = None
+    #: ``set``: the user's own sensors. ``found``: the kWh counter is one
+    #: SEM found on the device (a device entry only).
+    source: str = SOURCE_SET
 
     def as_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
             "kind": self.kind,
             "status": self.status,
+            "source": self.source,
             "reason": self.reason,
             "writes": dict(self.writes),
             "needs_counter": [
@@ -276,6 +295,10 @@ class _Device:
     name: str
     power: Optional[str] = None
     energy: Optional[str] = None
+    #: the kWh counter SEM's device reading found, and the Home Assistant
+    #: device it must sit on. Not a pick: offered for a device entry only.
+    found_energy: Optional[str] = None
+    device_id: Optional[str] = None
 
 
 @dataclass
@@ -323,7 +346,12 @@ def collect_known(entry: Any) -> Known:
     ``solar_power_sensor`` / ``battery_power_sensor`` as a power sensor to
     write (the setup may save one it found by name), the reader's charge
     level per battery, a power sensor found for a counter, a charger role
-    the crawler found, and the heat pump and hot water sensors."""
+    the crawler found, and the heat pump and hot water sensors.
+
+    One found sensor is kept, apart from the picks: the kWh counter the
+    crawler found for a charger that has a Home Assistant device
+    (``found_energy``). ``_device_gaps`` offers it only when it sits on
+    that device."""
     cfg: Dict[str, Any] = {**(getattr(entry, "data", None) or {}),
                            **(getattr(entry, "options", None) or {})}
     coordinator = getattr(entry, "runtime_data", None)
@@ -364,12 +392,22 @@ def collect_known(entry: Any) -> Known:
         settings = ref.get("settings")
         name = (settings.get("name") if isinstance(settings, dict) else None) \
             or ref.get("id") or "Charger"
+        found = ref.get("found")
+        device_id = ref.get("device_id")
+        device_id = device_id if isinstance(device_id, str) and device_id else None
         known.devices.append(_Device(
             name=str(name),
             power=None if "ev_charging_power_sensor" in off
             else _entity(picks.get("ev_charging_power_sensor")),
-            energy=None if "ev_total_energy_sensor" in off
-            else _entity(picks.get("ev_total_energy_sensor"))))
+            energy=None if _CHARGER_COUNTER_ROLE in off
+            else _entity(picks.get(_CHARGER_COUNTER_ROLE)),
+            # the crawler's counter: only for a charger that is a device,
+            # and never a role the user cleared or SEM holds back
+            found_energy=None if (
+                device_id is None or _CHARGER_COUNTER_ROLE in off
+                or not isinstance(found, dict))
+            else _entity(found.get(_CHARGER_COUNTER_ROLE)),
+            device_id=device_id))
 
     # A load the user registered, with the sensors named in that call.
     registry = getattr(coordinator, "_device_registry", None)
@@ -648,6 +686,21 @@ def _grid_power_gaps(hass: HomeAssistant, known: Known, held: Set[str],
         target=_target("grid", anchor))]
 
 
+def _found_counter(hass: HomeAssistant, device: _Device) -> Optional[str]:
+    """The kWh counter SEM found for a device, when it is a counter and
+    sits on that Home Assistant device. Anything else is no counter."""
+    found = device.found_energy
+    if not found or not device.device_id or not _is_counter(hass, found):
+        return None
+    try:
+        entry = er.async_get(hass).async_get(found)
+    except Exception:  # noqa: BLE001 — no registry is "not on the device"
+        return None
+    if entry is None or entry.device_id != device.device_id:
+        return None
+    return found
+
+
 def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],
                  listed: List[Any]) -> List[Gap]:
     listed = [d for d in listed if isinstance(d, dict)]
@@ -655,8 +708,17 @@ def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],
     gaps: List[Gap] = []
     for device in known.devices:
         power = device.power if _is_power(hass, device.power) else None
-        counter = (device.energy if _is_counter(hass, device.energy)
-                   else power and _helper_counter(hass, power))
+        picked = device.energy if _is_counter(hass, device.energy) else None
+        counter = picked or (power and _helper_counter(hass, power))
+        source = SOURCE_SET
+        if not (counter and counter in counters):
+            # No counter the user set: the one found on the device comes
+            # before a new helper. A user's own counter always wins.
+            found = None if picked else _found_counter(hass, device)
+            if found and found in held:
+                continue      # listed already, with the device's own counter
+            if found and not counter:
+                counter, source = found, SOURCE_FOUND
         if counter and counter in counters:
             # listed: only its power sensor may be missing
             entry = next(d for d in listed if d.get("stat_consumption") == counter)
@@ -682,9 +744,12 @@ def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],
             writes["stat_rate"] = power
         writes["name"] = device.name
         reason = REASON_DEVICE.format(name=device.name)
+        if source == SOURCE_FOUND:
+            reason = REASON_DEVICE_FOUND.format(name=device.name, counter=counter)
         if counter:
             gaps.append(Gap(id=f"device:{counter}", kind=DEVICE_KIND,
-                            status=READY, reason=reason, writes=writes))
+                            status=READY, reason=reason, writes=writes,
+                            source=source))
         else:
             gaps.append(Gap(
                 id=f"device:{power}", kind=DEVICE_KIND, status=NEEDS_COUNTER,

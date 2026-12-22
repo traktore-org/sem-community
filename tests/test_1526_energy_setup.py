@@ -22,6 +22,7 @@ from homeassistant.exceptions import (
     ServiceValidationError,
     Unauthorized,
 )
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -529,7 +530,8 @@ async def test_a_value_set_between_check_and_apply_wins(energy, hass):
 
 async def test_what_sem_found_by_itself_is_not_offered(energy, hass):
     """A charge level found by name, a power sensor found for a counter, a
-    power sensor the setup saved, a charger role the crawler found."""
+    power sensor the setup saved, a charger role the crawler found that is
+    not known to sit on the charger's device."""
     for counter in (PV_KWH, CHARGE_KWH, DISCHARGE_KWH, BOX_KWH):
         _counter(hass, counter)
     for power in (PV_W, "sensor.store_power", BOX_W):
@@ -873,6 +875,202 @@ async def test_a_load_the_user_added_is_a_device_gap_and_a_watched_one_is_not(
     assert [(g.kind, g.writes) for g in gaps] == [("device", {
         "stat_consumption": "sensor.boiler_energy",
         "stat_rate": "sensor.boiler_power", "name": "Boiler"})]
+
+
+# ── a kWh counter found on the device (a device entry only) ──────────────
+
+def _on_device(hass, entity_id, name="box"):
+    """Put ``entity_id`` on a Home Assistant device; its device id."""
+    owner = MockConfigEntry(domain="test", title=name)
+    owner.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=owner.entry_id, identifiers={("test", name)})
+    domain, object_id = entity_id.split(".")
+    made = er.async_get(hass).async_get_or_create(
+        domain, "test", f"{name}_{object_id}", config_entry=owner,
+        device_id=device.id, suggested_object_id=object_id)
+    assert made.entity_id == entity_id
+    return device.id
+
+
+def _device_box(device_id, picks=None, **more):
+    """A charger that is a device: the crawler found its sensors."""
+    return {"id": "box_1", "device_id": device_id,
+            "settings": {"name": "Garage box"},
+            "overrides": dict(picks or {}),
+            "found": {"ev_total_energy_sensor": BOX_KWH,
+                      "ev_charging_power_sensor": "sensor.box_found_power"},
+            **more}
+
+
+async def test_a_counter_found_on_the_device_comes_before_a_helper(energy, hass):
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    _power(hass, BOX_W)
+    _power(hass, "sensor.box_found_power")
+    await _statistics(hass, counters=(BOX_KWH,), powers=(BOX_W,))
+    entry = _entry({"ev_charger_refs": [_device_box(
+        device_id, {"ev_charging_power_sensor": BOX_W})]})
+
+    gaps = await es.async_energy_setup_gaps(hass, entry)
+
+    assert [(g.kind, g.status, g.id, g.source) for g in gaps] == [
+        ("device", es.READY, f"device:{BOX_KWH}", es.SOURCE_FOUND)]
+    assert gaps[0].counters == ()
+    # the counter is the found one; the power sensor is the user's, never
+    # the one the crawler found
+    assert gaps[0].writes == {"stat_consumption": BOX_KWH, "stat_rate": BOX_W,
+                              "name": "Garage box"}
+    assert BOX_KWH in gaps[0].reason and "found" in gaps[0].reason
+    assert gaps[0].as_dict()["source"] == "found"
+
+    result = await es.async_apply_energy_setup(hass, entry, [gaps[0].id])
+
+    assert result["helpers_created"] == [] and _helpers(hass) == []
+    assert energy.data["device_consumption"] == [
+        {"stat_consumption": BOX_KWH, "stat_rate": BOX_W, "name": "Garage box"}]
+    assert result["validation"] == {gaps[0].id: []}
+    assert await es.async_energy_setup_gaps(hass, entry) == []
+
+
+async def test_a_charger_with_only_found_sensors_offers_its_counter_alone(
+        energy, hass):
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    _power(hass, "sensor.box_found_power")
+    entry = _entry({"ev_charger_refs": [_device_box(device_id)]})
+
+    gaps = await es.async_energy_setup_gaps(hass, entry)
+
+    assert [(g.status, g.source, g.writes) for g in gaps] == [
+        (es.READY, "found", {"stat_consumption": BOX_KWH, "name": "Garage box"})]
+
+
+async def test_a_found_counter_must_sit_on_that_device(energy, hass):
+    """Not in the registry, on another device, a charger with no device,
+    not a counter: each is today's answer, a helper from the user's sensor."""
+    _counter(hass, BOX_KWH)
+    _power(hass, BOX_W)
+    picks = {"ev_charging_power_sensor": BOX_W}
+    helper = [("device", es.NEEDS_COUNTER, f"device:{BOX_W}", "set")]
+
+    async def answer(ref):
+        gaps = await es.async_energy_setup_gaps(
+            hass, _entry({"ev_charger_refs": [ref]}))
+        return [(g.kind, g.status, g.id, g.source) for g in gaps]
+
+    assert await answer(_device_box("dev1", picks)) == helper
+    hass.states.async_remove(BOX_KWH)     # the registry takes the free name
+    other = _on_device(hass, BOX_KWH, name="another")
+    _counter(hass, BOX_KWH)
+    assert await answer(_device_box("dev1", picks)) == helper
+    assert await answer(_device_box(None, picks)) == helper
+    # on its device, but it reads watts: no counter
+    _power(hass, BOX_KWH)
+    assert await answer(_device_box(other, picks)) == helper
+    _counter(hass, BOX_KWH)
+    assert await answer(_device_box(other, picks)) == [
+        ("device", es.READY, f"device:{BOX_KWH}", "found")]
+
+
+async def test_a_counter_the_user_set_wins_over_the_found_one(energy, hass):
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    _counter(hass, "sensor.my_box_meter")
+    entry = _entry({"ev_charger_refs": [_device_box(
+        device_id, {"ev_total_energy_sensor": "sensor.my_box_meter"})]})
+
+    gaps = await es.async_energy_setup_gaps(hass, entry)
+
+    assert [(g.id, g.source) for g in gaps] == [
+        ("device:sensor.my_box_meter", "set")]
+
+
+async def test_a_found_counter_the_user_cleared_or_sem_holds_is_not_offered(
+        energy, hass):
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    for off in ("cleared", "held"):
+        entry = _entry({"ev_charger_refs": [_device_box(
+            device_id, **{off: ["ev_total_energy_sensor"]})]})
+        assert await es.async_energy_setup_gaps(hass, entry) == [], off
+
+
+async def test_a_charger_listed_with_its_found_counter_gets_no_second_entry(
+        energy, hass):
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    _power(hass, BOX_W)
+    listed = {"stat_consumption": BOX_KWH}
+    await energy.async_update({"device_consumption": [listed]})
+    entry = _entry({"ev_charger_refs": [_device_box(
+        device_id, {"ev_charging_power_sensor": BOX_W})]})
+
+    # no helper for a charger that is listed, and no field on a guess
+    assert await es.async_energy_setup_gaps(hass, entry) == []
+    assert energy.data["device_consumption"] == [listed]
+
+
+async def test_every_gap_says_where_its_sensors_come_from(energy, hass):
+    """``source`` on each kind; only a device's counter can be found."""
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    for power in ("sensor.meter_in_w", "sensor.meter_out_w"):
+        _power(hass, power)
+    home = {**_whole_home(hass), "battery_capacity_kwh": 12.5,
+            "grid_import_power_entity": "sensor.meter_in_w",
+            "grid_export_power_entity": "sensor.meter_out_w",
+            "ev_charger_refs": [_device_box(device_id)]}
+    entry = _entry(home)
+
+    new = await es.async_energy_setup_gaps(hass, entry)
+
+    assert {g.kind: g.source for g in new} == {
+        "solar": "set", "grid": "set", "battery": "set", "device": "found"}
+    assert all(g.as_dict()["source"] == g.source for g in new)
+
+    await energy.async_update({"energy_sources": [
+        {"type": "solar", "stat_energy_from": PV_KWH,
+         "config_entry_solar_forecast": None},
+        {**es._empty_grid(), "stat_energy_from": IMPORT_KWH,
+         "stat_energy_to": EXPORT_KWH},
+        {"type": "battery", "stat_energy_from": DISCHARGE_KWH,
+         "stat_energy_to": CHARGE_KWH}]})
+
+    fields = await es.async_energy_setup_gaps(hass, entry)
+
+    assert {(g.kind, g.source) for g in fields} == {
+        ("power_sensor", "set"), ("battery_soc", "set"),
+        ("battery_capacity", "set"), ("device", "found")}
+    assert len([g for g in fields if g.kind == "power_sensor"]) == 2
+
+
+async def test_solar_grid_and_battery_take_no_found_sensor(energy, hass):
+    """A found counter is for a device entry only: the same sensors found
+    for solar, grid and battery give nothing, on a device or not."""
+    for counter in (PV_KWH, IMPORT_KWH, EXPORT_KWH, CHARGE_KWH, DISCHARGE_KWH):
+        _on_device(hass, counter, name=counter.split(".")[1])
+        _counter(hass, counter)
+    entry = _entry({})
+    entry.runtime_data._energy_dashboard_config = SimpleNamespace(
+        battery_power_list=[], battery_power_pairs=[],
+        battery_unit_counters={"sensor.store_power": (CHARGE_KWH, DISCHARGE_KWH)},
+        derived_units={PV_W: PV_KWH}, solar_energy_list=[PV_KWH],
+        grid_import_energy=IMPORT_KWH, grid_export_energy=EXPORT_KWH)
+
+    assert await es.async_energy_setup_gaps(hass, entry) == []
+
+    # and with the user's own picks they read as before: picks, "set"
+    picked = await es.async_energy_setup_gaps(hass, _entry(_whole_home(hass)))
+    assert [(g.kind, g.status, g.source) for g in picked] == [
+        ("solar", es.READY, "set"), ("grid", es.READY, "set"),
+        ("battery", es.READY, "set")]
+    assert picked[0].writes == {
+        "type": "solar", "stat_energy_from": PV_KWH, "stat_rate": PV_W,
+        "config_entry_solar_forecast": None}
+    assert picked[2].writes == {
+        "type": "battery", "stat_energy_from": DISCHARGE_KWH,
+        "stat_energy_to": CHARGE_KWH, "stat_soc": SOC}
 
 
 # ── what is refused ──────────────────────────────────────────────────────

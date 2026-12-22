@@ -14,7 +14,7 @@ For the short version, see the [Quick Start](QUICK_START.md).
 - **Home Assistant 2026.12.0** or newer. Check it in **Settings › System › About**.
 - **HACS**, or **Settings › Marketplace** on Home Assistant 2026.11 or newer.
 - **Solar and grid power sensors** in watts. Not daily totals.
-- **Energy Dashboard: optional.** SEM reads it when it is set up. If it is not, SEM asks you for the sensors.
+- **Energy Dashboard: optional.** SEM reads it when it is set up. If it is not, SEM asks you for the sensors. After setup, SEM can add the sensors it knows to the Energy Dashboard. Open **System › Setup check** on the SEM dashboard and look at **Energy dashboard**. SEM asks first and only adds.
 - Optional: a home battery, an EV charger that Home Assistant can control, a solar forecast, a dynamic price.
 - Check [Supported hardware](SUPPORTED_HARDWARE.md) for your brand before you install.
 
