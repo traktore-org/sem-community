@@ -88,8 +88,11 @@ class SEMButton(SEMEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         if self.entity_description.key == "backfill_battery_nights":
+            # (review) blocking: the action raises when it cannot run (#1523),
+            # and only a call that is waited for brings that to the press —
+            # unwaited, it was a traceback in the log and a silent button.
             await self.hass.services.async_call(
-                DOMAIN, "backfill_battery_nights", {"days": 365}, blocking=False,
+                DOMAIN, "backfill_battery_nights", {"days": 365}, blocking=True,
             )
 
 

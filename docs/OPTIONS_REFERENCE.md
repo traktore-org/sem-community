@@ -48,7 +48,6 @@ Configure**, page by page. One line each.
 | `ev_battery_may_assist` | Battery may assist this charger | On: the house battery may help charge this car. |
 | `daily_ev_target` | Guarantee at least (kWh) | SEM charges from the grid at night so the car has at least this much by morning. |
 | `departure_calendar_entity` | Departure calendar | A calendar whose next event gives the time the car leaves. |
-| `initial_current` | Start current (A) | The current SEM starts a charge with. |
 | `ev_min_current` | Minimum charge current (A) | Below this current SEM pauses the charge. |
 | `vehicle_min_current` | Vehicle minimum current (A) | The lowest current this car accepts. The higher of this and the charger's minimum counts. |
 | `ev_phase_switch_entity` | Phase Switch Entity | The entity that switches the charger between 1 and 3 phases. |
@@ -189,7 +188,7 @@ for each battery.
 | Setting | Name in the dialog | What it is |
 |---|---|---|
 | `battery_charge_scheduler_enabled` | Enable Battery Charge Scheduler | On: SEM may charge the battery from the grid in cheap hours. |
-| `battery_cycle_cost` | Battery Cycle Cost | What a stored kWh costs in battery wear. |
+| `battery_cycle_cost` | Battery Cycle Cost | What a full cycle costs in battery wear, per kWh. SEM counts half of it for a charge and half for a discharge. |
 | `battery_force_charge_negative_price` | Force Charge on Negative Price | On: SEM charges the battery when the price is below zero. |
 | `battery_max_charge_power_w` | Max Charge Power | The most power the battery charges with, in watts. |
 | `battery_max_target_soc` | Maximum Target SOC | The highest level SEM charges to from the grid. |

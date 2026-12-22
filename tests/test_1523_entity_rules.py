@@ -190,10 +190,9 @@ def test_every_entity_has_an_icon_or_a_stated_reason():
 #: nothing SEM ships reads it.
 OFF_ON_A_NEW_INSTALL = {
     "diag_observer_mode", "energy_tip_category", "ev_taper_trend",
-    "export_guard_state", "grid_active_power", "grid_status",
-    "loads_currently_shed", "predicted_surplus_window",
+    "export_guard_state", "grid_active_power",
+    "predicted_surplus_window",
     "predictor_model_accuracy", "predictor_training_status",
-    "tariff_next_cheap_start",
 }
 
 #: Diagnostic sensors nothing in SEM reads that stay on all the same: SEM
@@ -201,6 +200,8 @@ OFF_ON_A_NEW_INSTALL = {
 ON_FOR_THE_LABEL_DASHBOARD = {
     "battery_priority_status", "charging_recommendation",
     "night_charging_status", "solar_charging_status",
+    # (review) what SEM alone knows; a home's own automation may act on them
+    "grid_status", "loads_currently_shed", "tariff_next_cheap_start",
 }
 
 _USER_DOCS = ("README.md", "USER_GUIDE.md", "TROUBLESHOOTING.md",

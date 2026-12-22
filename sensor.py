@@ -2866,12 +2866,14 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     # doc reads them (tests/test_1523_entity_rules.py checks each). An
     # install that has one keeps it as it is: Home Assistant asks this only
     # when it first registers the entity.
+    # (review) NOT here: ``grid_status``, ``loads_currently_shed`` and
+    # ``tariff_next_cheap_start`` — what SEM alone knows, and a home's own
+    # automation may act on them (the same reason they are not removed).
     DISABLED_BY_DEFAULT: frozenset = frozenset({
         "diag_observer_mode", "energy_tip_category", "ev_taper_trend",
-        "export_guard_state", "grid_active_power", "grid_status",
-        "loads_currently_shed", "predicted_surplus_window",
+        "export_guard_state", "grid_active_power",
+        "predicted_surplus_window",
         "predictor_model_accuracy", "predictor_training_status",
-        "tariff_next_cheap_start",
     })
 
     # A price per kWh: the unit is the house currency + "/kWh" (#1081, #1487)

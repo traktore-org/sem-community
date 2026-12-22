@@ -1099,7 +1099,7 @@ running. A few that only read or write settings do not: `get_config`,
 
 | Action | What it does | Fields |
 |---|---|---|
-| `generate_dashboard` | Builds the SEM dashboard and puts it in the sidebar. | optional `dashboard_title`, `dashboard_path`, `template`, `restart` |
+| `generate_dashboard` | Builds the SEM dashboard and puts it in the sidebar. On a first install it restarts Home Assistant once. | optional `dashboard_title`, `dashboard_path`, `template`, `restart` |
 | `get_config` | Returns SEM's settings. It changes nothing. | optional `entry_id` |
 | `set_option` | Writes one or more settings by name. It does not check a value the way the setup dialogs do. | `options`; optional `entry_id` |
 | `remove_charger` | Removes a charger from SEM. | `charger_id`; optional `entry_id` |

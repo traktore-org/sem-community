@@ -132,13 +132,20 @@ _PENDING_LOAD_TEARDOWN: Dict[str, List["ControllableDevice"]] = {}
 #: traceback, a failure after it is a debug line, and the setup that works
 #: says once that SEM is back. ``_note_setup_failure`` / ``_note_setup_ok``.
 _SETUP_FAILURES: Dict[str, int] = {}
+#: (review) what the last loud line said, per entry: a retry that fails for
+#: a NEW reason is loud again (a reload after a changed setting can fail
+#: differently, and a debug line is no answer to that).
+_SETUP_FAILURE_SAID: Dict[str, str] = {}
 
 
 def _note_setup_failure(entry_id: str, what: str, err: BaseException) -> None:
-    """Log a failed setup: loudly the first time, quietly on a retry."""
+    """Log a failed setup: loudly the first time and whenever the reason
+    changes, quietly on a retry of the same failure."""
     tries = _SETUP_FAILURES.get(entry_id, 0) + 1
     _SETUP_FAILURES[entry_id] = tries
-    if tries == 1:
+    said = f"{what}: {type(err).__name__}: {err}"
+    if tries == 1 or _SETUP_FAILURE_SAID.get(entry_id) != said:
+        _SETUP_FAILURE_SAID[entry_id] = said
         _LOGGER.error("%s: %s", what, err, exc_info=True)
     else:
         _LOGGER.debug("%s (try %d): %s", what, tries, err)
@@ -147,6 +154,7 @@ def _note_setup_failure(entry_id: str, what: str, err: BaseException) -> None:
 def _note_setup_ok(entry_id: str) -> None:
     """Say once that SEM started after failed tries."""
     tries = _SETUP_FAILURES.pop(entry_id, 0)
+    _SETUP_FAILURE_SAID.pop(entry_id, None)
     if tries:
         _LOGGER.info("SEM started after %d failed setup(s)", tries)
 
