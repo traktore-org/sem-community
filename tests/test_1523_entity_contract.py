@@ -129,6 +129,18 @@ async def _start(hass, entry, more_data=None):
     return dumped
 
 
+def _one_line_per_entity(saved: dict) -> str:
+    """The list as JSON a person can read in a diff: one entity, one line."""
+    installs = []
+    for name in sorted(saved):
+        rows = ",\n".join(
+            f"  {json.dumps(eid)}: "
+            f"{json.dumps(saved[name][eid], sort_keys=True, ensure_ascii=False)}"
+            for eid in sorted(saved[name]))
+        installs.append(f" {json.dumps(name)}: {{\n{rows}\n }}")
+    return "{\n" + ",\n".join(installs) + "\n}\n"
+
+
 def _check(name: str, dumped: dict) -> None:
     target = os.environ.get("SEM_1523_WRITE")
     if target:      # one worker only: three tests write one file
@@ -136,8 +148,7 @@ def _check(name: str, dumped: dict) -> None:
         saved = (json.loads(target.read_text(encoding="utf-8"))
                  if target.exists() else {})
         saved[name] = dumped
-        target.write_text(json.dumps(saved, indent=1, sort_keys=True,
-                                     ensure_ascii=False) + "\n", encoding="utf-8")
+        target.write_text(_one_line_per_entity(saved), encoding="utf-8")
         return
     want = json.loads(FIXTURE.read_text(encoding="utf-8"))[name]
     assert sorted(dumped) == sorted(want), (
