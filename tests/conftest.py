@@ -117,7 +117,7 @@ def config_entry():
 
 
 @pytest.fixture
-def mock_coordinator():
+def mock_coordinator(request):
     """Return a mocked coordinator."""
     from custom_components.solar_energy_management.coordinator import SEMCoordinator
 
@@ -208,7 +208,13 @@ def mock_coordinator():
             "model": "Test Model",
             "sw_version": "1.0.0",
         }
+        # (#1523) Set on the CLASS, so it is put back after the test: left
+        # in place, every real setup later in the same process registered
+        # SEM's device with this mock's name and maker.
+        _real_device_info = SEMCoordinator.__dict__["device_info"]
         type(coordinator).device_info = PropertyMock(return_value=device_info_mock)
+        request.addfinalizer(
+            lambda: setattr(SEMCoordinator, "device_info", _real_device_info))
 
         # Add missing methods from real coordinator
         def _calculate_inverter_efficiency(self, current_power: float, rated_power: float = 10000) -> float:

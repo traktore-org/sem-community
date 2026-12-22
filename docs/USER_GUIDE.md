@@ -1064,7 +1064,10 @@ or from an automation or a script. The dashboard's buttons run the same
 actions. Each name starts with `solar_energy_management.`.
 
 An action that cannot do its work answers with an error that says why. When
-SEM is not set up, or is not running, every action says so.
+SEM is not set up, every action says so. Most actions also need SEM to be
+running. A few that only read or write settings do not: `get_config`,
+`set_option`, `diagnose`, `remove_charger`, the two flip actions and
+`energy_setup`.
 
 ### Daily use
 
