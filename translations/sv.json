@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hör till en säkerhetsenhet (kamera, larm, lås eller siren). SEM styr aldrig säkerhetsenheter."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Ange minst en post att lägga till. Kontrollen visar posterna."
+    },
+    "energy_setup_not_open": {
+      "message": "De här posterna är inte längre öppna: {ids}. Kör kontrollen igen."
+    },
+    "energy_setup_not_possible": {
+      "message": "De här posterna kan inte läggas till: {ids}. Deras sensor mäter båda riktningarna i ett tal. Home Assistant behöver en kWh-räknare för varje riktning."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Ingen SEM-post har id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistants energiinställningar klarar inte dess egen kontroll: {error}. Inget ändrades. Öppna energiinställningarna, rätta den posten och spara."
+    },
+    "energy_setup_changed": {
+      "message": "Energiinställningarna har ändrats sedan kontrollen. Inget skrevs. Kör kontrollen igen. Skapade räknare: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "kWh-räknaren för {sensor} kunde inte skapas: {error}. Inget skrevs. Skapade räknare: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant tog inte emot de nya posterna: {error}. Inget skrevs. Skapade räknare: {helpers}"
     }
   },
   "issues": {

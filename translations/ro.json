@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} aparține unui dispozitiv de securitate (cameră, alarmă, încuietoare sau sirenă). SEM nu comută niciodată dispozitive de securitate."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Numește cel puțin un element de adăugat. Verificarea arată elementele."
+    },
+    "energy_setup_not_open": {
+      "message": "Aceste elemente nu mai sunt deschise: {ids}. Rulează din nou verificarea."
+    },
+    "energy_setup_not_possible": {
+      "message": "Aceste elemente nu pot fi adăugate: {ids}. Senzorul lor măsoară ambele direcții într-un singur număr. Home Assistant are nevoie de un contor kWh pentru fiecare direcție."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Nicio intrare SEM nu are id-ul {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Setările de energie din Home Assistant nu trec propria lui verificare: {error}. Nu s-a schimbat nimic. Deschide setările de energie, corectează acea intrare și salvează."
+    },
+    "energy_setup_changed": {
+      "message": "Setările de energie s-au schimbat de la verificare. Nu s-a scris nimic. Rulează din nou verificarea. Contoare create: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Contorul kWh pentru {sensor} nu a putut fi creat: {error}. Nu s-a scris nimic. Contoare create: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant nu a acceptat noile intrări: {error}. Nu s-a scris nimic. Contoare create: {helpers}"
     }
   },
   "issues": {

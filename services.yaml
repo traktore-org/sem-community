@@ -668,6 +668,38 @@ export_session_history:
       selector:
         text:
 
+energy_setup:
+  name: Set up the Energy dashboard
+  description: >-
+    Adds the sensors you set in SEM to Home Assistant's Energy settings:
+    solar, grid, battery, chargers and loads. "check" lists what is missing
+    and changes nothing. "apply" adds only the items you name. It never
+    changes or removes what is already there. For admins.
+  fields:
+    action:
+      name: Action
+      description: "check: list what is missing. apply: add the items named in Items."
+      required: true
+      example: "check"
+      selector:
+        select:
+          options:
+            - "check"
+            - "apply"
+    gaps:
+      name: Items
+      description: "For apply: the id of each item to add, as check returned it"
+      required: false
+      example: '["solar:sensor.inverter_total_energy"]'
+      selector:
+        object:
+    entry_id:
+      name: Config Entry ID
+      description: "Only needed if you run more than one SEM config entry"
+      required: false
+      selector:
+        text:
+
 set_option:
   name: Set Configuration Option
   description: >

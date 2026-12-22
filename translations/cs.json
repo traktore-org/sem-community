@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} patří k bezpečnostnímu zařízení (kamera, alarm, zámek nebo siréna). SEM bezpečnostní zařízení nikdy nespíná."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Uveďte alespoň jednu položku k přidání. Kontrola položky ukáže."
+    },
+    "energy_setup_not_open": {
+      "message": "Tyto položky už nejsou otevřené: {ids}. Spusťte kontrolu znovu."
+    },
+    "energy_setup_not_possible": {
+      "message": "Tyto položky nelze přidat: {ids}. Jejich senzor měří oba směry jedním číslem. Home Assistant potřebuje jeden čítač kWh pro každý směr."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Žádná položka SEM nemá id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Nastavení energie v Home Assistant neprojde jeho vlastní kontrolou: {error}. Nic se nezměnilo. Otevřete nastavení energie, opravte tu položku a uložte."
+    },
+    "energy_setup_changed": {
+      "message": "Nastavení energie se od kontroly změnilo. Nic nebylo zapsáno. Spusťte kontrolu znovu. Vytvořené čítače: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Čítač kWh pro {sensor} se nepodařilo vytvořit: {error}. Nic nebylo zapsáno. Vytvořené čítače: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant nové položky nepřijal: {error}. Nic nebylo zapsáno. Vytvořené čítače: {helpers}"
     }
   },
   "issues": {

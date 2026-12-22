@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} pertence a um dispositivo de segurança (câmara, alarme, fechadura ou sirene). O SEM nunca comanda dispositivos de segurança."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Indique pelo menos um item para adicionar. A verificação mostra os itens."
+    },
+    "energy_setup_not_open": {
+      "message": "Estes itens já não estão abertos: {ids}. Execute a verificação outra vez."
+    },
+    "energy_setup_not_possible": {
+      "message": "Estes itens não podem ser adicionados: {ids}. O sensor deles mede os dois sentidos num só número. O Home Assistant precisa de um contador de kWh por sentido."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Nenhuma entrada do SEM tem o id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "As definições de Energia do Home Assistant não passam na sua própria verificação: {error}. Nada foi alterado. Abra as definições de Energia, corrija essa entrada e guarde."
+    },
+    "energy_setup_changed": {
+      "message": "As definições de Energia mudaram desde a verificação. Nada foi escrito. Execute a verificação outra vez. Contadores criados: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Não foi possível criar o contador de kWh para {sensor}: {error}. Nada foi escrito. Contadores criados: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "O Home Assistant não aceitou as novas entradas: {error}. Nada foi escrito. Contadores criados: {helpers}"
     }
   },
   "issues": {

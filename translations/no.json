@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hører til en sikkerhetsenhet (kamera, alarm, lås eller sirene). SEM styrer aldri sikkerhetsenheter."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Oppgi minst ett element som skal legges til. Kontrollen viser elementene."
+    },
+    "energy_setup_not_open": {
+      "message": "Disse elementene er ikke lenger åpne: {ids}. Kjør kontrollen på nytt."
+    },
+    "energy_setup_not_possible": {
+      "message": "Disse elementene kan ikke legges til: {ids}. Sensoren deres måler begge retninger i ett tall. Home Assistant trenger én kWh-teller for hver retning."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Ingen SEM-oppføring har id-en {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Energiinnstillingene i Home Assistant består ikke dens egen kontroll: {error}. Ingenting ble endret. Åpne energiinnstillingene, rett den oppføringen og lagre."
+    },
+    "energy_setup_changed": {
+      "message": "Energiinnstillingene er endret siden kontrollen. Ingenting ble skrevet. Kjør kontrollen på nytt. Opprettede tellere: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "kWh-telleren for {sensor} kunne ikke opprettes: {error}. Ingenting ble skrevet. Opprettede tellere: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant tok ikke imot de nye oppføringene: {error}. Ingenting ble skrevet. Opprettede tellere: {helpers}"
     }
   },
   "issues": {

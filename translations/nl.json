@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hoort bij een beveiligingsapparaat (camera, alarm, slot of sirene). SEM schakelt beveiligingsapparaten nooit."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Noem minstens één item om toe te voegen. De controle toont de items."
+    },
+    "energy_setup_not_open": {
+      "message": "Deze items staan niet meer open: {ids}. Voer de controle opnieuw uit."
+    },
+    "energy_setup_not_possible": {
+      "message": "Deze items kunnen niet worden toegevoegd: {ids}. Hun sensor meet beide richtingen in één getal. Home Assistant heeft één kWh-teller per richting nodig."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Geen SEM-item heeft de id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "De energie-instellingen van Home Assistant doorstaan zijn eigen controle niet: {error}. Er is niets gewijzigd. Open de energie-instellingen, herstel dat item en sla op."
+    },
+    "energy_setup_changed": {
+      "message": "De energie-instellingen zijn sinds de controle gewijzigd. Er is niets geschreven. Voer de controle opnieuw uit. Gemaakte tellers: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "De kWh-teller voor {sensor} kon niet worden gemaakt: {error}. Er is niets geschreven. Gemaakte tellers: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant heeft de nieuwe items niet aangenomen: {error}. Er is niets geschreven. Gemaakte tellers: {helpers}"
     }
   },
   "issues": {

@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} należy do urządzenia zabezpieczającego (kamera, alarm, zamek lub syrena). SEM nigdy nie przełącza urządzeń zabezpieczających."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Podaj co najmniej jedną pozycję do dodania. Sprawdzenie pokazuje pozycje."
+    },
+    "energy_setup_not_open": {
+      "message": "Te pozycje nie są już otwarte: {ids}. Uruchom sprawdzenie ponownie."
+    },
+    "energy_setup_not_possible": {
+      "message": "Tych pozycji nie można dodać: {ids}. Ich czujnik mierzy oba kierunki jedną liczbą. Home Assistant potrzebuje jednego licznika kWh na każdy kierunek."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Żaden wpis SEM nie ma identyfikatora {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Ustawienia energii Home Assistant nie przechodzą jego własnego sprawdzenia: {error}. Nic nie zmieniono. Otwórz ustawienia energii, popraw ten wpis i zapisz."
+    },
+    "energy_setup_changed": {
+      "message": "Ustawienia energii zmieniły się od sprawdzenia. Nic nie zapisano. Uruchom sprawdzenie ponownie. Utworzone liczniki: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Nie udało się utworzyć licznika kWh dla {sensor}: {error}. Nic nie zapisano. Utworzone liczniki: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant nie przyjął nowych wpisów: {error}. Nic nie zapisano. Utworzone liczniki: {helpers}"
     }
   },
   "issues": {

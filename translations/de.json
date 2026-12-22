@@ -1916,6 +1916,30 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} gehört zu einem Sicherheitsgerät (Kamera, Alarm, Schloss oder Sirene). SEM schaltet Sicherheitsgeräte nie."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Nenne mindestens einen Eintrag zum Hinzufügen. Die Prüfung zeigt die Einträge."
+    },
+    "energy_setup_not_open": {
+      "message": "Diese Einträge sind nicht mehr offen: {ids}. Starte die Prüfung noch einmal."
+    },
+    "energy_setup_not_possible": {
+      "message": "Diese Einträge können nicht hinzugefügt werden: {ids}. Ihr Sensor misst beide Richtungen in einer Zahl. Home Assistant braucht einen kWh-Zähler pro Richtung."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Kein SEM-Eintrag hat die ID {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Die Energie-Einstellungen von Home Assistant bestehen seine eigene Prüfung nicht: {error}. Nichts wurde geändert. Öffne die Energie-Einstellungen, korrigiere den Eintrag und speichere."
+    },
+    "energy_setup_changed": {
+      "message": "Die Energie-Einstellungen haben sich seit der Prüfung geändert. Nichts wurde geschrieben. Starte die Prüfung noch einmal. Erstellte Zähler: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Der kWh-Zähler für {sensor} konnte nicht erstellt werden: {error}. Nichts wurde geschrieben. Erstellte Zähler: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant hat die neuen Einträge nicht angenommen: {error}. Nichts wurde geschrieben. Erstellte Zähler: {helpers}"
     }
   },
   "issues": {

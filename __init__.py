@@ -8115,3 +8115,22 @@ async def _async_register_phase_services(
         }),
         supports_response=SupportsResponse.ONLY,
     )
+
+    async def async_energy_setup(call):
+        """(#1526) ``check`` lists what the user set in SEM that Home
+        Assistant's Energy settings do not hold; ``apply`` adds the named
+        items. Only adds, and only what the caller names. For admins."""
+        from .energy_setup import async_handle_energy_setup
+        return await async_handle_energy_setup(hass, call)
+
+    hass.services.async_register(
+        DOMAIN,
+        "energy_setup",
+        async_energy_setup,
+        schema=vol.Schema({
+            vol.Required("action"): vol.In(["check", "apply"]),
+            vol.Optional("gaps"): vol.All(cv.ensure_list, [cv.string]),
+            vol.Optional("entry_id"): cv.string,
+        }),
+        supports_response=SupportsResponse.ONLY,
+    )
