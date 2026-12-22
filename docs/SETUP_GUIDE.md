@@ -2,6 +2,7 @@
 
 This guide covers each setup step, and where each setting lives after setup.
 For the short version, see the [Quick Start](QUICK_START.md).
+An AI assistant can walk you through this: see [AI assistants](AI_ASSISTANTS.md).
 
 - [Dashboard screens and settings](DASHBOARD_GUIDE.md)
 - [Multi-inverter and multi-charger setups](MULTI_DEVICE_GUIDE.md)

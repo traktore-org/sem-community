@@ -835,6 +835,7 @@ An AI assistant in Home Assistant can use SEM's tools. Ask it in your own words.
   sentence files stay the same.
 - `solar_energy_management__SemSetupStatus` (read-only) tells the assistant how SEM is set up.
 - The change tools appear only when Voice commands is on.
+- For setup, the assistant has its own tools. See [AI assistants](AI_ASSISTANTS.md).
 - `solar_energy_management__SemDraftIssue` prepares a bug report. It posts nothing. Check the text,
   attach the diagnostics file and submit it yourself. Tokens, e-mail addresses and
   entity names are removed.
