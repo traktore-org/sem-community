@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM körs inte. Kontrollera det under Inställningar → Enheter och tjänster och försök igen."
+    },
+    "backfill_no_battery": {
+      "message": "Det här hemmet har inget batteri, så det finns inga batterinätter att läsa."
+    },
+    "backfill_not_ready": {
+      "message": "SEM har inte avslutat sin första cykel än. Försök igen om en minut."
+    },
+    "backfill_failed": {
+      "message": "Batterinätterna kunde inte läsas från din historik: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Batterinätterna kunde inte läsas: {missing} saknas. En reparation säger vad som ska läggas till."
+    },
+    "battery_flip_name_one": {
+      "message": "Det här hemmet har flera batterier. Ange i ”battery” vilket som ska vändas: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "”{battery}” kan inte vändas. Dessa batterier kan: {batteries}"
     }
   },
   "issues": {

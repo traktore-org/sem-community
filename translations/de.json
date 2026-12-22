@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM läuft nicht. Prüfe es unter Einstellungen → Geräte & Dienste und versuche es erneut."
+    },
+    "backfill_no_battery": {
+      "message": "Dieses Zuhause hat keine Batterie, also gibt es keine Batterienächte zu lesen."
+    },
+    "backfill_not_ready": {
+      "message": "SEM hat seinen ersten Zyklus noch nicht beendet. Versuche es in einer Minute erneut."
+    },
+    "backfill_failed": {
+      "message": "Die Batterienächte konnten nicht aus deinem Verlauf gelesen werden: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Die Batterienächte konnten nicht gelesen werden: {missing} fehlt. Eine Reparatur sagt, was hinzuzufügen ist."
+    },
+    "battery_flip_name_one": {
+      "message": "Dieses Zuhause hat mehrere Batterien. Nenne in „battery“ die, die umgedreht werden soll: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}“ kann nicht umgedreht werden. Diese Batterien können es: {batteries}"
     }
   },
   "issues": {

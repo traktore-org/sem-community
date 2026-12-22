@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM is not running. Check it under Settings → Devices & services, then try again."
+    },
+    "backfill_no_battery": {
+      "message": "This home has no battery, so there are no battery nights to read."
+    },
+    "backfill_not_ready": {
+      "message": "SEM has not finished its first cycle yet. Try again in a minute."
+    },
+    "backfill_failed": {
+      "message": "The battery nights could not be read from your history: {error}"
+    },
+    "backfill_blocked": {
+      "message": "The battery nights could not be read: {missing} is missing. A Repair says what to add."
+    },
+    "battery_flip_name_one": {
+      "message": "This home has several batteries. Name the one to flip in “battery”: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}” cannot be flipped. The batteries that can: {batteries}"
     }
   },
   "issues": {

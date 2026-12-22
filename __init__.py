@@ -395,23 +395,31 @@ def _sem_entry(hass: HomeAssistant, entry_id: str | None = None) -> SEMConfigEnt
     )
 
 
+def _loaded_entry(
+    hass: HomeAssistant, entry_id: str | None = None,
+) -> SEMConfigEntry:
+    """(#1523) The SEM entry an action is for, and it is running.
+
+    Raises a translated error when SEM is not set up or is not running.
+    """
+    entry = _sem_entry(hass, entry_id)
+    if (entry.state is not ConfigEntryState.LOADED
+            or getattr(entry, "runtime_data", None) is None):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="entry_not_loaded",
+        )
+    return entry
+
+
 def _loaded_coordinator(
     hass: HomeAssistant, entry_id: str | None = None,
 ) -> SEMCoordinator:
     """(#1523) The coordinator of the loaded SEM entry, found when the
     action is called. The actions are registered once, in ``async_setup``,
     so no handler holds a coordinator: one from before a reload is gone.
-
-    Raises a translated error when SEM is not set up or is not running.
     """
-    entry = _sem_entry(hass, entry_id)
-    coordinator = getattr(entry, "runtime_data", None)
-    if entry.state is not ConfigEntryState.LOADED or coordinator is None:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="entry_not_loaded",
-        )
-    return coordinator
+    return _loaded_entry(hass, entry_id).runtime_data
 
 
 def _require_load_manager(coordinator):
@@ -4664,21 +4672,26 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         if battery_unseen(coordinator):
             # (#1063) No battery, no battery nights — the recorder skips
             # such a home, so "try again later" would never come true.
-            _LOGGER.warning(
-                "backfill_battery_nights: this install has no battery — "
-                "there are no battery nights to rebuild")
-            return
+            # (#1523) said to the caller, not only to the log
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="backfill_no_battery",
+            )
         if tracker is None:
-            _LOGGER.warning(
-                "backfill_battery_nights: no night tracker on the coordinator "
-                "yet — try again once SEM has completed a cycle")
-            return
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="backfill_not_ready",
+            )
         try:
             report = await _night_backfill(
                 hass, tracker, coordinator.config, days=int(days))
-        except Exception as err:  # noqa: BLE001 — a service must not kill setup
-            _LOGGER.error("backfill_battery_nights failed: %s", err)
-            return
+        except Exception as err:  # noqa: BLE001 — any failure is the caller's answer
+            _LOGGER.debug("backfill_battery_nights failed", exc_info=True)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="backfill_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
         if report.get("error"):
             # (#877) The user asked a direct question by pressing a button
@@ -4686,19 +4699,23 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             # and gone, the missing sensor is not. So the refusal goes where
             # unfinished setup lives, naming the sensor and linking the docs
             # section that says why it is needed.
-            _LOGGER.warning("backfill_battery_nights: %s", report["error"])
+            _missing_text = ", ".join(report.get("missing_counters")
+                                      or ["battery discharge energy"])
             try:
                 from .coordinator.repair_issues import (
                     raise_battery_night_backfill_blocked,
                 )
                 raise_battery_night_backfill_blocked(
-                    hass,
-                    missing=", ".join(report.get("missing_counters")
-                                      or ["battery discharge energy"]),
-                )
+                    hass, missing=_missing_text)
             except Exception:  # noqa: BLE001 — a repair never fails a service
                 pass
-            return
+            # (#1523) and the caller gets the same answer as an error
+            _LOGGER.debug("backfill_battery_nights: %s", report["error"])
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="backfill_blocked",
+                translation_placeholders={"missing": _missing_text},
+            )
 
         try:
             coordinator._storage.set_battery_night_state(tracker.to_dict())
@@ -6675,7 +6692,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
                 if _coord is None or not hasattr(_coord, "start_user_now"):
                     raise ServiceValidationError(
                         translation_domain=DOMAIN,
-                        translation_key="set_option_no_entry",
+                        translation_key="entry_not_loaded",
                     )
                 for _cid in _now_ids:
                     # the strategy was handed back in this same write above
@@ -6947,12 +6964,9 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
     # a sibling the way a full-list replace could.
     async def async_remove_charger(call):
         charger_id = (call.data.get("charger_id") or "").strip()
-        if not charger_id:
-            return
+        # (#1523) no entry and no such charger are said, not passed over
+        target_entry = _sem_entry(hass)
         sem_entries = hass.config_entries.async_entries(DOMAIN)
-        if not sem_entries:
-            return
-        target_entry = sem_entries[0]
         if len(sem_entries) > 1 and call.data.get("entry_id"):
             for e in sem_entries:
                 if e.entry_id == call.data["entry_id"]:
@@ -6965,9 +6979,12 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         )
         dicts = [c for c in existing if isinstance(c, dict)]
         kept = [c for c in dicts if c.get("id") != charger_id]
-        if len(kept) == len(dicts):
-            _LOGGER.warning("remove_charger: id %s not found — nothing removed", charger_id)
-            return
+        if not charger_id or len(kept) == len(dicts):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="charger_not_found",
+                translation_placeholders={"charger": charger_id},
+            )
         # (#1054 follow-up) A charger lives in TWO stores: ``entry.data``
         # (what setup wrote) and ``entry.options`` (what the user changed).
         # Removing it from options alone let the start-up heal put it back
@@ -7021,10 +7038,8 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         {}, undefined, undefined, true)`` and receive the dict in the
         response.
         """
+        target = _sem_entry(hass)      # (#1523) no entry is an error
         sem_entries = hass.config_entries.async_entries(DOMAIN)
-        if not sem_entries:
-            return {"config": {}}
-        target = sem_entries[0]
         requested = call.data.get("entry_id") if call.data else None
         if requested and len(sem_entries) > 1:
             for e in sem_entries:
@@ -7059,6 +7074,8 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             charger_names, history_for, select_sessions, sessions_csv,
         )
         data = call.data or {}
+        # (#1523) "no sessions" is an answer only from a running SEM
+        _loaded_entry(hass, data.get("entry_id"))
         history = history_for(hass, data.get("entry_id")) or []
         rows = select_sessions(history, charger_id=data.get("charger_id"),
                                since=data.get("since"))
@@ -7084,29 +7101,12 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
     # storage) and re-arms the warmup so the signs re-learn cleanly.
     async def async_reset_sign_detection(call):
         """Reset persisted sign-detection state on the SEM entry."""
-        sem_entries = hass.config_entries.async_entries(DOMAIN)
-        if not sem_entries:
-            return
-        target = sem_entries[0]
         requested = call.data.get("entry_id") if call.data else None
-        # #588 L1 — fix the entry_id guard: the old ``len > 1`` condition
-        # silently fell through to entry[0] when requested was set but the
-        # install only had one entry (stale/wrong entry_id). Now ANY non-None
-        # requested must match, else fail loudly.
-        if requested:
-            matched = next((e for e in sem_entries if e.entry_id == requested), None)
-            if matched is None:
-                _LOGGER.warning(
-                    "reset_sign_detection: requested entry_id %r not found "
-                    "(known: %s)",
-                    requested, [e.entry_id for e in sem_entries],
-                )
-                return
-            target = matched
-        coordinator = getattr(target, "runtime_data", None)
-        if coordinator is None:
-            _LOGGER.warning("reset_sign_detection: no coordinator on entry %s", target.entry_id)
-            return
+        # #588 L1 — ANY entry_id given must match, never a silent fall
+        # through to the first entry. (#1523) No entry, a wrong id and an
+        # entry that is not running are errors the caller reads.
+        target = _loaded_entry(hass, requested)
+        coordinator = target.runtime_data
         reader = getattr(coordinator, "_sensor_reader", None)
         if reader is not None:
             reader.reset_sign_state()
@@ -7164,20 +7164,10 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
     # payload is what lets us improve the autodetect for that meter class.
     async def async_flip_grid_sign(call):
         """Flip the grid-power sign and return a #461 support payload."""
-        sem_entries = hass.config_entries.async_entries(DOMAIN)
-        if not sem_entries:
-            return {"ok": False, "error": "no_entry"}
-        target = sem_entries[0]
         requested = call.data.get("entry_id") if call.data else None
-        # #588 L1 — same entry_id fix as reset/flip_battery
-        if requested:
-            matched = next((e for e in sem_entries if e.entry_id == requested), None)
-            if matched is None:
-                _LOGGER.warning(
-                    "flip_grid_sign: requested entry_id %r not found", requested,
-                )
-                return {"ok": False, "error": "entry_not_found"}
-            target = matched
+        # #588 L1 — an entry_id given must match. (#1523) No entry and a
+        # wrong id are errors, not an answer with ``ok: false``.
+        target = _sem_entry(hass, requested)
         coordinator = getattr(target, "runtime_data", None)
         # Snapshot diagnostics BEFORE the flip — captures the state the
         # user is reporting as wrong (raw meter value, counters, evidence).
@@ -7239,20 +7229,10 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
     # returns a diagnostics dict for a GitHub issue.
     async def async_flip_battery_sign(call):
         """Flip the battery-power sign and return a #588 support payload."""
-        sem_entries = hass.config_entries.async_entries(DOMAIN)
-        if not sem_entries:
-            return {"ok": False, "error": "no_entry"}
-        target = sem_entries[0]
         requested = call.data.get("entry_id") if call.data else None
-        # #588 L1 — entry_id must match exactly (not silently fall through)
-        if requested:
-            matched = next((e for e in sem_entries if e.entry_id == requested), None)
-            if matched is None:
-                _LOGGER.warning(
-                    "flip_battery_sign: requested entry_id %r not found", requested,
-                )
-                return {"ok": False, "error": "entry_not_found"}
-            target = matched
+        # #588 L1 — entry_id must match exactly. (#1523) No entry and a
+        # wrong id are errors, not an answer with ``ok: false``.
+        target = _sem_entry(hass, requested)
         coordinator = getattr(target, "runtime_data", None)
         # Snapshot diagnostics BEFORE the flip — captures the state the
         # user is reporting as wrong (raw battery value, counters, evidence).
@@ -7275,11 +7255,21 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         flips = list(opts.get(BATTERY_FLIP_SENSORS_KEY) or [])
         if several:
             if named not in combined:
-                return {"ok": False,
-                        "error": "not_flippable" if named else "battery_needed",
-                        "batteries": [{"sensor": e, "flipped": e in flips}
-                                      for e in combined],
-                        "diagnostics": diag}
+                # (#1523) refused as an error that lists the batteries
+                _listed = ", ".join(
+                    f"{e} (flipped)" if e in flips else e for e in combined)
+                if named:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="battery_flip_not_possible",
+                        translation_placeholders={
+                            "battery": str(named), "batteries": _listed},
+                    )
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="battery_flip_name_one",
+                    translation_placeholders={"batteries": _listed},
+                )
             new_flip = named not in flips
             flips = [e for e in flips if e != named] + ([named] if new_flip else [])
             # the old one-for-all flag names no battery on a home of several
@@ -7678,12 +7668,11 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         Copy-to-clipboard button.
         """
         section = (call.data.get("section") if call.data else None) or "all"
-        sem_entries = hass.config_entries.async_entries(DOMAIN)
-        if not sem_entries:
-            return {"section": section, "payload": {"error": "no_sem_entry"}}
-        target = sem_entries[0]
+        target = _sem_entry(hass)      # (#1523) no entry is an error
         merged_cfg = {**(target.data or {}), **(target.options or {})}
-        coordinator = target.runtime_data
+        # An entry that did not start still has its settings and its log
+        # lines: the report is made without the live values.
+        coordinator = getattr(target, "runtime_data", None)
         live = (coordinator.data or {}) if coordinator else {}
 
         # Slice the config + state to the section's keys via the

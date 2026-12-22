@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM non è in funzione. Controllalo in Impostazioni → Dispositivi e servizi, poi riprova."
+    },
+    "backfill_no_battery": {
+      "message": "Questa casa non ha una batteria, quindi non ci sono notti della batteria da leggere."
+    },
+    "backfill_not_ready": {
+      "message": "SEM non ha ancora finito il primo ciclo. Riprova tra un minuto."
+    },
+    "backfill_failed": {
+      "message": "Non è stato possibile leggere le notti della batteria dalla cronologia: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Non è stato possibile leggere le notti della batteria: manca {missing}. Una riparazione indica cosa aggiungere."
+    },
+    "battery_flip_name_one": {
+      "message": "Questa casa ha più batterie. Indica in «battery» quella da invertire: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "«{battery}» non può essere invertita. Le batterie che possono: {batteries}"
     }
   },
   "issues": {

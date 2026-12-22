@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "A SEM nem fut. Ellenőrizze a Beállítások → Eszközök és szolgáltatások alatt, majd próbálja újra."
+    },
+    "backfill_no_battery": {
+      "message": "Ebben az otthonban nincs akkumulátor, ezért nincs beolvasható akkumulátoros éjszaka."
+    },
+    "backfill_not_ready": {
+      "message": "A SEM még nem fejezte be az első ciklusát. Próbálja újra egy perc múlva."
+    },
+    "backfill_failed": {
+      "message": "Az akkumulátoros éjszakákat nem sikerült beolvasni az előzményekből: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Az akkumulátoros éjszakákat nem sikerült beolvasni: hiányzik: {missing}. Egy javítás megmondja, mit kell hozzáadni."
+    },
+    "battery_flip_name_one": {
+      "message": "Ebben az otthonban több akkumulátor van. A „battery” mezőben adja meg, melyiket kell megfordítani: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "A(z) „{battery}” nem fordítható meg. A megfordítható akkumulátorok: {batteries}"
     }
   },
   "issues": {

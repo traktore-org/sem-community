@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ **The "Fixed per month" feed-in fee can no longer be chosen** (#1529). SEM counted it nowhere. A saved one reads as no fee.
 - ⚠️ **VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default. A Home Assistant automation can follow grid events.
 - ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
+- 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
 
 # [2.4.0-beta.15] — 22.12.2026
 

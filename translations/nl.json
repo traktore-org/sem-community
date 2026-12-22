@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM draait niet. Controleer het onder Instellingen → Apparaten en diensten en probeer het opnieuw."
+    },
+    "backfill_no_battery": {
+      "message": "Dit huis heeft geen batterij, dus er zijn geen batterijnachten om te lezen."
+    },
+    "backfill_not_ready": {
+      "message": "SEM heeft zijn eerste cyclus nog niet afgerond. Probeer het over een minuut opnieuw."
+    },
+    "backfill_failed": {
+      "message": "De batterijnachten konden niet uit je geschiedenis worden gelezen: {error}"
+    },
+    "backfill_blocked": {
+      "message": "De batterijnachten konden niet worden gelezen: {missing} ontbreekt. Een reparatie zegt wat je moet toevoegen."
+    },
+    "battery_flip_name_one": {
+      "message": "Dit huis heeft meerdere batterijen. Noem in “battery” welke moet worden omgedraaid: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}” kan niet worden omgedraaid. Deze batterijen wel: {batteries}"
     }
   },
   "issues": {

@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM neběží. Zkontrolujte ho v Nastavení → Zařízení a služby a zkuste to znovu."
+    },
+    "backfill_no_battery": {
+      "message": "Tato domácnost nemá baterii, takže nejsou žádné noci baterie ke čtení."
+    },
+    "backfill_not_ready": {
+      "message": "SEM ještě nedokončil svůj první cyklus. Zkuste to znovu za minutu."
+    },
+    "backfill_failed": {
+      "message": "Noci baterie se nepodařilo načíst z historie: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Noci baterie se nepodařilo načíst: chybí {missing}. Oprava říká, co přidat."
+    },
+    "battery_flip_name_one": {
+      "message": "Tato domácnost má několik baterií. V poli „battery“ uveďte, kterou otočit: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}“ nelze otočit. Baterie, které lze: {batteries}"
     }
   },
   "issues": {

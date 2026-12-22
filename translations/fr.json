@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM ne fonctionne pas. Vérifiez-le dans Paramètres → Appareils et services, puis réessayez."
+    },
+    "backfill_no_battery": {
+      "message": "Cette maison n'a pas de batterie : il n'y a donc aucune nuit de batterie à lire."
+    },
+    "backfill_not_ready": {
+      "message": "SEM n'a pas encore terminé son premier cycle. Réessayez dans une minute."
+    },
+    "backfill_failed": {
+      "message": "Les nuits de batterie n'ont pas pu être lues dans votre historique : {error}"
+    },
+    "backfill_blocked": {
+      "message": "Les nuits de batterie n'ont pas pu être lues : {missing} manque. Une réparation indique quoi ajouter."
+    },
+    "battery_flip_name_one": {
+      "message": "Cette maison a plusieurs batteries. Indiquez dans « battery » celle à inverser : {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "« {battery} » ne peut pas être inversée. Les batteries qui le peuvent : {batteries}"
     }
   },
   "issues": {

@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "O SEM não está a funcionar. Verifique-o em Definições → Dispositivos e serviços e tente novamente."
+    },
+    "backfill_no_battery": {
+      "message": "Esta casa não tem bateria, por isso não há noites da bateria para ler."
+    },
+    "backfill_not_ready": {
+      "message": "O SEM ainda não terminou o primeiro ciclo. Tente novamente dentro de um minuto."
+    },
+    "backfill_failed": {
+      "message": "Não foi possível ler as noites da bateria do seu histórico: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Não foi possível ler as noites da bateria: falta {missing}. Uma reparação diz o que adicionar."
+    },
+    "battery_flip_name_one": {
+      "message": "Esta casa tem várias baterias. Indique em «battery» qual inverter: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "«{battery}» não pode ser invertida. As baterias que podem: {batteries}"
     }
   },
   "issues": {

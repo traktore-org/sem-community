@@ -1853,6 +1853,24 @@
     },
     "entry_not_loaded": {
       "message": "SEM 未在运行。请在 设置 → 设备与服务 中检查，然后重试。"
+    },
+    "backfill_no_battery": {
+      "message": "此住宅没有电池，因此没有可读取的电池夜间记录。"
+    },
+    "backfill_not_ready": {
+      "message": "SEM 尚未完成第一个周期。请一分钟后重试。"
+    },
+    "backfill_failed": {
+      "message": "无法从历史记录中读取电池夜间记录：{error}"
+    },
+    "backfill_blocked": {
+      "message": "无法读取电池夜间记录：缺少 {missing}。修复项会说明需要添加什么。"
+    },
+    "battery_flip_name_one": {
+      "message": "此住宅有多个电池。请在“battery”中指明要翻转的电池：{batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}”无法翻转。可以翻转的电池：{batteries}"
     }
   },
   "issues": {
