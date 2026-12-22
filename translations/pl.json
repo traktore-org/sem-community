@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM doładowuje z sieci w nocy, aby rano samochód miał co najmniej tyle. To dolna granica, nie limit — słońce może dodać więcej. 0 = nigdy nie używaj sieci.",
           "observer_mode": "Gdy WŁĄCZONE, SEM wszystko monitoruje, ale nigdy nie wysyła poleceń do sprzętu.",
           "minimum_solar_power": "Minimalna nadwyżka mocy solarnej (W) wymagana, zanim SEM rozpocznie ładowanie EV ze słońca.",
-          "export_limit_entity": "Encja limitu eksportu falownika (wykrywana automatycznie dla Huawei, GoodWe, SolaX, Victron i innych, gdy pusta)."
+          "export_limit_entity": "Encja limitu eksportu falownika. Strażnik eksportu zapisuje do niej, więc wybierz encję number. SEM nie wybierze jej za Ciebie."
         }
       },
       "settings_tariff": {

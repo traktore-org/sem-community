@@ -283,7 +283,7 @@
           "daily_ev_target": "A SEM éjjel a hálózatról tölt, hogy reggelre az autóban legalább ennyi legyen. Ez alsó határ, nem korlát — a nap többet is adhat. 0 = soha ne használja a hálózatot.",
           "observer_mode": "Bekapcsolva a SEM mindent figyel, de soha nem küld parancsot a hardvernek.",
           "minimum_solar_power": "A minimális napenergia-többlet (W), amely szükséges ahhoz, hogy a SEM elindítsa a napelemes EV-töltést.",
-          "export_limit_entity": "Az inverter exportkorlát-entitása (üresen hagyva automatikusan felismert Huawei, GoodWe, SolaX, Victron stb. esetén)."
+          "export_limit_entity": "Az inverter exportkorlát-entitása. Az export-őr ebbe ír, ezért number entitást válasszon. A SEM nem választ helyette."
         }
       },
       "settings_tariff": {

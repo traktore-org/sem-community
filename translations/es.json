@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM recarga de la red por la noche para que el coche tenga al menos esto por la mañana. Es un mínimo, no un límite — el sol puede añadir más. 0 = nunca usar la red.",
           "observer_mode": "Si está ACTIVADO, SEM monitoriza todo pero nunca envía órdenes al hardware.",
           "minimum_solar_power": "Excedente solar mínimo (W) necesario antes de que SEM inicie la carga solar del VE.",
-          "export_limit_entity": "La entidad de límite de exportación del inversor (autodetectada para Huawei, GoodWe, SolaX, Victron y otros si se deja vacía)."
+          "export_limit_entity": "La entidad de límite de exportación del inversor. La guardia de exportación escribe en ella, así que elija una entidad number. SEM no elige ninguna por usted."
         }
       },
       "settings_tariff": {

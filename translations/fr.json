@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM complète depuis le réseau la nuit pour que la voiture ait au moins cela au matin. C'est un plancher, pas une limite — le soleil peut ajouter plus. 0 = ne jamais utiliser le réseau.",
           "observer_mode": "Lorsque cette option est ACTIVÉE, SEM surveille tout mais n'envoie jamais de commandes au matériel.",
           "minimum_solar_power": "Surplus solaire minimal (W) requis avant que SEM ne démarre la charge solaire du VE.",
-          "export_limit_entity": "L'entité de limite d'export de l'onduleur (auto-détectée pour Huawei, GoodWe, SolaX, Victron, etc. si vide)."
+          "export_limit_entity": "L'entité de limite d'export de l'onduleur. La garde d'export y écrit : choisissez une entité number. SEM n'en choisit pas pour vous."
         }
       },
       "settings_tariff": {

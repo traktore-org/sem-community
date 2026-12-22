@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "observer_mode": "Kun tämä on PÄÄLLÄ, SEM seuraa kaikkea, mutta ei koskaan lähetä komentoja laitteistolle.",
           "minimum_solar_power": "Vähimmäisaurinkoylijäämä (W), joka vaaditaan ennen kuin SEM aloittaa sähköauton aurinkolatauksen.",
-          "export_limit_entity": "Invertterin vientirajaentiteetti (tunnistetaan automaattisesti Huawei, GoodWe, SolaX, Victron ym., jos tyhjä)."
+          "export_limit_entity": "Invertterin vientirajaentiteetti. Vientivahti kirjoittaa siihen, joten valitse number-entiteetti. SEM ei valitse sitä puolestasi."
         }
       },
       "settings_tariff": {

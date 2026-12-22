@@ -677,7 +677,7 @@ Decides WHEN: one plan for the night and the day, shared with the live gates.
 | `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |
 | `coordinator/battery_charge_scheduler.py` | When and how much the battery charges from the grid, night and cheap day hours (#6, #1362) |
 | `coordinator/battery_night.py` | The battery's night, written down (#800) |
-| `coordinator/retired_charge_cap.py` | Puts back, once, a charge-power cap the removed charge pacing left on an inverter (#1529) |
+| `coordinator/retired_charge_cap.py` | Puts back a charge-power cap the removed charge pacing left on an inverter. It keeps trying until it is back and raises one Repair after an hour (#1529) |
 | `coordinator/refill_estimate.py` | What tomorrow can put back after its own claims (#778) |
 | `coordinator/spendable_budget.py` | How much of the battery is surplus tonight (#778) |
 | `coordinator/planning_phase.py` | Which of three states the forecast budget is in (#778) |

@@ -484,7 +484,7 @@
           "daily_ev_target": "SEM tops up from the grid overnight so the car has at least this much by morning. This is a floor, not a limit — sunshine can add more. 0 = never use the grid.",
           "observer_mode": "When ON, SEM monitors everything but never sends commands to hardware.",
           "minimum_solar_power": "Minimum surplus solar power (W) required before SEM starts solar EV charging.",
-          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty)."
+          "export_limit_entity": "Your inverter's export-limit entity. The export guard writes it, so pick a number entity. SEM does not pick one for you."
         }
       },
       "settings_tariff": {

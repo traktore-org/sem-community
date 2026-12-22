@@ -130,12 +130,12 @@ After setup, change settings on the dashboard, not in the integration's options.
 |---|---|
 | **Health** | Setup check, hardware, source freshness, watch-only switch. |
 | **How I pay** | Tariff mode, import and export rates, price sensors, taxes and fees. |
-| **What SEM may do** | Peak limit, load management, AC limit, export guard, virtual power plant. |
+| **What SEM may do** | Peak limit, load management, AC limit, export guard. |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler. |
 | **Chargers** | Each charger's charge mode, targets and sensors. Add or remove a charger. |
 | **Heat pump and hot water** | SG-Ready contacts, boiler control, temperatures. |
 | **What SEM reads** | Sensors SEM uses for solar, grid, battery and the house. |
-| **Notifications and more** | Notifications, hints, vacation mode, update interval, other options. |
+| **Notifications and more** | Notifications, vacation mode, update interval, other options. |
 
 Option keys for the settings above, for automations and `set_option`:
 

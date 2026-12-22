@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM v noci dobíjí ze sítě, aby auto mělo ráno alespoň tolik. Je to spodní mez, ne limit — slunce může přidat víc. 0 = nikdy nepoužívat síť.",
           "observer_mode": "Je-li ZAPNUTO, SEM vše sleduje, ale nikdy neposílá příkazy do hardwaru.",
           "minimum_solar_power": "Minimální přebytečný solární výkon (W) potřebný k tomu, aby SEM zahájil solární nabíjení EV.",
-          "export_limit_entity": "Entita limitu exportu střídače (automaticky detekována pro Huawei, GoodWe, SolaX, Victron a další, pokud je prázdná)."
+          "export_limit_entity": "Entita limitu exportu střídače. Hlídač exportu do ní zapisuje, vyberte proto entitu typu number. SEM ji sám nevybere."
         }
       },
       "settings_tariff": {

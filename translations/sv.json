@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM fyller på från nätet över natten så att bilen har minst så här mycket på morgonen. Detta är ett golv, inte en gräns — solen kan lägga till mer. 0 = använd aldrig nätet.",
           "observer_mode": "När detta är PÅ övervakar SEM allt men skickar aldrig kommandon till hårdvaran.",
           "minimum_solar_power": "Minsta solöverskott (W) som krävs innan SEM startar solladdning av elbilen.",
-          "export_limit_entity": "Växelriktarens exportgräns-entitet (autodetekteras för Huawei, GoodWe, SolaX, Victron m.fl. om tom)."
+          "export_limit_entity": "Växelriktarens exportgräns-entitet. Exportvakten skriver till den, så välj en number-entitet. SEM väljer ingen åt dig."
         }
       },
       "settings_tariff": {

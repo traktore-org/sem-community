@@ -283,7 +283,7 @@
           "daily_ev_target": "SEM lader op fra nettet om natten, så bilen har mindst dette om morgenen. Det er en bundgrænse, ikke en grænse — solen kan tilføje mere. 0 = brug aldrig nettet.",
           "observer_mode": "Når denne er slået TIL, overvåger SEM alt, men sender aldrig kommandoer til hardwaren.",
           "minimum_solar_power": "Det mindste soloverskud (W), der kræves, før SEM starter solopladning af EV'en.",
-          "export_limit_entity": "Inverterens eksportgrænse-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom)."
+          "export_limit_entity": "Inverterens eksportgrænse-entitet. Eksportvagten skriver til den, så vælg en number-entitet. SEM vælger ikke en for dig."
         }
       },
       "settings_tariff": {

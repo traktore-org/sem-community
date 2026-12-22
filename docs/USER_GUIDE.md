@@ -186,7 +186,7 @@ Each group has a short sentence and then its rows.
 | Group | What it holds |
 |---|---|
 | **How I pay** | Tariff mode, prices, taxes, fees, VAT, export price |
-| **What SEM may do** | Peak limit, load management, AC limit, export guard, virtual power plant |
+| **What SEM may do** | Peak limit, load management, AC limit, export guard |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler |
 | **Chargers** | Add or remove chargers. Charger entities and phases |
 | **Heat pump and hot water** | Heat pump entities, hot water entities and temperatures. COP is on the heat pump row on **Devices** |
