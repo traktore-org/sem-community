@@ -1,5 +1,5 @@
 {
- "total": 133,
+ "total": 132,
  "sites": {
   "__init__.py::_async_register_phase_services::async_call": 4,
   "__init__.py::_async_register_services::async_call": 4,
@@ -63,7 +63,7 @@
   "devices/base.py::_set_current::_send_phase_shape": 1,
   "devices/base.py::_set_current::send": 4,
   "devices/base.py::activate::_set_current": 1,
-  "devices/base.py::activate::send": 3,
+  "devices/base.py::activate::send": 2,
   "devices/base.py::adjust_power::_set_current": 1,
   "devices/base.py::arm_failsafe::send": 1,
   "devices/base.py::arm_failsafe_off::send": 1,
