@@ -4,13 +4,13 @@
 
 # Quick Start
 
-Set up SEM in about 10 minutes. You need Home Assistant 2026.10 or newer.
+Set up SEM in about 10 minutes. You need Home Assistant 2026.12 or newer.
 
 > On new installs SEM starts in **watch-only mode**. It shows what it would do and sends no commands. It changes nothing until you turn watch-only mode off (step 10).
 
 ## Before you start
 
-- **Home Assistant 2026.10** or newer. Check it in **Settings › System › About**.
+- **Home Assistant 2026.12** or newer. Check it in **Settings › System › About**.
 - **HACS**. On Home Assistant 2026.11 or newer, use **Settings › Marketplace** instead.
 - **Two power sensors in watts:** solar and grid. The Energy Dashboard is optional. If it is not set up, SEM asks you for the sensors.
 - Optional: an EV charger, a home battery, a solar forecast and a dynamic price.

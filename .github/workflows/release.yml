@@ -13,18 +13,15 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # (#836) The ladder, same as tests.yml: HA 2026.10.4 on 3.14 (the
-        # hacs.json floor, #1491) and HA 2026.12.2 on Home Assistant's own
-        # test plugin (`plugin`, #1313).
+        # (#836) The ladder, same as tests.yml: HA 2026.12.2 on 3.14 (the
+        # hacs.json floor, #1531), on Home Assistant's own test plugin. A
+        # newer rung carries its version as `plugin` (#1313).
         # A leg tests.yml dropped must go here too: a 3.12 leg left behind
         # failed the v2.0.0-beta.16 release.
-        ha: ["2026.10", "2026.12"]
+        ha: ["2026.12"]
         include:
-          - ha: "2026.10"
-            python-version: "3.14"
           - ha: "2026.12"
             python-version: "3.14"
-            plugin: "2026.12.2"
     steps:
       - uses: actions/checkout@v4
 
@@ -38,10 +35,10 @@ jobs:
           python -m pip install --upgrade pip
           REQS=tests/requirements_test.txt
           if [ -n "${{ matrix.plugin }}" ]; then
-            # (#1313) Home Assistant's own test plugin, one release per HA
-            # version. It cannot share a venv with the retired one.
+            # (#1313, #1531) A newer rung: Home Assistant's own test plugin
+            # at that rung's version, in place of the floor's pin.
             REQS=/tmp/requirements_test.txt
-            grep -v '^pytest-homeassistant-custom-component' tests/requirements_test.txt > "$REQS"
+            grep -v '^pytest-homeassistant' tests/requirements_test.txt > "$REQS"
             echo "pytest-homeassistant==${{ matrix.plugin }}" >> "$REQS"
           fi
           pip install -r "$REQS"

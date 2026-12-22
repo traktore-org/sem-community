@@ -10,8 +10,10 @@ matrix — chose the HA.
 ``phacc`` pins exactly one HA version per release and each release has a
 Python floor, so the interpreter *is* the HA selector:
 
-    0.13.375  (py3.14+)  ->  homeassistant 2026.10.4  <- the hacs.json floor
+    pytest-homeassistant 2026.12.2  (py3.14+)  ->  homeassistant 2026.12.2  <- the hacs.json floor
 
+(#1531) The floor is 2026.12 and its pin is Home Assistant's own plugin; the
+0.13.375 -> HA 2026.10.4 rung and the retired phacc went with it.
 (#1313) phacc is retired; 0.13.375 is its last release. HA 2026.12 and newer
 are reached through Home Assistant's own plugin, ``pytest-homeassistant``,
 which the matrix carries as ``plugin``. (#1491) The 0.13.356 -> HA 2026.8.2
@@ -89,6 +91,17 @@ def test_1313_the_release_runs_the_same_legs_with_the_same_pins():
     assert _legs_with_pin_kind(RELEASE_WORKFLOW) == _legs_with_pin_kind(WORKFLOW)
 
 
+def test_1531_the_retired_plugin_is_gone():
+    """The two plugins cannot share a venv. A line for the retired one in
+    the requirements file would break every install."""
+    for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        assert not raw.strip().startswith(PHACC), raw
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        code = [ln for ln in workflow.read_text(encoding="utf-8").splitlines()
+                if not ln.strip().startswith("#")]
+        assert not any(f"{PHACC}==" in ln for ln in code), workflow.name
+
+
 def test_1313_each_pin_kind_installs_its_own_plugin():
     """`plugin` must install Home Assistant's own plugin in both workflows:
     a pin the install step never reads pins nothing. (#1491: no leg carries
@@ -139,9 +152,12 @@ def _declared_pins() -> list[tuple[str, tuple[int, ...], str, str]]:
     out = []
     for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line.startswith(PHACC):
+        # (#1531) the floor's pin is Home Assistant's own plugin; the retired
+        # one is still read, so an old line cannot hide here unjudged
+        if not line.startswith(HA_PLUGIN):
             continue
-        ver = re.search(rf"{re.escape(PHACC)}==([\d.]+)", line)
+        ver = re.search(
+            rf"(?:{re.escape(PHACC)}|{re.escape(HA_PLUGIN)})==([\d.]+)", line)
         marker = re.search(r'python_version\s*(>=|==|<)\s*"([\d.]+)"', line)
         ha = re.search(r"->\s*homeassistant\s+([\d.]+)", line)
         assert ver, f"phacc line without an exact pin: {raw}"
@@ -156,7 +172,7 @@ def _declared_pins() -> list[tuple[str, tuple[int, ...], str, str]]:
         )
         floor = tuple(int(p) for p in marker.group(2).split("."))
         out.append((ver.group(1), floor, marker.group(1), ha.group(1)))
-    assert out, f"no {PHACC} pin found in {REQUIREMENTS.name}"
+    assert out, f"no {HA_PLUGIN} pin found in {REQUIREMENTS.name}"
     return out
 
 
@@ -235,10 +251,13 @@ def test_1298_the_version_prod_runs_is_a_rung():
 
 
 def test_the_matrix_varies_home_assistant_not_only_python():
-    """The #787 bug itself: two legs, one HA, nineteen months unnoticed."""
+    """The #787 bug itself: two legs, one HA, nineteen months unnoticed.
+
+    (#1531) One leg is honest: the floor rose to 2026.12, the newest Home
+    Assistant there is. Two or more legs must each install their own."""
     versions = _matrix_python_versions()
     covered = {_ha_for(py, phacc) for _, py, phacc in _matrix_legs()} - {None}
-    assert len(covered) > 1, (
+    assert len(covered) == len(versions), (
         f"The CI matrix runs {versions} but every leg installs the same Home "
         f"Assistant ({covered}). Varying the interpreter against a fixed HA "
         "is the axis that matters least — SEM breaks on HA API drift, not on "
