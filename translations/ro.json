@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Putere medie sesiune baterie"
       },
-      "battery_session_cost": {
-        "name": "Cost sesiune baterie"
-      },
-      "battery_session_duration": {
-        "name": "Durată sesiune baterie"
-      },
-      "battery_session_energy": {
-        "name": "Energie sesiune baterie"
-      },
-      "battery_session_savings": {
-        "name": "Economii sesiune baterie"
-      },
-      "battery_session_solar_share": {
-        "name": "Cotă solară sesiune baterie"
-      },
-      "battery_session_type": {
-        "name": "Tip sesiune baterie"
-      },
       "battery_soc": {
         "name": "SOC baterie"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "Stare baterie"
-      },
-      "battery_stored_grid_share": {
-        "name": "Energie stocată din rețea"
       },
       "battery_temperature": {
         "name": "Temperatura bateriei"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Descărcare azi"
       },
-      "daily_battery_grid_cost": {
-        "name": "Azi cost încărcare din rețea"
-      },
       "daily_battery_savings": {
         "name": "Economii baterie zilnice"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Export azi"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exportat la preț negativ"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Costul exportului la preț negativ"
-      },
       "export_guard_state": {
         "name": "Gardă de export"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Casă azi"
-      },
-      "daily_net_cost": {
-        "name": "Cost net zilnic"
       },
       "daily_savings": {
         "name": "Economii azi"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "Cotă solară VE totală"
       },
-      "lifetime_grid_cost": {
-        "name": "Cost rețea total"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Producție solară totală"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Casă lunar"
       },
-      "monthly_net_cost": {
-        "name": "Cost net lunar"
-      },
       "monthly_savings": {
         "name": "Economii lunare"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV față de prognoză"
-      },
-      "roi_annual_savings": {
-        "name": "Economii anuale ROI"
       },
       "roi_payback_years": {
         "name": "Ani până la amortizare ROI"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Consum casnic anual"
       },
-      "yearly_net_cost": {
-        "name": "Cost net anual"
-      },
       "yearly_savings": {
         "name": "Economii anuale"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} SOC vehicul"
-      },
-      "daily_self_consumption_value": {
-        "name": "Valoarea autoconsumului azi"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Valoarea autoconsumului anul acesta"
-      },
-      "daily_export_value": {
-        "name": "Valoarea injecției azi"
-      },
-      "yearly_export_value": {
-        "name": "Valoarea injecției anul acesta"
-      },
-      "daily_feed_in_fees": {
-        "name": "Taxe de injecție azi"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Taxe de injecție anul acesta"
       },
       "per_device_tariff_cost": {
         "name": "{device} cost tarif azi"

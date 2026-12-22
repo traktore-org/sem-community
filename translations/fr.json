@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Puissance Moyenne Session Batterie"
       },
-      "battery_session_cost": {
-        "name": "Coût Session Batterie"
-      },
-      "battery_session_duration": {
-        "name": "Durée Session Batterie"
-      },
-      "battery_session_energy": {
-        "name": "Énergie Session Batterie"
-      },
-      "battery_session_savings": {
-        "name": "Économies Session Batterie"
-      },
-      "battery_session_solar_share": {
-        "name": "Part Solaire Session Batterie"
-      },
-      "battery_session_type": {
-        "name": "Type Session Batterie"
-      },
       "battery_soc": {
         "name": "SOC batterie"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "État batterie"
-      },
-      "battery_stored_grid_share": {
-        "name": "Énergie stockée issue du réseau"
       },
       "battery_temperature": {
         "name": "Température batterie"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Aujourd'hui Décharge"
       },
-      "daily_battery_grid_cost": {
-        "name": "Coût de charge réseau aujourd'hui"
-      },
       "daily_battery_savings": {
         "name": "Économies Batterie Jour"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Aujourd'hui Export"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exporté à prix négatif"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Coût de l'export à prix négatif"
-      },
       "export_guard_state": {
         "name": "Garde d'export"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Aujourd'hui Maison"
-      },
-      "daily_net_cost": {
-        "name": "Coût Net Jour"
       },
       "daily_savings": {
         "name": "Économies Aujourd'hui"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "Part Solaire VE Cumulée"
       },
-      "lifetime_grid_cost": {
-        "name": "Coût Réseau Cumulé"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Production solaire totale"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Mensuel Maison"
       },
-      "monthly_net_cost": {
-        "name": "Coût Net Mensuel"
-      },
       "monthly_savings": {
         "name": "Économies Mensuelles"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs Prévision"
-      },
-      "roi_annual_savings": {
-        "name": "ROI Économies Annuelles"
       },
       "roi_payback_years": {
         "name": "ROI Années Amortissement"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Annuel Consommation"
       },
-      "yearly_net_cost": {
-        "name": "Coût Net Annuel"
-      },
       "yearly_savings": {
         "name": "Économies Annuelles"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} SOC du véhicule"
-      },
-      "daily_self_consumption_value": {
-        "name": "Valeur autoconsommation aujourd'hui"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Valeur autoconsommation cette année"
-      },
-      "daily_export_value": {
-        "name": "Valeur injection aujourd'hui"
-      },
-      "yearly_export_value": {
-        "name": "Valeur injection cette année"
-      },
-      "daily_feed_in_fees": {
-        "name": "Frais d'injection aujourd'hui"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Frais d'injection cette année"
       },
       "per_device_tariff_cost": {
         "name": "{device} coût du tarif aujourd'hui"

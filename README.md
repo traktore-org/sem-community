@@ -32,7 +32,7 @@
 - **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** first.
 - **Leaves nothing behind.** A removed charger, battery or load loses its entities. Removing SEM clears its notifications and labels.
 - **Keeps charging sessions:** one list of the last 400 sessions for all chargers. Download it with **Download .xlsx** on **Insights**.
-- **300+ sensors and entities**: SEM creates 250+ sensors for power, energy, costs, forecasts and devices.
+- **300+ sensors and entities**: SEM creates 230+ sensors for power, energy, costs, forecasts and devices.
 - **Works with many brands.** See [Supported hardware](#supported-hardware).
 
 Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARISON.md).

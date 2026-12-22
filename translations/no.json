@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Batterisesjon snitteffekt"
       },
-      "battery_session_cost": {
-        "name": "Batterisesjon kostnad"
-      },
-      "battery_session_duration": {
-        "name": "Batterisesjon varighet"
-      },
-      "battery_session_energy": {
-        "name": "Batterisesjon energi"
-      },
-      "battery_session_savings": {
-        "name": "Batterisesjon besparelse"
-      },
-      "battery_session_solar_share": {
-        "name": "Batterisesjon solandel"
-      },
-      "battery_session_type": {
-        "name": "Batterisesjon type"
-      },
       "battery_soc": {
         "name": "Batteri-SOC"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "Batteristatus"
-      },
-      "battery_stored_grid_share": {
-        "name": "Lagret energi fra nettet"
       },
       "battery_temperature": {
         "name": "Batteritemperatur"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Utladet i dag"
       },
-      "daily_battery_grid_cost": {
-        "name": "I dag kostnad nettlading"
-      },
       "daily_battery_savings": {
         "name": "Batteribesparelse daglig"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Eksport i dag"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Eksportert ved negativ pris"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Kostnad for eksport ved negativ pris"
-      },
       "export_guard_state": {
         "name": "Eksportvakt"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Hjem i dag"
-      },
-      "daily_net_cost": {
-        "name": "Nettokostnad daglig"
       },
       "daily_savings": {
         "name": "Besparelse i dag"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "EV solandel totalt"
       },
-      "lifetime_grid_cost": {
-        "name": "Nettkostnad totalt"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Total solproduksjon"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Hjem denne måneden"
       },
-      "monthly_net_cost": {
-        "name": "Nettokostnad månedlig"
-      },
       "monthly_savings": {
         "name": "Besparelse denne måneden"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "Solceller mot prognose"
-      },
-      "roi_annual_savings": {
-        "name": "ROI årlig besparelse"
       },
       "roi_payback_years": {
         "name": "ROI nedbetalingstid (år)"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Hjemmeforbruk i år"
       },
-      "yearly_net_cost": {
-        "name": "Nettokostnad i år"
-      },
       "yearly_savings": {
         "name": "Besparelse i år"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} Bilens SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Verdi av eget forbruk i dag"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Verdi av eget forbruk i år"
-      },
-      "daily_export_value": {
-        "name": "Verdi av eksport i dag"
-      },
-      "yearly_export_value": {
-        "name": "Verdi av eksport i år"
-      },
-      "daily_feed_in_fees": {
-        "name": "Innmatingsgebyrer i dag"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Innmatingsgebyrer i år"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffkostnad i dag"

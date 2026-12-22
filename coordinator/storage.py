@@ -146,9 +146,7 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     # why it was never reported.
     "accumulated_savings",
     "accumulated_battery_savings",
-    "accumulated_cost",
     "accumulated_export_revenue",
-    "accumulated_grid_import_kwh",
     "accumulated_self_consumed_kwh",
     "accumulated_export_kwh",
     # (#668) the 7-day rate window those estimates are built from, and the
@@ -551,7 +549,7 @@ class SEMStorage:
 
     def set_battery_session_state(self, state: Dict[str, Any]) -> None:
         """Rides the daily store with ``ev_session``. Lost, a restart cut
-        the session to 0 and Home Assistant booked the fall as use."""
+        the session to 0."""
         self._daily_data["battery_session"] = dict(state)
 
     # (#1069) The current 15-minute peak slot — a restart resumes it spent.

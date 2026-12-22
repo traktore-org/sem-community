@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Batterie-Sitzung Ø-Leistung"
       },
-      "battery_session_cost": {
-        "name": "Batterie-Sitzungskosten"
-      },
-      "battery_session_duration": {
-        "name": "Batterie-Sitzungsdauer"
-      },
-      "battery_session_energy": {
-        "name": "Batterie-Sitzungsenergie"
-      },
-      "battery_session_savings": {
-        "name": "Batterie-Sitzung Ersparnis"
-      },
-      "battery_session_solar_share": {
-        "name": "Batterie-Sitzung Solaranteil"
-      },
-      "battery_session_type": {
-        "name": "Batterie-Sitzungstyp"
-      },
       "battery_soc": {
         "name": "Batterie-SOC"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "Batteriestatus"
-      },
-      "battery_stored_grid_share": {
-        "name": "Gespeicherte Energie aus Netz"
       },
       "battery_temperature": {
         "name": "Batterietemperatur"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Heute Entladung"
       },
-      "daily_battery_grid_cost": {
-        "name": "Heute Kosten Netzladung"
-      },
       "daily_battery_savings": {
         "name": "Batterie-Ersparnis Heute"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Heute Export"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Eingespeist bei negativem Preis"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Kosten der Einspeisung bei negativem Preis"
-      },
       "export_guard_state": {
         "name": "Einspeise-Wächter"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Heute Haus"
-      },
-      "daily_net_cost": {
-        "name": "Nettokosten Heute"
       },
       "daily_savings": {
         "name": "Heute Ersparnis"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "Gesamt EV-Solaranteil"
       },
-      "lifetime_grid_cost": {
-        "name": "Gesamt Netzkosten"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Solarproduktion gesamt"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Monatlich Haus"
       },
-      "monthly_net_cost": {
-        "name": "Nettokosten Monat"
-      },
       "monthly_savings": {
         "name": "Monatliche Ersparnis"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs Prognose"
-      },
-      "roi_annual_savings": {
-        "name": "ROI Jährliche Ersparnis"
       },
       "roi_payback_years": {
         "name": "ROI Amortisation Jahre"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Jährlich Hausverbrauch"
       },
-      "yearly_net_cost": {
-        "name": "Jährliche Nettokosten"
-      },
       "yearly_savings": {
         "name": "Jährliche Ersparnis"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} Fahrzeug-SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Wert Eigenverbrauch heute"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Wert Eigenverbrauch dieses Jahr"
-      },
-      "daily_export_value": {
-        "name": "Wert Einspeisung heute"
-      },
-      "yearly_export_value": {
-        "name": "Wert Einspeisung dieses Jahr"
-      },
-      "daily_feed_in_fees": {
-        "name": "Einspeisegebühren heute"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Einspeisegebühren dieses Jahr"
       },
       "per_device_tariff_cost": {
         "name": "{device} Tarifkosten heute"

@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Batterij Sessie Gemiddeld Vermogen"
       },
-      "battery_session_cost": {
-        "name": "Batterij Sessie Kosten"
-      },
-      "battery_session_duration": {
-        "name": "Batterij Sessie Duur"
-      },
-      "battery_session_energy": {
-        "name": "Batterij Sessie Energie"
-      },
-      "battery_session_savings": {
-        "name": "Batterij Sessie Besparing"
-      },
-      "battery_session_solar_share": {
-        "name": "Batterij Sessie Zon Aandeel"
-      },
-      "battery_session_type": {
-        "name": "Batterij Sessie Type"
-      },
       "battery_soc": {
         "name": "Batterij SOC"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "Batterijstatus"
-      },
-      "battery_stored_grid_share": {
-        "name": "Opgeslagen energie uit net"
       },
       "battery_temperature": {
         "name": "Batterijtemperatuur"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Vandaag Ontladen"
       },
-      "daily_battery_grid_cost": {
-        "name": "Vandaag kosten netladen"
-      },
       "daily_battery_savings": {
         "name": "Batterijbesparing Dagelijks"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Vandaag Export"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Geëxporteerd bij negatieve prijs"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Kosten van export bij negatieve prijs"
-      },
       "export_guard_state": {
         "name": "Exportwaker"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Vandaag Huis"
-      },
-      "daily_net_cost": {
-        "name": "Nettokosten Dagelijks"
       },
       "daily_savings": {
         "name": "Besparing Vandaag"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "Totaal EV Zonne Aandeel"
       },
-      "lifetime_grid_cost": {
-        "name": "Totale Netkosten"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Totale zonneproductie"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Maandelijks Huis"
       },
-      "monthly_net_cost": {
-        "name": "Nettokosten Maandelijks"
-      },
       "monthly_savings": {
         "name": "Maandelijkse Besparing"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs Voorspelling"
-      },
-      "roi_annual_savings": {
-        "name": "ROI Jaarlijkse Besparing"
       },
       "roi_payback_years": {
         "name": "ROI Terugverdientijd"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Jaarlijks Huisverbruik"
       },
-      "yearly_net_cost": {
-        "name": "Jaarlijkse Nettokosten"
-      },
       "yearly_savings": {
         "name": "Jaarlijkse Besparing"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} Voertuig SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Waarde eigen verbruik vandaag"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Waarde eigen verbruik dit jaar"
-      },
-      "daily_export_value": {
-        "name": "Waarde teruglevering vandaag"
-      },
-      "yearly_export_value": {
-        "name": "Waarde teruglevering dit jaar"
-      },
-      "daily_feed_in_fees": {
-        "name": "Terugleverkosten vandaag"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Terugleverkosten dit jaar"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariefkosten vandaag"

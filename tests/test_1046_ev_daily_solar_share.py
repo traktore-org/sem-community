@@ -17,7 +17,8 @@ the day before, in both numbers (review of the first cut).
 
 The same ratio fed the "mostly from grid" tip and the optimization score,
 and the battery charge session divided its solar flow by the measured
-charge. All of them go through ``solar_share_pct`` now.
+charge. The tip and the score go through ``solar_share_pct`` now; the
+battery session's share went with its sensor (#1522).
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import pathlib
 import re
 import textwrap
 from datetime import date, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 from freezegun import freeze_time
@@ -42,7 +43,6 @@ from custom_components.solar_energy_management.coordinator.flow_calculator impor
     FlowCalculator,
 )
 from custom_components.solar_energy_management.coordinator.types import (
-    BatterySessionData,
     PowerReadings,
 )
 from custom_components.solar_energy_management.utils.helpers import solar_share_pct
@@ -184,63 +184,6 @@ class TestTheTipAndTheScoreUseTheSameSplit:
     def test_score_without_a_split_gives_no_ev_points(self, mock_hass):
         ea = EnergyAssistant(mock_hass)
         assert ea.analyze(daily_ev_kwh=10.0).optimization_score == 0
-
-
-def _battery_coordinator():
-    from custom_components.solar_energy_management.coordinator.coordinator import (
-        SEMCoordinator,
-    )
-    with patch.object(SEMCoordinator, "__init__", return_value=None):
-        coord = SEMCoordinator.__new__(SEMCoordinator)
-    coord.config = {"update_interval": 10, "electricity_import_rate": 0.30}
-    coord.update_interval = timedelta(seconds=60)
-    coord._battery_session = BatterySessionData()
-    coord._battery_session_idle_count = 0
-    coord._battery_session_opposite_count = 0
-    coord._energy_calculator = type("C", (), {"_import_rate": 0.30})()
-    return coord
-
-
-class TestBatterySessionShare:
-    def test_dark_cycles_do_not_read_as_not_solar(self):
-        sun = PowerReadings(solar_power=3000.0, home_consumption_power=500.0,
-                            battery_charge_power=2500.0)
-        dark = PowerReadings(home_consumption_power=500.0,
-                             battery_charge_power=2500.0)
-        grid = PowerReadings(home_consumption_power=500.0, grid_import_power=3000.0,
-                             battery_charge_power=2500.0)
-        fc = FlowCalculator()
-        coord = _battery_coordinator()
-        for power in [sun] * 6 + [dark] * 6 + [grid] * 2:
-            coord._update_battery_session_tracking(
-                power, fc.calculate_power_flows(power))
-        s = coord._battery_session
-        assert s.session_type == "charge"
-        # the measured charge still counts the dark cycles
-        assert s.energy_kwh == pytest.approx(2500 * 14 / 60 / 1000)
-        old = s.solar_energy_kwh / s.energy_kwh * 100
-        assert old == pytest.approx(42.9, abs=0.1), "the bug's number"
-        assert s.solar_share_pct == pytest.approx(75.0)
-
-    def test_a_dark_cycle_keeps_the_share_it_had(self):
-        sun = PowerReadings(solar_power=3000.0, home_consumption_power=500.0,
-                            battery_charge_power=2500.0)
-        dark = PowerReadings(battery_charge_power=2500.0)
-        fc = FlowCalculator()
-        coord = _battery_coordinator()
-        coord._update_battery_session_tracking(sun, fc.calculate_power_flows(sun))
-        assert coord._battery_session.solar_share_pct == pytest.approx(100.0)
-        coord._update_battery_session_tracking(dark, fc.calculate_power_flows(dark))
-        assert coord._battery_session.solar_share_pct == pytest.approx(100.0), (
-            "a cycle no flow saw is not a cycle of grid"
-        )
-
-    def test_a_dark_first_cycle_reads_zero_as_before(self):
-        coord = _battery_coordinator()
-        dark = PowerReadings(battery_charge_power=2500.0)
-        coord._update_battery_session_tracking(
-            dark, FlowCalculator().calculate_power_flows(dark))
-        assert coord._battery_session.solar_share_pct == 0
 
 
 class TestHelper:

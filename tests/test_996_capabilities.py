@@ -175,7 +175,7 @@ class TestRows:
     def test_per_kwp_rows_need_a_plant_size(self, key):
         assert ENTITY_MODULES[("sensor", key)] == {Module.PV_SIZE}
 
-    @pytest.mark.parametrize("key", ["roi_percentage", "roi_payback_years", "roi_annual_savings"])
+    @pytest.mark.parametrize("key", ["roi_percentage", "roi_payback_years"])
     def test_roi_rows_need_an_investment(self, key):
         assert ENTITY_MODULES[("sensor", key)] == {Module.INVESTMENT}
 

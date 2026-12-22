@@ -540,16 +540,6 @@ class EnergyTotals:
     daily_total_consumption: float = 0.0
     daily_grid_import: float = 0.0
     daily_grid_export: float = 0.0
-    #: (#871, arc #921) kWh exported while the export rate was NEGATIVE — energy
-    #: the meter charged for instead of paying for. Zero on every fixed-tariff
-    #: install, which is all of them today; the counter exists so the cost of
-    #: NOT acting is measurable before anything acts.
-    daily_grid_export_negative: float = 0.0
-    daily_grid_export_negative_cost: float = 0.0
-    monthly_grid_export_negative: float = 0.0
-    yearly_grid_export_negative: float = 0.0
-    monthly_grid_export_negative_cost: float = 0.0
-    yearly_grid_export_negative_cost: float = 0.0
     #: (#1191) The battery's part of the export — a sale. Booked beside
     #: ``grid_export``, never instead of it, from each cycle's
     #: ``battery_to_grid`` flow. 0.0 (all export is solar's) where no flows
@@ -721,17 +711,12 @@ class CostData:
     daily_net_cost: float = 0.0
     daily_battery_savings: float = 0.0
     daily_total_savings: float = 0.0   # #351 M2 — solar + battery savings
-    # (#770) What today's grid charging of the battery cost. It sits beside
-    # the savings it has to be read against: charge at 0.11, discharge
-    # against 0.28, and only the spread was ever saved.
-    daily_battery_grid_cost: float = 0.0
 
     monthly_costs: float = 0.0
     monthly_savings: float = 0.0
     monthly_battery_savings: float = 0.0
     monthly_total_savings: float = 0.0  # #351 M2
     monthly_export_revenue: float = 0.0
-    monthly_net_cost: float = 0.0
 
     # Yearly costs
     yearly_costs: float = 0.0
@@ -739,17 +724,6 @@ class CostData:
     yearly_battery_savings: float = 0.0
     yearly_total_savings: float = 0.0  # #351 M2
     yearly_export_revenue: float = 0.0
-    yearly_net_cost: float = 0.0
-
-    # (#1077) What a kWh is worth: solar used at home over selling it
-    # (import value − export value), exported kWh at the market price
-    # before the fee, and the feed-in fees. 0 until a value field is set.
-    daily_self_consumption_value: float = 0.0
-    yearly_self_consumption_value: float = 0.0
-    daily_export_value: float = 0.0
-    yearly_export_value: float = 0.0
-    daily_feed_in_fees: float = 0.0
-    yearly_feed_in_fees: float = 0.0
 
     # (#1321) average price paid per bought kWh, and the hours' average
     # price over the same period — None on a fixed tariff (no comparison)
@@ -775,13 +749,11 @@ class CostData:
 
     # ROI
     lifetime_total_savings: float = 0.0  # all-time savings (solar + export + battery)
-    lifetime_grid_cost: float = 0.0  # all-time grid spend
     roi_percentage: float = 0.0  # savings / investment × 100
     # (#646) None until there is enough savings history to estimate —
     # the 0.0 default published as "0.0 years", reading as already-paid-off
     # on fresh installs.
     roi_payback_years: float | None = None  # estimated years to payback
-    roi_annual_savings: float = 0.0  # projected annual savings rate
     # (#796) True while the install date is a fallback ("Jan 1 this year")
     # rather than detected from statistics — the age-dependent figures above
     # then present as estimates, not measurements. Detection retries every
@@ -794,14 +766,6 @@ class PerformanceMetrics:
     """System performance metrics."""
     self_consumption_rate: float = 0.0  # % of solar used locally
     autarky_rate: float = 0.0  # % of consumption from own generation
-    # (#770) % of what is IN the battery right now that was bought, not
-    # harvested. It belongs next to autarky because it is the correction
-    # autarky applies: a grid-charged discharge is grid supply that was
-    # merely time-shifted, not own generation. ``None`` until the pool has
-    # ATTRIBUTED content — an empty (or purely SOC-pinned) pool publishing
-    # "0 % bought" was the arc's own contract-1 violation, caught on the
-    # .175 soak's first night. The sensor shows no value, not zero.
-    battery_stored_grid_share: float | None = None
     # Removed (#669): solar_efficiency / battery_efficiency. Both were
     # hardcoded constants wearing the name of a measurement
     # (``85.0 if solar_power > 0 else 0.0``), emitted every cycle and read by
@@ -1189,38 +1153,25 @@ class SessionData:
 
 @dataclass
 class BatterySessionData:
-    """Per-session battery charge/discharge tracking.
+    """One battery charge or discharge run, for its average power.
 
-    Tracks energy source attribution during charge sessions (how much
-    came from solar vs grid) and savings during discharge sessions
-    (avoided grid cost). Session starts when charge/discharge power
-    exceeds 50W, ends when power stays below 50W for 3 consecutive
-    cycles (~30s) or the battery switches direction.
+    A session starts when the charge or discharge power passes the
+    tracker's dead-band and ends after its idle cycles or a change of
+    direction (``BatteryCycleMixin._update_battery_session_tracking``).
+    The energy and the duration are kept because the average is one over
+    the other.
     """
     active: bool = False
     session_type: str = "idle"  # "charge", "discharge", or "idle"
     start_time: Optional[str] = None
     duration_minutes: float = 0
     energy_kwh: float = 0
-    solar_energy_kwh: float = 0   # charge only: from solar_to_battery flow
-    grid_energy_kwh: float = 0    # charge only: from grid_to_battery flow
-    solar_share_pct: float = 0    # charge only: solar / total * 100
-    cost: float = 0               # charge: grid portion × import_rate
-    savings: float = 0            # discharge: energy × import_rate (avoided grid)
     avg_power_w: float = 0
 
-
-
-    def published(self) -> dict:
-        """(#829) What the entities PUBLISH — on-change precision. Durations in
-        tenths of a minute and averages as raw floats changed every 10 s
-        cycle (~6,200 rows/day each on PROD); whole minutes, 10 W steps and
-        10 Wh are what a human reads and what the recorder should keep."""
-        return {
-            "duration_minutes": int(round(self.duration_minutes or 0)),
-            "avg_power_w": int(round((self.avg_power_w or 0) / 10.0) * 10),
-            "energy_kwh": round(self.energy_kwh or 0.0, 2),
-        }
+    def published_avg_power_w(self) -> int:
+        """(#829) The average as the entity publishes it: 10 W steps. The
+        raw float changed every 10 s cycle (~6,200 recorder rows a day)."""
+        return int(round((self.avg_power_w or 0) / 10.0) * 10)
 
 #: (#1186) Each power field the shown figure is built for, and its input.
 SHOWN_FIELDS = {
@@ -1411,17 +1362,13 @@ class SEMData:
             "daily_grid_export_energy": self.energy.daily_grid_export,
             # (#1191) the battery's part of that export; diagnostics only
             "daily_grid_export_battery_kwh": self.energy.daily_grid_export_battery,
-            "daily_grid_export_negative_kwh": self.energy.daily_grid_export_negative,
-            "daily_grid_export_negative_cost": self.energy.daily_grid_export_negative_cost,
             "daily_battery_charge_energy": self.energy.daily_battery_charge,
             "daily_battery_discharge_energy": self.energy.daily_battery_discharge,
-            # (#770) Where today's battery charge came from, and what the
-            # bought part cost. Without these the savings figure credits a
-            # grid-charged kWh with the full import price it never earned.
+            # (#770) Where today's battery charge came from. Without these
+            # the savings figure credits a grid-charged kWh with the full
+            # import price it never earned.
             "daily_battery_charge_solar": self.energy.daily_battery_charge_solar,
             "daily_battery_charge_grid": self.energy.daily_battery_charge_grid,
-            "daily_battery_grid_cost": self.costs.daily_battery_grid_cost,
-            "battery_stored_grid_share": self.performance.battery_stored_grid_share,
             # (#773) The audited residual pair + its honesty flag. May be
             # None (no home row yet) and may be negative (the finding).
             # (#829) whole watts — float jitter alone cost 5.6k rows/day
@@ -1516,25 +1463,18 @@ class SEMData:
             "daily_costs": self.costs.daily_costs,
             "daily_savings": self.costs.daily_savings,
             "daily_export_revenue": self.costs.daily_export_revenue,
+            # (#1522) no sensor any more: the evening summary and the
+            # diagnostics read it
             "daily_net_cost": self.costs.daily_net_cost,
             "daily_battery_savings": self.costs.daily_battery_savings,
             "monthly_costs": self.costs.monthly_costs,
             "monthly_savings": self.costs.monthly_savings,
             "monthly_export_revenue": self.costs.monthly_export_revenue,
-            "monthly_net_cost": self.costs.monthly_net_cost,
             # Yearly costs
             "yearly_costs": self.costs.yearly_costs,
             "yearly_savings": self.costs.yearly_savings,
             "yearly_battery_savings": self.costs.yearly_battery_savings,
             "yearly_export_revenue": self.costs.yearly_export_revenue,
-            "yearly_net_cost": self.costs.yearly_net_cost,
-            # (#1077) the value layer's books
-            "daily_self_consumption_value": self.costs.daily_self_consumption_value,
-            "yearly_self_consumption_value": self.costs.yearly_self_consumption_value,
-            "daily_export_value": self.costs.daily_export_value,
-            "yearly_export_value": self.costs.yearly_export_value,
-            "daily_feed_in_fees": self.costs.daily_feed_in_fees,
-            "yearly_feed_in_fees": self.costs.yearly_feed_in_fees,
 
             # (#1321) paid vs the hours' average price
             "price_comparison": self.costs.price_comparison,
@@ -1556,10 +1496,8 @@ class SEMData:
 
             # ROI
             "lifetime_total_savings": self.costs.lifetime_total_savings,
-            "lifetime_grid_cost": self.costs.lifetime_grid_cost,
             "roi_percentage": self.costs.roi_percentage,
             "roi_payback_years": self.costs.roi_payback_years,
-            "roi_annual_savings": self.costs.roi_annual_savings,
             "roi_install_date_estimated": self.costs.roi_install_date_estimated,
 
             # Financial additions
@@ -1800,17 +1738,8 @@ class SEMData:
             "session_battery_energy": self.session.battery_energy_kwh,
             "session_avg_power": self.session.avg_power_w,
 
-            # Battery session tracking
-            "battery_session_active": self.battery_session.active,
-            "battery_session_type": self.battery_session.session_type,
-            "battery_session_energy": self.battery_session.published()["energy_kwh"],
-            "battery_session_solar_share": self.battery_session.solar_share_pct,
-            "battery_session_cost": self.battery_session.cost,
-            # (#829) currency precision, not 17 digits
-            "battery_session_savings": round(self.battery_session.savings or 0.0, 2),
-            "battery_session_start": self.battery_session.start_time,  # (#1436)
-            "battery_session_duration": self.battery_session.published()["duration_minutes"],
-            "battery_session_avg_power": self.battery_session.published()["avg_power_w"],
+            # Battery session: its average power is the one figure shown
+            "battery_session_avg_power": self.battery_session.published_avg_power_w(),
 
             # System metadata
             "currency": self.currency,

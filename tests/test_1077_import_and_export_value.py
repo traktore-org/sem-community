@@ -43,11 +43,6 @@ VAT = vl.CONF_IMPORT_VAT_PERCENT
 MODEL = vl.CONF_FEED_IN_FEE_MODEL
 FEE = vl.CONF_FEED_IN_FEE
 TIERS = vl.CONF_FEED_IN_FEE_TIERS
-VALUE_SENSORS = (
-    "daily_self_consumption_value", "yearly_self_consumption_value",
-    "daily_export_value", "yearly_export_value",
-    "daily_feed_in_fees", "yearly_feed_in_fees",
-)
 
 NL = ValueSettings(basis=vl.BASIS_SPOT, markup=0.02, energy_tax=0.0916,
                    vat_percent=21.0, fee_model=vl.FEE_PER_KWH, fee=0.03)
@@ -266,9 +261,13 @@ class TestExportYearToDate:
         assert s.fee_rate(calc.export_year_to_date_kwh(datetime(2027, 1, 1))) == 0.0
 
 
-# ── The books and the sensors ────────────────────────────────────────────
+# ── What the books still count ───────────────────────────────────────────
+#
+# (#1522) The six value sensors (self-consumption value, export value and
+# feed-in fees, each per day and per year) are gone with their books. The
+# export revenue stays: it is counted at the export value, fee taken off.
 
-class TestTheBooks:
+class TestTheExportRevenue:
     def _hour(self, settings, power):
         from custom_components.solar_energy_management.coordinator.types import (
             EnergyTotals,
@@ -279,12 +278,11 @@ class TestTheBooks:
         t = p.get_tariff_data()
         calc._import_rate = t.current_import_rate
         calc._export_rate = t.current_export_rate
-        calc.set_value_rates(t)
         calc._last_update = None
         calc.calculate_energy(power)
         return calc.calculate_costs(EnergyTotals())
 
-    def test_per_kwh_fee(self):
+    def test_a_fee_per_kwh_is_taken_off(self):
         from custom_components.solar_energy_management.coordinator.types import (
             PowerReadings,
         )
@@ -292,70 +290,28 @@ class TestTheBooks:
         costs = self._hour(s, PowerReadings(
             solar_power=3000.0, home_consumption_power=1000.0,
             grid_export_power=2000.0))
-        assert costs.daily_export_value == pytest.approx(0.16)    # 2 kWh × 0.08
-        assert costs.daily_feed_in_fees == pytest.approx(0.06)    # 2 kWh × 0.03
         assert costs.daily_export_revenue == pytest.approx(0.10)  # 2 kWh × 0.05
-        # 1 kWh used at home, worth 0.40 − 0.05 over selling it
-        assert costs.daily_self_consumption_value == pytest.approx(0.35)
-        assert costs.yearly_feed_in_fees == pytest.approx(0.06)
 
-    def test_fixed_monthly_fee_is_owed_by_the_hour(self):
-        from custom_components.solar_energy_management.coordinator.types import (
-            PowerReadings,
-        )
-        s = ValueSettings(fee_model=vl.FEE_FIXED_MONTHLY, fee=31 * 24 * 0.01)
-        with patch("custom_components.solar_energy_management.coordinator."
-                   "energy_calculator.dt_util.now",
-                   return_value=datetime(2026, 10, 21, 12, 0)):
-            costs = self._hour(s, PowerReadings(home_consumption_power=500.0))
-        assert costs.daily_feed_in_fees == pytest.approx(0.01)
-
-    def test_nothing_set_books_nothing(self):
+    def test_nothing_set_is_the_price_read(self):
         from custom_components.solar_energy_management.coordinator.types import (
             PowerReadings,
         )
         costs = self._hour(ValueSettings(), PowerReadings(
             solar_power=3000.0, home_consumption_power=1000.0,
             grid_export_power=2000.0))
-        assert (costs.daily_export_value, costs.daily_feed_in_fees,
-                costs.daily_self_consumption_value) == (0.0, 0.0, 0.0)
         assert costs.daily_export_revenue == pytest.approx(0.16)
 
 
-class TestTheSensors:
-    def test_declared(self):
-        from custom_components.solar_energy_management.sensor import SENSOR_TYPES
-        keys = {d.key for d in SENSOR_TYPES}
-        assert set(VALUE_SENSORS) <= keys
-
-    def test_published(self):
-        from custom_components.solar_energy_management.coordinator.types import (
-            CostData,
-        )
-        fields = set(CostData.__dataclass_fields__)
-        assert set(VALUE_SENSORS) <= fields
-
-    def test_they_exist_only_once_a_value_field_is_set(self):
+class TestNoModule:
+    def test_a_value_field_is_no_install_module_any_more(self):
+        """The module only made the six sensors appear once a value field
+        was set. The fields themselves reach the tariff provider live."""
         from custom_components.solar_energy_management.coordinator.install_modules import (
-            Module, Presence, entity_kept, module_verdict,
+            Module, module_verdict,
         )
-        plain = module_verdict({}, None, True)
-        nl = module_verdict({TAX: 0.0916}, None, True)
-        fee = module_verdict({MODEL: vl.FEE_TIERED}, None, True)
-        assert plain[Module.VALUE_TARIFF] is Presence.ABSENT
-        assert nl[Module.VALUE_TARIFF] is Presence.PRESENT
-        assert fee[Module.VALUE_TARIFF] is Presence.PRESENT
-        for key in VALUE_SENSORS:
-            assert not entity_kept("sensor", key, plain), key
-            assert entity_kept("sensor", key, nl), key
-
-    def test_named_in_every_language(self):
-        files = [ROOT / "strings.json", *sorted((ROOT / "translations").glob("*.json"))]
-        assert len(files) == 17
-        for f in files:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            for key in VALUE_SENSORS:
-                assert d["entity"]["sensor"][key]["name"], (f.name, key)
+        assert "value_tariff" not in {m.value for m in Module}
+        assert module_verdict({}, None, True) == module_verdict(
+            {TAX: 0.0916, MODEL: vl.FEE_TIERED}, None, True)
 
 
 # ── The preset ───────────────────────────────────────────────────────────

@@ -116,7 +116,7 @@ def test_never_back_covers_keys_and_families():
     assert is_never_back("charger_c2_flow_solar_to_ev_energy")
     assert not is_never_back("charger_c2_session_energy_external")
     assert not is_never_back("daily_tariff_cost_boiler")
-    assert not is_never_back("daily_net_cost")
+    assert not is_never_back("daily_costs")
 
 
 def test_the_two_prod_counters_are_held():
@@ -182,7 +182,7 @@ def test_midnight_starts_from_the_new_value(mock_coordinator):
 
 
 def test_a_counter_that_may_fall_is_left_alone(mock_coordinator):
-    key = "daily_net_cost"
+    key = "daily_costs"
     s = _sensor(mock_coordinator, key)
     when = datetime(2026, 11, 26, 12, 0, tzinfo=ZONE)
     _publish(s, key, 3.20, when)
@@ -307,7 +307,7 @@ def _books(mock_coordinator, day, ev_start=None):
 
 
 @pytest.mark.parametrize("key", [
-    "daily_grid_export_negative_kwh", "flow_battery_to_grid_energy"])
+    "daily_grid_export_energy", "flow_battery_to_grid_energy"])
 def test_yesterday_published_after_midnight_is_no_floor_for_today(
         mock_coordinator, key):
     """A cycle reads its data at 23:59:59.6 and publishes at 00:00:00.4.

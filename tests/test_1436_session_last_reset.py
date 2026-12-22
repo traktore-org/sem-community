@@ -18,8 +18,8 @@ Pinned here:
   counts the period again;
 * Home Assistant's own sum over sessions, an upgrade, a restart and a
   rollback equals the kWh the sessions drew;
-* the battery session survives a restart: cut to 0, the fall was booked as
-  use;
+* the battery session survives a restart. (#1522) Its energy, cost and
+  savings sensors are gone; the record is kept for the average power;
 * the charger's own counter counts up (TOTAL_INCREASING) and reads unknown,
   not 0, while it cannot be read.
 """
@@ -130,11 +130,7 @@ def test_the_record_publishes_its_start_with_its_value():
                      energy_kwh=3.2, cost_chf=0.8)
     other = SessionData(active=True, start_time="2026-11-26T18:01:00+01:00",
                         energy_kwh=1.234)
-    battery = BatterySessionData(active=True, session_type="discharge",
-                                 start_time="2026-11-26T16:00:00+01:00",
-                                 energy_kwh=2.5, savings=0.625)
     data = SEMData(session=ev, sessions={"wb_1": ev, "wb_2": other},
-                   battery_session=battery,
                    ev_charger_ids=["wb_1", "wb_2"]).to_dict()
     assert (data["session_energy"], data["session_start"]) == (
         3.2, ev.start_time)
@@ -142,9 +138,6 @@ def test_the_record_publishes_its_start_with_its_value():
     assert (data["charger_wb_2_session_energy"],
             data["charger_wb_2_session_start"]) == (1.23, other.start_time)
     assert data["charger_wb_1_session_start"] == ev.start_time
-    assert (data["battery_session_energy"], data["battery_session_start"]) \
-        == (2.5, battery.start_time)
-    assert data["battery_session_savings"] == pytest.approx(0.62, abs=0.011)
 
 
 def _coordinator_tree() -> ast.AST:
@@ -224,8 +217,8 @@ async def test_a_rollback_inside_the_day_keeps_none():
 
 async def test_a_restart_keeps_the_start_home_assistant_has():
     start = T0 - timedelta(hours=2)
-    sensor = await _added("battery_session_energy", _state(1.5, start, T0))
-    assert _read(sensor, "battery_session_start", start) == start
+    sensor = await _added("session_energy", _state(1.5, start, T0))
+    assert _read(sensor, "session_start", start) == start
 
 
 async def test_a_period_that_began_while_sem_was_down_is_told():
@@ -380,7 +373,7 @@ def _saved_session(storage, gap: timedelta) -> BatterySessionData:
     session = BatterySessionData(
         active=True, session_type="discharge",
         start_time="2026-11-26T16:00:00+01:00", duration_minutes=30.0,
-        energy_kwh=2.5, savings=0.625, avg_power_w=5000.0)
+        energy_kwh=2.5, avg_power_w=5000.0)
     before = _coord(storage)
     before._battery_session = session
     with freeze_time(T0):
@@ -400,7 +393,7 @@ def test_the_battery_session_survives_a_restart():
     assert restored == BatterySessionData(
         active=True, session_type="discharge",
         start_time="2026-11-26T16:00:00+01:00", duration_minutes=30.0,
-        energy_kwh=2.5, savings=0.625, avg_power_w=5000.0)
+        energy_kwh=2.5, avg_power_w=5000.0)
 
 
 def test_a_session_saved_before_a_long_outage_comes_back_ended():
@@ -429,7 +422,7 @@ def test_an_active_record_with_no_save_time_comes_back_ended():
     {"start_time": 12},
     {"energy_kwh": "2.5"},
     {"energy_kwh": math.nan},
-    {"savings": True},
+    {"avg_power_w": True},
 ])
 def test_a_broken_battery_record_is_not_restored(broken):
     storage = _storage()

@@ -1,5 +1,7 @@
 # #871 — a negative export price is a cost (steps 0-2 of arc #921)
 
+> **(#1522, 22.12.2026)** The two sensors this plan adds (`daily_grid_export_negative_kwh`, `daily_grid_export_negative_cost`) and their counters were removed: no SEM screen or decision read them.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make a negative export price visible, measurable, and actionable by every sink SEM already owns — without building curtailment.

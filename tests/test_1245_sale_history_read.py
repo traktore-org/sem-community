@@ -110,7 +110,6 @@ def _running(rows=None):
         "lifetime_grid_import": 12000.0, f"lifetime_{SALE}": 5.0})
     c._accumulated_self_consumed_kwh = 6000.0
     c._accumulated_export_kwh = 4000.0
-    c._accumulated_grid_import_kwh = 3000.0
     c._accumulated_savings = 900.0
     if rows:
         for store, values in rows.items():

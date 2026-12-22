@@ -1,5 +1,7 @@
 # What a kWh is worth — design (#1077, #1090, #812, #1084)
 
+> **(#1522, 22.12.2026)** The six value sensors of part B (self-consumption value, export value, feed-in fees; daily and yearly) and their books were removed. The export value the decisions read is unchanged.
+
 Branch `feature/value-of-a-kwh`. One idea: SEM decides on what a kWh is
 **worth**, not on one price. Bought, sold, and per device. And it says
 **why** it acted.

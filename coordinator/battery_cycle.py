@@ -14,7 +14,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from ..utils.helpers import solar_share_pct
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
 
@@ -22,7 +21,7 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Dict
 
     from .battery_adapters.base import BatteryControlAdapter
-    from .types import PowerFlows, PowerReadings
+    from .types import PowerReadings
 
 
 class BatteryCycleMixin:
@@ -1052,10 +1051,8 @@ class BatteryCycleMixin:
             # like health (#925).
             self._publish_export_guard_state()
 
-    def _update_battery_session_tracking(
-        self, power: PowerReadings, power_flows: PowerFlows
-    ) -> None:
-        """Track battery charge/discharge sessions with source attribution.
+    def _update_battery_session_tracking(self, power: PowerReadings) -> None:
+        """Track battery charge/discharge sessions, for their average power.
 
         Hysteresis on three axes so the session reflects the
         user-visible continuous flow, not the inverter's micro-
@@ -1158,27 +1155,9 @@ class BatteryCycleMixin:
             _c._LOGGER.debug("Battery session started: %s", current_type)
 
         if session.session_type == "charge":
-            total_increment = (power.battery_charge_power * hours) / 1000.0
-            solar_increment = (power_flows.solar_to_battery * hours) / 1000.0
-            grid_increment = (power_flows.grid_to_battery * hours) / 1000.0
-            session.energy_kwh += total_increment
-            session.solar_energy_kwh += solar_increment
-            session.grid_energy_kwh += grid_increment
-            # (#1046) the split of the flows, not solar over the measured
-            # charge: a cycle the flows leave unassigned (dark inverter) is
-            # in energy_kwh but in neither flow, and read as "not solar".
-            share = solar_share_pct(session.solar_energy_kwh, session.grid_energy_kwh)
-            if share is not None:
-                session.solar_share_pct = share
-            # Use live dynamic tariff rate instead of static config value (#223)
-            import_rate = self._energy_calculator._import_rate
-            session.cost += grid_increment * import_rate
+            session.energy_kwh += (power.battery_charge_power * hours) / 1000.0
         else:  # discharge
-            discharge_increment = (power.battery_discharge_power * hours) / 1000.0
-            session.energy_kwh += discharge_increment
-            # Use live dynamic tariff rate instead of static config value (#223)
-            import_rate = self._energy_calculator._import_rate
-            session.savings += discharge_increment * import_rate
+            session.energy_kwh += (power.battery_discharge_power * hours) / 1000.0
 
         # Update duration and average power
         if session.start_time:

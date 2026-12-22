@@ -1,7 +1,6 @@
 """Energy calculation module for SEM coordinator."""
 from __future__ import annotations
 
-import calendar
 import copy
 import inspect
 import logging
@@ -724,12 +723,6 @@ _ROWS_BESIDE = {"grid_export": (GRID_EXPORT_BATTERY_CATEGORY,)}
 #: any SEM sensor existed
 _SALE_HISTORY_START = datetime(2000, 1, 1, tzinfo=dt_util.UTC)
 
-# (#1077) The value layer's cost categories: what solar used at home was
-# worth over exporting it, what exported kWh fetched before the fee, and the
-# feed-in fees. Booked only while a value field is set.
-VALUE_SELF_CONSUMPTION = "value_self_consumption"
-VALUE_EXPORT = "value_export"
-VALUE_FEED_IN_FEE = "value_feed_in_fee"
 #: (#812) A device on its own tariff: its grid kWh and what they cost at
 #: that tariff, per device id. Keyed on the calendar day like the house's
 #: own import cost, so the two daily figures roll together.
@@ -916,15 +909,6 @@ class EnergyCalculator:
         #: per-device cost sensors read, so they need no clock of their own
         self.booking_day: Optional[date] = None
 
-        # (#1077) The value layer's books. ``_export_rate`` above is the
-        # export VALUE (net of the per-kWh feed-in fee); these keep the
-        # market price and the fee apart so the bill can show both. Off
-        # (nothing accumulated) until a value field is set.
-        self._value_layer_on: bool = False
-        self._export_spot_rate: Optional[float] = None
-        self._feed_in_fee_rate: float = 0.0
-        self._feed_in_fixed_monthly: float = 0.0
-
         # (#770) Share of the battery's STORED energy that was bought from
         # the grid. Autarky counts battery discharge as own supply; that is
         # only true for the solar-charged part, and the one-gate planner made
@@ -954,9 +938,7 @@ class EnergyCalculator:
         # Accumulated savings/costs (running totals for accurate ROI)
         self._accumulated_savings: float = 0.0
         self._accumulated_battery_savings: float = 0.0
-        self._accumulated_cost: float = 0.0
         self._accumulated_export_revenue: float = 0.0
-        self._accumulated_grid_import_kwh: float = 0.0
         self._accumulated_self_consumed_kwh: float = 0.0
         self._accumulated_export_kwh: float = 0.0
 
@@ -1635,29 +1617,6 @@ class EnergyCalculator:
                     GRID_EXPORT_BATTERY_CATEGORY, today, month_key, year_key,
                     battery_export_w * interval_hours / 1000)
             self._accumulate_cost("cost_export", today, month_key, year_key, export_increment * self._export_rate)
-            # (#871, arc #921) The same kWh counted again when the meter was
-            # hostile — a separate key, not a sign on the export total, because
-            # that total is what a user reads as "what I sent out".
-            if float(self._export_rate or 0.0) < 0:
-                self._accumulate("grid_export_negative", today, month_key, year_key, export_increment)
-                self._accumulate_cost("cost_export_negative", today, month_key, year_key,
-                                      export_increment * abs(float(self._export_rate)))
-            # (#1077) The bill's two lines: what the kWh fetched on the
-            # market, and the per-kWh feed-in fee taken off it.
-            if self._value_layer_on:
-                spot = (self._export_spot_rate if self._export_spot_rate is not None
-                        else float(self._export_rate or 0.0))
-                self._accumulate_cost(VALUE_EXPORT, today, month_key, year_key,
-                                      export_increment * spot)
-                if self._feed_in_fee_rate:
-                    self._accumulate_cost(VALUE_FEED_IN_FEE, today, month_key, year_key,
-                                          export_increment * self._feed_in_fee_rate)
-        # (#1077) A fixed monthly fee is owed by the hour, whatever flows.
-        if self._value_layer_on and self._feed_in_fixed_monthly > 0:
-            hours_in_month = calendar.monthrange(today.year, today.month)[1] * 24
-            self._accumulate_cost(
-                VALUE_FEED_IN_FEE, today, month_key, year_key,
-                self._feed_in_fixed_monthly * interval_hours / hours_in_month)
         self._reconcile_metered_energy(
             "grid_export", today, month_key, year_key,
             cost_key="cost_export", rate=self._export_rate,
@@ -1681,12 +1640,6 @@ class EnergyCalculator:
         energy.daily_grid_export_battery = self._get_daily(GRID_EXPORT_BATTERY_CATEGORY, today)
         energy.monthly_grid_export_battery = self._get_monthly(GRID_EXPORT_BATTERY_CATEGORY, month_key)
         energy.yearly_grid_export_battery = self._get_yearly(GRID_EXPORT_BATTERY_CATEGORY, year_key)
-        energy.daily_grid_export_negative = self._get_daily("grid_export_negative", today)
-        energy.daily_grid_export_negative_cost = self._get_daily_cost("cost_export_negative", today)
-        energy.monthly_grid_export_negative = self._get_monthly("grid_export_negative", month_key)
-        energy.yearly_grid_export_negative = self._get_yearly("grid_export_negative", year_key)
-        energy.monthly_grid_export_negative_cost = self._get_monthly_cost("cost_export_negative", month_key)
-        energy.yearly_grid_export_negative_cost = self._get_yearly_cost("cost_export_negative", year_key)
         energy.monthly_grid_export = self._get_monthly("grid_export", month_key)
         energy.yearly_grid_export = self._get_yearly("grid_export", year_key)
 
@@ -1741,9 +1694,7 @@ class EnergyCalculator:
         energy.monthly_battery_discharge = self._get_monthly("battery_discharge", month_key)
         energy.yearly_battery_discharge = self._get_yearly("battery_discharge", year_key)
 
-        # (#770) The provenance row. The money and the stored-share are
-        # published by ``calculate_costs`` and ``calculate_performance``,
-        # which own those types; only the two kWh rows are energy.
+        # (#770) The provenance row: the charge, told apart by origin.
         _split = self.get_battery_charge_split(today)
         energy.daily_battery_charge_solar = round(_split["solar_today_kwh"], 2)
         energy.daily_battery_charge_grid = round(_split["grid_today_kwh"], 2)
@@ -1853,14 +1804,6 @@ class EnergyCalculator:
             own = self._own_shift("solar", solar_self_consumed)
             self._accumulate_cost("cost_savings", today, month_key, year_key,
                                   solar_self_consumed * self._import_rate + own)
-            # (#1077) What using it at home was worth over selling it: the
-            # spread between the import and the export value, per kWh.
-            if self._value_layer_on:
-                self._accumulate_cost(
-                    VALUE_SELF_CONSUMPTION, today, month_key, year_key,
-                    solar_self_consumed * (float(self._import_rate or 0.0)
-                                           - float(self._export_rate or 0.0))
-                    + own)
 
         return energy
 
@@ -1907,9 +1850,6 @@ class EnergyCalculator:
         # skipped cycle means "no new energy was integrated", not "the battery
         # is empty and cost nothing" — leaving these at their defaults would
         # flap the sensors to zero for one cycle after every sensor stall.
-        # The cost and the stored-share need no equivalent: they are built by
-        # ``calculate_costs`` / ``calculate_performance``, which run every
-        # cycle and read the same accumulators regardless of the gap.
         _split = self.get_battery_charge_split(today)
         energy.daily_battery_charge_solar = round(_split["solar_today_kwh"], 2)
         energy.daily_battery_charge_grid = round(_split["grid_today_kwh"], 2)
@@ -5258,6 +5198,8 @@ class EnergyCalculator:
         # Daily calculations — from incremental cost accumulators
         costs.daily_costs = self._get_daily_cost("cost_import", today)
         costs.daily_export_revenue = self._get_daily_cost("cost_export", today)
+        # (#1522) no sensor any more: the evening summary, the energy
+        # assistant and the diagnostics read it
         costs.daily_net_cost = round(costs.daily_costs - costs.daily_export_revenue, 2)
         # (#660) These two floors are what made HealthCheck's "cost is
         # negative" check unfireable on them, and the check was duly removed.
@@ -5275,13 +5217,6 @@ class EnergyCalculator:
         costs.daily_battery_savings = max(
             0, self._get_daily_cost("cost_batt_savings", today)
         )
-        # (#770) What today's grid charging of the battery cost, published
-        # beside the savings it has to be read against. NOT floored: a
-        # negative import price makes a purchase legitimately negative, and
-        # clamping it would hide money the user was paid to take.
-        costs.daily_battery_grid_cost = round(
-            self.get_battery_charge_split(today)["grid_cost_today"], 2
-        )
         # #351 M2 — headline total spans both. Pre-fix users comparing
         # daily_savings to import costs saw battery_to_ev portion
         # missing.
@@ -5292,7 +5227,6 @@ class EnergyCalculator:
         # Monthly calculations
         costs.monthly_costs = self._get_monthly_cost("cost_import", month_key)
         costs.monthly_export_revenue = self._get_monthly_cost("cost_export", month_key)
-        costs.monthly_net_cost = round(costs.monthly_costs - costs.monthly_export_revenue, 2)
         costs.monthly_savings = max(0, self._get_monthly_cost("cost_savings", month_key))
         costs.monthly_battery_savings = max(0, self._get_monthly_cost("cost_batt_savings", month_key))
         costs.monthly_total_savings = round(
@@ -5302,7 +5236,6 @@ class EnergyCalculator:
         # Yearly calculations
         costs.yearly_costs = self._get_yearly_cost("cost_import", year_key)
         costs.yearly_export_revenue = self._get_yearly_cost("cost_export", year_key)
-        costs.yearly_net_cost = round(costs.yearly_costs - costs.yearly_export_revenue, 2)
         costs.yearly_savings = max(0, self._get_yearly_cost("cost_savings", year_key))
         costs.yearly_battery_savings = max(0, self._get_yearly_cost("cost_batt_savings", year_key))
         costs.yearly_total_savings = round(
@@ -5328,14 +5261,6 @@ class EnergyCalculator:
                     hours = round(get.get(f"{PRICE_X_HOURS}_{key}", 0.0) / h, 4)
             setattr(costs, f"{period}_avg_price_paid", paid)
             setattr(costs, f"{period}_avg_price_hours", hours)
-
-        # (#1077) The value layer's books — 0 until a value field is set.
-        costs.daily_self_consumption_value = self._get_daily_cost(VALUE_SELF_CONSUMPTION, today)
-        costs.yearly_self_consumption_value = self._get_yearly_cost(VALUE_SELF_CONSUMPTION, year_key)
-        costs.daily_export_value = self._get_daily_cost(VALUE_EXPORT, today)
-        costs.yearly_export_value = self._get_yearly_cost(VALUE_EXPORT, year_key)
-        costs.daily_feed_in_fees = self._get_daily_cost(VALUE_FEED_IN_FEE, today)
-        costs.yearly_feed_in_fees = self._get_yearly_cost(VALUE_FEED_IN_FEE, year_key)
 
         # Environmental impact (CO2 avoided by self-consuming solar).
         # (#1191) Only solar's part of the export was ever in the solar total;
@@ -5374,7 +5299,6 @@ class EnergyCalculator:
         )
 
         # ROI calculation — hybrid: accumulated (accurate) + estimated past (avg rate)
-        lifetime_grid_import = self._get_lifetime("grid_import")
         lifetime_grid_export = self._get_lifetime("grid_export")
 
         # Use 7-day avg rate for the estimated (pre-accumulation) portion
@@ -5389,7 +5313,6 @@ class EnergyCalculator:
         # arbitrage benefit can't be reconstructed from lifetime counters.
         pre_sem_self_consumed = max(0, lifetime_self_consumed - self._accumulated_self_consumed_kwh)
         pre_sem_export = max(0, lifetime_grid_export - self._accumulated_export_kwh)
-        pre_sem_grid_import = max(0, lifetime_grid_import - self._accumulated_grid_import_kwh)
 
         # Estimated past savings (using smoothed avg rate)
         estimated_past_savings = pre_sem_self_consumed * avg_import
@@ -5399,9 +5322,6 @@ class EnergyCalculator:
         # are included from the accumulated (flow-attributed) side only —
         # ``cost_savings`` counts direct solar→home/EV, so battery discharge
         # savings are additional, not a double count (#499).
-        costs.lifetime_grid_cost = round(
-            self._accumulated_cost + pre_sem_grid_import * avg_import, 2
-        )
         costs.lifetime_total_savings = round(
             self._accumulated_savings + self._accumulated_battery_savings
             + self._accumulated_export_revenue
@@ -5425,10 +5345,12 @@ class EnergyCalculator:
             now_decimal = dt_util.now().year + (dt_util.now().month / 12)
             age_years = max(0.5, now_decimal - install_year_decimal)
             if costs.lifetime_total_savings > 100:
-                costs.roi_annual_savings = round(costs.lifetime_total_savings / age_years, 0)
+                # (#1522) the savings per year: no sensor any more, the
+                # payback estimate below divides by it
+                annual_savings = round(costs.lifetime_total_savings / age_years, 0)
                 remaining = system_cost - costs.lifetime_total_savings
-                if remaining > 0 and costs.roi_annual_savings > 0:
-                    costs.roi_payback_years = round(age_years + (remaining / costs.roi_annual_savings), 1)
+                if remaining > 0 and annual_savings > 0:
+                    costs.roi_payback_years = round(age_years + (remaining / annual_savings), 1)
                 elif remaining <= 0:
                     costs.roi_payback_years = round(age_years, 1)  # Already paid off
 
@@ -5462,15 +5384,6 @@ class EnergyCalculator:
         # first, so a key present after this call means "engaged THIS cycle".
         self.clamp_engagement.pop("self_consumption_rate", None)
         self.clamp_engagement.pop("autarky_rate", None)
-
-        # (#770) How much of what is stored right now was bought. Published
-        # beside autarky because it is the correction autarky applies below.
-        # None (→ sensor unknown) until the pool has attributed content —
-        # a share the pool never measured must not read as "0 % bought".
-        _share = self._battery_provenance.fleet_grid_share_measured()
-        metrics.battery_stored_grid_share = (
-            None if _share is None else round(_share * 100, 1)
-        )
 
         # Self consumption rate = (solar - solar's export) / solar; whatever
         # solar didn't send to the grid was consumed locally (by home,
@@ -5755,20 +5668,6 @@ class EnergyCalculator:
         """Get yearly accumulated energy."""
         key = f"{category}_{year_key}"
         return round(self._yearly_accumulators.get(key, 0.0), 2)
-
-    def set_value_rates(self, tariff: Any) -> None:
-        """(#1077) This cycle's value-layer numbers, from the tariff
-        snapshot. Anything unreadable switches the books off for the cycle
-        rather than booking a guess."""
-        try:
-            self._value_layer_on = getattr(tariff, "value_layer_on", False) is True
-            spot = getattr(tariff, "current_export_spot_rate", None)
-            self._export_spot_rate = None if spot is None else float(spot)
-            self._feed_in_fee_rate = float(getattr(tariff, "feed_in_fee_rate", 0.0) or 0.0)
-            self._feed_in_fixed_monthly = float(
-                getattr(tariff, "feed_in_fixed_monthly", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            self._value_layer_on = False
 
     def export_year_to_date_kwh(self, now: Optional[datetime] = None) -> float:
         """(#1077) kWh exported this calendar year (local time).
@@ -7012,7 +6911,6 @@ class EnergyCalculator:
         solar_kwh: float,
         grid_kwh: float,
         today: date,
-        import_rate: Optional[float] = None,
     ) -> None:
         """File one cycle's battery charge under its origin.
 
@@ -7032,14 +6930,9 @@ class EnergyCalculator:
             self._accumulate(
                 "battery_charge_grid", today, month_key, year_key, grid_kwh,
             )
-            rate = self._import_rate if import_rate is None else float(import_rate)
-            self._accumulate_cost(
-                "cost_batt_charge_grid", today, month_key, year_key,
-                grid_kwh * max(0.0, rate),
-            )
 
     def get_battery_charge_split(self, today: date) -> Dict[str, float]:
-        """Today's battery charge by origin, plus the grid part's horizons."""
+        """The battery's charge by origin: today, month, year and in all."""
         month_key = self._month_key(today)
         year_key = str(today.year)
         return {
@@ -7051,11 +6944,6 @@ class EnergyCalculator:
             "grid_month_kwh": self._get_monthly("battery_charge_grid", month_key),
             "grid_year_kwh": self._get_yearly("battery_charge_grid", year_key),
             "grid_total_kwh": self._get_lifetime("battery_charge_grid"),
-            "grid_cost_today": round(
-                self._daily_cost_accumulators.get(
-                    f"cost_batt_charge_grid_{today}", 0.0
-                ), 4,
-            ),
         }
 
     def _file_battery_charge_origin(
@@ -7266,9 +7154,7 @@ class EnergyCalculator:
         # Accumulate into running totals
         self._accumulated_savings += daily_savings
         self._accumulated_battery_savings += daily_battery_savings
-        self._accumulated_cost += daily_cost
         self._accumulated_export_revenue += daily_export_revenue
-        self._accumulated_grid_import_kwh += daily_grid_import
         self._accumulated_self_consumed_kwh += daily_self_consumed
         self._accumulated_export_kwh += daily_grid_export
 
@@ -7470,9 +7356,7 @@ class EnergyCalculator:
             },
             "accumulated_savings": self._accumulated_savings,
             "accumulated_battery_savings": self._accumulated_battery_savings,
-            "accumulated_cost": self._accumulated_cost,
             "accumulated_export_revenue": self._accumulated_export_revenue,
-            "accumulated_grid_import_kwh": self._accumulated_grid_import_kwh,
             "accumulated_self_consumed_kwh": self._accumulated_self_consumed_kwh,
             "accumulated_export_kwh": self._accumulated_export_kwh,
             # (#556) persisting the counter baselines makes the counter
@@ -7673,11 +7557,8 @@ class EnergyCalculator:
             self._accumulated_savings = _as_float(state.get("accumulated_savings"))
             self._accumulated_battery_savings = _as_float(
                 state.get("accumulated_battery_savings"))
-            self._accumulated_cost = _as_float(state.get("accumulated_cost"))
             self._accumulated_export_revenue = _as_float(
                 state.get("accumulated_export_revenue"))
-            self._accumulated_grid_import_kwh = _as_float(
-                state.get("accumulated_grid_import_kwh"))
             self._accumulated_self_consumed_kwh = _as_float(
                 state.get("accumulated_self_consumed_kwh"))
             self._accumulated_export_kwh = _as_float(state.get("accumulated_export_kwh"))

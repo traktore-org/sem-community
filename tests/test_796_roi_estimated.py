@@ -3,7 +3,8 @@
 When install-date autodetection has not (yet) succeeded,
 `calculate_costs` falls back to `dt_util.now().year` — "installed
 January 1 of this year" — and the age-dependent ROI figures
-(annual savings, payback) are published exactly like measured ones.
+(payback; until #1522 also the annual savings sensor) are published
+exactly like measured ones.
 The figures may stay (a degraded answer beats none, and detection
 retries every cycle), but they must CARRY the flag so the sensors can
 say so. Detection succeeding clears it.
@@ -12,7 +13,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
 
 from custom_components.solar_energy_management.coordinator.energy_calculator import (
     EnergyCalculator,
@@ -46,8 +46,8 @@ class TestTheGuessCarriesItsFlag:
     def test_undetected_install_date_marks_roi_estimated(self) -> None:
         costs = _costs(_calc(install_year=None))
         assert costs.roi_install_date_estimated is True
-        # The figures themselves still compute — degraded, not absent.
-        assert costs.roi_annual_savings > 0
+        # The figure itself still computes — degraded, not absent.
+        assert costs.roi_payback_years is not None and costs.roi_payback_years > 0
 
     def test_a_detected_date_publishes_as_measured(self) -> None:
         costs = _costs(_calc(install_year=2024.5))
@@ -81,8 +81,8 @@ class TestTheFlagRidesTheSensors:
         )
         return sensor.extra_state_attributes
 
-    @pytest.mark.parametrize("key", ["roi_payback_years", "roi_annual_savings"])
-    def test_age_dependent_roi_sensors_carry_the_flag(self, key) -> None:
+    def test_the_age_dependent_roi_sensor_carries_the_flag(self) -> None:
+        key = "roi_payback_years"
         assert self._attrs(key, True)["install_date_estimated"] is True
         assert self._attrs(key, False)["install_date_estimated"] is False
 

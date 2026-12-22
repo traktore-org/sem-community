@@ -107,21 +107,12 @@ class GoingAway(NamedTuple):
     on: Tuple[Any, ...] = ()
 
 
-_SENSOR_KEYS = (
-    # money figures no screen shows; Home Assistant's Energy settings hold
-    # the cost and the income of the grid
-    "daily_grid_export_negative_kwh", "daily_grid_export_negative_cost",
-    "daily_battery_grid_cost", "battery_stored_grid_share",
-    "daily_self_consumption_value", "yearly_self_consumption_value",
-    "daily_export_value", "yearly_export_value",
-    "daily_feed_in_fees", "yearly_feed_in_fees",
-    "daily_net_cost", "monthly_net_cost", "yearly_net_cost",
-    "lifetime_grid_cost", "roi_annual_savings",
-    # the battery's "sessions": worked out, shown nowhere
-    "battery_session_type", "battery_session_energy",
-    "battery_session_solar_share", "battery_session_cost",
-    "battery_session_savings", "battery_session_duration",
-)
+#: (#1522) Empty now: the 21 sensors that stood here are gone (15 money
+#: figures no screen showed, and six figures of the battery's "sessions").
+#: The entity sweep takes their registry rows at setup, and
+#: ``docs/TROUBLESHOOTING.md`` lists their names. The next sensor that will
+#: go is named here one release ahead.
+_SENSOR_KEYS: Tuple[str, ...] = ()
 #: (22.12.2026) Deliberately NOT here although nothing in SEM reads them:
 #: what SEM alone knows and a home's own automation may act on — its status
 #: and plan sensors (``grid_status``, ``charging_recommendation``,

@@ -200,12 +200,7 @@ class TestL1_BatterySessionUsesWallClockInterval:
             battery_discharge_power=0,
             battery_power=5000,
         )
-        flows = MagicMock(
-            solar_to_battery=0.0139, grid_to_battery=0.0,
-            battery_to_home=0.0, battery_to_ev=0.0,
-        )
-
-        SEMCoordinator._update_battery_session_tracking(coord, power, flows)
+        SEMCoordinator._update_battery_session_tracking(coord, power)
 
         kwh = coord._battery_session.energy_kwh
         # If wall-clock is used: ~0.041–0.042 kWh after a single

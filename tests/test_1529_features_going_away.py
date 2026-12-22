@@ -37,6 +37,9 @@ from custom_components.solar_energy_management.tests.ha_plugin import (
 from .test_1522_going_away_notice import (
     _INTERNAL_DOCS, _Scheduled, _dashboard, _description_keys, _entity, _texts,
 )
+# (#1522) the table names no sensor today: the autouse fixture puts the
+# sensor ``_entity`` builds into it
+from .test_1522_going_away_notice import _a_table_with_sensors  # noqa: F401
 
 _ROOT = Path(__file__).resolve().parents[1]
 SENSORS, FEATURES, ACTIONS = "sensors_going_away", "features_going_away", "actions_going_away"
@@ -71,9 +74,12 @@ def _sem(hass, **options) -> MockConfigEntry:
 # ── the table ────────────────────────────────────────────────────────────
 
 def test_the_table_holds_three_kinds_and_one_release():
-    assert [len(of_kind(k)) for k in (KIND_SENSOR, KIND_FEATURE, KIND_ACTION)] == [21, 4, 4]
-    assert len(GOING_AWAY) == 29
-    assert {i.kind for i in GOING_AWAY} == {KIND_SENSOR, KIND_FEATURE, KIND_ACTION}
+    # (#1522) the 21 sensors that stood here are gone
+    # the table as the code has it, not as this file's fixture fills it
+    assert [sum(1 for i in GOING_AWAY if i.kind == k)
+            for k in (KIND_SENSOR, KIND_FEATURE, KIND_ACTION)] == [0, 4, 4]
+    assert len(GOING_AWAY) == 8
+    assert {i.kind for i in GOING_AWAY} == {KIND_FEATURE, KIND_ACTION}
     assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
     assert {i.key for i in of_kind(KIND_FEATURE)} == set(ON)
     assert tuple(i.key for i in of_kind(KIND_ACTION)) == LISTED
