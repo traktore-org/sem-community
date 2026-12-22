@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🔧 **New installs start with 11 rarely used diagnostic sensors switched off** (#1523). Existing installs keep theirs. Switch one on under Settings → Entities.
 - ✨ **An AI assistant can walk you through SEM's setup** (#1535). It shows each open step and changes a setting only after your yes.
 - ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
 - ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.

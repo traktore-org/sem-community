@@ -157,3 +157,33 @@ async def test_an_install_keeps_the_entity_ids_it_has(
     assert hass.states.get("select.sem_battery_b2_mode") is None
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+@real_ha
+@pytest.mark.asyncio
+async def test_a_sensor_an_install_has_stays_switched_on(
+        hass, sem_config_entry, enable_custom_integrations):
+    """(#1523) 11 diagnostic sensors start switched off on a new install.
+    One an install already has keeps its state: it stays on."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.solar_energy_management.const import DOMAIN
+
+    sem_config_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "sensor", DOMAIN, "sem_grid_status", config_entry=sem_config_entry,
+        suggested_object_id="sem_grid_status")
+
+    assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    had = registry.async_get("sensor.sem_grid_status")
+    assert had.disabled_by is None
+    assert hass.states.get("sensor.sem_grid_status") is not None
+    # the same install never had this one: it is new, so it starts off
+    new = registry.async_get("sensor.sem_diag_observer_mode")
+    assert new.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get("sensor.sem_diag_observer_mode") is None
+    await hass.config_entries.async_unload(sem_config_entry.entry_id)
+    await hass.async_block_till_done()

@@ -182,3 +182,126 @@ def test_every_entity_has_an_icon_or_a_stated_reason():
     fewer = {d: (counts.get(d, 0), n) for d, n in HOME_ASSISTANT_ICON.items()
              if counts.get(d, 0) < n}
     assert not fewer, f"lower HOME_ASSISTANT_ICON: {fewer}"
+
+
+# ── entity-disabled-by-default ─────────────────────────────────────────────
+
+#: Sensors SEM switches off on a new install (#1523). Each is diagnostic and
+#: nothing SEM ships reads it.
+OFF_ON_A_NEW_INSTALL = {
+    "diag_observer_mode", "energy_tip_category", "ev_taper_trend",
+    "export_guard_state", "grid_active_power", "grid_status",
+    "loads_currently_shed", "predicted_surplus_window",
+    "predictor_model_accuracy", "predictor_training_status",
+    "tariff_next_cheap_start",
+}
+
+#: Diagnostic sensors nothing in SEM reads that stay on all the same: SEM
+#: labels them "primary" for a home's own label dashboard (consts/labels.py).
+ON_FOR_THE_LABEL_DASHBOARD = {
+    "battery_priority_status", "charging_recommendation",
+    "night_charging_status", "solar_charging_status",
+}
+
+_USER_DOCS = ("README.md", "USER_GUIDE.md", "TROUBLESHOOTING.md",
+              "KNOWN_LIMITATIONS.md")
+_READER_CODE = ("assist_intents.py", "llm.py", "logbook.py", "diagnostics.py",
+                "dashboard_generator.py", "features/dashboard_generator.py",
+                "coordinator/simulation_job.py", "coordinator/day_tag_store.py",
+                "coordinator/energy_calculator.py", "coordinator/wpa_replay.py")
+
+
+def _word(key: str):
+    import re
+    return re.compile(rf"(?<![A-Za-z0-9_]){re.escape(key)}(?![A-Za-z0-9_])")
+
+
+_TEXTS: dict[str, dict[str, str]] = {}
+
+
+def _texts() -> dict[str, dict[str, str]]:
+    """What SEM shows, documents and runs, read once: cards and dashboard
+    files, user docs, and the code (comment lines left out)."""
+    if _TEXTS:
+        return _TEXTS
+
+    def rel(path: Path) -> str:
+        return path.relative_to(ROOT).as_posix()
+
+    card_src = ROOT / "dashboard" / "card" / "src"
+    _TEXTS["shown"] = {
+        rel(p): p.read_text(encoding="utf-8")
+        for p in [*card_src.rglob("*.js"), *(ROOT / "dashboard").glob("*.yaml")]}
+    docs = [ROOT / name for name in _USER_DOCS] + sorted(
+        p for p in (ROOT / "docs").glob("*.md")
+        if not p.name.startswith(("BUG_CLASSES", "AUDIT_")))
+    _TEXTS["docs"] = {rel(p): p.read_text(encoding="utf-8")
+                      for p in docs if p.exists()}
+    _TEXTS["code"] = {}
+    for path in ROOT.rglob("*.py"):
+        name = rel(path)
+        if name.split("/")[0] in ("tests", "tools", "scripts", "graphify-out",
+                                  "dashboard"):
+            continue
+        _TEXTS["code"][name] = "\n".join(
+            line for line in path.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith(("#", '"""', "``")))
+    return _TEXTS
+
+
+def _readers_of(key: str) -> list[str]:
+    """Where SEM reads the sensor ``key``: a card or dashboard file that
+    names the key, a user doc or any code that names its entity id, or one
+    of the modules that look SEM sensors up by key."""
+    word, entity = _word(key), _word(f"sem_{key}")
+    full = _word(f"sensor.sem_{key}")
+    texts = _texts()
+    found = [name for name, text in texts["shown"].items()
+             if word.search(text) or entity.search(text)]
+    found += [name for name, text in texts["docs"].items()
+              if entity.search(text) or f"`{key}`" in text]
+    for name, text in texts["code"].items():
+        if name in _READER_CODE and word.search(text):
+            found.append(name)
+        elif name != "sensor.py" and full.search(text):
+            found.append(name)
+    return sorted(set(found))
+
+
+def test_the_reader_search_finds_a_sensor_that_is_read():
+    """The search must be able to say yes."""
+    assert any(f.startswith("dashboard/card/src/") for f in _readers_of("charging_state"))
+    assert any(f.startswith("dashboard/card/src/")
+               for f in _readers_of("battery_capacity_drift_pct"))
+    assert any(f.endswith(".md") for f in _readers_of("energy_plan"))
+    assert "assist_intents.py" in _readers_of("daily_savings")
+
+
+def test_the_list_is_the_one_the_sensor_class_uses():
+    from custom_components.solar_energy_management.sensor import SEMSolarSensor
+    assert set(SEMSolarSensor.DISABLED_BY_DEFAULT) == OFF_ON_A_NEW_INSTALL
+
+
+@pytest.mark.parametrize("key", sorted(OFF_ON_A_NEW_INSTALL))
+def test_a_sensor_that_starts_off_is_diagnostic_and_unread(key):
+    fields = _contract()["every_part"][f"sensor.sem_{key}"]
+    assert fields["category"] == "diagnostic"
+    assert fields["enabled"] is False
+    assert _readers_of(key) == [], "something reads it: keep it on"
+
+
+def test_every_diagnostic_sensor_left_on_has_a_reader():
+    """A diagnostic sensor nothing reads belongs in one of the two lists."""
+    left_on = set()
+    for install in _contract().values():
+        for eid, fields in install.items():
+            if not eid.startswith("sensor.") or fields["category"] != "diagnostic":
+                continue
+            if not fields["enabled"]:
+                continue
+            key = fields["translation_key"] or ""
+            if key.startswith("per_charger_"):
+                key = key[len("per_charger_"):]     # cards name the bare part
+            left_on.add(key)
+    unread = {key for key in left_on if not _readers_of(key)}
+    assert unread == ON_FOR_THE_LABEL_DASHBOARD, sorted(unread)
