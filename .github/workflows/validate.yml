@@ -25,7 +25,7 @@ jobs:
   hassfest:
     name: Hassfest
     runs-on: ubuntu-latest
-    continue-on-error: true
+    # (#1523) No continue-on-error: a Hassfest that cannot fail checks nothing.
     steps:
       - uses: actions/checkout@v4
         with:

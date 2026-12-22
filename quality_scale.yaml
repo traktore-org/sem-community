@@ -1,88 +1,132 @@
-# SEM Integration Quality Scale Compliance
-# Tracked against: https://developers.home-assistant.io/docs/core/integration-quality-scale/
-# Last audited: 2026-05-10 (v1.5.0)
+# SEM against Home Assistant's Integration Quality Scale.
+#
+# Home Assistant grades Core integrations only, so this file is SEM's own
+# yardstick. Checked rule by rule on 2026-12-22 against the 54 rules that
+# ship with Home Assistant 2026.12.2 (#1523). SEM reaches NO tier yet:
+# Bronze needs every rule below it done or exempt.
+#
+# `todo` = not met or met only in part; the comment says what is missing.
+# Keep this file true: a rule is `done` when the code says so, not before.
 
 rules:
-  # ============================================================
-  # Bronze (19 rules)
-  # ============================================================
-  action-setup: done
+  # ── Bronze ────────────────────────────────────────────────────────────
+  action-setup:
+    status: todo
+    comment: The 29 actions are registered in async_setup_entry, not once in async_setup.
   appropriate-polling: done
   brands: done
-  common-modules: done
-  config-flow-test-coverage: done
+  common-modules:
+    status: todo
+    comment: No entity.py; each entity class extends CoordinatorEntity on its own.
+  config-flow-test-coverage:
+    status: todo
+    comment: No test starts the setup flow through Home Assistant's flow manager.
   config-flow: done
-  dependency-transparency: done
-  docs-actions: done
+  dependency-transparency:
+    status: exempt
+    comment: No third-party requirements.
+  docs-actions:
+    status: todo
+    comment: 22 of the 29 actions are missing from the user docs.
+  docs-conditions:
+    status: exempt
+    comment: SEM has no conditions.
   docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: SEM has no triggers.
   entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
-  runtime-data: done
+  runtime-data:
+    status: todo
+    comment: The coordinator is also kept in hass.data and read there in seven places.
   test-before-configure: done
   test-before-setup: done
   unique-config-entry: done
 
-  # ============================================================
-  # Silver (10 rules)
-  # ============================================================
-  action-exceptions: done
-  config-entry-unloading: done
-  docs-configuration-parameters: done
+  # ── Silver ────────────────────────────────────────────────────────────
+  action-exceptions:
+    status: todo
+    comment: Some actions log and return when they fail; they should raise.
+  config-entry-unloading:
+    status: todo
+    comment: Unload removes 13 of the 29 actions.
+  docs-configuration-parameters:
+    status: todo
+    comment: About a third of the option fields are described in the user docs.
   docs-installation-parameters: done
-  entity-unavailable: done
+  entity-unavailable:
+    status: todo
+    comment: A lost source reads as 0, not unavailable. A design choice to revisit.
   integration-owner: done
-  log-when-unavailable: done
-  parallel-updates: done
+  log-when-unavailable:
+    status: todo
+    comment: A failed update logs an error every cycle.
+  parallel-updates:
+    status: todo
+    comment: button.py has no PARALLEL_UPDATES.
   reauthentication-flow:
     status: exempt
-    comment: |
-      Local polling integration (iot_class: local_polling) with no
-      authentication credentials. No re-auth flow needed.
-  test-coverage: done
+    comment: SEM has no login or token.
+  test-coverage:
+    status: todo
+    comment: Coverage is measured in CI; there is no minimum and no published figure.
 
-  # ============================================================
-  # Gold (22 rules)
-  # ============================================================
-  devices: done
+  # ── Gold ──────────────────────────────────────────────────────────────
+  devices:
+    status: todo
+    comment: The one device names "Home Assistant" as its maker and is not marked as a service.
   diagnostics: done
-  discovery-update-info: done
-  discovery: done
+  discovery:
+    status: exempt
+    comment: SEM has no device to find on the network.
+  discovery-update-info:
+    status: exempt
+    comment: SEM has no device address to update.
   docs-data-update: done
-  docs-examples: done
+  docs-examples:
+    status: todo
+    comment: No automation example in the user docs.
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases: done
-  dynamic-devices: done
+  dynamic-devices:
+    status: exempt
+    comment: One fixed device; adding a charger or battery reloads the entry.
   entity-category: done
-  entity-device-class: done
-  entity-disabled-by-default: done
-  entity-translations: done
-  exception-translations: done
-  icon-translations: done
+  entity-device-class:
+    status: todo
+    comment: Ten sensors with an energy or time unit have no device class.
+  entity-disabled-by-default:
+    status: todo
+    comment: Most diagnostic sensors are on by default.
+  entity-translations:
+    status: todo
+    comment: Two classes set a fixed English name (number.py, select.py).
+  exception-translations:
+    status: todo
+    comment: Five errors are raised without a translation key.
+  icon-translations:
+    status: todo
+    comment: 57 icons are still set in code; none for actions.
   reconfiguration-flow: done
   repair-issues: done
-  stale-devices: done
+  stale-devices:
+    status: exempt
+    comment: One fixed device, so none goes stale.
 
-  # ============================================================
-  # Platinum (3 rules)
-  # ============================================================
+  # ── Platinum ──────────────────────────────────────────────────────────
   async-dependency:
-    status: done
-    comment: |
-      No third-party requirements. All file I/O wrapped in
-      hass.async_add_executor_job(). No blocking calls in async context.
+    status: exempt
+    comment: No library. File I/O runs in the executor; a test guards it.
   inject-websession:
     status: exempt
-    comment: |
-      Integration makes no outbound HTTP requests. Forecast data is read
-      from HA entity states (Solcast/Forecast.Solar provide their own sensors).
+    comment: SEM makes no HTTP requests.
   strict-typing:
-    status: done
-    comment: |
-      py.typed marker present. SEMConfigEntry type alias used in all platform
-      files. from __future__ import annotations in all modules.
+    status: todo
+    comment: No type checker in CI; several hundred functions lack a return type.
