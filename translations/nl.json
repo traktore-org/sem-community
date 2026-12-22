@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hoort bij een beveiligingsapparaat (camera, alarm, slot of sirene). SEM schakelt beveiligingsapparaten nooit."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Noem minstens één item om toe te voegen. De controle toont de items."
+    },
+    "energy_setup_not_open": {
+      "message": "Deze items staan niet meer open: {ids}. Voer de controle opnieuw uit."
+    },
+    "energy_setup_not_possible": {
+      "message": "Deze items kunnen niet worden toegevoegd: {ids}. Hun sensor meet beide richtingen in één getal. Home Assistant heeft één kWh-teller per richting nodig."
     }
   },
   "issues": {

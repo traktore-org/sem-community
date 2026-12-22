@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} pertenece a un dispositivo de seguridad (cámara, alarma, cerradura o sirena). SEM nunca controla dispositivos de seguridad."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Indica al menos un elemento para añadir. La comprobación muestra los elementos."
+    },
+    "energy_setup_not_open": {
+      "message": "Estos elementos ya no están abiertos: {ids}. Ejecuta la comprobación de nuevo."
+    },
+    "energy_setup_not_possible": {
+      "message": "Estos elementos no se pueden añadir: {ids}. Su sensor mide los dos sentidos en un solo número. Home Assistant necesita un contador de kWh por sentido."
     }
   },
   "issues": {

@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} belongs to a security device (camera, alarm, lock or siren). SEM never switches security devices."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Name at least one item to add. Run the check to see the items."
+    },
+    "energy_setup_not_open": {
+      "message": "These items are not open any more: {ids}. Run the check again."
+    },
+    "energy_setup_not_possible": {
+      "message": "These items cannot be added: {ids}. Their sensor reads both directions in one number. Home Assistant needs one kWh counter for each direction."
     }
   },
   "issues": {

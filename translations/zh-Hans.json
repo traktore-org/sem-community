@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} 属于安防设备（摄像头、警报、门锁或警笛）。SEM 从不控制安防设备。"
+    },
+    "energy_setup_nothing_named": {
+      "message": "请至少指定一个要添加的项目。运行检查可查看项目。"
+    },
+    "energy_setup_not_open": {
+      "message": "这些项目已不再待处理：{ids}。请重新运行检查。"
+    },
+    "energy_setup_not_possible": {
+      "message": "这些项目无法添加：{ids}。它们的传感器用一个数值测量两个方向。Home Assistant 需要每个方向各一个 kWh 计数器。"
     }
   },
   "issues": {

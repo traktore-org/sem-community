@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hör till en säkerhetsenhet (kamera, larm, lås eller siren). SEM styr aldrig säkerhetsenheter."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Ange minst en post att lägga till. Kontrollen visar posterna."
+    },
+    "energy_setup_not_open": {
+      "message": "De här posterna är inte längre öppna: {ids}. Kör kontrollen igen."
+    },
+    "energy_setup_not_possible": {
+      "message": "De här posterna kan inte läggas till: {ids}. Deras sensor mäter båda riktningarna i ett tal. Home Assistant behöver en kWh-räknare för varje riktning."
     }
   },
   "issues": {

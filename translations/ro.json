@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} aparține unui dispozitiv de securitate (cameră, alarmă, încuietoare sau sirenă). SEM nu comută niciodată dispozitive de securitate."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Numește cel puțin un element de adăugat. Verificarea arată elementele."
+    },
+    "energy_setup_not_open": {
+      "message": "Aceste elemente nu mai sunt deschise: {ids}. Rulează din nou verificarea."
+    },
+    "energy_setup_not_possible": {
+      "message": "Aceste elemente nu pot fi adăugate: {ids}. Senzorul lor măsoară ambele direcții într-un singur număr. Home Assistant are nevoie de un contor kWh pentru fiecare direcție."
     }
   },
   "issues": {

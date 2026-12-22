@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} należy do urządzenia zabezpieczającego (kamera, alarm, zamek lub syrena). SEM nigdy nie przełącza urządzeń zabezpieczających."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Podaj co najmniej jedną pozycję do dodania. Sprawdzenie pokazuje pozycje."
+    },
+    "energy_setup_not_open": {
+      "message": "Te pozycje nie są już otwarte: {ids}. Uruchom sprawdzenie ponownie."
+    },
+    "energy_setup_not_possible": {
+      "message": "Tych pozycji nie można dodać: {ids}. Ich czujnik mierzy oba kierunki jedną liczbą. Home Assistant potrzebuje jednego licznika kWh na każdy kierunek."
     }
   },
   "issues": {

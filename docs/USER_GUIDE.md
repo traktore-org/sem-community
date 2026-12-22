@@ -57,6 +57,41 @@ SEM shows a row or a card only for hardware you have.
 A setting that your hardware cannot use is not shown. When SEM has not
 checked yet, it shows the setting.
 
+### Set up the Energy dashboard
+
+SEM can add what it found to Home Assistant's Energy settings, so one place
+has all the numbers. It adds:
+
+- a solar, grid or battery source, when the Energy settings have none of that kind
+- a charge level sensor, a size or a power sensor to an entry that has none
+- each charger and load SEM drives, as a device
+
+It only adds. It never changes or removes an entry or a value you set. It
+adds nothing until you confirm.
+
+1. Open **Developer tools > Actions** and pick `solar_energy_management.energy_setup`.
+2. Run it with `action: check`. It lists what is missing and changes nothing.
+3. Run it with `action: apply` and the ids you want under `gaps`.
+
+```yaml
+action: solar_energy_management.energy_setup
+data:
+  action: apply
+  gaps:
+    - "solar:sensor.inverter_total_energy"
+```
+
+Each item is `ready`, `needs_counter` or `not_possible`:
+
+- `needs_counter`: SEM only knows a power sensor. On apply, it first makes a
+  kWh counter from it with Home Assistant's **Integral** helper. A new
+  counter has no history for the first minutes.
+- `not_possible`: the sensor reads both directions in one number. Home
+  Assistant needs one kWh counter for each direction. Add those by hand.
+
+The answer shows what was written and what Home Assistant's own check says
+about it.
+
 ---
 
 ## The five screens

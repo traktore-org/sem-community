@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} kuuluu turvalaitteeseen (kamera, hälytin, lukko tai sireeni). SEM ei koskaan ohjaa turvalaitteita."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Nimeä vähintään yksi lisättävä kohde. Tarkistus näyttää kohteet."
+    },
+    "energy_setup_not_open": {
+      "message": "Nämä kohteet eivät ole enää avoinna: {ids}. Suorita tarkistus uudelleen."
+    },
+    "energy_setup_not_possible": {
+      "message": "Näitä kohteita ei voi lisätä: {ids}. Niiden anturi mittaa molemmat suunnat yhtenä lukuna. Home Assistant tarvitsee yhden kWh-laskurin kumpaankin suuntaan."
     }
   },
   "issues": {

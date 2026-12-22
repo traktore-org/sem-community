@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} gehört zu einem Sicherheitsgerät (Kamera, Alarm, Schloss oder Sirene). SEM schaltet Sicherheitsgeräte nie."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Nenne mindestens einen Eintrag zum Hinzufügen. Die Prüfung zeigt die Einträge."
+    },
+    "energy_setup_not_open": {
+      "message": "Diese Einträge sind nicht mehr offen: {ids}. Starte die Prüfung noch einmal."
+    },
+    "energy_setup_not_possible": {
+      "message": "Diese Einträge können nicht hinzugefügt werden: {ids}. Ihr Sensor misst beide Richtungen in einer Zahl. Home Assistant braucht einen kWh-Zähler pro Richtung."
     }
   },
   "issues": {

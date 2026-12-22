@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} appartient à un appareil de sécurité (caméra, alarme, serrure ou sirène). SEM ne commande jamais les appareils de sécurité."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Indiquez au moins un élément à ajouter. La vérification montre les éléments."
+    },
+    "energy_setup_not_open": {
+      "message": "Ces éléments ne sont plus ouverts : {ids}. Relancez la vérification."
+    },
+    "energy_setup_not_possible": {
+      "message": "Ces éléments ne peuvent pas être ajoutés : {ids}. Leur capteur mesure les deux sens en un seul nombre. Home Assistant a besoin d'un compteur kWh par sens."
     }
   },
   "issues": {

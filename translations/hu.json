@@ -1916,6 +1916,15 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} egy biztonsági eszközhöz tartozik (kamera, riasztó, zár vagy sziréna). A SEM soha nem kapcsol biztonsági eszközöket."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Adj meg legalább egy hozzáadandó elemet. Az ellenőrzés megmutatja az elemeket."
+    },
+    "energy_setup_not_open": {
+      "message": "Ezek az elemek már nem nyitottak: {ids}. Futtasd újra az ellenőrzést."
+    },
+    "energy_setup_not_possible": {
+      "message": "Ezek az elemek nem adhatók hozzá: {ids}. Az érzékelőjük egy számban méri mindkét irányt. A Home Assistantnak irányonként egy kWh-számláló kell."
     }
   },
   "issues": {
