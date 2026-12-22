@@ -425,7 +425,6 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
                     native_min_value=6, native_max_value=80, native_step=1,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:speedometer",
                 ), "ev_max_current",
                     charger_cfg.get(
                         "max_charging_current",
@@ -444,7 +443,6 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
                     native_min_value=6, native_max_value=32, native_step=1,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:car-electric",
                 ), "vehicle_min_current",
                     charger_cfg.get("vehicle_min_current") or
                     full_config.get("ev_min_current", 6)),
@@ -458,7 +456,6 @@ async def async_setup_entry(
                     # not express "no night charge". The Max ceiling matches (0–100).
                     native_min_value=0, native_max_value=100, native_step=5,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:battery-charging-80",
                 ), "ev_target_soc", full_config.get("ev_target_soc", 80)),
                 # Solar ceiling (Max) = the Max handle of the EV-card range slider;
                 # defaults to full (charge freely from sun) until the user caps it (#245).
@@ -471,7 +468,6 @@ async def async_setup_entry(
                     # the range slider had zero drag room.
                     native_min_value=0, native_max_value=200, native_step=0.5,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:solar-power-variant",
                 ), "daily_ev_target_max",
                     charger_cfg.get("daily_ev_target_max", 100)),
                 (NumberEntityDescription(
@@ -483,7 +479,6 @@ async def async_setup_entry(
                     # (_resolve_target), so a Max below the Min is harmless.
                     native_min_value=0, native_max_value=100, native_step=5,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:battery-charging-high",
                 ), "ev_target_soc_max",
                     charger_cfg.get("ev_target_soc_max", 100)),
                 # Car battery capacity (kWh) — feeds the SOC/range math; editable
@@ -494,7 +489,6 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                     native_min_value=10, native_max_value=120, native_step=1,
                     mode=NumberMode.BOX,
-                    icon="mdi:car-battery",
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_battery_capacity_kwh",
                     # (#1455) what SEM falls back to (car_setting): the flat
@@ -509,7 +503,6 @@ async def async_setup_entry(
                     native_unit_of_measurement="kWh/100km",
                     native_min_value=8, native_max_value=50, native_step=0.5,
                     mode=NumberMode.BOX,
-                    icon="mdi:map-marker-distance",
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_kwh_per_100km",
                     _first_set(full_config.get("ev_kwh_per_100km"), 18)),

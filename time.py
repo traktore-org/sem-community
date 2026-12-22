@@ -59,7 +59,6 @@ async def async_setup_entry(
             name=f"{cname} Charge By",
             translation_key="per_charger_target_time",
             translation_placeholders={"charger": cname},
-            icon="mdi:clock-end",
             entity_category=EntityCategory.CONFIG,
         )
         # (#1023) The time SEM plans with, from the coordinator's config: a

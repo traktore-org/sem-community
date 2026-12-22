@@ -107,7 +107,7 @@ rules:
     comment: Five errors are raised without a translation key.
   icon-translations:
     status: todo
-    comment: 57 icons are still set in code; none for actions.
+    comment: Every entity icon is in icons.json; the actions have none yet.
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:

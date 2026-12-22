@@ -38,7 +38,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="vacation_mode",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:beach",
     ),
     # #638 G4 — energy plan actuation: while ON, the joint energy plan's
     # blocks feed the existing signals (EV amps floor / wait, load window
@@ -48,7 +47,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="energy_plan_actuation",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:calendar-clock",
     ),
     # (#778 phase 6) The master switch for forecast-led spending. Default OFF:
     # the whole arc ships inert and is woken deliberately. It had no GUI at
@@ -58,7 +56,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="forecast_spending_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:chart-timeline-variant-shimmer",
     ),
     # (#778 phase 6) The two battery permissions. Switches rather than another
     # battery mode because a mode is single-select and cannot say "may sell,
@@ -67,7 +64,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="battery_may_export",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:transmission-tower-export",
     ),
     # (#1381) the install-wide battery_may_assist_ev switch is gone: battery
     # help is each charger's own switch (one answer, migrated at start).
@@ -77,7 +73,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="battery_discharge_limit_caps_charge",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-arrow-up-outline",
     ),
     # (#1080) Default OFF. On a negative export value a car that cannot
     # start on the sun alone is started by buying the small gap from the
@@ -85,14 +80,12 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="ev_absorb_grid_fill",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:car-electric-outline",
     ),
     # (#1086 Part A) ships off: Assist's explain-intents always work; this
     # gates the one write-intent (set a charger's target SOC by voice).
     SwitchEntityDescription(
         key="assist_write_intents_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:microphone-message",
     ),
     # (arc #921) Four switches, all default OFF — the arc ships asleep like
     # the spending arc (#778), and is woken
@@ -100,49 +93,41 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="export_guard_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:transmission-tower-off",
     ),
     SwitchEntityDescription(
         key="export_guard_override_external",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:shield-alert-outline",
     ),
     SwitchEntityDescription(
         key="battery_house_sink_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:home-lightning-bolt-outline",
     ),
     # (#970) Keep the battery for the peak limit. Default OFF; persisted.
     SwitchEntityDescription(
         key="battery_peak_hold_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-lock",
     ),
     # (#1439) Keep the battery full until the cheap hours end when little sun
     # is coming. Default OFF; persisted.
     SwitchEntityDescription(
         key="battery_keep_full_to_cheap_end",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-clock",
     ),
     # (#1362) Also grid-charge the battery in cheap DAY hours (a G12w
     # 13:00-15:00) when the dear hours after them need it. Default OFF.
     SwitchEntityDescription(
         key="battery_day_cheap_charge",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-charging-high",
     ),
     SwitchEntityDescription(
         key="ev_morning_window_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:car-clock",
     ),
     # (#1083) Shows the Simulation tab, turns day tagging on and backfills
     # 90 days of tags. Default OFF; persisted in PERSISTED_FLAG_DEFAULTS.
     SwitchEntityDescription(
         key="simulation_tab",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:flask-outline",
     ),
 ]
 

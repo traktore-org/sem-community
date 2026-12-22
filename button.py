@@ -31,7 +31,6 @@ PARALLEL_UPDATES = 0  # Coordinator handles all updates
 BUTTONS: tuple[ButtonEntityDescription, ...] = (
     ButtonEntityDescription(
         key="backfill_battery_nights",
-        icon="mdi:database-clock",
         entity_category=EntityCategory.CONFIG,
     ),
 )
@@ -56,7 +55,6 @@ async def async_setup_entry(
             coordinator,
             ButtonEntityDescription(
                 key=f"charger_{cid}_pause_charging",
-                icon="mdi:pause-octagon-outline",
                 entity_category=EntityCategory.CONFIG,
             ),
             entry, cid, charger_display_name(hass, charger_cfg, _cidx),

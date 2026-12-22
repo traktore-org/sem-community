@@ -113,7 +113,6 @@ SELECT_TYPES = [
         key="pause_duration",
         options=list(PAUSE_DURATIONS.keys()),
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:timer-pause-outline",
     ),
 ]
 

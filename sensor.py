@@ -675,7 +675,6 @@ SENSOR_TYPES = [
         native_unit_of_measurement=UnitOfPower.WATT,
         suggested_display_precision=0,
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:scale-balance",
     ),
     SensorEntityDescription(
         key="grid_power",
@@ -779,7 +778,6 @@ SENSOR_TYPES = [
         key="battery_cycles_estimated",
         state_class=SensorStateClass.TOTAL,
         suggested_display_precision=1,
-        icon="mdi:battery-sync",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
@@ -787,7 +785,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=PERCENTAGE,
         suggested_display_precision=1,
-        icon="mdi:battery-heart-variant",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 
@@ -905,7 +902,6 @@ SENSOR_TYPES = [
     SensorEntityDescription(
         key="export_guard_state",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:transmission-tower-off",
     ),
     SensorEntityDescription(
         key="daily_battery_charge_energy",
@@ -1042,7 +1038,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
-        icon="mdi:solar-power-variant",
     ),
     SensorEntityDescription(
         key="yearly_grid_import_energy",
@@ -1127,21 +1122,18 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
-        icon="mdi:cash-check",
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
         key="roi_percentage",
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="%",
-        icon="mdi:chart-line",
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="roi_payback_years",
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="years",
-        icon="mdi:calendar-clock",
         suggested_display_precision=1,
     ),
 
@@ -1153,7 +1145,6 @@ SENSOR_TYPES = [
     SensorEntityDescription(
         key="forecast_correction_factor",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:tune-vertical",
         suggested_display_precision=2,
     ),
     # (#544) forecast_deviation_kwh removed — dead.
@@ -1164,14 +1155,12 @@ SENSOR_TYPES = [
         # TOTAL/TOTAL_INCREASING, so the pairing was invalid.
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        icon="mdi:crystal-ball",
         suggested_display_precision=1,
     ),
     # (#544) forecast_corrected_tomorrow removed — dead.
     SensorEntityDescription(
         key="forecast_history_days",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:calendar-clock",
     ),
 
     # ============================================================================
@@ -1182,7 +1171,6 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
-        icon="mdi:molecule-co2",
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
@@ -1190,28 +1178,24 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
-        icon="mdi:molecule-co2",
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="yearly_trees_equivalent",
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="trees",
-        icon="mdi:tree",
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="lifetime_co2_avoided",
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
-        icon="mdi:molecule-co2",
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
         key="lifetime_trees_equivalent",
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="trees",
-        icon="mdi:forest",
         suggested_display_precision=1,
     ),
 
@@ -1648,7 +1632,6 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.ENERGY_STORAGE,
         native_unit_of_measurement="kWh",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-arrow-up-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
@@ -1656,7 +1639,6 @@ SENSOR_TYPES = [
         key="battery_dynamic_floor_pct",
         native_unit_of_measurement="%",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-lock-open",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=0,
     ),
@@ -1665,7 +1647,6 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.ENERGY_STORAGE,   # (#1523)
         native_unit_of_measurement="kWh",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-heart-variant",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
@@ -1673,28 +1654,24 @@ SENSOR_TYPES = [
         key="battery_capacity_drift_pct",
         native_unit_of_measurement="%",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-alert-variant-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="forecast_trust_d1",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:weather-partly-cloudy",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
         key="forecast_trust_d2",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:weather-cloudy-clock",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
         key="forecast_dampening_factor",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:tune-vertical-variant",
         suggested_display_precision=3,
     ),
     SensorEntityDescription(
@@ -1845,7 +1822,6 @@ SENSOR_TYPES = [
         key="pv_health",
         device_class=SensorDeviceClass.ENUM,
         options=["green", "yellow", "orange", "red"],
-        icon="mdi:solar-panel",
     ),
 
     # ============================================================================
@@ -2028,7 +2004,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfLength.KILOMETERS,
         suggested_display_precision=0,
-        icon="mdi:map-marker-distance",
     ),
 
     # ============================================================================
