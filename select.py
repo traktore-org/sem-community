@@ -9,9 +9,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .utils.device_names import charger_display_name  # (#1053)
 from .coordinator import SEMCoordinator
@@ -113,7 +113,6 @@ SELECT_TYPES = [
         key="pause_duration",
         options=list(PAUSE_DURATIONS.keys()),
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:timer-pause-outline",
     ),
 ]
 
@@ -270,10 +269,10 @@ async def async_setup_entry(
                       {d.key for d in SELECT_TYPES} | per_charger_keys | per_battery_keys)
 
 
-class SEMSelectEntity(CoordinatorEntity, SelectEntity):
+class SEMSelectEntity(SEMEntity, SelectEntity):
     """SEM select entity for charging mode."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "select"
 
     def __init__(
         self,
@@ -282,15 +281,11 @@ class SEMSelectEntity(CoordinatorEntity, SelectEntity):
         description: SelectEntityDescription,
     ) -> None:
         """Initialize the select entity."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = coordinator.device_info
         self._attr_translation_key = description.key
-        # Force a stable, language-independent entity_id (matches the switch pattern)
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"select.sem_{description.key}"
 
     @property
     def _is_target_type(self) -> bool:
@@ -359,13 +354,8 @@ class SEMSelectEntity(CoordinatorEntity, SelectEntity):
 
         _LOGGER.info("Changed %s to %s", config_key, option)
 
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
 
-
-class SEMPerChargerSelect(CoordinatorEntity, SelectEntity):
+class SEMPerChargerSelect(SEMEntity, SelectEntity):
     """Per-charger SELECT, persisted into the charger's config dict.
 
     Generalised in #282 to handle BOTH ``ev_target_type`` and
@@ -382,7 +372,7 @@ class SEMPerChargerSelect(CoordinatorEntity, SelectEntity):
     they couldn't actually change it from the UI (#282 follow-up).
     """
 
-    _attr_has_entity_name = True
+    _platform_domain = "select"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -396,8 +386,7 @@ class SEMPerChargerSelect(CoordinatorEntity, SelectEntity):
         charger_name: str = "EV Charger",
     ) -> None:
         """Initialize per-charger select."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._entry = entry
         self._charger_id = charger_id
         self._config_key = config_key
@@ -409,7 +398,6 @@ class SEMPerChargerSelect(CoordinatorEntity, SelectEntity):
         self._attr_translation_key = config_key
         self._attr_translation_placeholders = {"charger": charger_name}
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"select.sem_{description.key}"
         valid_set = self._valid_value_set()
         if config_key == "charge_mode":   # (#1381 S9) shown as a user mode
             initial_value = user_mode_of(initial_value or DEFAULT_EV_CHARGE_MODE)
@@ -575,16 +563,6 @@ class SEMPerChargerSelect(CoordinatorEntity, SelectEntity):
             self._value = value
         super()._handle_coordinator_update()
 
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        """Return device information."""
-        return self.coordinator.device_info
-
     async def async_select_option(self, option: str) -> None:
         """Persist the selected value into the charger config."""
         if self._config_key == "charge_mode":
@@ -646,7 +624,7 @@ class SEMPerChargerSelect(CoordinatorEntity, SelectEntity):
         return False
 
 
-class SEMPerBatterySelect(CoordinatorEntity, SelectEntity):
+class SEMPerBatterySelect(SEMEntity, SelectEntity):
     """Per-battery mode SELECT (#523), persisted positionally into the
     ``battery_modes`` list key (idx-aligned to ``battery_power_list``).
 
@@ -656,7 +634,7 @@ class SEMPerBatterySelect(CoordinatorEntity, SelectEntity):
     a live mode flip takes effect on the next coordinator cycle.
     """
 
-    _attr_has_entity_name = True
+    _platform_domain = "select"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -668,16 +646,14 @@ class SEMPerBatterySelect(CoordinatorEntity, SelectEntity):
         count: int,
         initial_value: str,
     ) -> None:
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._entry = entry
         self._idx = idx
         self._count = count
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        # (#1523) named "Mode" in strings.json, so the name is translated
         self._attr_translation_key = "battery_mode"
-        self._attr_name = "Mode"
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"select.sem_{description.key}"
         opts = list(description.options or [])
         self._value = initial_value if initial_value in opts else (
             opts[0] if opts else ""
@@ -723,14 +699,6 @@ class SEMPerBatterySelect(CoordinatorEntity, SelectEntity):
         if isinstance(value, str) and value in self.options and value != self._value:
             self._value = value
         super()._handle_coordinator_update()
-
-    @property
-    def available(self) -> bool:
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        return self.coordinator.device_info
 
     async def async_select_option(self, option: str) -> None:
         """Persist the selected battery mode (no reload). ``idx is None`` is

@@ -1486,6 +1486,18 @@
       },
       "per_device_tariff_cost": {
         "name": "{device} náklady tarifu dnes"
+      },
+      "per_battery_power": {
+        "name": "Výkon baterie {battery}"
+      },
+      "per_battery_soc": {
+        "name": "SOC baterie {battery}"
+      },
+      "per_battery_status": {
+        "name": "Stav baterie {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Kapacita baterie {battery}"
       }
     },
     "binary_sensor": {
@@ -1701,7 +1713,10 @@
         "name": "{charger} Fáze"
       },
       "battery_unit_capacity": {
-        "name": "Kapacita baterie"
+        "name": "Kapacita"
+      },
+      "battery_reserve_soc": {
+        "name": "Rezervní SOC"
       }
     },
     "select": {
@@ -1744,6 +1759,9 @@
           "8_hours": "8 hodin",
           "12_hours": "12 hodin"
         }
+      },
+      "battery_mode": {
+        "name": "Režim"
       }
     },
     "button": {

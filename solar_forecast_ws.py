@@ -38,8 +38,11 @@ def merge_wh_hours(answers: List[Dict[str, Any]]) -> Dict[str, float]:
 def _chosen_platform(hass: HomeAssistant):
     """The forecast integration SEM itself reads, if any (first SEM entry)."""
     from .const import DOMAIN
-    for obj in (hass.data.get(DOMAIN) or {}).values():
-        coord = getattr(obj, "coordinator", obj)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        # (#1523) the coordinator is the entry's runtime data
+        coord = getattr(entry, "runtime_data", None)
         reader = getattr(coord, "_forecast_reader", None)
         platform = getattr(reader, "platform", None)
         if isinstance(platform, str) and platform:

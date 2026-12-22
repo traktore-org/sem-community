@@ -1486,6 +1486,18 @@
       },
       "per_device_tariff_cost": {
         "name": "{device} 今日电价费用"
+      },
+      "per_battery_power": {
+        "name": "蓄电池功率 {battery}"
+      },
+      "per_battery_soc": {
+        "name": "蓄电池电量 (SOC) {battery}"
+      },
+      "per_battery_status": {
+        "name": "蓄电池状态 {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "蓄电池容量 {battery}"
       }
     },
     "binary_sensor": {
@@ -1701,7 +1713,10 @@
         "name": "{charger}相数"
       },
       "battery_unit_capacity": {
-        "name": "蓄电池容量"
+        "name": "容量"
+      },
+      "battery_reserve_soc": {
+        "name": "储备 SOC"
       }
     },
     "select": {
@@ -1744,6 +1759,9 @@
           "8_hours": "8 小时",
           "12_hours": "12 小时"
         }
+      },
+      "battery_mode": {
+        "name": "模式"
       }
     },
     "button": {

@@ -15,9 +15,7 @@ rules:
     comment: The 29 actions are registered in async_setup_entry, not once in async_setup.
   appropriate-polling: done
   brands: done
-  common-modules:
-    status: todo
-    comment: No entity.py; each entity class extends CoordinatorEntity on its own.
+  common-modules: done
   config-flow-test-coverage:
     status: todo
     comment: No test starts the setup flow through Home Assistant's flow manager.
@@ -42,7 +40,7 @@ rules:
   has-entity-name: done
   runtime-data:
     status: todo
-    comment: The coordinator is also kept in hass.data and read there in seven places.
+    comment: A copy stays in hass.data for config_flow.py:2053, 3060, 3089, 4807 and __init__.py:4336 (unload).
   test-before-configure: done
   test-before-setup: done
   unique-config-entry: done
@@ -65,9 +63,7 @@ rules:
   log-when-unavailable:
     status: todo
     comment: A failed update logs an error every cycle.
-  parallel-updates:
-    status: todo
-    comment: button.py has no PARALLEL_UPDATES.
+  parallel-updates: done
   reauthentication-flow:
     status: exempt
     comment: SEM has no login or token.
@@ -100,20 +96,18 @@ rules:
     comment: One fixed device; adding a charger or battery reloads the entry.
   entity-category: done
   entity-device-class:
-    status: todo
-    comment: Ten sensors with an energy or time unit have no device class.
+    status: done
+    comment: Three kWh sensors keep none (two forecasts, the night's shortfall); "energy" allows no measurement.
   entity-disabled-by-default:
-    status: todo
-    comment: Most diagnostic sensors are on by default.
-  entity-translations:
-    status: todo
-    comment: Two classes set a fixed English name (number.py, select.py).
+    status: done
+    comment: A diagnostic sensor starts on only when a SEM card, doc or code reads it, or SEM labels it primary.
+  entity-translations: done
   exception-translations:
     status: todo
     comment: Five errors are raised without a translation key.
   icon-translations:
     status: todo
-    comment: 57 icons are still set in code; none for actions.
+    comment: Every entity icon is in icons.json; the actions have none yet.
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:

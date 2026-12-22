@@ -1486,6 +1486,18 @@
       },
       "per_device_tariff_cost": {
         "name": "{device} tariefkosten vandaag"
+      },
+      "per_battery_power": {
+        "name": "Batterijvermogen {battery}"
+      },
+      "per_battery_soc": {
+        "name": "Batterij SOC {battery}"
+      },
+      "per_battery_status": {
+        "name": "Batterijstatus {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Batterijcapaciteit {battery}"
       }
     },
     "binary_sensor": {
@@ -1701,7 +1713,10 @@
         "name": "{charger} Fasen"
       },
       "battery_unit_capacity": {
-        "name": "Batterijcapaciteit"
+        "name": "Capaciteit"
+      },
+      "battery_reserve_soc": {
+        "name": "Reserve-SOC"
       }
     },
     "select": {
@@ -1744,6 +1759,9 @@
           "8_hours": "8 uur",
           "12_hours": "12 uur"
         }
+      },
+      "battery_mode": {
+        "name": "Modus"
       }
     },
     "button": {

@@ -122,12 +122,20 @@ def _runtime_translation_keys():
     }
     # (#812) the per-device tariff cost sensor: its key carries the device
     # id, its translation key is set beside it — read off the source.
+    # (#1523) and the per-battery sensors, the same way
     keys |= {("sensor", k) for k in re.findall(
-        r'translation_key="(per_device_[a-z_0-9]+)"', open(_path("sensor.py")).read())}
+        r'translation_key="(per_(?:device|battery)_[a-z_0-9]+)"',
+        open(_path("sensor.py")).read())}
     # (#1373) the per-battery numbers pass their translation key to
-    # SEMPerBatteryNumber at runtime (``translation="…"``)
+    # SEMPerBatteryNumber at runtime (``translation="…"``); (#1523) its
+    # default, the reserve, is named in the signature
     keys |= {("number", k) for k in re.findall(
-        r'translation="(battery_[a-z_0-9]+)"', open(_path("number.py")).read())}
+        r'translation(?:: str)? ?= ?"(battery_[a-z_0-9]+)"',
+        open(_path("number.py")).read())}
+    # (#1523) the per-battery mode select sets its key in the class
+    keys |= {("select", k) for k in re.findall(
+        r'self\._attr_translation_key = "([a-z_0-9]+)"',
+        open(_path("select.py")).read())}
     return keys
 
 

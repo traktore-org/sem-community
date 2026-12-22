@@ -39,9 +39,9 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers import entity_registry as er
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
 
@@ -675,7 +675,6 @@ SENSOR_TYPES = [
         native_unit_of_measurement=UnitOfPower.WATT,
         suggested_display_precision=0,
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:scale-balance",
     ),
     SensorEntityDescription(
         key="grid_power",
@@ -779,7 +778,6 @@ SENSOR_TYPES = [
         key="battery_cycles_estimated",
         state_class=SensorStateClass.TOTAL,
         suggested_display_precision=1,
-        icon="mdi:battery-sync",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
@@ -787,7 +785,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=PERCENTAGE,
         suggested_display_precision=1,
-        icon="mdi:battery-heart-variant",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 
@@ -905,7 +902,6 @@ SENSOR_TYPES = [
     SensorEntityDescription(
         key="export_guard_state",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:transmission-tower-off",
     ),
     SensorEntityDescription(
         key="daily_battery_charge_energy",
@@ -1042,7 +1038,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
-        icon="mdi:solar-power-variant",
     ),
     SensorEntityDescription(
         key="yearly_grid_import_energy",
@@ -1127,21 +1122,18 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
-        icon="mdi:cash-check",
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
         key="roi_percentage",
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="%",
-        icon="mdi:chart-line",
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="roi_payback_years",
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="years",
-        icon="mdi:calendar-clock",
         suggested_display_precision=1,
     ),
 
@@ -1153,7 +1145,6 @@ SENSOR_TYPES = [
     SensorEntityDescription(
         key="forecast_correction_factor",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:tune-vertical",
         suggested_display_precision=2,
     ),
     # (#544) forecast_deviation_kwh removed — dead.
@@ -1164,14 +1155,12 @@ SENSOR_TYPES = [
         # TOTAL/TOTAL_INCREASING, so the pairing was invalid.
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        icon="mdi:crystal-ball",
         suggested_display_precision=1,
     ),
     # (#544) forecast_corrected_tomorrow removed — dead.
     SensorEntityDescription(
         key="forecast_history_days",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:calendar-clock",
     ),
 
     # ============================================================================
@@ -1182,7 +1171,6 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
-        icon="mdi:molecule-co2",
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
@@ -1190,28 +1178,24 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
-        icon="mdi:molecule-co2",
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="yearly_trees_equivalent",
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="trees",
-        icon="mdi:tree",
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="lifetime_co2_avoided",
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
-        icon="mdi:molecule-co2",
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
         key="lifetime_trees_equivalent",
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="trees",
-        icon="mdi:forest",
         suggested_display_precision=1,
     ),
 
@@ -1643,9 +1627,11 @@ SENSOR_TYPES = [
     # has to earn its place). Both are daily-moving, so no recorder churn.
     SensorEntityDescription(
         key="battery_spendable_kwh",
+        # (#1523) energy the battery holds: "stored energy" takes a
+        # measurement; the statistics stay as they are (same unit, same kind).
+        device_class=SensorDeviceClass.ENERGY_STORAGE,
         native_unit_of_measurement="kWh",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-arrow-up-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
@@ -1653,15 +1639,14 @@ SENSOR_TYPES = [
         key="battery_dynamic_floor_pct",
         native_unit_of_measurement="%",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-lock-open",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
         key="battery_measured_capacity_kwh",
+        device_class=SensorDeviceClass.ENERGY_STORAGE,   # (#1523)
         native_unit_of_measurement="kWh",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-heart-variant",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
@@ -1669,28 +1654,24 @@ SENSOR_TYPES = [
         key="battery_capacity_drift_pct",
         native_unit_of_measurement="%",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery-alert-variant-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="forecast_trust_d1",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:weather-partly-cloudy",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
         key="forecast_trust_d2",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:weather-cloudy-clock",
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
         key="forecast_dampening_factor",
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:tune-vertical-variant",
         suggested_display_precision=3,
     ),
     SensorEntityDescription(
@@ -1713,8 +1694,11 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="night_window_hours",
+        # (#1523) a duration; one decimal, as the value is rounded
+        device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="h",
+        suggested_display_precision=1,
     ),
 
     # ============================================================================
@@ -1838,7 +1822,6 @@ SENSOR_TYPES = [
         key="pv_health",
         device_class=SensorDeviceClass.ENUM,
         options=["green", "yellow", "orange", "red"],
-        icon="mdi:solar-panel",
     ),
 
     # ============================================================================
@@ -1905,7 +1888,8 @@ SENSOR_TYPES = [
     SensorEntityDescription(
         key="battery_scheduler_deficit_kwh",
         # (#646) no ENERGY device_class — a computed deficit fluctuates;
-        # the energy+MEASUREMENT pairing was invalid.
+        # the energy+MEASUREMENT pairing was invalid. (#1523) Not stored
+        # energy either, so no device class fits.
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
@@ -1939,8 +1923,11 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="session_duration",
+        # (#1523) a duration in whole minutes
+        device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="min",
+        suggested_display_precision=0,
     ),
 
     # ============================================================================
@@ -2017,7 +2004,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfLength.KILOMETERS,
         suggested_display_precision=0,
-        icon="mdi:map-marker-distance",
     ),
 
     # ============================================================================
@@ -2447,6 +2433,7 @@ async def async_setup_entry(
                 name=f"{cname} Minutes to Full",
                 translation_key="per_charger_taper_minutes_to_full",
                 translation_placeholders={"charger": cname},
+                device_class=SensorDeviceClass.DURATION,   # (#1523)
                 native_unit_of_measurement=UnitOfTime.MINUTES,
                 suggested_display_precision=0,
             ),
@@ -2616,10 +2603,15 @@ async def async_setup_entry(
             # "Battery b1 — battery_1_lade_entladeleistung" form and computed
             # the label for it, but no description ever used the value; the
             # battery card supplies the readable name via ``friendly_name``.
+            # (#1523) The name is translated: one translation key per kind,
+            # with the battery's number as a placeholder (as the chargers,
+            # #1053). ``name`` stays as the fallback; English reads the same.
             per_battery_descriptions.extend([
                 SensorEntityDescription(
                     key=f"battery_{bid}_power",
                     name=f"Battery {bid} Power",
+                    translation_key="per_battery_power",
+                    translation_placeholders={"battery": bid},
                     device_class=SensorDeviceClass.POWER,
                     state_class=SensorStateClass.MEASUREMENT,
                     native_unit_of_measurement=UnitOfPower.WATT,
@@ -2628,6 +2620,8 @@ async def async_setup_entry(
                 SensorEntityDescription(
                     key=f"battery_{bid}_soc",
                     name=f"Battery {bid} SOC",
+                    translation_key="per_battery_soc",
+                    translation_placeholders={"battery": bid},
                     device_class=SensorDeviceClass.BATTERY,
                     state_class=SensorStateClass.MEASUREMENT,
                     native_unit_of_measurement=PERCENTAGE,
@@ -2636,6 +2630,8 @@ async def async_setup_entry(
                 SensorEntityDescription(
                     key=f"battery_{bid}_status",
                     name=f"Battery {bid} Status",
+                    translation_key="per_battery_status",
+                    translation_placeholders={"battery": bid},
                     # No device_class — values are localised strings
                     # ("charging" / "discharging" / "idle"); same shape
                     # as the existing fleet ``battery_status``.
@@ -2643,6 +2639,8 @@ async def async_setup_entry(
                 SensorEntityDescription(
                     key=f"battery_{bid}_capacity_kwh",
                     name=f"Battery {bid} Capacity",
+                    translation_key="per_battery_capacity",
+                    translation_placeholders={"battery": bid},
                     device_class=SensorDeviceClass.ENERGY_STORAGE,
                     native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                     suggested_display_precision=1,
@@ -2751,7 +2749,7 @@ async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
     return True
 
 
-class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
+class SEMSolarSensor(SEMEntity, RestoreSensor):
     """SEM Solar Energy Management sensor with state persistence."""
 
     # Dark-read grace (03.09): a numeric measurement keeps its last good value
@@ -2770,7 +2768,7 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
     _nb_floor = None
     _nb_period = None
     _attr_should_poll = False
-    _attr_has_entity_name = True
+    _platform_domain = "sensor"
 
     # #581 — recorder impact. Large UI-helper attributes (device maps, plan
     # rows, hourly curves, peak history) exist purely to feed the live
@@ -2863,8 +2861,18 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         "co2_kg_per_kwh_today",
     })
 
-    # Sensors disabled by default (not used by dashboard template)
-    DISABLED_BY_DEFAULT: set = set()
+    # (#1523) Diagnostic sensors that start switched off on a NEW install:
+    # no SEM card, no screen of the SEM dashboard, no SEM code and no user
+    # doc reads them (tests/test_1523_entity_rules.py checks each). An
+    # install that has one keeps it as it is: Home Assistant asks this only
+    # when it first registers the entity.
+    DISABLED_BY_DEFAULT: frozenset = frozenset({
+        "diag_observer_mode", "energy_tip_category", "ev_taper_trend",
+        "export_guard_state", "grid_active_power", "grid_status",
+        "loads_currently_shed", "predicted_surplus_window",
+        "predictor_model_accuracy", "predictor_training_status",
+        "tariff_next_cheap_start",
+    })
 
     # A price per kWh: the unit is the house currency + "/kWh" (#1081, #1487)
     PRICE_PER_KWH_SENSORS = frozenset({
@@ -2897,18 +2905,14 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         entry_id: str,
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
 
         self._attr_unique_id = f"sem_{description.key}"
         # (#1053) A per-charger sensor carries its own translation key with
         # the charger's name as a placeholder; its key (charger_<id>_power)
         # can never be declared in strings.json.
         self._attr_translation_key = description.translation_key or description.key
-        self._attr_device_info = coordinator.device_info
         self._attr_suggested_object_id = f"sem_{description.key}"
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"sensor.sem_{description.key}"
 
         # Start unavailable — only become available after first coordinator update (#70)
         # Prevents zero-value spikes in history/energy dashboard during HA restart
