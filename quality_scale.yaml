@@ -61,7 +61,7 @@ rules:
     comment: SEM has no login or token.
   test-coverage:
     status: todo
-    comment: Coverage is measured in CI; there is no minimum and no published figure.
+    comment: CI prints the coverage total in the job summary. No minimum yet, since the figure was never read.
 
   # ── Gold ──────────────────────────────────────────────────────────────
   devices: done
