@@ -63,6 +63,18 @@ def expected_solar_kwh_between(t0: datetime, t1: datetime, *, day_kwh: float,
                       - _curve_fraction(t0, sunrise, sunset))
 
 
+#: (#1533) Past this share of the day's curve the rest is no longer scaled.
+REST_SCALED_UNTIL = 0.97
+
+
+def rest_of_day_fraction(now: datetime, *, sunrise: datetime,
+                         sunset: datetime) -> float:
+    """(#1533) The share of the day's sun still to come at ``now``, on the
+    plan's curve. A forecast with no "left today" figure is estimated with
+    this, so the estimate and the plan that reads it agree."""
+    return 1.0 - _curve_fraction(now, sunrise, sunset)
+
+
 def day_total_for_rest(left_kwh: float, now: datetime, *,
                        sunrise: datetime, sunset: datetime) -> float:
     """(#1533) The whole day's kWh for which ``left_kwh`` is the rest.
@@ -72,7 +84,12 @@ def day_total_for_rest(left_kwh: float, now: datetime, *,
     its share of the curve. Passing the rest as the total cuts it down a
     second time: at noon the plan held half the sun that was left. This is
     the one conversion; the window from ``now`` to sunset then holds
-    ``left_kwh`` again. Zero when the curve is done (no rest to scale)."""
+    ``left_kwh`` again.
+
+    Zero once the curve is past :data:`REST_SCALED_UNTIL` (review): in the
+    day's last stretch at most 3 % of its sun is left, and a reading that
+    is one poll old would be squeezed into those minutes as a surplus that
+    is not there (0.3 kWh read at 16:00 became 2.5 kW at 16:39)."""
     try:
         left = float(left_kwh)
     except (TypeError, ValueError):
@@ -80,7 +97,7 @@ def day_total_for_rest(left_kwh: float, now: datetime, *,
     if not left > 0 or sunset <= sunrise:
         return 0.0
     done = _curve_fraction(now, sunrise, sunset)
-    if done >= 0.999:
+    if done >= REST_SCALED_UNTIL:
         return 0.0
     return left / (1.0 - done)
 

@@ -51,7 +51,7 @@ def _rest_in_window(left, now):
 
 class TestTheConversion:
 
-    @pytest.mark.parametrize("hour", [6, 8, 10, 12, 14, 17, 19])
+    @pytest.mark.parametrize("hour", [6, 8, 10, 12, 14, 17, 18])
     def test_the_window_holds_what_is_left(self, hour):
         assert _rest_in_window(20.0, _at(hour)) == pytest.approx(20.0, abs=1e-6)
 
@@ -69,11 +69,30 @@ class TestTheConversion:
         assert day_total_for_rest(2.0, _at(21), sunrise=SUNRISE, sunset=SUNSET) == 0.0
         assert day_total_for_rest(2.0, SUNSET, sunrise=SUNRISE, sunset=SUNSET) == 0.0
 
-    def test_the_last_minutes_do_not_blow_up(self):
-        """A forecast that still names 0.3 kWh a minute before sunset."""
-        now = SUNSET - timedelta(minutes=1)
-        total = day_total_for_rest(0.3, now, sunrise=SUNRISE, sunset=SUNSET)
-        assert total == 0.0, "past 99.9 % of the curve the rest is not scaled"
+    def test_the_last_stretch_is_not_scaled(self):
+        """Review: a reading one poll old, squeezed into the last minutes,
+        became a surplus that was not there (0.3 kWh read at 16:00 gave
+        2.5 kW at 16:39). Past 97 % of the curve nothing is scaled."""
+        for minutes in (1, 20, 60):
+            now = SUNSET - timedelta(minutes=minutes)
+            assert day_total_for_rest(0.3, now, sunrise=SUNRISE,
+                                      sunset=SUNSET) == 0.0, minutes
+
+    def test_a_stale_reading_near_dusk_makes_no_spike(self):
+        """Just before the cut-off: the sun the window gets, as watts."""
+        winter_rise = SUNRISE.replace(hour=8, minute=10)
+        winter_set = SUNRISE.replace(hour=16, minute=50)
+        worst = 0.0
+        for minute in range(0, 9 * 60, 5):
+            now = winter_rise + timedelta(minutes=minute)
+            if now >= winter_set:
+                break
+            total = day_total_for_rest(0.3, now, sunrise=winter_rise, sunset=winter_set)
+            end = min(now + timedelta(minutes=20), winter_set)
+            kwh = expected_solar_kwh_between(now, end, day_kwh=total,
+                                             sunrise=winter_rise, sunset=winter_set)
+            worst = max(worst, kwh * 1000.0 / ((end - now).total_seconds() / 3600.0))
+        assert worst < 600.0, f"0.3 kWh left never reads as more than a few hundred W ({worst:.0f} W)"
 
     @pytest.mark.parametrize("left", [0, 0.0, -3.0, None, "x", float("nan")])
     def test_nothing_left_or_no_number_is_zero(self, left):
@@ -137,3 +156,43 @@ class TestThePlan:
 
     def test_no_sun_left_is_no_sun_in_the_plan(self, freeze_targets, monkeypatch):
         assert self._stamp(monkeypatch, 14, remaining=0.0) == pytest.approx(0.0)
+
+
+class TestAForecastWithNoLeftTodayFigure:
+    """Review: the reader then ESTIMATED what is left on a straight line
+    from 06:00 to 20:00, all year. On a December afternoon that named a
+    third of the day as left, and the fixed plan put all of it before a
+    sunset at 16:50 (3.6 kWh where 1.1 was left)."""
+
+    RISE = datetime(2026, 12, 15, 8, 10, tzinfo=TZ)
+    SET = datetime(2026, 12, 15, 16, 50, tzinfo=TZ)
+
+    def _reader(self, now, daylight):
+        from custom_components.solar_energy_management.coordinator import forecast_reader as fr
+        reader = fr.ForecastReader.__new__(fr.ForecastReader)
+        reader.hass = MagicMock()
+        reader._todays_daylight = lambda _now: daylight
+        return reader, fr
+
+    def test_the_estimate_follows_the_plans_curve(self, monkeypatch):
+        now = self.RISE.replace(hour=15, minute=0)
+        reader, fr = self._reader(now, (self.RISE, self.SET))
+        monkeypatch.setattr(fr.dt_util, "now", lambda *a, **k: now)
+        left = 10.0 * reader._remaining_day_fraction()
+        assert left == pytest.approx(1.06, abs=0.1), "about a tenth of a 10 kWh day"
+        # and the plan gives the window exactly that back
+        total = day_total_for_rest(left, now, sunrise=self.RISE, sunset=self.SET)
+        assert total == pytest.approx(10.0, abs=1e-6)
+
+    def test_no_sun_times_keeps_the_old_straight_line(self, monkeypatch):
+        now = self.RISE.replace(hour=13, minute=0)
+        reader, fr = self._reader(now, None)
+        monkeypatch.setattr(fr.dt_util, "now", lambda *a, **k: now)
+        assert reader._remaining_day_fraction() == pytest.approx(0.5)
+
+    def test_before_sunrise_all_of_it_after_sunset_none(self, monkeypatch):
+        for hour, want in ((6, 1.0), (18, 0.0)):
+            now = self.RISE.replace(hour=hour, minute=0)
+            reader, fr = self._reader(now, (self.RISE, self.SET))
+            monkeypatch.setattr(fr.dt_util, "now", lambda *a, _n=now, **k: _n)
+            assert reader._remaining_day_fraction() == pytest.approx(want)

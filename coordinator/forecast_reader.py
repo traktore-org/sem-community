@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 from homeassistant.core import CoreState, HomeAssistant
@@ -1326,8 +1326,23 @@ class ForecastReader:
         return watts
 
     def _remaining_day_fraction(self) -> float:
-        """Estimate fraction of daylight remaining (rough)."""
+        """The share of today's sun still to come, for a forecast that gives
+        no "left today" figure.
+
+        (#1533) On today's real sunrise and sunset and the curve the plan
+        uses. It was a straight line from 06:00 to 20:00 all year: on a
+        December afternoon that named 36 % of the day as left when 10 % was,
+        and the plan put it all before a sunset at 16:50. The straight line
+        stays only for when the sun's times cannot be had."""
         now = dt_util.now()
+        span = self._todays_daylight(now)
+        if span is not None:
+            from .day_ledger import rest_of_day_fraction
+            try:
+                return min(1.0, max(0.0, rest_of_day_fraction(
+                    now, sunrise=span[0], sunset=span[1])))
+            except (TypeError, ValueError):  # naive against aware times
+                pass
         # Assume daylight 06:00-20:00
         sunrise_hour = 6
         sunset_hour = 20
@@ -1341,6 +1356,25 @@ class ForecastReader:
         else:
             remaining = sunset_hour - current_hour
             return remaining / total_hours
+
+    def _todays_daylight(self, now):
+        """``(sunrise, sunset + 10 min)`` of ``now``'s day from Home
+        Assistant's own sun maths (the place SEM is set up at), or ``None``.
+        The ten minutes are the plan's (``get_sunset_plus_10_time``)."""
+        try:
+            from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
+            from homeassistant.helpers.sun import get_astral_event_date
+            day = now.date()
+            sunrise = get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day)
+            sunset = get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day)
+        except Exception:  # noqa: BLE001 — no place, a polar day, a test double
+            return None
+        if not isinstance(sunrise, datetime) or not isinstance(sunset, datetime):
+            return None
+        sunset = sunset + timedelta(minutes=10)
+        if sunset <= sunrise:
+            return None
+        return sunrise, sunset
 
     def get_charging_recommendation(
         self,
