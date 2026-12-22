@@ -20,6 +20,7 @@ homeassistant>=2023.9.0
 # install and file, that is absence, not sampling. The rung was proving a
 # version nobody runs.
 #
+# (#1531) The HA 2026.10.4 rung (0.13.375) went when the floor rose to 2026.12.
 # (#1491) The HA 2026.8.2 rung (0.13.356) went when the floor rose to 2026.10.
 # (#1313) The 3.13 -> HA 2026.2.3 rung went when the floor rose to 2026.8. Every
 # HA from 2026.4 up needs Python 3.14, so the interpreter no longer selects
@@ -29,13 +30,13 @@ homeassistant>=2023.9.0
 #
 # Pinned exactly, per rung. Bump deliberately — and update the `->` note, which
 # tests/test_787_ha_version_matrix.py reads.
-pytest-homeassistant-custom-component==0.13.375; python_version >= "3.14"  # -> homeassistant 2026.10.4 (the hacs.json floor)
+pytest-homeassistant==2026.12.2; python_version >= "3.14"  # -> homeassistant 2026.12.2 (the hacs.json floor)
 #
-# (#1313) pytest-homeassistant-custom-component is retired; 0.13.375 is its
-# last release. From 2026.12 Home Assistant ships its own test plugin,
-# pytest-homeassistant, versioned like HA. A rung on it installs this file
-# WITHOUT the pin above (the two plugins cannot share a venv) and carries
-# its version in tests.yml as `matrix.plugin`. Local: ~/.venvs/sem-31412.
-# rung: pytest-homeassistant==2026.12.2  # -> homeassistant 2026.12.2
+# (#1531) The floor is 2026.12: the HA 2026.10.4 rung went, and with it the
+# retired pytest-homeassistant-custom-component (0.13.375 was its last
+# release). Home Assistant ships its own test plugin, pytest-homeassistant,
+# versioned like HA. A NEWER rung is a `# rung:` line here and a `plugin`
+# pin in tests.yml, which installs this file with the pin above replaced.
+# Local: ~/.venvs/sem-31412.
 
 hypothesis>=6.0.0

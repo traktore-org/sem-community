@@ -177,21 +177,21 @@ plugin release, and that release pins exactly one HA.
 
 | CI check | Test plugin | Home Assistant | Blocking? |
 |---|---|---|---|
-| test HA 2026.10 (Python 3.14) | `pytest-homeassistant-custom-component==0.13.375` | 2026.10.4 — the `hacs.json` floor | yes |
-| test HA 2026.12 (Python 3.14) | `pytest-homeassistant==2026.12.2` | 2026.12.2 | yes |
+| test HA 2026.12 (Python 3.14) | `pytest-homeassistant==2026.12.2` | 2026.12.2 — the `hacs.json` floor | yes |
 
-`pytest-homeassistant-custom-component` is retired; 0.13.375 is its last
-release. From 2026.12 Home Assistant ships its own plugin,
-`pytest-homeassistant`, with one release per HA version (#1313). No plugin
-exists for 2026.11. The two plugins cannot share a venv, so tests import
-helpers from `tests/ha_plugin.py`, never from a plugin by name:
+Home Assistant ships its own test plugin, `pytest-homeassistant`, with one
+release per HA version (#1313). The retired
+`pytest-homeassistant-custom-component` went when the floor rose to 2026.12
+(#1531). Tests import helpers from `tests/ha_plugin.py`, never from a plugin
+by name:
 
 ```python
 from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 ```
 
-To follow a new HA release, bump `plugin` in both workflows and the
-`# rung:` line in `tests/requirements_test.txt`.
+To follow a new HA release, add a leg with its `plugin` version to both
+workflows and a `# rung:` line to `tests/requirements_test.txt`. A new check
+name must be added to the required checks of `develop` and `main`.
 
 Every rung blocks. There is no `continue-on-error` anywhere in the matrix and
 there must not be again (#835): a rung once spent its entire life marked
@@ -200,8 +200,9 @@ board is a rung nobody reads.
 
 Older rungs went with the floor they verified: Python 3.12 → HA 2025.1.4 in
 #836 (of 62 issues stating an HA version, the oldest was 2026.4.3), and Python
-3.13 → HA 2026.2.3 in #1313, when the floor rose to 2026.8, and HA 2026.8.2
-in #1491, when it rose to 2026.10.
+3.13 → HA 2026.2.3 in #1313, when the floor rose to 2026.8, HA 2026.8.2
+in #1491, when it rose to 2026.10, and HA 2026.10.4 in #1531, when it rose
+to 2026.12.
 
 Until #787 this was two legs both installing 2025.1.4, and nothing said so:
 every test was green against an HA nineteen months older than the one users
