@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "您使用的动作将被移除",
       "description": "这些 SEM 动作将在 SEM {version} 中移除。您仍在自动化、脚本或仪表板中调用它们：\n\n{uses}\n\n如果您仍需要其中某项，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "电池充电限值未能恢复",
+      "description": "SEM 不再放慢电池充电。该功能曾调低充电限值 **{entity}**，而 SEM 无法将其恢复：该实体无法读取，或未接受该值。其最后已知值为 {current} W。请手动将其设为 {target} W，或设为您想要的值。SEM 会继续尝试。限值恢复后此提示消失。"
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "电池充电限值未能恢复",
+      "description": "SEM 不再放慢电池充电。该功能曾调低充电限值 **{entity}**，而 SEM 无法将其恢复：该实体无法读取，或未接受该值。请手动将其设为 {target} W，或设为您想要的值。SEM 会继续尝试。限值恢复后此提示消失。"
     }
   },
   "selector": {

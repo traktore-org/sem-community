@@ -4447,8 +4447,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             _held = None
             try:
                 _held = await coordinator._retired_charge_cap_job().pending(
-                    coordinator.config.get("battery_max_charge_power_w", 5000.0)
-                    or 5000.0)
+                    coordinator.config.get("battery_max_charge_power_w"),
+                    hass)
             except Exception:  # noqa: BLE001 — teardown must finish
                 _LOGGER.debug("retired charge cap: unload read failed",
                               exc_info=True)

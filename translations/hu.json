@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Az általad használt műveletek megszűnnek",
       "description": "Ezek a SEM-műveletek a SEM {version} verzióban megszűnnek. Még meghívod őket egy automatizálásban, szkriptben vagy irányítópulton:\n\n{uses}\n\nHa valamelyikre továbbra is szükséged van, jelezd nekünk előtte egy GitHub-issue-ban."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Az akkumulátor töltési korlátja nem állt vissza",
+      "description": "A SEM már nem lassítja az akkumulátor töltését. Ez a funkció csökkentette a(z) **{entity}** töltési korlátot, és a SEM nem tudta visszaállítani: az entitás nem olvasható, vagy nem fogadta el az értéket. Az utolsó ismert érték {current} W. Állítsa be kézzel {target} W-ra, vagy a kívánt értékre. A SEM tovább próbálkozik. Eltűnik, amint a korlát visszaállt."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Az akkumulátor töltési korlátja nem állt vissza",
+      "description": "A SEM már nem lassítja az akkumulátor töltését. Ez a funkció csökkentette a(z) **{entity}** töltési korlátot, és a SEM nem tudta visszaállítani: az entitás nem olvasható, vagy nem fogadta el az értéket. Állítsa be kézzel {target} W-ra, vagy a kívánt értékre. A SEM tovább próbálkozik. Eltűnik, amint a korlát visszaállt."
     }
   },
   "selector": {

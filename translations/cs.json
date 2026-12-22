@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Akce, které používáte, budou odstraněny",
       "description": "Tyto akce SEM budou v SEM {version} odstraněny. Stále je voláte v automatizaci, skriptu nebo panelu:\n\n{uses}\n\nPokud některou stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Limit nabíjení baterie nebyl vrácen zpět",
+      "description": "SEM už nabíjení baterie nezpomaluje. Tato funkce snížila limit nabíjení **{entity}** a SEM ho nedokázal vrátit: entitu nelze přečíst nebo hodnotu nepřijala. Poslední známá hodnota je {current} W. Nastavte ho ručně na {target} W, nebo na hodnotu, kterou chcete. SEM to zkouší dál. Zmizí, až bude limit zpět."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Limit nabíjení baterie nebyl vrácen zpět",
+      "description": "SEM už nabíjení baterie nezpomaluje. Tato funkce snížila limit nabíjení **{entity}** a SEM ho nedokázal vrátit: entitu nelze přečíst nebo hodnotu nepřijala. Nastavte ho ručně na {target} W, nebo na hodnotu, kterou chcete. SEM to zkouší dál. Zmizí, až bude limit zpět."
     }
   },
   "selector": {

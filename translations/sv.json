@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Åtgärder du använder tas bort",
       "description": "De här SEM-åtgärderna tas bort i SEM {version}. Du anropar dem fortfarande i en automation, ett skript eller en panel:\n\n{uses}\n\nBehöver du fortfarande någon av dem, säg till oss i ett issue på GitHub innan dess."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Batteriets laddgräns återställdes inte",
+      "description": "SEM bromsar inte längre laddningen av batteriet. Funktionen hade sänkt laddgränsen **{entity}**, och SEM kunde inte återställa den: entiteten går inte att läsa eller tog inte emot värdet. Det senast kända värdet är {current} W. Ställ in den för hand på {target} W, eller på det värde du vill ha. SEM fortsätter att försöka. Försvinner när gränsen är återställd."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Batteriets laddgräns återställdes inte",
+      "description": "SEM bromsar inte längre laddningen av batteriet. Funktionen hade sänkt laddgränsen **{entity}**, och SEM kunde inte återställa den: entiteten går inte att läsa eller tog inte emot värdet. Ställ in den för hand på {target} W, eller på det värde du vill ha. SEM fortsätter att försöka. Försvinner när gränsen är återställd."
     }
   },
   "selector": {

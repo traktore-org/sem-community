@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Se eliminarán acciones que usas",
       "description": "Estas acciones de SEM se eliminarán en SEM {version}. Aún las llamas en una automatización, un script o un panel:\n\n{uses}\n\nSi aún necesitas alguna, dínoslo antes en un issue de GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "El límite de carga de la batería no se ha restablecido",
+      "description": "SEM ya no frena la carga de la batería. Esa función había bajado el límite de carga **{entity}**, y SEM no pudo restablecerlo: la entidad no se puede leer o no aceptó el valor. Su último valor conocido es {current} W. Ajústalo a mano a {target} W, o al valor que quieras. SEM sigue intentándolo. Desaparece cuando el límite se restablece."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "El límite de carga de la batería no se ha restablecido",
+      "description": "SEM ya no frena la carga de la batería. Esa función había bajado el límite de carga **{entity}**, y SEM no pudo restablecerlo: la entidad no se puede leer o no aceptó el valor. Ajústalo a mano a {target} W, o al valor que quieras. SEM sigue intentándolo. Desaparece cuando el límite se restablece."
     }
   },
   "selector": {

@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Aktionen, die du nutzt, werden entfernt",
       "description": "Diese SEM-Aktionen werden in SEM {version} entfernt. Du rufst sie noch in einer Automation, einem Skript oder einem Dashboard auf:\n\n{uses}\n\nWenn du eine weiter brauchst, melde es uns vorher in einem Issue auf GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Die Ladegrenze der Batterie wurde nicht zurückgesetzt",
+      "description": "SEM bremst das Laden der Batterie nicht mehr. Diese Funktion hatte die Ladegrenze **{entity}** gesenkt, und SEM konnte sie nicht zurücksetzen: die Entität ist nicht lesbar oder hat den Wert nicht angenommen. Ihr letzter bekannter Wert ist {current} W. Stelle sie von Hand auf {target} W oder auf den Wert, den du willst. SEM versucht es weiter. Verschwindet, sobald die Grenze zurück ist."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Die Ladegrenze der Batterie wurde nicht zurückgesetzt",
+      "description": "SEM bremst das Laden der Batterie nicht mehr. Diese Funktion hatte die Ladegrenze **{entity}** gesenkt, und SEM konnte sie nicht zurücksetzen: die Entität ist nicht lesbar oder hat den Wert nicht angenommen. Stelle sie von Hand auf {target} W oder auf den Wert, den du willst. SEM versucht es weiter. Verschwindet, sobald die Grenze zurück ist."
     }
   },
   "selector": {

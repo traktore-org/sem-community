@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Ações que utiliza serão removidas",
       "description": "Estas ações do SEM serão removidas no SEM {version}. Ainda as chama numa automação, num script ou num painel:\n\n{uses}\n\nSe ainda precisar de alguma, diga-nos antes numa issue no GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "O limite de carga da bateria não foi reposto",
+      "description": "O SEM já não abranda a carga da bateria. Essa função tinha baixado o limite de carga **{entity}**, e o SEM não conseguiu repô-lo: a entidade não pode ser lida ou não aceitou o valor. O último valor conhecido é {current} W. Defina-o à mão para {target} W, ou para o valor que quiser. O SEM continua a tentar. Desaparece quando o limite for reposto."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "O limite de carga da bateria não foi reposto",
+      "description": "O SEM já não abranda a carga da bateria. Essa função tinha baixado o limite de carga **{entity}**, e o SEM não conseguiu repô-lo: a entidade não pode ser lida ou não aceitou o valor. Defina-o à mão para {target} W, ou para o valor que quiser. O SEM continua a tentar. Desaparece quando o limite for reposto."
     }
   },
   "selector": {

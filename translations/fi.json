@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Käyttämiäsi toimintoja poistetaan",
       "description": "Nämä SEM-toiminnot poistetaan SEM-versiossa {version}. Kutsut niitä vielä automaatiossa, skriptissä tai näkymässä:\n\n{uses}\n\nJos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Akun latausrajaa ei palautettu",
+      "description": "SEM ei enää hidasta akun latausta. Toiminto oli laskenut latausrajaa **{entity}**, eikä SEM voinut palauttaa sitä: entiteettiä ei voi lukea tai se ei hyväksynyt arvoa. Viimeisin tunnettu arvo on {current} W. Aseta se käsin arvoon {target} W tai haluamaasi arvoon. SEM yrittää edelleen. Poistuu, kun raja on palautettu."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Akun latausrajaa ei palautettu",
+      "description": "SEM ei enää hidasta akun latausta. Toiminto oli laskenut latausrajaa **{entity}**, eikä SEM voinut palauttaa sitä: entiteettiä ei voi lukea tai se ei hyväksynyt arvoa. Aseta se käsin arvoon {target} W tai haluamaasi arvoon. SEM yrittää edelleen. Poistuu, kun raja on palautettu."
     }
   },
   "selector": {

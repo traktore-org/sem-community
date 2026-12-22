@@ -381,6 +381,12 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Keep the battery online. Check that the entity has a numeric state and a W or kW unit. Restart SEM to try again.
 
+### The battery's charge limit was not put back
+
+**Cause:** SEM used to slow battery charging through the day. That feature is removed. It had lowered the charge limit on your inverter, and SEM could not put the limit back in an hour: the entity cannot be read, or it did not take the value.
+
+**Fix:** Set the entity named in the Repair by hand, to the value in the Repair or to the one you want. SEM keeps trying until then. The Repair clears when the limit is back.
+
 ### The battery is in a mode SEM does not expect
 
 **Symptom:** The inverter's operating mode is not the one SEM plans with.

@@ -2145,6 +2145,14 @@
     "actions_going_away": {
       "title": "Des actions que vous utilisez seront supprimées",
       "description": "Ces actions de SEM seront supprimées dans SEM {version}. Vous les appelez encore dans une automatisation, un script ou un tableau de bord :\n\n{uses}\n\nSi vous avez encore besoin de l'une d'elles, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "La limite de charge de la batterie n'a pas été rétablie",
+      "description": "SEM ne ralentit plus la charge de la batterie. Cette fonction avait abaissé la limite de charge **{entity}**, et SEM n'a pas pu la rétablir : l'entité est illisible ou n'a pas accepté la valeur. Sa dernière valeur connue est {current} W. Réglez-la à la main sur {target} W, ou sur la valeur de votre choix. SEM continue d'essayer. Disparaît quand la limite est rétablie."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "La limite de charge de la batterie n'a pas été rétablie",
+      "description": "SEM ne ralentit plus la charge de la batterie. Cette fonction avait abaissé la limite de charge **{entity}**, et SEM n'a pas pu la rétablir : l'entité est illisible ou n'a pas accepté la valeur. Réglez-la à la main sur {target} W, ou sur la valeur de votre choix. SEM continue d'essayer. Disparaît quand la limite est rétablie."
     }
   },
   "selector": {

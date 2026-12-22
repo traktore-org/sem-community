@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
 - ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.
 - ⚠️ **Battery charge pacing is removed** (#1529). It was off by default. A charge limit it set is put back.
+- 📣 **A Repair tells you when SEM could not put the battery's charge limit back** (#1529). It names the entity to set by hand.
 - ⚠️ **VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default. A Home Assistant automation can follow grid events.
 - ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
 
