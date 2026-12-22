@@ -61,3 +61,52 @@ def test_every_entity_class_uses_the_shared_base(platform):
                      and any(isinstance(t, ast.Name) and t.id == "_platform_domain"
                              for t in stmt.targets))
         assert value == platform, f"{platform}.{node.name} says {value!r}"
+
+
+# ── entity-device-class ────────────────────────────────────────────────────
+
+CONTRACT = Path(__file__).resolve().parent / "fixtures" / "1523_entity_contract.json"
+
+#: Sensors with an energy unit that take no device class, and why. "energy"
+#: allows a counter only, and each of these goes up and down; changing its
+#: state class would change its long-term statistics.
+NO_DEVICE_CLASS_FITS = {
+    "sensor.sem_battery_scheduler_deficit_kwh": "energy still missing tonight; not stored",
+    "sensor.sem_forecast_corrected_today": "a forecast",
+    "sensor.sem_forecast_surplus_kwh": "a forecast",
+}
+
+
+def _built_sensors() -> dict:
+    import json
+    saved = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    return {eid: fields for install in saved.values()
+            for eid, fields in install.items() if eid.startswith("sensor.")}
+
+
+def test_a_sensor_with_an_energy_or_time_unit_has_a_device_class():
+    from homeassistant.const import UnitOfEnergy, UnitOfTime
+    units = {u.value for u in UnitOfEnergy} | {u.value for u in UnitOfTime}
+    without = sorted(eid for eid, f in _built_sensors().items()
+                     if f["unit"] in units and not f["device_class"])
+    assert without == sorted(NO_DEVICE_CLASS_FITS), without
+
+
+def test_each_device_class_fits_its_unit_and_state_class():
+    """Home Assistant's own tables: a wrong pair logs a warning at every
+    start, and statistics may stop."""
+    from homeassistant.components.sensor.const import (
+        DEVICE_CLASS_STATE_CLASSES, DEVICE_CLASS_UNITS,
+    )
+    wrong = []
+    for eid, f in sorted(_built_sensors().items()):
+        device_class = f["device_class"]
+        if not device_class:
+            continue
+        classes = DEVICE_CLASS_STATE_CLASSES.get(device_class)
+        if f["state_class"] and classes is not None and f["state_class"] not in classes:
+            wrong.append((eid, device_class, "state class", f["state_class"]))
+        units = DEVICE_CLASS_UNITS.get(device_class)
+        if units is not None and f["unit"] not in units:
+            wrong.append((eid, device_class, "unit", f["unit"]))
+    assert not wrong, wrong

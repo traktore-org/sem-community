@@ -1643,6 +1643,9 @@ SENSOR_TYPES = [
     # has to earn its place). Both are daily-moving, so no recorder churn.
     SensorEntityDescription(
         key="battery_spendable_kwh",
+        # (#1523) energy the battery holds: "stored energy" takes a
+        # measurement; the statistics stay as they are (same unit, same kind).
+        device_class=SensorDeviceClass.ENERGY_STORAGE,
         native_unit_of_measurement="kWh",
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:battery-arrow-up-outline",
@@ -1659,6 +1662,7 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="battery_measured_capacity_kwh",
+        device_class=SensorDeviceClass.ENERGY_STORAGE,   # (#1523)
         native_unit_of_measurement="kWh",
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:battery-heart-variant",
@@ -1713,8 +1717,11 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="night_window_hours",
+        # (#1523) a duration; one decimal, as the value is rounded
+        device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="h",
+        suggested_display_precision=1,
     ),
 
     # ============================================================================
@@ -1905,7 +1912,8 @@ SENSOR_TYPES = [
     SensorEntityDescription(
         key="battery_scheduler_deficit_kwh",
         # (#646) no ENERGY device_class — a computed deficit fluctuates;
-        # the energy+MEASUREMENT pairing was invalid.
+        # the energy+MEASUREMENT pairing was invalid. (#1523) Not stored
+        # energy either, so no device class fits.
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
@@ -1939,8 +1947,11 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="session_duration",
+        # (#1523) a duration in whole minutes
+        device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="min",
+        suggested_display_precision=0,
     ),
 
     # ============================================================================
@@ -2447,6 +2458,7 @@ async def async_setup_entry(
                 name=f"{cname} Minutes to Full",
                 translation_key="per_charger_taper_minutes_to_full",
                 translation_placeholders={"charger": cname},
+                device_class=SensorDeviceClass.DURATION,   # (#1523)
                 native_unit_of_measurement=UnitOfTime.MINUTES,
                 suggested_display_precision=0,
             ),

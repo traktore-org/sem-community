@@ -1181,7 +1181,7 @@
   "sensor.sem_battery_measured_capacity_kwh": {
    "attributes": [],
    "category": "diagnostic",
-   "device_class": null,
+   "device_class": "energy_storage",
    "enabled": true,
    "has_entity_name": true,
    "icon": "mdi:battery-heart-variant",
@@ -1298,7 +1298,7 @@
   "sensor.sem_battery_spendable_kwh": {
    "attributes": [],
    "category": "diagnostic",
-   "device_class": null,
+   "device_class": "energy_storage",
    "enabled": true,
    "has_entity_name": true,
    "icon": "mdi:battery-arrow-up-outline",
@@ -1458,7 +1458,7 @@
   "sensor.sem_charger_ev_charger_taper_minutes_to_full": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -3534,7 +3534,7 @@
   "sensor.sem_night_window_hours": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -3736,7 +3736,7 @@
   "sensor.sem_session_duration": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -5206,7 +5206,7 @@
   "sensor.sem_battery_measured_capacity_kwh": {
    "attributes": [],
    "category": "diagnostic",
-   "device_class": null,
+   "device_class": "energy_storage",
    "enabled": true,
    "has_entity_name": true,
    "icon": "mdi:battery-heart-variant",
@@ -6690,7 +6690,7 @@
   "sensor.sem_night_window_hours": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -8505,7 +8505,7 @@
   "sensor.sem_battery_measured_capacity_kwh": {
    "attributes": [],
    "category": "diagnostic",
-   "device_class": null,
+   "device_class": "energy_storage",
    "enabled": true,
    "has_entity_name": true,
    "icon": "mdi:battery-heart-variant",
@@ -8834,7 +8834,7 @@
   "sensor.sem_charger_ev_charger_1_taper_minutes_to_full": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -9057,7 +9057,7 @@
   "sensor.sem_charger_ev_charger_taper_minutes_to_full": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -10780,7 +10780,7 @@
   "sensor.sem_night_window_hours": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
@@ -10884,7 +10884,7 @@
   "sensor.sem_session_duration": {
    "attributes": [],
    "category": null,
-   "device_class": null,
+   "device_class": "duration",
    "enabled": true,
    "has_entity_name": true,
    "icon": null,
