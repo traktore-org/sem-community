@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant nu a acceptat noile intrări: {error}. Nu s-a scris nimic. Contoare create: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM nu rulează. Verificați-l în Setări → Dispozitive și servicii, apoi încercați din nou."
+    },
+    "backfill_no_battery": {
+      "message": "Această casă nu are baterie, deci nu există nopți ale bateriei de citit."
+    },
+    "backfill_not_ready": {
+      "message": "SEM nu și-a terminat încă primul ciclu. Încercați din nou peste un minut."
+    },
+    "backfill_failed": {
+      "message": "Nopțile bateriei nu au putut fi citite din istoric: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Nopțile bateriei nu au putut fi citite: lipsește {missing}. O reparație spune ce trebuie adăugat."
+    },
+    "battery_flip_name_one": {
+      "message": "Această casă are mai multe baterii. Indicați în „battery” pe care să o inversați: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}” nu poate fi inversată. Bateriile care pot: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Această acțiune unică nu a fost pornită: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM nu a putut porni: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM nu și-a putut citi primele date. Verificați că senzorii pe care îi citește există: {error}"
+    },
+    "update_failed": {
+      "message": "SEM nu s-a putut actualiza: {error}"
     }
   },
   "issues": {

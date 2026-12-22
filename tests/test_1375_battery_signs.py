@@ -176,7 +176,7 @@ async def _press(options, reader, data):
     )
     hass = MagicMock()
     hass.services.has_service = MagicMock(return_value=False)
-    await _async_register_phase_services(hass, MagicMock())
+    await _async_register_phase_services(hass)
     handlers = {c.args[1]: c.args[2]
                 for c in hass.services.async_register.call_args_list}
     entry = MagicMock()
@@ -195,12 +195,23 @@ async def _press(options, reader, data):
     return result, saved.get("options")
 
 
+async def _refused(options, reader, data):
+    """(#1523) A refused tap is an error the caller reads, not an answer
+    with ``ok: false``. Returns the error; nothing may have been saved."""
+    from homeassistant.exceptions import ServiceValidationError
+    saved_before = dict(options)
+    with pytest.raises(ServiceValidationError) as err:
+        await _press(options, reader, data)
+    assert options == saved_before
+    return err.value
+
+
 async def test_with_several_batteries_the_tap_asks_which(hass):
     r = _two_batteries(hass)
-    result, saved = await _press(LEGACY, r, {})
-    assert result["ok"] is False and result["error"] == "battery_needed"
-    assert [b["sensor"] for b in result["batteries"]] == [EDGE_POWER]
-    assert saved is None                          # nothing was changed
+    err = await _refused(LEGACY, r, {})
+    assert err.translation_key == "battery_flip_name_one"
+    # the error lists the batteries that can be named
+    assert err.translation_placeholders == {"batteries": EDGE_POWER}
 
 
 async def test_the_tap_flips_the_named_battery_and_drops_the_old_flag(hass):
@@ -220,9 +231,10 @@ async def test_a_second_tap_on_the_same_battery_flips_it_back(hass):
 
 async def test_the_tap_refuses_a_two_sensor_battery(hass):
     r = _two_batteries(hass)
-    result, saved = await _press({}, r, {"battery": FLOW_TO})
-    assert result["ok"] is False and result["error"] == "not_flippable"
-    assert saved is None
+    err = await _refused({}, r, {"battery": FLOW_TO})
+    assert err.translation_key == "battery_flip_not_possible"
+    assert err.translation_placeholders == {
+        "battery": FLOW_TO, "batteries": EDGE_POWER}
 
 
 async def test_with_one_battery_the_tap_needs_no_name(hass):

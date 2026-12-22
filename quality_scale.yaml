@@ -10,22 +10,18 @@
 
 rules:
   # ── Bronze ────────────────────────────────────────────────────────────
-  action-setup:
-    status: todo
-    comment: The 29 actions are registered in async_setup_entry, not once in async_setup.
+  action-setup: done
   appropriate-polling: done
   brands: done
   common-modules: done
   config-flow-test-coverage:
     status: todo
-    comment: No test starts the setup flow through Home Assistant's flow manager.
+    comment: Setup, reconfigure and the options main path run through the flow manager. Not yet the charger edit, phase guard, Deye and PV-name pages.
   config-flow: done
   dependency-transparency:
     status: exempt
     comment: No third-party requirements.
-  docs-actions:
-    status: todo
-    comment: 22 of the 29 actions are missing from the user docs.
+  docs-actions: done
   docs-conditions:
     status: exempt
     comment: SEM has no conditions.
@@ -46,35 +42,25 @@ rules:
   unique-config-entry: done
 
   # ── Silver ────────────────────────────────────────────────────────────
-  action-exceptions:
-    status: todo
-    comment: Some actions log and return when they fail; they should raise.
-  config-entry-unloading:
-    status: todo
-    comment: Unload removes 13 of the 29 actions.
-  docs-configuration-parameters:
-    status: todo
-    comment: About a third of the option fields are described in the user docs.
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
   docs-installation-parameters: done
   entity-unavailable:
     status: todo
     comment: A lost source reads as 0, not unavailable. A design choice to revisit.
   integration-owner: done
-  log-when-unavailable:
-    status: todo
-    comment: A failed update logs an error every cycle.
+  log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow:
     status: exempt
     comment: SEM has no login or token.
   test-coverage:
     status: todo
-    comment: Coverage is measured in CI; there is no minimum and no published figure.
+    comment: CI prints the coverage total in the job summary. No minimum yet, since the figure was never read.
 
   # ── Gold ──────────────────────────────────────────────────────────────
-  devices:
-    status: todo
-    comment: The one device names "Home Assistant" as its maker and is not marked as a service.
+  devices: done
   diagnostics: done
   discovery:
     status: exempt
@@ -83,9 +69,7 @@ rules:
     status: exempt
     comment: SEM has no device address to update.
   docs-data-update: done
-  docs-examples:
-    status: todo
-    comment: No automation example in the user docs.
+  docs-examples: done
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
@@ -102,9 +86,7 @@ rules:
     status: done
     comment: A diagnostic sensor starts on only when a SEM card, doc or code reads it, or SEM labels it primary.
   entity-translations: done
-  exception-translations:
-    status: todo
-    comment: Five errors are raised without a translation key.
+  exception-translations: done
   icon-translations:
     status: todo
     comment: Every entity icon is in icons.json; the actions have none yet.

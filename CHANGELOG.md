@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
 - ⚠️ **The "Start current" field is gone from the charger pages** (#1528). SEM had stopped reading it. Charging starts as before.
 
+- 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
+
+- 📝 **SEM's device now shows as a service** (#1523). Its maker reads traktore-org, not Home Assistant. Entities and history stay as they are.
+
 # [2.4.0-beta.15] — 22.12.2026
 
 - ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.

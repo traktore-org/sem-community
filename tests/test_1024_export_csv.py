@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 
 from custom_components.solar_energy_management.session_history import (
     CSV_COLUMNS, sessions_csv,
@@ -55,7 +56,7 @@ class TestService:
         from homeassistant.core import SupportsResponse
 
         handlers = _capture(mock_hass)
-        await _async_register_phase_services(mock_hass, mock_coordinator)
+        await _async_register_phase_services(mock_hass)
         handler, kwargs = handlers["export_session_history"]
         assert kwargs.get("supports_response") is SupportsResponse.ONLY
 
@@ -63,6 +64,7 @@ class TestService:
         mock_coordinator._storage.get_session_history.return_value = list(ROWS)
         entry = MagicMock()
         entry.entry_id = "entry-1"
+        entry.state = ConfigEntryState.LOADED
         entry.runtime_data = mock_coordinator
         mock_hass.config_entries.async_entries.return_value = [entry]
 
@@ -72,16 +74,29 @@ class TestService:
         assert len(response["csv"].splitlines()) == 2
 
     @pytest.mark.asyncio
-    async def test_no_entry_answers_empty(self, mock_hass, mock_coordinator):
+    async def test_no_entry_is_an_error_not_an_empty_list(
+            self, mock_hass, mock_coordinator):
+        """(#1523) "No sessions" is an answer only a running SEM can give.
+        With no entry, or one that is not running, the export says so."""
+        from homeassistant.exceptions import ServiceValidationError
         from custom_components.solar_energy_management import _async_register_phase_services
 
         handlers = _capture(mock_hass)
-        await _async_register_phase_services(mock_hass, mock_coordinator)
+        await _async_register_phase_services(mock_hass)
         handler, _ = handlers["export_session_history"]
         mock_hass.config_entries.async_entries.return_value = []
-        response = await handler(SimpleNamespace(data={}))
-        assert response["rows"] == []
-        assert response["csv"].count("\n") == 1
+        with pytest.raises(ServiceValidationError) as err:
+            await handler(SimpleNamespace(data={}))
+        assert err.value.translation_key == "set_option_no_entry"
+
+        entry = MagicMock()
+        entry.entry_id = "entry-1"
+        entry.state = ConfigEntryState.SETUP_RETRY
+        entry.runtime_data = mock_coordinator
+        mock_hass.config_entries.async_entries.return_value = [entry]
+        with pytest.raises(ServiceValidationError) as err:
+            await handler(SimpleNamespace(data={}))
+        assert err.value.translation_key == "entry_not_loaded"
 
 
 def test_a_text_cell_is_never_a_formula():

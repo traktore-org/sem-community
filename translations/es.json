@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant no aceptó las nuevas entradas: {error}. No se ha escrito nada. Contadores creados: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM no está en marcha. Revíselo en Ajustes → Dispositivos y servicios y vuelva a intentarlo."
+    },
+    "backfill_no_battery": {
+      "message": "Esta casa no tiene batería, así que no hay noches de batería que leer."
+    },
+    "backfill_not_ready": {
+      "message": "SEM aún no ha terminado su primer ciclo. Vuelva a intentarlo en un minuto."
+    },
+    "backfill_failed": {
+      "message": "No se pudieron leer las noches de batería de su historial: {error}"
+    },
+    "backfill_blocked": {
+      "message": "No se pudieron leer las noches de batería: falta {missing}. Una reparación indica qué añadir."
+    },
+    "battery_flip_name_one": {
+      "message": "Esta casa tiene varias baterías. Indique en «battery» cuál invertir: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "«{battery}» no se puede invertir. Las baterías que sí: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Esta acción puntual no se inició: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM no pudo iniciarse: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM no pudo leer sus primeros datos. Compruebe que existen los sensores que lee: {error}"
+    },
+    "update_failed": {
+      "message": "SEM no pudo actualizarse: {error}"
     }
   },
   "issues": {

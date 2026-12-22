@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant nie przyjął nowych wpisów: {error}. Nic nie zapisano. Utworzone liczniki: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM nie działa. Sprawdź to w Ustawienia → Urządzenia i usługi i spróbuj ponownie."
+    },
+    "backfill_no_battery": {
+      "message": "Ten dom nie ma baterii, więc nie ma nocy baterii do odczytania."
+    },
+    "backfill_not_ready": {
+      "message": "SEM nie zakończył jeszcze pierwszego cyklu. Spróbuj ponownie za minutę."
+    },
+    "backfill_failed": {
+      "message": "Nie udało się odczytać nocy baterii z historii: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Nie udało się odczytać nocy baterii: brakuje {missing}. Naprawa mówi, co dodać."
+    },
+    "battery_flip_name_one": {
+      "message": "Ten dom ma kilka baterii. Podaj w „battery”, którą odwrócić: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}” nie można odwrócić. Baterie, które można: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Ta jednorazowa akcja nie została uruchomiona: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM nie mógł się uruchomić: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM nie mógł odczytać pierwszych danych. Sprawdź, czy czujniki, które odczytuje, istnieją: {error}"
+    },
+    "update_failed": {
+      "message": "SEM nie mógł się zaktualizować: {error}"
     }
   },
   "issues": {

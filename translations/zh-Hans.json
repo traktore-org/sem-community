@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant 未接受新条目：{error}。未写入任何内容。已创建的计数器：{helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM 未在运行。请在 设置 → 设备与服务 中检查，然后重试。"
+    },
+    "backfill_no_battery": {
+      "message": "此住宅没有电池，因此没有可读取的电池夜间记录。"
+    },
+    "backfill_not_ready": {
+      "message": "SEM 尚未完成第一个周期。请一分钟后重试。"
+    },
+    "backfill_failed": {
+      "message": "无法从历史记录中读取电池夜间记录：{error}"
+    },
+    "backfill_blocked": {
+      "message": "无法读取电池夜间记录：缺少 {missing}。修复项会说明需要添加什么。"
+    },
+    "battery_flip_name_one": {
+      "message": "此住宅有多个电池。请在“battery”中指明要翻转的电池：{batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}”无法翻转。可以翻转的电池：{batteries}"
+    },
+    "plan_override_refused": {
+      "message": "此一次性操作未启动：{reason}"
+    },
+    "setup_failed": {
+      "message": "SEM 无法启动：{error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM 无法读取首批数据。请检查它读取的传感器是否存在：{error}"
+    },
+    "update_failed": {
+      "message": "SEM 无法更新：{error}"
     }
   },
   "issues": {

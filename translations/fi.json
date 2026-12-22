@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant ei hyväksynyt uusia merkintöjä: {error}. Mitään ei kirjoitettu. Luodut laskurit: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM ei ole käynnissä. Tarkista se kohdasta Asetukset → Laitteet ja palvelut ja yritä uudelleen."
+    },
+    "backfill_no_battery": {
+      "message": "Tässä kodissa ei ole akkua, joten luettavia akkuöitä ei ole."
+    },
+    "backfill_not_ready": {
+      "message": "SEM ei ole vielä saanut ensimmäistä kierrostaan valmiiksi. Yritä uudelleen minuutin kuluttua."
+    },
+    "backfill_failed": {
+      "message": "Akkuöitä ei voitu lukea historiastasi: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Akkuöitä ei voitu lukea: {missing} puuttuu. Korjaus kertoo, mitä pitää lisätä."
+    },
+    "battery_flip_name_one": {
+      "message": "Tässä kodissa on useita akkuja. Nimeä kentässä ”battery” käännettävä akku: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "Akkua ”{battery}” ei voi kääntää. Nämä akut voi: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Tätä kertatoimintoa ei käynnistetty: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM ei voinut käynnistyä: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM ei voinut lukea ensimmäisiä tietojaan. Tarkista, että sen lukemat anturit ovat olemassa: {error}"
+    },
+    "update_failed": {
+      "message": "SEM ei voinut päivittyä: {error}"
     }
   },
   "issues": {

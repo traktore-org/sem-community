@@ -26,8 +26,10 @@ and loads. This guide covers daily use and the settings.
 13. [Why did SEM do that?](#why-did-sem-do-that)
 14. [Forecast and PV health](#solar-forecast)
 15. [Sensors](#sensors-reference)
-16. [Fix a problem](#fix-a-problem)
-17. [Remove SEM](#removing-sem)
+16. [Actions](#actions)
+17. [Automation examples](#automation-examples)
+18. [Fix a problem](#fix-a-problem)
+19. [Remove SEM](#removing-sem)
 
 ---
 
@@ -1055,6 +1057,129 @@ Power sensors are in watts. Energy sensors are in kWh. Costs are in your currenc
 
 ---
 
+## Actions
+
+An action is a command you can run yourself: in **Developer tools > Actions**,
+or from an automation or a script. The dashboard's buttons run the same
+actions. Each name starts with `solar_energy_management.`.
+
+An action that cannot do its work answers with an error that says why. When
+SEM is not set up, every action says so. Most actions also need SEM to be
+running. A few that only read or write settings do not: `get_config`,
+`set_option`, `diagnose`, `remove_charger`, the two flip actions and
+`energy_setup`.
+
+### Daily use
+
+| Action | What it does | Fields |
+|---|---|---|
+| `plan_override` | One battery, charger or load skips or runs for a set time. Then it goes back to its mode. | `device_id`, `action`, `minutes`; optional `value`, `user_now`, `fixed_end` |
+| `plan_override_clear` | Ends that one-off now. | `device_id` |
+| `start_battery_boost` | The house battery charges this car for this one charge, down to a floor. | `charger_id`; optional `floor_soc` |
+| `stop_battery_boost` | Ends the battery boost. | none |
+| `set_charger_departure` | Sets a charger's departure plan: a time for each weekday, one charging block, a top-up before leaving. | `charger_id`; optional `by_weekday`, `one_block`, `late_charge_min` |
+| `update_target_peak` | Sets the grid limit in kW. | `target_peak_limit`; optional `peak_limit_unlimited` |
+| `replan` | Makes a new plan on the next cycle. | none |
+| `export_session_history` | Returns the stored charging sessions as rows and as CSV text. | optional `charger_id`, `since`, `entry_id` |
+
+### Loads
+
+| Action | What it does | Fields |
+|---|---|---|
+| `register_surplus_device` | Adds a switch, a plug or a climate unit as a load. It starts in mode Off, so SEM does not switch it until you pick a mode. | `device_id`, `entity_id`; optional `device_type`, `hvac_mode`, `target_temperature`, `name`, `priority`, `rated_power`, `power_entity_id`, `energy_entity_id`, `control_mode`, `daily_min_runtime_min`, `daily_max_runtime_min`, `battery_assist_enabled`, `battery_eligible_overnight`, `phase`, `top_up_policy`, `stop_entity`, `stop_at`, `schedule_entity`, `schedule_mode` |
+| `unregister_surplus_device` | Removes a load that was added with `register_surplus_device`. | `device_id` |
+| `update_device_config` | Changes one setting of a load. | `device_id`, `property`, `value` |
+| `update_device_priorities` | Sets the order of the loads. | `priorities` |
+| `set_device_control_mapping` | Tells SEM which entity or service switches a device from the Energy dashboard. | `energy_sensor`; optional `control_entity`, `control_type`, `service`, `param`, `shed_value`, `restore_value` |
+| `remove_device_control_mapping` | Removes that mapping. SEM then looks for the control itself. | `energy_sensor` |
+
+[Multi-device guide](MULTI_DEVICE_GUIDE.md) has examples for loads.
+
+### Setup and settings
+
+| Action | What it does | Fields |
+|---|---|---|
+| `generate_dashboard` | Builds the SEM dashboard and puts it in the sidebar. | optional `dashboard_title`, `dashboard_path`, `template`, `restart` |
+| `get_config` | Returns SEM's settings. It changes nothing. | optional `entry_id` |
+| `set_option` | Writes one or more settings by name. It does not check a value the way the setup dialogs do. | `options`; optional `entry_id` |
+| `remove_charger` | Removes a charger from SEM. | `charger_id`; optional `entry_id` |
+| `energy_setup` | `check` lists the sensors set in SEM that Home Assistant's Energy settings do not have. `apply` adds the ones you name. For admins. | `action`; optional `gaps`, `entry_id` |
+
+### Repair and support
+
+| Action | What it does | Fields |
+|---|---|---|
+| `diagnose` | Returns settings, live values and recent log lines for one area. It changes nothing. | optional `section` |
+| `reset_sign_detection` | Forgets the learned direction of the grid and battery sensors. SEM then learns it again. | optional `entry_id` |
+| `flip_grid_sign` | Swaps import and export of the grid sensor, and returns a report for an issue. Run it again to swap back. | optional `entry_id` |
+| `flip_battery_sign` | Swaps charge and discharge of the battery sensor, and returns a report for an issue. With several batteries, name one. | optional `entry_id`, `battery` |
+| `backfill_battery_nights` | Reads past nights from your history, so SEM knows the battery's use at night without a week of waiting. | optional `days` |
+| `purge_status_history` | Deletes the stored history of SEM's status entities. Sensors with statistics are not touched. | optional `keep_days` |
+| `remove_leftovers` | Deletes the statistics of SEM's sensors and, if you ask, its dashboards. Run it before you remove SEM. | optional `statistics`, `dashboard` |
+
+**Developer tools > Actions** shows each field with its help text.
+
+---
+
+## Automation examples
+
+Two examples for your own automations. Put them in `automations.yaml` and
+`scripts.yaml`, or build them in the automation editor.
+
+### Tell me when the car stops charging
+
+The car is still plugged in and has not charged for five minutes. The
+message says how much went into the car in this session.
+
+```yaml
+- alias: "Car stopped charging"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.sem_ev_charging
+      from: "on"
+      to: "off"
+      for: "00:05:00"
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.sem_ev_connected
+      state: "on"
+  actions:
+    - action: notify.notify
+      data:
+        title: "The car stopped charging"
+        message: "{{ states('sensor.sem_session_energy') }} kWh in this session."
+```
+
+SEM also stops a charge to wait for sun or for a cheaper hour, so this is
+not always a full car. `sensor.sem_charging_state` says why it stopped.
+
+### Charge the car now, for one hour
+
+A script for a dashboard button. The car charges at once for 60 minutes,
+whatever its charge mode. Then the charger goes back to its mode. If no car
+is plugged in, the hour starts when you plug one in.
+
+```yaml
+charge_car_one_hour:
+  alias: "Charge the car now for one hour"
+  sequence:
+    - action: solar_energy_management.plan_override
+      data:
+        device_id: ev_charger
+        action: force
+        minutes: 60
+        user_now: true
+```
+
+- `ev_charger` is the id of the first charger. Another charger's id is part
+  of its sensors' names: `sensor.sem_charger_<id>_session_energy`.
+- To end it early, run `solar_energy_management.plan_override_clear` with the
+  same `device_id`.
+- A load in the mode **SEM runs it** takes the same action with the load's
+  id, without `user_now`. `action: skip` keeps it off for that time.
+
+---
+
 ## Fix a problem
 
 | Problem | What to do |
@@ -1122,8 +1247,11 @@ default and its place now. Values are in the units shown.
 
 ### Options flow only
 
-These fields have no row on the dashboard. Set them in **Settings > Devices &
-Services > Solar Energy Management > Configure**:
+[Settings in the Configure dialog](OPTIONS_REFERENCE.md) lists every field of
+**Settings > Devices & Services > Solar Energy Management > Configure**, one
+line each.
+
+These fields have no row on the dashboard. Set them in that dialog:
 
 - `ev_charger_service`: the Home Assistant service that sets the charger current, for example `keba.set_current`.
 - `ev_charger_service_entity_id`: the entity the service targets.

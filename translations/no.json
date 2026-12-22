@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant tok ikke imot de nye oppføringene: {error}. Ingenting ble skrevet. Opprettede tellere: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM kjører ikke. Sjekk det under Innstillinger → Enheter og tjenester, og prøv igjen."
+    },
+    "backfill_no_battery": {
+      "message": "Dette hjemmet har ikke batteri, så det finnes ingen batterinetter å lese."
+    },
+    "backfill_not_ready": {
+      "message": "SEM har ikke fullført sin første syklus ennå. Prøv igjen om et minutt."
+    },
+    "backfill_failed": {
+      "message": "Batterinettene kunne ikke leses fra historikken din: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Batterinettene kunne ikke leses: {missing} mangler. En reparasjon sier hva som må legges til."
+    },
+    "battery_flip_name_one": {
+      "message": "Dette hjemmet har flere batterier. Oppgi i «battery» hvilket som skal snus: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "«{battery}» kan ikke snus. Disse batteriene kan: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Denne engangshandlingen ble ikke startet: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM kunne ikke starte: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM kunne ikke lese sine første data. Sjekk at sensorene det leser finnes: {error}"
+    },
+    "update_failed": {
+      "message": "SEM kunne ikke oppdatere: {error}"
     }
   },
   "issues": {

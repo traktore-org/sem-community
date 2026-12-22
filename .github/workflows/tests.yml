@@ -219,6 +219,16 @@ jobs:
           python -m coverage combine .coverage.part*
           python -m coverage report --format=markdown --skip-empty
           python -m coverage xml -o $GITHUB_WORKSPACE/coverage.xml
+          # (#1523) The one figure, where a person looks: the job summary.
+          # No minimum yet: the figure was never published, so a floor
+          # would be a guess. Read it here first, then set one.
+          total="$(python -m coverage report --format=total --skip-empty)"
+          {
+            echo "## Test coverage: ${total} %"
+            echo ""
+            echo "Lines of the integration that the test suite runs, on Home Assistant ${{ matrix.ha }}."
+            echo "No minimum is set yet."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4

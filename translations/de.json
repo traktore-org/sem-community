@@ -1862,6 +1862,39 @@
     },
     "energy_setup_write_failed": {
       "message": "Home Assistant hat die neuen Einträge nicht angenommen: {error}. Nichts wurde geschrieben. Erstellte Zähler: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM läuft nicht. Prüfe es unter Einstellungen → Geräte & Dienste und versuche es erneut."
+    },
+    "backfill_no_battery": {
+      "message": "Dieses Zuhause hat keine Batterie, also gibt es keine Batterienächte zu lesen."
+    },
+    "backfill_not_ready": {
+      "message": "SEM hat seinen ersten Zyklus noch nicht beendet. Versuche es in einer Minute erneut."
+    },
+    "backfill_failed": {
+      "message": "Die Batterienächte konnten nicht aus deinem Verlauf gelesen werden: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Die Batterienächte konnten nicht gelesen werden: {missing} fehlt. Eine Reparatur sagt, was hinzuzufügen ist."
+    },
+    "battery_flip_name_one": {
+      "message": "Dieses Zuhause hat mehrere Batterien. Nenne in „battery“ die, die umgedreht werden soll: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}“ kann nicht umgedreht werden. Diese Batterien können es: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Diese einmalige Aktion wurde nicht gestartet: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM konnte nicht starten: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM konnte seine ersten Daten nicht lesen. Prüfe, ob die Sensoren, die es liest, vorhanden sind: {error}"
+    },
+    "update_failed": {
+      "message": "SEM konnte nicht aktualisieren: {error}"
     }
   },
   "issues": {

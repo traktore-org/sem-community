@@ -9,6 +9,7 @@ All SEM documentation lives in this directory. Start here.
 | [QUICK_START.md](QUICK_START.md) | Install → configure → dashboard in 15 minutes |
 | [SETUP_GUIDE.md](SETUP_GUIDE.md) | Every setting explained — the backend for the in-dashboard help links |
 | [USER_GUIDE.md](USER_GUIDE.md) | Day-to-day usage and the full configuration-options reference |
+| [OPTIONS_REFERENCE.md](OPTIONS_REFERENCE.md) | Every field of the Configure dialog, one line each |
 | [DASHBOARD_GUIDE.md](DASHBOARD_GUIDE.md) | The 8-tab dashboard: cards, languages, customization |
 | [AI_ASSISTANTS.md](AI_ASSISTANTS.md) | What an AI assistant can do with SEM, and how to turn it on |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common issues and their fixes |
