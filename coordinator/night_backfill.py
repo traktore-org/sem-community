@@ -3,7 +3,7 @@
 #778's need envelope wants five trainable nights before it offers a figure.
 Live recording produces one per day, so a fresh install waits a working week
 to learn something its own database can usually already prove — the same waste
-of the user's time that ``ledger_backfill`` removed for the forecast half.
+of the user's time.
 
 **A backfilled night is not merely faster, it is sounder.** Live recording
 integrates battery POWER over time, so a dropped sample destroys that energy

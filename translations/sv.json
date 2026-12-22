@@ -1859,9 +1859,6 @@
     "device_named_elsewhere": {
       "message": "”{device_id}” kan inte namnges här. En laddare namnges i sin egen inställning; batteriet har inget namn."
     },
-    "invalid_deadline_format": {
-      "message": "Ogiltigt deadlineformat: ”{deadline}”. Använd ISO 8601-format, till exempel 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option kräver en 'options'-dict som mappar konfigurationsnycklar till nya värden."
     },
@@ -1870,9 +1867,6 @@
     },
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry hittades — installera SEM via Inställningar → Enheter och tjänster först."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Ingen apparatschemaläggning hittades för {device_id}. Kontrollera det enhets-ID du använde med tjänsten schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Lasthantering är avstängd, så det finns ingen frånkopplingslista att uppdatera. Slå på den under System → Lasthantering på SEM-panelen och försök igen."

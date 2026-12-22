@@ -49,13 +49,17 @@ OLD_ENTITIES = (
     ("select", "hints"),
 )
 #: removed actions
-OLD_ACTIONS: tuple = ()
+OLD_ACTIONS = (
+    "schedule_appliance", "cancel_appliance_schedule",
+    "sync_priorities_from_dashboard", "backfill_forecast_ledger",
+)
 #: files that are gone
 OLD_FILES = (
     "coordinator/vpp_dispatch.py", "docs/GRID_VPP.md",
     "tests/test_580_vpp_dispatch.py",
     "tests/test_743_curtailment_probe.py",
     "coordinator/hints.py", "tests/test_1019_hint_engine.py",
+    "devices/appliance_scheduler.py", "tests/test_653_appliance_lifecycle.py",
 )
 #: no text key of the dashboard, and no name in the code, may match
 OLD_NAMES = re.compile(
@@ -63,7 +67,8 @@ OLD_NAMES = re.compile(
     r"|curtailment_probe|CurtailmentProbe|ProbeInputs|_curtailment_(last|day)"
     r"|parse_export_limited"
     r"|hint_msg_|sem_hints|HintEngine|HintFacts|notify_hint|_hints_state"
-    r"|next_(misc|row)_hints|config_help_hints", re.IGNORECASE)
+    r"|next_(misc|row)_hints|config_help_hints"
+    r"|appliance_schedul|ApplianceSchedul|unknown_appliance_schedule", re.IGNORECASE)
 #: comments that tell an old story may keep a name; code may not
 _STORY = re.compile(r"^\s*(#|//|\*|/\*)")
 
@@ -189,6 +194,38 @@ def test_the_shared_grant_helpers_of_the_probe_stay():
     assert not hasattr(curtailment, "CurtailmentProbe")
     coordinator = _read("coordinator/coordinator.py")
     assert "curtailment_grant_w=self._absorb_grant_w(power)," in coordinator
+
+
+def test_what_the_removed_actions_shared_with_others_stays():
+    """The battery-night backfill reads statistics through the same module,
+    and both setup steps still skip a second registration."""
+    from custom_components.solar_energy_management.coordinator import (
+        ledger_backfill, night_backfill,
+    )
+    assert callable(ledger_backfill.read_statistics)
+    assert callable(ledger_backfill.clamp_lookback_days)
+    assert not hasattr(ledger_backfill, "run_backfill")
+    assert callable(night_backfill.run_backfill)
+    setup = _read("__init__.py")
+    assert 'has_service(DOMAIN, "generate_dashboard")' in setup
+    assert 'has_service(DOMAIN, "register_surplus_device")' in setup
+    described = yaml.safe_load(_read("services.yaml"))
+    assert "backfill_battery_nights" in described
+
+
+def test_the_arbitrage_advice_stays_because_the_sale_reads_it():
+    """(#1529) ``coordinator/arbitrage.py`` was NOT removed: the plan stamps
+    its blocks, and the battery's sale opens only inside one of them."""
+    assembly = _read("coordinator/energy_plan_assembly.py")
+    assert "from .arbitrage import arbitrage_advice" in assembly
+    assert '"discharge_blocks": _iso(_adv.discharge_blocks),' in assembly
+    gate = _read("coordinator/energy_plan_actuation.py")
+    assert 'arb.get("discharge_blocks")' in gate.split("def arbitrage_sell_gate(")[1]
+    assert "arbitrage_sell_gate(" in _read("coordinator/battery_cycle.py")
+    scheduler = _read("coordinator/battery_charge_scheduler.py")
+    for key in ("battery_arbitrage_min_export_price", "battery_arbitrage_reserve_soc",
+                "battery_arbitrage_max_export_w", "battery_grid_arbitrage_enabled"):
+        assert f'"{key}"' in scheduler, key
 
 
 # ── an older home ────────────────────────────────────────────────────────

@@ -8713,25 +8713,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         solar_boost = bool(getattr(hp_stat, "is_solar_boosted", False))
         return mode, sg_value, solar_boost
 
-    def _tick_appliance_scheduler(self) -> None:
-        """Advance appliance schedules one cycle (#653).
-
-        The scheduler is lazily created by the ``schedule_appliance``
-        service, so on the overwhelming majority of installs this is a
-        single ``getattr`` returning ``None``. It is deliberately
-        fail-soft: a scheduler fault must not take the coordinator cycle
-        down with it, because the cycle is also what publishes every
-        sensor in the integration.
-        """
-        scheduler = getattr(self, "_appliance_scheduler", None)
-        if scheduler is None:
-            return
-        try:
-            scheduler.update_schedules()
-        except Exception as err:
-            # Covered by test_a_scheduler_fault_does_not_kill_the_cycle.
-            _LOGGER.warning("Appliance scheduler tick failed: %s", err)
-
     def _per_battery_config(self, idx: int, count: int = 1) -> dict:
         """Config for the battery at position ``idx`` with per-battery
         control entities overlaid (#523 multi-battery).

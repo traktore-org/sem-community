@@ -114,13 +114,11 @@ async def test_setup_entry_forwards_all_platforms(
 
 _EXPECTED_SERVICES = {
     "generate_dashboard",
-    "sync_priorities_from_dashboard",
     "set_device_control_mapping",
     "update_device_priorities",
     "update_device_config",
     "update_target_peak",
     "register_surplus_device",
-    "schedule_appliance",
 }
 
 

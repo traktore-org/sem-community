@@ -24,7 +24,6 @@
     "test_642_643_ev_read_path.py": 1,
     "test_645_day_rollover_decay.py": 1,
     "test_648_per_charger_taper_decay.py": 1,
-    "test_653_appliance_lifecycle.py": 10,
     "test_657_published_keys.py": 2,
     "test_658_ev_counter_reconcile.py": 1,
     "test_664_no_utility_signal_surface.py": 1,

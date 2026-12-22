@@ -1859,9 +1859,6 @@
     "device_named_elsewhere": {
       "message": "无法在此为“{device_id}”命名。充电桩在其自身设置中命名；电池没有可设置的名称。"
     },
-    "invalid_deadline_format": {
-      "message": "无效的时间截止格式：“{deadline}”。请使用 ISO 8601 格式，例如 2026-05-27T07:00:00。"
-    },
     "set_option_invalid_payload": {
       "message": "set_option 需要一个 options 字典，用于将配置键映射到新的值。"
     },
@@ -1870,9 +1867,6 @@
     },
     "set_option_no_entry": {
       "message": "未找到 SEM ConfigEntry —— 请先通过 设置 → 设备与服务 安装 SEM。"
-    },
-    "unknown_appliance_schedule": {
-      "message": "未找到 {device_id} 的设备计划。请检查您在 schedule_appliance 服务中使用的设备 ID。"
     },
     "load_management_disabled": {
       "message": "负载管理已关闭，因此没有可更新的卸载设备列表。请在 SEM 仪表盘的 系统 → 负载管理 中开启后重试。"

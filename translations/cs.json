@@ -1859,9 +1859,6 @@
     "device_named_elsewhere": {
       "message": "„{device_id}“ zde nelze pojmenovat. Nabíječka se pojmenuje ve svém vlastním nastavení; baterie název nemá."
     },
-    "invalid_deadline_format": {
-      "message": "Neplatný formát termínu: „{deadline}“. Použijte formát ISO 8601, například 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option vyžaduje slovník 'options' mapující konfigurační klíče na nové hodnoty."
     },
@@ -1870,9 +1867,6 @@
     },
     "set_option_no_entry": {
       "message": "Nebyl nalezen žádný ConfigEntry SEM — nejprve nainstalujte SEM přes Nastavení → Zařízení a služby."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Pro {device_id} nebyl nalezen žádný plán spotřebiče. Zkontrolujte ID zařízení, které jste použili u služby schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Řízení zátěže je vypnuté, takže není co aktualizovat v seznamu odpojení. Zapněte ho v Systém → Řízení zátěže na panelu SEM a zkuste to znovu."

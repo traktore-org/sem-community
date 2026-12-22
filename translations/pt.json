@@ -1859,9 +1859,6 @@
     "device_named_elsewhere": {
       "message": "«{device_id}» não pode ser nomeado aqui. Um carregador é nomeado na sua própria configuração; a bateria não tem nome."
     },
-    "invalid_deadline_format": {
-      "message": "Formato de prazo inválido: «{deadline}». Use o formato ISO 8601, por exemplo 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option requer um dicionário 'options' que associe chaves de configuração a novos valores."
     },
@@ -1870,9 +1867,6 @@
     },
     "set_option_no_entry": {
       "message": "Não foi encontrada nenhuma ConfigEntry do SEM — instale primeiro o SEM em Definições → Dispositivos e serviços."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Não foi encontrado nenhum agendamento de eletrodoméstico para {device_id}. Verifique o ID do dispositivo que usou com o serviço schedule_appliance."
     },
     "load_management_disabled": {
       "message": "A gestão de cargas está desligada, por isso não há lista de corte para atualizar. Ligue-a em Sistema → Gestão de cargas no painel SEM e tente novamente."

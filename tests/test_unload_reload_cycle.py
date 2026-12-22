@@ -37,13 +37,11 @@ from custom_components.solar_energy_management.const import DOMAIN
 
 _SERVICES = (
     "generate_dashboard",
-    "sync_priorities_from_dashboard",
     "set_device_control_mapping",
     "update_device_priorities",
     "update_device_config",
     "update_target_peak",
     "register_surplus_device",
-    "schedule_appliance",
 )
 
 

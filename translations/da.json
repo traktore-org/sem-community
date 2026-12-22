@@ -1859,9 +1859,6 @@
     "device_named_elsewhere": {
       "message": "\"{device_id}\" kan ikke navngives her. En lader navngives i sin egen opsætning; batteriet har intet navn."
     },
-    "invalid_deadline_format": {
-      "message": "Ugyldigt deadlineformat: ”{deadline}”. Brug ISO 8601-format, for eksempel 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option kræver en 'options'-dict, der mapper konfigurationsnøgler til nye værdier."
     },
@@ -1870,9 +1867,6 @@
     },
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry fundet — installér først SEM via Indstillinger → Enheder og tjenester."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Der blev ikke fundet nogen apparatplan for {device_id}. Kontrollér det enheds-ID, du brugte med tjenesten schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Laststyring er slået fra, så der er ingen frakoblingsliste at opdatere. Slå den til under System → Laststyring på SEM-dashboardet, og prøv igen."

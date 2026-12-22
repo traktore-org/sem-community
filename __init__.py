@@ -4520,14 +4520,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
         # Remove all registered services (quality scale: config-entry-unloading)
         for service_name in (
             "generate_dashboard",
-            "sync_priorities_from_dashboard",
             "set_device_control_mapping",
             "update_device_priorities",
             "update_device_config",
             "update_target_peak",
             "register_surplus_device",
-            "schedule_appliance",
-            "cancel_appliance_schedule",
             "remove_leftovers",
             "start_battery_boost",
             "stop_battery_boost",
@@ -4587,53 +4584,6 @@ async def _async_register_services(
             "%s day(s); statistics-bearing sensors untouched",
             len(purged), days,
         )
-
-    async def async_backfill_forecast_ledger_service(call) -> None:
-        """(#778) Recover forecast accuracy from history the install already has.
-
-        The ledger normally learns forward, seven settled days before it will
-        offer a trust figure. An install that has been running for months has
-        already proven how good its forecast is — the statistics are sitting
-        there — so this reads them and settles the ledger in one pass. Days the
-        coordinator recorded live are never overwritten.
-        """
-        from .coordinator.ledger_backfill import DEFAULT_LOOKBACK_DAYS, run_backfill
-
-        days = call.data.get("days") or DEFAULT_LOOKBACK_DAYS
-        ledger = getattr(coordinator, "_forecast_ledger", None)
-        if ledger is None:
-            _LOGGER.warning(
-                "backfill_forecast_ledger: no ledger on the coordinator yet — "
-                "try again once SEM has completed a cycle")
-            return
-        try:
-            report = await run_backfill(hass, ledger, days=int(days))
-        except Exception as err:  # noqa: BLE001 — a service must not kill setup
-            _LOGGER.error("backfill_forecast_ledger failed: %s", err)
-            return
-
-        try:
-            coordinator._storage.set_forecast_ledger_state(ledger.to_dict())
-            await coordinator._storage.async_save_energy_now()
-        except (AttributeError, TypeError, ValueError) as err:
-            _LOGGER.warning("backfilled ledger not persisted: %s", err)
-
-        _LOGGER.info(
-            "Service backfill_forecast_ledger: %d actual day(s) in history; "
-            "added d1=%s d0=%s; trust now d1=%s d0=%s",
-            report.get("actual_days", 0),
-            report.get("added", {}).get(1), report.get("added", {}).get(0),
-            report.get("trust", {}).get(1), report.get("trust", {}).get(0),
-        )
-        await coordinator.async_request_refresh()
-
-    try:
-        hass.services.async_register(
-            DOMAIN, "backfill_forecast_ledger",
-            async_backfill_forecast_ledger_service)
-        _LOGGER.debug("Registered service: %s.backfill_forecast_ledger", DOMAIN)
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.error("Failed to register backfill_forecast_ledger: %s", err)
 
     async def async_backfill_battery_nights_service(call) -> None:
         """(#815) Recover the battery's night history from statistics.
@@ -5025,7 +4975,7 @@ async def _async_register_services(
         _LOGGER.error("Failed to register remove_leftovers service: %s", err)
 
     # Check if services are already registered (prevents conflicts on reload)
-    services_already_registered = hass.services.has_service(DOMAIN, "sync_priorities_from_dashboard")
+    services_already_registered = hass.services.has_service(DOMAIN, "generate_dashboard")
     if services_already_registered:
         _LOGGER.debug(
             "Services already registered for domain '%s', skipping re-registration",
@@ -5457,116 +5407,6 @@ async def _async_register_services(
         _LOGGER.debug("Registered service: %s.generate_dashboard", DOMAIN)
     except Exception as err:
         _LOGGER.error("Failed to register generate_dashboard service: %s", err)
-
-    # Load management priority sync service
-    async def async_sync_priorities_from_dashboard_service(call) -> None:
-        """Sync device priorities from dashboard card order."""
-        import re
-
-        dashboard_storage_key = call.data.get("dashboard_storage_key", "lovelace.dashboard_test")
-        view_path = call.data.get("view_path", "peak-load-management")
-
-        # (#913) this handler reads coordinator._load_manager._devices below,
-        # so it genuinely needs the manager — ask with the true reason.
-        _require_load_manager(coordinator)
-
-        try:
-            # Load dashboard configuration
-            dashboard_file = os.path.join(hass.config.config_dir, ".storage", dashboard_storage_key)
-
-            def _read_dashboard():
-                if not os.path.exists(dashboard_file):
-                    return None
-                with open(dashboard_file, "r", encoding="utf-8") as f:
-                    return json.load(f)
-
-            dashboard_data = await hass.async_add_executor_job(_read_dashboard)
-            if dashboard_data is None:
-                _LOGGER.error("Dashboard file not found: %s", dashboard_file)
-                return
-
-            # Find the specified view
-            views = dashboard_data.get("data", {}).get("config", {}).get("views", [])
-            target_view = next((v for v in views if v.get("path") == view_path), None)
-
-            if not target_view:
-                _LOGGER.error("View with path '%s' not found in dashboard", view_path)
-                return
-
-            # Find the Device Priority Management section
-            sections = target_view.get("sections", [])
-            device_section = None
-            for section in sections:
-                cards = section.get("cards", [])
-                for card in cards:
-                    if isinstance(card, dict):
-                        title = card.get("title", "")
-                        if "Device Priority Management" in title:
-                            device_section = section
-                            break
-                if device_section:
-                    break
-
-            if not device_section:
-                _LOGGER.error("Device Priority Management section not found")
-                return
-
-            # Extract device IDs from card order
-            cards = device_section.get("cards", [])
-            device_updates = []
-
-            for index, card in enumerate(cards):
-                if not isinstance(card, dict):
-                    continue
-
-                # Skip title cards
-                card_type = card.get("type", "")
-                if "title" in card_type:
-                    continue
-
-                # Extract device_id from Jinja template
-                secondary_template = card.get("secondary", "")
-                match = re.search(r"'load_device_[^']+", secondary_template)
-
-                if match:
-                    device_id = match.group(0).strip("'")
-                    # Position starts at 1 (skip title card at index 0)
-                    priority = index  # Since we skip title cards, first device card becomes priority 1
-                    device_updates.append((device_id, priority))
-                    _LOGGER.debug("Found device %s at position %d", device_id, priority)
-
-            # Update priorities
-            updated_count = 0
-            for device_id, priority in device_updates:
-                if device_id in coordinator._load_manager._devices:
-                    await coordinator._load_manager.update_device_priority(device_id, priority)
-                    updated_count += 1
-                    _LOGGER.info("Updated %s priority to %d (from card position)", device_id, priority)
-                else:
-                    _LOGGER.warning("Device %s found in dashboard but not in load manager", device_id)
-
-            _LOGGER.info("Synced priorities for %d devices from dashboard card order", updated_count)
-
-        except Exception as e:
-            _LOGGER.error("Failed to sync priorities from dashboard: %s", e, exc_info=True)
-
-    # Register priority sync service
-    try:
-        hass.services.async_register(
-            DOMAIN,
-            "sync_priorities_from_dashboard",
-            async_sync_priorities_from_dashboard_service,
-            schema=vol.Schema({
-                vol.Optional("dashboard_storage_key", default="lovelace.dashboard_test"): cv.string,
-                vol.Optional("view_path", default="peak-load-management"): cv.string,
-            })
-        )
-        _LOGGER.debug("Registered service: %s.sync_priorities_from_dashboard", DOMAIN)
-    except Exception as err:
-        _LOGGER.error(
-            "Failed to register sync_priorities_from_dashboard service: %s",
-            err
-        )
 
     # ── set_device_control_mapping service ──
 
@@ -6468,11 +6308,9 @@ async def _async_register_phase_services(
     hass: HomeAssistant,
     coordinator: SEMCoordinator,
 ) -> None:
-    """Register services for new phases (surplus control, scheduling, etc.)."""
-    from datetime import datetime
-
+    """Register services for new phases (surplus control, etc.)."""
     # Skip if already registered
-    if hass.services.has_service(DOMAIN, "schedule_appliance"):
+    if hass.services.has_service(DOMAIN, "register_surplus_device"):
         return
 
     # Phase 0: Register/unregister surplus devices
@@ -6656,126 +6494,9 @@ async def _async_register_phase_services(
         supports_response=SupportsResponse.OPTIONAL,
     )
 
-    # Phase 4: Schedule appliance
-    async def async_schedule_appliance(call) -> None:
-        """Schedule an appliance to run before a deadline."""
-        device_id = call.data.get("device_id")
-        entity_id = call.data.get("entity_id")
-        name = call.data.get("name", device_id)
-        deadline_str = call.data.get("deadline")
-        runtime_minutes = call.data.get("estimated_runtime_minutes", 120)
-        energy_kwh = call.data.get("estimated_energy_kwh", 1.0)
-        rated_power = call.data.get("rated_power", 1000)
-        priority = call.data.get("priority", 7)
-
-        # (#1419) A security device is never a load SEM may switch — the same
-        # refusal as register_surplus_device and set_device_control_mapping.
-        from .features.load_device_discovery import is_security_entity
-        if is_security_entity(hass, entity_id, chosen=True):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="security_device_not_a_load",
-                translation_placeholders={"entity": str(entity_id)},
-            )
-
-        try:
-            deadline = datetime.fromisoformat(deadline_str)
-        except (ValueError, TypeError) as err:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_deadline_format",
-                translation_placeholders={"deadline": str(deadline_str)},
-            ) from err
-
-        # (#653) Normalise to LOCAL-naive. The scheduler compares deadlines
-        # against ``datetime.now()``, which is naive, and an HA template
-        # deadline — ``{{ today_at('18:00') }}``, the obvious way to write
-        # this in an automation — is timezone-AWARE. Comparing the two
-        # raises TypeError. That was harmless while nothing ticked the
-        # scheduler; now that the coordinator cycle does, it would raise
-        # every cycle and the run would never complete or release its
-        # allocation, silently reinstating the very bug #653 fixes.
-        # ``as_local`` first, so an explicit offset lands on the right wall
-        # clock instead of being truncated.
-        if deadline.tzinfo is not None:
-            deadline = dt_util.as_local(deadline).replace(tzinfo=None)
-
-        # Lazy-init appliance scheduler
-        if not hasattr(coordinator, '_appliance_scheduler'):
-            from .devices.appliance_scheduler import ApplianceScheduler
-            coordinator._appliance_scheduler = ApplianceScheduler(hass)
-
-        scheduler = coordinator._appliance_scheduler
-
-        # Register if not already known
-        if device_id not in scheduler._devices:
-            device = scheduler.register_appliance(
-                device_id=device_id,
-                name=name,
-                rated_power=rated_power,
-                entity_id=entity_id,
-                priority=priority,
-            )
-            # Also register with surplus controller
-            coordinator._surplus_controller.register_device(device)
-
-        scheduler.schedule_appliance(
-            device_id=device_id,
-            deadline=deadline,
-            estimated_runtime_minutes=runtime_minutes,
-            estimated_energy_kwh=energy_kwh,
-        )
-
-    hass.services.async_register(
-        DOMAIN,
-        "schedule_appliance",
-        async_schedule_appliance,
-        schema=vol.Schema({
-            vol.Required("device_id"): cv.string,
-            vol.Required("entity_id"): cv.string,
-            vol.Required("deadline"): cv.string,
-            vol.Optional("name"): cv.string,
-            vol.Optional("estimated_runtime_minutes", default=120): vol.Coerce(int),
-            vol.Optional("estimated_energy_kwh", default=1.0): vol.Coerce(float),
-            vol.Optional("rated_power", default=1000): vol.Coerce(float),
-            vol.Optional("priority", default=7): vol.All(int, vol.Range(min=1, max=10)),
-        }),
-    )
-
-    async def async_cancel_appliance_schedule(call) -> None:
-        """Cancel a pending appliance schedule (#653).
-
-        ``ApplianceScheduler.cancel_schedule`` existed from the start with
-        no way to reach it: no service, no button, no automation hook. The
-        only way to undo a mis-typed deadline was to restart HA (which drops
-        the in-memory scheduler entirely).
-        """
-        device_id = call.data.get("device_id")
-        scheduler = getattr(coordinator, "_appliance_scheduler", None)
-        # Raise only when the device is genuinely unknown. For a KNOWN
-        # device with no pending entry, ``cancel_schedule`` still clears the
-        # device's deadline and returns False — a real state change. Raising
-        # there would report a failure after having done the work, on
-        # exactly the path someone uses to unstick a device.
-        known = scheduler is not None and device_id in scheduler._devices
-        cancelled = scheduler.cancel_schedule(device_id) if scheduler else False
-        if not cancelled and not known:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="unknown_appliance_schedule",
-                translation_placeholders={"device_id": str(device_id)},
-            )
-
-    hass.services.async_register(
-        DOMAIN,
-        "cancel_appliance_schedule",
-        async_cancel_appliance_schedule,
-        schema=vol.Schema({vol.Required("device_id"): cv.string}),
-    )
-
     _LOGGER.debug(
         "Phase services registered: register_surplus_device, "
-        "schedule_appliance, cancel_appliance_schedule"
+        "unregister_surplus_device"
     )
 
     # #442: in-dashboard option writes. The Configuration tab card

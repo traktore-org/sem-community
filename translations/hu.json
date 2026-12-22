@@ -1859,9 +1859,6 @@
     "device_named_elsewhere": {
       "message": "A(z) „{device_id}” itt nem nevezhető el. A töltőt a saját beállításában lehet elnevezni; az akkumulátornak nincs neve."
     },
-    "invalid_deadline_format": {
-      "message": "Érvénytelen határidőformátum: „{deadline}”. Használjon ISO 8601 formátumot, például 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "A set_option egy 'options' szótárat igényel, amely a konfigurációs kulcsokat új értékekre képezi le."
     },
@@ -1870,9 +1867,6 @@
     },
     "set_option_no_entry": {
       "message": "Nem található SEM ConfigEntry — először telepítse a SEM-et a Beállítások → Eszközök és szolgáltatások menüpontban."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Nem található készülék-ütemezés ehhez: {device_id}. Ellenőrizze az eszközazonosítót, amelyet a schedule_appliance szolgáltatással használt."
     },
     "load_management_disabled": {
       "message": "A terheléskezelés ki van kapcsolva, így nincs frissítendő lekapcsolási lista. Kapcsolja be a SEM irányítópulton a Rendszer → Terheléskezelés alatt, majd próbálja újra."

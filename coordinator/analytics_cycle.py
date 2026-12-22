@@ -412,20 +412,6 @@ class AnalyticsCycleMixin:
                 # (#1114) a load above the battery reads the charger's gate
                 reclaim_w=reclaim_w,
             )
-            # (#653) Tick the appliance scheduler BEFORE allocation.
-            #
-            # ``schedule_appliance`` registers a ``ScheduleDevice`` with the
-            # surplus controller and the deadline force-start works, but the
-            # lifecycle half was never called from anywhere — so a dishwasher
-            # that finished at 15:00 stayed ``_started`` for the rest of the
-            # day. That is not merely a stale status: ``ScheduleDevice``
-            # refuses to deactivate while ``_started`` and ``adjust_power``
-            # keeps returning ``rated_power``, so the finished appliance held
-            # its full allocation against every lower-priority load until the
-            # next restart. Ticking here (before ``update``) means a run that
-            # completed this cycle has already released its claim by the time
-            # the controller allocates.
-            self._tick_appliance_scheduler()
             allocation = await self._surplus_controller.update(
                 true_surplus_w,
                 price_level=tariff_data.tariff_price_level,

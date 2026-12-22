@@ -630,7 +630,7 @@ Reads Home Assistant and derives numbers. No decision, no write.
 | `coordinator/forecast_tracker.py` | Forecast accuracy and the correction factor |
 | `coordinator/forecast_ledger.py` | The forecast record with a horizon, so day 2 can be judged (#778) |
 | `coordinator/analytics_cycle.py` | `AnalyticsCycleMixin`: the analytics phases of each cycle and the forecast-horizon records; moved out of `coordinator.py` (#1463) |
-| `coordinator/ledger_backfill.py` | Rebuilds the forecast record from HA statistics (#778) |
+| `coordinator/ledger_backfill.py` | Reads HA statistics for the battery-night backfill (#778, #815) |
 | `coordinator/install_modules.py` | What this install has: one answer, three states (#923) |
 | `coordinator/control_entity.py` | Is the entity SEM is about to command actually there? (#824) |
 | `coordinator/battery_controls.py` | Which battery mode and reserve controls an install has (#523, #1071) |
@@ -787,7 +787,6 @@ See *Compute intent → reconcile (load side)*.
 | `devices/setpoint_memo.py` | A unit's setpoint before SEM moved it, and the way back (#1081) |
 | `devices/tank_goal.py` | One goal object for a hot water tank (#1369) |
 | `devices/temperature.py` | One owner for which temperature a device reads (#1380) |
-| `devices/appliance_scheduler.py` | Deadline-based appliance runs |
 
 ### Storage, records and the user surface
 

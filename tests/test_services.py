@@ -1,5 +1,4 @@
 """Test EMS Solar Optimizer services."""
-import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch, mock_open
 
@@ -177,7 +176,6 @@ views:
 
         expected_services = [
             "generate_dashboard",
-            "sync_priorities_from_dashboard",
             "update_device_priorities",
             "update_device_config",
             "update_target_peak",
@@ -185,74 +183,6 @@ views:
 
         for service in expected_services:
             assert service in handlers, f"Service '{service}' was not registered"
-
-    @pytest.mark.asyncio
-    async def test_service_handler_valid_service(self, mock_hass, mock_coordinator):
-        """Test sync_priorities_from_dashboard handler with valid dashboard file."""
-        from custom_components.solar_energy_management import _async_register_services
-
-        mock_hass.services.has_service = MagicMock(return_value=False)
-        handlers = self._capture_service_handlers(mock_hass)
-
-        # Mock the load manager
-        mock_coordinator._load_manager = MagicMock()
-        mock_coordinator._load_manager._devices = {"load_device_washer": MagicMock()}
-        mock_coordinator._load_manager.update_device_priority = AsyncMock()
-
-        await _async_register_services(mock_hass, mock_coordinator)
-
-        handler = handlers["sync_priorities_from_dashboard"]
-
-        # Create a mock service call
-        mock_call = MagicMock()
-        mock_call.data = {"dashboard_storage_key": "lovelace.test", "view_path": "test"}
-
-        # Mock the file system to simulate dashboard file with proper structure
-        dashboard_content = json.dumps({
-            "data": {
-                "config": {
-                    "views": [{
-                        "path": "test",
-                        "sections": [{
-                            "cards": [{
-                                "title": "Device Priority Management",
-                                "type": "custom:mushroom-title-card"
-                            }, {
-                                "type": "custom:mushroom-entity-card",
-                                "secondary": "{{ states('load_device_washer') }}"
-                            }]
-                        }]
-                    }]
-                }
-            }
-        })
-
-        with patch("builtins.open", mock_open(read_data=dashboard_content)):
-            with patch("os.path.exists", return_value=True):
-                await handler(mock_call)
-
-        mock_coordinator._load_manager.update_device_priority.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_service_handler_invalid_service(self, mock_hass, mock_coordinator):
-        """Test sync_priorities_from_dashboard handles missing dashboard file gracefully."""
-        from custom_components.solar_energy_management import _async_register_services
-
-        mock_hass.services.has_service = MagicMock(return_value=False)
-        handlers = self._capture_service_handlers(mock_hass)
-
-        mock_coordinator._load_manager = MagicMock()
-
-        await _async_register_services(mock_hass, mock_coordinator)
-
-        handler = handlers["sync_priorities_from_dashboard"]
-
-        mock_call = MagicMock()
-        mock_call.data = {"dashboard_storage_key": "lovelace.nonexistent", "view_path": "missing"}
-
-        # File doesn't exist — should handle gracefully without exception
-        with patch("os.path.exists", return_value=False):
-            await handler(mock_call)
 
     @pytest.mark.asyncio
     async def test_dashboard_config_file_paths(self, mock_coordinator):

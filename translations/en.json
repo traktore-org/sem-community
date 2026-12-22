@@ -1859,12 +1859,6 @@
     "device_named_elsewhere": {
       "message": "\"{device_id}\" cannot be named here. A charger is named in its own setup; the battery has no name to set."
     },
-    "unknown_appliance_schedule": {
-      "message": "No appliance schedule found for {device_id}. Check the device ID you used with the schedule_appliance service."
-    },
-    "invalid_deadline_format": {
-      "message": "Invalid deadline format: “{deadline}”. Use ISO 8601 format, for example 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option requires an 'options' dict mapping config keys to new values."
     },
