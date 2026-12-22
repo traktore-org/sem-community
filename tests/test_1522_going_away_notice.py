@@ -214,7 +214,7 @@ async def test_a_sensor_used_in_an_automation_raises_the_repair_and_names_it(has
     assert issue.translation_placeholders == {
         "version": "2.5.0", "uses": f"- {entity_id} (automation)"}
     assert issue.learn_more_url.endswith(
-        "docs/TROUBLESHOOTING.md#a-sensor-you-use-will-be-removed")
+        "docs/TROUBLESHOOTING.md#sem-tells-you-before-it-removes-something-you-use")
 
 
 @pytest.mark.asyncio

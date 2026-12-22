@@ -134,8 +134,8 @@ def test_no_label_module_or_counter_list_names_one():
 def test_the_troubleshooting_page_lists_every_removed_sensor():
     """So a user can look up a sensor that is gone from an automation."""
     text = (ROOT / "docs" / "TROUBLESHOOTING.md").read_text(encoding="utf-8")
-    start = text.index("### A sensor you use will be removed")
-    section = text[start:text.index("\n### ", start + 5)]
+    start = text.index("### SEM tells you before it removes something you use")
+    section = text[start:text.index("\n## ", start + 5)]
     assert not [key for key in REMOVED if f"`sensor.sem_{key}`" not in section]
 
 

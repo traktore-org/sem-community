@@ -254,7 +254,7 @@ async def test_a_feature_switched_on_raises_the_repair_by_its_name(hass, key):
     assert issue.translation_placeholders == {"version": "2.5.0", "uses": f"- {name}"}
     assert key not in issue.translation_placeholders["uses"]       # no code name
     assert issue.learn_more_url.endswith(
-        "docs/TROUBLESHOOTING.md#a-feature-you-use-will-be-removed")
+        "docs/TROUBLESHOOTING.md#sem-tells-you-before-it-removes-something-you-use")
     assert _issue(hass, SENSORS) is None and _issue(hass, ACTIONS) is None
 
 
@@ -396,7 +396,7 @@ async def test_an_automation_calling_a_listed_action_raises_the_repair(hass, for
     assert issue.translation_placeholders == {
         "version": "2.5.0", "uses": f"- {name} (automation)"}
     assert issue.learn_more_url.endswith(
-        "docs/TROUBLESHOOTING.md#an-action-you-use-will-be-removed")
+        "docs/TROUBLESHOOTING.md#sem-tells-you-before-it-removes-something-you-use")
     assert _issue(hass, SENSORS) is None and _issue(hass, FEATURES) is None
 
 
@@ -683,13 +683,57 @@ def test_the_english_texts_use_plain_words():
         assert "deprecat" not in json.dumps(english[key]).lower()
 
 
-def test_the_docs_say_what_to_do_for_each_and_name_no_action():
+#: the four actions this release removed
+REMOVED_ACTIONS = ("schedule_appliance", "cancel_appliance_schedule",
+                   "sync_priorities_from_dashboard", "backfill_forecast_ledger")
+
+
+def _removal_section() -> str:
     text = _read("docs/TROUBLESHOOTING.md")
-    feature = text.split("### A feature you use will be removed", 1)[1].split("\n### ", 1)[0]
-    action = text.split("### An action you use will be removed", 1)[1].split("\n## ", 1)[0]
+    return text.split(
+        "### SEM tells you before it removes something you use", 1)[1].split(
+        "\n## ", 1)[0]
+
+
+def test_the_docs_have_one_section_that_says_what_to_do():
+    """One section for the three notices. Nothing is announced now, and
+    what went in this release is listed with what to use instead."""
+    text = _read("docs/TROUBLESHOOTING.md")
+    section = _removal_section()
+    assert "\n### " not in section
+    for gone in ("### A sensor you use will be removed",
+                 "### A feature you use will be removed",
+                 "### An action you use will be removed"):
+        assert gone not in text, gone
+    assert "Nothing is announced at the moment." in section
+    assert "GitHub" in section
+    assert "deprecat" not in section.lower()
+    # every feature that will go is named there; none stands in the table now
     for item in _real(KIND_FEATURE):
-        assert f"**{item.name.split(' (')[0]}**" in feature, item.key
-    assert "GitHub" in feature and "GitHub" in action
-    assert "deprecat" not in (feature + action).lower()
-    for key in (FEATURES, ACTIONS):
+        assert f"**{item.name.split(' (')[0]}**" in section, item.key
+    for key in (SENSORS, FEATURES, ACTIONS):
         assert f"`{key}`" in text, key
+
+
+def test_the_docs_list_what_this_release_removed():
+    section = _removal_section()
+    for feature in ("Battery charge pacing", "VPP dispatch",
+                    "Curtailment probe", "Hints", "Fixed per month"):
+        assert f"| {feature}" in section or f"**{feature}**" in section, feature
+    for action in REMOVED_ACTIONS:
+        assert f"`{action}`" in section, action
+    assert section.count("`sensor.sem_") == 21
+    assert "| Use instead |" in section
+
+
+def test_a_repair_of_an_older_version_still_finds_its_place():
+    """A Repair raised by the version that announced the removals links to
+    one of the three old anchors. The page keeps them, on the one section."""
+    text = _read("docs/TROUBLESHOOTING.md")
+    head = text.split(
+        "### SEM tells you before it removes something you use", 1)[0]
+    last_lines = head.rstrip().splitlines()[-3:]
+    assert last_lines == [
+        '<a id="a-sensor-you-use-will-be-removed"></a>',
+        '<a id="a-feature-you-use-will-be-removed"></a>',
+        '<a id="an-action-you-use-will-be-removed"></a>']

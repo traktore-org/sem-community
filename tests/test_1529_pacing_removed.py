@@ -145,8 +145,12 @@ def test_the_docs_say_it_is_removed_and_describe_it_nowhere():
     assert ("Battery charge pacing was removed; an inverter's own charge "
             "limit can do this") in limits
     for name in ("USER_GUIDE.md", "SETUP_GUIDE.md", "QUICK_START.md",
-                 "TROUBLESHOOTING.md", "DASHBOARD_GUIDE.md", "README.md"):
+                 "DASHBOARD_GUIDE.md", "README.md"):
         assert "pacing" not in _read(f"docs/{name}").lower(), name
+    # the troubleshooting page names it once: in the list of what was removed
+    named = [line for line in _read("docs/TROUBLESHOOTING.md").splitlines()
+             if "pacing" in line.lower()]
+    assert len(named) == 1 and named[0].startswith("| Battery charge pacing |")
     assert "charge_pacing.py" not in _read("docs/ARCHITECTURE.md")
 
 

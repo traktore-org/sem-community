@@ -256,6 +256,8 @@ _ENTITY_ID_RE = re.compile(
     r"\b(?:sensor|binary_sensor|number|switch|select|button|input_\w+|climate|"
     r"water_heater|light|cover)\.[a-z0-9_]+")
 
+_GOING_AWAY_ANCHOR = "sem-tells-you-before-it-removes-something-you-use"
+
 #: docs-side repair key → TROUBLESHOOTING.md anchor. Pinned by
 #: tests/test_831_repair_next_step.py — every anchor must resolve to a real
 #: heading, the #219 lesson shape.
@@ -348,12 +350,13 @@ _DOCS_ANCHORS = {
     "old_found_loads_removed": "sem-no-longer-uses-old-automatically-found-devices",
     # (#1419) A device SEM knew is a security device and left alone now.
     "security_devices_not_used": "sem-leaves-security-devices-alone",
-    # (#1522) a sensor the home uses goes in the next release
-    "sensors_going_away": "a-sensor-you-use-will-be-removed",
-    "sensors_going_away_more": "a-sensor-you-use-will-be-removed",
-    # (#1529) the same for a feature that is switched on, and for an action
-    "features_going_away": "a-feature-you-use-will-be-removed",
-    "actions_going_away": "an-action-you-use-will-be-removed",
+    # (#1522, #1529) a sensor, a feature or an action the home uses goes in
+    # the next release: one section for the three. The page keeps the three
+    # older anchors, which a Repair raised by an older version links to.
+    "sensors_going_away": _GOING_AWAY_ANCHOR,
+    "sensors_going_away_more": _GOING_AWAY_ANCHOR,
+    "features_going_away": _GOING_AWAY_ANCHOR,
+    "actions_going_away": _GOING_AWAY_ANCHOR,
     # (#1529) the removed charge pacing's cap could not be put back
     "battery_charge_limit_not_put_back":
         "the-batterys-charge-limit-was-not-put-back",

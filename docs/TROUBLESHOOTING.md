@@ -132,15 +132,35 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 **Fix:** SEM removed its own old files. Your history and old dashboard are still there. To delete them too, run **Remove leftovers** (`Developer tools › Actions`). Otherwise ignore the Repair.
 
-### A sensor you use will be removed
+<a id="a-sensor-you-use-will-be-removed"></a>
+<a id="a-feature-you-use-will-be-removed"></a>
+<a id="an-action-you-use-will-be-removed"></a>
 
-**Cause:** SEM removes sensors that nothing in SEM reads. You still use one in an automation, a script, a dashboard, a helper or the Energy dashboard. The Repair lists each sensor and where it is used, one release before the sensor goes.
+### SEM tells you before it removes something you use
 
-**Fix:** Change each place to another sensor. The Repair goes away when nothing uses the listed sensors any more. If you still need a sensor, tell us in an issue on GitHub before that release.
+SEM removes sensors, features and actions that nothing in SEM uses. One release before, a Repair lists each one you still use and where. Nothing is announced at the moment.
+
+**Fix:** When a Repair comes, change each place it lists: use another sensor, switch the feature off, or take the action call out. The Repair goes away when nothing uses the listed things any more. If you still need one, tell us in an issue on GitHub before that release.
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
-**Already removed:** these 21 sensors are gone. No SEM screen used them. An automation, a script or a dashboard of yours that read one must change. For what the grid cost and earned, use the Energy dashboard of Home Assistant.
+**Removed in 2.5.** An automation, a script or a dashboard of yours that used one of these must change.
+
+| Feature | Use instead |
+|---|---|
+| Battery charge pacing | The charge limit on your inverter. SEM puts back the limit it had set. |
+| VPP dispatch (grid events from an aggregator) | An automation that sets the battery mode and the charge mode when an event starts and ends. |
+| Curtailment probe | Nothing. |
+| Hints | Nothing. |
+| Feed-in fee **Fixed per month** | Nothing. SEM counted it nowhere. |
+
+| Action | Use instead |
+|---|---|
+| `schedule_appliance`, `cancel_appliance_schedule` | An automation that starts the appliance when `binary_sensor.sem_surplus_available` is on, or at a set time. |
+| `sync_priorities_from_dashboard` | Drag the devices into order on the **Devices** screen, or call `update_device_priorities`. |
+| `backfill_forecast_ledger` | Nothing. SEM learns from the days it sees. |
+
+These 21 sensors are gone too. No SEM screen used them. For what the grid cost and earned, use the Energy dashboard of Home Assistant.
 
 | Sensor | Entity |
 |---|---|
@@ -165,23 +185,6 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 | Battery Session Cost | `sensor.sem_battery_session_cost` |
 | Battery Session Savings | `sensor.sem_battery_session_savings` |
 | Battery Session Duration | `sensor.sem_battery_session_duration` |
-
-### A feature you use will be removed
-
-**Cause:** SEM will remove some features that are off by default. One of them is switched on here. The Repair lists each one, one release before it goes.
-
-**Fix:** Switch the feature off. The Repair goes away soon after. If you still need the feature, tell us in an issue on GitHub before that release.
-
-| Feature | Where you switch it off |
-|---|---|
-
-### An action you use will be removed
-
-**Cause:** SEM will remove actions that nothing in SEM calls. An automation, a script or a dashboard of yours still calls one. The Repair lists each action and where it is called, one release before the action goes.
-
-**Fix:** Take the call out of each place. The Repair goes away when nothing calls the listed actions any more. If you still need an action, tell us in an issue on GitHub before that release.
-
-SEM does not see an automation Home Assistant has not loaded. Check those by hand.
 
 ## Values look wrong
 
@@ -523,9 +526,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `unseen_power_row` | SEM does not see all solar or battery power. See [SEM does not see all your solar or battery power](#sem-does-not-see-all-your-solar-or-battery-power). |
 | `previous_install_leftovers` | Files from an older install were found. Ignore, or run **Remove leftovers**. See [Files from a previous SEM install](#files-from-a-previous-sem-install). |
 | `classic_dashboard_kept` | The old dashboard was changed, so SEM kept it. Delete it from this Repair, or keep it. |
-| `sensors_going_away`, `sensors_going_away_more` | A sensor you use will be removed in the release the Repair names. Use another sensor. See [A sensor you use will be removed](#a-sensor-you-use-will-be-removed). |
-| `features_going_away` | A feature that is switched on here will be removed in the release the Repair names. Switch it off. See [A feature you use will be removed](#a-feature-you-use-will-be-removed). |
-| `actions_going_away` | An action you call will be removed in the release the Repair names. Take the call out. See [An action you use will be removed](#an-action-you-use-will-be-removed). |
+| `sensors_going_away`, `sensors_going_away_more`, `features_going_away`, `actions_going_away` | A sensor, a feature or an action you use will be removed in the release the Repair names. Change each place it lists. See [SEM tells you before it removes something you use](#sem-tells-you-before-it-removes-something-you-use). |
 
 **Grid**
 
@@ -545,6 +546,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `battery_hold_would_charge` | Holding the battery would charge it from the grid. See [Holding the battery would charge it from the grid](#holding-the-battery-would-charge-it-from-the-grid). |
 | `battery_platform_pinned_generic` | The battery platform is Generic on a brand install. See [The battery platform is pinned to generic](#the-battery-platform-is-pinned-to-generic). |
 | `soc_zones_out_of_order` | The battery zones do not rise. See [Your battery SOC zones are out of order](#your-battery-soc-zones-are-out-of-order). |
+| `battery_charge_limit_not_put_back`, `battery_charge_limit_not_put_back_unread` | SEM could not put back a charge limit it had lowered. Set the entity by hand. See [The battery's charge limit was not put back](#the-batterys-charge-limit-was-not-put-back). |
 | `battery_control_write_not_taken` | The device does not take a value SEM wrote. See [A battery control write is not taken](#a-battery-control-write-is-not-taken). |
 | `battery_force_discharge_unsupported` | The inverter refuses the power setpoint. See [The inverter refuses forced discharge](#the-inverter-refuses-forced-discharge). |
 | `battery_force_discharge_entity_unstable` | The power setpoint keeps going unavailable. See [The battery power setpoint keeps going unavailable](#the-battery-power-setpoint-keeps-going-unavailable). |
