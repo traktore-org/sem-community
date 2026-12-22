@@ -205,7 +205,7 @@ def _load(**kw):
         top_up_policy="cheap_hours", rated_power=800.0,
         min_power_threshold=800.0, daily_max_runtime_reached=False,
         stop_condition_met=False, daily_targets_met=False,
-        is_deadline_approaching=False, _sem_owned=False,
+        _sem_owned=False,
         get_current_consumption=lambda: 0.0,
     )
     base.update(kw)
@@ -445,7 +445,6 @@ class TestStage3IntentConsultsTheVerdict:
             daily_targets_met=not deficit,
             battery_eligible_overnight=tier2,
             top_up_policy="cheap_hours",
-            is_deadline_approaching=False,
             _batt_overnight_forced=active and tier2,
             _offpeak_forced=False,
             get_current_consumption=lambda: 1000.0 if active else 0.0,

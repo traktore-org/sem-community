@@ -1666,15 +1666,6 @@ def _compute_load_intent_core(
         return LoadIntent(True, _heater_claim(device, active, held), OVERRIDE_SOURCE,
                           "run now — set by you", RC.LOAD_OVERRIDE_RUN)
 
-    # 3b. A ScheduleDevice past its deadline is a hard commitment — force it on
-    #     regardless of surplus or peak posture (matches the old deadline pass,
-    #     which was deliberately not peak-gated). ruflo B1. (#1048/#1335) A
-    #     phase over its limit outranks it: a deadline beats the peak, not a fuse.
-    if (getattr(device, "is_deadline_approaching", False) is True and not active
-            and not _phase_held(device)):
-        _rated = _num(getattr(device, "rated_power", 0.0))
-        return LoadIntent(True, _rated, "solar", "deadline force", RC.LOAD_DEADLINE)
-
     # 3f. (#1323) A shortfall: the load steps DOWN. Only a load that can
     #     (``step_down_ready`` — the user switched it on, and its comfort
     #     band reads inside its range, so "too cold" below still leads), and
@@ -2078,7 +2069,7 @@ async def _activate_owned(device: "ControllableDevice", watts: float,
     Ownership follows from SEM having actuated the device, so it belongs next to
     the actuation, not in each activation pass. Pre-fix it was recorded at the
     call site and four of the five passes forgot it (Tier-2 overnight battery,
-    cheap-hours grid, ScheduleDevice deadline) — no ``activate()`` implementation
+    cheap-hours grid, the old deadline pass) — no ``activate()`` implementation
     sets ``_sem_owned`` either, so those loads ran with ownership False while SEM
     was driving them. The mode→Off release (:func:`compute_load_intent` and the
     force-expiry pass) is gated on exactly that flag, so setting Mode → Off left
@@ -3077,13 +3068,12 @@ class SurplusController:
     @staticmethod
     def _sun_run(device, intent: "LoadIntent") -> bool:
         """(#1335) A run the deficit stop may end: SURPLUS mode, on the sun
-        (or the Tier-1 assist), not the comfort floor or a deadline."""
+        (or the Tier-1 assist), not the comfort floor."""
         return (device.control_mode == DeviceControlMode.SURPLUS
                 and intent.on
                 and intent.source in ("solar", "tier1_battery")
                 and intent.code not in (RC.LOAD_COMFORT_FLOOR,
-                                        RC.LOAD_COMFORT_FLOOR_AWAY,
-                                        RC.LOAD_DEADLINE)
+                                        RC.LOAD_COMFORT_FLOOR_AWAY)
                 and getattr(device, "runs_without_surplus", False) is not True)
 
     def _walk_debit(self, device, intent: "LoadIntent", *, remaining: float,

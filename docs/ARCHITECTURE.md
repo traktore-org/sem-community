@@ -851,9 +851,8 @@ The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-
 ControllableDevice (abstract base)
 ├── SwitchDevice           — on/off (hot water, smart plugs)
 ├── CurrentControlDevice   — variable current (EV chargers)
-├── SetpointDevice         — numerical target (heat pump temp boost)
-│   └── HeatPumpController — SG-Ready 4-state control
-└── ScheduleDevice         — deadline-based (appliances)
+└── SetpointDevice         — numerical target (heat pump temp boost)
+    └── HeatPumpController — SG-Ready 4-state control
 ```
 
 ---

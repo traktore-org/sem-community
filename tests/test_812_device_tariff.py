@@ -88,7 +88,6 @@ def _load(device_id="pump", min_power=731, *, rate=None, entity=None,
     d.daily_targets_met = False
     d.daily_max_runtime_reached = False
     d.stop_condition_met = False
-    d.is_deadline_approaching = False
     d.start_reserve_w = 0.0
     d.comfort_state = ""
     d.__class__ = MagicMock

@@ -53,7 +53,6 @@ def _intent_dev(**kw):
     d.daily_max_runtime_reached = kw.get("max_reached", False)
     d.daily_targets_met = kw.get("targets_met", False)
     d.stop_condition_met = False
-    d.is_deadline_approaching = False
     d.has_runtime_deficit = kw.get("deficit", False)
     d.battery_eligible_overnight = kw.get("overnight", False)
     d.top_up_policy = kw.get("top_up_policy", "solar_only")

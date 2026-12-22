@@ -68,7 +68,9 @@ OLD_NAMES = re.compile(
     r"|parse_export_limited"
     r"|hint_msg_|sem_hints|HintEngine|HintFacts|notify_hint|_hints_state"
     r"|next_(misc|row)_hints|config_help_hints"
-    r"|appliance_schedul|ApplianceSchedul|unknown_appliance_schedule", re.IGNORECASE)
+    r"|appliance_schedul|ApplianceSchedul|unknown_appliance_schedule"
+    r"|ScheduleDevice|is_deadline_approaching|must_start_by|LOAD_DEADLINE"
+    r"|estimated_energy_kwh|why_(reason|short)_deadline", re.IGNORECASE)
 #: comments that tell an old story may keep a name; code may not
 _STORY = re.compile(r"^\s*(#|//|\*|/\*)")
 
@@ -226,6 +228,70 @@ def test_the_arbitrage_advice_stays_because_the_sale_reads_it():
     for key in ("battery_arbitrage_min_export_price", "battery_arbitrage_reserve_soc",
                 "battery_arbitrage_max_export_w", "battery_grid_arbitrage_enabled"):
         assert f'"{key}"' in scheduler, key
+
+
+# ── the device kind only the appliance scheduler made ────────────────────
+
+def test_the_schedule_device_is_gone_and_no_kind_names_it():
+    from custom_components.solar_energy_management import devices
+    from custom_components.solar_energy_management.coordinator import reason_codes
+    from custom_components.solar_energy_management.devices import base
+    assert not hasattr(base, "ScheduleDevice") and not hasattr(devices, "ScheduleDevice")
+    assert "ScheduleDevice" not in devices.__all__
+    assert {kind.value for kind in base.DeviceType} == {
+        "switch", "current_control", "setpoint", "climate"}
+    assert "scheduled" not in {state.value for state in base.DeviceState}
+    assert not hasattr(reason_codes, "LOAD_DEADLINE")
+    assert "deadline" not in {
+        value for name, value in vars(reason_codes).items()
+        if name.startswith("LOAD_") and isinstance(value, str)}
+
+
+def test_nothing_can_create_a_schedule_device():
+    """The action takes two kinds; every other path builds from a spec or
+    from the control entity, and neither knows a third kind."""
+    setup = _read("__init__.py")
+    assert re.search(
+        r'vol\.Optional\("device_type", default="switch"\): vol\.In\(\s*'
+        r'\["switch", "climate"\]\s*\)', setup)
+    kinds = yaml.safe_load(_read("services.yaml"))["register_surplus_device"][
+        "fields"]["device_type"]["selector"]["select"]["options"]
+    assert kinds == ["switch", "climate"]
+    registry = _read("features/device_registry.py")
+    assert registry.count("surplus_device_from_spec(self.hass, device_id, ") == 2
+    assert "device_class_for_control(entity)(" in registry
+    assert "data.device_type = 'climate'" in _read(
+        "dashboard/card/src/util/next-devices.js")
+    for path, text in _sources().items():
+        assert "device_type = 'schedule'" not in text, path
+        assert '"device_type": "schedule"' not in text, path
+
+
+@pytest.mark.parametrize("entity, kind", [
+    ("switch.dishwasher", "SwitchDevice"),
+    ("input_boolean.washer", "SwitchDevice"),
+    ("number.heater_power", "PowerSetpointDevice"),
+])
+def test_an_old_stored_spec_of_that_kind_loads_as_a_plain_device(entity, kind):
+    """As any kind the factory does not know always has: by its control
+    entity. No error, and no deadline."""
+    from unittest.mock import MagicMock
+
+    from custom_components.solar_energy_management.devices.base import (
+        surplus_device_from_spec,
+    )
+    spec = {"device_id": "dw", "name": "Dishwasher", "entity_id": entity,
+            "rated_power": 1800, "priority": 7, "control_mode": "surplus",
+            "device_type": "schedule", "deadline": "2026-03-19T18:00:00",
+            "estimated_runtime_minutes": 120, "estimated_energy_kwh": 1.5}
+    device = surplus_device_from_spec(MagicMock(), "dw", spec)
+    assert type(device).__name__ == kind
+    assert device.device_id == "dw" and device.entity_id == entity
+    assert device.priority == 7
+    assert not hasattr(device, "deadline")
+    assert not hasattr(device, "is_deadline_approaching")
+    plain = surplus_device_from_spec(MagicMock(), "dw", {**spec, "device_type": "switch"})
+    assert type(plain) is type(device)
 
 
 # ── an older home ────────────────────────────────────────────────────────
