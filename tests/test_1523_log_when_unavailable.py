@@ -10,6 +10,7 @@ the failure was raised, since it has no traceback.
 """
 from __future__ import annotations
 
+import ast
 import logging
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -41,14 +42,30 @@ def test_the_place_of_a_failure_is_named():
     assert coordinator_module.failure_site(ValueError("never raised")) == "no traceback"
 
 
+def _logger_calls(statements, levels) -> list:
+    """``_LOGGER.<level>(…)`` statements directly in ``statements``."""
+    return [s.value.func.attr for s in statements
+            if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+            and isinstance(s.value.func, ast.Attribute)
+            and isinstance(s.value.func.value, ast.Name)
+            and s.value.func.value.id == "_LOGGER"
+            and s.value.func.attr in levels]
+
+
 def test_the_update_cycle_has_no_error_line_of_its_own():
-    source = Path(coordinator_module.__file__).read_text(encoding="utf-8")
-    assert "Error updating SEM data" not in source
-    start = source.index("    async def _async_update_data(self)")
-    body = source[start:source.index("\n    def ", start)]
-    tail = body[body.rindex("        except Exception as e:"):]
-    assert "raise UpdateFailed(" in tail
-    assert "_LOGGER.error(" not in tail
+    """The handler that raises ``UpdateFailed`` writes no error, warning or
+    exception line on its way: Home Assistant writes the one line."""
+    tree = ast.parse(Path(coordinator_module.__file__).read_text(encoding="utf-8"))
+    update = next(n for n in ast.walk(tree)
+                  if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_update_data")
+    handlers = [h for n in ast.walk(update) if isinstance(n, ast.Try)
+                for h in n.handlers
+                if any(isinstance(s, ast.Raise) and isinstance(s.exc, ast.Call)
+                       and getattr(s.exc.func, "id", "") == "UpdateFailed"
+                       for s in h.body)]
+    assert len(handlers) == 1
+    assert not _logger_calls(handlers[0].body, ("error", "warning", "exception"))
 
 
 @pytest.mark.asyncio
@@ -113,9 +130,22 @@ def test_a_failed_setup_is_loud_once_and_quiet_on_a_retry(caplog):
 
 
 def test_the_three_setup_failures_use_that_log():
-    source = Path(sem.__file__).read_text(encoding="utf-8")
-    start = source.index("async def async_setup_entry(")
-    setup = source[start:source.index("\ndef _schedule_post_startup_tasks", start)]
-    assert setup.count("_note_setup_failure(") == 3
-    assert setup.count("raise ConfigEntryNotReady(") == 3
-    assert "_note_setup_ok(entry.entry_id)" in setup
+    tree = ast.parse(Path(sem.__file__).read_text(encoding="utf-8"))
+    setup = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)
+                 and n.name == "async_setup_entry")
+
+    def _named(node, name):
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == name)
+
+    not_ready = [h for n in ast.walk(setup) if isinstance(n, ast.Try)
+                 for h in n.handlers
+                 if any(isinstance(s, ast.Raise) and _named(s.exc, "ConfigEntryNotReady")
+                        for s in h.body)]
+    assert len(not_ready) == 3
+    for handler in not_ready:
+        said = [s for s in handler.body if isinstance(s, ast.Expr)
+                and _named(s.value, "_note_setup_failure")]
+        assert len(said) == 1, handler.lineno
+        assert not _logger_calls(handler.body, ("error", "exception"))
+    assert sum(_named(n, "_note_setup_ok") for n in ast.walk(setup)) == 1

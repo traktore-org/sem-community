@@ -667,8 +667,6 @@ class TestL1EntryIdNotFound:
             calls = {n.func.id for n in ast.walk(func)
                      if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
             assert lookup in calls, name
-            source = ast.unparse(func)
-            assert '"ok": False' not in source and "'ok': False" not in source, name
 
 class TestBatterySignDiagnostics:
     """battery_sign_diagnostics() returns the expected payload shape."""

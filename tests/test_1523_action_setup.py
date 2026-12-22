@@ -84,14 +84,19 @@ def test_the_entry_setup_registers_no_action():
 
 def test_the_unload_removes_no_action():
     assert not _service_calls(_function("async_unload_entry"), "async_remove")
-    assert "services.async_remove(" not in SOURCE
+    assert not _service_calls(ast.parse(SOURCE), "async_remove")
 
 
 def test_no_handler_holds_a_coordinator():
     """Neither block takes a coordinator, and none asks "already there?"."""
     for name in ("_async_register_services", "_async_register_phase_services"):
-        assert [a.arg for a in _function(name).args.args] == ["hass"], name
-    assert "has_service(DOMAIN" not in SOURCE
+        func = _function(name)
+        assert [a.arg for a in func.args.args] == ["hass"], name
+        assert not _service_calls(func, "has_service"), name
+    setup = _function("async_setup")
+    called = [n.func.id for n in ast.walk(setup)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    assert called == ["_async_register_services", "_async_register_phase_services"]
 
 
 @pytest.mark.asyncio

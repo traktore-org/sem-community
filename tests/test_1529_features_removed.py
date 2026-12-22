@@ -210,10 +210,13 @@ def test_what_the_removed_actions_shared_with_others_stays():
     assert callable(night_backfill.run_backfill)
     setup = _read("__init__.py")
     # (#1523) once, in async_setup: no "already registered" check is left
-    # (tests/test_1523_action_setup.py)
-    assert "await _async_register_services(hass)" in setup
-    assert "await _async_register_phase_services(hass)" in setup
-    assert "has_service(DOMAIN" not in setup
+    # (tests/test_1523_action_setup.py holds the rest)
+    import ast
+    once = next(n for n in ast.parse(setup).body
+                if isinstance(n, ast.AsyncFunctionDef) and n.name == "async_setup")
+    assert [n.func.id for n in ast.walk(once)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)] == [
+        "_async_register_services", "_async_register_phase_services"]
     described = yaml.safe_load(_read("services.yaml"))
     assert "backfill_battery_nights" in described
 

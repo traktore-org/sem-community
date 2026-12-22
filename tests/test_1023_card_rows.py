@@ -432,9 +432,23 @@ def test_the_service_is_described_and_stays_over_an_unload():
     fields = set(described["set_charger_departure"]["fields"])
     assert fields == {"charger_id", "by_weekday", "one_block", "late_charge_min"}
     # (#1523) registered once, in async_setup; the unload removes no action
-    source = (ROOT / "__init__.py").read_text(encoding="utf-8")
-    assert 'DOMAIN, "set_charger_departure", async_set_charger_departure' in source
-    assert "services.async_remove(" not in source
+    import ast
+    tree = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)}
+
+    def _service_calls(func, attr):
+        return [n for n in ast.walk(func)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == attr
+                and isinstance(n.func.value, ast.Attribute)
+                and n.func.value.attr == "services"]
+
+    registered = [c.args[1].value
+                  for c in _service_calls(funcs["_async_register_services"],
+                                          "async_register")
+                  if len(c.args) > 1 and isinstance(c.args[1], ast.Constant)]
+    assert "set_charger_departure" in registered
+    assert not _service_calls(funcs["async_unload_entry"], "async_remove")
 
 
 def test_the_refusals_are_translated():
