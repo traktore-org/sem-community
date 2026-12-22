@@ -735,6 +735,8 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
             DEFAULT_SYSTEM_SIZE_KWP,
             DEFAULT_EV_MIN_CURRENT,
             DEFAULT_BATTERY_CAPACITY_KWH,
+            DEFAULT_EV_ENABLE_DELAY_SEC,
+            DEFAULT_EV_DISABLE_DELAY_SEC,
         )
 
         defaults = {
@@ -763,8 +765,10 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
             "legionella_interval_hours": 72,
             "system_size_kwp": DEFAULT_SYSTEM_SIZE_KWP,
             "ev_minimum_current": DEFAULT_EV_MIN_CURRENT,
-            "ev_enable_delay_seconds": 60,
-            "ev_disable_delay_seconds": 300,
+            "ev_enable_delay_seconds": DEFAULT_EV_ENABLE_DELAY_SEC,
+            # (#1528) 180, the value the charging decision uses when the
+            # setting was never saved; this entity showed 300.
+            "ev_disable_delay_seconds": DEFAULT_EV_DISABLE_DELAY_SEC,
             "ev_phases": 3,
             "ev_kwh_per_100km": 18,
             "electricity_import_rate": DEFAULT_ELECTRICITY_IMPORT_RATE,

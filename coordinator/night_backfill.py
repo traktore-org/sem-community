@@ -47,6 +47,13 @@ MAX_NIGHT_CYCLES: float = 2.0
 RESERVE_EPS: float = 1.0
 
 
+#: (#1528) The night a rebuilt record covers: 21:00 to 06:00. These were
+#: read from the config under two keys that nothing ever wrote; they are
+#: the constants they always were.
+NIGHT_START_HOUR = 21
+NIGHT_END_HOUR = 6
+
+
 def _window(day: datetime.date, start_h: int, end_h: int):
     """The night that STARTS on ``day``.
 
@@ -319,8 +326,8 @@ async def run_backfill(hass, tracker, config, *, days: int = 365) -> dict:
     recovered = nights_from_statistics(
         discharge,
         series.get(soc_id) if soc_id else None,
-        night_start_hour=int(config.get("night_start_hour", 21) or 21),
-        night_end_hour=int(config.get("night_end_hour", 6) or 6),
+        night_start_hour=NIGHT_START_HOUR,
+        night_end_hour=NIGHT_END_HOUR,
         reserve_soc=config.get("battery_reserve_soc"),
         capacity_kwh=config.get("battery_capacity_kwh"),
         known_dates={r.get("date") for r in existing if r.get("date")},

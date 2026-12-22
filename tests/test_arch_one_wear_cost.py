@@ -23,12 +23,15 @@ def test_wear_per_stored_kwh_is_two_half_cycles():
 
 
 def test_an_old_per_kwh_setting_is_carried_over():
-    cfg = SchedulerConfig.from_config({"battery_cycle_cost_per_kwh": 0.06})
-    assert cfg.wear_per_kwh == 0.06
+    # (#1528) by the v19 entry migration, not by a second read
+    from custom_components.solar_energy_management import _move_renamed_options
+
+    data, options, _ = _move_renamed_options({"battery_cycle_cost_per_kwh": 0.06}, {})
+    assert SchedulerConfig.from_config({**data, **options}).wear_per_kwh == 0.06
     # the real setting wins when both exist
-    both = SchedulerConfig.from_config(
-        {"battery_cycle_cost": 0.01, "battery_cycle_cost_per_kwh": 0.06})
-    assert both.wear_per_kwh == 0.02
+    data, options, _ = _move_renamed_options(
+        {"battery_cycle_cost": 0.01, "battery_cycle_cost_per_kwh": 0.06}, {})
+    assert SchedulerConfig.from_config({**data, **options}).wear_per_kwh == 0.02
 
 
 def test_the_coordinator_reads_no_second_wear_key():

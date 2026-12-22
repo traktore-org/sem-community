@@ -158,7 +158,7 @@ Option keys for the settings above, for automations and `set_option`:
 | From this it may help fully | `battery_auto_start_soc` |
 | Spare sun the battery needs to help the car | `battery_assist_min_surplus` |
 | May the battery sell to the grid? | `battery_may_export` |
-| Minimum solar power | `min_solar_power` |
+| Minimum solar power | `minimum_solar_power` |
 | Legionella temperature | `legionella_target_temp` |
 | Legionella interval | `legionella_interval_hours` |
 | Hot water solar target | `hot_water_solar_target` |

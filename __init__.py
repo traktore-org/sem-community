@@ -990,6 +990,55 @@ _ENERGY_COUNTER_KEYS = (
 )
 
 
+def _half_of_old_wear_cost(value):
+    """The old wear cost was per stored kWh; the setting is per half cycle.
+    None = nothing usable was saved (the reader then used 0)."""
+    if value in (None, ""):
+        return None
+    try:
+        return max(0.0, float(value)) / 2
+    except (TypeError, ValueError):
+        return None
+
+
+#: (#1528) One name per setting. Each row: the old name, the name SEM reads,
+#: whether an EMPTY new value (None or "") still let the old one through, and
+#: how the old value was carried over (None = as it is). This is exactly what
+#: each reader did while it accepted both names, so the value a home runs on
+#: does not change.
+_RENAMED_OPTIONS = (
+    ("battery_cycle_cost_per_kwh", "battery_cycle_cost", True,
+     _half_of_old_wear_cost),
+    ("enable_keba_notifications", "enable_charger_notifications", False, None),
+    ("min_solar_power", "minimum_solar_power", False, None),
+)
+
+
+def _move_renamed_options(data: dict, options: dict) -> tuple[dict, dict, list]:
+    """(#1528) Move each saved old name to the one name SEM reads.
+
+    The new name wins when both are saved, as it did in the readers; the old
+    name is then dropped. Options shadow data, so the two are read together
+    and the value is written where it will be seen."""
+    data, options = dict(data), dict(options)
+    moved: list = []
+    for old, new, empty_counts_as_unset, carry in _RENAMED_OPTIONS:
+        merged = {**data, **options}
+        if old not in merged:
+            continue
+        unset = (merged.get(new) in (None, "") if empty_counts_as_unset
+                 else new not in merged)
+        if unset:
+            value = merged[old] if carry is None else carry(merged[old])
+            if carry is None or value is not None:
+                bag = options if (old in options or new in options) else data
+                bag[new] = value
+                moved.append(old)
+        data.pop(old, None)
+        options.pop(old, None)
+    return data, options, moved
+
+
 async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     """Migrate old config entry data to current schema.
 
@@ -1860,7 +1909,34 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
             )
             return False
 
-    if entry.version == 18 and entry.minor_version < 2:
+    # (#1528) Read before the next step moves the version: an entry that
+    # already has its counter keys (18.2) is not asked for them again.
+    _counters_done = entry.version == 18 and entry.minor_version >= 2
+
+    if entry.version < 19:
+        # (#1528) Three settings were read under two names each. The old
+        # names are moved to the one name SEM reads, with the value the
+        # reader used, so no home runs on a different number afterwards.
+        try:
+            new_data, new_options, moved = _move_renamed_options(
+                accumulated_data, accumulated_options)
+            hass.config_entries.async_update_entry(
+                entry, data=new_data, options=new_options,
+                version=19, minor_version=2 if _counters_done else 1,
+            )
+            accumulated_data, accumulated_options = new_data, new_options
+            if moved:
+                _LOGGER.info(
+                    "#1528: moved %d setting(s) saved under an old name to "
+                    "the name SEM reads (%s)", len(moved), ", ".join(moved))
+        except Exception as e:
+            _LOGGER.error(
+                "Migration from v%s to v19 failed — keeping original "
+                "config: %s", entry.version, e,
+            )
+            return False
+
+    if entry.version == 19 and entry.minor_version < 2:
         # (#876) The Energy-Dashboard COUNTER keys are written by the config
         # flow when an entry is CREATED and by nothing else, so an entry that
         # predates that merge never acquires them — and no migration between
@@ -1896,7 +1972,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
                     new_data.update(filled)
             hass.config_entries.async_update_entry(
                 entry, data=new_data, options=accumulated_options,
-                version=18, minor_version=2,
+                version=19, minor_version=2,
             )
             accumulated_data = new_data
             if filled:
@@ -1909,7 +1985,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
         except Exception as e:  # noqa: BLE001
             # Deliberately NOT a failed migration, and deliberately NOT
             # bumped: the Energy Dashboard may simply not be readable this
-            # early. Leaving the entry at 18.1 means HA calls us again next
+            # early. Leaving the entry at 19.1 means HA calls us again next
             # restart, which is the retry. Setup proceeds either way — an
             # install must never fail to load over a key it has lived
             # without for months.

@@ -57,7 +57,8 @@ _ENTITY_KEY = re.compile(
     r'key=f?"(?:charger_\{cid\}_)?([a-z][a-z0-9_]+)"|\),\s*"([a-z][a-z0-9_]+)",\s*(?:full_config|charger_cfg)')
 # An option whose number entity has another name: the System screen binds the
 # entity, so the entity id in the card sources is its field.
-ENTITY_FIELD_OF = {"min_solar_power": "number.sem_minimum_solar_power"}
+# (#1528: the one that had another name, ``min_solar_power``, is gone.)
+ENTITY_FIELD_OF: dict = {}
 _QUOTED = re.compile(r"""['"`]([a-z][a-z0-9_]+)['"`]""")
 # ``items.push(e('a'), e('b'))`` on the single-battery branch
 _SINGLE_PUSH = re.compile(r"(?:if \(n < 2\)|else) items\.push\(([^;]*)\);")

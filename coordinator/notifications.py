@@ -263,9 +263,7 @@ class NotificationManager:
         self._pending_state_per_charger.pop(key, None)
         self._last_notified_state_per_charger[key] = new_state
 
-        # Accept enable_charger_notifications (new) or enable_keba_notifications (legacy)
-        keba_enabled = self.config.get("enable_charger_notifications",
-                                       self.config.get("enable_keba_notifications", True))
+        keba_enabled = self._charger_notifications_on()
         mobile_enabled = self.config.get("enable_mobile_notifications", False)
 
         if not (keba_enabled or mobile_enabled):
@@ -355,6 +353,11 @@ class NotificationManager:
             _LOGGER.debug("Sent charger notification: %s", message)
         except Exception as e:
             _LOGGER.warning("Failed to send charger notification: %s", e)
+
+    def _charger_notifications_on(self):
+        """(#1528) THE read of the charger-notification switch. One name;
+        an old saved name is moved to it by the v19 entry migration."""
+        return self.config.get("enable_charger_notifications", True)
 
     def _display_services(self) -> list:
         """Every charger display service found, checked once per session."""
@@ -1157,8 +1160,7 @@ class NotificationManager:
             "power_w": round(power_w),
             "minutes": round(minutes),
         })
-        if not self.config.get("enable_charger_notifications",
-                               self.config.get("enable_keba_notifications", True)):
+        if not self._charger_notifications_on():
             return
         from ..utils.translate import get_text
         await self._send_charger_notification(

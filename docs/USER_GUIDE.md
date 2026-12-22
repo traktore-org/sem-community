@@ -1097,7 +1097,7 @@ default and its place now. Values are in the units shown.
 | `ev_phase_switch_entity` | — | System > Chargers, Phase switch entity |
 | `ev_phase_switch_value_1p` | — | System > Chargers, 1-phase value |
 | `vehicle_soc_entity` | — | System > Chargers, Car charge level sensor |
-| `min_solar_power` | 1000 W | System > All settings, min solar |
+| `minimum_solar_power` | 1000 W | System > All settings, min solar |
 | `dynamic_feedin_entity` | — | System > How I pay, Feed-in entity |
 | `battery_capacity_kwh` | 15 kWh | Devices > battery, capacity |
 | `battery_priority_soc` | 30 % | Devices > battery, fill first below |

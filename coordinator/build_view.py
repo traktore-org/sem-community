@@ -296,8 +296,7 @@ def build_charger_view(
         # fresh install — fixes the old 200-vs-1000 inconsistency where a
         # keyless config silently used 200 W.
         min_solar_w=float(
-            config.get("minimum_solar_power",
-                       config.get("min_solar_power", 1000))
+            config.get("minimum_solar_power", 1000)
         ),
         # #576 — the one priority list: the battery's slot + command state
         # (fleet-level; one home battery). The per-charger ``ev_priority``

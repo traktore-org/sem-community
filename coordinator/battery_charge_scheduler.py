@@ -146,18 +146,11 @@ def stale_forecast_hours(config) -> float:
 
 def _half_cycle_cost(config) -> float:
     """(arch audit) THE read of the battery wear setting (per half cycle).
-    ``battery_cycle_cost`` is the setting; an old ``battery_cycle_cost_per_kwh``
-    (per stored kWh, read only by the arbitrage advice) is carried over as
-    half of it, so nothing a user saved is lost."""
+    ``battery_cycle_cost`` is the one name. (#1528) A value saved under the
+    old per-kWh name is moved to it, halved, by the v19 entry migration."""
     raw = config.get("battery_cycle_cost")
     if raw is None or raw == "":
-        legacy = config.get("battery_cycle_cost_per_kwh")
-        if legacy is None or legacy == "":
-            return 0.0
-        try:
-            return max(0.0, float(legacy)) / 2
-        except (TypeError, ValueError):
-            return 0.0
+        return 0.0
     try:
         return max(0.0, float(raw))
     except (TypeError, ValueError):
@@ -262,6 +255,10 @@ class SchedulerConfig:
         """Create from HA config entry options."""
         return cls(
             enabled=config.get("battery_charge_scheduler_enabled", False),
+            # (#1528) 10 is a placeholder, not the default a home gets: each
+            # cycle the coordinator hands in the size it uses (saved, else
+            # detected, else 15) through ``set_fleet_capacity_kwh``. The 10
+            # stays in force only while SEM sees no battery.
             battery_capacity_kwh=config.get("battery_capacity_kwh", 10.0),
             battery_usable_capacity_kwh=(
                 float(config["battery_usable_capacity_kwh"])

@@ -52,7 +52,11 @@ import time
 from dataclasses import replace
 from typing import Dict, List, Optional, TYPE_CHECKING
 
-from ..const import DEFAULT_MAX_CHARGING_CURRENT
+from ..const import (
+    DEFAULT_EV_DISABLE_DELAY_SEC,
+    DEFAULT_EV_ENABLE_DELAY_SEC,
+    DEFAULT_MAX_CHARGING_CURRENT,
+)
 from . import reason_codes as RC
 from .charger_types import ChargerDecision, ChargerIntent, ChargerView, rewrite
 from .decide import effective_min_amps
@@ -70,8 +74,9 @@ SURPLUS_DAY_MODES = frozenset({
         "solar_plus_cheap",
     })
 
-DEFAULT_ENABLE_DELAY_S = 60   # evcc enable.delay = 1 min
-DEFAULT_DISABLE_DELAY_S = 180  # evcc disable.delay = 3 min (was 300)
+# (#1528) One definition: ``consts/core.py`` holds the numbers (60 s, 180 s).
+DEFAULT_ENABLE_DELAY_S = DEFAULT_EV_ENABLE_DELAY_SEC   # evcc enable.delay = 1 min
+DEFAULT_DISABLE_DELAY_S = DEFAULT_EV_DISABLE_DELAY_SEC  # evcc disable.delay = 3 min (was 300)
 # Stability defaults — evcc-aligned (#546). evcc does NOT freeze the current;
 # it TRACKS surplus each control cycle and only writes on a meaningful change
 # (whole-amp rounding + a small tolerance), with 1-min start / 3-min stop

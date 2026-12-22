@@ -812,11 +812,14 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # v17 (#758): write ``energy_plan_actuation`` down explicitly on upgrade
     #     and announce it once. The v1.8 plan drives hardware; the default
     #     is on, and a default nobody was told about is not consent.
-    VERSION = 18
-    # v18.2 (#876): fill the Energy-Dashboard COUNTER keys into entries that
+    # v19 (#1528): three settings saved under an old name move to the one
+    #     name SEM reads (``battery_cycle_cost_per_kwh``,
+    #     ``enable_keba_notifications``, ``min_solar_power``).
+    VERSION = 19
+    # v19.2 (#876, was 18.2): fill the Energy-Dashboard COUNTER keys into entries that
     #     predate the config-flow merge at ``_async_step_energy_source``.
     #     A minor bump, because it only ADDS keys — but it has to be declared
-    #     here or HA never calls async_migrate_entry at all: an entry at 18.1
+    #     here or HA never calls async_migrate_entry at all: an entry at 19.1
     #     already matches a handler that declares no MINOR_VERSION, so the
     #     migration would sit in the file and never run. PROD sat at 18.1 for
     #     nine months with the backfill dead behind one missing key.
@@ -1359,7 +1362,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                 ),
                 # #397: per-charger tunables — `ev_surplus_priority`,
-                # `daily_ev_target` + `_max`, `initial_current`,
+                # `daily_ev_target` + `_max`,
                 # `ev_min_current`, `ev_target_soc` + `_max`,
                 # `ev_battery_capacity_kwh`, `vehicle_soc_entity` — all live
                 # in OptionsFlow only. PR #390 surfaced them at install time
@@ -1883,7 +1886,6 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "heat_pump_rated_power",
     "heat_pump_force_on_threshold",
     "heat_pumps",
-    "initial_current",
     "load_management_enabled",
     "minimum_solar_power",
     "mobile_notification_service",
@@ -2528,15 +2530,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     default=self._data.get("daily_ev_target_max", 100),
                 ): bounds_selector("daily_ev_target", mode="slider"),
                 vol.Optional(
-                    "initial_current",
-                    default=self._data.get("initial_current", 10),
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=1, max=32, step=1,
-                        unit_of_measurement="A", mode="slider",
-                    )
-                ),
-                vol.Optional(
                     "ev_min_current",
                     default=self._data.get("ev_min_current", 6),
                 ): selector.NumberSelector(
@@ -2774,15 +2767,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "daily_ev_target_max",
                     default=charger.get("daily_ev_target_max", 100),
                 ): bounds_selector("daily_ev_target", mode="slider"),
-                vol.Optional(
-                    "initial_current",
-                    default=charger.get("initial_current", self._data.get("initial_current", 10)),
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=1, max=32, step=1,
-                        unit_of_measurement="A", mode="slider",
-                    )
-                ),
                 vol.Optional(
                     "ev_min_current",
                     default=charger.get("ev_min_current", self._data.get("ev_min_current", 6)),
