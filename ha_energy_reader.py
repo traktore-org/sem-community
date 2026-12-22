@@ -913,6 +913,25 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
         )
 
 
+#: (#1517) HA 2026.12: a battery measured per direction (energy keys of
+#: ``homeassistant.components.energy.const.BATTERY_*_DIRECTIONS``)
+BATTERY_CHARGE_PARTS = ("stat_energy_from_grid", "stat_energy_from_solar")
+BATTERY_DISCHARGE_PARTS = ("stat_energy_to_home", "stat_energy_to_grid")
+
+
+def _battery_directions(source: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """(#1517) The charge and the discharge counters of a battery measured
+    per direction, in HA's order; empty when it is measured in total."""
+    def parts(keys):
+        out = []
+        for key in keys:
+            eid = source.get(key)
+            if isinstance(eid, str) and eid and eid not in out:
+                out.append(eid)
+        return out
+    return parts(BATTERY_CHARGE_PARTS), parts(BATTERY_DISCHARGE_PARTS)
+
+
 def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfig) -> None:
     """Extract battery configuration from energy source.
 
@@ -929,10 +948,25 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
       For Inverted, HA's top-level stat_rate is its own ``<sensor>_inverted``
       (the user's sensor × −1); SEM reads the user's sensor (#1194).
     - stat_soc (#551): the user's explicit battery state-of-charge sensor.
+    - (#1517, HA 2026.12) a battery measured per direction instead of in
+      total: ``stat_energy_from_grid`` + ``stat_energy_from_solar`` are its
+      charge, ``stat_energy_to_home`` + ``stat_energy_to_grid`` its
+      discharge; a missing direction is 0, as in HA. Each is a counter of
+      its category, so the day's row adds them up. Its power comes as HA's
+      generated combined sensor in the top-level ``stat_rate``.
     """
     discharge_energy = source.get("stat_energy_from")
     charge_energy = source.get("stat_energy_to")
     power = source.get("stat_rate") or source.get("stat_power")
+    charge_parts, discharge_parts = _battery_directions(source)
+    if not charge_energy and not discharge_energy and (charge_parts or discharge_parts):
+        # (#1517) the first part stands for the battery where one counter
+        # is asked for (its device, its own counters); the lists hold all
+        charge_energy = charge_parts[0] if charge_parts else None
+        discharge_energy = discharge_parts[0] if discharge_parts else None
+    else:
+        charge_parts = [charge_energy] if charge_energy else []
+        discharge_parts = [discharge_energy] if discharge_energy else []
 
     # #551 — power_config is authoritative when present (HA duplicates the
     # combined stat_rate at top level for back-compat, but ONLY for the
@@ -966,11 +1000,11 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
             config.battery_soc = soc
 
     if discharge_energy:
-        config.battery_discharge_energy_list.append(discharge_energy)
+        config.battery_discharge_energy_list.extend(discharge_parts)
         if not config.battery_discharge_energy:
             config.battery_discharge_energy = discharge_energy
     if charge_energy:
-        config.battery_charge_energy_list.append(charge_energy)
+        config.battery_charge_energy_list.extend(charge_parts)
         if not config.battery_charge_energy:
             config.battery_charge_energy = charge_energy
     if power:
@@ -984,8 +1018,12 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
     unit = power or (pc.get("stat_rate_to") if isinstance(pc, dict)
                      and pc.get("stat_rate_from") else None)
     if unit:
+        # (#1517) a battery's own counter is ONE sensor per side: a side
+        # measured in two parts has none (the sign check reads a counter
+        # that moves with all of the charge, not with half of it)
         config.battery_unit_counters.setdefault(
-            unit, (charge_energy or None, discharge_energy or None))
+            unit, ((charge_energy or None) if len(charge_parts) <= 1 else None,
+                   (discharge_energy or None) if len(discharge_parts) <= 1 else None))
         if soc:
             # (#1373) its own SOC, by the same entry
             config.battery_unit_soc.setdefault(unit, soc)
