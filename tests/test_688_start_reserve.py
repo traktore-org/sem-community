@@ -36,7 +36,6 @@ def _dev(*, active=False, reserve=200.0):
     dev.has_runtime_deficit = False
     dev.daily_max_runtime_reached = False
     dev.stop_condition_met = False
-    dev.is_deadline_approaching = False
     dev.daily_targets_met = False
     dev.battery_eligible_overnight = False
     dev.top_up_policy = "solar_only"

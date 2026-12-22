@@ -7,7 +7,6 @@ Device Types:
 - SwitchDevice: on/off (hot water relay, smart plugs)
 - CurrentControlDevice: variable current (EV chargers)
 - SetpointDevice: numerical target (heat pump temp, battery)
-- ScheduleDevice: start signal with deadline (dishwasher, washer)
 """
 import asyncio
 from functools import partial
@@ -166,7 +165,6 @@ class DeviceState(Enum):
     ACTIVE = "active"
     BLOCKED = "blocked"
     ERROR = "error"
-    SCHEDULED = "scheduled"
 
 
 class DeviceType(Enum):
@@ -174,7 +172,6 @@ class DeviceType(Enum):
     SWITCH = "switch"
     CURRENT_CONTROL = "current_control"
     SETPOINT = "setpoint"
-    SCHEDULE = "schedule"
     CLIMATE = "climate"
 
 
@@ -5199,139 +5196,6 @@ class SetpointDevice(ControllableDevice):
             "normal_setpoint": self.normal_setpoint,
             "boost_offset": self.boost_offset,
             "boosted": self._boosted,
-        })
-        return d
-
-
-class ScheduleDevice(ControllableDevice):
-    """Deadline-scheduled device (dishwasher, washing machine).
-
-    User sets a deadline and estimated runtime/energy. The scheduler
-    monitors surplus and starts the appliance when sufficient solar is
-    available. If the deadline approaches without enough solar, it
-    starts anyway using grid power.
-    """
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        device_id: str,
-        name: str,
-        rated_power: float,
-        priority: int = 5,
-        entity_id: Optional[str] = None,
-        power_entity_id: Optional[str] = None,
-        deadline: Optional[datetime] = None,
-        estimated_runtime_minutes: int = 120,
-        estimated_energy_kwh: float = 1.0,
-    ):
-        super().__init__(
-            hass, device_id, name, priority,
-            rated_power * 0.8,  # Start when 80% of rated power available
-            entity_id, power_entity_id,
-        )
-        self.rated_power = rated_power
-        self.deadline = deadline
-        self.estimated_runtime_minutes = estimated_runtime_minutes
-        self.estimated_energy_kwh = estimated_energy_kwh
-        self._started = False
-        self._start_time: Optional[datetime] = None
-
-    @property
-    def device_type(self) -> DeviceType:
-        return DeviceType.SCHEDULE
-
-    @property
-    def must_start_by(self) -> Optional[datetime]:
-        """Calculate latest start time to meet deadline."""
-        if not self.deadline:
-            return None
-        return self.deadline - timedelta(minutes=self.estimated_runtime_minutes)
-
-    @property
-    def is_deadline_approaching(self) -> bool:
-        """Check if we must start now to meet deadline."""
-        latest = self.must_start_by
-        if not latest:
-            return False
-        return datetime.now() >= latest
-
-    def schedule(
-        self,
-        deadline: datetime,
-        estimated_runtime_minutes: int = 120,
-        estimated_energy_kwh: float = 1.0,
-    ) -> None:
-        """Set or update the schedule."""
-        self.deadline = deadline
-        self.estimated_runtime_minutes = estimated_runtime_minutes
-        self.estimated_energy_kwh = estimated_energy_kwh
-        self._started = False
-        self._start_time = None
-        self._status.state = DeviceState.SCHEDULED
-        _LOGGER.info(
-            "Scheduled %s: deadline=%s, runtime=%dmin, energy=%.1fkWh",
-            self.name, deadline, estimated_runtime_minutes, estimated_energy_kwh,
-        )
-
-    async def activate(self, available_watts: float) -> float:
-        if not self.entity_id or self._started:
-            return 0.0
-
-        try:
-            if not await self.send("homeassistant", "turn_on",
-                                   {"entity_id": self.entity_id}):
-                return 0.0   # (#1409) withheld: the run did not start
-            self._started = True
-            self._start_time = datetime.now()
-            self._status.state = DeviceState.ACTIVE
-            self._status.current_consumption_w = self.rated_power
-            self._status.allocated_power_w = self.rated_power
-            self._status.last_activated = datetime.now()
-            self._last_activated = self._status.last_activated  # (#644) unified clock
-            self._status.activation_count += 1
-            _LOGGER.info("Started scheduled device %s", self.name)
-            return self.rated_power
-        except Exception as e:
-            _LOGGER.error("Failed to start %s: %s", self.name, e)
-            self._status.state = DeviceState.ERROR
-            self._status.error_message = str(e)
-            return 0.0
-
-    def can_deactivate(self) -> bool:
-        """(#1335) A started appliance run is not interrupted — ``deactivate``
-        ignores it. Say so here, where the load walk asks, so the deficit
-        stop frees the power from the next load up instead of counting on a
-        stop that will not happen."""
-        if self._started:
-            return False
-        return super().can_deactivate()
-
-    async def deactivate(self) -> None:
-        # Scheduled devices generally should not be interrupted once started
-        # Only deactivate if not yet started
-        if self._started:
-            _LOGGER.debug("Not deactivating %s - already running", self.name)
-            return
-
-        self._status.state = DeviceState.SCHEDULED if self.deadline else DeviceState.IDLE
-        self._status.current_consumption_w = 0.0
-        self._status.allocated_power_w = 0.0
-
-    async def adjust_power(self, available_watts: float) -> float:
-        if self._started:
-            return self.get_current_consumption()
-        return 0.0
-
-    def to_dict(self) -> Dict[str, Any]:
-        d = super().to_dict()
-        d.update({
-            "deadline": self.deadline.isoformat() if self.deadline else None,
-            "estimated_runtime_minutes": self.estimated_runtime_minutes,
-            "estimated_energy_kwh": self.estimated_energy_kwh,
-            "started": self._started,
-            "must_start_by": self.must_start_by.isoformat() if self.must_start_by else None,
-            "is_deadline_approaching": self.is_deadline_approaching,
         })
         return d
 
