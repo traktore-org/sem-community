@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.15] — 22.12.2026
+
 - ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.
 
 - 📝 **SEM no longer calls itself "platinum" on Home Assistant's quality scale** (#1523). It reaches no tier yet; the checklist now says what is missing.
