@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
+
 # [2.4.0-beta.14] — 21.12.2026
 
 - 🐛 **A heat pump you also list in the Energy settings now shows once** (#1409). SEM knows it by its Home Assistant device, not one sensor.
