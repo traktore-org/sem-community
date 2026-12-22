@@ -1244,8 +1244,11 @@ default and its place now. Values are in the units shown.
 
 ### Options flow only
 
-These fields have no row on the dashboard. Set them in **Settings > Devices &
-Services > Solar Energy Management > Configure**:
+[Settings in the Configure dialog](OPTIONS_REFERENCE.md) lists every field of
+**Settings > Devices & Services > Solar Energy Management > Configure**, one
+line each.
+
+These fields have no row on the dashboard. Set them in that dialog:
 
 - `ev_charger_service`: the Home Assistant service that sets the charger current, for example `keba.set_current`.
 - `ev_charger_service_entity_id`: the entity the service targets.

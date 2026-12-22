@@ -46,9 +46,7 @@ rules:
   # ── Silver ────────────────────────────────────────────────────────────
   action-exceptions: done
   config-entry-unloading: done
-  docs-configuration-parameters:
-    status: todo
-    comment: About a third of the option fields are described in the user docs.
+  docs-configuration-parameters: done
   docs-installation-parameters: done
   entity-unavailable:
     status: todo
