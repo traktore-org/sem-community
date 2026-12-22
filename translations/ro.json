@@ -277,15 +277,13 @@
           "daily_ev_target": "Garantează cel puțin (kWh)",
           "observer_mode": "Mod observator (doar citire, fără control hardware)",
           "minimum_solar_power": "Putere solară minimă pentru a începe încărcarea EV (W)",
-          "curtailment_probe_enabled": "Sondă de limitare (valorifică solarul limitat)",
           "export_limit_entity": "Entitatea limitei de export (opțional)"
         },
         "data_description": {
           "daily_ev_target": "SEM completează din rețea peste noapte ca mașina să aibă cel puțin atât dimineața. Este un prag minim, nu o limită — soarele poate adăuga mai mult. 0 = nu folosi niciodată rețeaua.",
           "observer_mode": "Când este ACTIV, SEM monitorizează totul, dar nu trimite niciodată comenzi către hardware.",
           "minimum_solar_power": "Puterea solară minimă de surplus (W) necesară înainte ca SEM să înceapă încărcarea solară a VE.",
-          "curtailment_probe_enabled": "Când invertorul limitează exportul în rețea (de ex. la prețuri negative), producția se fixează pe consum, iar solarul real rămâne invizibil. Opt-in: SEM pornește scurt EV-ul la curent minim și continuă doar dacă producția crește.",
-          "export_limit_entity": "Entitatea limitei de export a invertorului (autodetectată pentru Huawei, GoodWe, SolaX, Victron și altele dacă e goală). Rafinează detecția și previne sondele inutile."
+          "export_limit_entity": "Entitatea limitei de export a invertorului (autodetectată pentru Huawei, GoodWe, SolaX, Victron și altele dacă e goală)."
         }
       },
       "settings_tariff": {

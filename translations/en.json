@@ -277,15 +277,13 @@
           "daily_ev_target": "Guarantee at least (kWh)",
           "observer_mode": "Observer mode (read-only, no hardware control)",
           "minimum_solar_power": "Minimum solar power to start EV charging (W)",
-          "curtailment_probe_enabled": "Curtailment probe (harvest limited solar)",
           "export_limit_entity": "Export-limit entity (optional)"
         },
         "data_description": {
           "daily_ev_target": "SEM tops up from the grid overnight so the car has at least this much by morning. This is a floor, not a limit — sunshine can add more. 0 = never use the grid.",
           "observer_mode": "When ON, SEM monitors everything but never sends commands to hardware.",
           "minimum_solar_power": "Minimum surplus solar power (W) required before SEM starts solar EV charging.",
-          "curtailment_probe_enabled": "When your inverter caps grid export (e.g. at negative prices), production clamps to consumption and real solar stays invisible. Opt-in: SEM briefly starts the EV at minimum amps and keeps charging only if production rises to follow.",
-          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty). Sharpens curtailment detection and prevents unnecessary probes."
+          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty)."
         }
       },
       "settings_tariff": {

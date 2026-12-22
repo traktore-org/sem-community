@@ -277,15 +277,13 @@
           "daily_ev_target": "Garantér mindst (kWh)",
           "observer_mode": "Observatørtilstand (skrivebeskyttet, ingen hardwarestyring)",
           "minimum_solar_power": "Minimum soleffekt for at starte EV-opladning (W)",
-          "curtailment_probe_enabled": "Begrænsningssonde (høst begrænset solenergi)",
           "export_limit_entity": "Eksportgrænse-entitet (valgfri)"
         },
         "data_description": {
           "daily_ev_target": "SEM lader op fra nettet om natten, så bilen har mindst dette om morgenen. Det er en bundgrænse, ikke en grænse — solen kan tilføje mere. 0 = brug aldrig nettet.",
           "observer_mode": "Når denne er slået TIL, overvåger SEM alt, men sender aldrig kommandoer til hardwaren.",
           "minimum_solar_power": "Det mindste soloverskud (W), der kræves, før SEM starter solopladning af EV'en.",
-          "curtailment_probe_enabled": "Når inverteren begrænser neteksporten (fx ved negative priser), låses produktionen til forbruget, og reel solenergi forbliver usynlig. Tilvalg: SEM starter kort bilen på minimumsstrøm og fortsætter kun, hvis produktionen følger med.",
-          "export_limit_entity": "Inverterens eksportgrænse-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom). Skærper detektionen og forhindrer unødvendige sonder."
+          "export_limit_entity": "Inverterens eksportgrænse-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom)."
         }
       },
       "settings_tariff": {

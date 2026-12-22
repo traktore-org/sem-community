@@ -18,36 +18,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator.sensor_reader import (
     EXPORT_LIMIT_KEYWORDS,
     SensorReader,
-    parse_export_limited,
 )
-
-
-class TestTheParser:
-    @pytest.mark.parametrize("state,unit,expected", [
-        # Huawei (wlcrs) active power control — string states
-        ("Limited to 0.0 W", None, True),
-        ("Limited to 5000 W", None, False),
-        ("Unlimited", None, False),
-        ("Zero export", None, True),
-        # GoodWe core: number.goodwe_grid_export_limit (W)
-        ("0", "W", True),
-        ("6600", "W", False),
-        # SolaX / modbus exports in kW
-        ("0.0", "kW", True),
-        ("5.0", "kW", False),
-        # Percent variants (grid export limit %)
-        ("0", "%", True),
-        ("100", "%", False),
-        # Bare numbers default to watts
-        ("0", None, True),
-        ("8000", None, False),
-        # Unreadable → the physics signature decides
-        ("unavailable", None, None),
-        ("unknown", None, None),
-        (None, None, None),
-    ])
-    def test_brand_shapes(self, state, unit, expected):
-        assert parse_export_limited(state, unit) is expected
 
 
 class TestTheKeywords:

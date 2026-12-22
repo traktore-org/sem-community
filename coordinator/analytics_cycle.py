@@ -88,20 +88,10 @@ class AnalyticsCycleMixin:
                 weather_state = state
                 break
             weather_condition = weather_state.state if weather_state else _c.STATE_UNKNOWN
-            # (#743, 1.8 half) a day the probe CONFIRMED curtailed teaches
-            # nothing: measured solar is clamped to consumption, and learning
-            # from it sinks the dampening factor — every dampened consumer
-            # (fleet remaining-solar, forecast night target) then under-plans
-            # exactly the hidden kilowatts the probe reveals.
-            if getattr(self, "_curtailment_day", None) == _c.dt_util.now().date():
-                _c._LOGGER.debug(
-                    "Forecast tracker: skipping today's sample — curtailment "
-                    "confirmed, measured solar is not the sky's answer (#743)")
-            else:
-                self._forecast_tracker.update(
-                    forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
-                    day_counts=self._solar_day_counts(power),
-                )
+            self._forecast_tracker.update(
+                forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
+                day_counts=self._solar_day_counts(power),
+            )
             tracker_data = self._forecast_tracker.get_data()
             # (#544) forecast_corrected_tomorrow removed — dead sensor.
 

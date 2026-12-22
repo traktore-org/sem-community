@@ -710,7 +710,7 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
 | `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
 | `coordinator/dear_hold.py` | Tracks the facts for keeping the battery through a one-price day: cheap rate now, when it ends, the sun before then (#1362) |
-| `coordinator/curtailment.py` | The curtailment probe for export-limited systems (#743) |
+| `coordinator/curtailment.py` | The closed-meter grant for the car (#1080) |
 | `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
 | `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |
 | `coordinator/surplus_availability.py` | The surplus signal for user automations (#559) |

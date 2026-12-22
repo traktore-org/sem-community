@@ -277,15 +277,13 @@
           "daily_ev_target": "至少保证 (kWh)",
           "observer_mode": "观察者模式（只读，无硬件控制）",
           "minimum_solar_power": "启动电动汽车充电的最低太阳能功率 (W)",
-          "curtailment_probe_enabled": "限发探测(利用被限制的光伏)",
           "export_limit_entity": "输出限制实体(可选)"
         },
         "data_description": {
           "daily_ev_target": "SEM 会在夜间从电网补充，使车辆在早晨至少有这么多电量。这是下限而非上限——阳光可以充得更多。0 = 从不使用电网。",
           "observer_mode": "启用时，SEM 将监控所有数据，但绝不向硬件发送指令。",
           "minimum_solar_power": "SEM 启动太阳能电动汽车充电所需的最低富余太阳能功率 (W)。",
-          "curtailment_probe_enabled": "当逆变器限制并网输出(如负电价时),发电量被钳制在消耗水平,真实的光伏潜力不可见。选择启用后:SEM 以最小电流短暂启动电动车充电,仅当发电量随之上升时才继续。",
-          "export_limit_entity": "逆变器的输出限制实体(留空时对华为、GoodWe、SolaX、Victron 等自动检测)。可提高检测精度并避免不必要的探测。"
+          "export_limit_entity": "逆变器的输出限制实体(留空时对华为、GoodWe、SolaX、Victron 等自动检测)。"
         }
       },
       "settings_tariff": {

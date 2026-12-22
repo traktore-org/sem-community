@@ -149,7 +149,6 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 | Feature | Where you switch it off |
 |---|---|
 | **Battery charge pacing** | The switch with that name. |
-| **Curtailment probe** | The integration options, step **EV Charging & Solar**. |
 | **Hints** | `System › Notifications and more`: set **Hints** to **Off**. |
 
 ### An action you use will be removed

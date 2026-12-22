@@ -252,10 +252,8 @@ def self_consumption_surplus_w(view: ChargerView, *,
     just want the surplus leave it alone.
     """
     f = view.fleet
-    # #743 — granted curtailment watts count exactly like measured
-    # solar: an export-limited inverter clamps production to
-    # consumption, and the probe's grant is the bootstrap that lets
-    # the array show what it can actually deliver.
+    # (#1080) granted watts count exactly like measured solar: the
+    # closed-meter grant fills the gap up to the car's start power.
     available = (
         f.solar_w + f.curtailment_grant_w - f.home_w - f.solar_committed_w
     )

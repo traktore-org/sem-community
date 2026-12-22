@@ -4429,12 +4429,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except Exception:
             night = None
         mgmt = {"soc": soc, "connected": connected, "night": night}
-        # #743 — the curtailment probe's last tick, when the feature has
-        # ever run. Opt-in, so an install that never enabled it keeps the
-        # record it always had.
-        curtailment = getattr(self, "_curtailment_last", None)
-        if curtailment:
-            mgmt["curtailment"] = dict(curtailment)
         # (#1080) the closed-meter grant, only once it has ever been non-zero
         absorb = getattr(self, "_absorb_last", None)
         if absorb and absorb.get("grant_w"):
@@ -13749,8 +13743,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 .get("battery_dynamic_floor_pct")),
             battery_priority=battery_priority,
             battery_commanded=self._battery_commanded(),
-            curtailment_grant_w=(self._curtailment_grant_w(power)
-                                 + self._absorb_grant_w(power)),
+            curtailment_grant_w=self._absorb_grant_w(power),
             sink_verdicts=_verdicts,
             export_command=getattr(self, "_export_command", None),
             export_guard_enabled=bool(self.config.get("export_guard_enabled", False)),
@@ -13765,8 +13758,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         )
 
     def _absorb_grant_w(self, power) -> float:
-        """(#1080) The closed-meter grant for the car, through the same
-        surplus seam as the curtailment grant. Only while the value rules
+        """(#1080) The closed-meter grant for the car, through the fleet
+        state's one surplus seam. Only while the value rules
         are in force (``_active_export_threshold``): without them the meter
         closes on a negative price as before and nothing changes. Prices
         are read through the tariff provider, as the verdicts read them."""
@@ -13805,133 +13798,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                  "floor_w": round(floor_w)}
             return grant
         except Exception:  # noqa: BLE001 — a grant must never break a cycle
-            return 0.0
-
-    def _curtailment_grant_w(self, power) -> float:
-        """#743 — one probe tick per cycle; the grant rides the fleet
-        state into every charger's surplus. Opt-in
-        (``curtailment_probe_enabled``, default off) — disabled, the
-        probe stays in state 'off' and this returns 0.0 every cycle.
-        See ``coordinator/curtailment.py`` for the state machine.
-        """
-        try:
-            from .curtailment import CurtailmentProbe, ProbeInputs
-
-            probe = getattr(self, "_curtailment_probe", None)
-            if probe is None:
-                probe = CurtailmentProbe()
-                self._curtailment_probe = probe
-            # (#955) While SEM itself limits export, the #743 probe must not go
-            # looking for an inverter "someone else" is limiting: it would
-            # harvest the very energy the guard is deliberately clipping.
-            _eg = getattr(self, "_export_guard", None)
-            if _eg is not None and getattr(_eg, "state", "idle") == "engaged":
-                self._curtailment_last = {"state": "held_by_export_guard", "grant_w": 0.0}
-                return 0.0
-            enabled = bool(self.config.get("curtailment_probe_enabled", False))
-            if not enabled:
-                # Cheap early-out, but tick once so the state reads 'off'.
-                probe.tick(
-                    ProbeInputs(
-                        enabled=False, expected_w=0.0, production_w=0.0,
-                        export_w=0.0, home_w=0.0, battery_charge_w=0.0,
-                        ev_draw_w=0.0, ev_connected=False,
-                        ev_wants_solar=False, probe_floor_w=0.0,
-                    ),
-                    now=time.monotonic(),
-                )
-                self._curtailment_last = {"state": probe.state, "grant_w": 0.0}
-                return 0.0
-
-            # RAW forecast "power now" — no forecast, no suspicion.
-            # Deliberately NOT dampened (#743 follow-up): the dampening
-            # factor is computed live from today's actual-vs-forecast
-            # ratio, and a curtailed day's actual is clamped to
-            # consumption — so on exactly the day the probe exists for,
-            # the dampened value sinks toward what the inverter shows
-            # and the probe measures its own blindness. Same class the
-            # 1.8 half fixed one layer up ("every dampened consumer
-            # under-plans exactly the hidden kilowatts the probe
-            # reveals") — the probe is also a dampened consumer.
-            # Optimism costs one bounded failed probe, which is the
-            # probe's whole design.
-            expected_w = 0.0
-            try:
-                forecast = available_forecast(self)
-                if forecast is not None:
-                    expected_w = float(forecast.power_now_w)
-            except Exception:  # noqa: BLE001
-                expected_w = 0.0
-
-            from .sensor_reader import parse_export_limited
-            from .curtailment import solar_mode_floor
-            from .ev_phases import running_phases
-
-            wants_solar, floor_w = solar_mode_floor(   # (#1476) phases now
-                self.hass, self.config,
-                phases_for=lambda cid, cfg: running_phases(self, cid, cfg))
-
-            # Brand sharpening: manual override wins, else autodetect on
-            # the solar sensor's device (Huawei/GoodWe/SolaX/Victron/…).
-            export_limited = None
-            limit_entity = (
-                self.config.get("export_limit_entity")
-                or self._sensor_reader.detect_export_limit_entity(
-                    self.config.get("solar_production_sensor"),
-                )
-            )
-            if limit_entity:
-                st = self.hass.states.get(limit_entity)
-                if st is not None:
-                    export_limited = parse_export_limited(
-                        st.state,
-                        st.attributes.get("unit_of_measurement"),
-                    )
-
-            grant = self._curtailment_probe.tick(
-                ProbeInputs(
-                    enabled=True,
-                    expected_w=expected_w,
-                    production_w=float(power.solar_power or 0.0),
-                    export_w=float(power.grid_export_power or 0.0),
-                    home_w=float(power.home_consumption_power or 0.0),
-                    battery_charge_w=float(power.battery_charge_power or 0.0),
-                    # FLEET-READ: the probe reasons about the whole
-                    # house's energy balance (production vs total local
-                    # consumption) — the fleet sum is the correct term.
-                    ev_draw_w=float(power.ev_power or 0.0),
-                    ev_connected=bool(power.ev_connected),
-                    ev_wants_solar=wants_solar,
-                    probe_floor_w=floor_w,
-                    export_limited=export_limited,
-                ),
-                now=time.monotonic(),
-            )
-            grant = float(grant or 0.0)
-            # Every tick records the terms it judged (#743). A probe that
-            # DECLINES leaves no trace in the meters, so without this a
-            # live "why didn't it fire?" has six indistinguishable
-            # answers. Read-only; the trace copies it, nothing reads it
-            # back into a decision.
-            from .curtailment import marks_day_curtailed
-            if marks_day_curtailed(probe.state):
-                # (#743) today's measured solar is clamped to consumption —
-                # a poisoned sample for the dampening tracker.
-                self._curtailment_day = dt_util.now().date()
-            self._curtailment_last = {
-                "state": probe.state,
-                "grant_w": round(grant),
-                "expected_w": round(expected_w),
-                "production_w": round(float(power.solar_power or 0.0)),
-                "export_w": round(float(power.grid_export_power or 0.0)),
-                "export_limited": export_limited,
-                "limit_entity": limit_entity or None,
-                "wants_solar": wants_solar,
-                "floor_w": round(floor_w),
-            }
-            return grant
-        except Exception:  # noqa: BLE001 — the probe must never break a cycle
-            self._curtailment_last = {"state": "error", "grant_w": 0.0}
             return 0.0
 
     def _battery_commanded(self) -> bool:

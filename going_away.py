@@ -142,10 +142,6 @@ _FEATURES: Tuple[GoingAway, ...] = (
     GoingAway("switch", "battery_charge_pacing_enabled", GONE_IN, KIND_FEATURE,
               name="Battery charge pacing",
               label="entity.switch.battery_charge_pacing_enabled.name"),
-    # starts the car to show solar an export limit hides; in the options flow
-    GoingAway("option", "curtailment_probe_enabled", GONE_IN, KIND_FEATURE,
-              name="Curtailment probe (harvest limited solar)",
-              label="options.step.settings_ev.data.curtailment_probe_enabled"),
     # the notes SEM sends; "off" is the default
     GoingAway("select", "hints", GONE_IN, KIND_FEATURE, name="Hints",
               label="entity.select.hints.name", on=("weekly", "all")),

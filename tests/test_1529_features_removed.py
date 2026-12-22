@@ -38,6 +38,8 @@ OLD_OPTIONS = {
     "vpp_direction_entity": "sensor.grid_event_direction",
     "vpp_event_end_entity": "sensor.grid_event_end",
     "vpp_pre_event_entity": "binary_sensor.grid_pre_event",
+    # the curtailment probe
+    "curtailment_probe_enabled": True,
 }
 #: (platform, key) of each entity a removed feature had
 OLD_ENTITIES = (
@@ -49,9 +51,13 @@ OLD_ACTIONS: tuple = ()
 OLD_FILES = (
     "coordinator/vpp_dispatch.py", "docs/GRID_VPP.md",
     "tests/test_580_vpp_dispatch.py",
+    "tests/test_743_curtailment_probe.py",
 )
 #: no text key of the dashboard, and no name in the code, may match
-OLD_NAMES = re.compile(r"vpp|charger_grid_event", re.IGNORECASE)
+OLD_NAMES = re.compile(
+    r"vpp|charger_grid_event"
+    r"|curtailment_probe|CurtailmentProbe|ProbeInputs|_curtailment_(last|day)"
+    r"|parse_export_limited", re.IGNORECASE)
 #: comments that tell an old story may keep a name; code may not
 _STORY = re.compile(r"^\s*(#|//|\*|/\*)")
 
@@ -167,6 +173,16 @@ def test_the_going_away_table_lists_none_of_them():
     listed = {item.key for item in going_away.GOING_AWAY}
     gone = {*OLD_OPTIONS, *OLD_ACTIONS, *(key for _p, key in OLD_ENTITIES)}
     assert not listed & gone, listed & gone
+
+
+def test_the_shared_grant_helpers_of_the_probe_stay():
+    """The closed-meter grant (#1080) uses them; only the probe went."""
+    from custom_components.solar_energy_management.coordinator import curtailment
+    assert callable(curtailment.absorb_grant_w)
+    assert callable(curtailment.solar_mode_floor)
+    assert not hasattr(curtailment, "CurtailmentProbe")
+    coordinator = _read("coordinator/coordinator.py")
+    assert "curtailment_grant_w=self._absorb_grant_w(power)," in coordinator
 
 
 # ── an older home ────────────────────────────────────────────────────────
