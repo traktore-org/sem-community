@@ -340,8 +340,8 @@
           "import_markup": "Wat uw leverancier per gekochte kWh rekent, excl. btw.",
           "import_energy_tax": "Energiebelasting per gekochte kWh, excl. btw.",
           "import_vat_percent": "Btw op de gekochte kWh, in procent.",
-          "feed_in_fee_model": "Wat uw leverancier rekent voor stroom die u teruglevert: per kWh, in staffels naar kWh dit jaar, of een vast bedrag per maand.",
-          "feed_in_fee": "Per kWh: de kosten per kWh. Vast per maand: het bedrag per maand.",
+          "feed_in_fee_model": "Wat uw leverancier rekent voor stroom die u teruglevert: per kWh, of in staffels naar kWh dit jaar.",
+          "feed_in_fee": "Per kWh: de kosten per kWh.",
           "feed_in_fee_tiers": "Alleen voor staffels. kWh teruggeleverd dit jaar : kosten per kWh, bijvoorbeeld 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Is een verkochte kWh minder waard, dan stopt SEM met terugleveren: accu en verbruikers nemen eerst de zon. 0 = alleen onder nul. Vereist de schakelaar Exportwaker."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Geen",
         "per_kwh": "Per kWh",
-        "tiered": "Staffel naar kWh per jaar",
-        "fixed_monthly": "Vast per maand"
+        "tiered": "Staffel naar kWh per jaar"
       }
     },
     "setup_grid_answer": {

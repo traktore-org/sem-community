@@ -235,20 +235,21 @@ class TestTheDefaultIsDevelop:
         assert self._active({}, fee) == 0.0
         assert self._active({KEY: 0.05}, vl.NO_VALUE) == pytest.approx(0.05)
 
-    def test_a_fixed_monthly_fee_or_an_import_markup_alone_is_develop(self):
-        """Neither changes what an exported kWh earns."""
+    def test_a_saved_fixed_monthly_fee_or_an_import_markup_alone_is_develop(self):
+        """Neither changes what an exported kWh earns. (#1529) The fixed
+        monthly fee can no longer be chosen; a saved one is no fee."""
         monthly = vl.settings_from_config(
             {"feed_in_fee_model": "fixed_monthly", "feed_in_fee": 5.0})
         markup = vl.settings_from_config(
             {"import_price_basis": "spot", "import_markup": 0.02})
-        assert monthly.configured and markup.configured
+        assert monthly.fee_model == vl.FEE_NONE and markup.configured
         assert self._active({}, monthly) is None
         assert self._active({}, markup) is None
 
     @pytest.mark.asyncio
-    async def test_fixed_monthly_only_cycle_is_develop(self):
-        """A negative feed-in with only a monthly fee: the meter closes the
-        old way."""
+    async def test_saved_fixed_monthly_only_cycle_is_develop(self):
+        """A negative feed-in with only a saved monthly fee: the meter
+        closes the old way."""
         cfg = {**WIRED, **SPOT, "feed_in_fee_model": "fixed_monthly",
                "feed_in_fee": 5.0}
         out = await _two_cycles(cfg, _states(feedin=-0.02))

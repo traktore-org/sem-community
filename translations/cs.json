@@ -340,8 +340,8 @@
           "import_markup": "Co dodavatel přidá za koupenou kWh, bez DPH.",
           "import_energy_tax": "Daň za koupenou kWh, bez DPH.",
           "import_vat_percent": "DPH z koupené kWh, v procentech.",
-          "feed_in_fee_model": "Co dodavatel účtuje za energii poslanou do sítě: za kWh, v pásmech podle kWh za tento rok, nebo pevnou částku měsíčně.",
-          "feed_in_fee": "Za kWh: poplatek za kWh. Pevně měsíčně: částka za měsíc.",
+          "feed_in_fee_model": "Co dodavatel účtuje za energii poslanou do sítě: za kWh, nebo v pásmech podle kWh za tento rok.",
+          "feed_in_fee": "Za kWh: poplatek za kWh.",
           "feed_in_fee_tiers": "Jen pro pásma. kWh poslané letos : poplatek za kWh, například 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Když má prodaná kWh menší hodnotu, SEM zastaví export: baterie a spotřebiče berou slunce jako první. 0 = jen pod nulou. Vyžaduje přepínač Hlídač exportu."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Žádný",
         "per_kwh": "Za kWh",
-        "tiered": "Pásma podle kWh za rok",
-        "fixed_monthly": "Pevně měsíčně"
+        "tiered": "Pásma podle kWh za rok"
       }
     },
     "setup_grid_answer": {

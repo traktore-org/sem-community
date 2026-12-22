@@ -340,8 +340,8 @@
           "import_markup": "Cât adaugă furnizorul pe kWh cumpărat, fără TVA.",
           "import_energy_tax": "Acciza pe kWh cumpărat, fără TVA.",
           "import_vat_percent": "TVA pe kWh cumpărat, în procente.",
-          "feed_in_fee_model": "Cât cere furnizorul pentru energia injectată în rețea: pe kWh, pe praguri după kWh din acest an, sau o sumă fixă pe lună.",
-          "feed_in_fee": "Pe kWh: taxa pe kWh. Fix pe lună: suma pe lună.",
+          "feed_in_fee_model": "Cât cere furnizorul pentru energia injectată în rețea: pe kWh, sau pe praguri după kWh din acest an.",
+          "feed_in_fee": "Pe kWh: taxa pe kWh.",
           "feed_in_fee_tiers": "Doar pentru praguri. kWh injectați anul acesta : taxă pe kWh, de exemplu 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Dacă un kWh vândut valorează mai puțin, SEM oprește exportul: bateria și consumatorii iau întâi soarele. 0 = doar sub zero. Necesită comutatorul Gardă de export."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Niciuna",
         "per_kwh": "Pe kWh",
-        "tiered": "Praguri după kWh pe an",
-        "fixed_monthly": "Fix pe lună"
+        "tiered": "Praguri după kWh pe an"
       }
     },
     "setup_grid_answer": {

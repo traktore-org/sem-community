@@ -97,13 +97,36 @@ class TestFeeModels:
         s = ValueSettings(fee_model=vl.FEE_PER_KWH, fee=0.03)
         assert s.fee_rate(0) == 0.03
         assert s.fee_rate(99999) == 0.03
-        assert s.fixed_monthly_fee() == 0.0
 
-    def test_fixed_monthly_is_zero_at_the_margin(self):
-        s = ValueSettings(fee_model=vl.FEE_FIXED_MONTHLY, fee=12.0)
-        assert s.fee_rate(500) == 0.0
-        assert s.export_value(0.08) == 0.08
-        assert s.fixed_monthly_fee() == 12.0
+    def test_a_saved_fixed_monthly_fee_loads_as_no_fee(self):
+        """(#1529) The choice is gone. A config that still holds it loads,
+        and every value is the one of a home with no fee."""
+        saved = settings_from_config({MODEL: "fixed_monthly", FEE: 12.0})
+        none = settings_from_config({MODEL: vl.FEE_NONE, FEE: 12.0})
+        assert saved == none and saved.fee_model == vl.FEE_NONE
+        assert saved.fee_rate(500) == 0.0
+        assert saved.export_value(0.08) == 0.08
+        assert saved.changes_export is False
+        assert saved.next_tier_kwh(500) is None
+        assert vl.FEE_MODELS == ("none", "per_kwh", "tiered")
+        assert not hasattr(vl, "FEE_FIXED_MONTHLY")
+        assert not hasattr(ValueSettings, "fixed_monthly_fee")
+
+    def test_the_fixed_monthly_choice_is_offered_nowhere(self):
+        files = [ROOT / "strings.json", *sorted((ROOT / "translations").glob("*.json"))]
+        for f in files:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            assert set(d["selector"][MODEL]["options"]) == set(vl.FEE_MODELS), f.name
+        cards = json.loads((ROOT / "dashboard" / "translations.json").read_text(
+            encoding="utf-8"))
+        for lang, table in cards.items():
+            assert "config_fee_model_fixed_monthly" not in table, lang
+            assert "next_month_short" not in table, lang
+        for path in ("dashboard/card/src/util/next-settings.js",
+                     "dashboard/card/dist/sem-cards.js", "config_flow.py",
+                     "tariff/tariff_provider.py", "strings.json"):
+            assert "fixed_monthly" not in (ROOT / path).read_text(
+                encoding="utf-8"), path
 
     def test_tiers_parse(self):
         assert parse_tiers("1000:0.02, 0:0; 3000:0.05, junk, 5:-1") == (
@@ -373,6 +396,19 @@ class TestTheSettings:
         for m in result["data_schema"].schema:
             if m.schema in (PRESET, BASIS, MODEL, MARKUP, TAX, VAT, FEE):
                 assert m.default() == vl.VALUE_DEFAULTS[m.schema], m.schema
+
+    @pytest.mark.asyncio
+    async def test_a_saved_fixed_monthly_fee_shows_as_none(
+            self, mock_hass, config_entry):
+        """(#1529) The page opens on a config that holds the removed
+        choice, and its field can be saved as it is shown."""
+        result = await _step(
+            _flow(mock_hass, config_entry, {MODEL: "fixed_monthly", FEE: 12.0}),
+            config_entry)
+        shown = {m.schema: m for m in result["data_schema"].schema}
+        assert shown[MODEL].default() == vl.FEE_NONE
+        field = result["data_schema"].schema[shown[MODEL]]
+        assert field(shown[MODEL].default()) == vl.FEE_NONE
 
     @pytest.mark.asyncio
     async def test_the_preset_fills_on_save(self, mock_hass, config_entry):

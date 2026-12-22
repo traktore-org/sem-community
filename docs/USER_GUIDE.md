@@ -706,7 +706,7 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
 
 ### Feed-in fee and export
 
-- **Feed-in fee**: **Per kWh**, **Tiers by kWh per year**, or **Fixed per month**.
+- **Feed-in fee**: **Per kWh** or **Tiers by kWh per year**.
 - **Stop exporting below**: SEM stops selling when the price is below this
   after the fee. Default 0. It needs the export guard.
 - **Export guard**: while the export price is negative, SEM caps the feed-in at zero at

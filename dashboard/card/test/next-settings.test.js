@@ -113,6 +113,19 @@ test('a static tariff binds the rate to its number entity and keeps the text aro
     assert.ok(!pay.more.some((m) => JSON.stringify(m).includes('import_vat_percent')));
 });
 
+test('(#1529) the fixed monthly feed-in fee is no choice, and a saved one shows as none', () => {
+    const payOf = (options) => groups(fullStates(), t, { ...CTX, options: { ...OPTS, ...options } }).find((x) => x.key === 'pay');
+    const model = (pay) => slots(pay.more).find((s) => s.option === 'feed_in_fee_model');
+    const offered = model(payOf({})).options.map((o) => o.value);
+    assert.deepEqual(offered, ['none', 'per_kwh', 'tiered']);
+    const saved = payOf({ feed_in_fee_model: 'fixed_monthly', feed_in_fee: 12 });
+    assert.equal(model(saved).value, 'none');
+    // no fee is charged per kWh, so no amount is asked for
+    assert.equal(slots(saved.more).find((s) => s.option === 'feed_in_fee'), undefined);
+    const perKwh = slots(payOf({ feed_in_fee_model: 'per_kwh' }).more).find((s) => s.option === 'feed_in_fee');
+    assert.equal(perKwh.unit, 'CHF/kWh');
+});
+
 test('a spot price names the VAT that applies; a dynamic tariff adds its grid fee', () => {
     const pay = groups(fullStates(), t, { ...CTX, options: { ...OPTS, import_price_basis: 'spot', tariff_mode: 'dynamic', grid_import_surcharge: 0.05 } })
         .find((x) => x.key === 'pay');

@@ -340,8 +340,8 @@
           "import_markup": "供应商对每度购电的加价，不含增值税。",
           "import_energy_tax": "每度购电的能源税，不含增值税。",
           "import_vat_percent": "购电的增值税，百分比。",
-          "feed_in_fee_model": "供应商对送入电网的电收取的费用：按度、按今年送出度数分阶梯，或每月固定金额。",
-          "feed_in_fee": "按度：每度费用。每月固定：每月金额。",
+          "feed_in_fee_model": "供应商对送入电网的电收取的费用：按度，或按今年送出度数分阶梯。",
+          "feed_in_fee": "按度：每度费用。",
           "feed_in_fee_tiers": "仅用于阶梯。今年送出度数 : 每度费用，例如 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "售出每 kWh 的价值低于此值时，SEM 停止出口：电池和负载优先使用太阳能。0 = 仅低于零时。需要开启“出口守护”开关。"
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "无",
         "per_kwh": "按度",
-        "tiered": "按年度度数分阶梯",
-        "fixed_monthly": "每月固定"
+        "tiered": "按年度度数分阶梯"
       }
     },
     "setup_grid_answer": {

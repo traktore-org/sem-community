@@ -340,8 +340,8 @@
           "import_markup": "O que o fornecedor acrescenta por kWh comprado, sem IVA.",
           "import_energy_tax": "Imposto sobre a energia por kWh comprado, sem IVA.",
           "import_vat_percent": "IVA sobre o kWh comprado, em percentagem.",
-          "feed_in_fee_model": "O que o fornecedor cobra pela energia injetada na rede: por kWh, por escalões segundo os kWh do ano, ou um valor fixo por mês.",
-          "feed_in_fee": "Por kWh: a taxa por kWh. Fixo por mês: o valor mensal.",
+          "feed_in_fee_model": "O que o fornecedor cobra pela energia injetada na rede: por kWh, ou por escalões segundo os kWh do ano.",
+          "feed_in_fee": "Por kWh: a taxa por kWh.",
           "feed_in_fee_tiers": "Só para escalões. kWh injetados este ano : taxa por kWh, por exemplo 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Se um kWh vendido vale menos, o SEM para a exportação: a bateria e as cargas ficam primeiro com o sol. 0 = só abaixo de zero. Requer o interruptor Guarda de exportação."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Nenhuma",
         "per_kwh": "Por kWh",
-        "tiered": "Escalões por kWh por ano",
-        "fixed_monthly": "Fixo por mês"
+        "tiered": "Escalões por kWh por ano"
       }
     },
     "setup_grid_answer": {

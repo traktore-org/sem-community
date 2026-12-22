@@ -362,7 +362,6 @@ class TariffData:
     # VALUE (net of the per-kWh fee); these say how it was made.
     current_export_spot_rate: Optional[float] = None
     feed_in_fee_rate: float = 0.0
-    feed_in_fixed_monthly: float = 0.0
     export_ytd_kwh: float = 0.0
     next_fee_tier_kwh: Optional[float] = None
     value_layer_on: bool = False
@@ -467,7 +466,6 @@ class TariffProvider(ABC):
         except (TypeError, ValueError):
             data.current_export_spot_rate = data.current_export_rate
         data.feed_in_fee_rate = self.feed_in_fee_rate()
-        data.feed_in_fixed_monthly = self.value_settings.fixed_monthly_fee()
         data.export_ytd_kwh = float(self.export_ytd_kwh or 0.0)
         data.next_fee_tier_kwh = self.value_settings.next_tier_kwh(
             data.export_ytd_kwh)

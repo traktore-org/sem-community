@@ -340,8 +340,8 @@
           "import_markup": "Co sprzedawca dolicza do kupionej kWh, bez VAT.",
           "import_energy_tax": "Akcyza na kupioną kWh, bez VAT.",
           "import_vat_percent": "VAT od kupionej kWh, w procentach.",
-          "feed_in_fee_model": "Ile sprzedawca pobiera za energię oddaną do sieci: za kWh, progowo według kWh w tym roku, lub stała kwota miesięcznie.",
-          "feed_in_fee": "Za kWh: opłata za kWh. Stała miesięcznie: kwota na miesiąc.",
+          "feed_in_fee_model": "Ile sprzedawca pobiera za energię oddaną do sieci: za kWh, lub progowo według kWh w tym roku.",
+          "feed_in_fee": "Za kWh: opłata za kWh.",
           "feed_in_fee_tiers": "Tylko dla progów. kWh oddane w tym roku : opłata za kWh, na przykład 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Gdy sprzedana kWh jest warta mniej, SEM zatrzymuje eksport: bateria i odbiorniki biorą słońce najpierw. 0 = tylko poniżej zera. Wymaga przełącznika Strażnik eksportu."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Brak",
         "per_kwh": "Za kWh",
-        "tiered": "Progi według kWh rocznie",
-        "fixed_monthly": "Stała miesięcznie"
+        "tiered": "Progi według kWh rocznie"
       }
     },
     "setup_grid_answer": {

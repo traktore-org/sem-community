@@ -340,8 +340,8 @@
           "import_markup": "Amit a szolgáltató vett kWh-nként felszámol, ÁFA nélkül.",
           "import_energy_tax": "Energiaadó vett kWh-nként, ÁFA nélkül.",
           "import_vat_percent": "ÁFA a vett kWh-ra, százalékban.",
-          "feed_in_fee_model": "Mit kér a szolgáltató a hálózatba küldött energiáért: kWh-nként, sávosan az idei kWh szerint, vagy fix havi összeget.",
-          "feed_in_fee": "kWh-nként: a díj kWh-nként. Fix havi: a havi összeg.",
+          "feed_in_fee_model": "Mit kér a szolgáltató a hálózatba küldött energiáért: kWh-nként, vagy sávosan az idei kWh szerint.",
+          "feed_in_fee": "kWh-nként: a díj kWh-nként.",
           "feed_in_fee_tiers": "Csak sávokhoz. Idén betáplált kWh : díj kWh-nként, például 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Ha egy eladott kWh ennél kevesebbet ér, a SEM leállítja az exportot: az akkumulátor és a fogyasztók kapják először a napot. 0 = csak nulla alatt. Az Export-őr kapcsoló kell hozzá."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Nincs",
         "per_kwh": "kWh-nként",
-        "tiered": "Sávok éves kWh szerint",
-        "fixed_monthly": "Fix havi"
+        "tiered": "Sávok éves kWh szerint"
       }
     },
     "setup_grid_answer": {

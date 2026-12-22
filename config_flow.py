@@ -64,7 +64,7 @@ from .const import (
 from .consts.bounds import BOUNDS, bounds_selector
 from .tariff.value_layer import (
     DEFAULT_EXPORT_VALUE_THRESHOLD, FEE_MODELS, PRESETS, PRICE_BASES,
-    VALUE_DEFAULTS, apply_value_preset, basis_contradiction,
+    VALUE_DEFAULTS, apply_value_preset, basis_contradiction, known_fee_model,
 )
 from .coordinator.ev_taper_detector import resolve_charge_efficiency
 from .coordinator.units import energy_state_to_kwh, normalize_unit
@@ -3758,8 +3758,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): _value_number("import_vat_percent", "%"),
                 vol.Optional(
                     "feed_in_fee_model",
-                    default=_c("feed_in_fee_model",
-                               VALUE_DEFAULTS["feed_in_fee_model"]),
+                    # (#1529) a saved choice that is no choice any more
+                    # (the removed fixed monthly fee) shows as "None"
+                    default=known_fee_model(_c(
+                        "feed_in_fee_model",
+                        VALUE_DEFAULTS["feed_in_fee_model"])),
                 ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=list(FEE_MODELS),
@@ -3770,7 +3773,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "feed_in_fee",
                     default=_c("feed_in_fee", VALUE_DEFAULTS["feed_in_fee"]),
-                ): _value_number("feed_in_fee", currency),
+                ): _value_number("feed_in_fee", f"{currency}/kWh"),
                 vol.Optional(
                     "feed_in_fee_tiers",
                     description={"suggested_value": current_config.get(

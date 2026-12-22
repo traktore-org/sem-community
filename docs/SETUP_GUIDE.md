@@ -346,7 +346,7 @@ Open **How I pay** on **System**.
 | **Classification mode** | **by price range** (default): cheap and expensive are relative to today's prices. **fixed thresholds**: your own cheap and expensive limits. |
 | **Price basis** | **All-in**: the price already has taxes. **Spot incl. VAT** or **Spot**: SEM adds markup, tax and VAT. |
 | **Taxes and fees preset** | **None**, **Netherlands from 2027**, or **Custom**. |
-| **Feed-in fee** | **None**, **Per kWh**, **Tiered** or **Fixed monthly**. |
+| **Feed-in fee** | **None**, **Per kWh** or **Tiers by kWh per year**. |
 
 Any price sensor works if its state is the current price per kWh. For a day-ahead curve, the sensor can also expose `raw_today` and `raw_tomorrow`. SEM reads them to find the cheap hours.
 

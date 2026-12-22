@@ -340,8 +340,8 @@
           "import_markup": "Quanto aggiunge il fornitore per kWh acquistato, IVA esclusa.",
           "import_energy_tax": "Accisa per kWh acquistato, IVA esclusa.",
           "import_vat_percent": "IVA sul kWh acquistato, in percentuale.",
-          "feed_in_fee_model": "Quanto chiede il fornitore per l'energia immessa in rete: per kWh, a scaglioni secondo i kWh dell'anno, o un importo fisso al mese.",
-          "feed_in_fee": "Per kWh: il costo per kWh. Fisso al mese: l'importo mensile.",
+          "feed_in_fee_model": "Quanto chiede il fornitore per l'energia immessa in rete: per kWh, o a scaglioni secondo i kWh dell'anno.",
+          "feed_in_fee": "Per kWh: il costo per kWh.",
           "feed_in_fee_tiers": "Solo per scaglioni. kWh immessi quest'anno : costo per kWh, ad esempio 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Se un kWh venduto vale meno, SEM ferma l'esportazione: batteria e carichi prendono prima il sole. 0 = solo sotto zero. Richiede l'interruttore Guardia dell'esportazione."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Nessuno",
         "per_kwh": "Per kWh",
-        "tiered": "Scaglioni per kWh all'anno",
-        "fixed_monthly": "Fisso al mese"
+        "tiered": "Scaglioni per kWh all'anno"
       }
     },
     "setup_grid_answer": {

@@ -340,8 +340,8 @@
           "import_markup": "Hva leverandøren legger på per kjøpt kWh, eks. mva.",
           "import_energy_tax": "Elavgift per kjøpt kWh, eks. mva.",
           "import_vat_percent": "Mva på kjøpt kWh, i prosent.",
-          "feed_in_fee_model": "Hva leverandøren tar for strøm du sender ut på nettet: per kWh, i trinn etter kWh i år, eller et fast beløp per måned.",
-          "feed_in_fee": "Per kWh: gebyret per kWh. Fast per måned: beløpet per måned.",
+          "feed_in_fee_model": "Hva leverandøren tar for strøm du sender ut på nettet: per kWh, eller i trinn etter kWh i år.",
+          "feed_in_fee": "Per kWh: gebyret per kWh.",
           "feed_in_fee_tiers": "Bare for trinn. kWh sendt ut i år : gebyr per kWh, for eksempel 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Er en solgt kWh mindre verdt, stopper SEM eksporten: batteri og forbrukere tar solen først. 0 = bare under null. Krever bryteren Eksportvakt."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Ingen",
         "per_kwh": "Per kWh",
-        "tiered": "Trinn etter kWh per år",
-        "fixed_monthly": "Fast per måned"
+        "tiered": "Trinn etter kWh per år"
       }
     },
     "setup_grid_answer": {

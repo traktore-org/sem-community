@@ -340,8 +340,8 @@
           "import_markup": "Mitä myyjä lisää ostettua kWh:ta kohden, ilman ALV:tä.",
           "import_energy_tax": "Sähkövero ostettua kWh:ta kohden, ilman ALV:tä.",
           "import_vat_percent": "ALV ostetulle kWh:lle, prosentteina.",
-          "feed_in_fee_model": "Mitä myyjä veloittaa verkkoon syötetystä sähköstä: kWh:lta, portaittain tämän vuoden kWh:n mukaan, tai kiinteä summa kuukaudessa.",
-          "feed_in_fee": "kWh:lta: maksu kWh:lta. Kiinteä kuukaudessa: summa kuukaudessa.",
+          "feed_in_fee_model": "Mitä myyjä veloittaa verkkoon syötetystä sähköstä: kWh:lta, tai portaittain tämän vuoden kWh:n mukaan.",
+          "feed_in_fee": "kWh:lta: maksu kWh:lta.",
           "feed_in_fee_tiers": "Vain portaille. Tänä vuonna syötetyt kWh : maksu kWh:lta, esimerkiksi 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Jos myyty kWh on arvoltaan pienempi, SEM lopettaa viennin: akku ja kuormat ottavat auringon ensin. 0 = vain alle nollan. Vaatii kytkimen Vientivahti."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Ei mitään",
         "per_kwh": "kWh:lta",
-        "tiered": "Portaat kWh/vuosi mukaan",
-        "fixed_monthly": "Kiinteä kuukaudessa"
+        "tiered": "Portaat kWh/vuosi mukaan"
       }
     },
     "setup_grid_answer": {

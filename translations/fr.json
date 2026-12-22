@@ -340,8 +340,8 @@
           "import_markup": "Ce que votre fournisseur ajoute par kWh acheté, hors TVA.",
           "import_energy_tax": "Taxe sur l'énergie par kWh acheté, hors TVA.",
           "import_vat_percent": "TVA sur le kWh acheté, en pour cent.",
-          "feed_in_fee_model": "Ce que votre fournisseur facture pour l'énergie injectée : par kWh, par paliers selon les kWh de l'année, ou un montant fixe par mois.",
-          "feed_in_fee": "Par kWh : les frais par kWh. Fixe par mois : le montant par mois.",
+          "feed_in_fee_model": "Ce que votre fournisseur facture pour l'énergie injectée : par kWh, ou par paliers selon les kWh de l'année.",
+          "feed_in_fee": "Par kWh : les frais par kWh.",
           "feed_in_fee_tiers": "Pour les paliers seulement. kWh injectés cette année : frais par kWh, par exemple 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Si un kWh vendu vaut moins, SEM arrête l'export : la batterie et les charges prennent d'abord le soleil. 0 = seulement sous zéro. Nécessite l'interrupteur Garde d'export."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Aucun",
         "per_kwh": "Par kWh",
-        "tiered": "Paliers selon kWh par an",
-        "fixed_monthly": "Fixe par mois"
+        "tiered": "Paliers selon kWh par an"
       }
     },
     "setup_grid_answer": {

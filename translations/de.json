@@ -340,8 +340,8 @@
           "import_markup": "Was Ihr Lieferant pro bezogener kWh aufschlägt, ohne MwSt.",
           "import_energy_tax": "Energiesteuer pro bezogener kWh, ohne MwSt.",
           "import_vat_percent": "MwSt. auf die bezogene kWh, in Prozent.",
-          "feed_in_fee_model": "Was Ihr Lieferant für eingespeisten Strom verlangt: pro kWh, in Stufen nach kWh dieses Jahr oder ein fester Betrag pro Monat.",
-          "feed_in_fee": "Pro kWh: die Gebühr pro kWh. Fest pro Monat: der Betrag pro Monat.",
+          "feed_in_fee_model": "Was Ihr Lieferant für eingespeisten Strom verlangt: pro kWh oder in Stufen nach kWh dieses Jahr.",
+          "feed_in_fee": "Pro kWh: die Gebühr pro kWh.",
           "feed_in_fee_tiers": "Nur für Stufen. kWh eingespeist dieses Jahr : Gebühr pro kWh, zum Beispiel 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Ist eine verkaufte kWh weniger wert, stoppt SEM die Einspeisung: Batterie und Verbraucher nehmen zuerst die Sonne. 0 = nur unter null. Braucht den Schalter Einspeise-Wächter."
         }
@@ -2218,8 +2218,7 @@
       "options": {
         "none": "Keine",
         "per_kwh": "Pro kWh",
-        "tiered": "Stufen nach kWh pro Jahr",
-        "fixed_monthly": "Fest pro Monat"
+        "tiered": "Stufen nach kWh pro Jahr"
       }
     },
     "setup_grid_answer": {
