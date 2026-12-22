@@ -23,9 +23,7 @@ rules:
   dependency-transparency:
     status: exempt
     comment: No third-party requirements.
-  docs-actions:
-    status: todo
-    comment: 22 of the 29 actions are missing from the user docs.
+  docs-actions: done
   docs-conditions:
     status: exempt
     comment: SEM has no conditions.
