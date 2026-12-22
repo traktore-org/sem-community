@@ -176,7 +176,7 @@ class AnalyticsCycleMixin:
             tariff = self._tariff_provider.get_tariff_data()
             tariff_data.tariff_current_import_rate = tariff.current_import_rate
             tariff_data.tariff_current_export_rate = tariff.current_export_rate
-            # (#1077) the tiered fee's position, for the fees sensor
+            # (#1077) the tiered fee's position, for the diagnose action
             _ytd = getattr(tariff, "export_ytd_kwh", 0.0)
             _fee = getattr(tariff, "feed_in_fee_rate", 0.0)
             tariff_data.tariff_export_ytd_kwh = (

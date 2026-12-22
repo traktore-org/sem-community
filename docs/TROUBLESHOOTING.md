@@ -140,6 +140,32 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
+**Already removed:** these 21 sensors are gone. No SEM screen used them. An automation, a script or a dashboard of yours that read one must change. For what the grid cost and earned, use the Energy dashboard of Home Assistant.
+
+| Sensor | Entity |
+|---|---|
+| Exported while price negative | `sensor.sem_daily_grid_export_negative_kwh` |
+| Cost of exporting at a negative price | `sensor.sem_daily_grid_export_negative_cost` |
+| Today Grid Charge Cost | `sensor.sem_daily_battery_grid_cost` |
+| Stored Energy from Grid | `sensor.sem_battery_stored_grid_share` |
+| Self-consumption value today | `sensor.sem_daily_self_consumption_value` |
+| Self-consumption value this year | `sensor.sem_yearly_self_consumption_value` |
+| Export value today | `sensor.sem_daily_export_value` |
+| Export value this year | `sensor.sem_yearly_export_value` |
+| Feed-in fees today | `sensor.sem_daily_feed_in_fees` |
+| Feed-in fees this year | `sensor.sem_yearly_feed_in_fees` |
+| Net Cost Daily | `sensor.sem_daily_net_cost` |
+| Net Cost Monthly | `sensor.sem_monthly_net_cost` |
+| Yearly Net Cost | `sensor.sem_yearly_net_cost` |
+| Lifetime Grid Cost | `sensor.sem_lifetime_grid_cost` |
+| ROI Annual Savings | `sensor.sem_roi_annual_savings` |
+| Battery Session Type | `sensor.sem_battery_session_type` |
+| Battery Session Energy | `sensor.sem_battery_session_energy` |
+| Battery Session Solar Share | `sensor.sem_battery_session_solar_share` |
+| Battery Session Cost | `sensor.sem_battery_session_cost` |
+| Battery Session Savings | `sensor.sem_battery_session_savings` |
+| Battery Session Duration | `sensor.sem_battery_session_duration` |
+
 ### A feature you use will be removed
 
 **Cause:** SEM will remove some features that are off by default. One of them is switched on here. The Repair lists each one, one release before it goes.

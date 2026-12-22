@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "蓄电池单次循环平均功率"
       },
-      "battery_session_cost": {
-        "name": "蓄电池单次循环成本"
-      },
-      "battery_session_duration": {
-        "name": "蓄电池单次循环时长"
-      },
-      "battery_session_energy": {
-        "name": "蓄电池循环能量"
-      },
-      "battery_session_savings": {
-        "name": "蓄电池单次循环收益"
-      },
-      "battery_session_solar_share": {
-        "name": "蓄电池单次充电太阳能占比"
-      },
-      "battery_session_type": {
-        "name": "蓄电池循环类型"
-      },
       "battery_soc": {
         "name": "蓄电池电量 (SOC)"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "蓄电池状态"
-      },
-      "battery_stored_grid_share": {
-        "name": "来自电网的储存电量"
       },
       "battery_temperature": {
         "name": "蓄电池温度"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "今日蓄电池放电量"
       },
-      "daily_battery_grid_cost": {
-        "name": "今日电网充电成本"
-      },
       "daily_battery_savings": {
         "name": "今日蓄电池节省电费"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "今日电网供电/上网量"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "负电价期间的出口电量"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "负电价出口成本"
-      },
       "export_guard_state": {
         "name": "出口守护"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "今日家庭用电量"
-      },
-      "daily_net_cost": {
-        "name": "今日净电费电开支"
       },
       "daily_savings": {
         "name": "今日节省电费"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "累计车充太阳能平均占比"
       },
-      "lifetime_grid_cost": {
-        "name": "累计电网电费支出"
-      },
       "lifetime_solar_yield_energy": {
         "name": "累计太阳能总发电量"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "本月家庭用电量"
       },
-      "monthly_net_cost": {
-        "name": "本月净电费开支"
-      },
       "monthly_savings": {
         "name": "本月节省电费"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "实际发电对比预测偏差"
-      },
-      "roi_annual_savings": {
-        "name": "年均节省金额 (ROI)"
       },
       "roi_payback_years": {
         "name": "投资回收年限"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "今年家庭用电量"
       },
-      "yearly_net_cost": {
-        "name": "今年净电费开支"
-      },
       "yearly_savings": {
         "name": "今年节省电费"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} 车辆电量"
-      },
-      "daily_self_consumption_value": {
-        "name": "今日自用价值"
-      },
-      "yearly_self_consumption_value": {
-        "name": "今年自用价值"
-      },
-      "daily_export_value": {
-        "name": "今日上网价值"
-      },
-      "yearly_export_value": {
-        "name": "今年上网价值"
-      },
-      "daily_feed_in_fees": {
-        "name": "今日上网费用"
-      },
-      "yearly_feed_in_fees": {
-        "name": "今年上网费用"
       },
       "per_device_tariff_cost": {
         "name": "{device} 今日电价费用"

@@ -262,8 +262,9 @@ class TestTheCycleHandsTheBooksOver:
     def test_the_books_flows_reach_every_integral(self):
         uses = _uses(_cycle_tree(), "book_flows")
         # (#1462) the session loop takes them through _track_charger_sessions
+        # (#1522) the battery session has no split any more: it takes the
+        # books' watts only (next test)
         for target in ("integrate_energy_flows", "_track_charger_sessions",
-                       "_update_battery_session_tracking",
                        "_record_demand_outcomes", "SEMData(power_flows=)"):
             assert target in uses, f"{target} gets no book flows: {uses}"
 
@@ -421,9 +422,9 @@ class TestTheBooksSplitOnlyByTheirOwnFlows:
 @pytest.mark.unit
 @pytest.mark.usefixtures("clock")
 class TestTheBatterySessionStaysInsideItsTotal:
-    """(#1185 review) The session took its total from the raw read and its
-    split from the books: with one battery of two dark (#1186) the solar
-    part grew three times faster than the total."""
+    """(#1185 review) The session took its total from the raw read: with
+    one battery of two dark (#1186) it fell behind the books. (#1522) Its
+    split by source went with its sensors; the total stays the books'."""
 
     def _session(self):
         from types import MethodType, SimpleNamespace
@@ -437,8 +438,7 @@ class TestTheBatterySessionStaysInsideItsTotal:
         me = SimpleNamespace(
             _battery_session=BatterySessionData(),
             _battery_session_idle_count=0, _battery_session_opposite_count=0,
-            update_interval=timedelta(seconds=STEP_S),
-            _energy_calculator=SimpleNamespace(_import_rate=RATE))
+            update_interval=timedelta(seconds=STEP_S))
         track = MethodType(SEMCoordinator._update_battery_session_tracking, me)
         return me, track
 
@@ -452,32 +452,31 @@ class TestTheBatterySessionStaysInsideItsTotal:
             p.held_w = units
         p.home_shown_w = shown
         calc.calculate_energy(p, FlowCalculator().calculate_power_flows(p))
-        return calc.book_power, calc.book_flows
+        return calc.book_power
 
     def test_one_dark_battery_of_two(self):
         calc, _ = _calc()
         me, track = self._session()
-        track(*self._books(calc, solar_power=4000.0, battery_power=3000.0))
+        track(self._books(calc, solar_power=4000.0, battery_power=3000.0))
         for _ in range(3):
-            track(*self._books(calc, solar_power=4000.0, battery_power=1000.0,
+            track(self._books(calc, solar_power=4000.0, battery_power=1000.0,
                                held_w={"battery": 2000.0}, home_shown_w=1000.0))
         s = me._battery_session
         assert s.energy_kwh == pytest.approx(_kwh(3000.0, 4))
-        assert s.solar_energy_kwh == pytest.approx(s.energy_kwh)
 
     def test_a_dark_battery_is_no_idle_cycle(self):
         """Inside the grace the session books the held charge, as the
         daily row does; past it the battery reads 0 W, as before."""
         calc, _ = _calc()
         me, track = self._session()
-        track(*self._books(calc, solar_power=4000.0, battery_power=3000.0))
-        track(*self._books(calc, solar_power=4000.0, battery_power=0.0,
+        track(self._books(calc, solar_power=4000.0, battery_power=3000.0))
+        track(self._books(calc, solar_power=4000.0, battery_power=0.0,
                            battery_power_all_unavailable=True,
                            home_shown_w=1000.0))
         assert me._battery_session.energy_kwh == pytest.approx(_kwh(3000.0, 2))
         assert me._battery_session_idle_count == 0
         self.clock.tick(timedelta(seconds=GRACE + 1))
-        track(*self._books(calc, solar_power=4000.0, battery_power=0.0,
+        track(self._books(calc, solar_power=4000.0, battery_power=0.0,
                            battery_power_all_unavailable=True,
                            home_shown_w=1000.0))
         assert me._battery_session.energy_kwh == pytest.approx(_kwh(3000.0, 2))

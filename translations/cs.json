@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Prům. výkon relace baterie"
       },
-      "battery_session_cost": {
-        "name": "Náklady relace baterie"
-      },
-      "battery_session_duration": {
-        "name": "Délka relace baterie"
-      },
-      "battery_session_energy": {
-        "name": "Energie relace baterie"
-      },
-      "battery_session_savings": {
-        "name": "Úspora relace baterie"
-      },
-      "battery_session_solar_share": {
-        "name": "Solární podíl relace baterie"
-      },
-      "battery_session_type": {
-        "name": "Typ relace baterie"
-      },
       "battery_soc": {
         "name": "SOC baterie"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "Stav baterie"
-      },
-      "battery_stored_grid_share": {
-        "name": "Uložená energie ze sítě"
       },
       "battery_temperature": {
         "name": "Teplota baterie"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Dnes vybito"
       },
-      "daily_battery_grid_cost": {
-        "name": "Dnes náklady nabíjení ze sítě"
-      },
       "daily_battery_savings": {
         "name": "Úspora baterie denně"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Dnes dodávka"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exportováno při záporné ceně"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Náklady na export při záporné ceně"
-      },
       "export_guard_state": {
         "name": "Hlídač exportu"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Dnes dům"
-      },
-      "daily_net_cost": {
-        "name": "Čisté náklady denně"
       },
       "daily_savings": {
         "name": "Dnes úspora"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "Celkový solární podíl EV"
       },
-      "lifetime_grid_cost": {
-        "name": "Celkové náklady na síť"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Celková výroba solární energie"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Měsíčně dům"
       },
-      "monthly_net_cost": {
-        "name": "Čisté náklady měsíčně"
-      },
       "monthly_savings": {
         "name": "Měsíční úspora"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "FV vs. předpověď"
-      },
-      "roi_annual_savings": {
-        "name": "ROI roční úspora"
       },
       "roi_payback_years": {
         "name": "ROI doba návratnosti"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Roční spotřeba domu"
       },
-      "yearly_net_cost": {
-        "name": "Roční čisté náklady"
-      },
       "yearly_savings": {
         "name": "Roční úspora"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} SOC vozidla"
-      },
-      "daily_self_consumption_value": {
-        "name": "Hodnota vlastní spotřeby dnes"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Hodnota vlastní spotřeby letos"
-      },
-      "daily_export_value": {
-        "name": "Hodnota dodávky dnes"
-      },
-      "yearly_export_value": {
-        "name": "Hodnota dodávky letos"
-      },
-      "daily_feed_in_fees": {
-        "name": "Poplatky za dodávku dnes"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Poplatky za dodávku letos"
       },
       "per_device_tariff_cost": {
         "name": "{device} náklady tarifu dnes"

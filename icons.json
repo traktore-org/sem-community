@@ -172,9 +172,6 @@
       "daily_export_revenue": {
         "default": "mdi:cash-plus"
       },
-      "daily_net_cost": {
-        "default": "mdi:calculator"
-      },
       "monthly_savings": {
         "default": "mdi:piggy-bank"
       },
@@ -186,9 +183,6 @@
       },
       "monthly_export_revenue": {
         "default": "mdi:cash-plus"
-      },
-      "monthly_net_cost": {
-        "default": "mdi:calculator"
       },
       "power_charge_cost": {
         "default": "mdi:currency-chf"

@@ -67,7 +67,7 @@ class HourCost:
     import_cost: float
     #: export × rate — negative when the rate is negative
     export_revenue: float
-    #: import cost − export revenue, as ``daily_net_cost``
+    #: import cost − export revenue
     net_cost: float
     #: kWh sent out at a negative rate, and what they cost (shown apart)
     negative_export_kwh: float

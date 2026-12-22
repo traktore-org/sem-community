@@ -65,19 +65,16 @@ class TestEnergyPrecisionMatchesTheHouseStandard:
 @pytest.mark.unit
 class TestTickersPublishOnChangeNotOnCycle:
 
-    def test_battery_session_duration_is_whole_minutes(self):
-        """A duration in tenths of a minute changes every 6 s — every cycle."""
+    def test_battery_session_average_power_is_in_10_w_steps(self):
+        """A raw float average changes every cycle. (#1522) The session's
+        duration and energy sensors are gone; the average power stays."""
         from custom_components.solar_energy_management.coordinator.types import (
-            BatterySessionData,
+            BatterySessionData, SEMData,
         )
         s = BatterySessionData()
-        s.duration_minutes = 12.7
         s.avg_power_w = 1234.56
-        s.energy_kwh = 1.23456
-        pub = s.published()
-        assert pub["duration_minutes"] == 13
-        assert pub["avg_power_w"] % 10 == 0, "avg power publishes in 10 W steps"
-        assert pub["energy_kwh"] == 1.23
+        assert s.published_avg_power_w() == 1230
+        assert SEMData(battery_session=s).to_dict()["battery_session_avg_power"] == 1230
 
     def test_ev_session_duration_is_whole_minutes(self):
         from custom_components.solar_energy_management.coordinator.types import SessionData
@@ -233,7 +230,8 @@ class TestTheRemainingPerCycleWriters:
         battery_session_savings  0.00684362166666667 (632)
 
     A watt is a watt; a currency figure nobody can read to 17 digits is
-    noise. Rounding at publish costs nothing a human can see.
+    noise. Rounding at publish costs nothing a human can see. (#1522) The
+    battery session savings sensor is gone.
     """
 
     def test_surplus_watts_are_whole(self):
@@ -245,14 +243,6 @@ class TestTheRemainingPerCycleWriters:
             surplus_unallocated_w=5874.764021148)).to_dict()
         assert d["surplus_distributable_w"] == 5965
         assert d["surplus_unallocated_w"] == 5875
-
-    def test_session_savings_is_currency_precision(self):
-        from custom_components.solar_energy_management.coordinator.types import (
-            BatterySessionData, SEMData,
-        )
-        d = SEMData(battery_session=BatterySessionData(
-            savings=0.00684362166666667)).to_dict()
-        assert d["battery_session_savings"] == 0.01
 
     def test_dampening_factor_is_two_decimals(self):
         from custom_components.solar_energy_management.coordinator.types import (

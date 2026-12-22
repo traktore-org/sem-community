@@ -2,13 +2,16 @@
 
 SEM will remove sensors that nothing in SEM reads. A user's own automation,
 script, dashboard or helper may still read one, or the Energy dashboard. So
-one Repair names each such sensor and where it is used. Nothing is removed
-by this change.
+one Repair names each such sensor and where it is used.
 
 The table is checked against the code (every key is a real entity key, and
 none is named by a card, the SEM dashboard, a service or a user doc). The
 finder runs against Home Assistant's own automation, script, Lovelace and
 energy components, its config entries and its entity and issue registries.
+
+The first 21 sensors are gone and the table names no sensor today
+(tests/test_1522_sensors_removed.py). So the finder is tested with sensor
+entries this file puts into the table itself.
 """
 from __future__ import annotations
 
@@ -25,15 +28,26 @@ from homeassistant.setup import async_setup_component
 from custom_components.solar_energy_management import going_away
 from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.going_away import (
-    GOING_AWAY, GONE_IN, KIND_SENSOR, async_check_going_away, of_kind,
+    GOING_AWAY, GONE_IN, KIND_SENSOR, GoingAway, async_check_going_away, of_kind,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
 ISSUE = "sensors_going_away"
 #: (#1529) the table also holds features and actions; these are its sensors
 SENSORS = of_kind(KIND_SENSOR)
-COST = "daily_net_cost"            # a sensor in the table
-FLAG = "battery_session_type"      # a second sensor in the table
+COST = "test_going_cost"           # a sensor this file puts into the table
+FLAG = "test_going_flag"           # a second one
+OTHER = "test_going_other"         # a third, used nowhere
+#: every sensor key this file puts into the table: 13, three over the cap
+INJECTED = (COST, FLAG, OTHER, *(f"test_going_{n:02d}" for n in range(10)))
+
+
+@pytest.fixture(autouse=True)
+def _a_table_with_sensors(monkeypatch):
+    """The table as the finder sees it in every test here: the real one
+    plus ``INJECTED``, none of them a key SEM has."""
+    monkeypatch.setattr(going_away, "GOING_AWAY", (
+        *(GoingAway("sensor", key, GONE_IN) for key in INJECTED), *GOING_AWAY))
 #: docs/*.md that are our own notes, not for users
 _INTERNAL_DOCS = frozenset({
     "BUG_CLASSES.md", "AUDIT_BACKLOG.md", "AUDIT_PLAYBOOK.md",
@@ -70,10 +84,11 @@ def test_every_table_key_is_a_real_entity_key():
 
 
 def test_the_table_is_whole_and_names_one_release():
-    assert len(SENSORS) == 21
+    # the first 21 are gone; no other sensor is announced yet
+    assert len(SENSORS) == 0
     assert len({(i.platform, i.key) for i in GOING_AWAY}) == len(GOING_AWAY)
     # no binary sensor is announced; the table still takes the platform
-    assert {i.platform for i in SENSORS} == {"sensor"}
+    assert {i.platform for i in SENSORS} <= {"sensor"}
     assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
 
 
@@ -184,7 +199,7 @@ def _card(entity_id: str) -> dict:
 @pytest.mark.asyncio
 async def test_a_sensor_used_in_an_automation_raises_the_repair_and_names_it(hass):
     entity_id = _entity(hass)
-    _entity(hass, "monthly_net_cost")          # in the table, used nowhere
+    _entity(hass, OTHER)                       # in the table, used nowhere
     await _automation(hass, entity_id)
 
     assert await async_check_going_away(hass) == {entity_id: ["automation"]}
@@ -274,8 +289,8 @@ async def test_a_sensor_with_the_older_unique_id_form_is_found(hass):
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     entity_id = er.async_get(hass).async_get_or_create(
-        "sensor", DOMAIN, f"{entry.entry_id}_daily_net_cost", config_entry=entry,
-        suggested_object_id="sem_daily_net_cost").entity_id
+        "sensor", DOMAIN, f"{entry.entry_id}_{COST}", config_entry=entry,
+        suggested_object_id=f"sem_{COST}").entity_id
     await _script(hass, entity_id)
 
     assert await async_check_going_away(hass) == {entity_id: ["script"]}
@@ -346,8 +361,8 @@ async def test_the_check_never_raises():
 
 @pytest.mark.asyncio
 async def test_a_long_list_is_cut_at_ten_and_the_rest_is_counted(hass):
-    keys = [i.key for i in SENSORS][:13]
-    ids = sorted(_entity(hass, key) for key in keys)
+    assert len(INJECTED) == 13
+    ids = sorted(_entity(hass, key) for key in INJECTED)
     await _dashboard(hass, "my-home", {"views": [{"cards": [
         {"type": "entities", "entities": ids}]}]})
 
@@ -422,7 +437,7 @@ async def test_both_ways_finding_one_automation_give_one_line(hass):
 async def test_a_sensor_in_the_energy_dashboard_is_found(hass, hass_storage):
     from homeassistant.components.energy.data import async_get_manager
     entity_id = _entity(hass)
-    other = _entity(hass, "monthly_net_cost")
+    other = _entity(hass, OTHER)
     hass.config.components.add("energy")
     manager = await async_get_manager(hass)
     await manager.async_update({"device_consumption": [
@@ -471,7 +486,7 @@ async def test_sems_own_config_entry_is_not_searched(hass):
 async def test_every_check_says_what_it_found(hass, caplog):
     import logging
     entity_id = _entity(hass)
-    _entity(hass, "monthly_net_cost")
+    _entity(hass, OTHER)
     board = await _dashboard(hass, "my-home", _card(entity_id))
     with caplog.at_level(logging.DEBUG, logger=going_away.__name__):
         await async_check_going_away(hass)

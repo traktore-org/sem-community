@@ -858,24 +858,6 @@
       "battery_session_avg_power": {
         "name": "Akkujakson keskiteho"
       },
-      "battery_session_cost": {
-        "name": "Akkujakson kustannus"
-      },
-      "battery_session_duration": {
-        "name": "Akkujakson kesto"
-      },
-      "battery_session_energy": {
-        "name": "Akkujakson energia"
-      },
-      "battery_session_savings": {
-        "name": "Akkujakson säästö"
-      },
-      "battery_session_solar_share": {
-        "name": "Akkujakson aurinko-osuus"
-      },
-      "battery_session_type": {
-        "name": "Akkujakson tyyppi"
-      },
       "battery_soc": {
         "name": "Akun SOC"
       },
@@ -884,9 +866,6 @@
       },
       "battery_status": {
         "name": "Akun tila"
-      },
-      "battery_stored_grid_share": {
-        "name": "Varastoitu energia verkosta"
       },
       "battery_temperature": {
         "name": "Akun lämpötila"
@@ -927,9 +906,6 @@
       "daily_battery_discharge_energy": {
         "name": "Tänään purku"
       },
-      "daily_battery_grid_cost": {
-        "name": "Tänään verkkolatauksen kustannus"
-      },
       "daily_battery_savings": {
         "name": "Akkusäästö päivässä"
       },
@@ -948,12 +924,6 @@
       "daily_grid_export_energy": {
         "name": "Tänään myynti"
       },
-      "daily_grid_export_negative_kwh": {
-        "name": "Viety negatiivisella hinnalla"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Viennin kustannus negatiivisella hinnalla"
-      },
       "export_guard_state": {
         "name": "Vientivahti"
       },
@@ -962,9 +932,6 @@
       },
       "daily_home_energy": {
         "name": "Tänään koti"
-      },
-      "daily_net_cost": {
-        "name": "Nettokustannus päivässä"
       },
       "daily_savings": {
         "name": "Tänään säästö"
@@ -1263,9 +1230,6 @@
       "lifetime_ev_solar_share": {
         "name": "Sähköauton aurinko-osuus yhteensä"
       },
-      "lifetime_grid_cost": {
-        "name": "Verkkosähkön kustannus yhteensä"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Aurinkotuotanto yhteensä"
       },
@@ -1314,9 +1278,6 @@
       "monthly_home_consumption_energy": {
         "name": "Kuukausi koti"
       },
-      "monthly_net_cost": {
-        "name": "Nettokustannus kuukaudessa"
-      },
       "monthly_savings": {
         "name": "Säästö kuukaudessa"
       },
@@ -1361,9 +1322,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs. ennuste"
-      },
-      "roi_annual_savings": {
-        "name": "ROI-vuosisäästö"
       },
       "roi_payback_years": {
         "name": "ROI-takaisinmaksuaika (vuotta)"
@@ -1467,9 +1425,6 @@
       "yearly_home_consumption_energy": {
         "name": "Vuosi kodin kulutus"
       },
-      "yearly_net_cost": {
-        "name": "Nettokustannus vuodessa"
-      },
       "yearly_savings": {
         "name": "Säästö vuodessa"
       },
@@ -1544,24 +1499,6 @@
       },
       "per_charger_vehicle_soc": {
         "name": "{charger} Auton SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Oman käytön arvo tänään"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Oman käytön arvo tänä vuonna"
-      },
-      "daily_export_value": {
-        "name": "Syötön arvo tänään"
-      },
-      "yearly_export_value": {
-        "name": "Syötön arvo tänä vuonna"
-      },
-      "daily_feed_in_fees": {
-        "name": "Syöttömaksut tänään"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Syöttömaksut tänä vuonna"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffikustannus tänään"

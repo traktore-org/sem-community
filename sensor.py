@@ -86,9 +86,9 @@ DEVICE_DAY_SENSOR_STARTS = {
 #: checks each one does (test_1432), so a new sensor cannot read None unseen.
 NO_RESET_TOTAL_KEYS = frozenset({
     "lifetime_solar_yield_energy", "lifetime_total_savings",
-    "lifetime_grid_cost", "lifetime_co2_avoided",
+    "lifetime_co2_avoided",
     "lifetime_trees_equivalent", "lifetime_ev_cost",
-    "battery_cycles_estimated", "roi_annual_savings",
+    "battery_cycles_estimated",
 })
 
 #: (#1436) TOTAL sensors that count one session and fall to 0 when the next
@@ -99,9 +99,6 @@ NO_RESET_TOTAL_KEYS = frozenset({
 SESSION_SENSOR_STARTS = {
     "session_energy": "session_start",
     "session_cost": "session_start",
-    "battery_session_energy": "battery_session_start",
-    "battery_session_cost": "battery_session_start",
-    "battery_session_savings": "battery_session_start",
 }
 _CHARGER_SESSION_ENERGY = re.compile(r"charger_(.+)_session_energy")
 
@@ -904,20 +901,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
     ),
-    # (#871, arc #921) What a hostile meter cost today. Both stay at 0.0 on a
-    # fixed feed-in tariff, which is every install until someone opts into spot.
-    SensorEntityDescription(
-        key="daily_grid_export_negative_kwh",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    SensorEntityDescription(
-        key="daily_grid_export_negative_cost",
-        state_class=SensorStateClass.TOTAL,
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
     # (#955) the export guard's state: idle | holding | engaged | releasing | refused
     SensorEntityDescription(
         key="export_guard_state",
@@ -951,22 +934,6 @@ SENSOR_TYPES = [
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="daily_battery_grid_cost",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",  # replaced by hass.config.currency
-        suggested_display_precision=2,
-    ),
-    # What is IN the battery right now, not what went in today — the figure
-    # autarky needs, because a grid-charged discharge is grid supply that was
-    # merely time-shifted.
-    SensorEntityDescription(
-        key="battery_stored_grid_share",
-        state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=PERCENTAGE,
-        suggested_display_precision=1,
     ),
     # (#773) The audited residual: home minus every controlled load SEM can
     # see. The house SEM does NOT touch — and therefore the row whose drift
@@ -1151,58 +1118,6 @@ SENSOR_TYPES = [
         native_unit_of_measurement="CHF",
         suggested_display_precision=2,
     ),
-    # (#1077) What a kWh is worth, once tax, VAT and a feed-in fee make a
-    # bought and a sold kWh different money. Created only when a value
-    # field is set (install_modules: VALUE_TARIFF).
-    SensorEntityDescription(
-        key="daily_self_consumption_value",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="yearly_self_consumption_value",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="daily_export_value",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="yearly_export_value",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="daily_feed_in_fees",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="yearly_feed_in_fees",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="yearly_net_cost",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
 
     # ============================================================================
     # ROI
@@ -1213,14 +1128,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
         icon="mdi:cash-check",
-        suggested_display_precision=0,
-    ),
-    SensorEntityDescription(
-        key="lifetime_grid_cost",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        icon="mdi:cash-minus",
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
@@ -1236,16 +1143,6 @@ SENSOR_TYPES = [
         native_unit_of_measurement="years",
         icon="mdi:calendar-clock",
         suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="roi_annual_savings",
-        device_class=SensorDeviceClass.MONETARY,
-        # (#646) monetary permits only state_class None/TOTAL — MEASUREMENT
-        # was invalid and broke long-term statistics.
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        icon="mdi:cash-fast",
-        suggested_display_precision=0,
     ),
 
     # ============================================================================
@@ -1529,12 +1426,6 @@ SENSOR_TYPES = [
         native_unit_of_measurement="CHF",
     ),
     SensorEntityDescription(
-        key="daily_net_cost",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-    ),
-    SensorEntityDescription(
         key="monthly_savings",
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
@@ -1554,12 +1445,6 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="monthly_export_revenue",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-    ),
-    SensorEntityDescription(
-        key="monthly_net_cost",
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
@@ -2085,38 +1970,6 @@ SENSOR_TYPES = [
     # BATTERY SESSION TRACKING
     # ============================================================================
 
-    SensorEntityDescription(
-        key="battery_session_type",
-    ),
-    SensorEntityDescription(
-        key="battery_session_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="battery_session_solar_share",
-        state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=PERCENTAGE,
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="battery_session_cost",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-    ),
-    SensorEntityDescription(
-        key="battery_session_savings",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-    ),
-    SensorEntityDescription(
-        key="battery_session_duration",
-        state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement="min",
-        suggested_display_precision=0,
-    ),
     SensorEntityDescription(
         key="battery_session_avg_power",
         device_class=SensorDeviceClass.POWER,
@@ -3126,9 +2979,7 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         if description.key in ["daily_savings", "monthly_savings", "daily_costs", "monthly_costs",
                                "monthly_power_cost", "load_balancing_savings_potential",
                                "daily_battery_savings", "monthly_battery_savings",
-                               "battery_discharge_value",
-                               # (#770) what today's grid-charging cost
-                               "daily_battery_grid_cost"]:
+                               "battery_discharge_value"]:
             self._attr_native_unit_of_measurement = coordinator.hass.config.currency
 
     async def async_added_to_hass(self) -> None:
@@ -3686,21 +3537,10 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
             unassigned = self.coordinator.data.get(f"tariff_meter_unassigned_kwh_{did}")
             if unassigned is not None:
                 attrs["shared_meter_unassigned_kwh_today"] = unassigned
-        elif self.entity_description.key == "yearly_feed_in_fees":
-            # (#1077) Where a tiered fee stands: this year's export, the fee
-            # on the next kWh, and where the next tier starts.
-            attrs["export_this_year_kwh"] = self.coordinator.data.get(
-                "tariff_export_ytd_kwh")
-            attrs["fee_per_kwh_now"] = self.coordinator.data.get(
-                "tariff_feed_in_fee_rate")
-            attrs["next_tier_at_kwh"] = self.coordinator.data.get(
-                "tariff_next_fee_tier_kwh")
-        elif self.entity_description.key in (
-            "roi_payback_years", "roi_annual_savings",
-        ):
-            # (#796) These two depend on the system age. While the install
+        elif self.entity_description.key == "roi_payback_years":
+            # (#796) This one depends on the system age. While the install
             # date is the "Jan 1 this year" fallback rather than detected
-            # from statistics, they are estimates and say so here instead
+            # from statistics, it is an estimate and says so here instead
             # of presenting a guessed date as a measurement.
             attrs["install_date_estimated"] = bool(
                 self.coordinator.data.get("roi_install_date_estimated")

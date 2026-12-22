@@ -91,22 +91,18 @@ Tax moves every hour the same way, so the level (cheap, dear) does not change.
 
 ## Feed-in fee
 
-| Model | What SEM uses | What the fees sensor counts |
-|---|---|---|
-| **Per kWh** | The fee | kWh exported × fee |
-| **Tiers by kWh per year** | The fee of the tier this year's export is in | kWh × that fee |
-| **Fixed per month** | Nothing. The month costs the same. | The monthly sum |
+| Model | What SEM uses |
+|---|---|
+| **Per kWh** | The fee |
+| **Tiers by kWh per year** | The fee of the tier this year's export is in |
+| **Fixed per month** | Nothing. The month costs the same. |
 
 Tiers are written `kWh this year : fee`, for example `0:0, 1000:0.02, 3000:0.05`.
 The yearly export counter starts at 0 on 1 January.
 
-The sensors appear once a value field is set, daily and yearly:
-
-- **Self-consumption value**: solar used at home or in the car, valued at
-  the bought price minus the sold price.
-- **Export value**: exported kWh at the export price, before fees.
-- **Feed-in fees**: what the fee took. Export value minus fees is your export
-  revenue.
+SEM has no sensors for the fees, the export value or the self-consumption
+value any more. Your export revenue has the fee per kWh already taken off.
+A fixed fee per month is not counted.
 
 ## Stop exporting below
 

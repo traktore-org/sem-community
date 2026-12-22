@@ -5592,7 +5592,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _tariff = self._tariff_provider.get_tariff_data()
                 self._energy_calculator._import_rate = _tariff.current_import_rate
                 self._energy_calculator._export_rate = _tariff.current_export_rate
-                self._energy_calculator.set_value_rates(_tariff)
                 if self._tariff_rate_warned:
                     _LOGGER.info("Tariff rate update recovered")
                     self._tariff_rate_warned = False
@@ -5703,9 +5702,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # Multi-charger (#112): track sessions for each charger (#1462)
             self._track_charger_sessions(power, book_flows)
 
-            # Step 4.5: Battery session tracking. (#1185) The books' watts:
-            # its total and its split by source come from the same read.
-            self._update_battery_session_tracking(book_power, book_flows)
+            # Step 4.5: Battery session tracking. (#1185) The books' watts.
+            self._update_battery_session_tracking(book_power)
             self._save_battery_session_state()   # (#1436)
 
             # Step 4.6: EV taper detection and intelligence (#106)
@@ -14172,16 +14170,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         )
 
     #: (#1436) the battery session's number fields, as saved
-    _BATTERY_SESSION_NUMBERS = (
-        "duration_minutes", "energy_kwh", "solar_energy_kwh",
-        "grid_energy_kwh", "solar_share_pct", "cost", "savings",
-        "avg_power_w",
-    )
+    _BATTERY_SESSION_NUMBERS = ("duration_minutes", "energy_kwh", "avg_power_w")
 
     def _save_battery_session_state(self) -> None:
         """(#1436) Keep the battery session for a restart, as the car's
-        (#282). Lost, a restart cut it to 0 mid-session: the card lost it,
-        and Home Assistant booked the fall as negative use."""
+        (#282). Lost, a restart cut it to 0 mid-session and its average
+        power started again."""
         if not self._storage:
             return
         bs = self._battery_session
@@ -14199,7 +14193,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         A session saved longer ago than those idle cycles comes back ended:
         SEM did not see the battery while it was down, so the session cannot
         go on, and its duration and average power would count the outage.
-        Its figures stay for display; the next session starts anew."""
+        Its figures stay for display; the next session starts anew.
+
+        (#1522) A record from an older version also holds the session's
+        solar share, cost and savings; they are not read."""
         if not self._storage:
             return
         saved = self._storage.get_battery_session_state()

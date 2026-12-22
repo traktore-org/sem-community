@@ -85,7 +85,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | A daily counter never steps back. If a meter reports late at the end of the day, the day can end up to about 0.1 kWh above the meter. The row's `yesterday_ended_above_meter_kwh` attribute shows by how much. | None needed; the next day starts from the meter again. |
 | The live base load (`sensor.sem_true_baseload_power`) is a two-minute average, so it follows a real change about a minute late. | Use the daily base load for totals. |
 | A counter drop over 0.1 kWh is shown as it is. It is a correction from the meter. | Nothing to do. |
-| Net cost can be negative on a day with export. | Normal: the grid paid you more than you paid. |
+| The net cost in the evening summary can be negative on a day with export. | Normal: the grid paid you more than you paid. |
 | A hard crash, such as a power cut, can lose up to 5 minutes of counters. | They continue from the last save. |
 
 ### Battery charge in cheap day hours (#1362)
