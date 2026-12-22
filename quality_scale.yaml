@@ -75,9 +75,7 @@ rules:
     status: exempt
     comment: SEM has no device address to update.
   docs-data-update: done
-  docs-examples:
-    status: todo
-    comment: No automation example in the user docs.
+  docs-examples: done
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done

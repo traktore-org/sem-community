@@ -27,8 +27,9 @@ and loads. This guide covers daily use and the settings.
 14. [Forecast and PV health](#solar-forecast)
 15. [Sensors](#sensors-reference)
 16. [Actions](#actions)
-17. [Fix a problem](#fix-a-problem)
-18. [Remove SEM](#removing-sem)
+17. [Automation examples](#automation-examples)
+18. [Fix a problem](#fix-a-problem)
+19. [Remove SEM](#removing-sem)
 
 ---
 
@@ -1114,6 +1115,65 @@ SEM is not set up, or is not running, every action says so.
 | `remove_leftovers` | Deletes the statistics of SEM's sensors and, if you ask, its dashboards. Run it before you remove SEM. | optional `statistics`, `dashboard` |
 
 **Developer tools > Actions** shows each field with its help text.
+
+---
+
+## Automation examples
+
+Two examples for your own automations. Put them in `automations.yaml` and
+`scripts.yaml`, or build them in the automation editor.
+
+### Tell me when the car stops charging
+
+The car is still plugged in and has not charged for five minutes. The
+message says how much went into the car in this session.
+
+```yaml
+- alias: "Car stopped charging"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.sem_ev_charging
+      from: "on"
+      to: "off"
+      for: "00:05:00"
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.sem_ev_connected
+      state: "on"
+  actions:
+    - action: notify.notify
+      data:
+        title: "The car stopped charging"
+        message: "{{ states('sensor.sem_session_energy') }} kWh in this session."
+```
+
+SEM also stops a charge to wait for sun or for a cheaper hour, so this is
+not always a full car. `sensor.sem_charging_state` says why it stopped.
+
+### Charge the car now, for one hour
+
+A script for a dashboard button. The car charges at once for 60 minutes,
+whatever its charge mode. Then the charger goes back to its mode. If no car
+is plugged in, the hour starts when you plug one in.
+
+```yaml
+charge_car_one_hour:
+  alias: "Charge the car now for one hour"
+  sequence:
+    - action: solar_energy_management.plan_override
+      data:
+        device_id: ev_charger
+        action: force
+        minutes: 60
+        user_now: true
+```
+
+- `ev_charger` is the id of the first charger. Another charger's id is part
+  of its sensors' names: `sensor.sem_charger_<id>_session_energy`.
+- To end it early, run `solar_energy_management.plan_override_clear` with the
+  same `device_id`.
+- A load in the mode **SEM runs it** takes the same action with the load's
+  id, without `user_now`. `action: skip` keeps it off for that time.
 
 ---
 
