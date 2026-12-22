@@ -106,6 +106,9 @@ DOCS_SIDE = {
     "load_shed_futile",
     "old_found_loads_removed",   # (#1419) a decision for the user, not a bug
     "security_devices_not_used",  # (#1419) a rule, explained in the docs
+    # (#1522) a sensor the home uses goes in the next release: the next
+    # step is the user's own automation, script or dashboard
+    "sensors_going_away", "sensors_going_away_more",
 }
 REPORT_SIDE = {
     "charger_actuation_failed", "charger_stop_unenforceable",

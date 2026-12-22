@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM hält die Batterie nicht: sie würde aus dem Netz laden",
       "description": "SEM hält die Batterie mit {hold_entity}. In diesem Modus lädt der Wechselrichter die Batterie auch aus dem Netz, wenn die Ladequelle {entity_id} das erlaubt; sie zeigt „{state}“. SEM fand dort keine Option, die sicher kein Netz nutzt, und hält deshalb nicht. Stelle {entity_id} auf eine Option, die nie aus dem Netz lädt, oder schalte „Haus als Batterie-Senke“ aus."
+    },
+    "sensors_going_away": {
+      "title": "Sensoren, die du nutzt, werden entfernt",
+      "description": "Diese Sensoren werden in SEM {version} entfernt. Du nutzt sie noch in einer Automation, einem Skript, einem Dashboard, einem Helfer oder im Energie-Dashboard:\n\n{uses}\n\nNutze dort jeweils einen anderen Sensor. Wenn du diesen Sensor weiter brauchst, melde es uns vorher in einem Issue auf GitHub."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensoren, die du nutzt, werden entfernt",
+      "description": "Diese Sensoren werden in SEM {version} entfernt. Du nutzt sie noch in einer Automation, einem Skript, einem Dashboard, einem Helfer oder im Energie-Dashboard:\n\n{uses}\n\nUnd {more} weitere. Nutze dort jeweils einen anderen Sensor. Wenn du diesen Sensor weiter brauchst, melde es uns vorher in einem Issue auf GitHub."
     }
   },
   "selector": {

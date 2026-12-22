@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM ei pidätä akkua: se latautuisi verkosta",
       "description": "SEM pidättää akun valinnalla {hold_entity}. Siinä tilassa invertteri lataa akkua myös verkosta, jos latauslähde {entity_id} sallii sen; se näyttää ”{state}”. SEM ei löytänyt sieltä vaihtoehtoa, joka varmasti ei käytä verkkoa, joten se ei pidätä. Aseta {entity_id} vaihtoehtoon, joka ei koskaan lataa verkosta, tai kytke pois Talo akun kohteena."
+    },
+    "sensors_going_away": {
+      "title": "Käyttämiäsi antureita poistetaan",
+      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nVaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "sensors_going_away_more": {
+      "title": "Käyttämiäsi antureita poistetaan",
+      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nJa {more} muuta. Vaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
     }
   },
   "selector": {

@@ -2195,6 +2195,14 @@
     "battery_hold_would_charge": {
       "title": "SEM houdt de batterij niet vast: die zou van het net laden",
       "description": "SEM houdt de batterij vast met {hold_entity}. In die stand laadt de omvormer de batterij ook van het net als de laadbron {entity_id} dat toestaat; die toont “{state}”. SEM vond daar geen optie die zeker geen net gebruikt, dus houdt hij niet vast. Zet {entity_id} op een optie die nooit van het net laadt, of zet Huis als batterij-afnemer uit."
+    },
+    "sensors_going_away": {
+      "title": "Sensoren die je gebruikt worden verwijderd",
+      "description": "Deze sensoren worden verwijderd in SEM {version}. Je gebruikt ze nog in een automatisering, een script, een dashboard, een helper of het Energiedashboard:\n\n{uses}\n\nGebruik daar een andere sensor. Heb je deze sensor nog nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensoren die je gebruikt worden verwijderd",
+      "description": "Deze sensoren worden verwijderd in SEM {version}. Je gebruikt ze nog in een automatisering, een script, een dashboard, een helper of het Energiedashboard:\n\n{uses}\n\nEn nog {more}. Gebruik daar een andere sensor. Heb je deze sensor nog nodig, meld het ons dan vóór die tijd in een issue op GitHub."
     }
   },
   "selector": {

@@ -132,6 +132,14 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 **Fix:** SEM removed its own old files. Your history and old dashboard are still there. To delete them too, run **Remove leftovers** (`Developer tools › Actions`). Otherwise ignore the Repair.
 
+### A sensor you use will be removed
+
+**Cause:** SEM removes sensors that nothing in SEM reads. You still use one in an automation, a script, a dashboard, a helper or the Energy dashboard. The Repair lists each sensor and where it is used, one release before the sensor goes.
+
+**Fix:** Change each place to another sensor. The Repair goes away when nothing uses the listed sensors any more. If you still need a sensor, tell us in an issue on GitHub before that release.
+
+SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
+
 ## Values look wrong
 
 ### Grid import and export are swapped
@@ -466,6 +474,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `unseen_power_row` | SEM does not see all solar or battery power. See [SEM does not see all your solar or battery power](#sem-does-not-see-all-your-solar-or-battery-power). |
 | `previous_install_leftovers` | Files from an older install were found. Ignore, or run **Remove leftovers**. See [Files from a previous SEM install](#files-from-a-previous-sem-install). |
 | `classic_dashboard_kept` | The old dashboard was changed, so SEM kept it. Delete it from this Repair, or keep it. |
+| `sensors_going_away`, `sensors_going_away_more` | A sensor you use will be removed in the release the Repair names. Use another sensor. See [A sensor you use will be removed](#a-sensor-you-use-will-be-removed). |
 
 **Grid**
 
