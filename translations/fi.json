@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Käyttämiäsi antureita poistetaan",
       "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nJa {more} muuta. Vaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "features_going_away": {
+      "title": "Käyttämiäsi ominaisuuksia poistetaan",
+      "description": "Nämä SEM-ominaisuudet ovat täällä päällä, ja ne poistetaan SEM-versiossa {version}:\n\n{uses}\n\nOletuksena ne ovat pois päältä. Jos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "actions_going_away": {
+      "title": "Käyttämiäsi toimintoja poistetaan",
+      "description": "Nämä SEM-toiminnot poistetaan SEM-versiossa {version}. Kutsut niitä vielä automaatiossa, skriptissä tai näkymässä:\n\n{uses}\n\nJos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
     }
   },
   "selector": {

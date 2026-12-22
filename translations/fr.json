@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Des capteurs que vous utilisez seront supprimés",
       "description": "Ces capteurs seront supprimés dans SEM {version}. Vous les utilisez encore dans une automatisation, un script, un tableau de bord, une entrée (helper) ou le tableau de bord Énergie :\n\n{uses}\n\nEt {more} autres. Utilisez-y un autre capteur. Si vous avez encore besoin de ce capteur, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "features_going_away": {
+      "title": "Des fonctions que vous utilisez seront supprimées",
+      "description": "Ces fonctions de SEM sont activées ici et seront supprimées dans SEM {version} :\n\n{uses}\n\nElles sont désactivées par défaut. Si vous avez encore besoin de l'une d'elles, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "actions_going_away": {
+      "title": "Des actions que vous utilisez seront supprimées",
+      "description": "Ces actions de SEM seront supprimées dans SEM {version}. Vous les appelez encore dans une automatisation, un script ou un tableau de bord :\n\n{uses}\n\nSi vous avez encore besoin de l'une d'elles, dites-le-nous avant dans une issue sur GitHub."
     }
   },
   "selector": {

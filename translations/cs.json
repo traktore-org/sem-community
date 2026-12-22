@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Senzory, které používáte, budou odstraněny",
       "description": "Tyto senzory budou v SEM {version} odstraněny. Stále je používáte v automatizaci, skriptu, panelu, pomocníkovi nebo v panelu Energie:\n\n{uses}\n\nA {more} dalších. Použijte tam jiný senzor. Pokud tento senzor stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "features_going_away": {
+      "title": "Funkce, které používáte, budou odstraněny",
+      "description": "Tyto funkce SEM jsou zde zapnuté a v SEM {version} budou odstraněny:\n\n{uses}\n\nVe výchozím stavu jsou vypnuté. Pokud některou stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "actions_going_away": {
+      "title": "Akce, které používáte, budou odstraněny",
+      "description": "Tyto akce SEM budou v SEM {version} odstraněny. Stále je voláte v automatizaci, skriptu nebo panelu:\n\n{uses}\n\nPokud některou stále potřebujete, napište nám to předtím do issue na GitHubu."
     }
   },
   "selector": {

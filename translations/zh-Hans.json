@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "您使用的传感器将被移除",
       "description": "这些传感器将在 SEM {version} 中移除。您仍在自动化、脚本、仪表板、辅助元素或能源面板中使用它们：\n\n{uses}\n\n另有 {more} 个。请在这些位置改用其他传感器。如果您仍需要此传感器，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "features_going_away": {
+      "title": "您使用的功能将被移除",
+      "description": "这些 SEM 功能在此处已开启，并将在 SEM {version} 中移除：\n\n{uses}\n\n它们默认关闭。如果您仍需要其中某项，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "actions_going_away": {
+      "title": "您使用的动作将被移除",
+      "description": "这些 SEM 动作将在 SEM {version} 中移除。您仍在自动化、脚本或仪表板中调用它们：\n\n{uses}\n\n如果您仍需要其中某项，请在此之前到 GitHub 提交 issue 告诉我们。"
     }
   },
   "selector": {

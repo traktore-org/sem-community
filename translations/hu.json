@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Az általad használt érzékelők megszűnnek",
       "description": "Ezek az érzékelők a SEM {version} verzióban megszűnnek. Még használod őket egy automatizálásban, szkriptben, irányítópulton, segítőben vagy az Energia irányítópulton:\n\n{uses}\n\nÉs még {more}. Használj ott másik érzékelőt. Ha továbbra is szükséged van erre az érzékelőre, jelezd nekünk előtte egy GitHub-issue-ban."
+    },
+    "features_going_away": {
+      "title": "Az általad használt funkciók megszűnnek",
+      "description": "Ezek a SEM-funkciók itt be vannak kapcsolva, és a SEM {version} verzióban megszűnnek:\n\n{uses}\n\nAlapból ki vannak kapcsolva. Ha valamelyikre továbbra is szükséged van, jelezd nekünk előtte egy GitHub-issue-ban."
+    },
+    "actions_going_away": {
+      "title": "Az általad használt műveletek megszűnnek",
+      "description": "Ezek a SEM-műveletek a SEM {version} verzióban megszűnnek. Még meghívod őket egy automatizálásban, szkriptben vagy irányítópulton:\n\n{uses}\n\nHa valamelyikre továbbra is szükséged van, jelezd nekünk előtte egy GitHub-issue-ban."
     }
   },
   "selector": {

@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Sensori che usi saranno rimossi",
       "description": "Questi sensori saranno rimossi in SEM {version}. Li usi ancora in un'automazione, uno script, una dashboard, un aiutante o nella dashboard Energia:\n\n{uses}\n\nE altri {more}. Usa lì un altro sensore. Se ti serve ancora questo sensore, diccelo prima con una issue su GitHub."
+    },
+    "features_going_away": {
+      "title": "Funzioni che usi saranno rimosse",
+      "description": "Queste funzioni di SEM sono attive qui e saranno rimosse in SEM {version}:\n\n{uses}\n\nSono disattivate per impostazione predefinita. Se te ne serve ancora una, diccelo prima con una issue su GitHub."
+    },
+    "actions_going_away": {
+      "title": "Azioni che usi saranno rimosse",
+      "description": "Queste azioni di SEM saranno rimosse in SEM {version}. Le chiami ancora in un'automazione, uno script o una dashboard:\n\n{uses}\n\nSe te ne serve ancora una, diccelo prima con una issue su GitHub."
     }
   },
   "selector": {

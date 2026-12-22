@@ -25,11 +25,13 @@ from homeassistant.setup import async_setup_component
 from custom_components.solar_energy_management import going_away
 from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.going_away import (
-    GOING_AWAY, GONE_IN, async_check_going_away,
+    GOING_AWAY, GONE_IN, KIND_SENSOR, async_check_going_away, of_kind,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
 ISSUE = "sensors_going_away"
+#: (#1529) the table also holds features and actions; these are its sensors
+SENSORS = of_kind(KIND_SENSOR)
 COST = "daily_net_cost"            # a sensor in the table
 FLAG = "battery_session_type"      # a second sensor in the table
 #: docs/*.md that are our own notes, not for users
@@ -63,15 +65,15 @@ def test_every_table_key_is_a_real_entity_key():
     real = {"sensor": _description_keys("sensor.py", "SENSOR_TYPES"),
             "binary_sensor": _description_keys("binary_sensor.py", "BINARY_SENSOR_TYPES")}
     assert len(real["sensor"]) > 200 and len(real["binary_sensor"]) >= 10
-    unknown = [i for i in GOING_AWAY if i.key not in real.get(i.platform, ())]
+    unknown = [i for i in SENSORS if i.key not in real.get(i.platform, ())]
     assert not unknown, f"not an entity key (a typo?): {unknown}"
 
 
 def test_the_table_is_whole_and_names_one_release():
-    assert len(GOING_AWAY) == 21
+    assert len(SENSORS) == 21
     assert len({(i.platform, i.key) for i in GOING_AWAY}) == len(GOING_AWAY)
     # no binary sensor is announced; the table still takes the platform
-    assert {i.platform for i in GOING_AWAY} == {"sensor"}
+    assert {i.platform for i in SENSORS} == {"sensor"}
     assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
 
 
@@ -106,7 +108,7 @@ def test_no_table_key_is_named_by_a_card_the_template_a_service_or_a_user_doc():
     assert any(n.startswith("card") for n in _named("battery_soc", files))
     assert any(n.startswith("user doc")
                for n in _named("battery_scheduler_reason", files))
-    named = {i.key: hits for i in GOING_AWAY if (hits := _named(i.key, files))}
+    named = {i.key: hits for i in SENSORS if (hits := _named(i.key, files))}
     assert not named, f"still shown or documented, so it stays: {named}"
 
 
@@ -119,7 +121,7 @@ def test_no_python_reads_a_table_entity_by_its_id():
              if p.relative_to(_ROOT).parts[0] not in skip]
     assert len(texts) > 100
     hits = {}
-    for item in GOING_AWAY:
+    for item in SENSORS:
         word = re.compile(r"(?<![A-Za-z0-9_])sem_" + re.escape(item.key)
                           + r"(?![A-Za-z0-9_])")
         found = [str(p.relative_to(_ROOT)) for p, text in texts
@@ -344,7 +346,7 @@ async def test_the_check_never_raises():
 
 @pytest.mark.asyncio
 async def test_a_long_list_is_cut_at_ten_and_the_rest_is_counted(hass):
-    keys = [i.key for i in GOING_AWAY if i.platform == "sensor"][:13]
+    keys = [i.key for i in SENSORS][:13]
     ids = sorted(_entity(hass, key) for key in keys)
     await _dashboard(hass, "my-home", {"views": [{"cards": [
         {"type": "entities", "entities": ids}]}]})
@@ -476,31 +478,39 @@ async def test_every_check_says_what_it_found(hass, caplog):
         await board.async_save(_card("sensor.other"))
         await async_check_going_away(hass)
     lines = [r.getMessage() for r in caplog.records if r.name == going_away.__name__
-             and "listed sensors here" in r.getMessage()]
+             and "going-away notice: sensors" in r.getMessage()]
+    rest = "; features 0 of 4 on, Repair cleared; actions 0 of 4 called, Repair cleared"
     assert lines == [
-        f"going-away notice: 2 listed sensors here, 1 in use ({entity_id}: dashboard), "
-        "Repair raised",
-        "going-away notice: 2 listed sensors here, 0 in use, Repair cleared"]
+        f"going-away notice: sensors 1 of 2 in use ({entity_id}: dashboard), "
+        "Repair raised" + rest,
+        "going-away notice: sensors 0 of 2 in use, Repair cleared" + rest]
 
 
 # ── when it runs ─────────────────────────────────────────────────────────
 
 class _Entry:
-    """Stands in for the config entry: it only collects what to undo."""
+    """Stands in for the config entry: it only collects what to undo. With
+    ``real`` (a config entry in Home Assistant), an update of that entry
+    reaches the listener the way Home Assistant calls it."""
 
-    def __init__(self):
-        self.undo = []
+    def __init__(self, real=None):
+        self.undo, self.real = [], real
 
     def async_on_unload(self, func):
         self.undo.append(func)
+
+    def add_update_listener(self, listener):
+        if self.real is not None:
+            return self.real.add_update_listener(listener)
+        return lambda: None
 
 
 class _Scheduled:
     """The check scheduled as setup does it, on a running Home Assistant (as
     on a reload), with every run counted."""
 
-    def __init__(self, hass, monkeypatch):
-        self.hass, self.entry, self.checks = hass, _Entry(), 0
+    def __init__(self, hass, monkeypatch, entry=None):
+        self.hass, self.entry, self.checks = hass, _Entry(entry), 0
         real = going_away.async_check_going_away
 
         async def counted(*args, **kwargs):

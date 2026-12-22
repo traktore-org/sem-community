@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Sensorer du använder tas bort",
       "description": "De här sensorerna tas bort i SEM {version}. Du använder dem fortfarande i en automation, ett skript, en panel, en hjälpare eller Energipanelen:\n\n{uses}\n\nOch {more} till. Använd en annan sensor där. Behöver du fortfarande den här sensorn, säg till oss i ett issue på GitHub innan dess."
+    },
+    "features_going_away": {
+      "title": "Funktioner du använder tas bort",
+      "description": "De här SEM-funktionerna är påslagna här och tas bort i SEM {version}:\n\n{uses}\n\nDe är av som standard. Behöver du fortfarande någon av dem, säg till oss i ett issue på GitHub innan dess."
+    },
+    "actions_going_away": {
+      "title": "Åtgärder du använder tas bort",
+      "description": "De här SEM-åtgärderna tas bort i SEM {version}. Du anropar dem fortfarande i en automation, ett skript eller en panel:\n\n{uses}\n\nBehöver du fortfarande någon av dem, säg till oss i ett issue på GitHub innan dess."
     }
   },
   "selector": {

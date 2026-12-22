@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Sensoren die je gebruikt worden verwijderd",
       "description": "Deze sensoren worden verwijderd in SEM {version}. Je gebruikt ze nog in een automatisering, een script, een dashboard, een helper of het Energiedashboard:\n\n{uses}\n\nEn nog {more}. Gebruik daar een andere sensor. Heb je deze sensor nog nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "features_going_away": {
+      "title": "Functies die je gebruikt worden verwijderd",
+      "description": "Deze SEM-functies staan hier aan en worden verwijderd in SEM {version}:\n\n{uses}\n\nZe staan standaard uit. Heb je er nog een nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "actions_going_away": {
+      "title": "Acties die je gebruikt worden verwijderd",
+      "description": "Deze SEM-acties worden verwijderd in SEM {version}. Je roept ze nog aan in een automatisering, een script of een dashboard:\n\n{uses}\n\nHeb je er nog een nodig, meld het ons dan vóór die tijd in een issue op GitHub."
     }
   },
   "selector": {

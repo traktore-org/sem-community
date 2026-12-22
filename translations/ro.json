@@ -2203,6 +2203,14 @@
     "sensors_going_away_more": {
       "title": "Senzori pe care îi folosești vor fi eliminați",
       "description": "Acești senzori vor fi eliminați în SEM {version}. Încă îi folosești într-o automatizare, un script, un panou, un ajutor (helper) sau în tabloul de bord Energie:\n\n{uses}\n\nȘi încă {more}. Folosește acolo alt senzor. Dacă mai ai nevoie de acest senzor, spune-ne înainte într-un issue pe GitHub."
+    },
+    "features_going_away": {
+      "title": "Funcții pe care le folosești vor fi eliminate",
+      "description": "Aceste funcții SEM sunt pornite aici și vor fi eliminate în SEM {version}:\n\n{uses}\n\nSunt oprite în mod implicit. Dacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
+    },
+    "actions_going_away": {
+      "title": "Acțiuni pe care le folosești vor fi eliminate",
+      "description": "Aceste acțiuni SEM vor fi eliminate în SEM {version}. Încă le apelezi într-o automatizare, un script sau un panou:\n\n{uses}\n\nDacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
     }
   },
   "selector": {

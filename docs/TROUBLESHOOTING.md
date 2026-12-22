@@ -140,6 +140,27 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
+### A feature you use will be removed
+
+**Cause:** SEM will remove some features that are off by default. One of them is switched on here. The Repair lists each one, one release before it goes.
+
+**Fix:** Switch the feature off. The Repair goes away soon after. If you still need the feature, tell us in an issue on GitHub before that release.
+
+| Feature | Where you switch it off |
+|---|---|
+| **Battery charge pacing** | The switch with that name. |
+| **VPP dispatch** | `System › What SEM may do › More`. |
+| **Curtailment probe** | The integration options, step **EV Charging & Solar**. |
+| **Hints** | `System › Notifications and more`: set **Hints** to **Off**. |
+
+### An action you use will be removed
+
+**Cause:** SEM will remove actions that nothing in SEM calls. An automation, a script or a dashboard of yours still calls one. The Repair lists each action and where it is called, one release before the action goes.
+
+**Fix:** Take the call out of each place. The Repair goes away when nothing calls the listed actions any more. If you still need an action, tell us in an issue on GitHub before that release.
+
+SEM does not see an automation Home Assistant has not loaded. Check those by hand.
+
 ## Values look wrong
 
 ### Grid import and export are swapped
@@ -475,6 +496,8 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `previous_install_leftovers` | Files from an older install were found. Ignore, or run **Remove leftovers**. See [Files from a previous SEM install](#files-from-a-previous-sem-install). |
 | `classic_dashboard_kept` | The old dashboard was changed, so SEM kept it. Delete it from this Repair, or keep it. |
 | `sensors_going_away`, `sensors_going_away_more` | A sensor you use will be removed in the release the Repair names. Use another sensor. See [A sensor you use will be removed](#a-sensor-you-use-will-be-removed). |
+| `features_going_away` | A feature that is switched on here will be removed in the release the Repair names. Switch it off. See [A feature you use will be removed](#a-feature-you-use-will-be-removed). |
+| `actions_going_away` | An action you call will be removed in the release the Repair names. Take the call out. See [An action you use will be removed](#an-action-you-use-will-be-removed). |
 
 **Grid**
 

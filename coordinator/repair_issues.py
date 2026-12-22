@@ -38,6 +38,11 @@ Issues filed today:
   * ``sensors_going_away`` — an automation, script, dashboard or helper of
     this home, or its Energy dashboard, uses a sensor the next release
     removes (#1522). Cleared when none does, and when SEM is unloaded.
+  * ``features_going_away`` — a feature the next release removes is
+    switched on here (#1529). Cleared when none is, and at unload.
+  * ``actions_going_away`` — an automation, script or dashboard of this
+    home calls an action the next release removes (#1529). Cleared when
+    none does, and at unload.
 
 The legacy log-channel feedback ("the solar_energy_management
 component should handle unavailability gracefully instead of
@@ -342,6 +347,9 @@ _DOCS_ANCHORS = {
     # (#1522) a sensor the home uses goes in the next release
     "sensors_going_away": "a-sensor-you-use-will-be-removed",
     "sensors_going_away_more": "a-sensor-you-use-will-be-removed",
+    # (#1529) the same for a feature that is switched on, and for an action
+    "features_going_away": "a-feature-you-use-will-be-removed",
+    "actions_going_away": "an-action-you-use-will-be-removed",
 }
 
 
@@ -1388,6 +1396,70 @@ def clear_sensors_going_away(hass: HomeAssistant) -> None:
         ir.async_delete_issue(hass, DOMAIN, "sensors_going_away")
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete sensors_going_away failed: %s", e)
+
+
+def raise_features_going_away(hass: HomeAssistant, *, version: str, names: list) -> None:
+    """(#1529) Features that are switched on in this home will be removed
+    in SEM ``version``. ``names``: each feature by the name SEM shows for
+    it. One Repair for all of them. Non-persistent, like the sensors' one."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="features_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="features_going_away",
+            learn_more_url=next_step_url("docs", "features_going_away", **_versions(hass)),
+            translation_placeholders={
+                "version": str(version),
+                "uses": "\n".join(f"- {name}" for name in names),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create features_going_away failed: %s", e)
+
+
+def clear_features_going_away(hass: HomeAssistant) -> None:
+    """(#1529) No feature that will go is switched on here."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "features_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete features_going_away failed: %s", e)
+
+
+def raise_actions_going_away(hass: HomeAssistant, *, version: str, uses: list) -> None:
+    """(#1529) Actions this home calls will be removed in SEM ``version``.
+    ``uses``: ``(action, places)`` rows, ``places`` naming where the action
+    is called ("automation", "script", "dashboard"). One Repair for all of
+    them. Non-persistent, like the sensors' one."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="actions_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="actions_going_away",
+            learn_more_url=next_step_url("docs", "actions_going_away", **_versions(hass)),
+            translation_placeholders={
+                "version": str(version),
+                "uses": "\n".join(f"- {action} ({', '.join(places)})"
+                                  for action, places in uses),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create actions_going_away failed: %s", e)
+
+
+def clear_actions_going_away(hass: HomeAssistant) -> None:
+    """(#1529) Nothing in this home calls an action that will go."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "actions_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete actions_going_away failed: %s", e)
 
 
 def raise_no_forecast_integration(hass: HomeAssistant) -> None:

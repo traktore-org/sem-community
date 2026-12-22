@@ -109,6 +109,9 @@ DOCS_SIDE = {
     # (#1522) a sensor the home uses goes in the next release: the next
     # step is the user's own automation, script or dashboard
     "sensors_going_away", "sensors_going_away_more",
+    # (#1529) the same for a feature that is switched on, and for an action
+    # the home calls: its own switch, its own automation
+    "features_going_away", "actions_going_away",
 }
 REPORT_SIDE = {
     "charger_actuation_failed", "charger_stop_unenforceable",
