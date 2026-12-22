@@ -1786,7 +1786,6 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "battery_roundtrip_efficiency",
     "charger_name",
     "charger_to_remove",
-    "curtailment_probe_enabled",
     "daily_ev_target",
     "daily_ev_target_max",
     "demand_charge_rate",
@@ -3219,14 +3218,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ),
                 # (#1213) observer_mode lives on the setup page and as
                 # switch.sem_observer_mode; one home, not three.
-                # #743 — the curtailment probe (opt-in, default off): when
-                # an export-limited inverter clamps production to
-                # consumption, probe with the EV at minimum amps and
-                # harvest the solar the forecast says is hidden.
-                vol.Optional(
-                    "curtailment_probe_enabled",
-                    default=bool(_c("curtailment_probe_enabled", False)),
-                ): selector.BooleanSelector(),
                 vol.Optional(
                     "export_limit_entity",
                     description={"suggested_value": current_config.get("export_limit_entity") or None},

@@ -725,15 +725,6 @@ class SEMStorage:
         """Persist the per-charger measured-W/A EMA."""
         self._energy_data["ev_wpa_ema"] = dict(state)
 
-    # (#1019) The hint engine's small state: what fired (so a restart
-    # repeats nothing), past nights' load, the last days' totals.
-    def get_hints_state(self) -> Dict[str, Any]:
-        state = self._energy_data.get("hints")
-        return dict(state) if isinstance(state, dict) else {}
-
-    def set_hints_state(self, state: Dict[str, Any]) -> None:
-        self._energy_data["hints"] = dict(state)
-
     # Sign-detection persistence (#476 item 5) — locked grid/battery
     # sign flags survive restarts so the autodetect can't re-learn a
     # wrong sign from ambiguous post-reboot samples.
@@ -754,17 +745,6 @@ class SEMStorage:
 
     def set_battery_sign_basis(self, basis: Dict[str, Any]) -> None:
         self._energy_data["battery_sign_basis"] = dict(basis)
-
-    # VPP event history persistence (#580) — per-event energy accounting
-    # for payment reconciliation (bounded to ~20 records by VppDispatcher).
-    def get_vpp_events(self) -> list:
-        """Get persisted VPP event records."""
-        events = self._energy_data.get("vpp_events", [])
-        return events if isinstance(events, list) else []
-
-    def set_vpp_events(self, events: list) -> None:
-        """Persist VPP event records."""
-        self._energy_data["vpp_events"] = list(events or [])
 
     # Legionella timestamp persistence (#508 I2) — without this, driving
     # the legionella cycle (#508 C1) would force a disinfection run on

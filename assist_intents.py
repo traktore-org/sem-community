@@ -9,8 +9,8 @@ one-off, self-expiring mechanism #1085 built, not
 ``set_charger_departure`` (the persistent weekly table #1085's own issue
 exists to stop misusing for a one-night ask). Scoped down from the
 plan's own example ("charge to 80% before 07:00"): ``plan_override``'s
-``force`` action is CHARGE_MAX, the same unconditional command #580's
-VPP import-boost already uses — it does not respect a target SOC, so a
+``force`` action is CHARGE_MAX, an unconditional command — it does not
+respect a target SOC, so a
 voice command promising "to 80%" would overshoot. "Charge the car to
 80%" (a STANDING preference, matching the dashboard slider) is
 ``SetChargerTargetSocIntent`` below; "charge the car now, for an hour"
@@ -375,8 +375,8 @@ class SkipChargerTonightIntent(intent.IntentHandler):
 
 class ForceChargeNowIntent(intent.IntentHandler):
     """(#1086 Part B) "Charge the car now" — a one-off
-    ``plan_override(action="force")``, the same unconditional CHARGE_MAX
-    #580's VPP import-boost already uses. Does not target a specific
+    ``plan_override(action="force")``, an unconditional CHARGE_MAX.
+    Does not target a specific
     SOC — see the module docstring for why "to 80%" is a different
     intent (``SetChargerTargetSocIntent``), not this one."""
 

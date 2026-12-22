@@ -39,25 +39,6 @@ generate_dashboard:
       selector:
         boolean:
 
-sync_priorities_from_dashboard:
-  name: Sync Priorities from Dashboard
-  description: Automatically sync device priorities from dashboard card order (drag-and-drop)
-  fields:
-    dashboard_storage_key:
-      name: Dashboard Storage Key
-      description: Dashboard file name (default lovelace.dashboard_test)
-      required: false
-      default: "lovelace.dashboard_test"
-      selector:
-        text:
-    view_path:
-      name: View Path
-      description: Dashboard view path containing device cards (default peak-load-management)
-      required: false
-      default: "peak-load-management"
-      selector:
-        text:
-
 update_device_priorities:
   name: Update Device Priorities
   description: Batch update device priorities from drag-and-drop reorder in the load priority card.
@@ -410,88 +391,6 @@ unregister_surplus_device:
     device_id:
       name: Device ID
       description: The device identifier used at registration
-      required: true
-      selector:
-        text:
-
-schedule_appliance:
-  name: Schedule Appliance
-  description: Schedule a household appliance (dishwasher, washer) to run before a deadline. The system will start it when solar surplus is available, or start from grid if the deadline approaches.
-  fields:
-    device_id:
-      name: Device ID
-      description: Unique identifier for the appliance (e.g., "dishwasher")
-      required: true
-      selector:
-        text:
-    entity_id:
-      name: Entity ID
-      description: The switch entity to start the appliance
-      required: true
-      selector:
-        entity:
-          domain: switch
-    deadline:
-      name: Deadline
-      description: "When the appliance must finish (ISO format, e.g., '2026-03-19T18:00:00')"
-      required: true
-      selector:
-        text:
-    name:
-      name: Display Name
-      description: Friendly name for the appliance
-      required: false
-      selector:
-        text:
-    estimated_runtime_minutes:
-      name: Estimated Runtime (minutes)
-      description: How long the appliance typically runs
-      required: false
-      default: 120
-      selector:
-        number:
-          min: 15
-          max: 480
-          unit_of_measurement: min
-    estimated_energy_kwh:
-      name: Estimated Energy (kWh)
-      description: How much energy the appliance typically uses
-      required: false
-      default: 1.0
-      selector:
-        number:
-          min: 0.1
-          max: 10
-          step: 0.1
-          unit_of_measurement: kWh
-    rated_power:
-      name: Rated Power (W)
-      description: Appliance rated power consumption
-      required: false
-      default: 1000
-      selector:
-        number:
-          min: 100
-          max: 5000
-          unit_of_measurement: W
-    priority:
-      name: Priority
-      description: "Scheduling priority (1=highest, 10=lowest)"
-      required: false
-      default: 7
-      selector:
-        number:
-          min: 1
-          max: 10
-          step: 1
-
-cancel_appliance_schedule:
-  name: Cancel Appliance Schedule
-  description: Cancel a pending appliance schedule created with schedule_appliance. The appliance is released from surplus control and will not be force-started at its deadline.
-  fields:
-    device_id:
-      name: Device ID
-      description: The identifier used when the appliance was scheduled (e.g., "dishwasher")
       required: true
       selector:
         text:
@@ -882,31 +781,6 @@ purge_status_history:
         number:
           min: 0
           max: 365
-          unit_of_measurement: days
-
-backfill_forecast_ledger:
-  name: Learn forecast accuracy from past history
-  description: >-
-    SEM normally learns how accurate your solar forecast is by watching it
-    forward, and needs a week of days before it will trust one. If your system
-    has been running longer than that, the answer is already in your recorder
-    history — this reads it and settles the ledger in one pass, so
-    forecast-led spending can start from what your site has actually done
-    rather than from a week's wait. Days SEM recorded live are never
-    overwritten.
-  fields:
-    days:
-      name: How far back to look
-      description: >-
-        How many days of history to read. More days means a better-grounded
-        answer; a year is plenty.
-      required: false
-      example: 365
-      default: 365
-      selector:
-        number:
-          min: 14
-          max: 730
           unit_of_measurement: days
 
 backfill_battery_nights:

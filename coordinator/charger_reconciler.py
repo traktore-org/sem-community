@@ -218,7 +218,7 @@ STOP_REASSERT_DWELL_S: float = 60.0
 # structural rather than a list somebody has to remember to extend: every
 # producer of ``ChargerIntent.DISABLE`` in the tree is a demand, not a
 # preference — the #804 phase switch (never switch under load), the active
-# phase guard's conductor protection, the VPP export pause. Mode Off is
+# phase guard's conductor protection, a skipped plan block. Mode Off is
 # ``RELEASE`` and bypasses on its own row. The one demand that arrives as
 # an IDLE is the peak EMERGENCY shed, and it carries
 # ``ChargerDecision.safety_stop``.
@@ -417,7 +417,7 @@ class ChargerReconciler:
         # stop, cleared when the mode leaves Off.
         self._released_stop_at: float = 0.0
         # (#1009) …and its OWN gap list. The OFF row's gaps come from stop-war
-        # rounds any DISABLE producer can start (VPP export pause, phase
+        # rounds any DISABLE producer can start (a phase switch, the phase
         # guard); mixing them with this row's would let a first Off episode
         # pair with an older gap and speak early. One Repair per charger
         # either way: the reported flag and interval stay shared.
@@ -774,7 +774,7 @@ class ChargerReconciler:
         """Pure decision table (spec rows 1-8, first match wins).
 
         ``safety_stop`` (#940) — this cycle's stop is a SAFETY stop (a peak
-        emergency, a VPP export pause), so the contactor's minimum-ON floor
+        emergency), so the contactor's minimum-ON floor
         yields to it. Defaults False: a caller that does not say is asking
         for an ordinary stop, and an ordinary stop waits.
 
@@ -939,7 +939,7 @@ class ChargerReconciler:
             # the DISCRETIONARY ones. OFF is a demand by construction —
             # every producer of ChargerIntent.DISABLE in the tree is one
             # (the #804 phase switch: never switch under load; the active
-            # phase guard: conductor protection; the VPP export pause) —
+            # phase guard: conductor protection; a skipped plan block) —
             # and it already gets no flicker grace on the same reasoning.
             # The single demand that arrives as an IDLE is the peak
             # EMERGENCY shed, which says so on the decision.
@@ -957,8 +957,8 @@ class ChargerReconciler:
             if not drawing and observed.blind:
                 # (#1422) Row 2b — blind: the power sensor is dark and no
                 # status answers, so 0 W here is no reading. A stop that must
-                # go out (the phase guard, a peak emergency, a phase switch,
-                # a VPP pause) goes out once per blind spell; a stop SEM only
+                # go out (the phase guard, a peak emergency, a phase switch)
+                # goes out once per blind spell; a stop SEM only
                 # prefers is not sent blind. The cycle learns nothing: no
                 # settle, no stop-war edge.
                 # The stop-war stand-down (#763) holds for a blind box too.
@@ -1219,7 +1219,7 @@ class ChargerReconciler:
             and getattr(_dev, "phase_guard_override", False) is True)
         actions = self.reconcile(
             desired, amps, observed, now,
-            # (#940) a peak emergency / VPP pause bypasses the min-ON floor
+            # (#940) a peak emergency bypasses the min-ON floor
             safety_stop=bool(decision.safety_stop),
             sending=commands_leave(adapter),
             guard_lower=guard_lower,

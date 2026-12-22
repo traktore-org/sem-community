@@ -64,8 +64,6 @@ KINDS = ("config_fields", "number_entities", "switch_entities", "select_entities
 SELECT_DECISIONS = {
     "pause_duration": "a user's own pause length — chosen in the moment, "
                       "not something SEM can know (#980)",
-    "hints": "whether a person wants messages cannot be decided for them; "
-             "off by default, one control for five categories (#1019)",
 }
 
 REGEN = ("Run  python3 scripts/audit_options.py --baseline  and commit the "

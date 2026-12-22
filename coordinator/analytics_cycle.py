@@ -88,20 +88,10 @@ class AnalyticsCycleMixin:
                 weather_state = state
                 break
             weather_condition = weather_state.state if weather_state else _c.STATE_UNKNOWN
-            # (#743, 1.8 half) a day the probe CONFIRMED curtailed teaches
-            # nothing: measured solar is clamped to consumption, and learning
-            # from it sinks the dampening factor — every dampened consumer
-            # (fleet remaining-solar, forecast night target) then under-plans
-            # exactly the hidden kilowatts the probe reveals.
-            if getattr(self, "_curtailment_day", None) == _c.dt_util.now().date():
-                _c._LOGGER.debug(
-                    "Forecast tracker: skipping today's sample — curtailment "
-                    "confirmed, measured solar is not the sky's answer (#743)")
-            else:
-                self._forecast_tracker.update(
-                    forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
-                    day_counts=self._solar_day_counts(power),
-                )
+            self._forecast_tracker.update(
+                forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
+                day_counts=self._solar_day_counts(power),
+            )
             tracker_data = self._forecast_tracker.get_data()
             # (#544) forecast_corrected_tomorrow removed — dead sensor.
 
@@ -365,9 +355,9 @@ class AnalyticsCycleMixin:
                 surplus_w=true_surplus_w,
                 solar_w=getattr(power, "solar_power", None),
             )
-            # (#625) per-cycle registry priority sync + peak posture — both
-            # extracted; see UnifiedDeviceRegistry.sync_cycle_priorities and
-            # surplus_controller.effective_peak_state for the full rationale.
+            # (#625) per-cycle registry priority sync — extracted; see
+            # UnifiedDeviceRegistry.sync_cycle_priorities for the rationale.
+            # The peak posture is the load manager's own state.
             _reg = getattr(self, "_device_registry", None)
             battery_priority = (
                 _reg.sync_cycle_priorities(
@@ -375,9 +365,8 @@ class AnalyticsCycleMixin:
                     self._charger_priority_rows(),
                 ) if _reg is not None else None
             )
-            peak_state = _c.effective_peak_state(
-                self._load_manager.get_state() if self._load_manager else None,
-                bool(getattr(self, "_vpp_shed_loads", False)),
+            peak_state = (
+                self._load_manager.get_state() if self._load_manager else None
             )
             # (#576) stash the priority-walk inputs for the 3-layer trace so
             # "why did the pool pump stop early?" is answerable: the battery's
@@ -423,20 +412,6 @@ class AnalyticsCycleMixin:
                 # (#1114) a load above the battery reads the charger's gate
                 reclaim_w=reclaim_w,
             )
-            # (#653) Tick the appliance scheduler BEFORE allocation.
-            #
-            # ``schedule_appliance`` registers a ``ScheduleDevice`` with the
-            # surplus controller and the deadline force-start works, but the
-            # lifecycle half was never called from anywhere — so a dishwasher
-            # that finished at 15:00 stayed ``_started`` for the rest of the
-            # day. That is not merely a stale status: ``ScheduleDevice``
-            # refuses to deactivate while ``_started`` and ``adjust_power``
-            # keeps returning ``rated_power``, so the finished appliance held
-            # its full allocation against every lower-priority load until the
-            # next restart. Ticking here (before ``update``) means a run that
-            # completed this cycle has already released its claim by the time
-            # the controller allocates.
-            self._tick_appliance_scheduler()
             allocation = await self._surplus_controller.update(
                 true_surplus_w,
                 price_level=tariff_data.tariff_price_level,

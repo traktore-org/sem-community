@@ -277,15 +277,13 @@
           "daily_ev_target": "Legalább ennyit garantálj (kWh)",
           "observer_mode": "Megfigyelő mód (csak olvasás, nincs hardvervezérlés)",
           "minimum_solar_power": "Minimális napenergia-teljesítmény az EV-töltés indításához (W)",
-          "curtailment_probe_enabled": "Korlátozás-szonda (korlátozott napenergia hasznosítása)",
           "export_limit_entity": "Exportkorlát-entitás (opcionális)"
         },
         "data_description": {
           "daily_ev_target": "A SEM éjjel a hálózatról tölt, hogy reggelre az autóban legalább ennyi legyen. Ez alsó határ, nem korlát — a nap többet is adhat. 0 = soha ne használja a hálózatot.",
           "observer_mode": "Bekapcsolva a SEM mindent figyel, de soha nem küld parancsot a hardvernek.",
           "minimum_solar_power": "A minimális napenergia-többlet (W), amely szükséges ahhoz, hogy a SEM elindítsa a napelemes EV-töltést.",
-          "curtailment_probe_enabled": "Ha az inverter korlátozza a hálózati exportot (pl. negatív áraknál), a termelés a fogyasztáshoz tapad és a valós napenergia láthatatlan marad. Opcionális: a SEM rövid időre minimális árammal indítja az EV-t, és csak akkor folytatja, ha a termelés követi.",
-          "export_limit_entity": "Az inverter exportkorlát-entitása (üresen hagyva automatikusan felismert Huawei, GoodWe, SolaX, Victron stb. esetén). Pontosítja az észlelést és megelőzi a felesleges szondákat."
+          "export_limit_entity": "Az inverter exportkorlát-entitása (üresen hagyva automatikusan felismert Huawei, GoodWe, SolaX, Victron stb. esetén)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "Jármű SOC"
       },
-      "vpp_event": {
-        "name": "VPP-esemény"
-      },
       "yearly_battery_charge_energy": {
         "name": "Éves akkumulátortöltés"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 óra",
           "12_hours": "12 óra"
         }
-      },
-      "hints": {
-        "name": "Tippek",
-        "state": {
-          "off": "Ki",
-          "weekly": "Heti üzenet",
-          "all": "Minden tipp"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "A(z) „{device_id}” itt nem nevezhető el. A töltőt a saját beállításában lehet elnevezni; az akkumulátornak nincs neve."
     },
-    "invalid_deadline_format": {
-      "message": "Érvénytelen határidőformátum: „{deadline}”. Használjon ISO 8601 formátumot, például 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "A set_option egy 'options' szótárat igényel, amely a konfigurációs kulcsokat új értékekre képezi le."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Nem található SEM ConfigEntry — először telepítse a SEM-et a Beállítások → Eszközök és szolgáltatások menüpontban."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Nem található készülék-ütemezés ehhez: {device_id}. Ellenőrizze az eszközazonosítót, amelyet a schedule_appliance szolgáltatással használt."
     },
     "load_management_disabled": {
       "message": "A terheléskezelés ki van kapcsolva, így nincs frissítendő lekapcsolási lista. Kapcsolja be a SEM irányítópulton a Rendszer → Terheléskezelés alatt, majd próbálja újra."

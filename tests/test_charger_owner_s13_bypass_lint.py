@@ -122,7 +122,6 @@ _ALLOWED_RELABELS = {
     ("coordinator/actuate.py", "phase_guard"),
     ("coordinator/plan_override.py", "plan_skip"),
     ("coordinator/decide.py", "peak_emergency"),
-    ("coordinator/vpp_dispatch.py", "vpp_pause"),
 }
 
 

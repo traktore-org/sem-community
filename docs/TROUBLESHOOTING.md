@@ -174,9 +174,6 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 
 | Feature | Where you switch it off |
 |---|---|
-| **VPP dispatch** | `System › What SEM may do › More`. |
-| **Curtailment probe** | The integration options, step **EV Charging & Solar**. |
-| **Hints** | `System › Notifications and more`: set **Hints** to **Off**. |
 
 ### An action you use will be removed
 

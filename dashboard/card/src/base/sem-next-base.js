@@ -56,8 +56,7 @@ const HA_DRAWN = ['ha-switch', 'ha-control-select', 'ha-button-toggle-group', 'h
 // (#1321) the SEM services and entities that move a device: refused while SEM only watches
 // (#1526) energy_setup is not in this list on purpose: it adds to Home Assistant's
 // Energy settings and moves no device, so it also runs while SEM only watches
-const WATCH_BLOCKED_SERVICES = new Set(['plan_override', 'plan_override_clear', 'start_battery_boost', 'stop_battery_boost',
-    'schedule_appliance', 'cancel_appliance_schedule']);
+const WATCH_BLOCKED_SERVICES = new Set(['plan_override', 'plan_override_clear', 'start_battery_boost', 'stop_battery_boost']);
 const WATCH_BLOCKED_ENTITY = /^select\.sem_battery(_.+)?_mode$|_pause_charging$/;
 
 export const NEXT_COLORS = {

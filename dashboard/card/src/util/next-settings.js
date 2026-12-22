@@ -386,8 +386,7 @@ const ROW_LABEL = {
     'number.sem_hot_water_solar_target': 'next_row_hw_target',
     'number.sem_legionella_target_temp': 'next_row_legionella_temp',
     'number.sem_legionella_interval_hours': 'next_row_legionella_interval',
-    'select.sem_hints': 'next_row_hints',
-    mobile_notification_service: 'next_row_hints_to',
+    mobile_notification_service: 'next_row_notify_to',
     'number.sem_update_interval': 'next_row_update_every',
     'switch.sem_ev_morning_window_enabled': 'next_row_morning',
     'number.sem_ev_morning_window_hours': 'next_row_morning_hours',
@@ -496,7 +495,6 @@ const FORECAST_SOURCES = [
     { value: 'solcast', label: 'Solcast' }, { value: 'forecast_solar', label: 'Forecast.Solar' },
     { value: 'open_meteo', label: 'Open-Meteo' }, { value: 'helios', label: 'Helios' },
 ];
-const HINT_LABEL = (v) => ({ off: 'off', weekly: 'weekly', all: 'all' }[v] || null);
 const HP_STEP_DOWN = ['off', 'setpoint', 'block'].map((v) => ({ value: v, labelKey: 'config_hp_step_down_' + v }));
 const SETPOINT_MODELS = ['signed', 'inverted', 'direction_select'].map((v) => ({ value: v, labelKey: 'config_setpoint_model_' + v }));
 
@@ -547,10 +545,6 @@ export const ENTITY_FIELDS = {
     hot_water_power_sensor: { domain: 'sensor', deviceClass: 'power', labelKey: 'config_hw_power_sensor' },
     hot_water_energy_sensor: { domain: 'sensor', deviceClass: 'energy', labelKey: 'config_hw_energy_sensor' },
     shed_signal_entity: { domain: ['binary_sensor', 'input_boolean'], labelKey: 'config_shed_signal_entity' },
-    vpp_event_active_entity: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_vpp_event_entity' },
-    vpp_direction_entity: { domain: ['sensor', 'select', 'input_select'], labelKey: 'config_vpp_direction_entity' },
-    vpp_event_end_entity: { domain: 'sensor', deviceClass: 'timestamp', labelKey: 'config_vpp_event_end_entity' },
-    vpp_pre_event_entity: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_vpp_pre_event_entity' },
 };
 export const CHARGER_ENTITY_FIELDS = {
     ev_connected_sensor: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_ev_connected_sensor' },
@@ -884,13 +878,6 @@ export function groups(states, t, ctx = {}) {
             ['next_more_engage', numSlot(states, 'number.sem_export_guard_engage_s')],
             ['next_more_release', numSlot(states, 'number.sem_export_guard_release_s')],
             ['next_more_override_external', switchSlot(states, 'switch.sem_export_guard_override_external')],
-            ['config_vpp_enabled', optSwitch(o, 'vpp_enabled', false)],
-            ...(o && o.vpp_enabled ? [
-                ['config_vpp_observer', optSwitch(o, 'vpp_observer_mode', true)],
-                ...['vpp_event_active_entity', 'vpp_direction_entity', 'vpp_event_end_entity', 'vpp_pre_event_entity']
-                    .map((k) => [ENTITY_FIELDS[k].labelKey, optEntity(o, k)]),
-                ['config_vpp_reserve_soc', optNum(o, 'vpp_reserve_soc', { min: 5, max: 80, step: 5, unit: '%', default: 20 })],
-            ] : []),
         ]);
         out.push({ key: 'may', titleKey: 'next_g_may', diagnoseSection: DIAGNOSE.may, sentence, more: m.parts, count: m.count, rows: rowsFor(sentence, m.items, t) });
     }
@@ -1097,14 +1084,13 @@ export function groups(states, t, ctx = {}) {
 
     // 7 · Notifications and more
     {
-        const hints = selectSlot(states, 'select.sem_hints', HINT_LABEL);
         const services = ctx.notifyServices || [];
         const service = services.length
             ? optSelect(o, 'mobile_notification_service', [{ value: '', labelKey: 'config_notif_none' }, ...services], '')
             : (o && o.mobile_notification_service ? text(o.mobile_notification_service) : null);
         const sentence = join(
-            // no service picked: "hints Off", never "hints Off to None"
-            clause([(o && o.mobile_notification_service ? frag(t, 'next_misc_hints_to', { hints, service }) : null) || frag(t, 'next_misc_hints', { hints })]),
+            // no service picked: no clause, never "sent to None"
+            clause([o && o.mobile_notification_service ? frag(t, 'next_misc_notify_to', { service }) : null]),
             clause([frag(t, 'next_misc_interval', { interval: numSlot(states, 'number.sem_update_interval') })]),
             clause([frag(t, 'next_misc_morning', { on: switchSlot(states, 'switch.sem_ev_morning_window_enabled'),
                                                    hours: numSlot(states, 'number.sem_ev_morning_window_hours') })]),

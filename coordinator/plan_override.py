@@ -11,8 +11,8 @@ One override per device at a time; setting a new one replaces the old.
 ``action`` is one of ``ACTIONS``. Only ``skip`` and ``force`` are acted on
 today, by battery, charger and load alike, each riding the EXISTING road
 (``_decide_battery``'s ``mode == "off"/"force_charge"``, the same
-``ChargerIntent.DISABLE``/``CHARGE_MAX`` #580's VPP pause and boost already
-use; for a load (#1321) one precedence clause, 3e, in
+``ChargerIntent.DISABLE``/``CHARGE_MAX`` the charger already knows; for a
+load (#1321) one precedence clause, 3e, in
 ``compute_load_intent``) — no new actuation path. A load acts on one only in
 Smart (surplus) mode, and the peak shed, the daily cap, the device's own
 stop, its own run (Legionella) and vacation still win. Since #1335 the
@@ -190,8 +190,7 @@ def apply_to_battery_config(
     overrides: Mapping[str, PlanOverride], battery_id: str,
     pbc: Mapping[str, Any], now: datetime,
 ) -> Dict[str, Any]:
-    """Rewrite this battery's config BEFORE ``BatteryView`` is built, the
-    same shape ``_vpp_apply_battery_override`` already uses (#580): the
+    """Rewrite this battery's config BEFORE ``BatteryView`` is built: the
     override rides the existing ``battery_mode`` road, so
     ``_decide_battery`` needs no new branch. A battery already ``off``
     stays hands-off — a standing user opt-out outranks a one-off. Returns
@@ -279,7 +278,7 @@ def apply_to_charger_decision(
     decision: Any, now: datetime,
 ) -> Any:
     """Label and stop, after ``decide(view)``. ``skip`` turns a decision
-    that would CHARGE into the VPP export-pause DISABLE (#580); idle and
+    that would CHARGE into an explicit DISABLE; idle and
     hands-off decisions pass through, so a skip never commands a charger
     SEM is not driving. ``force`` already ran inside ``decide()`` (see
     ``charger_mode_for``); here an unclamped CHARGE_MAX only gets the

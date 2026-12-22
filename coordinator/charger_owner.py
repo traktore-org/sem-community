@@ -12,7 +12,7 @@ This module holds the three pieces that close that:
 * ``CommandClass`` — the precedence table, highest first. Every rewrite of a
   charger decision says which class and which source made it
   (``ChargerDecision.klass`` / ``.source``).
-* ``resolve`` — the per-charger chain (decide → VPP → plan override →
+* ``resolve`` — the per-charger chain (decide → plan override →
   stability/yield → phase guard → phase sequencer) as ONE call with a trail
   of who changed what. Same steps, same order: behaviour does not move.
 * the ledger and hand-back — what SEM changed on a charger it does not
@@ -33,8 +33,8 @@ class CommandClass(IntEnum):
     """Precedence of a claim on a charger, highest first (1 wins).
 
     ==  ================  ==================================================
-    1   SAFETY            phase guard over-limit stop, peak EMERGENCY, VPP
-                          grid event — goes out even when SEM yields; a stop
+    1   SAFETY            phase guard over-limit stop, peak EMERGENCY
+                          — goes out even when SEM yields; a stop
                           of a yielded charger leaves an undo in the ledger
     2   HARD_LIMIT        peak-slot clamp, max-SOC ceiling, car absent,
                           charger limits, phase-sequencer hold
@@ -60,7 +60,6 @@ class CommandClass(IntEnum):
 # Sources — one name per producer, so a reader never keys on a reason text.
 SRC_DECIDE = "decide"
 SRC_PEAK_EMERGENCY = "peak_emergency"
-SRC_VPP_PAUSE = "vpp_pause"
 SRC_PLAN_SKIP = "plan_skip"
 SRC_PLAN_FORCE = "plan_force"
 SRC_STABILITY = "stability"

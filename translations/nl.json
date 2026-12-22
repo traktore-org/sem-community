@@ -277,15 +277,13 @@
           "daily_ev_target": "Minimaal garanderen (kWh)",
           "observer_mode": "Observatiemodus (alleen lezen, geen hardwarebesturing)",
           "minimum_solar_power": "Minimaal zonnevermogen om EV-laden te starten (W)",
-          "curtailment_probe_enabled": "Curtailment-sonde (begrensde zonne-energie benutten)",
           "export_limit_entity": "Exportlimiet-entiteit (optioneel)"
         },
         "data_description": {
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "observer_mode": "Wanneer AAN, bewaakt SEM alles maar stuurt nooit opdrachten naar hardware.",
           "minimum_solar_power": "Minimaal zonne-energieoverschot (W) dat vereist is voordat SEM begint met zonneladen voor de EV.",
-          "curtailment_probe_enabled": "Als de omvormer de netexport begrenst (bijv. bij negatieve prijzen), wordt de productie op het verbruik vastgezet en blijft echte zonne-energie onzichtbaar. Opt-in: SEM start de EV kort op minimale stroom en laadt alleen door als de productie meestijgt.",
-          "export_limit_entity": "De exportlimiet-entiteit van je omvormer (automatisch gedetecteerd voor Huawei, GoodWe, SolaX, Victron e.a. indien leeg). Verscherpt de detectie en voorkomt onnodige sondes."
+          "export_limit_entity": "De exportlimiet-entiteit van je omvormer (automatisch gedetecteerd voor Huawei, GoodWe, SolaX, Victron e.a. indien leeg)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "Voertuig SOC"
       },
-      "vpp_event": {
-        "name": "VPP-gebeurtenis"
-      },
       "yearly_battery_charge_energy": {
         "name": "Jaarlijks Batterij Laden"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 uur",
           "12_hours": "12 uur"
         }
-      },
-      "hints": {
-        "name": "Hints",
-        "state": {
-          "off": "Uit",
-          "weekly": "Weekbericht",
-          "all": "Alle hints"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "\"{device_id}\" kan hier geen naam krijgen. Een laadpaal krijgt zijn naam in zijn eigen instellingen; de batterij heeft geen naam."
     },
-    "invalid_deadline_format": {
-      "message": "Ongeldig deadlineformaat: “{deadline}”. Gebruik de ISO 8601-notatie, bijvoorbeeld 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option vereist een 'options'-dict die configuratiesleutels aan nieuwe waarden koppelt."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Geen SEM ConfigEntry gevonden — installeer SEM eerst via Instellingen → Apparaten en diensten."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Geen apparaatschema gevonden voor {device_id}. Controleer de apparaat-ID die je bij de service schedule_appliance hebt gebruikt."
     },
     "load_management_disabled": {
       "message": "Lastbeheer staat uit, dus er is geen afschakellijst om bij te werken. Zet het aan via Systeem → Lastbeheer op het SEM-dashboard en probeer het opnieuw."

@@ -277,15 +277,13 @@
           "daily_ev_target": "至少保证 (kWh)",
           "observer_mode": "观察者模式（只读，无硬件控制）",
           "minimum_solar_power": "启动电动汽车充电的最低太阳能功率 (W)",
-          "curtailment_probe_enabled": "限发探测(利用被限制的光伏)",
           "export_limit_entity": "输出限制实体(可选)"
         },
         "data_description": {
           "daily_ev_target": "SEM 会在夜间从电网补充，使车辆在早晨至少有这么多电量。这是下限而非上限——阳光可以充得更多。0 = 从不使用电网。",
           "observer_mode": "启用时，SEM 将监控所有数据，但绝不向硬件发送指令。",
           "minimum_solar_power": "SEM 启动太阳能电动汽车充电所需的最低富余太阳能功率 (W)。",
-          "curtailment_probe_enabled": "当逆变器限制并网输出(如负电价时),发电量被钳制在消耗水平,真实的光伏潜力不可见。选择启用后:SEM 以最小电流短暂启动电动车充电,仅当发电量随之上升时才继续。",
-          "export_limit_entity": "逆变器的输出限制实体(留空时对华为、GoodWe、SolaX、Victron 等自动检测)。可提高检测精度并避免不必要的探测。"
+          "export_limit_entity": "逆变器的输出限制实体(留空时对华为、GoodWe、SolaX、Victron 等自动检测)。"
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "车辆电量 (SOC)"
       },
-      "vpp_event": {
-        "name": "VPP 事件"
-      },
       "yearly_battery_charge_energy": {
         "name": "今年蓄电池充电量"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 小时",
           "12_hours": "12 小时"
         }
-      },
-      "hints": {
-        "name": "提示",
-        "state": {
-          "off": "关闭",
-          "weekly": "每周摘要",
-          "all": "全部提示"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "无法在此为“{device_id}”命名。充电桩在其自身设置中命名；电池没有可设置的名称。"
     },
-    "invalid_deadline_format": {
-      "message": "无效的时间截止格式：“{deadline}”。请使用 ISO 8601 格式，例如 2026-05-27T07:00:00。"
-    },
     "set_option_invalid_payload": {
       "message": "set_option 需要一个 options 字典，用于将配置键映射到新的值。"
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "未找到 SEM ConfigEntry —— 请先通过 设置 → 设备与服务 安装 SEM。"
-    },
-    "unknown_appliance_schedule": {
-      "message": "未找到 {device_id} 的设备计划。请检查您在 schedule_appliance 服务中使用的设备 ID。"
     },
     "load_management_disabled": {
       "message": "负载管理已关闭，因此没有可更新的卸载设备列表。请在 SEM 仪表盘的 系统 → 负载管理 中开启后重试。"

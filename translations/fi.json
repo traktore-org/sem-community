@@ -277,15 +277,13 @@
           "daily_ev_target": "Takaa vähintään (kWh)",
           "observer_mode": "Tarkkailutila (vain luku, ei laitteiston ohjausta)",
           "minimum_solar_power": "Vähimmäisaurinkoteho sähköauton latauksen käynnistämiseen (W)",
-          "curtailment_probe_enabled": "Rajoitusanturi (hyödynnä rajoitettu aurinkoenergia)",
           "export_limit_entity": "Vientirajaentiteetti (valinnainen)"
         },
         "data_description": {
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "observer_mode": "Kun tämä on PÄÄLLÄ, SEM seuraa kaikkea, mutta ei koskaan lähetä komentoja laitteistolle.",
           "minimum_solar_power": "Vähimmäisaurinkoylijäämä (W), joka vaaditaan ennen kuin SEM aloittaa sähköauton aurinkolatauksen.",
-          "curtailment_probe_enabled": "Kun invertteri rajoittaa verkkovientiä (esim. negatiivisilla hinnoilla), tuotanto lukittuu kulutukseen ja todellinen aurinkoenergia jää näkymättömäksi. Valinnainen: SEM käynnistää auton hetkeksi miniminvirralla ja jatkaa vain, jos tuotanto seuraa.",
-          "export_limit_entity": "Invertterin vientirajaentiteetti (tunnistetaan automaattisesti Huawei, GoodWe, SolaX, Victron ym., jos tyhjä). Tarkentaa tunnistusta ja estää turhat anturit."
+          "export_limit_entity": "Invertterin vientirajaentiteetti (tunnistetaan automaattisesti Huawei, GoodWe, SolaX, Victron ym., jos tyhjä)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "Ajoneuvon SOC"
       },
-      "vpp_event": {
-        "name": "VPP-tapahtuma"
-      },
       "yearly_battery_charge_energy": {
         "name": "Vuosi akun lataus"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 tuntia",
           "12_hours": "12 tuntia"
         }
-      },
-      "hints": {
-        "name": "Vihjeet",
-        "state": {
-          "off": "Pois",
-          "weekly": "Viikkoviesti",
-          "all": "Kaikki vihjeet"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "Laitetta ”{device_id}” ei voi nimetä tässä. Laturi nimetään sen omissa asetuksissa; akulla ei ole nimeä."
     },
-    "invalid_deadline_format": {
-      "message": "Virheellinen määräajan muoto: ”{deadline}”. Käytä ISO 8601 -muotoa, esimerkiksi 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option vaatii 'options'-sanakirjan, joka liittää määritysavaimet uusiin arvoihin."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "SEM ConfigEntry -merkintää ei löytynyt — asenna SEM ensin kohdasta Asetukset → Laitteet ja palvelut."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Laitteelle {device_id} ei löytynyt laiteaikataulua. Tarkista laitetunnus, jota käytit palvelun schedule_appliance kanssa."
     },
     "load_management_disabled": {
       "message": "Kuormanhallinta on pois päältä, joten päivitettävää irtikytkentälistaa ei ole. Kytke se päälle SEM-kojelaudan kohdasta Järjestelmä → Kuormanhallinta ja yritä uudelleen."

@@ -5323,13 +5323,6 @@ class ScheduleDevice(ControllableDevice):
             return self.get_current_consumption()
         return 0.0
 
-    def clear_schedule(self) -> None:
-        """Clear the current schedule."""
-        self.deadline = None
-        self._started = False
-        self._start_time = None
-        self._status.state = DeviceState.IDLE
-
     def to_dict(self) -> Dict[str, Any]:
         d = super().to_dict()
         d.update({

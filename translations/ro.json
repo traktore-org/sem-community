@@ -277,15 +277,13 @@
           "daily_ev_target": "Garantează cel puțin (kWh)",
           "observer_mode": "Mod observator (doar citire, fără control hardware)",
           "minimum_solar_power": "Putere solară minimă pentru a începe încărcarea EV (W)",
-          "curtailment_probe_enabled": "Sondă de limitare (valorifică solarul limitat)",
           "export_limit_entity": "Entitatea limitei de export (opțional)"
         },
         "data_description": {
           "daily_ev_target": "SEM completează din rețea peste noapte ca mașina să aibă cel puțin atât dimineața. Este un prag minim, nu o limită — soarele poate adăuga mai mult. 0 = nu folosi niciodată rețeaua.",
           "observer_mode": "Când este ACTIV, SEM monitorizează totul, dar nu trimite niciodată comenzi către hardware.",
           "minimum_solar_power": "Puterea solară minimă de surplus (W) necesară înainte ca SEM să înceapă încărcarea solară a VE.",
-          "curtailment_probe_enabled": "Când invertorul limitează exportul în rețea (de ex. la prețuri negative), producția se fixează pe consum, iar solarul real rămâne invizibil. Opt-in: SEM pornește scurt EV-ul la curent minim și continuă doar dacă producția crește.",
-          "export_limit_entity": "Entitatea limitei de export a invertorului (autodetectată pentru Huawei, GoodWe, SolaX, Victron și altele dacă e goală). Rafinează detecția și previne sondele inutile."
+          "export_limit_entity": "Entitatea limitei de export a invertorului (autodetectată pentru Huawei, GoodWe, SolaX, Victron și altele dacă e goală)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "SOC vehicul"
       },
-      "vpp_event": {
-        "name": "Eveniment VPP"
-      },
       "yearly_battery_charge_energy": {
         "name": "Încărcare baterie anuală"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 ore",
           "12_hours": "12 ore"
         }
-      },
-      "hints": {
-        "name": "Indicii",
-        "state": {
-          "off": "Oprit",
-          "weekly": "Notă săptămânală",
-          "all": "Toate indiciile"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "„{device_id}” nu poate fi denumit aici. Un încărcător se denumește în propria configurare; bateria nu are nume."
     },
-    "invalid_deadline_format": {
-      "message": "Format de termen invalid: „{deadline}”. Folosiți formatul ISO 8601, de exemplu 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option necesită un dicționar „options” care asociază chei de configurare cu valori noi."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Nu a fost găsită nicio ConfigEntry SEM — instalați mai întâi SEM din Setări → Dispozitive și servicii."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Nu a fost găsită nicio programare de aparat pentru {device_id}. Verificați ID-ul dispozitivului folosit cu serviciul schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Gestionarea sarcinilor este oprită, deci nu există o listă de deconectare de actualizat. Porniți-o din Sistem → Gestionarea sarcinilor pe panoul SEM și încercați din nou."

@@ -207,7 +207,7 @@ def build_charger_view(
         # holds the committed command rather than steering blind.
         inputs_degraded=bool(getattr(power_reading, "inputs_degraded", False)),
         dark_inputs=tuple(getattr(power_reading, "dark_inputs", ()) or ()),
-        # #743 — the curtailment probe's grant rides the same one-place
+        # (#1080) the closed-meter grant rides the same one-place
         # thread as every other fleet input.
         curtailment_grant_w=float(
             getattr(fleet_state, "curtailment_grant_w", 0.0) or 0.0,

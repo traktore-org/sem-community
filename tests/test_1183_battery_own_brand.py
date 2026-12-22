@@ -312,7 +312,6 @@ def _pipeline_stub(home, *, cached=None):
     stub.setup_presence = {m: Presence.PRESENT for m in Module}
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
-    stub._vpp_apply_battery_override = lambda pbc: {}
     stub._battery_adapters = dict(cached or {})
     stub._last_battery_decisions = {}
     stub._apply_export_decision = AsyncMock()

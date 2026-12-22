@@ -277,15 +277,13 @@
           "daily_ev_target": "Zagwarantuj co najmniej (kWh)",
           "observer_mode": "Tryb obserwatora (tylko odczyt, bez sterowania sprzętem)",
           "minimum_solar_power": "Minimalna moc solarna do startu ładowania EV (W)",
-          "curtailment_probe_enabled": "Sonda ograniczenia (wykorzystaj ograniczone słońce)",
           "export_limit_entity": "Encja limitu eksportu (opcjonalnie)"
         },
         "data_description": {
           "daily_ev_target": "SEM doładowuje z sieci w nocy, aby rano samochód miał co najmniej tyle. To dolna granica, nie limit — słońce może dodać więcej. 0 = nigdy nie używaj sieci.",
           "observer_mode": "Gdy WŁĄCZONE, SEM wszystko monitoruje, ale nigdy nie wysyła poleceń do sprzętu.",
           "minimum_solar_power": "Minimalna nadwyżka mocy solarnej (W) wymagana, zanim SEM rozpocznie ładowanie EV ze słońca.",
-          "curtailment_probe_enabled": "Gdy falownik ogranicza eksport do sieci (np. przy cenach ujemnych), produkcja zatrzymuje się na poziomie zużycia, a realna energia słoneczna pozostaje niewidoczna. Opt-in: SEM na chwilę uruchamia ładowanie EV minimalnym prądem i kontynuuje tylko, gdy produkcja rośnie.",
-          "export_limit_entity": "Encja limitu eksportu falownika (wykrywana automatycznie dla Huawei, GoodWe, SolaX, Victron i innych, gdy pusta). Zaostrza detekcję i zapobiega zbędnym sondom."
+          "export_limit_entity": "Encja limitu eksportu falownika (wykrywana automatycznie dla Huawei, GoodWe, SolaX, Victron i innych, gdy pusta)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "SOC pojazdu"
       },
-      "vpp_event": {
-        "name": "Zdarzenie VPP"
-      },
       "yearly_battery_charge_energy": {
         "name": "Roczne ładowanie baterii"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 godzin",
           "12_hours": "12 godzin"
         }
-      },
-      "hints": {
-        "name": "Wskazówki",
-        "state": {
-          "off": "Wył.",
-          "weekly": "Notka tygodniowa",
-          "all": "Wszystkie wskazówki"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "„{device_id}” nie można tu nazwać. Ładowarkę nazywa się w jej własnej konfiguracji; bateria nie ma nazwy."
     },
-    "invalid_deadline_format": {
-      "message": "Nieprawidłowy format terminu: „{deadline}”. Użyj formatu ISO 8601, na przykład 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option wymaga słownika 'options' mapującego klucze konfiguracji na nowe wartości."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Nie znaleziono wpisu ConfigEntry SEM — najpierw zainstaluj SEM przez Ustawienia → Urządzenia i usługi."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Nie znaleziono harmonogramu urządzenia dla {device_id}. Sprawdź identyfikator urządzenia użyty w usłudze schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Zarządzanie obciążeniem jest wyłączone, więc nie ma listy zrzutu do aktualizacji. Włącz je w System → Zarządzanie obciążeniem na pulpicie SEM i spróbuj ponownie."

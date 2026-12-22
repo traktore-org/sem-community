@@ -39,7 +39,6 @@
     "battery_soc_sensor",
     "charger_name",
     "charger_to_remove",
-    "curtailment_probe_enabled",
     "daily_ev_target",
     "daily_ev_target_max",
     "demand_charge_rate",
@@ -238,7 +237,6 @@
     "vacation_mode"
   ],
   "select_entities": [
-    "hints",
     "pause_duration"
   ]
 }

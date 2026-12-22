@@ -12,7 +12,6 @@
     "coordinator/charge_stability.py": 4,
     "coordinator/decide.py": 4,
     "coordinator/export_guard.py": 4,
-    "coordinator/vpp_dispatch.py": 3,
     "__init__.py": 2,
     "coordinator/decide_export.py": 1,
     "coordinator/ev_tariff_planner.py": 1,

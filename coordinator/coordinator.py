@@ -88,7 +88,8 @@ from .battery_controls import (  # (#1071, #1195)
     captured_battery_control_slugs, has_per_battery_controls,
 )
 from ..consts.battery_modes import (
-    DEFAULT_BATTERY_MODE, DEFAULT_BATTERY_RESERVE_SOC, reserve_soc_of,
+    DEFAULT_BATTERY_MODE, DEFAULT_BATTERY_RESERVE_SOC,
+    reserve_soc_of,  # noqa: F401 — battery_cycle reads it through this module
     battery_floor_of, fleet_reserve_soc_of, lowest_set_reserve_of,
 )
 
@@ -126,7 +127,7 @@ from .storage import SEMStorage
 from .notifications import NotificationManager
 from .surplus_controller import (
     SurplusController, solar_bounded_surplus, solar_bounded_reclaim,
-    build_battery_tier_context, effective_peak_state,
+    build_battery_tier_context,
     import_absorbed_by_loads_w, loads_import_deficit_w,
 )
 from .cycle_trace import (
@@ -182,7 +183,6 @@ _MIXIN_NAMESPACE = (
     solar_bounded_surplus,
     solar_bounded_reclaim,
     build_battery_tier_context,
-    effective_peak_state,
     import_absorbed_by_loads_w,
     loads_import_deficit_w,
     reclaimable_battery_w,
@@ -2335,19 +2335,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         ``__new__`` without ``hass`` — the free function ignores
         ``hass`` post-Phase-C anyway.
         """
-        # #580 — VPP per-cycle EV veto/boost. During an active (non-observer)
-        # VPP event the grid signal outranks the user's charge mode FOR THAT
-        # CYCLE ONLY: an export event pauses every charger (mode ``off`` →
-        # the actuator's TERMINAL branch stops the session); an import event
-        # boosts to ``always_max``. Nothing is persisted — the override drops
-        # the moment the event ends and the user's mode resumes. Routed here
-        # (the single mode read-point, #277) so no second veto path exists.
-        _vpp_ev = getattr(self, "_vpp_ev_override", None)
-        # (#898) "pause" no longer borrows mode ``off`` — Off is hands-off
-        # and would stop nothing. The pause is applied to the DECISION by
-        # ``vpp_pause_override`` at every decide site instead.
-        if _vpp_ev == "boost":
-            return "always_max"
         from ..consts.ev_charge_modes import effective_charge_mode_for
         return effective_charge_mode_for(
             getattr(self, "hass", None),
@@ -2711,9 +2698,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from ..consts.ev_charge_modes import effective_charge_mode_for
         from . import plan_override as _po
         try:
-            # The user's mode, as ``_mode_allows_night_charging`` reads it —
-            # not ``_effective_charge_mode_for``, which a VPP boost turns
-            # into always_max and so hides the override.
+            # The user's mode, as ``_mode_allows_night_charging`` reads it.
             mode = effective_charge_mode_for(
                 getattr(self, "hass", None),
                 getattr(self, "config", {}) or {}, charger_cfg)
@@ -4444,12 +4429,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except Exception:
             night = None
         mgmt = {"soc": soc, "connected": connected, "night": night}
-        # #743 — the curtailment probe's last tick, when the feature has
-        # ever run. Opt-in, so an install that never enabled it keeps the
-        # record it always had.
-        curtailment = getattr(self, "_curtailment_last", None)
-        if curtailment:
-            mgmt["curtailment"] = dict(curtailment)
         # (#1080) the closed-meter grant, only once it has ever been non-zero
         absorb = getattr(self, "_absorb_last", None)
         if absorb and absorb.get("grant_w"):
@@ -5723,20 +5702,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # ``calculate_available_power`` + ``calculate_charging_current``
             # bare-variable pair was dead-code after Phase B (their result
             # was passed in and ignored) and has been removed.
-            # Step 5.9: VPP grid-event dispatch (#580) — pure decision core +
-            # per-cycle overrides. Runs BEFORE the charging context / EV /
-            # battery / surplus steps so an active event can veto the EV
-            # (charge-mode override), force the battery (per-battery mode
-            # override) and shed loads (peak-shed posture) THIS cycle.
-            # Wrapped: a VPP fault must never break the coordinator cycle.
-            try:
-                await self._run_vpp_dispatch(power, energy)
-            except Exception as e:  # noqa: BLE001
-                _LOGGER.warning("VPP dispatch error: %s", e, exc_info=True)
-                self._vpp_ev_override = None
-                self._vpp_battery_override = None
-                self._vpp_shed_loads = False
-
             await self._ensure_export_guard()   # (#955) before anything reads it
             charging_context = self._build_charging_context(power, energy)
             charging_state = self._state_machine.update_state(charging_context)
@@ -6320,7 +6285,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         _note_thin_sun(                          # (#1411)
                             self, cid, decision, sun_w=_spare_sun_of(view),
                             is_night=bool(view.fleet.is_night))
-                        from .vpp_dispatch import vpp_pause_override
                         from .active_phase_guard import filter_charger_decision
                         from . import charger_owner as _owner
                         # (#1391) A charger SEM yields to another party
@@ -6387,9 +6351,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         # only weakens a charge. ``resolve`` keeps the trail
                         # of who changed the decision.
                         decision, _trail = await _owner.resolve(decision, [
-                            (_owner.SRC_VPP_PAUSE, _owner.CommandClass.SAFETY,
-                             lambda d: vpp_pause_override(
-                                 d, getattr(self, "_vpp_ev_override", None) == "pause")),
                             (_owner.SRC_PLAN_SKIP, _owner.CommandClass.USER,
                              _plan_override_step),
                             # Hysteresis stability layer (#461 flapping) or
@@ -7073,13 +7034,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 charging_context.available_power,
             )
 
-            # (#1019) Hints — after the notifications, off unless a switch
-            # says otherwise; never raises into the cycle.
-            try:
-                await self._evaluate_hints(power, energy, costs, performance, tariff_data)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("hint evaluation failed", exc_info=True)
-
             # Step 13: Persist data
             if self._storage:
                 self._storage.import_energy_calculator_state(
@@ -7523,12 +7477,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         _night_plan.hours_to_deadline or 0.0, 1)
                 if _night_plan.next_cheap_start is not None:
                     result["ev_next_cheap_window"] = _night_plan.next_cheap_start.isoformat()
-
-            # VPP grid-event dispatch state (#580) — feeds sensor.sem_vpp_event
-            # (state + per-event accounting attributes). Always present so the
-            # sensor reads "idle" rather than unavailable when VPP is off.
-            result.update(getattr(self, "_vpp_publish", None)
-                          or {"vpp_event": "idle", "vpp_event_observer": True})
 
             # (#778) Planning evidence — measured, not assumed. Written out
             # EXPLICITLY rather than looped: #657's guard cannot see keys
@@ -8745,25 +8693,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         solar_boost = bool(getattr(hp_stat, "is_solar_boosted", False))
         return mode, sg_value, solar_boost
 
-    def _tick_appliance_scheduler(self) -> None:
-        """Advance appliance schedules one cycle (#653).
-
-        The scheduler is lazily created by the ``schedule_appliance``
-        service, so on the overwhelming majority of installs this is a
-        single ``getattr`` returning ``None``. It is deliberately
-        fail-soft: a scheduler fault must not take the coordinator cycle
-        down with it, because the cycle is also what publishes every
-        sensor in the integration.
-        """
-        scheduler = getattr(self, "_appliance_scheduler", None)
-        if scheduler is None:
-            return
-        try:
-            scheduler.update_schedules()
-        except Exception as err:
-            # Covered by test_a_scheduler_fault_does_not_kill_the_cycle.
-            _LOGGER.warning("Appliance scheduler tick failed: %s", err)
-
     def _per_battery_config(self, idx: int, count: int = 1) -> dict:
         """Config for the battery at position ``idx`` with per-battery
         control entities overlaid (#523 multi-battery).
@@ -9133,180 +9062,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             storable_surplus_w=max(0.0, surplus_w),
             storable=storable,
         )
-
-    # ── VPP grid-event dispatch (#580) ───────────────────────────────
-
-    def _snapshot_vpp_states(self) -> dict:
-        """Raw states of the wired VPP entities (None when unset/missing)."""
-        out = {}
-        for cfg_key, name in (
-            ("vpp_event_active_entity", "event_active"),
-            ("vpp_direction_entity", "direction"),
-            ("vpp_event_end_entity", "event_end"),
-            ("vpp_pre_event_entity", "pre_event"),
-        ):
-            eid = self.config.get(cfg_key) or ""
-            st = self.hass.states.get(eid) if eid else None
-            out[name] = st.state if st is not None else None
-        return out
-
-    def _vpp_apply_battery_override(self, pbc: dict) -> dict:
-        """Merge the per-cycle VPP battery override into one battery's view
-        config (#580).
-
-        The override rides the EXISTING manual-mode road in decide_battery:
-        ``battery_mode=force_discharge`` (respects the reserve floor, falls
-        to NORMAL at/below it) or ``force_charge`` (max accepted power). A
-        battery the user set to ``off`` stays hands-off — the user's opt-out
-        outranks the grid event. Reserve = max(user's per-battery reserve,
-        ``vpp_reserve_soc``) so VPP can only tighten, never loosen, the
-        floor. Returns a NEW dict; the input is never mutated."""
-        override = getattr(self, "_vpp_battery_override", None)
-        if not override:
-            return pbc
-        if str(pbc.get("battery_mode", "auto") or "auto").lower() == "off":
-            return pbc
-        merged = {**pbc, **override}
-        if "battery_reserve_soc" in override:
-            try:
-                user_reserve = reserve_soc_of(pbc)   # (#1071) unset = 20 %
-            except (TypeError, ValueError):
-                user_reserve = DEFAULT_BATTERY_RESERVE_SOC
-            merged["battery_reserve_soc"] = max(
-                float(override["battery_reserve_soc"]), user_reserve,
-            )
-        return merged
-
-    async def _vpp_notify(self, message: str) -> None:
-        """Event start/end notification via the existing helper (best-effort,
-        honours the global mobile-notifications opt-in)."""
-        if not self.config.get("enable_mobile_notifications", False):
-            return
-        try:
-            await self._notification_manager._send_mobile_notification(
-                message, group="sem_alerts",
-            )
-        except Exception as e:  # noqa: BLE001
-            _LOGGER.debug("VPP notification failed: %s", e)
-
-    async def _run_vpp_dispatch(self, power, energy) -> None:
-        """Per-cycle VPP evaluation + override plumbing (#580).
-
-        Calls the pure core with (config, entity-state snapshot, battery
-        SOC, now), advances the dispatcher (phase edges + per-event energy
-        accounting), then sets the three per-cycle override flags the
-        existing control paths consume:
-
-        * ``_vpp_ev_override``      → ``_effective_charge_mode_for``
-        * ``_vpp_battery_override`` → ``_vpp_apply_battery_override``
-        * ``_vpp_shed_loads``       → surplus-controller peak posture
-
-        Observer mode (default) leaves all three cleared — the decision is
-        computed, logged, notified and published, but actuates NOTHING."""
-        from .vpp_dispatch import VppDispatcher, evaluate_vpp
-
-        # Reset per-cycle flags first — they must never survive a cycle in
-        # which the evaluation didn't (re-)assert them.
-        self._vpp_ev_override = None
-        self._vpp_battery_override = None
-        self._vpp_shed_loads = False
-
-        if not bool(self.config.get("vpp_enabled", False)):
-            self._vpp_publish = {"vpp_event": "idle",
-                                 "vpp_event_observer": True}
-            return
-
-        if getattr(self, "_vpp_dispatcher", None) is None:
-            stored = self._storage.get_vpp_events() if self._storage else []
-            self._vpp_dispatcher = VppDispatcher(events=stored)
-
-        now = dt_util.now()
-        soc = getattr(power, "battery_soc", None)
-        # The event stays open on a dark cycle; only the force op pauses.
-        # DARK-SOC: action — a VPP discharge may not ride a held SOC (#932)
-        if getattr(power, "battery_soc_unavailable", False):
-            soc = None
-        decision = evaluate_vpp(
-            self.config, self._snapshot_vpp_states(), soc, now,
-        )
-        # Belt: the GLOBAL observer mode outranks vpp_observer_mode — a
-        # hands-off install must never actuate through the VPP road either
-        # (2026-07-18 incident class: an unprotected reload window let a
-        # non-observer VPP test reach the real inverter).
-        if getattr(self, "_observer_mode", False) and not decision.observer:
-            from dataclasses import replace as _dc_replace
-            decision = _dc_replace(decision, observer=True)
-
-        out = self._vpp_dispatcher.update(
-            decision,
-            grid_import_kwh=float(
-                getattr(energy, "daily_grid_import", 0.0) or 0.0),
-            grid_export_kwh=float(
-                getattr(energy, "daily_grid_export", 0.0) or 0.0),
-            now=now,
-        )
-
-        # ── per-cycle overrides (actuation) — observer mode sets none ──
-        kinds = {a.kind for a in decision.actions}
-        if not decision.observer:
-            if "pause_ev" in kinds:
-                self._vpp_ev_override = "pause"
-            elif "boost_ev" in kinds:
-                self._vpp_ev_override = "boost"
-            if "force_discharge" in kinds:
-                self._vpp_battery_override = {
-                    "battery_mode": "force_discharge",
-                    "battery_reserve_soc": float(
-                        self.config.get("vpp_reserve_soc", 20) or 20),
-                }
-            elif "force_charge" in kinds:
-                self._vpp_battery_override = {"battery_mode": "force_charge"}
-            self._vpp_shed_loads = "shed_loads" in kinds
-
-        # ── transition logging + notifications ─────────────────────────
-        verb = "WOULD dispatch" if decision.observer else "dispatching"
-        if out["transition"] == "start":
-            plan = ", ".join(sorted(kinds)) or "nothing"
-            msg = (f"VPP event started ({decision.direction}) — "
-                   f"{verb}: {plan}")
-            _LOGGER.info("%s :: %s", msg, decision.reason)
-            await self._vpp_notify(msg)
-        elif out["transition"] == "end":
-            ev = out.get("event") or {}
-            msg = (f"VPP event ended ({ev.get('direction')}) — delivered "
-                   f"{float(ev.get('kwh', 0.0) or 0.0):.2f} kWh"
-                   + (" (observer — not dispatched)" if ev.get("observer")
-                      else ""))
-            _LOGGER.info(msg)
-            await self._vpp_notify(msg)
-        elif out["transition"] == "boot_reconcile":
-            _LOGGER.warning(
-                "VPP: stale open event record closed on boot — a restart "
-                "interrupted an event window (accounting reconciled; force "
-                "ops are cleared by the battery adapters' normal teardown)"
-            )
-        # log each non-event phase transition once (pre_event / back to idle)
-        prev_phase = getattr(self, "_vpp_prev_phase", "idle")
-        if decision.phase != prev_phase and out["transition"] is None:
-            _LOGGER.info(
-                "VPP phase %s → %s — %s (%s)", prev_phase, decision.phase,
-                verb, decision.reason,
-            )
-        self._vpp_prev_phase = decision.phase
-
-        # gate-stuck sanity cap — warn once per stuck episode
-        if decision.gate_stuck:
-            if not getattr(self, "_vpp_stuck_warned", False):
-                _LOGGER.warning("VPP: %s", decision.reason)
-                self._vpp_stuck_warned = True
-        else:
-            self._vpp_stuck_warned = False
-
-        # persist event history (energy store already delay-saves each cycle)
-        if out["events_changed"] and self._storage:
-            self._storage.set_vpp_events(self._vpp_dispatcher.events)
-
-        self._vpp_publish = self._vpp_dispatcher.publish_state(decision)
 
     def _ev_help_allowed(self, power) -> bool:
         """(#1381) May the pack feed the connected cars? True with no car
@@ -13559,13 +13314,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:
                 battery_priority = None
 
-        # (#747) the peak posture, resolved the same way the surplus
-        # update resolves it — ONE vocabulary for both engines.
-        from .surplus_controller import effective_peak_state
+        # (#747) the peak posture, read the same way the surplus update
+        # reads it — ONE vocabulary for both engines.
         try:
-            _peak_state = effective_peak_state(
-                self._load_manager.get_state() if self._load_manager else None,
-                bool(getattr(self, "_vpp_shed_loads", False)),
+            _peak_state = (
+                self._load_manager.get_state() if self._load_manager else None
             )
         except Exception:  # noqa: BLE001 — no LM yet (early startup)
             _peak_state = None
@@ -13682,8 +13435,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 .get("battery_dynamic_floor_pct")),
             battery_priority=battery_priority,
             battery_commanded=self._battery_commanded(),
-            curtailment_grant_w=(self._curtailment_grant_w(power)
-                                 + self._absorb_grant_w(power)),
+            curtailment_grant_w=self._absorb_grant_w(power),
             sink_verdicts=_verdicts,
             export_command=getattr(self, "_export_command", None),
             export_guard_enabled=bool(self.config.get("export_guard_enabled", False)),
@@ -13698,8 +13450,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         )
 
     def _absorb_grant_w(self, power) -> float:
-        """(#1080) The closed-meter grant for the car, through the same
-        surplus seam as the curtailment grant. Only while the value rules
+        """(#1080) The closed-meter grant for the car, through the fleet
+        state's one surplus seam. Only while the value rules
         are in force (``_active_export_threshold``): without them the meter
         closes on a negative price as before and nothing changes. Prices
         are read through the tariff provider, as the verdicts read them."""
@@ -13738,133 +13490,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                  "floor_w": round(floor_w)}
             return grant
         except Exception:  # noqa: BLE001 — a grant must never break a cycle
-            return 0.0
-
-    def _curtailment_grant_w(self, power) -> float:
-        """#743 — one probe tick per cycle; the grant rides the fleet
-        state into every charger's surplus. Opt-in
-        (``curtailment_probe_enabled``, default off) — disabled, the
-        probe stays in state 'off' and this returns 0.0 every cycle.
-        See ``coordinator/curtailment.py`` for the state machine.
-        """
-        try:
-            from .curtailment import CurtailmentProbe, ProbeInputs
-
-            probe = getattr(self, "_curtailment_probe", None)
-            if probe is None:
-                probe = CurtailmentProbe()
-                self._curtailment_probe = probe
-            # (#955) While SEM itself limits export, the #743 probe must not go
-            # looking for an inverter "someone else" is limiting: it would
-            # harvest the very energy the guard is deliberately clipping.
-            _eg = getattr(self, "_export_guard", None)
-            if _eg is not None and getattr(_eg, "state", "idle") == "engaged":
-                self._curtailment_last = {"state": "held_by_export_guard", "grant_w": 0.0}
-                return 0.0
-            enabled = bool(self.config.get("curtailment_probe_enabled", False))
-            if not enabled:
-                # Cheap early-out, but tick once so the state reads 'off'.
-                probe.tick(
-                    ProbeInputs(
-                        enabled=False, expected_w=0.0, production_w=0.0,
-                        export_w=0.0, home_w=0.0, battery_charge_w=0.0,
-                        ev_draw_w=0.0, ev_connected=False,
-                        ev_wants_solar=False, probe_floor_w=0.0,
-                    ),
-                    now=time.monotonic(),
-                )
-                self._curtailment_last = {"state": probe.state, "grant_w": 0.0}
-                return 0.0
-
-            # RAW forecast "power now" — no forecast, no suspicion.
-            # Deliberately NOT dampened (#743 follow-up): the dampening
-            # factor is computed live from today's actual-vs-forecast
-            # ratio, and a curtailed day's actual is clamped to
-            # consumption — so on exactly the day the probe exists for,
-            # the dampened value sinks toward what the inverter shows
-            # and the probe measures its own blindness. Same class the
-            # 1.8 half fixed one layer up ("every dampened consumer
-            # under-plans exactly the hidden kilowatts the probe
-            # reveals") — the probe is also a dampened consumer.
-            # Optimism costs one bounded failed probe, which is the
-            # probe's whole design.
-            expected_w = 0.0
-            try:
-                forecast = available_forecast(self)
-                if forecast is not None:
-                    expected_w = float(forecast.power_now_w)
-            except Exception:  # noqa: BLE001
-                expected_w = 0.0
-
-            from .sensor_reader import parse_export_limited
-            from .curtailment import solar_mode_floor
-            from .ev_phases import running_phases
-
-            wants_solar, floor_w = solar_mode_floor(   # (#1476) phases now
-                self.hass, self.config,
-                phases_for=lambda cid, cfg: running_phases(self, cid, cfg))
-
-            # Brand sharpening: manual override wins, else autodetect on
-            # the solar sensor's device (Huawei/GoodWe/SolaX/Victron/…).
-            export_limited = None
-            limit_entity = (
-                self.config.get("export_limit_entity")
-                or self._sensor_reader.detect_export_limit_entity(
-                    self.config.get("solar_production_sensor"),
-                )
-            )
-            if limit_entity:
-                st = self.hass.states.get(limit_entity)
-                if st is not None:
-                    export_limited = parse_export_limited(
-                        st.state,
-                        st.attributes.get("unit_of_measurement"),
-                    )
-
-            grant = self._curtailment_probe.tick(
-                ProbeInputs(
-                    enabled=True,
-                    expected_w=expected_w,
-                    production_w=float(power.solar_power or 0.0),
-                    export_w=float(power.grid_export_power or 0.0),
-                    home_w=float(power.home_consumption_power or 0.0),
-                    battery_charge_w=float(power.battery_charge_power or 0.0),
-                    # FLEET-READ: the probe reasons about the whole
-                    # house's energy balance (production vs total local
-                    # consumption) — the fleet sum is the correct term.
-                    ev_draw_w=float(power.ev_power or 0.0),
-                    ev_connected=bool(power.ev_connected),
-                    ev_wants_solar=wants_solar,
-                    probe_floor_w=floor_w,
-                    export_limited=export_limited,
-                ),
-                now=time.monotonic(),
-            )
-            grant = float(grant or 0.0)
-            # Every tick records the terms it judged (#743). A probe that
-            # DECLINES leaves no trace in the meters, so without this a
-            # live "why didn't it fire?" has six indistinguishable
-            # answers. Read-only; the trace copies it, nothing reads it
-            # back into a decision.
-            from .curtailment import marks_day_curtailed
-            if marks_day_curtailed(probe.state):
-                # (#743) today's measured solar is clamped to consumption —
-                # a poisoned sample for the dampening tracker.
-                self._curtailment_day = dt_util.now().date()
-            self._curtailment_last = {
-                "state": probe.state,
-                "grant_w": round(grant),
-                "expected_w": round(expected_w),
-                "production_w": round(float(power.solar_power or 0.0)),
-                "export_w": round(float(power.grid_export_power or 0.0)),
-                "export_limited": export_limited,
-                "limit_entity": limit_entity or None,
-                "wants_solar": wants_solar,
-                "floor_w": round(floor_w),
-            }
-            return grant
-        except Exception:  # noqa: BLE001 — the probe must never break a cycle
-            self._curtailment_last = {"state": "error", "grant_w": 0.0}
             return 0.0
 
     def _battery_commanded(self) -> bool:
@@ -14750,94 +14375,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return best
         except Exception:  # noqa: BLE001
             return None
-
-    def _hint_facts(self, power, energy, costs, performance, tariff_data,
-                    now_mono: Optional[float] = None):
-        """(#1019) What the hint engine sees this cycle, from what the
-        coordinator already has. Night is SEM's own day/night clock
-        (``time_manager.is_night_mode``) — the one source the whole
-        coordinator uses, which the compressed-sun simulation moves."""
-        import time as _time
-
-        from .hints import HintFacts, enabled_categories
-
-        now_mono = _time.monotonic() if now_mono is None else float(now_mono)
-        cfg = self.config or {}
-        enabled = enabled_categories(cfg.get("hints", "off"))
-
-        dark: dict = {}
-        since = getattr(getattr(self, "_sensor_reader", None),
-                        "_sensor_unavailable_since", None) or {}
-        for entity_id, t0 in dict(since).items():
-            state = self.hass.states.get(entity_id)
-            name = None
-            if state is not None:
-                name = (getattr(state, "attributes", None) or {}).get("friendly_name")
-            dark[entity_id] = (str(name or entity_id), max(0.0, now_mono - float(t0)))
-
-        from .price_view import answer_for_level
-        price_cheap = answer_for_level(
-            getattr(tariff_data, "tariff_price_level", None)).is_cheap
-        dynamic = str(cfg.get("tariff_mode") or "") == "dynamic"
-
-        idle: list = []
-        conn = getattr(power, "ev_connected_per_charger", None) or {}
-        chrg = getattr(power, "ev_charging_per_charger", None) or {}
-        chargers = cfg.get("ev_chargers") or []
-        if chargers and conn:
-            for c in chargers:
-                cid = c.get("id")
-                if conn.get(cid) and not chrg.get(cid, False):
-                    idle.append(str(c.get("name") or cid))
-        elif getattr(power, "ev_connected", False) and not getattr(power, "ev_charging", False):
-            idle.append("EV")
-
-        currency = getattr(getattr(self.hass, "config", None), "currency", None)
-        return HintFacts(
-            now=dt_util.now(),
-            night=bool(self.time_manager.is_night_mode()),
-            enabled=enabled,
-            home_w=float(getattr(power, "home_consumption_power", 0.0) or 0.0),
-            daily_solar_kwh=float(getattr(energy, "daily_solar", 0.0) or 0.0),
-            daily_import_kwh=float(getattr(energy, "daily_grid_import", 0.0) or 0.0),
-            daily_home_kwh=float(getattr(energy, "daily_home", 0.0) or 0.0),
-            daily_ev_kwh=float(getattr(energy, "daily_ev", 0.0) or 0.0),
-            daily_cost=float(getattr(costs, "daily_net_cost", 0.0) or 0.0),
-            daily_co2_kg=getattr(costs, "daily_co2_avoided_kg", None),
-            self_use_pct=float(getattr(performance, "self_consumption_rate", 0.0) or 0.0),
-            currency=currency if isinstance(currency, str) else "",
-            dark_inputs=dark,
-            price_cheap=price_cheap,
-            dynamic_tariff=dynamic,
-            idle_plugged_cars=tuple(idle),
-        )
-
-    async def _evaluate_hints(self, power, energy, costs, performance, tariff_data) -> None:
-        """(#1019) Run the engine once per cycle. With ``hints`` off
-        nothing is built, nothing is stored. The engine's state is restored
-        from the energy store on first use and written back on every run."""
-        from .hints import HintEngine, enabled_categories
-
-        cfg = self.config or {}
-        if not any(enabled_categories(cfg.get("hints", "off")).values()):
-            return
-        engine = getattr(self, "_hint_engine", None)
-        if engine is None:
-            stored = {}
-            if self._storage is not None:
-                try:
-                    stored = self._storage.get_hints_state() or {}
-                except Exception:  # noqa: BLE001
-                    stored = {}
-            engine = HintEngine(stored)
-            self._hint_engine = engine
-        hints = engine.evaluate(self._hint_facts(power, energy, costs, performance, tariff_data))
-        nm = getattr(self, "_notification_manager", None)
-        for hint in hints:
-            if nm is not None:
-                await nm.notify_hint(hint)
-        if self._storage is not None:
-            self._storage.set_hints_state(engine.to_dict())
 
     def _pv_health_verdict(self, power, forecast_data, now_mono: Optional[float] = None):
         """(#1022) PV health from what SEM already keeps: the forecast

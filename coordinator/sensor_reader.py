@@ -207,12 +207,10 @@ def _capacity_kwh_of_state(state) -> Optional[float]:
     return value if 1 <= value <= 200 else None
 
 
-# #743 — export-limit entity autodetection. The curtailment probe's
-# physics signature is brand-agnostic; brands that PUBLISH their export
-# limit sharpen it (True fast-tracks the probe, False suppresses false
-# probes entirely). Curated per-brand keyword list, same maintenance
-# story as the battery-cycles autodetect (#593): a new brand's entity
-# name goes here, tests in test_743_export_limit_autodetect.py.
+# #743 — export-limit entity autodetection. Curated per-brand keyword
+# list, same maintenance story as the battery-cycles autodetect (#593): a
+# new brand's entity name goes here, tests in
+# test_743_export_limit_autodetect.py.
 # (#996) How often a missing export-limit entity is looked for again. The
 # scan reads one device's registry entries (an indexed lookup).
 EXPORT_LIMIT_RESCAN_S = 300.0
@@ -229,46 +227,6 @@ EXPORT_LIMIT_KEYWORDS = (
     "einspeisebegrenzung",     # DE-named templates
     "zero_export",             # zero-export toggles
 )
-
-
-def parse_export_limited(state, unit) -> "Optional[bool]":
-    """Entity state → tri-state export-limit reading (#743).
-
-    True = a ~0-export limit is ACTIVE, False = not limiting,
-    None = unreadable (the physics signature decides). Handles the
-    supported shapes: Huawei's string states ("Limited to X W" /
-    "Unlimited"), numeric W / kW / % limits, bare numbers as watts.
-    """
-    if state is None:
-        return None
-    s = str(state).strip()
-    if s.lower() in ("unknown", "unavailable", "none", ""):
-        return None
-    low = s.lower()
-    if "unlimited" in low or "no limit" in low or low in ("off", "disabled"):
-        return False
-    if "zero" in low:
-        return True
-    # "Limited to 5000 W" → the number inside decides.
-    import re as _re
-    m = _re.search(r"(-?\d+(?:[.,]\d+)?)", s)
-    if not m:
-        return None
-    try:
-        value = float(m.group(1).replace(",", "."))
-    except (ValueError, TypeError):
-        return None
-    u = str(unit or "").strip().lower()
-    if u == "%":
-        return value <= 1.0
-    if u == "kw":
-        return value <= 0.05
-    if u in ("w", ""):
-        # Huawei's string carries the unit in the text, not the attr.
-        if "kw" in low and u == "":
-            return value <= 0.05
-        return value <= 50.0
-    return None
 
 
 # #739 — the one "actually charging" power floor, shared by the published

@@ -277,15 +277,13 @@
           "daily_ev_target": "Garantir au moins (kWh)",
           "observer_mode": "Mode observation (lecture seule, pas de contrôle matériel)",
           "minimum_solar_power": "Puissance solaire minimale pour démarrer la charge VE (W)",
-          "curtailment_probe_enabled": "Sonde d'écrêtage (récolter le solaire limité)",
           "export_limit_entity": "Entité de limite d'export (optionnel)"
         },
         "data_description": {
           "daily_ev_target": "SEM complète depuis le réseau la nuit pour que la voiture ait au moins cela au matin. C'est un plancher, pas une limite — le soleil peut ajouter plus. 0 = ne jamais utiliser le réseau.",
           "observer_mode": "Lorsque cette option est ACTIVÉE, SEM surveille tout mais n'envoie jamais de commandes au matériel.",
           "minimum_solar_power": "Surplus solaire minimal (W) requis avant que SEM ne démarre la charge solaire du VE.",
-          "curtailment_probe_enabled": "Quand l'onduleur limite l'export réseau (p. ex. prix négatifs), la production se cale sur la consommation et le solaire réel reste invisible. Opt-in : SEM démarre brièvement le VE au courant minimal et ne poursuit que si la production suit.",
-          "export_limit_entity": "L'entité de limite d'export de l'onduleur (auto-détectée pour Huawei, GoodWe, SolaX, Victron, etc. si vide). Affine la détection et évite les sondes inutiles."
+          "export_limit_entity": "L'entité de limite d'export de l'onduleur (auto-détectée pour Huawei, GoodWe, SolaX, Victron, etc. si vide)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "SOC Véhicule"
       },
-      "vpp_event": {
-        "name": "Événement VPP"
-      },
       "yearly_battery_charge_energy": {
         "name": "Annuel Charge Batterie"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 heures",
           "12_hours": "12 heures"
         }
-      },
-      "hints": {
-        "name": "Indices",
-        "state": {
-          "off": "Désactivé",
-          "weekly": "Note hebdomadaire",
-          "all": "Tous les indices"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "« {device_id} » ne peut pas être nommé ici. Une borne se nomme dans sa propre configuration ; la batterie n'a pas de nom."
     },
-    "invalid_deadline_format": {
-      "message": "Format d’échéance invalide : « {deadline} ». Utilisez le format ISO 8601, par exemple 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option nécessite un dictionnaire 'options' associant des clés de configuration à de nouvelles valeurs."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Aucune ConfigEntry SEM trouvée — installez d'abord SEM via Paramètres → Appareils et services."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Aucune programmation d’appareil trouvée pour {device_id}. Vérifiez l’ID d’appareil que vous avez utilisé avec le service schedule_appliance."
     },
     "load_management_disabled": {
       "message": "La gestion de charge est désactivée, il n'y a donc aucune liste de délestage à mettre à jour. Activez-la sous Système → Gestion de charge sur le tableau de bord SEM, puis réessayez."

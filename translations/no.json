@@ -277,15 +277,13 @@
           "daily_ev_target": "Garanter minst (kWh)",
           "observer_mode": "Observatørmodus (skrivebeskyttet, ingen maskinvarestyring)",
           "minimum_solar_power": "Minimum soleffekt for å starte EV-lading (W)",
-          "curtailment_probe_enabled": "Begrensningssonde (høst begrenset solenergi)",
           "export_limit_entity": "Eksportgrense-entitet (valgfritt)"
         },
         "data_description": {
           "daily_ev_target": "SEM fyller på fra nettet om natten så bilen har minst dette om morgenen. Dette er en bunngrense, ikke en grense — sola kan legge til mer. 0 = bruk aldri nettet.",
           "observer_mode": "Når denne er PÅ, overvåker SEM alt, men sender aldri kommandoer til maskinvaren.",
           "minimum_solar_power": "Minste soloverskudd (W) som kreves før SEM starter sollading av elbilen.",
-          "curtailment_probe_enabled": "Når inverteren begrenser netteksporten (f.eks. ved negative priser), låses produksjonen til forbruket og reell solenergi forblir usynlig. Valgfritt: SEM starter bilen kort på minimumsstrøm og fortsetter bare hvis produksjonen følger etter.",
-          "export_limit_entity": "Inverterens eksportgrense-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom). Skjerper deteksjonen og hindrer unødvendige sonder."
+          "export_limit_entity": "Inverterens eksportgrense-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "Kjøretøyets SOC"
       },
-      "vpp_event": {
-        "name": "VPP-hendelse"
-      },
       "yearly_battery_charge_energy": {
         "name": "Batterilading i år"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 timer",
           "12_hours": "12 timer"
         }
-      },
-      "hints": {
-        "name": "Tips",
-        "state": {
-          "off": "Av",
-          "weekly": "Ukemelding",
-          "all": "Alle tips"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "«{device_id}» kan ikke navngis her. En lader navngis i sitt eget oppsett; batteriet har ikke noe navn."
     },
-    "invalid_deadline_format": {
-      "message": "Ugyldig fristformat: «{deadline}». Bruk ISO 8601-format, for eksempel 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option krever en 'options'-dict som tilordner konfigurasjonsnøkler til nye verdier."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry funnet — installer SEM via Innstillinger → Enheter og tjenester først."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Fant ingen apparatplan for {device_id}. Kontroller enhets-ID-en du brukte med tjenesten schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Laststyring er slått av, så det finnes ingen utkoblingsliste å oppdatere. Slå den på under System → Laststyring på SEM-dashbordet, og prøv igjen."

@@ -630,7 +630,7 @@ Reads Home Assistant and derives numbers. No decision, no write.
 | `coordinator/forecast_tracker.py` | Forecast accuracy and the correction factor |
 | `coordinator/forecast_ledger.py` | The forecast record with a horizon, so day 2 can be judged (#778) |
 | `coordinator/analytics_cycle.py` | `AnalyticsCycleMixin`: the analytics phases of each cycle and the forecast-horizon records; moved out of `coordinator.py` (#1463) |
-| `coordinator/ledger_backfill.py` | Rebuilds the forecast record from HA statistics (#778) |
+| `coordinator/ledger_backfill.py` | Reads HA statistics for the battery-night backfill (#778, #815) |
 | `coordinator/install_modules.py` | What this install has: one answer, three states (#923) |
 | `coordinator/control_entity.py` | Is the entity SEM is about to command actually there? (#824) |
 | `coordinator/battery_controls.py` | Which battery mode and reserve controls an install has (#523, #1071) |
@@ -709,10 +709,9 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
 | `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
 | `coordinator/dear_hold.py` | Tracks the facts for keeping the battery through a one-price day: cheap rate now, when it ends, the sun before then (#1362) |
-| `coordinator/curtailment.py` | The curtailment probe for export-limited systems (#743) |
+| `coordinator/curtailment.py` | The closed-meter grant for the car (#1080) |
 | `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
 | `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |
-| `coordinator/vpp_dispatch.py` | Grid and VPP event dispatch (#580) |
 | `coordinator/surplus_availability.py` | The surplus signal for user automations (#559) |
 
 ### Chargers: owner, per-charger state, act, adapters
@@ -787,7 +786,6 @@ See *Compute intent → reconcile (load side)*.
 | `devices/setpoint_memo.py` | A unit's setpoint before SEM moved it, and the way back (#1081) |
 | `devices/tank_goal.py` | One goal object for a hot water tank (#1369) |
 | `devices/temperature.py` | One owner for which temperature a device reads (#1380) |
-| `devices/appliance_scheduler.py` | Deadline-based appliance runs |
 
 ### Storage, records and the user surface
 
@@ -798,7 +796,6 @@ See *Compute intent → reconcile (load side)*.
 | `coordinator/simulation_job.py` | The Simulation tab's replay job (#1083) |
 | `coordinator/decision_log.py` | Why a device's command changed (#1084) |
 | `coordinator/reason_codes.py` | Stable reason codes (#1174) |
-| `coordinator/hints.py` | Short hints when something is off (#1019) |
 | `coordinator/notifications.py` | Notifications (charger display, mobile, webhook) |
 | `coordinator/repair_issues.py` | HA Repairs |
 | `coordinator/old_mode_names.py` | Old charge-mode names in the user's automations (#1381) |
@@ -1178,7 +1175,7 @@ have: one order of precedence and one record of what SEM changed.
   and its precedence `klass` (`coordinator/charger_owner.py`,
   `CommandClass`). The phase guard's yield override keys on the source,
   not on a reason text.
-- **One chain.** `charger_owner.resolve` runs decide → VPP pause → plan
+- **One chain.** `charger_owner.resolve` runs decide → plan
   override → stability/yield → phase guard → phase sequencer in that order
   and keeps a trail of which step changed the decision.
 - **Ledger.** `send` records every write that reaches hardware with the
@@ -1194,9 +1191,9 @@ have: one order of precedence and one record of what SEM changed.
   the owner or is declared. `tests/test_charger_owner_s13_bypass_lint.py`
   requires every `resolve` step to name an owner `SRC_*` source and a
   `CommandClass`, lets nothing that can strengthen a charge run after the
-  safety gate, and keeps relabelling inside the owner. (#1462) The five
+  safety gate, and keeps relabelling inside the owner. (#1462) The four
   steps that stamp a decision outside the owner (phase guard, peak
-  emergency, VPP pause, plan skip, actuate's guard stop) name it with the
+  emergency, plan skip, actuate's guard stop) name it with the
   owner's `SRC_*` and `CommandClass`; a bare string or number fails the
   lint. There is one charger pipeline: a single charger runs the fleet loop. The load manager
   refuses any write to an entity or service a charger owns (S7).
@@ -1210,7 +1207,7 @@ have: one order of precedence and one record of what SEM changed.
 
 | Class | Name | Examples | Wins over |
 |---|---|---|---|
-| 1 | Safety | phase guard stop, peak emergency, VPP grid event | all; passes a yield, leaves an undo |
+| 1 | Safety | phase guard stop, peak emergency | all; passes a yield, leaves an undo |
 | 2 | Hard limit | peak-slot clamp, max-SOC ceiling, phase-sequencer hold | 3–7 |
 | 3 | User | mode Off, pause, Skip tonight, Now (Charge now) | 4–7 |
 | 4 | External | another party steers ("SEM yields") | 5–7 |
@@ -1704,15 +1701,6 @@ follows the split. `session_history.py` serves the list (websocket
 ledger's settled days, the sensor reader's dark seconds for the solar input,
 and the outdoor temperature when a source exists (`_outdoor_temperature_or_none`;
 the 15 °C fallback never claims snow). One colour on `sensor.sem_pv_health`.
-
-### Hints (#1019)
-
-`coordinator/hints.py` is a pure engine. Timed hints key off SEM's own night
-flag (`utils/time_manager.py`, `is_night_mode`), never a wall-clock hour, so
-the compressed-sun simulation drives them. One message per event key, the
-sent keys persisted in storage. Delivery: `notifications.notify_hint` — the
-`sem_hints` phone channel and the `solar_energy_management_notification`
-event with `category: hint`.
 
 ### External control (#1079)
 

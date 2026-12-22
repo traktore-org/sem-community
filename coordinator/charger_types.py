@@ -736,9 +736,9 @@ class ChargerDecision:
     #940 gave a switch-controlled charger's contactor a minimum ON — once
     SEM closes the relay it stays closed for a few minutes, so a decision
     that flaps cannot toggle it every 20 s. A guarantee the house makes to
-    itself must be senior to that comfort: the peak EMERGENCY shed and the
-    VPP export pause set this, and the reconciler opens the contactor on
-    the cycle they ask. Everything else — a mode change, a cloud, a target
+    itself must be senior to that comfort: the peak EMERGENCY shed sets
+    this, and the reconciler opens the contactor on the cycle it asks.
+    Everything else — a mode change, a cloud, a target
     reached — waits out the floor.
 
     Deliberately NOT derived from ``bridgeable``: that field answers "is
@@ -903,10 +903,9 @@ class FleetContext:
     already handled card-side (``_readWithHold``, 60 s, #237/#444)."""
 
     curtailment_grant_w: float = 0.0
-    """#743 — bootstrap watts the curtailment probe grants when an
-    export-limited inverter hides real solar behind clamped
-    production. Added to the surplus exactly like measured solar;
-    0.0 whenever the probe is off/idle."""
+    """(#1080) Watts the closed-meter grant adds for the car while the
+    grid sink is closed. Added to the surplus exactly like measured
+    solar; 0.0 whenever nothing is granted."""
 
     sink_verdicts: Dict[str, Any] = field(default_factory=dict)
     """(arc #921) the cycle's sink verdicts — ``{sink: SinkVerdict}``. Empty
@@ -1204,11 +1203,9 @@ class FleetCycleState:
     # here so every charger's view sees the same slot + command state.
     battery_priority: "Optional[int]" = None
     battery_commanded: bool = False
-    # #743 — the curtailment probe's surplus grant (W). An export-limited
-    # inverter clamps production to consumption, hiding real solar from
-    # the measured surplus; the probe grants bootstrap watts that decide()
+    # (#1080) the closed-meter grant for the car (W), which decide()
     # treats exactly like measured solar (see coordinator/curtailment.py).
-    # 0.0 = probe off/idle — the entire feature disappears from the math.
+    # 0.0 = nothing granted — the grant disappears from the math.
     curtailment_grant_w: float = 0.0
     #: (arc #921) the cycle's sink verdicts, computed once in
     #: ``_build_fleet_cycle_state`` and read by every consumer from here.

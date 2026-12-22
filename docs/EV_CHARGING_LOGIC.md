@@ -318,22 +318,7 @@ it stops, and a Repair says so.
 
 ## Curtailment probe
 
-Some inverters cap grid export, for example at negative prices. Solar then
-stays hidden: the measured surplus reads about 0 W while the array could give
-more. The probe starts the car at minimum amps to make the hidden power show.
-
-Set it in the integration options, step **EV Charging & Solar**: *Curtailment
-probe (harvest limited solar)*. It is off by default. The optional *Export-limit
-entity* is auto-detected for many brands. A forecast integration (Solcast,
-Forecast.Solar or Open-Meteo) is required.
-
-1. **Suspect.** The forecast says much more solar than the array makes, export
-   is near 0 W, and production is about equal to consumption.
-2. **Probe.** SEM starts the car at minimum amps. If production rises within
-   2 minutes, the limit was real. If not, the probe stops and waits 15 minutes
-   before it tries again.
-3. **Harvest.** When production follows, SEM raises the amps one step at a
-   time. Each step must be followed by a rise in production.
+The curtailment probe was removed in 2.5. SEM no longer starts the car to look for solar an export limit hides.
 
 ## Troubleshooting
 

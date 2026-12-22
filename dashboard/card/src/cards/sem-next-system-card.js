@@ -59,7 +59,7 @@ const SETTING_IDS = ['number.sem_electricity_import_rate', 'number.sem_electrici
                      'number.sem_battery_assist_min_surplus', 'number.sem_ev_enable_delay_seconds',
                      'number.sem_ev_disable_delay_seconds', 'number.sem_heat_pump_boost_offset',
                      'number.sem_hot_water_solar_target', 'number.sem_legionella_target_temp',
-                     'number.sem_legionella_interval_hours', 'number.sem_system_size_kwp', 'select.sem_hints',
+                     'number.sem_legionella_interval_hours', 'number.sem_system_size_kwp',
                      'number.sem_update_interval', 'switch.sem_ev_morning_window_enabled',
                      'number.sem_ev_morning_window_hours', 'number.sem_night_start_offset_min',
                      'number.sem_night_latest_end', 'switch.sem_vacation_mode', 'switch.sem_simulation_tab',

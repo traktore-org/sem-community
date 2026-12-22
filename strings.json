@@ -478,15 +478,13 @@
           "daily_ev_target": "Guarantee at least (kWh)",
           "observer_mode": "Observer mode (read-only, no hardware control)",
           "minimum_solar_power": "Minimum solar power to start EV charging (W)",
-          "curtailment_probe_enabled": "Curtailment probe (harvest limited solar)",
           "export_limit_entity": "Export-limit entity (optional)"
         },
         "data_description": {
           "daily_ev_target": "SEM tops up from the grid overnight so the car has at least this much by morning. This is a floor, not a limit — sunshine can add more. 0 = never use the grid.",
           "observer_mode": "When ON, SEM monitors everything but never sends commands to hardware.",
           "minimum_solar_power": "Minimum surplus solar power (W) required before SEM starts solar EV charging.",
-          "curtailment_probe_enabled": "When your inverter caps grid export (e.g. at negative prices), production clamps to consumption and real solar stays invisible. Opt-in: SEM briefly starts the EV at minimum amps and keeps charging only if production rises to follow.",
-          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty). Sharpens curtailment detection and prevents unnecessary probes."
+          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "Vehicle SOC"
       },
-      "vpp_event": {
-        "name": "VPP Event"
-      },
       "yearly_battery_charge_energy": {
         "name": "Yearly Battery Charge"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 hours",
           "12_hours": "12 hours"
         }
-      },
-      "hints": {
-        "name": "Hints",
-        "state": {
-          "off": "Off",
-          "weekly": "Weekly note",
-          "all": "All hints"
-        }
       }
     },
     "button": {
@@ -1794,12 +1781,6 @@
     },
     "device_not_found": {
       "message": "Device {device_id} not found in surplus controller."
-    },
-    "unknown_appliance_schedule": {
-      "message": "No appliance schedule found for {device_id}. Check the device ID you used with the schedule_appliance service."
-    },
-    "invalid_deadline_format": {
-      "message": "Invalid deadline format: {deadline}. Use ISO format (YYYY-MM-DDTHH:MM:SS)."
     },
     "mapping_entity_required": {
       "message": "A control entity is required for switch, current, and input_boolean control types."

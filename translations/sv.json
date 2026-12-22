@@ -277,15 +277,13 @@
           "daily_ev_target": "Garantera minst (kWh)",
           "observer_mode": "Observatörsläge (skrivskyddat, ingen hårdvarustyrning)",
           "minimum_solar_power": "Minsta soleffekt för att starta EV-laddning (W)",
-          "curtailment_probe_enabled": "Begränsningssond (skörda begränsad solel)",
           "export_limit_entity": "Exportgräns-entitet (valfritt)"
         },
         "data_description": {
           "daily_ev_target": "SEM fyller på från nätet över natten så att bilen har minst så här mycket på morgonen. Detta är ett golv, inte en gräns — solen kan lägga till mer. 0 = använd aldrig nätet.",
           "observer_mode": "När detta är PÅ övervakar SEM allt men skickar aldrig kommandon till hårdvaran.",
           "minimum_solar_power": "Minsta solöverskott (W) som krävs innan SEM startar solladdning av elbilen.",
-          "curtailment_probe_enabled": "När växelriktaren begränsar nätexporten (t.ex. vid negativa priser) låses produktionen till förbrukningen och verklig solel förblir osynlig. Opt-in: SEM startar bilen kort på minsta ström och fortsätter bara om produktionen följer med.",
-          "export_limit_entity": "Växelriktarens exportgräns-entitet (autodetekteras för Huawei, GoodWe, SolaX, Victron m.fl. om tom). Skärper detekteringen och förhindrar onödiga sonder."
+          "export_limit_entity": "Växelriktarens exportgräns-entitet (autodetekteras för Huawei, GoodWe, SolaX, Victron m.fl. om tom)."
         }
       },
       "settings_tariff": {
@@ -1387,9 +1385,6 @@
       "vehicle_soc": {
         "name": "Fordonets SOC"
       },
-      "vpp_event": {
-        "name": "VPP-händelse"
-      },
       "yearly_battery_charge_energy": {
         "name": "Batteriladdning i år"
       },
@@ -1755,14 +1750,6 @@
           "8_hours": "8 timmar",
           "12_hours": "12 timmar"
         }
-      },
-      "hints": {
-        "name": "Tips",
-        "state": {
-          "off": "Av",
-          "weekly": "Veckonotis",
-          "all": "Alla tips"
-        }
       }
     },
     "button": {
@@ -1801,9 +1788,6 @@
     "device_named_elsewhere": {
       "message": "”{device_id}” kan inte namnges här. En laddare namnges i sin egen inställning; batteriet har inget namn."
     },
-    "invalid_deadline_format": {
-      "message": "Ogiltigt deadlineformat: ”{deadline}”. Använd ISO 8601-format, till exempel 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option kräver en 'options'-dict som mappar konfigurationsnycklar till nya värden."
     },
@@ -1812,9 +1796,6 @@
     },
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry hittades — installera SEM via Inställningar → Enheter och tjänster först."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Ingen apparatschemaläggning hittades för {device_id}. Kontrollera det enhets-ID du använde med tjänsten schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Lasthantering är avstängd, så det finns ingen frånkopplingslista att uppdatera. Slå på den under System → Lasthantering på SEM-panelen och försök igen."

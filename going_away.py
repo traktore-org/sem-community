@@ -129,24 +129,11 @@ _BINARY_SENSOR_KEYS: Tuple[str, ...] = ()
 #: two reload SEM (tests/test_1529_features_going_away.py checks each key,
 #: its default and its name).
 _FEATURES: Tuple[GoingAway, ...] = (
-    # grid events from an aggregator; switched on in the SEM dashboard
-    GoingAway("option", "vpp_enabled", GONE_IN, KIND_FEATURE,
-              name="VPP dispatch", label="dashboard.config_vpp_enabled"),
-    # starts the car to show solar an export limit hides; in the options flow
-    GoingAway("option", "curtailment_probe_enabled", GONE_IN, KIND_FEATURE,
-              name="Curtailment probe (harvest limited solar)",
-              label="options.step.settings_ev.data.curtailment_probe_enabled"),
-    # the notes SEM sends; "off" is the default
-    GoingAway("select", "hints", GONE_IN, KIND_FEATURE, name="Hints",
-              label="entity.select.hints.name", on=("weekly", "all")),
 )
 
 #: (#1529) Actions nothing in SEM calls: no card, no screen of the SEM
 #: dashboard, no other code, and no user doc tells a home to call them.
-_ACTION_KEYS: Tuple[str, ...] = (
-    "schedule_appliance", "cancel_appliance_schedule",
-    "sync_priorities_from_dashboard", "backfill_forecast_ledger",
-)
+_ACTION_KEYS: Tuple[str, ...] = ()
 
 #: Everything that will go. A sensor belongs here only when no SEM card, no
 #: screen of the SEM dashboard, no service and no user doc names it

@@ -4,7 +4,6 @@
   "per_file": {
     "test_21_usability.py": 5,
     "test_356_charger_discovery_filter.py": 1,
-    "test_580_vpp_dispatch.py": 1,
     "test_584_per_charger_connected.py": 2,
     "test_589_followup.py": 3,
     "test_617_zero_prereqs.py": 1,
@@ -25,7 +24,6 @@
     "test_642_643_ev_read_path.py": 1,
     "test_645_day_rollover_decay.py": 1,
     "test_648_per_charger_taper_decay.py": 1,
-    "test_653_appliance_lifecycle.py": 10,
     "test_657_published_keys.py": 2,
     "test_658_ev_counter_reconcile.py": 1,
     "test_664_no_utility_signal_surface.py": 1,
@@ -38,7 +36,6 @@
     "test_716_peak_limit_unlimited.py": 4,
     "test_738_localize_split.py": 7,
     "test_742_strip_joint_blocks.py": 1,
-    "test_743_curtailment_ledger.py": 2,
     "test_746_max_current_field.py": 1,
     "test_750_sub6_min_amps.py": 1,
     "test_755_demand_learner.py": 1,
