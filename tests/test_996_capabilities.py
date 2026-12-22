@@ -162,11 +162,10 @@ class TestRows:
         assert ENTITY_MODULES[("sensor", key)] == {Module.SOLAR_FORECAST}
 
     @pytest.mark.parametrize("pk", [
-        ("switch", "forecast_spending_enabled"), ("switch", "battery_charge_pacing_enabled"),
+        ("switch", "forecast_spending_enabled"),
         ("sensor", "battery_spendable_kwh"), ("sensor", "battery_dynamic_floor_pct"),
-        ("sensor", "battery_charge_pacing"),
     ])
-    def test_spending_and_pacing_need_the_battery_and_a_forecast(self, pk):
+    def test_spending_needs_the_battery_and_a_forecast(self, pk):
         assert ENTITY_MODULES[pk] == {Module.BATTERY, Module.SOLAR_FORECAST}
 
     @pytest.mark.parametrize("key", [
@@ -194,7 +193,7 @@ class TestRows:
         assert controls == [
             "number.sem_cheap_price_threshold", "number.sem_expensive_price_threshold",
             "number.sem_export_guard_engage_s", "number.sem_export_guard_release_s",
-            "switch.sem_battery_charge_pacing_enabled", "switch.sem_export_guard_enabled",
+            "switch.sem_export_guard_enabled",
             "switch.sem_export_guard_override_external", "switch.sem_forecast_spending_enabled",
         ]
 

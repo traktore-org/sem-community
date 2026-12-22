@@ -315,9 +315,9 @@ def status_payload(
 ) -> Optional[Dict[str, Any]]:
     """Diagnose/card data for a device with an active override, or
     ``None``: ``{"action", "until"}``, ``until`` in the ``%H:%M``
-    convention ``decide_battery.py`` and the pacing-reason chain already
-    use. Structured, not a sentence — the card turns ``action`` into its
-    own ``why_reason_charger_plan_override_<stop|run>`` text; Diagnose
+    convention ``decide_battery.py`` already uses. Structured, not a
+    sentence — the card turns ``action`` into its own
+    ``why_reason_charger_plan_override_<stop|run>`` text; Diagnose
     reads the two fields directly."""
     rec = active_override(overrides, device_id, now)
     if rec is None:

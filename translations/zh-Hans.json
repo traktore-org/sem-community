@@ -393,15 +393,13 @@
           "battery_charge_platform": "电池充电平台",
           "battery_replan_interval_min": "重新规划间隔 (min)",
           "battery_prefer_consecutive_window": "优先选择连续的充电时段",
-          "battery_charge_power_limit_entity": "蓄电池充电功率限制实体（用于配速）",
           "inverter_ac_limit_w": "逆变器 AC 输出限制"
         },
         "data_description": {
           "battery_charge_platform": "SEM 用于计划电网充电的逆变器。选择 Deye 可显示 Deye 接线步骤。",
           "battery_replan_interval_min": "根据最新预测和电价重新计算充电计划的频率。",
           "battery_prefer_consecutive_window": "开启：将便宜时段集中为一整块（减少启停次数）；关闭：即使分散也选择单独最便宜的小时。",
-          "battery_charge_power_limit_entity": "逆变器的最大充电功率数值实体，充电配速会写入该实体（例如华为的 'Maximum charging power'）。留空则配速仅作为参考、不实际写入。",
-          "inverter_ac_limit_w": "您逆变器的最大 AC 输出功率（瓦）。当太阳能发电会超过此值时，充电配速会打开上限，从而捕获被削波的太阳能。0 = 未设置。"
+          "inverter_ac_limit_w": "您逆变器的最大 AC 输出功率（瓦）。0 = 未设置。"
         }
       },
       "notifications": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "容量偏差"
-      },
-      "battery_charge_pacing": {
-        "name": "蓄电池充电配速"
       },
       "battery_charge_power": {
         "name": "蓄电池充电功率"
@@ -1557,9 +1552,6 @@
       },
       "forecast_spending_enabled": {
         "name": "基于预报的支出"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "蓄电池充电配速"
       },
       "export_guard_enabled": {
         "name": "出口守护"

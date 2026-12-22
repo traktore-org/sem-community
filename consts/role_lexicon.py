@@ -587,7 +587,6 @@ UNIT_SHAPED_KEY: Final = _re.compile(
 #: showing a button that would put an entity in the wrong place.
 SEM_CONFIG_KEY_FOR_ROLE: Final[Dict[str, str]] = {
     "battery_discharge_limit": "battery_discharge_control_entity",
-    "battery_charge_limit": "battery_charge_power_limit_entity",
     "battery_target_soc": "battery_target_soc_entity",
     # (#1166) read only — see READ_ONLY_CONTROL_ROLES
     "battery_charge_end_soc": "battery_charge_end_soc_entity",

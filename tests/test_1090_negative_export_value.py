@@ -55,8 +55,8 @@ def _states(price=0.25, feedin=0.05):
 
 
 async def _two_cycles(config, states):
-    """Two real turns: the pacing state is published one cycle after the
-    pacer ran, so the second turn shows what the first one decided."""
+    """Two real turns: the export guard engages after its hold, so the
+    second turn shows what the first one decided."""
     from custom_components.solar_energy_management.coordinator.coordinator import (
         SEMCoordinator,
     )
@@ -195,16 +195,12 @@ class TestADutchDayThroughTheCycle:
         assert out["tariff_current_export_rate"] == pytest.approx(-0.02)
         assert out["sink_verdicts"]["grid_export"]["state"] == "closed", out["sink_verdicts"]
         assert out["export_guard_state"] == "holding"      # engages after the hold
-        # the pack is not paced away from the sun while the meter is shut
-        assert out["charge_pacing"]["reason_code"] == "closed_meter"
-        assert out["charge_pacing"]["cap_w"] is None
 
     @pytest.mark.asyncio
     async def test_without_the_fee_the_same_day_exports(self):
         """Spot export 0.05, no fee, default threshold: develop's answer."""
         out = await _two_cycles({**WIRED, **SPOT}, _states())
         assert out["sink_verdicts"]["grid_export"]["state"] == "open"
-        assert out["charge_pacing"]["reason_code"] != "closed_meter"
 
     @pytest.mark.asyncio
     async def test_a_threshold_above_the_value_closes_it(self):
@@ -252,13 +248,12 @@ class TestTheDefaultIsDevelop:
     @pytest.mark.asyncio
     async def test_fixed_monthly_only_cycle_is_develop(self):
         """A negative feed-in with only a monthly fee: the meter closes the
-        old way and pacing keeps its pace."""
+        old way."""
         cfg = {**WIRED, **SPOT, "feed_in_fee_model": "fixed_monthly",
                "feed_in_fee": 5.0}
         out = await _two_cycles(cfg, _states(feedin=-0.02))
         assert out["sink_verdicts"]["grid_export"]["state"] == "closed"
         assert "export price negative" in out["sink_verdicts"]["grid_export"]["reason"]
-        assert out["charge_pacing"]["reason_code"] != "closed_meter"
 
     def test_forecast_sell_skips_the_value_check_while_off(self):
         d = evaluate_forecast_sell(
@@ -288,7 +283,7 @@ class TestTheSetting:
         d = json.loads((root / "dashboard" / "translations.json").read_text(encoding="utf-8"))
         for lang, table in d.items():
             for k in ("config_export_value_threshold",
-                      "config_help_export_value_threshold", "pacing_closed_meter"):
+                      "config_help_export_value_threshold"):
                 assert table.get(k), (lang, k)
 
 
@@ -333,13 +328,3 @@ class TestArbitrageDefaultIsDevelop:
         d = self._s().evaluate_arbitrage(80.0, -0.01, -0.30, export_threshold=0.0)
         assert d.state is SchedulerState.NOT_PROFITABLE
         assert "not worth exporting" in d.reason
-
-
-class TestPacingKeepsItsPaceOnTheOldClose:
-    @pytest.mark.asyncio
-    async def test_a_negative_price_without_value_rules_still_paces(self):
-        """No value field, default threshold, a negative feed-in PRICE: the
-        meter closes the old way, and pacing behaves as on develop."""
-        out = await _two_cycles({**WIRED, **SPOT}, _states(feedin=-0.02))
-        assert out["sink_verdicts"]["grid_export"]["state"] == "closed"
-        assert out["charge_pacing"]["reason_code"] != "closed_meter"

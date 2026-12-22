@@ -1774,7 +1774,6 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "battery_discharge_protection_enabled",
     "battery_force_charge_negative_price",
     "battery_max_charge_power_w",
-    "battery_charge_power_limit_entity",
     "inverter_ac_limit_w",
     "battery_max_discharge_power",
     "battery_max_target_soc",
@@ -1929,30 +1928,6 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
     "warning_peak_level",
 })
 
-
-
-_CHARGE_LIMIT_HINTS = ("maximale_ladeleistung", "maximum_charging_power",
-                       "max_charge_power", "charge_power_limit",
-                       "max_charging_power", "battery_charge_power")
-
-
-def _suggest_charge_limit_number(hass) -> str | None:
-    """(#820, 2.1 audit) The inverter's standing max-charge-power number,
-    by the names the common integrations give it (Huawei's
-    'Maximale Ladeleistung' / 'maximum_charging_power' first). A suggestion
-    the user confirms — never auto-configured."""
-    if hass is None:
-        return None
-    try:
-        for st in hass.states.async_all("number"):
-            eid = st.entity_id.lower()
-            if any(h in eid for h in _CHARGE_LIMIT_HINTS) and "discharg" not in eid \
-                    and "entlade" not in eid \
-                    and not is_sem_entity(hass, st.entity_id):  # (#1103)
-                return st.entity_id
-    except Exception:  # noqa: BLE001
-        return None
-    return None
 
 
 def _suggest_battery_mode_entity(hass) -> str | None:
@@ -4428,28 +4403,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
-                # (#820) Where a paced charge cap is WRITTEN — the
-                # inverter's standing max-charge-power number (e.g. Huawei's
-                # "Maximale Ladeleistung"). Suggested, never defaulted: an
-                # unset entity means pacing has nothing to act on and stays
-                # advisory even when its switch is on.
-                # (#820, 2.1 audit) The inverter's AC output limit. Charge
-                # pacing opens its cap wherever solar would exceed this —
-                # captured sun beats an even pace. It was READ and never
-                # DEFINED, so the clipping guard was dead on every install.
-                # 0 = not set (guard off).
+                # (#820, 2.1 audit) The inverter's AC output limit: the
+                # what-if simulation cuts the sun of a larger array at it
+                # (``analytics/simulation/battery_sim.py``). 0 = not set.
                 vol.Optional(
                     "inverter_ac_limit_w",
                     default=_c("inverter_ac_limit_w", 0),
                 ): bounds_selector("inverter_ac_limit_w", mode="box"),
-                vol.Optional(
-                    "battery_charge_power_limit_entity",
-                    description={"suggested_value": (
-                        _c("battery_charge_power_limit_entity", None)
-                        or _suggest_charge_limit_number(self.hass))},
-                ): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="number")
-                ),
                 vol.Optional(
                     "battery_roundtrip_efficiency",
                     default=_c("battery_roundtrip_efficiency", 0.92),

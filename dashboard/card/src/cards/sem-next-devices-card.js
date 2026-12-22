@@ -56,7 +56,7 @@ const IDS = [
     'sensor.sem_current_vs_peak_percentage', 'sensor.sem_monthly_consecutive_peak', 'sensor.sem_available_load_reduction',
     'sensor.sem_load_management_recommendation', 'sensor.sem_load_management_status',
     'sensor.sem_battery_soc', 'sensor.sem_battery_power', 'sensor.sem_battery_status', 'sensor.sem_battery_spendable_kwh',
-    'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_charge_pacing', 'sensor.sem_battery_measured_capacity_kwh',
+    'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_measured_capacity_kwh',
     'sensor.sem_battery_capacity_drift_pct', 'sensor.sem_diag_battery_capacity', 'sensor.sem_battery_health_score',
     'sensor.sem_battery_cycles_estimated', 'sensor.sem_battery_temperature', 'sensor.sem_daily_battery_charge_energy',
     'sensor.sem_daily_battery_discharge_energy', 'sensor.sem_forecast_source', 'sensor.sem_forecast_trust_d1',
@@ -68,7 +68,7 @@ const IDS = [
     'number.sem_battery_buffer_soc', 'number.sem_battery_priority_soc', 'number.sem_battery_auto_start_soc',
     'number.sem_battery_assist_max_power', 'number.sem_battery_assist_min_surplus', 'number.sem_battery_capacity',
     'number.sem_legionella_target_temp', 'number.sem_legionella_interval_hours', 'number.sem_heat_pump_boost_offset',
-    'switch.sem_battery_may_export', 'switch.sem_battery_charge_pacing_enabled',
+    'switch.sem_battery_may_export',
 ];
 const CHARGER_ENTITIES = [
     ['sensor', 'power'], ['sensor', 'commanded_current'], ['sensor', 'daily_energy'], ['sensor', 'session_energy'],

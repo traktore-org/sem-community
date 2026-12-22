@@ -1,6 +1,6 @@
 /**
  * (#1321) The Devices screen's battery body: mode, stats, the zone bar
- * with its sentence, and the rows Tonight · Charge pacing · Sell window ·
+ * with its sentence, and the rows Tonight · Sell window ·
  * per battery · Evidence · Health. A function of the card; every row
  * exists only when its entity does.
  */
@@ -157,24 +157,6 @@ export function batteryBody(card, row) {
         rows.push(card._row('mdi:weather-night', t('tonight'),
             codeText(t, 'planning_phase_', sa.phase) + (Number.isFinite(need) ? ' · ' + tf('next_needs_kwh', { kwh: card._fmt(need, 1) }) : ''),
             html`${subs.join(' · ')}${sa.phase === 'learning' ? html`${subs.length ? ' · ' : ''}${rebuild}` : ''}`));
-    }
-    const paceId = 'sensor.sem_battery_charge_pacing';
-    const paceSw = card._has(Q.pacing.entity) ? Q.pacing.entity : null;
-    if (card._has(paceId) || paceSw) {
-        const a = card._attrs(paceId);
-        const code = a.reason_code || 'none';
-        const blocked = { no_limit_entity: 'pacing_no_limit', limit_unreadable: 'pacing_limit_unreadable',
-            write_refused: 'pacing_write_refused', release_refused: 'pacing_release_refused',
-            yielded: 'pacing_yielded' }[a.action];
-        const capW = Number(a.cap_w);
-        const capText = Number.isFinite(capW) && capW > 0 ? card._kw(capW) : '';
-        const at = a.full_at ? card._hhmm(a.full_at) : '';
-        let value = t('next_none');
-        if (blocked) value = t(blocked);
-        else if (code !== 'none' && code !== 'night') value = (a.enabled ? '' : t('pacing_would') + ' ') + codeText(t, 'pacing_', code) + (at ? ' · ' + t('pacing_full_by') + ' ' + at : '');
-        moreRows.push(card._row('mdi:speedometer', t('charge_pacing'), value, capText));
-        if (paceSw) moreRows.push(card._setRow({ label: card._lbl(Q.pacing.key), help: t(Q.pacing.sub), disabled: dis,
-            toggle: { on: card._str(paceSw) === 'on', onChange: () => card._toggleSwitch(paceSw) } }));
     }
     const sellSw = card._has(Q.may_export.entity) ? Q.may_export.entity : null;
     const st = sa.battery_sell_state && sa.battery_sell_state !== 'none' ? sa.battery_sell_state : '';

@@ -413,15 +413,13 @@
           "battery_charge_platform": "Plataforma de carga de batería",
           "battery_replan_interval_min": "Intervalo de replanificación (min)",
           "battery_prefer_consecutive_window": "Preferir una ventana de carga consecutiva",
-          "battery_charge_power_limit_entity": "Entidad de límite de potencia de carga de la batería (para el ritmo de carga)",
           "inverter_ac_limit_w": "Límite de salida de CA del inversor"
         },
         "data_description": {
           "battery_charge_platform": "Qué inversor controla SEM para la carga de red programada. Elige Deye para mostrar el paso de cableado de Deye.",
           "battery_replan_interval_min": "Con qué frecuencia se recalcula el plan de carga según la última previsión y los precios.",
           "battery_prefer_consecutive_window": "Activado: horas baratas en un solo bloque (menos ciclos de arranque/parada); desactivado: las horas más baratas aunque estén dispersas.",
-          "battery_charge_power_limit_entity": "El número de potencia máxima de carga del inversor en el que escribe el ritmo de carga (p. ej. 'Maximum charging power' de Huawei). Déjelo vacío para que el ritmo de carga sea solo informativo.",
-          "inverter_ac_limit_w": "La salida de CA máxima de su inversor en vatios. El ritmo de carga abre su límite siempre que el solar lo superaría, para capturar el sol recortado. 0 = sin fijar."
+          "inverter_ac_limit_w": "La salida de CA máxima de su inversor en vatios. 0 = sin fijar."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Desviación de capacidad"
-      },
-      "battery_charge_pacing": {
-        "name": "Ritmo de carga de la batería"
       },
       "battery_charge_power": {
         "name": "Potencia Carga Batería"
@@ -1557,9 +1552,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Gasto guiado por pronóstico"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Ritmo de carga de la batería"
       },
       "export_guard_enabled": {
         "name": "Guardia de exportación"

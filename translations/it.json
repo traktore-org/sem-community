@@ -413,15 +413,13 @@
           "battery_charge_platform": "Piattaforma di carica della batteria",
           "battery_replan_interval_min": "Intervallo di ripianificazione (min)",
           "battery_prefer_consecutive_window": "Preferisci una finestra di carica consecutiva",
-          "battery_charge_power_limit_entity": "Entità limite potenza di carica batteria (per la modulazione)",
           "inverter_ac_limit_w": "Limite uscita AC inverter"
         },
         "data_description": {
           "battery_charge_platform": "Quale inverter SEM comanda per la carica di rete pianificata. Scegli Deye per mostrare il passaggio di cablaggio Deye.",
           "battery_replan_interval_min": "Con quale frequenza il piano di carica viene ricalcolato in base alle ultime previsioni e prezzi.",
           "battery_prefer_consecutive_window": "Attivo: ore economiche in un unico blocco (meno cicli avvio/arresto); disattivo: le singole ore più economiche anche se sparse.",
-          "battery_charge_power_limit_entity": "Il numero di potenza di carica massima dell'inverter su cui scrive la modulazione della carica (ad esempio 'Maximum charging power' di Huawei). Lascia vuoto per mantenere la modulazione puramente indicativa.",
-          "inverter_ac_limit_w": "L'uscita AC massima del tuo inverter in watt. La modulazione della carica apre il suo limite ovunque il solare lo supererebbe, così il sole tagliato viene catturato. 0 = non impostato."
+          "inverter_ac_limit_w": "L'uscita AC massima del tuo inverter in watt. 0 = non impostato."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Deriva di capacità"
-      },
-      "battery_charge_pacing": {
-        "name": "Modulazione della carica batteria"
       },
       "battery_charge_power": {
         "name": "Potenza Carica Batteria"
@@ -1557,9 +1552,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Spesa guidata dalla previsione"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Modulazione della carica batteria"
       },
       "export_guard_enabled": {
         "name": "Guardia dell'esportazione"

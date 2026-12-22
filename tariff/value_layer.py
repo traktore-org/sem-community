@@ -341,7 +341,7 @@ def value_rules_active(value_settings: Any, threshold: float) -> bool:
     differ from the spot export (a per-kWh or tiered feed-in fee), or the
     export threshold is not the default. THE one test: otherwise every
     consumer keeps the behaviour SEM had before (a negative PRICE closes the
-    meter; pacing, arbitrage and the sale are untouched). A fixed monthly
+    meter; arbitrage and the sale are untouched). A fixed monthly
     fee or an import markup alone never changes what an exported kWh earns,
     so they do not switch anything on."""
     if getattr(value_settings, "changes_export", False) is True:

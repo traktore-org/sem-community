@@ -202,8 +202,7 @@ function states() {
         'sensor.sem_battery_dynamic_floor_pct': S(89), 'sensor.sem_battery_measured_capacity_kwh': S(9.6),
         'sensor.sem_diag_battery_capacity': S(10), 'sensor.sem_battery_capacity_drift_pct': S(-4),
         'sensor.sem_battery_health_score': S(96), 'sensor.sem_battery_cycles_estimated': S(412), 'sensor.sem_battery_temperature': S(28, { unit_of_measurement: '°C' }),
-        'sensor.sem_battery_charge_pacing': S('paced', { reason_code: 'paced', action: 'wrote', cap_w: 2000, full_at: '2026-11-07T16:00:00+01:00', enabled: true }),
-        'switch.sem_battery_charge_pacing_enabled': S('on'), 'switch.sem_battery_may_export': S('off'), 'switch.sem_battery_may_assist_ev': S('on'),
+        'switch.sem_battery_may_export': S('off'), 'switch.sem_battery_may_assist_ev': S('on'),
         'sensor.sem_daily_battery_charge_energy': S(6.2), 'sensor.sem_daily_battery_discharge_energy': S(3.1),
         'select.sem_battery_mode': S('auto', { options: ['auto', 'self_consumption', 'force_charge', 'force_discharge', 'off'] }),
         'select.sem_battery_b1_mode': S('auto', { options: ['auto', 'off'] }), 'number.sem_battery_b1_reserve_soc': S(20),
@@ -268,7 +267,7 @@ test('the card renders every device with its body, the surplus section and the l
         'charge_mode_hint_solar_plus_cheap_surplus', 'ev_charge_by', 'Next_more_capacity', 'next_lifetime',
         'load_mode_help_sem', 'Next_row_legionella_temp', 'next_sg_ready', 'Bq_priority',   // (#1321) a hint with no text is not drawn, so no key here
         // a phase with no text reads as words (Holding)
-        'Holding', 'charge_pacing', 'next_sell_window', 'next_evidence', 'health']) {
+        'Holding', 'next_sell_window', 'next_evidence', 'health']) {
         assert.match(out, new RegExp(k), k);
     }
     assert.doesNotMatch(out, /undefined|NaN/);
@@ -421,10 +420,10 @@ test('observer mode disables the controls and reorder writes the order on Done',
 
 test('a missing entity leaves its row out', () => {
     const st = states();
-    for (const id of Object.keys(st)) if (/battery_charge_pacing|may_export|forecast_|battery_health|cycles|temperature|measured_capacity|drift|legionella/.test(id)) delete st[id];
+    for (const id of Object.keys(st)) if (/may_export|forecast_|battery_health|cycles|temperature|measured_capacity|drift|legionella/.test(id)) delete st[id];
     delete st['sensor.sem_target_peak_limit'];
     const out = text(makeCard(st).render());
-    for (const k of ['charge_pacing', 'next_sell_window', 'next_evidence', '>health<', 'next_legionella', 'peak_q_label', 'next_peak']) {
+    for (const k of ['next_sell_window', 'next_evidence', '>health<', 'next_legionella', 'peak_q_label', 'next_peak']) {
         assert.doesNotMatch(out, new RegExp(k), k);
     }
     assert.match(out, /next_surplus/);

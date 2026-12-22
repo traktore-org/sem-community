@@ -1649,21 +1649,6 @@ SENSOR_TYPES = [
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
     ),
-    # (#820) charge pacing — state is the cap in W (unknown while idle);
-    # attributes carry reason/action/full_at. Daily-moving, no recorder churn.
-    # State is the ACTION token (idle/wrote/held/restored/observer, and
-    # #949's no_limit_entity/limit_unreadable, #820's write_refused, #1497's
-    # release_refused) — never
-    # None once evaluated, so the sensor is never `unavailable` and its
-    # reason stays readable. The cap rides the attributes. (26.08: as a W
-    # value it went unavailable whenever the cap was None — which is most
-    # of the time by design — and HA hides attributes of an unavailable
-    # entity, so the reason vanished exactly when it mattered.)
-    SensorEntityDescription(
-        key="battery_charge_pacing",
-        icon="mdi:speedometer-slow",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
     SensorEntityDescription(
         key="battery_dynamic_floor_pct",
         native_unit_of_measurement="%",
@@ -3776,35 +3761,6 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 "provider": d.get("tariff_provider"),
                 "is_dynamic": d.get("tariff_is_dynamic"),
                 "current_import_rate": d.get("tariff_current_import_rate"),
-            })
-        elif self.entity_description.key == "battery_charge_pacing":
-            # d binds PER BRANCH in this method — the block below the
-            # spendable branch documents the UnboundLocalError that blanked
-            # a whole listener when someone assumed otherwise.
-            d = self.coordinator.data
-            cp = d.get("charge_pacing") or {}
-            attrs.update({
-                "enabled": cp.get("enabled"),
-                "cap_w": cp.get("cap_w"),
-                "reason": cp.get("reason"),
-                "reason_code": cp.get("reason_code"),
-                # (#820 diag) why a day is "weak": the need vs what the day
-                # model can fill, and the model itself per slot.
-                "need_kwh": cp.get("need_kwh"),
-                "fill_kwh_at_max": cp.get("fill_kwh_at_max"),
-                # (#820) the drain the cap now covers, and the margin it carries
-                "drain_kwh": cp.get("drain_kwh"),
-                "headroom_pct": cp.get("headroom_pct"),
-                "hw_max_charge_w": cp.get("hw_max_charge_w"),
-                "slots": cp.get("slots"),
-                "action": cp.get("action"),
-                "full_at": cp.get("full_at"),
-                "limit_entity": cp.get("entity"),
-                # (#934) the SOC the decision ran on and, on a dark cycle,
-                # how long it has been held — a blink reads as a small
-                # number under an unchanged cap, not as a restore.
-                "soc": cp.get("soc"),
-                "soc_stale_s": cp.get("soc_stale_s"),
             })
         elif self.entity_description.key == "pv_health":
             # (#1022) the numbers behind the colour

@@ -86,7 +86,6 @@ BATTERY_WIRING_KEYS: tuple[str, ...] = (
     # select, and watched every cycle by the #845 BatteryModeWatch — a battery
     # SEM can watch but not yet drive is still a battery.
     "battery_operating_mode_entity",
-    "battery_charge_power_limit_entity",
     "battery_discharge_control_entity",
     "battery_discharge_control_entities",
     "battery_force_discharge_control_entity",
@@ -386,14 +385,14 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "battery_keep_full_to_cheap_end",   # (#1439)
         "battery_day_cheap_charge",   # (#1362)
     )),
-    # (#996) Spending and pacing plan the battery against the forecast:
-    # ``battery_spendable_kwh`` is the forecast budget, pacing runs only
-    # while ``forecast_trust_d1`` exists. No forecast, no plan to switch on.
+    # (#996) Spending plans the battery against the forecast:
+    # ``battery_spendable_kwh`` is the forecast budget. No forecast, no
+    # plan to switch on.
     _rows("switch", _BF, (
-        "battery_charge_pacing_enabled", "forecast_spending_enabled",
+        "forecast_spending_enabled",
     )),
     _rows("sensor", _BF, (
-        "battery_charge_pacing", "battery_dynamic_floor_pct", "battery_spendable_kwh",
+        "battery_dynamic_floor_pct", "battery_spendable_kwh",
     )),
     _rows("binary_sensor", _B, (
         "battery_charging", "battery_discharging",

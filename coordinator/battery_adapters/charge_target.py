@@ -7,7 +7,7 @@ inverters that number is the pack's standing upper limit
 switch or the mode back and never wrote the old value back, so a night
 charge to 60 % left the pack stopping at 60 % on every sunny day after.
 
-The rules are charge pacing's (#949, #820), for the same reasons:
+The rules came with charge pacing (#949, #820; removed in #1529):
 
 * the value is SAVED before SEM's first write and PUT BACK on the stop;
 * the saved value is PERSISTED, so the next lifetime adopts it instead of
@@ -40,8 +40,7 @@ inverter write the same number. A hold per battery would let the second
 pack save the first one's 60 % as its own value to put back.
 
 The store is injected at runtime and duck-typed (``async_load`` /
-``async_save``), like ``ChargePacingWriter``'s, so this module stays free
-of Home Assistant imports.
+``async_save``), so this module stays free of Home Assistant imports.
 """
 from __future__ import annotations
 

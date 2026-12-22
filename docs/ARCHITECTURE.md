@@ -677,7 +677,7 @@ Decides WHEN: one plan for the night and the day, shared with the live gates.
 | `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |
 | `coordinator/battery_charge_scheduler.py` | When and how much the battery charges from the grid, night and cheap day hours (#6, #1362) |
 | `coordinator/battery_night.py` | The battery's night, written down (#800) |
-| `coordinator/charge_pacing.py` | Paces the battery's daytime fill to land full at day's end (#820) |
+| `coordinator/retired_charge_cap.py` | Puts back, once, a charge-power cap the removed charge pacing left on an inverter (#1529) |
 | `coordinator/refill_estimate.py` | What tomorrow can put back after its own claims (#778) |
 | `coordinator/spendable_budget.py` | How much of the battery is surplus tonight (#778) |
 | `coordinator/planning_phase.py` | Which of three states the forecast budget is in (#778) |
@@ -701,7 +701,6 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/decide_export.py` | `decide_export(fleet) → ExportDecision` (#955) |
 | `coordinator/build_view.py` | Builds a charger's `ChargerView` from the cycle's data |
 | `coordinator/sink_verdicts.py` | One OPEN/HELD/CLOSED verdict per sink; `peak_hold_keeps` is the peak hold's one predicate for plan and live (#921, #970) |
-| `coordinator/soc_grace.py` | Which SOC a consumer may use on a dark cycle (#934) |
 | `coordinator/energy_reclaim.py` | Battery-charge power that can be reclaimed for loads (#576) |
 | `coordinator/battery_boost.py` | Battery boost: the house battery into the car for one charge (#1025) |
 | `coordinator/charge_pause.py` | A timed pause of a charger (#980) |
@@ -1728,8 +1727,7 @@ sees a write it did not make). The coordinator calls `update()` once a
 cycle and reads `book.yielding(key)` wherever a device's actuator decides
 whether to write — every write path, not only the main decide/actuate
 pass: a startup restore (`actuate_battery.restore_discharge_limit_on_startup`)
-and `charge_pacing.py`'s writer both check it too, found missing in
-review the same day the feature shipped. Until the indicator has been
+checks it too, found missing in review the same day the feature shipped. Until the indicator has been
 read once since the start, a `yield` holds: an indicator whose integration
 is still loading is not "nobody steers" (#1479). The first reading decides
 at once, and a first "off" needs no hold. After that an unreadable
@@ -1742,19 +1740,6 @@ the card and the start ladder do not describe an act SEM never makes; the
 phase guard can still turn that IDLE into its stop (#1381). Off keeps its
 RELEASE. The fleet loop counts the yielded charger's measured draw in the
 sun and night budgets of the next charger, and skips its phase-switch tick.
-
-### Charge pacing writer (#820)
-
-`coordinator/charge_pacing.py`, `ChargePacingWriter.apply`: the cap goes
-through the one clamp (`power_control.clamp_to_entity_range`, step grid from
-zero, the entity's min as the floor), a deadband (one step, 100 W or 5 %), and
-a 5-minute interval. A write is **taken** when the register changed since the
-write and sits within a step or 10 % of it; **refused** when it has not moved
-for three cycles and 90 s. The inverter's own number is accepted and not
-rewritten. The record (cap, the value to restore, the accepted value) is
-persisted; adoption after a restart proves the register before trusting it,
-and the unload release reads the record, so a lifetime spent in observer
-mode still hands the register back.
 
 ---
 

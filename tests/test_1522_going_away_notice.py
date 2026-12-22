@@ -494,7 +494,7 @@ async def test_every_check_says_what_it_found(hass, caplog):
         await async_check_going_away(hass)
     lines = [r.getMessage() for r in caplog.records if r.name == going_away.__name__
              and "going-away notice: sensors" in r.getMessage()]
-    rest = "; features 0 of 4 on, Repair cleared; actions 0 of 4 called, Repair cleared"
+    rest = "; features 0 of 3 on, Repair cleared; actions 0 of 4 called, Repair cleared"
     assert lines == [
         f"going-away notice: sensors 1 of 2 in use ({entity_id}: dashboard), "
         "Repair raised" + rest,

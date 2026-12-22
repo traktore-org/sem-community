@@ -125,14 +125,10 @@ _BINARY_SENSOR_KEYS: Tuple[str, ...] = ()
 
 #: (#1529) Features that are off until a home switches them on. Each is on
 #: when the option reads true (the select: one of its two "on" options).
-#: A flip of the switch or the select is stored without a reload; the other
+#: A flip of the select is stored without a reload; the other
 #: two reload SEM (tests/test_1529_features_going_away.py checks each key,
 #: its default and its name).
 _FEATURES: Tuple[GoingAway, ...] = (
-    # caps the battery's charge power through the day
-    GoingAway("switch", "battery_charge_pacing_enabled", GONE_IN, KIND_FEATURE,
-              name="Battery charge pacing",
-              label="entity.switch.battery_charge_pacing_enabled.name"),
     # grid events from an aggregator; switched on in the SEM dashboard
     GoingAway("option", "vpp_enabled", GONE_IN, KIND_FEATURE,
               name="VPP dispatch", label="dashboard.config_vpp_enabled"),

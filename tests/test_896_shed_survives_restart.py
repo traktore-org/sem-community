@@ -396,9 +396,7 @@ async def test_unload_restores_shed_loads_before_batteries_and_chargers():
     base = "custom_components.solar_energy_management"
     with patch(f"{base}.coordinator.battery_adapters.base.async_release_batteries_on_unload",
                batteries), patch(f"{base}._async_end_store", AsyncMock()), \
-            patch(f"{base}._async_say_the_park_is_unpaid", AsyncMock()), \
-            patch(f"{base}.async_pending_pacing_release", AsyncMock(return_value=None),
-                  create=True):
+            patch(f"{base}._async_say_the_park_is_unpaid", AsyncMock()):
         try:
             await async_unload_entry(hass, entry)
         except Exception:  # noqa: BLE001 — only the order matters here

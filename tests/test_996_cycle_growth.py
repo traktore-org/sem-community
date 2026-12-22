@@ -2,7 +2,7 @@
 
 The review reproduced it: a registry listener that only hears "create"
 misses an enabled Solcast entity and a renamed export-limit entity (both
-are "update"). The coordinator's reader then sees Solcast and pacing runs
+are "update"). The coordinator's reader then sees Solcast and plans
 off it, yet the rows the platforms were built without never come back.
 
 The live runtime answer is read every cycle anyway, so the growth check

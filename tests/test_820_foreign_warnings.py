@@ -1,27 +1,14 @@
-"""#820 (01.10.2026) — the Diagnose button answers a charge-pacing report.
+"""#820 (01.10.2026) — another integration's refusal reaches the Diagnose file.
 
-@ArneGollin1987's ``number.battery_max_charge_power_inv_1`` sat at 1560 W for
-days. Two causes were possible, and the download could tell them apart for
-neither: it carried the pacing DECISION (cap 2443 W) but nothing about the
-register — what it reads, the range and step it accepts, what SEM believed it
-held, what it would put back — and the refusal itself is logged by the
-inverter's integration, not by SEM, so it never reached SEM's log buffer.
-Arne did not know where his Home Assistant log was. The button has to carry
-it for him.
+A write an inverter refuses is logged by the inverter's integration, not by
+SEM, so it never reached SEM's log buffer. The buffer keeps WARNING lines of
+other loggers that name an entity SEM writes to. (The charge-pacing payload
+this came with was removed with charge pacing, #1529.)
 """
 from __future__ import annotations
 
-import asyncio
 import logging
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
-from custom_components.solar_energy_management.coordinator.battery_diag import (
-    pacing_actuation_diag,
-)
-from custom_components.solar_energy_management.coordinator.charge_pacing import (
-    ChargePacingWriter,
-)
 from custom_components.solar_energy_management.utils.log_buffer import (
     SEMLogBuffer,
     attach_foreign_tap,
@@ -29,98 +16,6 @@ from custom_components.solar_energy_management.utils.log_buffer import (
 )
 
 ENTITY = "number.battery_max_charge_power_inv_1"
-
-
-def _hass(states=None):
-    hass = MagicMock()
-    st = dict(states or {})
-    hass.states.get = MagicMock(side_effect=lambda eid: st.get(eid))
-    return hass
-
-
-def _register(value="1560", **attrs):
-    base = {"min": 10, "max": 9720, "step": 100, "unit_of_measurement": "W"}
-    base.update(attrs)
-    return SimpleNamespace(state=value, attributes=base)
-
-
-class _Store:
-    def __init__(self, record=None):
-        self.record = record
-
-    async def async_load(self):
-        return self.record
-
-
-def _coordinator(writer=None, state=None, config=None):
-    return SimpleNamespace(
-        _charge_pacing_writer=writer,
-        _charge_pacing_state=state,
-        config=dict({"battery_charge_power_limit_entity": ENTITY}
-                    if config is None else config),
-    )
-
-
-def _run(coro):
-    return asyncio.run(coro)
-
-
-class TestThePayloadAnswersArnesQuestion:
-    def test_the_register_and_what_sem_believes_side_by_side(self):
-        w = ChargePacingWriter(store=_Store(
-            {"entity_id": ENTITY, "restore_value": 1560.0, "cap_w": 2443.0}))
-        w.engaged, w.engaged_entity = True, ENTITY
-        w.restore_value, w.last_written_w = 1560.0, 2443.0
-        w._unconfirmed_cycles = 3
-        coord = _coordinator(w, {
-            "enabled": True, "cap_w": 2443.0, "action": "write_refused",
-            "reason": "paced to land full at day's end", "reason_code": "paced",
-            "entity": ENTITY})
-        out = _run(pacing_actuation_diag(_hass({ENTITY: _register()}), coord))
-
-        reg = out["register"]
-        assert reg["entity"] == ENTITY
-        assert reg["state"] == "1560"
-        assert (reg["min"], reg["max"], reg["step"]) == (10, 9720, 100)
-        assert reg["unit"] == "W"
-
-        writer = out["writer"]
-        assert writer["engaged"] is True
-        assert writer["restore_value"] == 1560.0
-        assert writer["last_written_w"] == 2443.0
-        assert writer["confirmed"] is False
-        assert writer["unconfirmed_cycles"] == 3
-
-        assert out["decision"]["cap_w"] == 2443.0
-        assert out["decision"]["action"] == "write_refused"
-        assert out["record"] == {
-            "entity_id": ENTITY, "restore_value": 1560.0, "cap_w": 2443.0}
-
-    def test_no_writer_yet_is_said_not_raised(self):
-        out = _run(pacing_actuation_diag(
-            _hass({ENTITY: _register()}), _coordinator(None, None)))
-        assert out["writer"] == {"note": "pacing has not run yet"}
-        assert out["register"]["state"] == "1560"
-        assert out["record"] is None
-
-    def test_a_missing_register_is_a_value(self):
-        out = _run(pacing_actuation_diag(
-            _hass({}), _coordinator(ChargePacingWriter(), None)))
-        assert out["register"]["state"] == "<missing>"
-
-    def test_no_limit_entity_is_said(self):
-        out = _run(pacing_actuation_diag(
-            _hass({}), _coordinator(None, None, config={})))
-        assert out["register"] == {"entity": None,
-                                   "note": "no charge-limit entity is set"}
-
-    def test_it_never_raises(self):
-        class _Boom:
-            def __getattr__(self, name):
-                raise RuntimeError("boom")
-
-        out = _run(pacing_actuation_diag(_hass({}), _Boom()))
-        assert "error" in out
 
 
 class TestForeignWarningsReachTheBuffer:

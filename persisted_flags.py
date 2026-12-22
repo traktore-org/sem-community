@@ -51,8 +51,6 @@ PERSISTED_FLAG_DEFAULTS: Final[Dict[str, bool]] = {
     # table (not just as a switch default) so the coordinator resolves it the
     # same way at setup — the drift this table exists to prevent.
     "forecast_spending_enabled": False,
-    # (#820) charge pacing ships asleep like the spending arc.
-    "battery_charge_pacing_enabled": False,
     # (arc #921) the export guard, the house sink and the morning EV window
     # ship asleep like the spending arc — woken deliberately.
     "export_guard_enabled": False,
