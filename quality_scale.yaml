@@ -18,7 +18,7 @@ rules:
     comment: No entity.py; each entity class extends CoordinatorEntity on its own.
   config-flow-test-coverage:
     status: todo
-    comment: No test starts the setup flow through Home Assistant's flow manager.
+    comment: Setup, reconfigure and the options main path run through the flow manager. Not yet the charger edit, phase guard, Deye and PV-name pages.
   config-flow: done
   dependency-transparency:
     status: exempt
