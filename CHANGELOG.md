@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
+- 🧹 **370 dashboard texts that no screen used are gone** (#1522). The language files are smaller.
 
 # [2.4.0-beta.14] — 21.12.2026
 
