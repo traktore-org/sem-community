@@ -40,10 +40,13 @@ OLD_OPTIONS = {
     "vpp_pre_event_entity": "binary_sensor.grid_pre_event",
     # the curtailment probe
     "curtailment_probe_enabled": True,
+    # the hints select
+    "hints": "all",
 }
 #: (platform, key) of each entity a removed feature had
 OLD_ENTITIES = (
     ("sensor", "vpp_event"),
+    ("select", "hints"),
 )
 #: removed actions
 OLD_ACTIONS: tuple = ()
@@ -52,12 +55,15 @@ OLD_FILES = (
     "coordinator/vpp_dispatch.py", "docs/GRID_VPP.md",
     "tests/test_580_vpp_dispatch.py",
     "tests/test_743_curtailment_probe.py",
+    "coordinator/hints.py", "tests/test_1019_hint_engine.py",
 )
 #: no text key of the dashboard, and no name in the code, may match
 OLD_NAMES = re.compile(
     r"vpp|charger_grid_event"
     r"|curtailment_probe|CurtailmentProbe|ProbeInputs|_curtailment_(last|day)"
-    r"|parse_export_limited", re.IGNORECASE)
+    r"|parse_export_limited"
+    r"|hint_msg_|sem_hints|HintEngine|HintFacts|notify_hint|_hints_state"
+    r"|next_(misc|row)_hints|config_help_hints", re.IGNORECASE)
 #: comments that tell an old story may keep a name; code may not
 _STORY = re.compile(r"^\s*(#|//|\*|/\*)")
 

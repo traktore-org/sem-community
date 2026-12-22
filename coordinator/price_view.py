@@ -17,7 +17,7 @@ Two QUESTIONS, not two rules (#1372 step 8):
 * **"Is hour T at a cheap level?"** — ``cheap_at(t)``, ``at(t)``. The
   planners' question. The provider answers for that hour's own day: it
   refuses a day with one rate and a tariff whose rates are equal (#994).
-* **"Is it worth acting now?"** — ``cheap_now()``, ``now()``. The live
+* **"Is it worth acting now?"** — ``now()``. The live
   gate's question: the level now, and only while the prices SEM can still
   act on differ (``price_signal.comparative_level``).
 
@@ -90,8 +90,8 @@ class PriceAnswer:
 def answer_for_level(level: Any) -> PriceAnswer:
     """The answer for a level SEM already resolved (a stamped string).
 
-    For callers that hold a level word, not a provider: the hints and the
-    energy assistant. None / empty is UNKNOWN, never cheap.
+    For callers that hold a level word, not a provider: the energy
+    assistant. None / empty is UNKNOWN, never cheap.
     """
     if not _name(level):
         return PriceAnswer(PriceState.UNKNOWN)
@@ -279,7 +279,7 @@ class PriceView:
 
     def cheap_at(self, t: Optional[datetime]) -> bool:
         """The hour question: is hour ``t`` at a cheap level? ``t`` goes to
-        the provider as given (also None) — for now, ask ``cheap_now``."""
+        the provider as given (also None) — for now, ask ``now()``."""
         if hasattr(self._p, "get_price_level_at"):
             try:
                 lvl = self._p.get_price_level_at(t)
@@ -287,10 +287,6 @@ class PriceView:
                 return False
             return is_cheap_name(lvl)
         return False
-
-    def cheap_now(self) -> bool:
-        """The live question: is it cheap now, while prices still differ?"""
-        return is_cheap(self._p, None)
 
     def cheap_seen_from_now(self, t: Optional[datetime]) -> bool:
         """Hour ``t`` at a cheap level AND prices differing from now on —

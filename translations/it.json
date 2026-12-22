@@ -1821,14 +1821,6 @@
           "8_hours": "8 ore",
           "12_hours": "12 ore"
         }
-      },
-      "hints": {
-        "name": "Avvisi",
-        "state": {
-          "off": "Spento",
-          "weekly": "Nota settimanale",
-          "all": "Tutti gli avvisi"
-        }
       }
     },
     "button": {

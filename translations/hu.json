@@ -1821,14 +1821,6 @@
           "8_hours": "8 óra",
           "12_hours": "12 óra"
         }
-      },
-      "hints": {
-        "name": "Tippek",
-        "state": {
-          "off": "Ki",
-          "weekly": "Heti üzenet",
-          "all": "Minden tipp"
-        }
       }
     },
     "button": {

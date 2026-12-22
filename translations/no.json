@@ -1821,14 +1821,6 @@
           "8_hours": "8 timer",
           "12_hours": "12 timer"
         }
-      },
-      "hints": {
-        "name": "Tips",
-        "state": {
-          "off": "Av",
-          "weekly": "Ukemelding",
-          "all": "Alle tips"
-        }
       }
     },
     "button": {

@@ -386,8 +386,7 @@ const ROW_LABEL = {
     'number.sem_hot_water_solar_target': 'next_row_hw_target',
     'number.sem_legionella_target_temp': 'next_row_legionella_temp',
     'number.sem_legionella_interval_hours': 'next_row_legionella_interval',
-    'select.sem_hints': 'next_row_hints',
-    mobile_notification_service: 'next_row_hints_to',
+    mobile_notification_service: 'next_row_notify_to',
     'number.sem_update_interval': 'next_row_update_every',
     'switch.sem_ev_morning_window_enabled': 'next_row_morning',
     'number.sem_ev_morning_window_hours': 'next_row_morning_hours',
@@ -496,7 +495,6 @@ const FORECAST_SOURCES = [
     { value: 'solcast', label: 'Solcast' }, { value: 'forecast_solar', label: 'Forecast.Solar' },
     { value: 'open_meteo', label: 'Open-Meteo' }, { value: 'helios', label: 'Helios' },
 ];
-const HINT_LABEL = (v) => ({ off: 'off', weekly: 'weekly', all: 'all' }[v] || null);
 const HP_STEP_DOWN = ['off', 'setpoint', 'block'].map((v) => ({ value: v, labelKey: 'config_hp_step_down_' + v }));
 const SETPOINT_MODELS = ['signed', 'inverted', 'direction_select'].map((v) => ({ value: v, labelKey: 'config_setpoint_model_' + v }));
 
@@ -1088,14 +1086,13 @@ export function groups(states, t, ctx = {}) {
 
     // 7 · Notifications and more
     {
-        const hints = selectSlot(states, 'select.sem_hints', HINT_LABEL);
         const services = ctx.notifyServices || [];
         const service = services.length
             ? optSelect(o, 'mobile_notification_service', [{ value: '', labelKey: 'config_notif_none' }, ...services], '')
             : (o && o.mobile_notification_service ? text(o.mobile_notification_service) : null);
         const sentence = join(
-            // no service picked: "hints Off", never "hints Off to None"
-            clause([(o && o.mobile_notification_service ? frag(t, 'next_misc_hints_to', { hints, service }) : null) || frag(t, 'next_misc_hints', { hints })]),
+            // no service picked: no clause, never "sent to None"
+            clause([o && o.mobile_notification_service ? frag(t, 'next_misc_notify_to', { service }) : null]),
             clause([frag(t, 'next_misc_interval', { interval: numSlot(states, 'number.sem_update_interval') })]),
             clause([frag(t, 'next_misc_morning', { on: switchSlot(states, 'switch.sem_ev_morning_window_enabled'),
                                                    hours: numSlot(states, 'number.sem_ev_morning_window_hours') })]),

@@ -142,9 +142,6 @@ _FEATURES: Tuple[GoingAway, ...] = (
     GoingAway("switch", "battery_charge_pacing_enabled", GONE_IN, KIND_FEATURE,
               name="Battery charge pacing",
               label="entity.switch.battery_charge_pacing_enabled.name"),
-    # the notes SEM sends; "off" is the default
-    GoingAway("select", "hints", GONE_IN, KIND_FEATURE, name="Hints",
-              label="entity.select.hints.name", on=("weekly", "all")),
 )
 
 #: (#1529) Actions nothing in SEM calls: no card, no screen of the SEM

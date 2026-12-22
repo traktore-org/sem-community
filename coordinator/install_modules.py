@@ -543,9 +543,6 @@ CORE_BY_DECISION: Mapping[tuple[str, str], str] = {
     # (#996) Every control chooses a side (tests/test_996_every_control_
     # has_a_need.py). These act on every install.
     ("number", "update_interval"): "how often SEM reads its inputs, on every install",
-    ("select", "hints"): (
-        "plain-word hints and a weekly note; they read what every install has, "
-        "off by default"),
     ("number", "minimum_solar_power"): "the solar floor below which SEM counts no surplus",
     ("number", "surplus_event_threshold"): "the surplus event fires for user automations on every install",
     ("number", "electricity_import_rate"): "the flat import price — the tariff a static house has",

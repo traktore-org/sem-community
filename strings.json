@@ -1821,14 +1821,6 @@
           "8_hours": "8 hours",
           "12_hours": "12 hours"
         }
-      },
-      "hints": {
-        "name": "Hints",
-        "state": {
-          "off": "Off",
-          "weekly": "Weekly note",
-          "all": "All hints"
-        }
       }
     },
     "button": {

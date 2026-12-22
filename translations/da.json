@@ -1821,14 +1821,6 @@
           "8_hours": "8 timer",
           "12_hours": "12 timer"
         }
-      },
-      "hints": {
-        "name": "Tips",
-        "state": {
-          "off": "Fra",
-          "weekly": "Ugebesked",
-          "all": "Alle tips"
-        }
       }
     },
     "button": {

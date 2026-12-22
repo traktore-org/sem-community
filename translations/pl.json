@@ -1821,14 +1821,6 @@
           "8_hours": "8 godzin",
           "12_hours": "12 godzin"
         }
-      },
-      "hints": {
-        "name": "Wskazówki",
-        "state": {
-          "off": "Wył.",
-          "weekly": "Notka tygodniowa",
-          "all": "Wszystkie wskazówki"
-        }
       }
     },
     "button": {

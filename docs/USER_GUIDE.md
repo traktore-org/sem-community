@@ -20,7 +20,7 @@ and loads. This guide covers daily use and the settings.
 7. [Hot water and heat pump](#hot-water-and-heat-pump)
 8. [Tariff and peak limit](#tariff-and-peak-limit)
 9. [Watch only and control](#watch-only-and-control)
-10. [Notifications and hints](#notifications-and-hints)
+10. [Notifications](#notifications)
 11. [Voice and AI assistant](#voice-and-ai-assistant)
 12. [Replay (simulation)](#replay-simulation)
 13. [Why did SEM do that?](#why-did-sem-do-that)
@@ -133,7 +133,7 @@ Each group has a short sentence and then its rows.
 | **Chargers** | Add or remove chargers. Charger entities and phases |
 | **Heat pump and hot water** | Heat pump entities, hot water entities and temperatures. COP is on the heat pump row on **Devices** |
 | **What SEM reads** | Grid, solar, battery and house sensors. Sign checks |
-| **Notifications and more** | Hints, update interval, morning check, night, vacation, history, notifications, simulation tab, minimum solar |
+| **Notifications and more** | Update interval, morning check, night, vacation, history, notifications, simulation tab, minimum solar |
 
 Tax, VAT and grid-fee rows appear only when they change the price.
 
@@ -738,25 +738,12 @@ SEM only raises the year. It never lowers it.
 
 ---
 
-<a id="hints"></a>
-
-## Notifications and hints
+## Notifications
 
 - **Mobile notifications**: pick the notify service in **Notifications and more**.
   `notify.mobile_app_*` gets the full Android options. Other services get the message and title.
 - **Charger notifications**: show the status on the charger display, where the charger has one.
-- **Hints**: **Off**, **Weekly note**, or **All hints**.
-
-| Hint | When it is sent |
-|---|---|
-| An input stopped sending | A sensor SEM reads was silent for 15 minutes |
-| A load ran all night | The night's draw was 1.5 times the usual |
-| Grid use rose | Grid use was 1.5 times the usual, with the same sun |
-| Power is cheap, car idle | Cheap price, car plugged in and not charging (a tariff with cheaper hours) |
-| Weekly summary | The first night on a Sunday |
-
-Each hint is one message. Automations can use the event
-`solar_energy_management_notification` with `category: hint`.
+- Hints (short messages and a weekly note) were removed in 2.5.
 
 ---
 

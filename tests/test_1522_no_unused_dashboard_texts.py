@@ -132,7 +132,6 @@ KEPT_FOR_TESTS = {
     ),
     "tests/test_464_per_charger_plan.py": ("plan_strip_title", "plan_strip_help"),
     "tests/test_944_stand_down_surface.py": ("charger_status_stood_down",),
-    "tests/test_1019_hints_select.py": ("config_help_hints",),
     "tests/test_738_localize_split.py": ("comfort_section",),
     "tests/test_1040_calendar_schedule_field.py": ("config_help_tariff_schedule_entity",),
     "dashboard/card/test/next-devices.test.js": ("next_bat_sent_assist",),

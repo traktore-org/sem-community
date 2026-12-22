@@ -124,7 +124,6 @@ function states() {
         'number.sem_charger_keba_ev_phases': numE(3, 1, 3, 1, ''),
         'number.sem_update_interval': numE(30, 10, 300, 5, 's'),
         'number.sem_night_start_offset_min': numE(30, 0, 180, 5, 'min'),
-        'select.sem_hints': S('weekly', { options: ['off', 'weekly', 'all'] }),
         'switch.sem_vacation_mode': S('off'),
         'sensor.pv': S(0, { friendly_name: 'Inverter input' }),
         'sensor.sem_diag_ed_config': S('ok', { energy_dashboard: { solar: { power: 'sensor.pv' }, grid: { power: 'sensor.meter' } } }),

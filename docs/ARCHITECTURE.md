@@ -798,7 +798,6 @@ See *Compute intent → reconcile (load side)*.
 | `coordinator/simulation_job.py` | The Simulation tab's replay job (#1083) |
 | `coordinator/decision_log.py` | Why a device's command changed (#1084) |
 | `coordinator/reason_codes.py` | Stable reason codes (#1174) |
-| `coordinator/hints.py` | Short hints when something is off (#1019) |
 | `coordinator/notifications.py` | Notifications (charger display, mobile, webhook) |
 | `coordinator/repair_issues.py` | HA Repairs |
 | `coordinator/old_mode_names.py` | Old charge-mode names in the user's automations (#1381) |
@@ -1704,15 +1703,6 @@ follows the split. `session_history.py` serves the list (websocket
 ledger's settled days, the sensor reader's dark seconds for the solar input,
 and the outdoor temperature when a source exists (`_outdoor_temperature_or_none`;
 the 15 °C fallback never claims snow). One colour on `sensor.sem_pv_health`.
-
-### Hints (#1019)
-
-`coordinator/hints.py` is a pure engine. Timed hints key off SEM's own night
-flag (`utils/time_manager.py`, `is_night_mode`), never a wall-clock hour, so
-the compressed-sun simulation drives them. One message per event key, the
-sent keys persisted in storage. Delivery: `notifications.notify_hint` — the
-`sem_hints` phone channel and the `solar_energy_management_notification`
-event with `category: hint`.
 
 ### External control (#1079)
 
