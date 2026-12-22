@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The day plan now counts all the sun that is left** (#1533). After the morning it expected about half of it.
+
 - 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
 
 # [2.4.0-beta.14] — 21.12.2026

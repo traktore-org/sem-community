@@ -1147,12 +1147,11 @@ def forecast_sun_w(
     left of today spread over the rest of today's sine (the shape the day
     ledger uses), tomorrow's total over tomorrow's. The same hours the
     house draw list covers."""
-    from .day_ledger import expected_solar_kwh_between
+    from .day_ledger import day_total_for_rest, expected_solar_kwh_between
     day = timedelta(days=1)
     # what the whole day must hold for ``left_today_kwh`` to be its rest
-    done = expected_solar_kwh_between(sunrise, max(now, sunrise), day_kwh=1.0,
-                                      sunrise=sunrise, sunset=sunset)
-    today_kwh = (left_today_kwh / (1.0 - done)) if done < 0.999 else 0.0
+    today_kwh = day_total_for_rest(left_today_kwh, now,
+                                   sunrise=sunrise, sunset=sunset)
     out: List[float] = []
     for i in range(max(0, hours)):
         t0 = start + timedelta(hours=i)

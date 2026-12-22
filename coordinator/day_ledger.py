@@ -63,6 +63,28 @@ def expected_solar_kwh_between(t0: datetime, t1: datetime, *, day_kwh: float,
                       - _curve_fraction(t0, sunrise, sunset))
 
 
+def day_total_for_rest(left_kwh: float, now: datetime, *,
+                       sunrise: datetime, sunset: datetime) -> float:
+    """(#1533) The whole day's kWh for which ``left_kwh`` is the rest.
+
+    A forecast says what is LEFT today. ``build_day_slots`` and
+    ``expected_solar_kwh_between`` take the day's TOTAL and hand a window
+    its share of the curve. Passing the rest as the total cuts it down a
+    second time: at noon the plan held half the sun that was left. This is
+    the one conversion; the window from ``now`` to sunset then holds
+    ``left_kwh`` again. Zero when the curve is done (no rest to scale)."""
+    try:
+        left = float(left_kwh)
+    except (TypeError, ValueError):
+        return 0.0
+    if not left > 0 or sunset <= sunrise:
+        return 0.0
+    done = _curve_fraction(now, sunrise, sunset)
+    if done >= 0.999:
+        return 0.0
+    return left / (1.0 - done)
+
+
 def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                     sunrise: datetime, sunset: datetime,
                     home_w_at, price_at, level_cheap_at,

@@ -1597,7 +1597,11 @@ class EnergyPlanAssemblyMixin:
                                          second=0, microsecond=0)
                 except Exception:  # noqa: BLE001 — no curve, priced day
                     day_kwh = 0.0
-                from .day_ledger import build_day_slots
+                from .day_ledger import build_day_slots, day_total_for_rest
+                # (#1533) ``day_kwh`` is what is LEFT today; the builder
+                # takes the day's total and gives [start, end) its share.
+                day_kwh = day_total_for_rest(day_kwh, now,
+                                             sunrise=sunrise, sunset=sunset)
                 slots.extend(build_day_slots(
                     start=t, end=day_end, day_kwh=day_kwh,
                     sunrise=sunrise, sunset=sunset,
