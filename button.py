@@ -16,10 +16,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .utils.device_names import charger_display_name  # (#1053)
 from .const import DOMAIN
+from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
 from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from .sensor import _fix_entity_ids
+
+type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,9 +36,9 @@ BUTTONS: tuple[ButtonEntityDescription, ...] = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback,
+    hass: HomeAssistant, entry: SEMConfigEntry, async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: SEMCoordinator = entry.runtime_data
     # (#923) The battery-night backfill is a battery entity.
     static_descriptions = kept_descriptions("button", BUTTONS, presence_of(coordinator))
     entities: list = [SEMButton(coordinator, d) for d in static_descriptions]

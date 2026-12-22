@@ -40,7 +40,7 @@ rules:
   has-entity-name: done
   runtime-data:
     status: todo
-    comment: The coordinator is also kept in hass.data and read there in seven places.
+    comment: A copy stays in hass.data for config_flow.py:2053, 3060, 3089, 4807 and __init__.py:4336 (unload).
   test-before-configure: done
   test-before-setup: done
   unique-config-entry: done
