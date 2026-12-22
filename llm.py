@@ -11,10 +11,12 @@ handlers check themselves). Several SEM entries: like the intents, the
 first loaded entry answers (``_coordinator_for``).
 
 (#1535) Setup tools: the checklist, what SEM reads now, sensor candidates
-and the Energy settings check read; two more change. Those two need the
-switch AND an admin: the list offers them to a known user, and each call
-asks Home Assistant whether that user is an admin before it writes
-(``_closed_gate``). Every tool answers small, plain JSON and never raises.
+and the Energy settings check read; two more change. All six answer only to
+an admin: they name sensors and live watts that Assist's exposed-entity list
+does not cover. The list offers them to a known user, and each call asks
+Home Assistant whether that user is an admin (``_SetupTool``). The two that
+change also need the switch (``_closed_gate``). Every tool answers small,
+plain JSON and never raises; every name in it goes through ``plain_text``.
 """
 from __future__ import annotations
 
@@ -38,7 +40,8 @@ from .assist_intents import (
 )
 from .const import DOMAIN
 from .setup_status import (
-    build_setup_checklist, describe_checklist, issue_titles, setup_facts,
+    build_setup_checklist, describe_checklist, issue_titles, plain_text,
+    setup_facts,
 )
 
 # (#1389) HA wants every tool name to start with the integration domain.
@@ -60,11 +63,14 @@ _READS = ToolAnnotations(
 _CHANGES = ToolAnnotations(
     read_only=False, destructive=False, idempotent=True, open_world=False)
 
-# (#1535) what a closed gate says, in every tool that names a change
-GATE_SWITCH_OFF = ("To let me do this, an admin turns on Voice commands "
-                   "(Settings › Devices & services › SEM).")
-GATE_NOT_ADMIN = "Only a Home Assistant admin can let me change this."
+# (#1535) what a closed gate says. The switch sits on SEM's device page; who
+# can open that page can turn it on, so each setup call asks for an admin too.
+GATE_SWITCH_OFF = ("To let me do this, turn on Voice commands on SEM's device "
+                   "page (Settings › Devices & services › SEM).")
+NEEDS_ADMIN = "Setting SEM up needs an admin of this Home Assistant."
 _NOT_RUNNING = {"error": "SEM is not running."}
+#: a sentence SEM wrote around a user's names: longer than a name, still short
+_REASON_LIMIT = 300
 _LOGGER = logging.getLogger(__name__)
 _NOT_READY = {"error": "SEM status is not available yet."}
 _logged_failure = False
@@ -78,13 +84,14 @@ def _note_failure(what: str) -> None:
         _LOGGER.debug("(#1086) %s failed", what, exc_info=True)
 
 PROMPT = (
-    "SEM (Solar Energy Management) decides when the battery, the car charger "
-    "and other loads use power; Home Assistant measures. "
+    "SEM (Solar Energy Management) decides when battery, car charger and "
+    "loads use power; Home Assistant measures. "
     "To set SEM up, call SemSetupChecklist and go item by item. "
     "Before any change, tell the user what will change and wait for a yes. "
     "SEM only adds to Home Assistant's Energy settings, it never changes or "
     "removes. In watch-only mode SEM changes no device. "
-    "For questions about SEM's decisions or costs, use the Sem tools."
+    "Setup tools need an admin; SemSetSensor works only in watch-only mode. "
+    "Other Sem tools explain decisions and costs."
 )
 
 # (#1535) a title a person reads in a tool list
@@ -129,11 +136,11 @@ async def _closed_gate(hass: HomeAssistant, coordinator: Any,
                        llm_context: LLMContext) -> str | None:
     """Why a setup change is not allowed now, in one line; None when it is.
 
-    (#1535) Two locks: the "Voice commands" switch, and an admin calling."""
+    (#1535) Two locks: an admin calling, and the "Voice commands" switch."""
+    if not await _async_is_admin(hass, llm_context):
+        return NEEDS_ADMIN
     if not write_intents_enabled(coordinator):
         return GATE_SWITCH_OFF
-    if not await _async_is_admin(hass, llm_context):
-        return GATE_NOT_ADMIN
     return None
 
 
@@ -204,7 +211,7 @@ async def build_setup_status(hass: HomeAssistant, coordinator: Any) -> dict:
             else "SEM is controlling the hardware."),
         "chargers": {
             "count": len(chargers),
-            "names": [str(c.get("name") or c.get("id")) for c in chargers],
+            "names": [plain_text(c.get("name") or c.get("id")) for c in chargers],
         },
         "battery_seen": not battery_unseen(coordinator),
         "forecast_source": facts["forecast_source"],
@@ -281,7 +288,9 @@ class DraftIssueTool(Tool):
 # ───────────────────────── (#1535) setup tools ─────────────────────────
 
 class _SetupTool(Tool):
-    """A setup tool: finds SEM, answers, and never raises into the AI."""
+    """A setup tool: finds SEM, answers an admin, and never raises into the
+    AI. No user (a voice satellite) and a user who is no admin get one line:
+    these tools name sensors and live watts beyond Assist's exposed list."""
 
     integration = DOMAIN
     annotations = _READS
@@ -293,6 +302,8 @@ class _SetupTool(Tool):
         if coordinator is None:
             return _result(dict(_NOT_RUNNING))
         try:
+            if not await _async_is_admin(hass, llm_context):
+                return _result({"error": NEEDS_ADMIN})
             args = tool_input.tool_args if isinstance(tool_input.tool_args, dict) else {}
             return _result(await self._answer(hass, coordinator, args, llm_context))
         except Exception:  # noqa: BLE001 — a half-started SEM must not raise into the AI
@@ -320,7 +331,7 @@ class SetupChecklistTool(_SetupTool):
         "Start here to set SEM up. Lists each setup item with done, what it "
         "is, and for an open item the next step: the page and field in Home "
         "Assistant, or the Sem tool that does it. Go item by item, then "
-        "check SemReadings with the user. Read-only."
+        "check SemReadings with the user. Read-only. Needs an admin."
     )
 
     async def _answer(self, hass, coordinator, args, llm_context) -> dict:
@@ -329,7 +340,8 @@ class SetupChecklistTool(_SetupTool):
         return {
             "done": checklist["done"], "total": checklist["total"],
             "items": describe_checklist(checklist),
-            "things_to_check": list(checklist["repairs"]["titles"])[:5],
+            "things_to_check": [plain_text(t, 120) for t in
+                                list(checklist["repairs"]["titles"])[:5]],
             "watch_only": watch_only,
             "watch_only_note": (
                 "SEM only watches and changes no device. The user ends that "
@@ -349,7 +361,7 @@ class ReadingsTool(_SetupTool):
         "charger: watts, the direction in words, the sensor, its age in "
         "seconds, and whether SEM learned or was told the direction. Ask the "
         "user if it matches the home; it names where a wrong direction is "
-        "fixed. Read-only."
+        "fixed. Read-only. Needs an admin."
     )
 
     async def _answer(self, hass, coordinator, args, llm_context) -> dict:
@@ -369,30 +381,28 @@ class SensorCandidatesTool(_SetupTool):
         "name, unit, device and why it fits, plus the sensor in use now. "
         "Parts: solar_power, grid_power, battery_power, battery_soc, "
         "grid_import_power, grid_export_power, charger_power, "
-        "charger_energy. It proposes; it sets nothing."
+        "charger_energy. It proposes; it sets nothing. Needs an admin."
     )
     parameters = vol.Schema({
         vol.Required("part", description="One of the parts in the description."): cv.string,
     })
 
     async def _answer(self, hass, coordinator, args, llm_context) -> dict:
-        from .setup_assist import PARTS, sensor_candidates, unknown_part
+        from .setup_assist import (
+            PARTS, WATCH_ONLY_FIRST, sensor_candidates, unknown_part,
+        )
         part = args.get("part")
         if not isinstance(part, str) or part not in PARTS:
             return unknown_part(part)
         out = sensor_candidates(hass, coordinator, part)
         if out.get("set_with"):
             closed = await _closed_gate(hass, coordinator, llm_context)
+            if closed is None and getattr(coordinator, "_observer_mode", False) is not True:
+                closed = WATCH_ONLY_FIRST.format(where=PARTS[part].where)
             if closed is not None:
                 out["set_with"] = None
                 out["changes"] = {"allowed": False, "how": closed}
         return out
-
-
-async def _reads_energy_settings(hass: HomeAssistant, llm_context: LLMContext) -> bool:
-    """The Energy settings are an admin's (``energy_setup``'s own rule): a
-    call with no user may read, a known user must be an admin."""
-    return _user_id(llm_context) is None or await _async_is_admin(hass, llm_context)
 
 
 class EnergySetupCheckTool(_SetupTool):
@@ -405,22 +415,21 @@ class EnergySetupCheckTool(_SetupTool):
         "settings do not hold yet: an id, a plain sentence, status (ready, "
         "needs_counter: a kWh counter is made first, or not_possible) and "
         "source (set by the user, or found by SEM: check that one). "
-        "Read-only."
+        "Read-only. Needs an admin."
     )
 
     async def _answer(self, hass, coordinator, args, llm_context) -> dict:
         from .energy_setup import async_energy_setup_gaps
-        if not await _reads_energy_settings(hass, llm_context):
-            return {"error": "Only a Home Assistant admin can read the Energy settings."}
         entry = _entry_for(hass, coordinator)
         if entry is None:
             return dict(_NOT_READY)
         gaps = []
         for gap in await async_energy_setup_gaps(hass, entry):
-            row = {"id": gap.id, "kind": gap.kind, "what": gap.reason,
+            row = {"id": gap.id, "kind": gap.kind,
+                   "what": plain_text(gap.reason, _REASON_LIMIT),
                    "status": gap.status, "source": gap.source}
             if gap.counters:
-                row["counters_to_make"] = [c.name for c in gap.counters]
+                row["counters_to_make"] = [plain_text(c.name) for c in gap.counters]
             gaps.append(row)
         out: dict = {"gaps": gaps[:20], "changes": await _changes_part(
             hass, coordinator, llm_context)}
@@ -433,7 +442,7 @@ class EnergySetupCheckTool(_SetupTool):
 
 
 class _ChangeTool(_SetupTool):
-    """A setup tool that writes: the switch and an admin, asked at the call."""
+    """A setup tool that writes: an admin and the switch, asked at the call."""
 
     annotations = _CHANGES
 
@@ -458,7 +467,8 @@ async def _plain_error(hass: HomeAssistant, err: Exception) -> str:
             texts = await async_get_translations(hass, "en", "exceptions", [DOMAIN])
             text = texts.get(f"component.{DOMAIN}.exceptions.{key}.message")
             if text:
-                return _fill(text, getattr(err, "translation_placeholders", None))
+                return plain_text(_fill(
+                    text, getattr(err, "translation_placeholders", None)), _REASON_LIMIT)
         except Exception:  # noqa: BLE001 — the plain fallback below
             pass
     return "It did not work. Nothing more is known."
@@ -494,13 +504,15 @@ class EnergySetupApplyTool(_ChangeTool):
             done = await async_apply_energy_setup(hass, entry, wanted)
         except HomeAssistantError as err:
             return {"error": await _plain_error(hass, err)}
-        counters = [{"name": h.get("name"), "entity_id": h.get("entity_id"),
-                     "counts": h.get("sensor")}
+        counters = [{"name": plain_text(h.get("name") or ""),
+                     "entity_id": h.get("entity_id"), "counts": h.get("sensor")}
                     for h in done.get("helpers_created") or []]
         checked = done.get("validation")
         return {
             "added": list(done.get("applied") or []),
-            "written": done.get("written") or {},
+            "written": {gid: {k: plain_text(v) if isinstance(v, str) else v
+                              for k, v in (row or {}).items()}
+                        for gid, row in (done.get("written") or {}).items()},
             "counters_made": counters,
             "home_assistant_check": (
                 "could not be run" if checked is None else {
@@ -516,10 +528,11 @@ class SetSensorTool(_ChangeTool):
     name = TOOL_SET_SENSOR
     title = "Set a sensor SEM reads"
     description = (
-        "Sets the one sensor SEM reads for a part: solar_power, grid_power, "
-        "battery_power or battery_soc. Use a sensor from SemSensorCandidates "
-        "or one the user names. First tell the user the part and the sensor "
-        "and get a yes. SEM checks that it fits, saves it and reloads."
+        "Sets the sensor SEM reads for a part: solar_power, grid_power, "
+        "battery_power or battery_soc. Only in watch-only mode, and only a "
+        "sensor SemSensorCandidates returns for that part. First tell the "
+        "user the part and the sensor and get a yes. SEM saves it and "
+        "reloads; if SEM does not start, the old sensor is put back."
     )
     parameters = vol.Schema({
         vol.Required("part", description=(
@@ -528,15 +541,12 @@ class SetSensorTool(_ChangeTool):
     })
 
     async def _change(self, hass, coordinator, args, llm_context) -> dict:
-        from homeassistant.exceptions import HomeAssistantError
         from .setup_assist import async_set_sensor
-        try:
-            return await async_set_sensor(
-                hass, _entry_for(hass, coordinator), coordinator,
-                args.get("part"), args.get("entity_id"),
-                context=getattr(llm_context, "context", None))
-        except HomeAssistantError as err:
-            return {"error": await _plain_error(hass, err)}
+        # it answers for itself: saved and running, or the old pick put back
+        return await async_set_sensor(
+            hass, _entry_for(hass, coordinator), coordinator,
+            args.get("part"), args.get("entity_id"),
+            context=getattr(llm_context, "context", None))
 
 
 _SETUP_READ_TOOLS = (SetupChecklistTool, ReadingsTool, SensorCandidatesTool,
@@ -557,12 +567,14 @@ def async_get_tools(
         return None
     tools = _tools_for(hass, EXPLAIN_HANDLERS, _READS)
     tools += [SetupStatusTool(), DraftIssueTool()]
-    tools += [cls() for cls in _SETUP_READ_TOOLS]
+    # (#1535) the setup tools are an admin's. This list cannot ask who is an
+    # admin (the lookup waits), so it offers them to a known user only, and
+    # each call asks (``_SetupTool``). A voice satellite has no user.
+    known_user = bool(_user_id(llm_context))
+    if known_user:
+        tools += [cls() for cls in _SETUP_READ_TOOLS]
     if write_intents_enabled(coordinator):
         tools += _tools_for(hass, WRITE_HANDLERS)
-        # (#1535) the setup changes are an admin's. This list cannot ask who
-        # is an admin (the lookup waits), so it offers them to a known user
-        # and each call asks before it writes (``_closed_gate``).
-        if _user_id(llm_context):
+        if known_user:
             tools += [cls() for cls in _SETUP_CHANGE_TOOLS]
     return LLMTools(tools=tools, prompt=PROMPT)

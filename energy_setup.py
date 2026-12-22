@@ -20,7 +20,9 @@ Rules:
   settings, SEM would read it back as the user's own choice.
 * One exception, for a device entry only: the kWh counter SEM's own device
   reading found on the charger's Home Assistant device. It is a real counter,
-  so it comes before a new helper. The item is marked ``source: "found"``
+  so it comes before a new helper. It must be the device's total: enabled,
+  not a session counter, and the only such counter on the device. With two
+  that fit SEM cannot say which, and a counter is made instead. The item is marked ``source: "found"``
   and the user checks it before saying yes. Solar, grid and battery stay
   picks only.
 * A sensor an entry already holds, in any field, is never offered again,
@@ -68,6 +70,8 @@ SOURCE_SET = "set"
 SOURCE_FOUND = "found"
 #: the role a charger's kWh counter is stored under
 _CHARGER_COUNTER_ROLE = "ev_total_energy_sensor"
+#: the role of a charger's session counter: never the device's total
+_CHARGER_SESSION_ROLE = "ev_session_energy_sensor"
 
 SOURCE_KINDS = ("solar", "grid", "battery")
 FIELD_KINDS = ("battery_soc", "battery_capacity", "power_sensor")
@@ -299,6 +303,8 @@ class _Device:
     #: device it must sit on. Not a pick: offered for a device entry only.
     found_energy: Optional[str] = None
     device_id: Optional[str] = None
+    #: the counter SEM reads as one charging session: never the total
+    session_energy: Optional[str] = None
 
 
 @dataclass
@@ -407,7 +413,10 @@ def collect_known(entry: Any) -> Known:
                 device_id is None or _CHARGER_COUNTER_ROLE in off
                 or not isinstance(found, dict))
             else _entity(found.get(_CHARGER_COUNTER_ROLE)),
-            device_id=device_id))
+            device_id=device_id,
+            session_energy=_entity(picks.get(_CHARGER_SESSION_ROLE)) or (
+                _entity(found.get(_CHARGER_SESSION_ROLE))
+                if isinstance(found, dict) else None)))
 
     # A load the user registered, with the sensors named in that call.
     registry = getattr(coordinator, "_device_registry", None)
@@ -686,19 +695,42 @@ def _grid_power_gaps(hass: HomeAssistant, known: Known, held: Set[str],
         target=_target("grid", anchor))]
 
 
+def _counts_a_part(entry: Any) -> bool:
+    """Do the sensor's own words say one session or one interval? Then it
+    is not the device's total, whatever its state class says."""
+    try:
+        from .hardware_detection import (
+            _INTERVAL_WINDOW,
+            _SESSION_WINDOW,
+            _id_segments,
+            _key_words,
+        )
+    except Exception:  # noqa: BLE001 — not known is "not the total"
+        return True
+    words = set(_id_segments(str(entry.entity_id))) | set(_key_words(entry))
+    return bool(words & (_SESSION_WINDOW | _INTERVAL_WINDOW))
+
+
 def _found_counter(hass: HomeAssistant, device: _Device) -> Optional[str]:
-    """The kWh counter SEM found for a device, when it is a counter and
-    sits on that Home Assistant device. Anything else is no counter."""
+    """The kWh counter SEM found for a device, when it is that device's
+    total: an enabled counter on that Home Assistant device, read by SEM as
+    the total and not as a session, and the only one there that fits. With
+    two that fit, none: a counter is made from the power sensor instead."""
     found = device.found_energy
-    if not found or not device.device_id or not _is_counter(hass, found):
+    if not found or not device.device_id:
         return None
     try:
-        entry = er.async_get(hass).async_get(found)
+        # disabled entities are left out: Home Assistant gets no data from one
+        on_device = er.async_entries_for_device(
+            er.async_get(hass), device.device_id)
     except Exception:  # noqa: BLE001 — no registry is "not on the device"
         return None
-    if entry is None or entry.device_id != device.device_id:
-        return None
-    return found
+    totals = [
+        entry.entity_id for entry in on_device
+        if entry.domain == "sensor" and not entry.disabled_by
+        and entry.entity_id != device.session_energy
+        and _is_counter(hass, entry.entity_id) and not _counts_a_part(entry)]
+    return found if totals == [found] else None
 
 
 def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],

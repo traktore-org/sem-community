@@ -75,6 +75,17 @@ export function energyModel(gaps, admin, fmt) {
 }
 
 /**
+ * (#1535) The action is not there: an older backend. Home Assistant's own list
+ * of SEM's actions lacks it, or the call was answered "not found". The block
+ * is then not drawn at all.
+ */
+export function actionMissing(hass, domain, err = null) {
+    const own = hass && hass.services ? hass.services[domain] : null;
+    if (own && typeof own === 'object' && !(ENERGY_ACTION in own)) return true;
+    return !!err && (err.code === 'not_found' || err.translation_key === 'service_not_found');
+}
+
+/**
  * The message of a refused call. Home Assistant sends the error's translation
  * key; its text in the user's language is read when Home Assistant has it,
  * the message it sent otherwise.

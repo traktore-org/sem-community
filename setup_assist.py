@@ -6,9 +6,11 @@ Home Assistant measures, SEM decides. Three things, all small and plain:
   the sensor each number comes from, so a wrong direction shows.
 * ``sensor_candidates``: the sensors SEM's own detection proposes for a part.
   It proposes; it sets nothing.
-* ``async_set_sensor``: sets one of SEM's own sensor picks, after the same
-  checks the setup form's pickers make, through the dashboard's own write
-  (the ``set_option`` action). SEM reloads after it.
+* ``async_set_sensor``: sets one of SEM's own sensor picks through the
+  dashboard's own write (the ``set_option`` action). Only in watch-only
+  mode, where a wrong pick moves nothing; only a sensor SEM's detection
+  proposes for that part; never one another part reads. SEM reloads after
+  it, and when SEM does not come back with the pick, the old one is put back.
 
 Nothing here moves a device, flips a sign or changes a mode.
 """
@@ -19,14 +21,16 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import BATTERY_FLIP_SENSORS_KEY, DOMAIN
 from .coordinator.units import is_power_unit, power_state_to_watts
-from .ha_energy_reader import battery_units, one_battery_soc
+from .ha_energy_reader import battery_units, one_battery_soc, unit_soc_sensor
 from .setup_check import QUIET_W, build_setup_check
+from .setup_status import plain_text
 from .utils.own_entity import is_sem_entity
 
 _LOGGER = logging.getLogger(__name__)
@@ -284,8 +288,8 @@ def build_readings(hass: HomeAssistant, coordinator: Any) -> Dict[str, Any]:
         row = _reading(hass, watts, sensors, _charger_says)
         if not sensors:
             row["says"] = "no power sensor set"
-        chargers.append({"name": str(charger.get("name") or charger.get("id") or "Charger"),
-                         **row})
+        chargers.append({"name": plain_text(
+            charger.get("name") or charger.get("id") or "Charger"), **row})
 
     return {
         "ready": bool(data),
@@ -334,10 +338,10 @@ def _describe(hass: HomeAssistant, entity_id: str) -> Dict[str, Any]:
         or getattr(entry, "name", None) or getattr(entry, "original_name", None)
     return {
         "entity_id": entity_id,
-        "name": str(name) if name else entity_id,
-        "unit": unit,
-        "device": str(device) if device else None,
-        "reads_now": str(state.state)[:24] if state is not None else None,
+        "name": plain_text(name) if name else entity_id,
+        "unit": plain_text(unit, 16) if unit else None,
+        "device": plain_text(device) if device else None,
+        "reads_now": plain_text(state.state, 24) if state is not None else None,
     }
 
 
@@ -408,20 +412,34 @@ def unknown_part(name: Any, parts=None) -> Dict[str, Any]:
             "parts": list(parts if parts is not None else PARTS)}
 
 
-def _charger_candidates(hass: HomeAssistant, coordinator: Any, part: Part) -> List[Dict[str, Any]]:
-    report = getattr(coordinator, "_detection_report", None)
-    rows = report.get("chargers") if isinstance(report, dict) else None
-    out: List[Dict[str, Any]] = []
-    for row in rows or []:
-        hit = (row.get("mapped") or {}).get(part.role) if isinstance(row, dict) else None
-        entity_id = hit.get("entity") if isinstance(hit, dict) else None
-        if not isinstance(entity_id, str):
-            continue
-        charger = row.get("name") or row.get("unit") or "a charger"
-        why = (f"SEM uses it for the charger {charger}." if row.get("configured")
-               else f"Found on the charger {charger}, which is not set up yet.")
-        out.append({**_describe(hass, entity_id), "why": why})
-    return out[:_MAX_LISTED]
+def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[tuple]:
+    """``(entity_id, why)`` for each sensor SEM's own detection proposes for
+    ``part`` right now. The one list: ``SemSensorCandidates`` shows it and
+    ``SemSetSensor`` takes a sensor only from it."""
+    out: List[tuple] = []
+    if part.role:
+        report = getattr(coordinator, "_detection_report", None)
+        rows = report.get("chargers") if isinstance(report, dict) else None
+        for row in rows or []:
+            hit = (row.get("mapped") or {}).get(part.role) if isinstance(row, dict) else None
+            entity_id = hit.get("entity") if isinstance(hit, dict) else None
+            if not isinstance(entity_id, str):
+                continue
+            charger = plain_text(row.get("name") or row.get("unit") or "a charger", 40)
+            out.append((entity_id, (
+                f"SEM uses it for the charger {charger}." if row.get("configured")
+                else f"Found on the charger {charger}, which is not set up yet.")))
+        return out[:_MAX_LISTED]
+    try:
+        from .hardware_detection import propose_energy_sources
+        hit = (propose_energy_sources(hass) or {}).get(part.proposal)
+    except Exception:  # noqa: BLE001 — a proposal never breaks an answer
+        hit = None
+    if isinstance(hit, dict) and isinstance(hit.get("entity"), str):
+        out.append((hit["entity"], plain_text(
+            f"{hit.get('why') or 'found'} "
+            f"(integration {hit.get('domain') or 'unknown'})")))
+    return out
 
 
 def sensor_candidates(hass: HomeAssistant, coordinator: Any, name: Any) -> Dict[str, Any]:
@@ -429,20 +447,8 @@ def sensor_candidates(hass: HomeAssistant, coordinator: Any, name: Any) -> Dict[
     part = PARTS.get(str(name))
     if part is None:
         return unknown_part(name)
-    if part.role:
-        candidates = _charger_candidates(hass, coordinator, part)
-    else:
-        try:
-            from .hardware_detection import propose_energy_sources
-            hit = (propose_energy_sources(hass) or {}).get(part.proposal)
-        except Exception:  # noqa: BLE001 — a proposal never breaks an answer
-            hit = None
-        candidates = []
-        if isinstance(hit, dict) and isinstance(hit.get("entity"), str):
-            candidates.append({
-                **_describe(hass, hit["entity"]),
-                "why": f"{hit.get('why') or 'found'} "
-                       f"(integration {hit.get('domain') or 'unknown'})"})
+    candidates = [{**_describe(hass, entity_id), "why": why}
+                  for entity_id, why in proposed_sensors(hass, coordinator, part)]
     out: Dict[str, Any] = {
         "part": str(name), "label": part.label,
         "in_use": _in_use(coordinator, part),
@@ -451,8 +457,8 @@ def sensor_candidates(hass: HomeAssistant, coordinator: Any, name: Any) -> Dict[
         "note": "SEM proposes; nothing is set.",
     }
     if not candidates:
-        out["none"] = ("SEM's detection proposes no sensor for this. Ask the "
-                       "user which sensor of the device it is.")
+        out["none"] = ("SEM's detection proposes no sensor for this. The "
+                       f"user picks it in {part.where}.")
     if part.option:
         out["set_with"] = "SemSetSensor"
     else:
@@ -479,26 +485,113 @@ def _several(coordinator: Any, part: Part) -> Optional[str]:
     return None
 
 
+def _grid_is_a_pair(coordinator: Any) -> bool:
+    """Is the grid read from an import and an export sensor?"""
+    config = getattr(coordinator, "config", None) or {}
+    if config.get("grid_import_power_entity") or config.get("grid_export_power_entity"):
+        return True
+    ed = _energy_config(coordinator)
+    if getattr(ed, "grid_power_from", None) and getattr(ed, "grid_power_to", None):
+        return True
+    reader = getattr(coordinator, "_sensor_reader", None)
+    try:
+        return bool(reader.grid_read_is_pair())
+    except Exception:  # noqa: BLE001 — a fake or half-started reader: its key
+        return "|" in str(getattr(reader, "_grid_source_key", None) or "")
+
+
+def _other_use(coordinator: Any, part: Part, entity_id: str) -> Optional[str]:
+    """What else SEM reads ``entity_id`` for, in words; None when nothing."""
+    config = getattr(coordinator, "config", None) or {}
+    ed = _energy_config(coordinator)
+    reader = getattr(coordinator, "_sensor_reader", None)
+    units = battery_units(ed) if ed is not None else []
+    uses = {
+        "solar_production_sensor": ("solar power", _ids(
+            config.get("solar_production_sensor"),
+            getattr(ed, "solar_power", None), getattr(ed, "solar_power_list", None))),
+        "grid_power_sensor": ("grid power", _ids(
+            config.get("grid_power_sensor"), config.get("grid_import_power_entity"),
+            config.get("grid_export_power_entity"),
+            getattr(ed, "grid_import_power", None), getattr(ed, "grid_export_power", None),
+            getattr(ed, "grid_power_from", None), getattr(ed, "grid_power_to", None),
+            getattr(ed, "grid_power_list", None), _grid_sensors(reader, {}, None))),
+        "battery_power_sensor": ("battery power", _ids(
+            config.get("battery_power_sensor"), getattr(ed, "battery_power", None),
+            units, list(getattr(ed, "battery_power_pairs", None) or []))),
+        # each battery's own level sensor, read the way SEM reads it
+        "battery_soc_sensor": ("the battery charge level", _ids(
+            config.get("battery_soc_sensor"),
+            one_battery_soc(ed) if ed is not None else None,
+            [unit_soc_sensor(ed, unit) for unit in units])),
+        "house": ("house power", _ids(config.get("house_power_sensor"))),
+        "charger": ("a charger", _ids(
+            getattr(ed, "ev_power", None),
+            [c.get(key) for c in config.get("ev_chargers") or [] if isinstance(c, dict)
+             for key in ("ev_charging_power_sensor", "ev_total_energy_sensor",
+                         "ev_session_energy_sensor")])),
+    }
+    for key, (words, sensors) in uses.items():
+        if key != part.option and entity_id in sensors:
+            return words
+    return None
+
+
+def _running_with(entry: Any, option: str, entity_id: str) -> bool:
+    """Is SEM loaded again, and does it read the new pick?"""
+    if getattr(entry, "state", None) is not ConfigEntryState.LOADED:
+        return False
+    config = getattr(getattr(entry, "runtime_data", None), "config", None)
+    return isinstance(config, dict) and config.get(option) == entity_id
+
+
+WATCH_ONLY_FIRST = (
+    "SEM is steering your devices now. The user changes this sensor on the "
+    "SEM dashboard ({where}), or switches SEM to watch-only first.")
+
+
 async def async_set_sensor(hass: HomeAssistant, entry: Any, coordinator: Any,
                            name: Any, entity_id: Any, context: Any = None) -> Dict[str, Any]:
     """Set SEM's sensor pick for one part. Returns ``set`` or ``error``.
 
-    Everything is checked before the write. The write is the dashboard's
-    own: the ``set_option`` action, which saves the option and reloads SEM."""
+    Only in watch-only mode: a wrong pick then moves nothing, and the user
+    can look at the readings first. Only a sensor SEM's own detection
+    proposes for that part, and never one SEM reads for something else.
+    The write is the dashboard's own: the ``set_option`` action, which saves
+    the option and reloads SEM. ``set`` is answered only when SEM runs again
+    with the new pick; otherwise the old pick is put back the same way."""
     part = PARTS.get(str(name))
     if part is None:
         return unknown_part(name, SETTABLE_PARTS)
     if not part.option:
         return {"error": f"No tool sets {part.label}. {part.why_not} "
                          f"The user sets it in {part.where}."}
+    if getattr(coordinator, "_observer_mode", False) is not True:
+        return {"error": WATCH_ONLY_FIRST.format(where=part.where)}
     refusal = why_it_does_not_fit(hass, part, entity_id)
     if refusal:
         return {"error": refusal}
     entity_id = str(entity_id).strip()
+    by_hand = f"The user sets it in {part.where}."
+    if part.option == "grid_power_sensor" and _grid_is_a_pair(coordinator):
+        return {"error": "SEM reads the grid from two sensors, one for import "
+                         "and one for export. One sensor cannot replace the "
+                         f"pair here. {by_hand}"}
+    used = _other_use(coordinator, part, entity_id)
+    if used:
+        return {"error": f"SEM already reads {entity_id} for {used}. "
+                         f"It cannot also be the {part.label}."}
     several = _several(coordinator, part)
     if several:
-        return {"error": f"{several}; one sensor cannot stand for their sum. "
-                         f"The user sets it in {part.where}."}
+        return {"error": f"{several}; one sensor cannot stand for their sum. {by_hand}"}
+    proposed = [eid for eid, _why in proposed_sensors(hass, coordinator, part)]
+    if not proposed:
+        return {"error": f"SEM's detection proposes no sensor for {part.label}, "
+                         f"so no tool sets one. {by_hand}"}
+    if entity_id not in proposed:
+        return {"error": f"{entity_id} is not a sensor SEM's detection proposes "
+                         f"for {part.label}. It proposes {', '.join(proposed)}. "
+                         f"For another sensor: {by_hand}"}
     config = getattr(coordinator, "config", None) or {}
     before = config.get(part.option) or None
     if before == entity_id:
@@ -506,16 +599,46 @@ async def async_set_sensor(hass: HomeAssistant, entry: Any, coordinator: Any,
                 "note": f"{part.label} is {entity_id} already. Nothing changed."}
     if entry is None or not hass.services.has_service(DOMAIN, "set_option"):
         return {"error": "SEM is not ready to save a setting. Try again in a minute."}
-    await hass.services.async_call(
-        DOMAIN, "set_option",
-        {"options": {part.option: entity_id}, "entry_id": entry.entry_id},
-        blocking=True, context=context)
-    _LOGGER.info("(#1535) an assistant set %s to %s", part.option, entity_id)
-    return {
-        "set": True, "part": str(name), "label": part.label,
-        "entity_id": entity_id, "was": before,
-        "reloads": True,
-        "note": ("Saved. SEM reloads now; its readings are back within a "
-                 "minute. Then call SemReadings and check the number with "
-                 f"the user. To undo, the user clears it in {part.where}."),
-    }
+
+    async def save(value: str) -> bool:
+        """One pick through the dashboard's write. False when it raised."""
+        try:
+            await hass.services.async_call(
+                DOMAIN, "set_option",
+                {"options": {part.option: value}, "entry_id": entry.entry_id},
+                blocking=True, context=context)
+        except Exception:  # noqa: BLE001 — judged by what is stored and running
+            _LOGGER.warning("(#1535) set_option raised while an assistant set %s",
+                            part.option, exc_info=True)
+            return False
+        return True
+
+    def stored() -> Any:
+        return (getattr(entry, "options", None) or {}).get(part.option) or None
+
+    await save(entity_id)
+    if _running_with(entry, part.option, entity_id):
+        _LOGGER.info("(#1535) an assistant set %s to %s", part.option, entity_id)
+        return {
+            "set": True, "part": str(name), "label": part.label,
+            "entity_id": entity_id, "was": before,
+            "reloads": True,
+            "note": ("Saved. SEM reloaded and reads it now. Call SemReadings "
+                     "and check the number with the user. To undo, the user "
+                     f"clears it in {part.where}."),
+        }
+    # SEM did not come back with the pick: the old one goes back the same way
+    was = before or "no sensor of its own"
+    if stored() == entity_id:
+        await save(before or "")
+    if stored() == entity_id:
+        return {"error": f"SEM did not start with {entity_id}, and the old "
+                         f"setting could not be put back: {entity_id} is still "
+                         f"saved. The user clears it in {part.where}, then "
+                         "reloads SEM (Settings › Devices & services › SEM)."}
+    running = getattr(entry, "state", None) is ConfigEntryState.LOADED
+    return {"error": f"SEM did not start with {entity_id}. The old setting is "
+                     f"back ({was}). " + (
+                         "SEM is running again." if running else
+                         "SEM is not running: the user reloads it in "
+                         "Settings › Devices & services › SEM.")}
