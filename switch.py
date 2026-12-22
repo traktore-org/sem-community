@@ -11,10 +11,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers import entity_registry as er
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
@@ -233,10 +233,10 @@ async def async_setup_entry(
                       {d.key for d in static_descriptions} | per_charger_keys)
 
 
-class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
+class SEMSolarSwitch(SEMEntity, SwitchEntity, RestoreEntity):
     """SEM Solar Energy Management switch with state persistence."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "switch"
     _logged_unavailable: bool = False
 
     # (#979) The switch's only large attributes — observer mode's WOULD map
@@ -282,14 +282,10 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         entry_id: str,
     ) -> None:
         """Initialize the switch."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self._attr_device_info = coordinator.device_info
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"switch.sem_{description.key}"
 
         self._is_on = self._seed_state()
 
@@ -640,10 +636,10 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
             _LOGGER.warning("Failed to refresh coordinator when turning off %s: %s", self.entity_description.key, e)
 
 
-class SEMPerChargerSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
+class SEMPerChargerSwitch(SEMEntity, SwitchEntity, RestoreEntity):
     """Per-charger night charging switch (#193)."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "switch"
 
     def __init__(
         self,
@@ -655,13 +651,10 @@ class SEMPerChargerSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         force_off: bool = False,
     ) -> None:
         """Initialize per-charger switch."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self._attr_device_info = coordinator.device_info
-        self.entity_id = f"switch.sem_{description.key}"
         self._charger_id = charger_id
         # One-time #255 reconciliation: force OFF over the restored state when the removed
         # global night switch was last OFF (so a globally-disabled user isn't re-enabled).

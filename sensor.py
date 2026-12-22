@@ -39,9 +39,9 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers import entity_registry as er
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
 
@@ -2751,7 +2751,7 @@ async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
     return True
 
 
-class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
+class SEMSolarSensor(SEMEntity, RestoreSensor):
     """SEM Solar Energy Management sensor with state persistence."""
 
     # Dark-read grace (03.09): a numeric measurement keeps its last good value
@@ -2770,7 +2770,7 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
     _nb_floor = None
     _nb_period = None
     _attr_should_poll = False
-    _attr_has_entity_name = True
+    _platform_domain = "sensor"
 
     # #581 — recorder impact. Large UI-helper attributes (device maps, plan
     # rows, hourly curves, peak history) exist purely to feed the live
@@ -2897,18 +2897,14 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         entry_id: str,
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
 
         self._attr_unique_id = f"sem_{description.key}"
         # (#1053) A per-charger sensor carries its own translation key with
         # the charger's name as a placeholder; its key (charger_<id>_power)
         # can never be declared in strings.json.
         self._attr_translation_key = description.translation_key or description.key
-        self._attr_device_info = coordinator.device_info
         self._attr_suggested_object_id = f"sem_{description.key}"
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"sensor.sem_{description.key}"
 
         # Start unavailable — only become available after first coordinator update (#70)
         # Prevents zero-value spikes in history/energy dashboard during HA restart

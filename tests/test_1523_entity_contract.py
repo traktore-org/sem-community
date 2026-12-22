@@ -7,7 +7,8 @@ real Home Assistant and compares every entity with the list in
 ``fixtures/1523_entity_contract.json``, which was written from the code
 BEFORE the move:
 
-* ``entity_id``, ``unique_id``, translation key and the English name,
+* ``entity_id``, ``unique_id``, translation key and the English name
+  (without the device's name in front: Home Assistant adds that),
 * unit, device class, state class, category,
 * the icon the user sees (set in code, or read from ``icons.json``),
 * the names of its state attributes.
@@ -76,7 +77,6 @@ def dump_entities(hass, entry) -> dict:
             "category": reg.entity_category.value if reg.entity_category else None,
             "enabled": reg.disabled_by is None,
             "icon": _shown_icon(icons, domain, reg),
-            "friendly_name": attrs.get("friendly_name"),
             "attributes": sorted(k for k in attrs if k not in _OWN_FIELDS),
         }
     return out

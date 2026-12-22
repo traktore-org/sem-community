@@ -12,10 +12,10 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import entity_registry as er
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.const import (
     UnitOfPower,
     UnitOfEnergy,
@@ -651,10 +651,10 @@ def _fix_entity_ids(hass, entry, descriptions, platform):
         _LOGGER.debug("Entity ID fix skipped: %s", e)
 
 
-class SEMNumberEntity(CoordinatorEntity, NumberEntity):
+class SEMNumberEntity(SEMEntity, NumberEntity):
     """EMS Solar Optimizer number entity."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "number"
     _attr_entity_category = EntityCategory.CONFIG
 
     # Solar-ceiling (Max) entities are enabled: they are the Max handle of the
@@ -669,8 +669,7 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         entry: ConfigEntry,
     ) -> None:
         """Initialize the number entity."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         # Backward-compatible unique_id: old versions used the config key
         # (e.g. battery_capacity_kwh), not the description key (battery_capacity).
         _LEGACY_UID_MAP = {
@@ -680,8 +679,6 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         self._attr_unique_id = f"{entry.entry_id}_{uid_key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"number.sem_{description.key}"
         self._entry = entry
 
         if description.key in self.DISABLED_BY_DEFAULT:
@@ -780,16 +777,6 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         return defaults.get(key, 0)
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        """Return device information."""
-        return self.coordinator.device_info
-
-    @property
     def native_value(self):
         """(#1354) The battery size is ONE stored setting
         (``battery_capacity_kwh``); this entity and the options flow both
@@ -843,7 +830,7 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         _LOGGER.info(f"Updated {self.entity_description.key} to {value}")
 
 
-class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
+class SEMPerChargerNumber(SEMEntity, NumberEntity):
     """Per-charger number entity that stores its value in the charger's config dict (#193).
 
     The translation key is the **bare** ``config_key``, not ``description.key``.
@@ -860,7 +847,7 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
     the friendly name translatable.
     """
 
-    _attr_has_entity_name = True
+    _platform_domain = "number"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -875,29 +862,17 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
         default: float | None = None,
     ) -> None:
         """Initialize per-charger number entity."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, description)
         self._factory_default = default
         self._set_here = False
-        self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_translation_key = config_key
         self._attr_translation_placeholders = {"charger": charger_name}
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"number.sem_{description.key}"
         self._entry = entry
         self._charger_id = charger_id
         self._config_key = config_key
         self._attr_native_value = initial_value
-
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        """Return device information."""
-        return self.coordinator.device_info
 
     @property
     def extra_state_attributes(self) -> dict[str, bool] | None:
@@ -955,7 +930,7 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
         )
 
 
-class SEMPerBatteryNumber(CoordinatorEntity, NumberEntity):
+class SEMPerBatteryNumber(SEMEntity, NumberEntity):
     """Per-battery reserve-SOC NUMBER (#523), persisted positionally into
     the ``battery_reserve_socs`` list key (idx-aligned to
     ``battery_power_list``).
@@ -964,7 +939,7 @@ class SEMPerBatteryNumber(CoordinatorEntity, NumberEntity):
     — writes through :func:`persist_per_battery_option` (no reload).
     """
 
-    _attr_has_entity_name = True
+    _platform_domain = "number"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -980,26 +955,16 @@ class SEMPerBatteryNumber(CoordinatorEntity, NumberEntity):
         translation: str = "battery_reserve_soc",
         name: str = "Reserve SOC",
     ) -> None:
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._list_key = slot_list
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_translation_key = translation
         self._attr_name = name
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"number.sem_{description.key}"
         self._entry = entry
         self._idx = idx
         self._count = count
         self._attr_native_value = initial_value
-
-    @property
-    def available(self) -> bool:
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        return self.coordinator.device_info
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist the reserve SOC (no reload). ``idx is None`` is the

@@ -15,9 +15,7 @@ rules:
     comment: The 29 actions are registered in async_setup_entry, not once in async_setup.
   appropriate-polling: done
   brands: done
-  common-modules:
-    status: todo
-    comment: No entity.py; each entity class extends CoordinatorEntity on its own.
+  common-modules: done
   config-flow-test-coverage:
     status: todo
     comment: No test starts the setup flow through Home Assistant's flow manager.

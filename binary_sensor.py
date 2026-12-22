@@ -15,11 +15,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .consts.core import SENSOR_DARK_READ_GRACE_S
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
@@ -153,10 +153,10 @@ async def async_setup_entry(
                       (d.key for d in list(static_descriptions) + per_charger_descriptions))
 
 
-class SEMSolarBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class SEMSolarBinarySensor(SEMEntity, BinarySensorEntity):
     """EMS Solar Optimizer binary sensor entity."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "binary_sensor"
 
     # Disabled by default
     DISABLED_BY_DEFAULT = {
@@ -184,12 +184,9 @@ class SEMSolarBinarySensor(CoordinatorEntity, BinarySensorEntity):
         entry: ConfigEntry,
     ) -> None:
         """Initialize the binary sensor entity."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"binary_sensor.sem_{description.key}"
         self._entry = entry
 
         if description.key in self.DIAGNOSTIC_SENSORS:
@@ -272,8 +269,3 @@ class SEMSolarBinarySensor(CoordinatorEntity, BinarySensorEntity):
             "persisted_cycles": coarse_cycles(
                 self.coordinator.data.get("layer_mismatch_cycles", 0)),
         }
-
-    @property
-    def device_info(self) -> Dict[str, Any]:
-        """Return device information."""
-        return self.coordinator.device_info
