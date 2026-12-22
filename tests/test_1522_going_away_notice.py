@@ -30,7 +30,7 @@ from custom_components.solar_energy_management.going_away import (
 _ROOT = Path(__file__).resolve().parents[1]
 ISSUE = "sensors_going_away"
 COST = "daily_net_cost"            # a sensor in the table
-FLAG = "grid_export_active"        # a binary sensor in the table
+FLAG = "battery_session_type"      # a second sensor in the table
 #: docs/*.md that are our own notes, not for users
 _INTERNAL_DOCS = frozenset({
     "BUG_CLASSES.md", "AUDIT_BACKLOG.md", "AUDIT_PLAYBOOK.md",
@@ -67,9 +67,10 @@ def test_every_table_key_is_a_real_entity_key():
 
 
 def test_the_table_is_whole_and_names_one_release():
-    assert len(GOING_AWAY) == 52
+    assert len(GOING_AWAY) == 24
     assert len({(i.platform, i.key) for i in GOING_AWAY}) == len(GOING_AWAY)
-    assert {i.platform for i in GOING_AWAY} == {"sensor", "binary_sensor"}
+    # no binary sensor is announced; the table still takes the platform
+    assert {i.platform for i in GOING_AWAY} == {"sensor"}
     assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
 
 
@@ -198,8 +199,8 @@ async def test_a_sensor_used_in_an_automation_raises_the_repair_and_names_it(has
 
 @pytest.mark.asyncio
 async def test_a_sensor_used_in_a_script_raises_the_repair(hass):
-    entity_id = _entity(hass, FLAG, "binary_sensor")
-    assert entity_id == f"binary_sensor.sem_{FLAG}"
+    entity_id = _entity(hass, FLAG)
+    assert entity_id == f"sensor.sem_{FLAG}"
     await _script(hass, entity_id)
 
     assert await async_check_going_away(hass) == {entity_id: ["script"]}
@@ -270,8 +271,8 @@ async def test_a_sensor_with_the_older_unique_id_form_is_found(hass):
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     entity_id = er.async_get(hass).async_get_or_create(
-        "sensor", DOMAIN, f"{entry.entry_id}_grid_status", config_entry=entry,
-        suggested_object_id="sem_grid_status").entity_id
+        "sensor", DOMAIN, f"{entry.entry_id}_daily_net_cost", config_entry=entry,
+        suggested_object_id="sem_daily_net_cost").entity_id
     await _script(hass, entity_id)
 
     assert await async_check_going_away(hass) == {entity_id: ["script"]}

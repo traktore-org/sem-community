@@ -53,7 +53,8 @@ class GoingAway(NamedTuple):
 
 
 _SENSOR_KEYS = (
-    # energy, cost, savings
+    # money figures no screen shows; Home Assistant's Energy settings hold
+    # the cost and the income of the grid
     "daily_grid_export_negative_kwh", "daily_grid_export_negative_cost",
     "daily_battery_grid_cost", "battery_stored_grid_share",
     "daily_self_consumption_value", "yearly_self_consumption_value",
@@ -61,32 +62,22 @@ _SENSOR_KEYS = (
     "daily_feed_in_fees", "yearly_feed_in_fees",
     "daily_net_cost", "monthly_net_cost", "yearly_net_cost",
     "lifetime_grid_cost", "roi_annual_savings",
+    # a device's kWh per month, year and in total: Home Assistant's
+    # statistics give these from the device's own counter
     "heat_pump_energy_month", "heat_pump_energy_year",
-    "heat_pump_energy_total", "heat_pump_energy_shifted_today",
-    "session_cost", "session_duration",
+    "heat_pump_energy_total",
+    # the battery's "sessions": worked out, shown nowhere
     "battery_session_type", "battery_session_energy",
     "battery_session_solar_share", "battery_session_cost",
     "battery_session_savings", "battery_session_duration",
-    "lifetime_ev_solar",
-    # forecast
-    "forecast_peak_power_today_w", "forecast_peak_time_today",
-    "forecast_surplus_kwh", "predicted_surplus_window",
-    # plan, state
-    "grid_status", "solar_charging_status", "night_charging_status",
-    "battery_priority_status", "loads_currently_shed",
-    "charging_recommendation", "night_window_hours",
-    "tariff_next_cheap_start", "energy_tip_category",
-    # device status
-    "ev_taper_trend", "ev_charger_count",
-    # learned
-    "forecast_corrected_today", "forecast_history_days",
-    "pv_degradation_trend", "predictor_training_status",
-    "predictor_model_accuracy",
 )
-_BINARY_SENSOR_KEYS = (
-    "battery_discharging", "grid_export_active",
-    "forecast_available", "tariff_is_dynamic",
-)
+#: (22.12.2026) Deliberately NOT here although nothing in SEM reads them:
+#: what SEM alone knows and a home's own automation may act on — its status
+#: and plan sensors (``grid_status``, ``charging_recommendation``,
+#: ``loads_currently_shed``, ``tariff_next_cheap_start`` …), the forecast
+#: and learning read-outs, the car's session and solar figures, and the
+#: binary sensors. They cost almost no code and they are SEM's own answers.
+_BINARY_SENSOR_KEYS: Tuple[str, ...] = ()
 
 #: Every entity that will go. A key belongs here only when no SEM card, no
 #: screen of the SEM dashboard, no service and no user doc names it
