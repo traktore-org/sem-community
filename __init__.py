@@ -3820,6 +3820,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     for _evt in ("automation_reloaded", "script_reloaded"):
         entry.async_on_unload(hass.bus.async_listen(_evt, _check_old_mode_names))
 
+    # (#1522) One Repair names the sensors this home uses that the next
+    # release removes. Checked once HA has started (a reload counts), and
+    # again when automations, scripts, a dashboard or SEM's entities change.
+    try:
+        from . import going_away as _going_away
+        _going_away.schedule_check(hass, entry)
+    except Exception as err:  # noqa: BLE001 — a notice never breaks setup
+        _LOGGER.debug("going-away notice not scheduled: %s", err)
+
     # Schedule post-startup tasks (non-blocking)
     _schedule_post_startup_tasks(hass, entry, full_config, coordinator)
 
