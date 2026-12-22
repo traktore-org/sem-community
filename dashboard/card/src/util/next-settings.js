@@ -548,10 +548,6 @@ export const ENTITY_FIELDS = {
     hot_water_power_sensor: { domain: 'sensor', deviceClass: 'power', labelKey: 'config_hw_power_sensor' },
     hot_water_energy_sensor: { domain: 'sensor', deviceClass: 'energy', labelKey: 'config_hw_energy_sensor' },
     shed_signal_entity: { domain: ['binary_sensor', 'input_boolean'], labelKey: 'config_shed_signal_entity' },
-    vpp_event_active_entity: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_vpp_event_entity' },
-    vpp_direction_entity: { domain: ['sensor', 'select', 'input_select'], labelKey: 'config_vpp_direction_entity' },
-    vpp_event_end_entity: { domain: 'sensor', deviceClass: 'timestamp', labelKey: 'config_vpp_event_end_entity' },
-    vpp_pre_event_entity: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_vpp_pre_event_entity' },
 };
 export const CHARGER_ENTITY_FIELDS = {
     ev_connected_sensor: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_ev_connected_sensor' },
@@ -886,13 +882,6 @@ export function groups(states, t, ctx = {}) {
             ['next_more_engage', numSlot(states, 'number.sem_export_guard_engage_s')],
             ['next_more_release', numSlot(states, 'number.sem_export_guard_release_s')],
             ['next_more_override_external', switchSlot(states, 'switch.sem_export_guard_override_external')],
-            ['config_vpp_enabled', optSwitch(o, 'vpp_enabled', false)],
-            ...(o && o.vpp_enabled ? [
-                ['config_vpp_observer', optSwitch(o, 'vpp_observer_mode', true)],
-                ...['vpp_event_active_entity', 'vpp_direction_entity', 'vpp_event_end_entity', 'vpp_pre_event_entity']
-                    .map((k) => [ENTITY_FIELDS[k].labelKey, optEntity(o, k)]),
-                ['config_vpp_reserve_soc', optNum(o, 'vpp_reserve_soc', { min: 5, max: 80, step: 5, unit: '%', default: 20 })],
-            ] : []),
         ]);
         out.push({ key: 'may', titleKey: 'next_g_may', diagnoseSection: DIAGNOSE.may, sentence, more: m.parts, count: m.count, rows: rowsFor(sentence, m.items, t) });
     }

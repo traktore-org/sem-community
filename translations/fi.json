@@ -1434,9 +1434,6 @@
       "vehicle_soc": {
         "name": "Ajoneuvon SOC"
       },
-      "vpp_event": {
-        "name": "VPP-tapahtuma"
-      },
       "yearly_battery_charge_energy": {
         "name": "Vuosi akun lataus"
       },

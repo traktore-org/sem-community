@@ -1434,9 +1434,6 @@
       "vehicle_soc": {
         "name": "Voertuig SOC"
       },
-      "vpp_event": {
-        "name": "VPP-gebeurtenis"
-      },
       "yearly_battery_charge_energy": {
         "name": "Jaarlijks Batterij Laden"
       },

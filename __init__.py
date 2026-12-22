@@ -6987,14 +6987,14 @@ async def _async_register_phase_services(
         # entity state is fresh. Unrecognized keys fall through to
         # the direct write.
         # (#637) Keys that the runtime re-reads from coordinator.config every
-        # cycle (hw/hp refresh block, vpp_dispatch, the notifier) — route via
+        # cycle (hw/hp refresh block, the notifier) — route via
         # persist_global_option: in-place config update + _refresh_runtime_
         # config + snapshot, NO reload. Keys consumed only at construction
         # (tariff_mode, battery scheduler params) deliberately stay on the
         # reload path — live-applying them would be the #462 lie.
         _SET_OPTION_LIVE_CONFIG_KEYS = {
             "hot_water_minimum_temperature", "hot_water_legionella_target",
-            "heat_pump_max_setpoint", "vpp_reserve_soc",
+            "heat_pump_max_setpoint",
             "mobile_notification_service",
             # (#819) The coordinator re-applies this to the forecast
             # reader every cycle (set_preferred_source), so it is a

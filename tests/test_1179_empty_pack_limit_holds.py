@@ -406,7 +406,7 @@ def _stub(hass, adapters):
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
     stub._battery_adapters = dict(adapters)
     stub._last_battery_decisions = {}
     stub._apply_export_decision = AsyncMock()

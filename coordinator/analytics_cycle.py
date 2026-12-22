@@ -365,9 +365,9 @@ class AnalyticsCycleMixin:
                 surplus_w=true_surplus_w,
                 solar_w=getattr(power, "solar_power", None),
             )
-            # (#625) per-cycle registry priority sync + peak posture — both
-            # extracted; see UnifiedDeviceRegistry.sync_cycle_priorities and
-            # surplus_controller.effective_peak_state for the full rationale.
+            # (#625) per-cycle registry priority sync — extracted; see
+            # UnifiedDeviceRegistry.sync_cycle_priorities for the rationale.
+            # The peak posture is the load manager's own state.
             _reg = getattr(self, "_device_registry", None)
             battery_priority = (
                 _reg.sync_cycle_priorities(
@@ -375,9 +375,8 @@ class AnalyticsCycleMixin:
                     self._charger_priority_rows(),
                 ) if _reg is not None else None
             )
-            peak_state = _c.effective_peak_state(
-                self._load_manager.get_state() if self._load_manager else None,
-                bool(getattr(self, "_vpp_shed_loads", False)),
+            peak_state = (
+                self._load_manager.get_state() if self._load_manager else None
             )
             # (#576) stash the priority-walk inputs for the 3-layer trace so
             # "why did the pool pump stop early?" is answerable: the battery's

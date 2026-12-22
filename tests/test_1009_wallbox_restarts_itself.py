@@ -128,7 +128,7 @@ class TestHandsOffStillNamesTheBox:
         assert not _reports(a), "620 after a stop we never issued must not pair with gap 1"
 
     def test_an_off_row_gap_does_not_pair_with_the_first_hands_off_gap(self):
-        """A VPP export pause or the phase guard stops through the OFF row
+        """A skipped plan block or the phase guard stops through the OFF row
         (a DISABLE, not the user's Off). Its stop-war gap must not complete
         the user's very first Off episode — and a hands-off gap must not
         complete the OFF row's pair either. Own lists, one shared Repair."""

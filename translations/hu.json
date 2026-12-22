@@ -1434,9 +1434,6 @@
       "vehicle_soc": {
         "name": "Jármű SOC"
       },
-      "vpp_event": {
-        "name": "VPP-esemény"
-      },
       "yearly_battery_charge_energy": {
         "name": "Éves akkumulátortöltés"
       },

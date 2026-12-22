@@ -9,7 +9,7 @@ Consumers split by what they do with the number:
   releasing it is the permissive direction, and the writer's restore +
   re-engage pair cost a modbus write pair per dropout on a link that blinks
   ~250 times a day. A limit reads the SOC through ``soc_for_a_limit``.
-* an ACTION on the pack (a sell, a VPP discharge, tonight's spend budget)
+* an ACTION on the pack (a sell, tonight's spend budget)
   may not ride a held reading at all (#932): those keep asking the flag,
   and say so at the read (``# DARK-SOC:``, linted by
   ``tests/test_934_dark_soc_reads_declare_themselves.py``).

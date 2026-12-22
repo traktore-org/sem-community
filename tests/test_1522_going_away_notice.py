@@ -25,7 +25,8 @@ from homeassistant.setup import async_setup_component
 from custom_components.solar_energy_management import going_away
 from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.going_away import (
-    GOING_AWAY, GONE_IN, KIND_SENSOR, async_check_going_away, of_kind,
+    GOING_AWAY, GONE_IN, KIND_ACTION, KIND_FEATURE, KIND_SENSOR,
+    async_check_going_away, of_kind,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -479,7 +480,8 @@ async def test_every_check_says_what_it_found(hass, caplog):
         await async_check_going_away(hass)
     lines = [r.getMessage() for r in caplog.records if r.name == going_away.__name__
              and "going-away notice: sensors" in r.getMessage()]
-    rest = "; features 0 of 4 on, Repair cleared; actions 0 of 4 called, Repair cleared"
+    rest = (f"; features 0 of {len(of_kind(KIND_FEATURE))} on, Repair cleared; "
+            f"actions 0 of {len(of_kind(KIND_ACTION))} called, Repair cleared")
     assert lines == [
         f"going-away notice: sensors 1 of 2 in use ({entity_id}: dashboard), "
         "Repair raised" + rest,

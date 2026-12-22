@@ -1434,9 +1434,6 @@
       "vehicle_soc": {
         "name": "Kjøretøyets SOC"
       },
-      "vpp_event": {
-        "name": "VPP-hendelse"
-      },
       "yearly_battery_charge_energy": {
         "name": "Batterilading i år"
       },

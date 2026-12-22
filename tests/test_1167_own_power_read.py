@@ -160,7 +160,7 @@ async def _pipeline(monkeypatch, power):
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
 
     def _finish(items, soc_read, count, power_read=None, site=None):
         seen["soc_read"] = soc_read

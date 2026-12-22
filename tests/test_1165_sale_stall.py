@@ -628,7 +628,7 @@ async def _pipeline_seen(monkeypatch, power, sun=None):
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
     stub.hass.states.get = lambda eid: (
         SimpleNamespace(state=sun) if eid == "sun.sun" and sun else None)
 

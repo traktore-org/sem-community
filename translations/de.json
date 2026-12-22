@@ -1434,9 +1434,6 @@
       "vehicle_soc": {
         "name": "Fahrzeug-SOC"
       },
-      "vpp_event": {
-        "name": "VPP-Ereignis"
-      },
       "yearly_battery_charge_energy": {
         "name": "Jährlich Batterie-Ladung"
       },

@@ -110,7 +110,7 @@ class EnergyPlanAssemblyMixin:
                     bool(cfg.get("ev_plan_one_block", False)),
                     _c.late_charge_s(cfg),
                     # (#1020) the mode it runs in, a schedule's included, so
-                    # a schedule switching it re-plans (no VPP: per cycle)
+                    # a schedule switching it re-plans
                     _c._ev_mode_now(getattr(self, "hass", None), self.config, cfg),
                     _full,
                 ))

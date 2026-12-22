@@ -4,7 +4,6 @@
   "per_file": {
     "test_21_usability.py": 5,
     "test_356_charger_discovery_filter.py": 1,
-    "test_580_vpp_dispatch.py": 1,
     "test_584_per_charger_connected.py": 2,
     "test_589_followup.py": 3,
     "test_617_zero_prereqs.py": 1,

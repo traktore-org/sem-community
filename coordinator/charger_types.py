@@ -736,9 +736,9 @@ class ChargerDecision:
     #940 gave a switch-controlled charger's contactor a minimum ON — once
     SEM closes the relay it stays closed for a few minutes, so a decision
     that flaps cannot toggle it every 20 s. A guarantee the house makes to
-    itself must be senior to that comfort: the peak EMERGENCY shed and the
-    VPP export pause set this, and the reconciler opens the contactor on
-    the cycle they ask. Everything else — a mode change, a cloud, a target
+    itself must be senior to that comfort: the peak EMERGENCY shed sets
+    this, and the reconciler opens the contactor on the cycle it asks.
+    Everything else — a mode change, a cloud, a target
     reached — waits out the floor.
 
     Deliberately NOT derived from ``bridgeable``: that field answers "is

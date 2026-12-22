@@ -4,13 +4,16 @@ uses will go.
 Two more kinds of thing join the sensors of #1522 in the one table: a
 feature that is off by default (told when this home has switched it on) and
 an action nothing in SEM calls (told when an automation, a script or a
-dashboard of this home names it). Each kind has its own Repair. Nothing is
-removed by this change.
+dashboard of this home names it). Each kind has its own Repair.
 
-The table is checked against the code: every feature key is a real option
-that is off by default and carries the name SEM shows for it; every action
-is registered, described in ``services.yaml`` and called by no card, no
-screen of the SEM dashboard, no other code and no user doc.
+The notice is tested with a table of its own: four features and four
+actions that exist only here (the ``_own_table`` fixture), each feature
+with a name borrowed from a text SEM keeps. So the tests hold whatever the
+real table lists. What the real table does list is checked against the
+code: every feature key is a real option that is off by default and carries
+the name SEM shows for it; every action is registered, described in
+``services.yaml`` and called by no card, no screen of the SEM dashboard, no
+other code and no user doc.
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.solar_energy_management import going_away
 from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.going_away import (
-    GOING_AWAY, GONE_IN, KIND_ACTION, KIND_FEATURE, KIND_SENSOR,
+    GOING_AWAY, GONE_IN, KIND_ACTION, KIND_FEATURE, KIND_SENSOR, GoingAway,
     async_check_going_away, of_kind,
 )
 from custom_components.solar_energy_management.tests.ha_plugin import (
@@ -40,16 +43,40 @@ from .test_1522_going_away_notice import (
 
 _ROOT = Path(__file__).resolve().parents[1]
 SENSORS, FEATURES, ACTIONS = "sensors_going_away", "features_going_away", "actions_going_away"
-PACING = "battery_charge_pacing_enabled"
+#: the real table, as the code ships it
+REAL = GOING_AWAY
+#: the table these tests run on: a switch, a settings row of the SEM
+#: dashboard, a field of the options flow and a select. The keys exist only
+#: here; each name is a text SEM keeps.
+SWITCH, ROW, FIELD, SELECT = "old_switch", "old_row", "old_field", "old_select"
+OWN_FEATURES = (
+    GoingAway("switch", SWITCH, GONE_IN, KIND_FEATURE, name="Export guard",
+              label="entity.switch.export_guard_enabled.name"),
+    GoingAway("option", ROW, GONE_IN, KIND_FEATURE, name="load management",
+              label="dashboard.next_more_load_mgmt"),
+    GoingAway("option", FIELD, GONE_IN, KIND_FEATURE,
+              name="Minimum solar power to start EV charging (W)",
+              label="options.step.settings_ev.data.minimum_solar_power"),
+    GoingAway("select", SELECT, GONE_IN, KIND_FEATURE, name="Pause Charging For",
+              label="entity.select.pause_duration.name", on=("weekly", "all")),
+)
 #: option key -> (a stored value that switches it on, the name SEM shows)
-ON = {
-    PACING: (True, "Battery charge pacing"),
-    "vpp_enabled": (True, "VPP dispatch"),
-    "curtailment_probe_enabled": (True, "Curtailment probe (harvest limited solar)"),
-    "hints": ("weekly", "Hints"),
-}
-LISTED = ("schedule_appliance", "cancel_appliance_schedule",
-          "sync_priorities_from_dashboard", "backfill_forecast_ledger")
+ON = {SWITCH: (True, "Export guard"), ROW: (True, "load management"),
+      FIELD: (True, "Minimum solar power to start EV charging (W)"),
+      SELECT: ("weekly", "Pause Charging For")}
+LISTED = ("old_action", "old_action_two", "old_sync", "old_backfill")
+
+
+def _real(kind: str):
+    return tuple(item for item in REAL if item.kind == kind)
+
+
+@pytest.fixture(autouse=True)
+def _own_table(monkeypatch):
+    """The real sensors, and features and actions of our own."""
+    monkeypatch.setattr(going_away, "GOING_AWAY", (
+        *_real(KIND_SENSOR), *OWN_FEATURES,
+        *(GoingAway("action", key, GONE_IN, KIND_ACTION) for key in LISTED)))
 
 
 def _read(path: str) -> str:
@@ -70,68 +97,53 @@ def _sem(hass, **options) -> MockConfigEntry:
 
 # ── the table ────────────────────────────────────────────────────────────
 
-def test_the_table_holds_three_kinds_and_one_release():
-    assert [len(of_kind(k)) for k in (KIND_SENSOR, KIND_FEATURE, KIND_ACTION)] == [21, 4, 4]
-    assert len(GOING_AWAY) == 29
-    assert {i.kind for i in GOING_AWAY} == {KIND_SENSOR, KIND_FEATURE, KIND_ACTION}
-    assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
-    assert {i.key for i in of_kind(KIND_FEATURE)} == set(ON)
+def test_the_real_table_holds_one_release_and_no_key_twice():
+    assert {i.gone_in for i in REAL} == {GONE_IN} == {"2.5.0"}
+    assert {i.kind for i in REAL} <= {KIND_SENSOR, KIND_FEATURE, KIND_ACTION}
+    assert len({(i.platform, i.key) for i in REAL}) == len(REAL)
+    assert {i.platform for i in _real(KIND_ACTION)} <= {"action"}
+    assert {i.platform for i in _real(KIND_FEATURE)} <= {"switch", "option", "select"}
+
+
+def test_the_table_of_these_tests_is_the_one_the_notice_reads():
+    assert [i.key for i in of_kind(KIND_FEATURE)] == list(ON)
     assert tuple(i.key for i in of_kind(KIND_ACTION)) == LISTED
-    assert {i.platform for i in of_kind(KIND_ACTION)} == {"action"}
+    assert of_kind(KIND_SENSOR) == _real(KIND_SENSOR)
 
 
-def test_every_feature_is_a_real_option_that_is_off_by_default():
-    from custom_components.solar_energy_management.coordinator.hints import (
-        DEFAULT_HINT_MODE, HINT_MODES, enabled_categories,
-    )
-    from custom_components.solar_energy_management.coordinator.vpp_dispatch import (
-        PHASE_IDLE, evaluate_vpp,
-    )
+def test_every_real_feature_is_an_option_that_is_off_by_default():
     from custom_components.solar_energy_management.persisted_flags import (
         PERSISTED_FLAG_DEFAULTS,
     )
-    by_key = {i.key: i for i in of_kind(KIND_FEATURE)}
     coordinator = _read("coordinator/coordinator.py")
-
-    # charge pacing: a switch; silence means off, at setup and every cycle
-    pacing = by_key[PACING]
-    assert pacing.platform == "switch" and pacing.on == ()
-    assert PACING in _description_keys("switch.py", "SWITCH_TYPES")
-    assert PERSISTED_FLAG_DEFAULTS[PACING] is False
-    assert f'bool(self.config.get("{PACING}", False))' in coordinator
-
-    # grid events: an option the SEM dashboard writes; no key means idle
-    vpp = by_key["vpp_enabled"]
-    assert vpp.platform == "option" and vpp.on == ()
-    assert "optSwitch(o, 'vpp_enabled', false)" in _read(
-        "dashboard/card/src/util/next-settings.js")
-    assert 'bool(self.config.get("vpp_enabled", False))' in coordinator
-    assert evaluate_vpp({}, {"event_active": "on"}, 80.0, None).phase == PHASE_IDLE
-
-    # the curtailment probe: a field of the options flow, shown as off
-    probe = by_key["curtailment_probe_enabled"]
-    assert probe.platform == "option" and probe.on == ()
-    assert 'default=bool(_c("curtailment_probe_enabled", False))' in _read("config_flow.py")
-    assert 'bool(self.config.get("curtailment_probe_enabled", False))' in coordinator
-
-    # hints: a select whose default is "off"; on = an option that sends something
-    hints = by_key["hints"]
-    assert hints.platform == "select"
-    assert "hints" in _description_keys("select.py", "SELECT_TYPES")
-    assert DEFAULT_HINT_MODE == "off" and DEFAULT_HINT_MODE not in hints.on
-    assert hints.on == tuple(
-        m for m in HINT_MODES if any(enabled_categories(m).values()))
-
-    # and no install default switches one on
-    for path in ("consts/core.py", "const.py"):
-        for key in ON:
+    for item in _real(KIND_FEATURE):
+        key = item.key
+        if item.platform == "switch":
+            # a switch; silence means off, at setup and every cycle
+            assert item.on == ()
+            assert key in _description_keys("switch.py", "SWITCH_TYPES")
+            assert PERSISTED_FLAG_DEFAULTS[key] is False
+            assert f'bool(self.config.get("{key}", False))' in coordinator
+        elif item.platform == "select":
+            assert key in _description_keys("select.py", "SELECT_TYPES")
+            assert item.on and "off" not in item.on
+        else:
+            # a field of the options flow or a row the SEM dashboard writes
+            assert item.on == ()
+            assert (f'_c("{key}", False)' in _read("config_flow.py")
+                    or f"optSwitch(o, '{key}', false)" in _read(
+                        "dashboard/card/src/util/next-settings.js")), key
+            assert f'bool(self.config.get("{key}", False))' in coordinator
+        # and no install default switches it on
+        for path in ("consts/core.py", "const.py"):
             assert f'"{key}": True' not in _read(path), (path, key)
 
 
-def test_every_feature_carries_the_name_sem_shows_today():
+@pytest.mark.parametrize("features", [_real(KIND_FEATURE), OWN_FEATURES])
+def test_every_feature_carries_the_name_sem_shows_today(features):
     strings = json.loads(_read("strings.json"))
     dashboard = json.loads(_read("dashboard/translations.json"))["en"]
-    for item in of_kind(KIND_FEATURE):
+    for item in features:
         source, _, rest = item.label.partition(".")
         if source == "dashboard":
             shown = dashboard[rest]
@@ -139,14 +151,14 @@ def test_every_feature_carries_the_name_sem_shows_today():
             shown = strings
             for part in item.label.split("."):
                 shown = shown[part]
-        assert shown == item.name == ON[item.key][1], item.key
+        assert shown == item.name, item.key
         assert source in ("entity", "options", "dashboard"), item.label
 
 
-def test_every_action_is_registered_and_described():
+def test_every_real_action_is_registered_and_described():
     setup = _read("__init__.py")
     described = yaml.safe_load(_read("services.yaml"))
-    for item in of_kind(KIND_ACTION):
+    for item in _real(KIND_ACTION):
         assert re.search(
             r'async_register\(\s*DOMAIN,\s*"' + item.key + r'",', setup), item.key
         assert isinstance(described.get(item.key), dict), item.key
@@ -154,14 +166,14 @@ def test_every_action_is_registered_and_described():
         assert going_away.action_name(item) == f"solar_energy_management.{item.key}"
     # one that stays is not in the table
     assert "export_session_history" in described
-    assert "export_session_history" not in {i.key for i in of_kind(KIND_ACTION)}
+    assert "export_session_history" not in {i.key for i in _real(KIND_ACTION)}
 
 
 def _word(name: str):
     return re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])")
 
 
-def test_no_card_the_template_or_a_user_doc_names_a_listed_action():
+def test_no_card_the_template_or_a_user_doc_names_a_real_listed_action():
     cards = {p: p.read_text(encoding="utf-8")
              for p in sorted((_ROOT / "dashboard" / "card" / "src").rglob("*.js"))}
     docs = {p: p.read_text(encoding="utf-8", errors="replace")
@@ -175,13 +187,13 @@ def test_no_card_the_template_or_a_user_doc_names_a_listed_action():
     assert any(_word("generate_dashboard").search(t) for t in docs.values())
 
     # The cards hold ONE list of actions they refuse while SEM only watches.
-    # It names two of ours and calls nothing; it is set aside here.
+    # It calls nothing; it is set aside here.
     refused = re.compile(r"const WATCH_BLOCKED_SERVICES = new Set\(\[[^\]]*\]\);")
     base = _ROOT / "dashboard" / "card" / "src" / "base" / "sem-next-base.js"
     assert len(refused.findall(cards[base])) == 1
     cards[base] = refused.sub("", cards[base])
 
-    for item in of_kind(KIND_ACTION):
+    for item in _real(KIND_ACTION):
         word = _word(item.key)
         named = [str(p.relative_to(_ROOT)) for p, text in {**cards, **docs}.items()
                  if word.search(text)]
@@ -189,7 +201,7 @@ def test_no_card_the_template_or_a_user_doc_names_a_listed_action():
         assert not word.search(template), item.key
 
 
-def test_no_other_python_calls_a_listed_action():
+def test_no_other_python_calls_a_real_listed_action():
     """Each name is a text in ``__init__.py`` only (registered, removed at
     unload), and nothing there calls it."""
     skip = ("tests", "scripts", "graphify-out", "dashboard", "node_modules", "tools")
@@ -199,7 +211,7 @@ def test_no_other_python_calls_a_listed_action():
     assert len(texts) > 100
     setup = texts[_ROOT / "__init__.py"]
     assert re.search(r'async_call\(\s*"number",\s*"set_value"', setup)   # it finds a call
-    for item in of_kind(KIND_ACTION):
+    for item in _real(KIND_ACTION):
         quoted = re.compile("[\"']" + re.escape(item.key) + "[\"']")
         elsewhere = [str(p.relative_to(_ROOT)) for p, text in texts.items()
                      if p.name not in ("__init__.py", "going_away.py")
@@ -243,10 +255,10 @@ async def test_a_feature_switched_on_raises_the_repair_by_its_name(hass, key):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("options", [
-    {PACING: False}, {"vpp_enabled": False}, {"curtailment_probe_enabled": False},
-    {"hints": "off"}, {"hints": "something else"}, {"hints": None},
+    {SWITCH: False}, {ROW: False}, {FIELD: False},
+    {SELECT: "off"}, {SELECT: "something else"}, {SELECT: None},
     # a setting OF a feature that is off is not the feature
-    {"vpp_observer_mode": True, "vpp_reserve_soc": 30},
+    {"old_row_dry_run": True, "old_row_reserve": 30},
     # features that stay: not in the table
     {"export_guard_enabled": True, "simulation_tab": True,
      "battery_peak_hold_enabled": True},
@@ -260,26 +272,26 @@ async def test_a_feature_that_is_off_raises_nothing(hass, options):
 @pytest.mark.asyncio
 async def test_the_options_decide_over_the_install_choice(hass):
     """As SEM reads its config: options over data."""
-    MockConfigEntry(domain=DOMAIN, data={"hints": "all", PACING: False},
-                    options={"hints": "off", PACING: True}).add_to_hass(hass)
-    assert await async_check_going_away(hass) == {PACING: ["on"]}
+    MockConfigEntry(domain=DOMAIN, data={SELECT: "all", SWITCH: False},
+                    options={SELECT: "off", SWITCH: True}).add_to_hass(hass)
+    assert await async_check_going_away(hass) == {SWITCH: ["on"]}
 
 
 @pytest.mark.asyncio
 async def test_every_hint_option_that_sends_something_counts(hass):
-    entry = _sem(hass, hints="all")
-    assert await async_check_going_away(hass) == {"hints": ["on"]}
-    hass.config_entries.async_update_entry(entry, options={"hints": "weekly"})
-    assert await async_check_going_away(hass) == {"hints": ["on"]}
+    entry = _sem(hass, **{SELECT: "all"})
+    assert await async_check_going_away(hass) == {SELECT: ["on"]}
+    hass.config_entries.async_update_entry(entry, options={SELECT: "weekly"})
+    assert await async_check_going_away(hass) == {SELECT: ["on"]}
 
 
 @pytest.mark.asyncio
 async def test_switching_the_feature_off_clears_the_repair(hass):
-    entry = _sem(hass, **{PACING: True})
+    entry = _sem(hass, **{SWITCH: True})
     await async_check_going_away(hass)
     assert _issue(hass, FEATURES) is not None
 
-    hass.config_entries.async_update_entry(entry, options={PACING: False})
+    hass.config_entries.async_update_entry(entry, options={SWITCH: False})
 
     assert await async_check_going_away(hass) == {}
     assert _issue(hass, FEATURES) is None
@@ -287,10 +299,10 @@ async def test_switching_the_feature_off_clears_the_repair(hass):
 
 @pytest.mark.asyncio
 async def test_several_features_are_listed_in_table_order(hass):
-    _sem(hass, hints="all", vpp_enabled=True)
+    _sem(hass, **{SELECT: "all", ROW: True})
     await async_check_going_away(hass)
     assert _issue(hass, FEATURES).translation_placeholders["uses"] == (
-        "- VPP dispatch\n- Hints")
+        "- load management\n- Pause Charging For")
 
 
 @pytest.mark.asyncio
@@ -308,14 +320,14 @@ async def test_the_names_are_in_the_homes_language(sem_real_hass):
     german = json.loads(_read("translations/de.json"))
     names = await going_away.feature_names(hass, features)
     assert names == {
-        PACING: german["entity"]["switch"][PACING]["name"],
-        "vpp_enabled": json.loads(
-            _read("dashboard/translations.json"))["de"]["config_vpp_enabled"],
-        "curtailment_probe_enabled": german["options"]["step"]["settings_ev"][
-            "data"]["curtailment_probe_enabled"],
-        "hints": german["entity"]["select"]["hints"]["name"],
+        SWITCH: german["entity"]["switch"]["export_guard_enabled"]["name"],
+        ROW: json.loads(
+            _read("dashboard/translations.json"))["de"]["next_more_load_mgmt"],
+        FIELD: german["options"]["step"]["settings_ev"][
+            "data"]["minimum_solar_power"],
+        SELECT: german["entity"]["select"]["pause_duration"]["name"],
     }
-    assert all(names[key] != english[key] for key in (PACING, "hints"))
+    assert all(names[key] != english[key] for key in ON)
 
     await async_check_going_away(hass)
     assert _issue(hass, FEATURES).translation_placeholders["uses"] == "\n".join(
@@ -365,9 +377,9 @@ def _button(action: str) -> dict:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("form", ["service", "action"])
 async def test_an_automation_calling_a_listed_action_raises_the_repair(hass, form):
-    hass.services.async_register(DOMAIN, "schedule_appliance", lambda call: None)
-    await _automation(hass, _call("schedule_appliance", form))
-    name = "solar_energy_management.schedule_appliance"
+    hass.services.async_register(DOMAIN, "old_action", lambda call: None)
+    await _automation(hass, _call("old_action", form))
+    name = "solar_energy_management.old_action"
 
     assert await async_check_going_away(hass) == {name: ["automation"]}
 
@@ -385,54 +397,54 @@ async def test_an_automation_calling_a_listed_action_raises_the_repair(hass, for
 
 @pytest.mark.asyncio
 async def test_a_script_calling_a_listed_action_raises_the_repair(hass):
-    hass.services.async_register(DOMAIN, "cancel_appliance_schedule", lambda call: None)
-    await _script(hass, _call("cancel_appliance_schedule"))
+    hass.services.async_register(DOMAIN, "old_action_two", lambda call: None)
+    await _script(hass, _call("old_action_two"))
 
     assert await async_check_going_away(hass) == {
-        "solar_energy_management.cancel_appliance_schedule": ["script"]}
+        "solar_energy_management.old_action_two": ["script"]}
     assert _issue(hass, ACTIONS).translation_placeholders["uses"] == (
-        "- solar_energy_management.cancel_appliance_schedule (script)")
+        "- solar_energy_management.old_action_two (script)")
 
 
 @pytest.mark.asyncio
 async def test_a_dashboard_button_calling_a_listed_action_raises_the_repair(hass):
-    await _dashboard(hass, "my-home", _button("backfill_forecast_ledger"))
+    await _dashboard(hass, "my-home", _button("old_backfill"))
 
     assert await async_check_going_away(hass) == {
-        "solar_energy_management.backfill_forecast_ledger": ["dashboard"]}
+        "solar_energy_management.old_backfill": ["dashboard"]}
     assert _issue(hass, ACTIONS).translation_placeholders["uses"] == (
-        "- solar_energy_management.backfill_forecast_ledger (dashboard)")
+        "- solar_energy_management.old_backfill (dashboard)")
 
 
 @pytest.mark.asyncio
 async def test_every_place_and_every_action_gets_one_line(hass):
-    for action in ("schedule_appliance", "sync_priorities_from_dashboard"):
+    for action in ("old_action", "old_sync"):
         hass.services.async_register(DOMAIN, action, lambda call: None)
-    await _automation(hass, _call("schedule_appliance"))
-    await _script(hass, {"service": "solar_energy_management.sync_priorities_from_dashboard"})
-    await _dashboard(hass, "my-home", _button("schedule_appliance"))
+    await _automation(hass, _call("old_action"))
+    await _script(hass, {"service": "solar_energy_management.old_sync"})
+    await _dashboard(hass, "my-home", _button("old_action"))
 
     await async_check_going_away(hass)
     assert _issue(hass, ACTIONS).translation_placeholders["uses"] == (
-        "- solar_energy_management.schedule_appliance (automation, dashboard)\n"
-        "- solar_energy_management.sync_priorities_from_dashboard (script)")
+        "- solar_energy_management.old_action (automation, dashboard)\n"
+        "- solar_energy_management.old_sync (script)")
 
 
 @pytest.mark.asyncio
 async def test_an_action_that_is_not_listed_raises_nothing(hass):
-    for action in ("export_session_history", "set_option", "schedule_appliance_now"):
+    for action in ("export_session_history", "set_option", "old_action_now"):
         hass.services.async_register(DOMAIN, action, lambda call: None)
     await _automation(hass, _call("export_session_history"))
     # a longer name that only starts like a listed one is another action
-    await _script(hass, _call("schedule_appliance_now"))
+    await _script(hass, _call("old_action_now"))
     await _dashboard(hass, "my-home", {"views": [{"cards": [
         {"type": "button", "tap_action": {
             "action": "perform-action",
             "perform_action": "solar_energy_management.set_option"}},
         # the bare word is not a call, and another integration's action is not ours
-        {"type": "markdown", "content": "schedule_appliance, cancel_appliance_schedule"},
+        {"type": "markdown", "content": "old_action, old_action_two"},
         {"type": "button", "tap_action": {
-            "action": "perform-action", "perform_action": "other.schedule_appliance"}},
+            "action": "perform-action", "perform_action": "other.old_action"}},
     ]}]})
 
     assert await async_check_going_away(hass) == {}
@@ -444,14 +456,14 @@ async def test_the_sem_dashboard_does_not_count_for_actions(hass):
     from custom_components.solar_energy_management.features.dashboard_generator import (
         NEXT_DASHBOARD_PATH,
     )
-    await _dashboard(hass, NEXT_DASHBOARD_PATH, _button("schedule_appliance"))
+    await _dashboard(hass, NEXT_DASHBOARD_PATH, _button("old_action"))
     assert await async_check_going_away(hass) == {}
     assert _issue(hass, ACTIONS) is None
 
 
 @pytest.mark.asyncio
 async def test_the_action_repair_is_cleared_when_the_call_is_gone(hass):
-    board = await _dashboard(hass, "my-home", _button("schedule_appliance"))
+    board = await _dashboard(hass, "my-home", _button("old_action"))
     await async_check_going_away(hass)
     assert _issue(hass, ACTIONS) is not None
 
@@ -465,34 +477,34 @@ async def test_the_action_repair_is_cleared_when_the_call_is_gone(hass):
 
 @pytest.mark.asyncio
 async def test_all_three_repairs_stand_at_once_and_clear_one_by_one(hass, caplog):
-    entry = _sem(hass, hints="weekly")
+    entry = _sem(hass, **{SELECT: "weekly"})
     sensor = _entity(hass)
     sensors_board = await _dashboard(hass, "mine", {"views": [{"cards": [
         {"type": "entities", "entities": [sensor]}]}]})
-    actions_board = await _dashboard(hass, "garage", _button("schedule_appliance"))
-    action = "solar_energy_management.schedule_appliance"
+    actions_board = await _dashboard(hass, "garage", _button("old_action"))
+    action = "solar_energy_management.old_action"
 
     with caplog.at_level(logging.DEBUG, logger=going_away.__name__):
         assert await async_check_going_away(hass) == {
-            sensor: ["dashboard"], "hints": ["on"], action: ["dashboard"]}
+            sensor: ["dashboard"], SELECT: ["on"], action: ["dashboard"]}
     assert [r.getMessage() for r in caplog.records
             if "going-away notice: sensors" in r.getMessage()] == [
         f"going-away notice: sensors 1 of 1 in use ({sensor}: dashboard), Repair raised; "
-        "features 1 of 4 on (hints), Repair raised; "
+        "features 1 of 4 on (old_select), Repair raised; "
         f"actions 1 of 4 called ({action}: dashboard), Repair raised"]
     assert {key for key in (SENSORS, FEATURES, ACTIONS) if _issue(hass, key)} == {
         SENSORS, FEATURES, ACTIONS}
     assert _issue(hass, SENSORS).translation_placeholders["uses"] == f"- {sensor} (dashboard)"
-    assert _issue(hass, FEATURES).translation_placeholders["uses"] == "- Hints"
+    assert _issue(hass, FEATURES).translation_placeholders["uses"] == "- Pause Charging For"
     assert _issue(hass, ACTIONS).translation_placeholders["uses"] == f"- {action} (dashboard)"
 
     await actions_board.async_save(_button("set_option"))
     assert await async_check_going_away(hass) == {
-        sensor: ["dashboard"], "hints": ["on"]}
+        sensor: ["dashboard"], SELECT: ["on"]}
     assert _issue(hass, ACTIONS) is None
     assert _issue(hass, SENSORS) is not None and _issue(hass, FEATURES) is not None
 
-    hass.config_entries.async_update_entry(entry, options={"hints": "off"})
+    hass.config_entries.async_update_entry(entry, options={SELECT: "off"})
     assert await async_check_going_away(hass) == {sensor: ["dashboard"]}
     assert _issue(hass, FEATURES) is None and _issue(hass, SENSORS) is not None
 
@@ -503,11 +515,11 @@ async def test_all_three_repairs_stand_at_once_and_clear_one_by_one(hass, caplog
 
 @pytest.mark.asyncio
 async def test_a_check_that_ends_after_unload_leaves_all_three_alone(hass, caplog):
-    _sem(hass, vpp_enabled=True)
-    await _dashboard(hass, "my-home", _button("schedule_appliance"))
+    _sem(hass, **{ROW: True})
+    await _dashboard(hass, "my-home", _button("old_action"))
     with caplog.at_level(logging.DEBUG, logger=going_away.__name__):
         found = await async_check_going_away(hass, active=lambda: False)
-    assert set(found) == {"vpp_enabled", "solar_energy_management.schedule_appliance"}
+    assert set(found) == {ROW, "solar_energy_management.old_action"}
     assert all(_issue(hass, key) is None for key in (SENSORS, FEATURES, ACTIONS))
     assert caplog.text.count("Repair left alone (SEM was unloaded)") == 3
 
@@ -524,15 +536,15 @@ async def test_a_switch_flipped_without_a_reload_arms_one_check(hass, monkeypatc
         await run.first_check()
         assert _issue(hass, FEATURES) is None
 
-        hass.config_entries.async_update_entry(entry, options={PACING: True})
+        hass.config_entries.async_update_entry(entry, options={SWITCH: True})
         await hass.async_block_till_done()
         assert run.checks == 1                                # armed, not run yet
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 2
         assert _issue(hass, FEATURES).translation_placeholders["uses"] == (
-            "- Battery charge pacing")
+            "- Export guard")
 
-        hass.config_entries.async_update_entry(entry, options={PACING: False})
+        hass.config_entries.async_update_entry(entry, options={SWITCH: False})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 3 and _issue(hass, FEATURES) is None
     finally:
@@ -542,7 +554,7 @@ async def test_a_switch_flipped_without_a_reload_arms_one_check(hass, monkeypatc
 @pytest.mark.asyncio
 async def test_another_setting_stored_arms_nothing(hass, monkeypatch):
     """SEM stores sliders, modes and learned values in the same entry."""
-    entry = _sem(hass, hints="all")
+    entry = _sem(hass, **{SELECT: "all"})
     run = _Scheduled(hass, monkeypatch, entry)
     try:
         await run.first_check()
@@ -550,10 +562,10 @@ async def test_another_setting_stored_arms_nothing(hass, monkeypatch):
 
         for target in (12, 14, 16):
             hass.config_entries.async_update_entry(
-                entry, options={"hints": "all", "daily_ev_target": target})
+                entry, options={SELECT: "all", "daily_ev_target": target})
         hass.config_entries.async_update_entry(entry, title="My SEM")
         # one "on" option for another: still on, nothing new to say
-        hass.config_entries.async_update_entry(entry, options={"hints": "weekly"})
+        hass.config_entries.async_update_entry(entry, options={SELECT: "weekly"})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 1 and _issue(hass, FEATURES) is not None
     finally:
@@ -566,7 +578,7 @@ async def test_a_burst_of_flips_gives_one_check_and_none_before_the_first(
     entry = _sem(hass)
     run = _Scheduled(hass, monkeypatch, entry)
     try:
-        hass.config_entries.async_update_entry(entry, options={PACING: True})
+        hass.config_entries.async_update_entry(entry, options={SWITCH: True})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 0 and _issue(hass, FEATURES) is None   # too early
 
@@ -574,26 +586,26 @@ async def test_a_burst_of_flips_gives_one_check_and_none_before_the_first(
         assert _issue(hass, FEATURES) is not None
 
         hass.config_entries.async_update_entry(
-            entry, options={PACING: True, "hints": "all"})
+            entry, options={SWITCH: True, SELECT: "all"})
         hass.config_entries.async_update_entry(
-            entry, options={PACING: False, "hints": "all"})
+            entry, options={SWITCH: False, SELECT: "all"})
         hass.config_entries.async_update_entry(
-            entry, options={PACING: False, "hints": "all", "vpp_enabled": True})
+            entry, options={SWITCH: False, SELECT: "all", ROW: True})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 2
         assert _issue(hass, FEATURES).translation_placeholders["uses"] == (
-            "- VPP dispatch\n- Hints")
+            "- load management\n- Pause Charging For")
     finally:
         run.unload()
 
 
 @pytest.mark.asyncio
 async def test_unload_deletes_all_three_repairs_and_stops_listening(hass, monkeypatch):
-    entry = _sem(hass, curtailment_probe_enabled=True)
+    entry = _sem(hass, **{FIELD: True})
     sensor = _entity(hass)
     await _dashboard(hass, "my-home", {"views": [{"cards": [
         {"type": "entities", "entities": [sensor]},
-        *_button("cancel_appliance_schedule")["views"][0]["cards"]]}]})
+        *_button("old_action_two")["views"][0]["cards"]]}]})
     run = _Scheduled(hass, monkeypatch, entry)
     try:
         await run.first_check()
@@ -603,7 +615,7 @@ async def test_unload_deletes_all_three_repairs_and_stops_listening(hass, monkey
         assert all(_issue(hass, key) is None for key in (SENSORS, FEATURES, ACTIONS))
 
         hass.config_entries.async_update_entry(
-            entry, options={"curtailment_probe_enabled": False})
+            entry, options={FIELD: False})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 1                               # nobody listens now
     finally:
@@ -667,8 +679,8 @@ def test_the_docs_say_what_to_do_for_each_and_name_no_action():
     text = _read("docs/TROUBLESHOOTING.md")
     feature = text.split("### A feature you use will be removed", 1)[1].split("\n### ", 1)[0]
     action = text.split("### An action you use will be removed", 1)[1].split("\n## ", 1)[0]
-    for name in ("Battery charge pacing", "VPP dispatch", "Curtailment probe", "Hints"):
-        assert f"**{name}**" in feature, name
+    for item in _real(KIND_FEATURE):
+        assert f"**{item.name.split(' (')[0]}**" in feature, item.key
     assert "GitHub" in feature and "GitHub" in action
     assert "deprecat" not in (feature + action).lower()
     for key in (FEATURES, ACTIONS):

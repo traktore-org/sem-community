@@ -41,10 +41,8 @@ class BatteryCycleMixin:
 
         A mode write, not a command — the same as picking Auto by hand, so the
         cycle that follows decides as Auto and stops the forced op SEM
-        started (#1066). It reads the user's mode, before the VPP override is
-        laid over it: a grid event's force charge is the event's, and never
-        moves the select. The store written is the one ``_per_battery_config``
-        reads, so the control on screen shows it.
+        started (#1066). It reads the user's mode. The store written is the
+        one ``_per_battery_config`` reads, so the control on screen shows it.
 
         One control, one job: with a per-battery select each battery ends its
         own mode; the one shared select ends only when EVERY battery it drives
@@ -883,8 +881,7 @@ class BatteryCycleMixin:
                 pass
             _forced = ((False, False) if self._observer_mode
                        else forced_ops(adapter))
-            _battery_cfg = self._vpp_apply_battery_override(
-                self._per_battery_config(batt_idx, _bat_count))
+            _battery_cfg = self._per_battery_config(batt_idx, _bat_count)
             try:
                 from . import plan_override as _po
                 _battery_cfg = _po.apply_to_battery_config(

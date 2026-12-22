@@ -1434,9 +1434,6 @@
       "vehicle_soc": {
         "name": "车辆电量 (SOC)"
       },
-      "vpp_event": {
-        "name": "VPP 事件"
-      },
       "yearly_battery_charge_energy": {
         "name": "今年蓄电池充电量"
       },

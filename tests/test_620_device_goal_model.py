@@ -604,19 +604,6 @@ class TestBatteryTierContext625:
 
 
 class TestPhase2Extractions625:
-    def test_effective_peak_state_passthrough(self):
-        from custom_components.solar_energy_management.coordinator.surplus_controller import (
-            effective_peak_state)
-        assert effective_peak_state("whatever", False) == "whatever"
-        assert effective_peak_state(None, False) is None
-
-    def test_effective_peak_state_vpp_escalates(self):
-        from custom_components.solar_energy_management.coordinator.surplus_controller import (
-            effective_peak_state)
-        from custom_components.solar_energy_management.const import LoadManagementState
-        assert effective_peak_state(None, True) is LoadManagementState.EMERGENCY
-        assert effective_peak_state(LoadManagementState.NORMAL, True) is LoadManagementState.EMERGENCY
-
     def test_registry_sync_never_raises(self):
         from custom_components.solar_energy_management.features.device_registry import (
             UnifiedDeviceRegistry)

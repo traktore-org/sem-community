@@ -713,7 +713,6 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/curtailment.py` | The curtailment probe for export-limited systems (#743) |
 | `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
 | `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |
-| `coordinator/vpp_dispatch.py` | Grid and VPP event dispatch (#580) |
 | `coordinator/surplus_availability.py` | The surplus signal for user automations (#559) |
 
 ### Chargers: owner, per-charger state, act, adapters
@@ -1179,7 +1178,7 @@ have: one order of precedence and one record of what SEM changed.
   and its precedence `klass` (`coordinator/charger_owner.py`,
   `CommandClass`). The phase guard's yield override keys on the source,
   not on a reason text.
-- **One chain.** `charger_owner.resolve` runs decide → VPP pause → plan
+- **One chain.** `charger_owner.resolve` runs decide → plan
   override → stability/yield → phase guard → phase sequencer in that order
   and keeps a trail of which step changed the decision.
 - **Ledger.** `send` records every write that reaches hardware with the
@@ -1195,9 +1194,9 @@ have: one order of precedence and one record of what SEM changed.
   the owner or is declared. `tests/test_charger_owner_s13_bypass_lint.py`
   requires every `resolve` step to name an owner `SRC_*` source and a
   `CommandClass`, lets nothing that can strengthen a charge run after the
-  safety gate, and keeps relabelling inside the owner. (#1462) The five
+  safety gate, and keeps relabelling inside the owner. (#1462) The four
   steps that stamp a decision outside the owner (phase guard, peak
-  emergency, VPP pause, plan skip, actuate's guard stop) name it with the
+  emergency, plan skip, actuate's guard stop) name it with the
   owner's `SRC_*` and `CommandClass`; a bare string or number fails the
   lint. There is one charger pipeline: a single charger runs the fleet loop. The load manager
   refuses any write to an entity or service a charger owns (S7).
@@ -1211,7 +1210,7 @@ have: one order of precedence and one record of what SEM changed.
 
 | Class | Name | Examples | Wins over |
 |---|---|---|---|
-| 1 | Safety | phase guard stop, peak emergency, VPP grid event | all; passes a yield, leaves an undo |
+| 1 | Safety | phase guard stop, peak emergency | all; passes a yield, leaves an undo |
 | 2 | Hard limit | peak-slot clamp, max-SOC ceiling, phase-sequencer hold | 3–7 |
 | 3 | User | mode Off, pause, Skip tonight, Now (Charge now) | 4–7 |
 | 4 | External | another party steers ("SEM yields") | 5–7 |

@@ -142,9 +142,6 @@ _FEATURES: Tuple[GoingAway, ...] = (
     GoingAway("switch", "battery_charge_pacing_enabled", GONE_IN, KIND_FEATURE,
               name="Battery charge pacing",
               label="entity.switch.battery_charge_pacing_enabled.name"),
-    # grid events from an aggregator; switched on in the SEM dashboard
-    GoingAway("option", "vpp_enabled", GONE_IN, KIND_FEATURE,
-              name="VPP dispatch", label="dashboard.config_vpp_enabled"),
     # starts the car to show solar an export limit hides; in the options flow
     GoingAway("option", "curtailment_probe_enabled", GONE_IN, KIND_FEATURE,
               name="Curtailment probe (harvest limited solar)",

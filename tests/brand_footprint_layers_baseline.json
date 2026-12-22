@@ -50,7 +50,6 @@
     "coordinator/today_plan.py": 3,
     "coordinator/types.py": 1,
     "coordinator/units.py": 1,
-    "coordinator/vpp_dispatch.py": 1,
     "coordinator/wpa_replay.py": 1,
     "devices/base.py": 70,
     "devices/heat_pump_controller.py": 5,

@@ -460,7 +460,7 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         the running coordinator flag. Every config-entry RELOAD built a fresh
         coordinator from ``config.get("observer_mode", False)`` — and until
         the switch platform re-attached (minutes on a busy start), a
-        supposedly hands-off install ran FULLY ARMED; a VPP test in that
+        supposedly hands-off install ran FULLY ARMED; a test in that
         window force-discharged the real battery. Same no-reload write path
         as set_option's tunable branch: arm the skip mirror, update the
         running config in place, then write the entry options.

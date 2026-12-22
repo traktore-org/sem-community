@@ -330,9 +330,6 @@ class ChargerCycleMixin:
             hardware_max_a=self._primary_hardware_max_a(_primary_cfg),
         )
         _primary_decision = _decide(_primary_view)
-        from .vpp_dispatch import vpp_pause_override as _vpp_pause
-        _primary_decision = _vpp_pause(
-            _primary_decision, getattr(self, "_vpp_ev_override", None) == "pause")
         strategy = _primary_decision.intent.value
         reason = _primary_decision.reason
 

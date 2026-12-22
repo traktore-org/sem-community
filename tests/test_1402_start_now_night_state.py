@@ -336,14 +336,6 @@ class TestTheGate:
         assert not coord._night_gate_skips(
             "z", _charger("z", mode="solar_plus_cheap"), dt_util.now())
 
-    def test_a_vpp_boost_does_not_hide_start_now(self):
-        """A grid boost turns the coordinator's mode into always_max; the
-        gate still sees the user's Solar-only mode and the override."""
-        coord = self._coord(self._forced("s"))
-        coord._vpp_ev_override = "boost"
-        cfg = _charger("s", mode="solar_only", daily_ev_target=0)
-        assert not coord._night_gate_skips("s", cfg, dt_util.now())
-
     def test_a_bad_override_store_leaves_it_out(self):
         coord = self._coord({"s": "not an override"})
         cfg = _charger("s", mode="solar_only", daily_ev_target=0)

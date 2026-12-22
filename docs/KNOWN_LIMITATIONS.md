@@ -44,6 +44,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | The battery can give the car energy that the grid then refills, for a few seconds while it ramps. | Normal. The daily total stays small. |
 | Export guard refuses a fixed feed-in tariff. It works only with a dynamic feed-in price. | Pick the dynamic feed-in entity. |
 | Export guard needs a control. Deye uses its System Work Mode select. Other brands need a writable export-limit `number`. | Enable the control. A brand with neither is refused with a reason. |
+| SEM does not follow grid events from an aggregator (VPP). That feature was removed in 2.5. | A Home Assistant automation can do it: set the battery mode and the charge mode when an event starts and ends. |
 | Battery export arbitrage is off by default. It sells stored energy, which some contracts forbid. | Check your contract first. See [BATTERY_EXPORT_ARBITRAGE.md](BATTERY_EXPORT_ARBITRAGE.md). |
 | With arbitrage off, `sensor.sem_flow_battery_to_grid_power` must stay at 0 W. | If it is not 0 W, check the battery mode. |
 | Charge pacing writes one charge-power limit entity. A second inverter is not paced. | Pace the inverter that owns the entity. |

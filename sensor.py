@@ -1833,14 +1833,6 @@ SENSOR_TYPES = [
     ),
 
     # ============================================================================
-    # VPP GRID-EVENT DISPATCH (#580)
-    # ============================================================================
-    SensorEntityDescription(
-        key="vpp_event",
-        icon="mdi:transmission-tower",
-    ),
-
-    # ============================================================================
     # NIGHT WINDOW
     # ============================================================================
     SensorEntityDescription(
@@ -2978,9 +2970,6 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
         # (#657) ``top_5_peaks`` / ``top_5_peaks_formatted`` were dropped —
         # they were built from a coordinator key no producer ever wrote, so
         # neither attribute ever reached a state to be recorded.
-        # #580 — VPP event history (UI/accounting helper, no charting value)
-        "events",
-        "last_event",
         # (#699) atomic balance snapshot for the cards — every value is
         # already recorded via its own sensor; recording the bundle again
         # would double the write volume for zero charting value.
@@ -3842,18 +3831,6 @@ class SEMSolarSensor(CoordinatorEntity, RestoreSensor):
                 and (k.endswith("_control_valid")
                      or k.endswith("_control_reason"))
             }
-        elif self.entity_description.key == "vpp_event":
-            # #580 — per-event accounting for payment reconciliation.
-            d = self.coordinator.data
-            attrs.update({
-                "direction": d.get("vpp_event_direction"),
-                "started": d.get("vpp_event_started"),
-                "delivered_kwh_so_far": d.get("vpp_event_delivered_kwh"),
-                "observer": d.get("vpp_event_observer"),
-                "reason": d.get("vpp_event_reason"),
-                "last_event": d.get("vpp_last_event"),
-                "events": d.get("vpp_events") or [],
-            })
         elif self.entity_description.key == "charging_strategy":
             attrs.update({
                 "reason": self.coordinator.data.get("charging_strategy_reason"),

@@ -289,14 +289,6 @@ def test_a_peak_cover_stops_at_the_reserve_on_screen():
     assert reserve_stops_peak_cover(_view(15.0, {"battery_reserve_soc": 0})) is None
 
 
-def test_a_vpp_event_keeps_the_reserve_on_screen():
-    stub = SimpleNamespace(_vpp_battery_override={
-        "battery_mode": "force_discharge", "battery_reserve_soc": 10.0})
-    merged = SEMCoordinator._vpp_apply_battery_override(stub, {"battery_mode": "auto"})
-    assert merged["battery_reserve_soc"] == 20.0
-    merged = SEMCoordinator._vpp_apply_battery_override(
-        stub, {"battery_mode": "auto", "battery_reserve_soc": 0})
-    assert merged["battery_reserve_soc"] == 10.0
 
 
 # ── Wiring: one capture, before any platform builds an entity ──────────────
