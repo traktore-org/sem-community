@@ -973,6 +973,74 @@ async def test_a_found_counter_must_sit_on_that_device(energy, hass):
         ("device", es.READY, f"device:{BOX_KWH}", "found")]
 
 
+async def test_a_found_counter_must_be_the_devices_one_total(energy, hass):
+    """(#1535 review) A disabled counter, a session counter and one of two
+    totals are no "found" counter: the row asks for a counter to be made."""
+    picks = {"ev_charging_power_sensor": BOX_W}
+    _power(hass, BOX_W)
+    helper = [("device", es.NEEDS_COUNTER, f"device:{BOX_W}", "set")]
+    found = [("device", es.READY, f"device:{BOX_KWH}", "found")]
+    registry = er.async_get(hass)
+
+    async def answer(device_id, **more):
+        ref = _device_box(device_id, picks)
+        ref["found"].update(more)
+        gaps = await es.async_energy_setup_gaps(
+            hass, _entry({"ev_charger_refs": [ref]}))
+        return [(g.kind, g.status, g.id, g.source) for g in gaps]
+
+    device_id = _on_device(hass, BOX_KWH)
+    _counter(hass, BOX_KWH)
+    assert await answer(device_id) == found
+
+    # disabled: Home Assistant gets no data from it
+    registry.async_update_entity(
+        BOX_KWH, disabled_by=er.RegistryEntryDisabler.USER)
+    assert await answer(device_id) == helper
+    registry.async_update_entity(BOX_KWH, disabled_by=None)
+    assert await answer(device_id) == found
+
+    # the same sensor is what SEM reads as one session: not the total
+    assert await answer(device_id, ev_session_energy_sensor=BOX_KWH) == helper
+
+    # a state class that is no counter
+    hass.states.async_set(BOX_KWH, "120.5", {
+        "unit_of_measurement": "kWh", "device_class": "energy",
+        "state_class": "measurement"})
+    assert await answer(device_id) == helper
+    _counter(hass, BOX_KWH)
+
+    def beside(object_id):
+        made = registry.async_get_or_create(
+            "sensor", "test", f"box_{object_id}", device_id=device_id,
+            suggested_object_id=object_id)
+        _counter(hass, made.entity_id)
+        return made.entity_id
+
+    # a session counter beside it does not count as a second total
+    assert beside("box_session_energy") == "sensor.box_session_energy"
+    assert await answer(device_id) == found
+    # a second total on the device: SEM cannot say which, so none
+    second = beside("box_meter_reading")
+    assert await answer(device_id) == helper
+    # ... unless that one is disabled
+    registry.async_update_entity(second, disabled_by=er.RegistryEntryDisabler.USER)
+    assert await answer(device_id) == found
+
+
+async def test_a_found_counter_that_says_session_is_not_offered(energy, hass):
+    session = "sensor.box_session_energy"
+    device_id = _on_device(hass, session)
+    _counter(hass, session)
+    _power(hass, BOX_W)
+    ref = _device_box(device_id, {"ev_charging_power_sensor": BOX_W})
+    ref["found"]["ev_total_energy_sensor"] = session
+    gaps = await es.async_energy_setup_gaps(
+        hass, _entry({"ev_charger_refs": [ref]}))
+    assert [(g.status, g.id, g.source) for g in gaps] == [
+        (es.NEEDS_COUNTER, f"device:{BOX_W}", "set")]
+
+
 async def test_a_counter_the_user_set_wins_over_the_found_one(energy, hass):
     device_id = _on_device(hass, BOX_KWH)
     _counter(hass, BOX_KWH)

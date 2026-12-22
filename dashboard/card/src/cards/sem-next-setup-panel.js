@@ -20,7 +20,7 @@ import { sourceCheckRows, fmtWatts } from '../util/source-check.js';
 import {
     chargerAddPlan, detectRowLabelKey, nearMissAction, proposalWrite, watchOnlyHelpKey, writeIsSaved,
 } from '../util/detect-rows.js';
-import { ENERGY_ACTION, energyModel, errorText } from '../util/energy-setup.js';
+import { ENERGY_ACTION, actionMissing, energyModel, errorText } from '../util/energy-setup.js';
 
 const DOMAIN = 'solar_energy_management';
 const REPORT = 'sensor.sem_diag_charger_control';
@@ -319,6 +319,8 @@ class SEMNextSetupPanel extends SEMNextBase {
      */
     async _energyCheck() {
         if (!this._hass) return;
+        // (#1535) an older backend has no such action: the block is not drawn
+        if (actionMissing(this._hass, DOMAIN)) { this._energy = { gaps: [], absent: true }; return; }
         try {
             const resp = await this._call(DOMAIN, ENERGY_ACTION, this._energyData({ action: 'check' }), undefined, false, true);
             const gaps = resp?.response?.gaps;
@@ -326,6 +328,7 @@ class SEMNextSetupPanel extends SEMNextBase {
             if (!Array.isArray(gaps)) throw new Error(this._t('why_load_error'));
             this._energy = { gaps };
         } catch (err) {
+            if (actionMissing(this._hass, DOMAIN, err)) { this._energy = { gaps: [], absent: true }; return; }
             // the check is an admin's too: anyone else gets one line, no error
             this._energy = this._isAdmin() ? { gaps: [], failed: await errorText(this._hass, err, this._t('why_load_error')) } : { gaps: [], refused: true };
         }
@@ -358,6 +361,7 @@ class SEMNextSetupPanel extends SEMNextBase {
         // asked once, when the check is drawn first; a state update asks nothing
         if (!this._energyAsked) { this._energyAsked = true; this._energyCheck(); }
         const e = this._energy;
+        if (e && e.absent) return nothing;
         const m = energyModel(e ? e.gaps : [], this._isAdmin(), (v) => this._fmt(v, 1));
         const row = (r) => this._row(r.status === 'not_possible' ? 'mdi:minus-circle-outline' : 'mdi:circle-outline', this._say(r.text),
             m.addable.includes(r) ? this._btn(t('next_add_btn'), () => this._askAdd([r]), { small: true, disabled: this._energyBusy, title: '' }) : '',

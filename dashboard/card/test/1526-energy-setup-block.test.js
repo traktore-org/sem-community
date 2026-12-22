@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { S, text } from './card-harness.js';
-import { sensorsOf, gapRow, energyModel, errorText } from '../src/util/energy-setup.js';
+import { sensorsOf, gapRow, energyModel, errorText, actionMissing } from '../src/util/energy-setup.js';
 
 const EN = JSON.parse(readFileSync(new URL('../../translations.json', import.meta.url), 'utf8')).en;
 globalThis.semLocalize = (key) => EN[key] ?? key;
@@ -293,4 +293,34 @@ test('the confirm dialog escapes what it lists', async () => {
     buttons(el._energyBlock())[0].click();
     assert.match(el.__dlg[0].html, /<li>&lt;b&gt;Box&lt;\/b&gt;: sensor\.box_kwh/);
     assert.doesNotMatch(el.__dlg[0].html, /<b>Box/);
+});
+
+// ── (#1535) an older backend: no such action, no block ──
+
+test('the action is missing when Home Assistant lists SEM without it, or answers "not found"', () => {
+    const D = 'solar_energy_management';
+    assert.equal(actionMissing({ services: { [D]: { set_option: {} } } }, D), true);
+    assert.equal(actionMissing({ services: { [D]: { energy_setup: {} } } }, D), false);
+    assert.equal(actionMissing({ services: {} }, D), false);      // not listed yet: ask
+    assert.equal(actionMissing({}, D), false);
+    assert.equal(actionMissing({}, D, { code: 'not_found', message: 'Service not found.' }), true);
+    assert.equal(actionMissing({}, D, { translation_key: 'service_not_found' }), true);
+    assert.equal(actionMissing({}, D, new Error('boom')), false);
+});
+
+test('an answer "not found" draws no block: no title, no error, also for an admin', async () => {
+    const { el } = await drawn([], { checkError: { code: 'not_found', message: 'Service solar_energy_management.energy_setup not found.' } });
+    const out = text(el._energyBlock());
+    assert.equal(out, '');
+    assert.doesNotMatch(text(el.render()), /Energy dashboard|not found|role="alert"/);
+});
+
+test('a backend that lists no such action is not asked, and no block is drawn', async () => {
+    const p = makePanel([]);
+    p.el.hass = { ...p.el.hass, services: { solar_energy_management: { get_config: {}, set_option: {} } } };
+    await tick();
+    p.el.render();
+    await tick();
+    assert.equal(text(p.el._energyBlock()), '');
+    assert.equal(p.energy().length, 0);
 });

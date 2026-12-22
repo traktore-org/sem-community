@@ -72,9 +72,8 @@ def test_assist_gets_explain_tools_and_setup_tool_but_no_write_tools(hass):
     _load(hass, _coordinator(hass))
     result = sem_llm.async_get_tools(hass, _ctx(), LLM_API_ASSIST)
     expected = {sem_llm.TOOL_PREFIX + c.intent_type for c in EXPLAIN_HANDLERS} | {sem_llm.TOOL_SETUP_STATUS, sem_llm.TOOL_DRAFT_ISSUE}
-    # (#1535) the four setup tools that only read
-    expected |= {sem_llm.TOOL_SETUP_CHECKLIST, sem_llm.TOOL_READINGS,
-                 sem_llm.TOOL_SENSOR_CANDIDATES, sem_llm.TOOL_ENERGY_SETUP_CHECK}
+    # (#1535) this call has no user: the setup tools are offered to a known
+    # user only, and answer an admin only (test_1535_ai_setup_tools.py)
     assert _names(result.tools) == expected
     assert result.prompt and len(result.prompt.split()) <= 80
 

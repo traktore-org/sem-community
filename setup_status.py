@@ -28,6 +28,19 @@ _NOT_HARDWARE = frozenset({DOMAIN, "template", "utility_meter", "derivative",
                            "integration", "group", "min_max"})
 
 
+#: (#1535) the longest name or reason a tool hands to an assistant
+TEXT_LIMIT = 80
+
+
+def plain_text(value: Any, limit: int = TEXT_LIMIT) -> str:
+    """(#1535) A text a user or an integration wrote, as an assistant gets
+    it: one line, at most ``limit`` characters. Every name, title and reason
+    a tool hands to an assistant goes through here, so a long or many-line
+    name cannot pass as an instruction."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def open_issues(hass: HomeAssistant) -> list[ir.IssueEntry]:
     reg = ir.async_get(hass)
     return [i for i in reg.issues.values()
@@ -259,14 +272,16 @@ def describe_checklist(checklist: dict[str, Any]) -> list[dict[str, Any]]:
         state = "done" if done else "open"
         if key == "charger" and not done and item.get("detected"):
             state = "found"
-        fill = {**item, "brands": ", ".join(
-            str(b) for b in item.get("brands") or []) or "-"}
+        fill = {**item, "brands": plain_text(", ".join(
+            str(b) for b in item.get("brands") or []) or "-")}
+        if item.get("detected"):
+            fill["detected"] = plain_text(item["detected"])
         row: dict[str, Any] = {
             "key": key, "done": done,
             "what": _fill(texts.get(state) or key, fill)}
         if not done and texts.get("next_step"):
             row["next_step"] = texts["next_step"]
             if key == "forecast" and item.get("recommended"):
-                row["next_step"] += f" SEM suggests {item['recommended']}."
+                row["next_step"] += f" SEM suggests {plain_text(item['recommended'], 40)}."
         out.append(row)
     return out
