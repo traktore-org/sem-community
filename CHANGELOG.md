@@ -14,14 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - ✨ **An AI assistant can walk you through SEM's setup** (#1535). It shows each open step and changes a setting only after your yes.
-
 - ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
-
+- ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.
 - ⚠️ **Battery charge pacing is removed** (#1529). It was off by default. A charge limit it set is put back.
-
 - ⚠️ **VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default. A Home Assistant automation can follow grid events.
-
 - ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
+
+# [2.4.0-beta.15] — 22.12.2026
 
 - ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.
 
@@ -30,8 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **The day plan now counts all the sun that is left** (#1533). After the morning it expected about half of it.
 
 - 📣 **SEM tells you one release ahead when a sensor you use will go** (#1522). A Repair names it and where it is used.
-- ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.
-- 📣 **SEM also tells you ahead when a feature or an action you use will go** (#1529). One Repair for each names them.
 - 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
 - 🧹 **370 dashboard texts that no screen used are gone** (#1522). The language files are smaller.
 
