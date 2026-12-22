@@ -812,18 +812,19 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # v17 (#758): write ``energy_plan_actuation`` down explicitly on upgrade
     #     and announce it once. The v1.8 plan drives hardware; the default
     #     is on, and a default nobody was told about is not consent.
-    # v19 (#1528): three settings saved under an old name move to the one
-    #     name SEM reads (``battery_cycle_cost_per_kwh``,
-    #     ``enable_keba_notifications``, ``min_solar_power``).
-    VERSION = 19
-    # v19.2 (#876, was 18.2): fill the Energy-Dashboard COUNTER keys into entries that
+    VERSION = 18
+    # v18.2 (#876): fill the Energy-Dashboard COUNTER keys into entries that
     #     predate the config-flow merge at ``_async_step_energy_source``.
     #     A minor bump, because it only ADDS keys — but it has to be declared
-    #     here or HA never calls async_migrate_entry at all: an entry at 19.1
+    #     here or HA never calls async_migrate_entry at all: an entry at 18.1
     #     already matches a handler that declares no MINOR_VERSION, so the
     #     migration would sit in the file and never run. PROD sat at 18.1 for
     #     nine months with the backfill dead behind one missing key.
-    MINOR_VERSION = 2
+    # v18.3 (#1528): three settings saved under an old name move to the one
+    #     name SEM reads (``battery_cycle_cost_per_kwh``,
+    #     ``enable_keba_notifications``, ``min_solar_power``). A minor bump,
+    #     so an older SEM still loads the entry; it reads the new names first.
+    MINOR_VERSION = 3
 
     @staticmethod
     @callback

@@ -1909,34 +1909,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
             )
             return False
 
-    # (#1528) Read before the next step moves the version: an entry that
-    # already has its counter keys (18.2) is not asked for them again.
-    _counters_done = entry.version == 18 and entry.minor_version >= 2
-
-    if entry.version < 19:
-        # (#1528) Three settings were read under two names each. The old
-        # names are moved to the one name SEM reads, with the value the
-        # reader used, so no home runs on a different number afterwards.
-        try:
-            new_data, new_options, moved = _move_renamed_options(
-                accumulated_data, accumulated_options)
-            hass.config_entries.async_update_entry(
-                entry, data=new_data, options=new_options,
-                version=19, minor_version=2 if _counters_done else 1,
-            )
-            accumulated_data, accumulated_options = new_data, new_options
-            if moved:
-                _LOGGER.info(
-                    "#1528: moved %d setting(s) saved under an old name to "
-                    "the name SEM reads (%s)", len(moved), ", ".join(moved))
-        except Exception as e:
-            _LOGGER.error(
-                "Migration from v%s to v19 failed — keeping original "
-                "config: %s", entry.version, e,
-            )
-            return False
-
-    if entry.version == 19 and entry.minor_version < 2:
+    if entry.version == 18 and entry.minor_version < 2:
         # (#876) The Energy-Dashboard COUNTER keys are written by the config
         # flow when an entry is CREATED and by nothing else, so an entry that
         # predates that merge never acquires them — and no migration between
@@ -1972,7 +1945,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
                     new_data.update(filled)
             hass.config_entries.async_update_entry(
                 entry, data=new_data, options=accumulated_options,
-                version=19, minor_version=2,
+                version=18, minor_version=2,
             )
             accumulated_data = new_data
             if filled:
@@ -1985,7 +1958,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
         except Exception as e:  # noqa: BLE001
             # Deliberately NOT a failed migration, and deliberately NOT
             # bumped: the Energy Dashboard may simply not be readable this
-            # early. Leaving the entry at 19.1 means HA calls us again next
+            # early. Leaving the entry at 18.1 means HA calls us again next
             # restart, which is the retry. Setup proceeds either way — an
             # install must never fail to load over a key it has lived
             # without for months.
@@ -1993,6 +1966,42 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
                 "#876: could not read the Energy Dashboard to fill the "
                 "counter keys (will retry on next restart): %s", e,
             )
+
+    if entry.version == 18 and entry.minor_version < 3:
+        # (#1528) Three settings were read under two names each. The old
+        # names are moved to the one name SEM reads, with the value the
+        # reader used, so no home runs on a different number afterwards.
+        #
+        # A MINOR step, so a home can go back: Home Assistant refuses an
+        # entry whose major version is newer than the code, and loads one
+        # whose minor is. The older readers took the new name first, so
+        # they find every moved value.
+        #
+        # An entry still at 18.1 (its counter keys could not be read above)
+        # keeps that number: the names are moved now, and the next start
+        # asks for the counters again and then lands on 18.3. The move
+        # changes nothing the second time.
+        try:
+            new_data, new_options, moved = _move_renamed_options(
+                accumulated_data, accumulated_options)
+            counters_done = entry.minor_version >= 2
+            if moved or counters_done:
+                hass.config_entries.async_update_entry(
+                    entry, data=new_data, options=new_options,
+                    **({"version": 18, "minor_version": 3}
+                       if counters_done else {}),
+                )
+            accumulated_data, accumulated_options = new_data, new_options
+            if moved:
+                _LOGGER.info(
+                    "#1528: moved %d setting(s) saved under an old name to "
+                    "the name SEM reads (%s)", len(moved), ", ".join(moved))
+        except Exception as e:
+            _LOGGER.error(
+                "Migration from v%s.%s to v18.3 failed — keeping original "
+                "config: %s", entry.version, entry.minor_version, e,
+            )
+            return False
 
     _LOGGER.info("Migration to version %s.%s done", entry.version, entry.minor_version)
     return True

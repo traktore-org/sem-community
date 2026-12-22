@@ -200,11 +200,10 @@ class TestUpgradeConsent:
         entry.options = {}
 
         assert await async_migrate_entry(hass, entry) is True
-        # 19, not 17: the planner rename (#638) and the old option names
-        # (#1528) each appended a migration step, and the chain reports its
-        # terminal version. The consent contract being pinned here — option
-        # recorded, user told — is unchanged.
-        assert updated.get("version") == 19
+        # 18, not 17: the planner rename (#638) appended a migration step,
+        # and the chain reports its terminal version. The consent contract
+        # being pinned here — option recorded, user told — is unchanged.
+        assert updated.get("version") == 18
         assert updated["options"]["energy_plan_actuation"] is True
 
         titles = [

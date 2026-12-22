@@ -356,7 +356,7 @@ class NotificationManager:
 
     def _charger_notifications_on(self):
         """(#1528) THE read of the charger-notification switch. One name;
-        an old saved name is moved to it by the v19 entry migration."""
+        an old saved name is moved to it by the 18.3 entry migration."""
         return self.config.get("enable_charger_notifications", True)
 
     def _display_services(self) -> list:

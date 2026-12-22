@@ -4,7 +4,7 @@ What this pins:
 
 * A setting that nothing reads is gone from the pages (``initial_current``),
   and a saved config that still holds it loads and keeps it.
-* Three settings were read under two names. The v19 entry migration moves a
+* Three settings were read under two names. The 18.3 entry migration moves a
   saved old name to the one name SEM reads, with the value the reader used.
 * The stop delay has one default (180 s), also on its number entity.
 * The night a rebuilt battery record covers is a constant, not a config read.
@@ -116,7 +116,12 @@ def test_a_saved_value_runs_the_same_after_the_move(data, options):
     after = {**new_data, **new_options}
     for old_reader, new_reader in READERS:
         assert new_reader(after) == old_reader(before)
+        # going back: an older SEM (the old reader) finds the same value
+        # in the moved entry, because it took the new name first
+        assert old_reader(after) == old_reader(before)
     assert not set(OLD_NAMES) & set(after)
+    # a second run changes nothing
+    assert _move_renamed_options(new_data, new_options) == (new_data, new_options, [])
     # the input is not changed in place
     assert before == {**data, **options}
 
@@ -174,47 +179,111 @@ OLD_FORMAT = {"enable_keba_notifications": False, "min_solar_power": 800.0,
               "ev_chargers": [{"id": "c1", "initial_current": 14}]}
 
 
+def _effective(entry):
+    cfg = {**entry.data, **entry.options}
+    return [old_reader(cfg) for old_reader, _new in READERS]
+
+
+def _patched_reader(reader):
+    return patch("custom_components.solar_energy_management.ha_energy_reader."
+                 "read_energy_dashboard_config", reader)
+
+
+def test_the_move_is_a_minor_step():
+    # Home Assistant refuses an entry with a newer MAJOR version and loads
+    # one with a newer minor (config_entries.ConfigEntry.async_migrate), so
+    # a home that goes back to an older SEM keeps a working entry.
+    assert (SolarEnergyManagementConfigFlow.VERSION,
+            SolarEnergyManagementConfigFlow.MINOR_VERSION) == (18, 3)
+
+
 @pytest.mark.asyncio
-async def test_an_entry_with_its_counters_moves_to_19_2_without_asking_again():
+async def test_an_entry_at_18_2_with_old_names_moves_to_18_3():
     entry = _entry({}, OLD_FORMAT, 18, 2)
+    before = _effective(entry)
     reader = AsyncMock()
-    with patch("custom_components.solar_energy_management.ha_energy_reader."
-               "read_energy_dashboard_config", reader):
+    with _patched_reader(reader):
         assert await async_migrate_entry(_hass(), entry) is True
-    reader.assert_not_called()
-    assert (entry.version, entry.minor_version) == (19, 2)
+    reader.assert_not_called()          # its counters were filled at 18.2
+    assert (entry.version, entry.minor_version) == (18, 3)
     assert entry.options["enable_charger_notifications"] is False
     assert entry.options["minimum_solar_power"] == 800.0
     assert entry.options["battery_cycle_cost"] == 0.03
     assert not set(OLD_NAMES) & set(entry.options)
+    # the same values run, for this SEM and for an older one
+    assert [new(entry.options) for _old, new in READERS] == before
+    assert _effective(entry) == before
     # a retired value that nothing reads stays where it was saved
     assert entry.options["initial_current"] == 10
     assert entry.options["ev_chargers"] == [{"id": "c1", "initial_current": 14}]
 
 
 @pytest.mark.asyncio
-async def test_an_entry_without_its_counters_still_gets_them():
+async def test_the_migration_changes_nothing_the_second_time():
+    entry = _entry({"min_solar_power": 800.0}, OLD_FORMAT, 18, 2)
+    hass = _hass()
+    with _patched_reader(AsyncMock()):
+        assert await async_migrate_entry(hass, entry) is True
+        first = (dict(entry.data), dict(entry.options),
+                 entry.version, entry.minor_version)
+        calls = hass.config_entries.async_update_entry.call_count
+        assert await async_migrate_entry(hass, entry) is True
+    assert (dict(entry.data), dict(entry.options),
+            entry.version, entry.minor_version) == first
+    assert hass.config_entries.async_update_entry.call_count == calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("minor", [3, 4])
+async def test_an_entry_at_18_3_or_newer_loads_untouched(minor):
+    saved = {"minimum_solar_power": 800.0, "enable_charger_notifications": False}
+    entry = _entry(saved, {}, 18, minor)
+    hass = _hass()
+    reader = AsyncMock()
+    with _patched_reader(reader):
+        assert await async_migrate_entry(hass, entry) is True
+    reader.assert_not_called()
+    hass.config_entries.async_update_entry.assert_not_called()
+    assert (entry.version, entry.minor_version, entry.data) == (18, minor, saved)
+
+
+@pytest.mark.asyncio
+async def test_an_entry_without_its_counters_gets_them_and_moves_on():
     entry = _entry({"min_solar_power": 800.0}, {}, 18, 1)
     reader = AsyncMock(return_value=None)
-    with patch("custom_components.solar_energy_management.ha_energy_reader."
-               "read_energy_dashboard_config", reader):
+    with _patched_reader(reader):
         assert await async_migrate_entry(_hass(), entry) is True
     reader.assert_called_once()
-    assert (entry.version, entry.minor_version) == (19, 2)
+    assert (entry.version, entry.minor_version) == (18, 3)
     assert entry.data == {"minimum_solar_power": 800.0}
 
 
 @pytest.mark.asyncio
 async def test_a_failed_counter_read_is_asked_again_next_start():
-    entry = _entry({}, {}, 18, 1)
-    reader = AsyncMock(side_effect=RuntimeError("not ready"))
-    with patch("custom_components.solar_energy_management.ha_energy_reader."
-               "read_energy_dashboard_config", reader):
-        assert await async_migrate_entry(_hass(), entry) is True
-    assert (entry.version, entry.minor_version) == (19, 1)
-    # 19.1 is below what the flow declares, so Home Assistant calls again
-    assert (SolarEnergyManagementConfigFlow.VERSION,
-            SolarEnergyManagementConfigFlow.MINOR_VERSION) == (19, 2)
+    entry = _entry({"min_solar_power": 800.0}, {}, 18, 1)
+    hass = _hass()
+    with _patched_reader(AsyncMock(side_effect=RuntimeError("not ready"))):
+        assert await async_migrate_entry(hass, entry) is True
+    # the names are moved, the number is not: 18.1 is below what the flow
+    # declares, so Home Assistant calls again and the counters get a retry
+    assert (entry.version, entry.minor_version) == (18, 1)
+    assert entry.data == {"minimum_solar_power": 800.0}
+    reader = AsyncMock(return_value=None)
+    with _patched_reader(reader):
+        assert await async_migrate_entry(hass, entry) is True
+    reader.assert_called_once()
+    assert (entry.version, entry.minor_version) == (18, 3)
+    assert entry.data == {"minimum_solar_power": 800.0}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_counter_read_with_nothing_to_move_writes_nothing():
+    entry = _entry({"minimum_solar_power": 800.0}, {}, 18, 1)
+    hass = _hass()
+    with _patched_reader(AsyncMock(side_effect=RuntimeError("not ready"))):
+        assert await async_migrate_entry(hass, entry) is True
+    hass.config_entries.async_update_entry.assert_not_called()
+    assert (entry.version, entry.minor_version) == (18, 1)
 
 
 # ── a setting nothing reads ──────────────────────────────────────────────

@@ -147,7 +147,7 @@ def stale_forecast_hours(config) -> float:
 def _half_cycle_cost(config) -> float:
     """(arch audit) THE read of the battery wear setting (per half cycle).
     ``battery_cycle_cost`` is the one name. (#1528) A value saved under the
-    old per-kWh name is moved to it, halved, by the v19 entry migration."""
+    old per-kWh name is moved to it, halved, by the 18.3 entry migration."""
     raw = config.get("battery_cycle_cost")
     if raw is None or raw == "":
         return 0.0

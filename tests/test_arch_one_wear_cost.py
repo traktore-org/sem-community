@@ -23,7 +23,7 @@ def test_wear_per_stored_kwh_is_two_half_cycles():
 
 
 def test_an_old_per_kwh_setting_is_carried_over():
-    # (#1528) by the v19 entry migration, not by a second read
+    # (#1528) by the 18.3 entry migration, not by a second read
     from custom_components.solar_energy_management import _move_renamed_options
 
     data, options, _ = _move_renamed_options({"battery_cycle_cost_per_kwh": 0.06}, {})

@@ -222,7 +222,7 @@ def test_min_solar_w_wired_from_config():
 
     # Configured value is honoured.
     assert _view({"minimum_solar_power": 1500}).fleet.min_solar_w == 1500.0
-    # (#1528) The old name is moved to the setting by the v19 entry
+    # (#1528) The old name is moved to the setting by the 18.3 entry
     # migration (tests/test_1528_fewer_settings.py); the view reads one name.
     assert _view({"min_solar_power": 800}).fleet.min_solar_w == 1000.0
     # Absent → 1000 W fallback (matches the seeded DEFAULT_MIN_SOLAR_POWER).
