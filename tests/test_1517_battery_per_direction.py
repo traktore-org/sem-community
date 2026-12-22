@@ -83,10 +83,12 @@ class TestTheReader:
         assert r.unit_energy_counters(ed, "sensor.energy_battery_power") == (
             "sensor.bat_from_solar", "sensor.bat_to_home")
 
-    def test_a_side_in_two_parts_has_no_own_counter(self):
-        """The sign check needs a counter that moves with all of a side."""
+    def test_a_side_in_parts_is_owned_by_its_first_part(self):
+        """Review: with no own counter the sign check never ran. A part
+        moves only with its own direction, so it never votes wrong."""
         ed = _parse(PER_DIRECTION)
-        assert r.unit_energy_counters(ed, "sensor.energy_battery_power") == (None, None)
+        assert r.unit_energy_counters(ed, "sensor.energy_battery_power") == (
+            "sensor.bat_from_grid", "sensor.bat_to_home")
 
     def test_totals_read_as_before(self):
         ed = _parse(TOTALS)
@@ -189,3 +191,42 @@ def test_the_day_adds_both_charge_parts():
         {"sensor.bat_from_grid": 0.4})
     assert per_dir == pytest.approx(total, abs=1e-6)
     assert per_dir > grid_only + 0.5
+
+
+# ── the battery's sign is learned (review) ─────────────────────────────────
+
+def test_the_sign_of_hass_combined_sensor_is_learned():
+    """HA's combined battery sensor reads + when discharging; SEM holds +
+    as charging. The battery discharges to the home at 1500 W: its own
+    counter (to home) rises, so SEM learns to turn the sign — before the
+    fix it had no counter and read the discharge as a charge for good."""
+    from custom_components.solar_energy_management.coordinator.sensor_reader import (
+        SensorReader,
+    )
+    ed = _parse(PER_DIRECTION)
+    kwh = {e: 100.0 for e in ("sensor.bat_from_grid", "sensor.bat_from_solar",
+                              "sensor.bat_to_home", "sensor.bat_to_grid")}
+
+    def _state(value, unit):
+        return MagicMock(state=str(value), attributes={"unit_of_measurement": unit})
+    watts = {"sensor.pv_w": 0, "sensor.grid_w": 0, "sensor.energy_battery_power": 1500,
+             "sensor.bat_soc": 60}
+
+    def _get(eid):
+        if eid in kwh:
+            return _state(kwh[eid], "kWh")
+        if eid in watts:
+            return _state(watts[eid], "%" if eid.endswith("soc") else "W")
+        return None
+    hass = MagicMock()
+    hass.states.get = _get
+    hass.states.async_all = MagicMock(return_value=[])
+    reader = SensorReader(hass, {})
+    reader.set_energy_dashboard_config(ed)
+    reader._sign_vote_warmup = 0
+    p = None
+    for _ in range(8):
+        p = reader.read_power()
+        kwh["sensor.bat_to_home"] += 0.1          # it really discharges
+    assert any(reader._battery_sign_inverted.values()), "the sign was learned"
+    assert p.battery_power == -1500.0, "a discharge reads as one (SEM: − = discharge)"

@@ -1018,12 +1018,13 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
     unit = power or (pc.get("stat_rate_to") if isinstance(pc, dict)
                      and pc.get("stat_rate_from") else None)
     if unit:
-        # (#1517) a battery's own counter is ONE sensor per side: a side
-        # measured in two parts has none (the sign check reads a counter
-        # that moves with all of the charge, not with half of it)
+        # (#1517, review) a side measured in parts is owned by its first
+        # part. Each part moves only with its own direction, so it never
+        # votes a wrong sign, and without it the sign check never ran: HA's
+        # combined sensor reads + when discharging, SEM's default the other
+        # way round, and the battery read inverted for good.
         config.battery_unit_counters.setdefault(
-            unit, ((charge_energy or None) if len(charge_parts) <= 1 else None,
-                   (discharge_energy or None) if len(discharge_parts) <= 1 else None))
+            unit, (charge_energy or None, discharge_energy or None))
         if soc:
             # (#1373) its own SOC, by the same entry
             config.battery_unit_soc.setdefault(unit, soc)
