@@ -68,9 +68,7 @@ rules:
     comment: Coverage is measured in CI; there is no minimum and no published figure.
 
   # ── Gold ──────────────────────────────────────────────────────────────
-  devices:
-    status: todo
-    comment: The one device names "Home Assistant" as its maker and is not marked as a service.
+  devices: done
   diagnostics: done
   discovery:
     status: exempt

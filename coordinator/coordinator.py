@@ -35,7 +35,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.util import dt as dt_util
 
 from .external_control import (
@@ -1466,6 +1466,11 @@ def comfort_deadline(ask: dict, night_end):
     except TypeError:   # a naive next to an aware time: keep the deadline
         pass
     return deadline
+
+#: (#1523) Who makes SEM, as its device says it: the owner of the repository
+#: the device's link points at.
+SEM_MAKER = "traktore-org"
+
 
 def failure_site(err: BaseException) -> str:
     """(#1523) Where ``err`` was raised: ``file.py:123 in function``.
@@ -3027,11 +3032,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
+        # (#1523) SEM is software, not a box: a service device. Its maker
+        # is the project (the repository's owner), not Home Assistant.
         return DeviceInfo(
             identifiers={(DOMAIN, "sem")},
             name="SEM",
-            manufacturer="Home Assistant",
+            manufacturer=SEM_MAKER,
             model="Solar EV Charging Controller",
+            entry_type=DeviceEntryType.SERVICE,
             sw_version=self._get_version(),
             configuration_url="https://github.com/traktore-org/sem-community",
         )
