@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Czujniki, których używasz, zostaną usunięte",
-      "description": "Te czujniki zostaną usunięte w SEM {version}. Twoje automatyzacje, skrypty lub panele nadal ich używają:\n\n{uses}\n\nUżyj tam innego czujnika, zanim zainstalujesz SEM {version}. Ta informacja zniknie, gdy nic nie będzie już używać tych czujników."
+      "description": "Te czujniki zostaną usunięte w SEM {version}. Nadal używasz ich w automatyzacji, skrypcie, panelu, pomocniku lub panelu Energia:\n\n{uses}\n\nUżyj tam innego czujnika. Jeśli nadal potrzebujesz tego czujnika, napisz nam o tym wcześniej w zgłoszeniu na GitHubie."
     },
     "sensors_going_away_more": {
       "title": "Czujniki, których używasz, zostaną usunięte",
-      "description": "Te czujniki zostaną usunięte w SEM {version}. Twoje automatyzacje, skrypty lub panele nadal ich używają:\n\n{uses}\n\nI jeszcze {more}. Użyj tam innego czujnika, zanim zainstalujesz SEM {version}. Ta informacja zniknie, gdy nic nie będzie już używać tych czujników."
+      "description": "Te czujniki zostaną usunięte w SEM {version}. Nadal używasz ich w automatyzacji, skrypcie, panelu, pomocniku lub panelu Energia:\n\n{uses}\n\nI jeszcze {more}. Użyj tam innego czujnika. Jeśli nadal potrzebujesz tego czujnika, napisz nam o tym wcześniej w zgłoszeniu na GitHubie."
     }
   },
   "selector": {

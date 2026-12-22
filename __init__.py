@@ -3822,7 +3822,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
 
     # (#1522) One Repair names the sensors this home uses that the next
     # release removes. Checked once HA has started (a reload counts), and
-    # again when automations, scripts or a dashboard change.
+    # again when automations, scripts, a dashboard or SEM's entities change.
     try:
         from . import going_away as _going_away
         _going_away.schedule_check(hass, entry)

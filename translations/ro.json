@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Senzori pe care îi folosești vor fi eliminați",
-      "description": "Acești senzori vor fi eliminați în SEM {version}. Automatizările, scripturile sau panourile tale încă îi folosesc:\n\n{uses}\n\nFolosește acolo alt senzor înainte să instalezi SEM {version}. Acest mesaj dispare când nimic nu mai folosește acești senzori."
+      "description": "Acești senzori vor fi eliminați în SEM {version}. Încă îi folosești într-o automatizare, un script, un panou, un ajutor (helper) sau în tabloul de bord Energie:\n\n{uses}\n\nFolosește acolo alt senzor. Dacă mai ai nevoie de acest senzor, spune-ne înainte într-un issue pe GitHub."
     },
     "sensors_going_away_more": {
       "title": "Senzori pe care îi folosești vor fi eliminați",
-      "description": "Acești senzori vor fi eliminați în SEM {version}. Automatizările, scripturile sau panourile tale încă îi folosesc:\n\n{uses}\n\nȘi încă {more}. Folosește acolo alt senzor înainte să instalezi SEM {version}. Acest mesaj dispare când nimic nu mai folosește acești senzori."
+      "description": "Acești senzori vor fi eliminați în SEM {version}. Încă îi folosești într-o automatizare, un script, un panou, un ajutor (helper) sau în tabloul de bord Energie:\n\n{uses}\n\nȘi încă {more}. Folosește acolo alt senzor. Dacă mai ai nevoie de acest senzor, spune-ne înainte într-un issue pe GitHub."
     }
   },
   "selector": {

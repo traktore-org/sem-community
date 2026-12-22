@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Sensorer, du bruger, bliver fjernet",
-      "description": "Disse sensorer bliver fjernet i SEM {version}. Dine automatiseringer, scripts eller dashboards bruger dem stadig:\n\n{uses}\n\nBrug en anden sensor dér, før du installerer SEM {version}. Denne besked forsvinder, når intet længere bruger disse sensorer."
+      "description": "Disse sensorer bliver fjernet i SEM {version}. Du bruger dem stadig i en automatisering, et script, et dashboard, en hjælper eller Energioversigten:\n\n{uses}\n\nBrug en anden sensor dér. Har du stadig brug for denne sensor, så skriv det til os i et issue på GitHub inden da."
     },
     "sensors_going_away_more": {
       "title": "Sensorer, du bruger, bliver fjernet",
-      "description": "Disse sensorer bliver fjernet i SEM {version}. Dine automatiseringer, scripts eller dashboards bruger dem stadig:\n\n{uses}\n\nOg {more} til. Brug en anden sensor dér, før du installerer SEM {version}. Denne besked forsvinder, når intet længere bruger disse sensorer."
+      "description": "Disse sensorer bliver fjernet i SEM {version}. Du bruger dem stadig i en automatisering, et script, et dashboard, en hjælper eller Energioversigten:\n\n{uses}\n\nOg {more} til. Brug en anden sensor dér. Har du stadig brug for denne sensor, så skriv det til os i et issue på GitHub inden da."
     }
   },
   "selector": {

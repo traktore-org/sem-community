@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Sensoren, die du nutzt, werden entfernt",
-      "description": "Diese Sensoren werden in SEM {version} entfernt. Deine Automationen, Skripte oder Dashboards nutzen sie noch:\n\n{uses}\n\nNutze dort einen anderen Sensor, bevor du SEM {version} installierst. Dieser Hinweis verschwindet, sobald nichts mehr diese Sensoren nutzt."
+      "description": "Diese Sensoren werden in SEM {version} entfernt. Du nutzt sie noch in einer Automation, einem Skript, einem Dashboard, einem Helfer oder im Energie-Dashboard:\n\n{uses}\n\nNutze dort jeweils einen anderen Sensor. Wenn du diesen Sensor weiter brauchst, melde es uns vorher in einem Issue auf GitHub."
     },
     "sensors_going_away_more": {
       "title": "Sensoren, die du nutzt, werden entfernt",
-      "description": "Diese Sensoren werden in SEM {version} entfernt. Deine Automationen, Skripte oder Dashboards nutzen sie noch:\n\n{uses}\n\nUnd {more} weitere. Nutze dort einen anderen Sensor, bevor du SEM {version} installierst. Dieser Hinweis verschwindet, sobald nichts mehr diese Sensoren nutzt."
+      "description": "Diese Sensoren werden in SEM {version} entfernt. Du nutzt sie noch in einer Automation, einem Skript, einem Dashboard, einem Helfer oder im Energie-Dashboard:\n\n{uses}\n\nUnd {more} weitere. Nutze dort jeweils einen anderen Sensor. Wenn du diesen Sensor weiter brauchst, melde es uns vorher in einem Issue auf GitHub."
     }
   },
   "selector": {

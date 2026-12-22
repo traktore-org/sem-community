@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "您使用的传感器将被移除",
-      "description": "这些传感器将在 SEM {version} 中移除。您的自动化、脚本或仪表板仍在使用它们：\n\n{uses}\n\n请在安装 SEM {version} 之前改用其他传感器。不再使用这些传感器后，此提示会自动消失。"
+      "description": "这些传感器将在 SEM {version} 中移除。您仍在自动化、脚本、仪表板、辅助元素或能源面板中使用它们：\n\n{uses}\n\n请在这些位置改用其他传感器。如果您仍需要此传感器，请在此之前到 GitHub 提交 issue 告诉我们。"
     },
     "sensors_going_away_more": {
       "title": "您使用的传感器将被移除",
-      "description": "这些传感器将在 SEM {version} 中移除。您的自动化、脚本或仪表板仍在使用它们：\n\n{uses}\n\n另有 {more} 个。 请在安装 SEM {version} 之前改用其他传感器。不再使用这些传感器后，此提示会自动消失。"
+      "description": "这些传感器将在 SEM {version} 中移除。您仍在自动化、脚本、仪表板、辅助元素或能源面板中使用它们：\n\n{uses}\n\n另有 {more} 个。请在这些位置改用其他传感器。如果您仍需要此传感器，请在此之前到 GitHub 提交 issue 告诉我们。"
     }
   },
   "selector": {

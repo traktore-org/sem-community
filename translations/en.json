@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Sensors you use will be removed",
-      "description": "These sensors will be removed in SEM {version}. Your automations, scripts or dashboards still use them:\n\n{uses}\n\nUse another sensor there before you install SEM {version}. This notice goes away when nothing uses these sensors any more."
+      "description": "These sensors will be removed in SEM {version}. You still use them in an automation, a script, a dashboard, a helper or the Energy dashboard:\n\n{uses}\n\nUse another sensor in each place. If you still need this sensor, tell us in an issue on GitHub before then."
     },
     "sensors_going_away_more": {
       "title": "Sensors you use will be removed",
-      "description": "These sensors will be removed in SEM {version}. Your automations, scripts or dashboards still use them:\n\n{uses}\n\nAnd {more} more. Use another sensor there before you install SEM {version}. This notice goes away when nothing uses these sensors any more."
+      "description": "These sensors will be removed in SEM {version}. You still use them in an automation, a script, a dashboard, a helper or the Energy dashboard:\n\n{uses}\n\nAnd {more} more. Use another sensor in each place. If you still need this sensor, tell us in an issue on GitHub before then."
     }
   },
   "selector": {

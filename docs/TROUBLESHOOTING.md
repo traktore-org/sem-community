@@ -134,9 +134,11 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 ### A sensor you use will be removed
 
-**Cause:** SEM removes sensors that nothing in SEM reads. One of your automations, scripts or dashboards still uses one. The Repair lists each sensor and where it is used, one release before the sensor goes.
+**Cause:** SEM removes sensors that nothing in SEM reads. You still use one in an automation, a script, a dashboard, a helper or the Energy dashboard. The Repair lists each sensor and where it is used, one release before the sensor goes.
 
-**Fix:** Use another sensor in that automation, script or dashboard. The Repair goes away when nothing uses the listed sensors any more. Nothing changes until the release the Repair names.
+**Fix:** Change each place to another sensor. The Repair goes away when nothing uses the listed sensors any more. If you still need a sensor, tell us in an issue on GitHub before that release.
+
+SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
 ## Values look wrong
 

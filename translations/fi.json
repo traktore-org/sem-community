@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Käyttämiäsi antureita poistetaan",
-      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Automaatiosi, skriptisi tai näkymäsi käyttävät niitä vielä:\n\n{uses}\n\nVaihda niihin toinen anturi ennen kuin asennat SEM-version {version}. Tämä ilmoitus poistuu, kun mikään ei enää käytä näitä antureita."
+      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nVaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
     },
     "sensors_going_away_more": {
       "title": "Käyttämiäsi antureita poistetaan",
-      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Automaatiosi, skriptisi tai näkymäsi käyttävät niitä vielä:\n\n{uses}\n\nJa {more} muuta. Vaihda niihin toinen anturi ennen kuin asennat SEM-version {version}. Tämä ilmoitus poistuu, kun mikään ei enää käytä näitä antureita."
+      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nJa {more} muuta. Vaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
     }
   },
   "selector": {

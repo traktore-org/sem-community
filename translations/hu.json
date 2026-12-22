@@ -2198,11 +2198,11 @@
     },
     "sensors_going_away": {
       "title": "Az általad használt érzékelők megszűnnek",
-      "description": "Ezek az érzékelők a SEM {version} verzióban megszűnnek. Az automatizálásaid, szkriptjeid vagy irányítópultjaid még használják őket:\n\n{uses}\n\nHasználj ott másik érzékelőt, mielőtt telepíted a SEM {version} verziót. Ez az értesítés eltűnik, amint semmi sem használja ezeket az érzékelőket."
+      "description": "Ezek az érzékelők a SEM {version} verzióban megszűnnek. Még használod őket egy automatizálásban, szkriptben, irányítópulton, segítőben vagy az Energia irányítópulton:\n\n{uses}\n\nHasználj ott másik érzékelőt. Ha továbbra is szükséged van erre az érzékelőre, jelezd nekünk előtte egy GitHub-issue-ban."
     },
     "sensors_going_away_more": {
       "title": "Az általad használt érzékelők megszűnnek",
-      "description": "Ezek az érzékelők a SEM {version} verzióban megszűnnek. Az automatizálásaid, szkriptjeid vagy irányítópultjaid még használják őket:\n\n{uses}\n\nÉs még {more}. Használj ott másik érzékelőt, mielőtt telepíted a SEM {version} verziót. Ez az értesítés eltűnik, amint semmi sem használja ezeket az érzékelőket."
+      "description": "Ezek az érzékelők a SEM {version} verzióban megszűnnek. Még használod őket egy automatizálásban, szkriptben, irányítópulton, segítőben vagy az Energia irányítópulton:\n\n{uses}\n\nÉs még {more}. Használj ott másik érzékelőt. Ha továbbra is szükséged van erre az érzékelőre, jelezd nekünk előtte egy GitHub-issue-ban."
     }
   },
   "selector": {

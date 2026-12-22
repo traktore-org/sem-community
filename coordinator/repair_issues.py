@@ -35,8 +35,9 @@ Issues filed today:
   * ``unseen_power_row_<kind>`` — a second inverter or battery whose counter
     SEM set aside gained kWh that the power SEM reads does not explain
     (#1236). Cleared when no counter is set aside any more.
-  * ``sensors_going_away`` — an automation, script or dashboard of this home
-    uses a sensor the next release removes (#1522). Cleared when none does.
+  * ``sensors_going_away`` — an automation, script, dashboard or helper of
+    this home, or its Energy dashboard, uses a sensor the next release
+    removes (#1522). Cleared when none does, and when SEM is unloaded.
 
 The legacy log-channel feedback ("the solar_energy_management
 component should handle unavailability gracefully instead of
@@ -1350,9 +1351,10 @@ GOING_AWAY_MAX_LINES: int = 10
 def raise_sensors_going_away(hass: HomeAssistant, *, version: str, uses: list) -> None:
     """(#1522) Sensors this home uses will be removed in SEM ``version``.
     ``uses``: ``(entity_id, places)`` rows, ``places`` naming where the
-    sensor is used ("automation", "script", "dashboard"). One Repair for all
-    of them; a long list is cut and the rest counted. Non-persistent: the
-    check runs again after every start (``going_away.py``)."""
+    sensor is used ("automation", "script", "dashboard", "energy",
+    "helper: <name>"). One Repair for all of them; a long list is cut and
+    the rest counted. Non-persistent: the check runs again after every start
+    (``going_away.py``)."""
     tr_key = "sensors_going_away"
     rows = list(uses)
     shown, more = rows[:GOING_AWAY_MAX_LINES], len(rows[GOING_AWAY_MAX_LINES:])
