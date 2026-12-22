@@ -5,6 +5,10 @@ adds the version and translated repair titles on top). ``build_setup_checklist``
 turns the same facts into the first-run checklist the Home card draws; the
 coordinator publishes it on the charger-control diag sensor, so no new entity
 exists. Nothing here writes or derives a decision.
+
+(#1535) ``describe_checklist`` says each item in words: what it is and, when
+it is open, the next step. The AI tool reads it; the screen can use the same
+texts later. English for now.
 """
 from __future__ import annotations
 
@@ -193,3 +197,76 @@ async def build_setup_checklist(hass: HomeAssistant, coordinator: Any) -> dict[s
         "repairs": {"count": len(titles), "first": titles[0] if titles else None,
                     "titles": titles},
     }
+
+
+# (#1535) Each item in words. ``what`` by state; ``next_step`` names the page
+# and the field a person opens, or the tool that can do the step. One place
+# for the AI tool and (later) the screen. English for now; translated later.
+_ENERGY_SETTINGS = "Home Assistant's Energy settings (Settings › Dashboards › Energy)"
+CHECKLIST_TEXTS: dict[str, dict[str, str]] = {
+    "hardware": {
+        "done": "SEM reads solar, grid or battery power from: {brands}.",
+        "open": "SEM reads no solar, grid or battery power yet.",
+        "next_step": (
+            "Add solar, grid and battery in " + _ENERGY_SETTINGS + ", then "
+            "reload SEM (Settings › Devices & services › SEM). Or call "
+            "SemSensorCandidates for solar_power, grid_power and "
+            "battery_power, and set a sensor with SemSetSensor."),
+    },
+    "dashboard": {
+        "done": "The SEM dashboard is there.",
+        "open": "The SEM dashboard is missing.",
+        "next_step": (
+            "In Developer tools › Actions run "
+            "solar_energy_management.generate_dashboard."),
+    },
+    "charger": {
+        "done": "Car chargers set up: {count}.",
+        "open": "No car charger is set up. Skip this without a charger.",
+        "found": "SEM found the charger {detected}. It is not set up yet.",
+        "next_step": (
+            "On the SEM dashboard open System › Chargers › Add charger and "
+            "check each field. The charger's own integration must be in "
+            "Home Assistant first (Settings › Devices & services)."),
+    },
+    "forecast": {
+        "done": "A solar forecast is in use.",
+        "open": "No solar forecast yet. SEM plans better with one.",
+        "next_step": (
+            "Add a solar forecast integration in Settings › Devices & "
+            "services › Add integration. Then set Solar forecast source in "
+            "System › What SEM reads on the SEM dashboard."),
+    },
+    "price": {
+        "done": "An electricity price is set.",
+        "open": "No electricity price yet. SEM needs one for costs and cheap hours.",
+        "next_step": (
+            "On the SEM dashboard open System › How I pay. Set Tariff mode "
+            "and Import rate, or pick a price sensor."),
+    },
+}
+
+
+def describe_checklist(checklist: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each checklist item as ``key``, ``done``, a one-line ``what`` and,
+    while it is open, a ``next_step`` a person can follow."""
+    out: list[dict[str, Any]] = []
+    for item in checklist.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        key, done = str(item.get("key")), bool(item.get("done"))
+        texts = CHECKLIST_TEXTS.get(key, {})
+        state = "done" if done else "open"
+        if key == "charger" and not done and item.get("detected"):
+            state = "found"
+        fill = {**item, "brands": ", ".join(
+            str(b) for b in item.get("brands") or []) or "-"}
+        row: dict[str, Any] = {
+            "key": key, "done": done,
+            "what": _fill(texts.get(state) or key, fill)}
+        if not done and texts.get("next_step"):
+            row["next_step"] = texts["next_step"]
+            if key == "forecast" and item.get("recommended"):
+                row["next_step"] += f" SEM suggests {item['recommended']}."
+        out.append(row)
+    return out

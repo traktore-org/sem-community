@@ -109,6 +109,7 @@ Home Assistant's AI assistant can use SEM's tools. Nothing to install.
 
 - **Ask why:** why the battery or the car does what it does, and whether now is a cheap hour.
 - **Ask what is missing:** watch-only mode, chargers, battery, forecast, price and Repairs.
+- **Set SEM up:** the assistant walks you through each step. See [AI assistants](docs/AI_ASSISTANTS.md).
 - **Report a problem:** the assistant prepares a bug report with versions and recent warnings. You read it and post it yourself.
 - **Change a plan** only after you turn on **Voice commands** in SEM.
 
