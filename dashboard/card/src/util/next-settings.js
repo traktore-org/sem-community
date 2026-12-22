@@ -524,7 +524,6 @@ export const ENTITY_FIELDS = {
     battery_force_discharge_control_entity: { domain: 'number', labelKey: 'config_force_discharge_entity' },
     battery_strategy_control_entity: { domain: 'select', labelKey: 'config_strategy_entity' },
     battery_power_direction_entity: { domain: 'select', labelKey: 'config_direction_entity' },
-    battery_charge_power_limit_entity: { domain: 'number', labelKey: 'config_charge_power_limit_entity' },
     deye_system_work_mode_entity: { domain: 'select', labelKey: 'config_deye_system_work_mode_entity' },
     dynamic_tariff_entity: { domain: 'sensor', labelKey: 'config_dynamic_tariff_entity' },
     dynamic_forecast_entity: { domain: 'sensor', labelKey: 'config_dynamic_forecast_entity' },
@@ -689,7 +688,6 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
             ['config_direction_val_charge', optTextPh(o, 'battery_direction_charge_value', 'charge')],
         );
     }
-    items.push(e('battery_charge_power_limit_entity'));
     if (o.battery_charge_platform === 'deye') {
         items.push(
             ['config_deye_system_work_mode', optSwitch(o, 'deye_system_work_mode_control', false)],
@@ -899,7 +897,7 @@ export function groups(states, t, ctx = {}) {
 
     // 3 · Battery rules (only with a battery)
     if (hasBattery(states)) {
-        // (#1354) The levels, help, pacing, selling and reserves are asked in ONE
+        // (#1354) The levels, help, selling and reserves are asked in ONE
         // place: the battery on the Devices screen (as the classic card asks
         // them on its Battery tab). Here they are read back, with a link there.
         const lv = batteryLevels(states);

@@ -7543,7 +7543,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             result["battery_capacity_samples"] = _pe.get("battery_capacity_samples")
             result["battery_capacity_drift_pct"] = _pe.get("battery_capacity_drift_pct")
             result["battery_capacity_reason"] = _pe.get("battery_capacity_reason")
-            # (#820) what pacing decided this cycle (None until first run)
             # (#915) A report built at BOOT is unjudged (no live states yet),
             # and one built seconds after boot can still miss a slow modbus
             # integration's entities ("not loaded"). Heal it here rather
@@ -7585,12 +7584,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         result["ev_watts_per_amp_replay"] = dict(_rep)
             except Exception:  # noqa: BLE001
                 pass
-            _cp = getattr(self, "_charge_pacing_state", None)
-            if _cp:
-                result["charge_pacing"] = dict(_cp)
-                # scalar twin: the sensor's generic value path reads
-                # data[key] directly, and a dict is not a state.
-                result["battery_charge_pacing"] = _cp.get("action") or "idle"
             _eg = getattr(self, "_export_guard_state", None)
             if _eg:
                 result["export_guard"] = dict(_eg)
@@ -8072,24 +8065,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     self._compose_tomorrow_preview(power))
             except Exception:  # noqa: BLE001 — a preview never costs a cycle
                 result["energy_plan_tomorrow"] = None
-            # (#820) Charge pacing on TODAY's remaining day, every cycle.
-            # (The first build hooked it to the tomorrow PREVIEW — a
-            # night-only ledger — so it had no input in daylight; caught on
-            # PROD the morning after.) Decision always computed+published;
-            # the write additionally needs the master switch, a named entity,
-            # and non-observer.
+            # (#1529) Charge pacing is removed. A cap it left on the
+            # battery's charge-power limit goes back, once.
             try:
-                await self._run_charge_pacing(power)
-            except Exception as _e:  # noqa: BLE001 — pacing never costs a cycle
-                # (#762 pattern) a feature that dies silently every cycle is
-                # a dead sensor with no explanation — warn ONCE per distinct
-                # error, then stay quiet. This is how the rig's 'unavailable'
-                # was run down on 26.08.
-                _sig = f"{type(_e).__name__}: {_e}"[:160]
-                if _sig != getattr(self, "_charge_pacing_last_error", None):
-                    self._charge_pacing_last_error = _sig
-                    _LOGGER.warning("charge pacing skipped this cycle: %s",
-                                    _sig, exc_info=True)
+                await self._put_back_retired_charge_cap()
+            except Exception:  # noqa: BLE001 — a put-back never costs a cycle
+                _LOGGER.debug("retired charge cap: put-back failed",
+                              exc_info=True)
             # (#755 pillar 4) Last night's verdict, on its OWN key. It has to
             # outlive the plan: ``energy_plan`` empties out in daylight, which
             # is exactly when somebody reads what the night taught.
@@ -9912,7 +9894,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return None
 
     def _pacing_horizon_end(self):
-        """(#926) Sunset+10 today as a datetime — the pacer's own horizon."""
+        """(#926) Sunset+10 today as a datetime — the end of the day's sun.
+        (The name is from charge pacing, removed in #1529.)"""
         try:
             h, m = (int(x) for x in self.time_manager.get_sunset_plus_10_time().split(":"))
             return dt_util.now().replace(hour=h, minute=m, second=0, microsecond=0)
@@ -9927,54 +9910,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return dt_util.now().replace(hour=h, minute=m, second=0, microsecond=0)
         except Exception:  # noqa: BLE001 — no frame, no fixed window
             return None
-
-    def _today_pacing_ledger(self) -> list:
-        """(#820) Today's remaining-day slots, or [] outside daylight /
-        without a forecast. Same sun frame and home-draw fallback the
-        tomorrow preview uses, same day builder the planner uses."""
-        from .charge_pacing import today_remaining_slots
-        from .day_ledger import build_day_slots, tariff_price_at
-        from .price_view import PriceView
-        try:
-            now = dt_util.now()
-            sr_s = self.time_manager.get_sunrise_time()
-            ss_s = self.time_manager.get_sunset_plus_10_time()
-
-            def _at(hhmm):
-                h, m = (int(x) for x in hhmm.split(":"))
-                return now.replace(hour=h, minute=m, second=0, microsecond=0)
-
-            sunrise, sunset = _at(sr_s), _at(ss_s)
-            # (#926) Land full by the EARLIER of sunset and the next closed
-            # meter: every kWh of headroom the pack still has when the export
-            # price turns negative is a kWh the guard does not have to
-            # destroy. The verdict carries the closing time; no price here.
-            _bv = (getattr(self, "_sink_verdicts", None) or {}).get("battery")
-            _until = getattr(_bv, "until", None)
-            if (getattr(_bv, "state", "open") == "held" and _until is not None
-                    and now < _until < sunset):
-                sunset = _until
-            _fd = available_forecast(self)
-            day_kwh = getattr(_fd, "forecast_today_kwh", None)
-            if day_kwh is None:
-                day_kwh = getattr(_fd, "forecast_remaining_today_kwh", None)
-            # (#820, 20.10) One missing forecast read is not "no day": it
-            # emptied the ledger and gave the cap back. Bridge a short gap.
-            from .charge_pacing import bridge_forecast
-            day_kwh, self._pacing_last_day_kwh = bridge_forecast(
-                day_kwh, getattr(self, "_pacing_last_day_kwh", None),
-                time.monotonic())
-            prov = self._tariff_provider
-            return today_remaining_slots(
-                now=now, sunrise=sunrise, sunset=sunset, day_kwh=day_kwh,
-                # (#820) the day's own house profile, not the night average
-                home_w_at=self._day_home_w_at(now), builder=build_day_slots,
-                price_at=lambda ts: tariff_price_at(prov, ts),
-                level_cheap_at=PriceView(prov).cheap_at,
-                export_rate=self._export_rate_at(),   # (#924)
-            )
-        except Exception:  # noqa: BLE001 — no frame, no pacing
-            return []
 
     def _ev_charger_cfg(self, cid: str) -> dict:
         """This charger's row in the multi-charger config, or {}."""
@@ -10335,259 +10270,44 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return learner.watts_for_amps(cid, phases, amps, nominal)
         return float(amps) * self._ev_watts_per_amp(cid, cfg)
 
-    def _charge_pacing_store(self):
-        """(#949) Where the pacer's engagement outlives this lifetime.
-
-        The captured max-charge-power is SEM's only record of what the
-        register held before it touched it, and an HA restart never unloads
-        the entry — so keeping that record in memory meant losing it exactly
-        when it was needed. Scoped to the config entry, like every other
-        SEM store: two entries must never adopt each other's cap.
-        """
+    def _retired_charge_cap_store(self):
+        """(#1529) The record the removed charge pacing kept of its cap
+        (#949), scoped to the config entry. Read once, to put the cap back
+        (``retired_charge_cap.py``)."""
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
         if not entry_id:
-            # A degenerate scope would be shared by every entry. No record is
-            # better than the wrong one — the writer then behaves as before.
+            # A degenerate scope would be shared by every entry.
             return None
         try:
             from homeassistant.helpers.storage import Store
-            return Store(self.hass, 1, f"sem.pacing.{entry_id}")
+            from .retired_charge_cap import STORE_KEY_FORMAT
+            return Store(self.hass, 1, STORE_KEY_FORMAT.format(entry_id=entry_id))
         except Exception:  # noqa: BLE001 — a store never costs a cycle
             return None
 
-    async def _run_charge_pacing(self, power=None) -> None:
-        """(#820) One cycle of charge pacing: decide, maybe write, publish."""
-        from .charge_pacing import ChargePacingWriter, paced_charge_cap_w
-        if getattr(self, "_charge_pacing_writer", None) is None:
-            # (#949) A rig-shaped stand-in carries no store; the writer then
-            # behaves exactly as it did before the engagement was persisted.
-            _make_store = getattr(self, "_charge_pacing_store", None)
-            self._charge_pacing_writer = ChargePacingWriter(
+    def _retired_charge_cap_job(self):
+        """(#1529) This lifetime's put-back of a cap charge pacing left."""
+        job = getattr(self, "_retired_charge_cap", None)
+        if job is None:
+            from .retired_charge_cap import RetiredChargeCap
+            _make_store = getattr(self, "_retired_charge_cap_store", None)
+            job = self._retired_charge_cap = RetiredChargeCap(
                 store=_make_store() if callable(_make_store) else None)
-        ledger = self._today_pacing_ledger()
-        capacity_kwh = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
-        # (#762 pattern) one INFO line when the tick's shape CHANGES — never
-        # per cycle. This is how the PROD-morning "unavailable" was run down.
-        _shape = (len(ledger), round(capacity_kwh, 1))
-        if _shape != getattr(self, "_charge_pacing_last_shape", None):
-            self._charge_pacing_last_shape = _shape
-            _LOGGER.info("charge pacing tick: %d day slot(s), capacity %.1f kWh",
-                         *_shape)
-        # THIS cycle's reading. ``self.data`` is HA's DataUpdateCoordinator
-        # attribute and is reassigned only AFTER _async_update_data returns,
-        # while this runs inside it — so reading it sized the day from the
-        # PREVIOUS cycle, and from the initial dataclass's 0.0 on the first
-        # cycle after every restart. 0 % reads as "empty, fill fast", the
-        # exact opposite of pacing (#820, found on review).
-        soc = None
-        soc_stale_s = None
-        soc_expired = False
-        if power is not None:
-            # ``battery_soc`` is 0.0 before the SOC sensor has EVER reported
-            # — the dataclass carries no sentinel; ``battery_soc_known`` is
-            # the "never measured" fact (#875). Reading the number without
-            # it would reintroduce, one layer along, the very fault this
-            # argument was added to remove: a dark sensor reading as
-            # "empty, fill fast". None means "unknown", and
-            # paced_charge_cap_w declines to pace on unknown.
-            #
-            # (#934) A dark cycle AFTER a read is a different thing: the
-            # reader holds the last accepted value and raises
-            # ``battery_soc_unavailable`` on every such cycle. Reading THAT
-            # flag as "no SOC" made every modbus blink a restore + a
-            # re-engage write on the charge-limit register (~250 blinks a
-            # day on PROD). A cap is a LIMIT, not an action — holding it
-            # through a blink is safe, the opposite of the #932 sell gate —
-            # so the decision runs on the held SOC while the hold is inside
-            # the dark-read grace, and the pacer lets go (restoring once)
-            # only when the outage is sustained past it. The rule lives in
-            # soc_grace, once, for every limit that reads a SOC.
-            from .soc_grace import (
-                soc_for_a_limit, soc_hold_age_s, soc_hold_expired,
-            )
-            soc = soc_for_a_limit(power)
-            soc_stale_s = soc_hold_age_s(power)
-            soc_expired = soc_hold_expired(power)
-        elif self.data:
-            # Bare callers (older paths, tests) keep the published value.
-            try:
-                soc = float(self.data.get("battery_soc"))
-            except (TypeError, ValueError):
-                soc = None
-        pe = getattr(self, "_planning_evidence", {}) or {}
-        trusted = pe.get("forecast_trust_d1") is not None
-        enabled = bool(self.config.get("battery_charge_pacing_enabled", False))
-        entity = str(self.config.get(
-            "battery_charge_power_limit_entity") or "")
-        if soc is None or capacity_kwh <= 0:
-            decision = None
-            # (#820 review) no decision, no memory of one: a dark SOC across
-            # midnight must not carry yesterday's full power or weak day
-            self._pacing_weak_latched = False
-            self._pacing_full_latched = False
-            # Constant prose (the age lives in ``soc_stale_s`` below): a
-            # counter in the reason would churn the entity's attributes
-            # every cycle of an outage — the #762 rule, attribute-side.
-            _why = (("battery SOC held past the dark-read grace — held "
-                     "value expired, cap released" if soc_expired
-                     else "battery SOC unknown")
-                    if soc is None else "no battery capacity")
-        else:
-            decision = paced_charge_cap_w(
-                ledger=ledger, capacity_kwh=capacity_kwh, soc_pct=soc,
-                target_soc_pct=float(self.config.get(
-                    "battery_max_target_soc", 95.0) or 95.0),
-                forecast_trusted=trusted,
-                inverter_ac_limit_w=float(self.config.get(
-                    "inverter_ac_limit_w", 0.0) or 0.0),
-                hw_max_charge_w=float(self.config.get(
-                    "battery_max_charge_power_w", 5000.0) or 5000.0),
-                # (#820) the window the headroom is a share of: fixed for
-                # the day, so a re-plan cannot slide the finish to sunset.
-                # A rig-shaped stand-in without it keeps the cap margin.
-                day_start=(_day_start() if callable(_day_start := getattr(
-                    self, "_pacing_day_start", None)) else None),
-                weak_latched=bool(getattr(self, "_pacing_weak_latched", False)),
-                full_latched=bool(getattr(self, "_pacing_full_latched", False)),
-            )
-            self._pacing_weak_latched = decision.code == "weak_day"
-            self._pacing_full_latched = decision.cap_w is not None and (
-                decision.cap_w >= float(self.config.get(
-                    "battery_max_charge_power_w", 5000.0) or 5000.0) - 0.5)
-            # (#1090) While the meter is closed, a kWh the pack is paced away
-            # from is a kWh the export guard clips. The pack takes the sun
-            # first: no cap for as long as the verdict stands. The latches
-            # above are left alone, so the pace resumes where it was.
-            # Only while the value rules are in force (``value_rules_active``):
-            # the old negative-PRICE close keeps the pace it always had.
-            _gv = (getattr(self, "_sink_verdicts", None) or {}).get("grid_export")
-            if (getattr(_gv, "state", "open") == "closed"
-                    and self._active_export_threshold() is not None):
-                from .charge_pacing import PacingDecision
-                decision = PacingDecision(
-                    None, "export closed — the pack takes the sun first",
-                    code="closed_meter", need_kwh=decision.need_kwh,
-                    fill_kwh=decision.fill_kwh)
-        # (#1284) The SOC has not been read since the start: its sensor is
-        # still loading, or its first level waits for the repeat. That is
-        # no outage, so a cap from before the start is kept, as through a
-        # blink, up to the dark-read grace from the start.
-        from ..consts.core import SENSOR_DARK_READ_GRACE_S
-        keep = bool(
-            power is not None and soc is None
-            and not getattr(power, "battery_soc_known", True)
-            and time.monotonic() - float(getattr(
-                self, "_boot_monotonic", float("-inf")))
-            <= SENSOR_DARK_READ_GRACE_S)
-        cap = decision.cap_w if (decision and enabled) else None
-        code = (decision.code if decision else
-                ("night" if not ledger else
-                 (("soc_expired" if soc_expired else "soc_unknown")
-                  if soc is None else "none")))
-        # (#820) a release gives the pack its full charge power, not only
-        # the value the register happened to hold when pacing engaged
-        action = await self._charge_pacing_writer.apply(
-            self.hass, entity, cap, observer=self._observer_mode,
+        return job
+
+    async def _put_back_retired_charge_cap(self) -> None:
+        """(#1529) Charge pacing is removed. A home that had it on may
+        still carry its cap on the battery's charge-power limit: it goes
+        back once, and a home without one is asked once per start."""
+        job = self._retired_charge_cap_job()
+        if job.done:
+            return
+        await job.step(
+            self.hass, observer=self._observer_mode,
             yielded=self.external_yielding("battery"),
             hw_max_w=float(self.config.get(
-                "battery_max_charge_power_w", 5000.0) or 5000.0),
-            keep=keep)
-        _bv = (getattr(self, "_sink_verdicts", None) or {}).get("battery")
-        self._charge_pacing_state = {
-            "enabled": enabled,
-            # (#926) True while the pacer is landing the pack early for a
-            # closing meter — the card can say WHY the cap is tighter.
-            "headroom_for_closed_meter": bool(getattr(_bv, "state", "open") == "held"),
-            "lands_by": (getattr(_bv, "until", None).isoformat()
-                         if getattr(_bv, "state", "open") == "held"
-                         and getattr(_bv, "until", None) is not None else None),
-            # The SOC this decision was actually taken on. Published because
-            # it is the input that determines the cap, and because it is the
-            # value that used to be a cycle stale (and 0.0 on the first cycle
-            # after a restart) with nothing on the surface to show it (#820).
-            "soc": soc,
-            # (#934) seconds the reader has held the SOC through a dark
-            # sensor (None = read this cycle, or never read). A blink shows
-            # here as a small number under an unchanged cap, instead of as
-            # a restore; past the grace it keeps counting beside the
-            # ``soc_expired`` token, so a sustained outage is never
-            # confused with a restart's never-read window.
-            "soc_stale_s": soc_stale_s,
-            # (#1497) a refused put-back leaves SEM's cap on the register:
-            # that cap is what the battery runs at, so it is the one shown
-            "cap_w": (getattr(self._charge_pacing_writer, "last_written_w", None)
-                      if action == "release_refused" else
-                      decision.cap_w if decision else
-                      getattr(self._charge_pacing_writer, "last_written_w", None)
-                      if action == "held" and keep else None),
-            # (#949) A cap with nowhere to go must not read like a cap that
-            # is being applied. The decision's own prose stays true of the
-            # DECISION; what the user needs here is the missing setting.
-            "reason": (
-                "pacing has nowhere to write — no battery charge-power limit "
-                "entity is set (SEM's detected hardware proposes one)"
-                if action == "no_limit_entity" else
-                # (#1497) The put-back was refused: the cap stays on until
-                # the integration takes it, and it goes out again.
-                "the charge-power limit was not put back — the inverter "
-                "refused it, and SEM sends it again"
-                if action == "release_refused" else
-                # (#949 review) A register whose current value cannot be read
-                # is one SEM must not write: the capture is the only way back.
-                "the charge-power limit entity cannot be read — SEM will not "
-                "write a value it could not put back"
-                if action == "limit_unreadable" else
-                # (#1079 review) Yielded means SEM holds its hands still —
-                # the decision above still describes what pacing WOULD do.
-                "the battery is yielded to another party — SEM writes nothing"
-                if action == "yielded" else
-                # (#1284) no level since the start yet, and no outage either
-                "battery SOC not read since the start yet — the cap is kept"
-                if action == "held" and keep and not decision else
-                decision.reason if decision else (
-                    "pacing idle — outside daylight or no forecast"
-                    if not ledger else f"pacing idle — {_why}")),
-            "full_at": getattr(decision, "full_at", None) if decision else None,
-            "reason_code": code,
-            "action": action,
-            "entity": entity or None,
-            # (#820 diag) the two numbers a "weak day" is judged on, and the
-            # day model itself — solar, house and the surplus SEM can pace
-            # into, per remaining slot. Without these a verdict on a bright
-            # forecast cannot be argued with.
-            "need_kwh": getattr(decision, "need_kwh", None) if decision else None,
-            # (#820) the two numbers a short evening is argued with
-            "drain_kwh": getattr(decision, "drain_kwh", None) if decision else None,
-            "headroom_pct": getattr(decision, "headroom_pct", None) if decision else None,
-            "finish_by": getattr(decision, "finish_by", None) if decision else None,
-            "fill_kwh_at_max": getattr(decision, "fill_kwh", None) if decision else None,
-            "hw_max_charge_w": float(self.config.get(
-                "battery_max_charge_power_w", 5000.0) or 5000.0),
-            "slots": [
-                {
-                    "start": getattr(s, "start", None).strftime("%H:%M")
-                    if getattr(s, "start", None) else None,
-                    "solar_w": round(float(getattr(s, "solar_w", 0.0) or 0.0)),
-                    "home_w": round(float(getattr(s, "home_gross_w", 0.0) or 0.0)),
-                    "surplus_w": (round(float(s.cap_override_w))
-                                  if getattr(s, "cap_override_w", None) is not None
-                                  else 0),
-                }
-                for s in (ledger or [])
-            ][:16],
-        }
-        if decision is not None and decision.code == "weak_day":
-            log_on_change(
-                _LOGGER, "charge_pacing:weak_day", logging.INFO,
-                "charge pacing: weak day — need %.2f kWh, the day model fills "
-                "%.2f kWh uncapped (hw max %.0f W); slots %s",
-                float(decision.need_kwh or 0.0), float(decision.fill_kwh or 0.0),
-                float(self.config.get("battery_max_charge_power_w", 5000.0) or 5000.0),
-                [(getattr(s, "start", None).strftime("%H:%M") if getattr(s, "start", None) else "?",
-                  round(float(getattr(s, "solar_w", 0.0) or 0.0)),
-                  round(float(getattr(s, "home_gross_w", 0.0) or 0.0))) for s in (ledger or [])][:12],
-            )
+                "battery_max_charge_power_w", 5000.0) or 5000.0))
 
     async def _maybe_run_scheduler_evaluation(self, power, energy=None) -> None:
         """Trigger the scheduler's ``evaluate()`` at the daily time.

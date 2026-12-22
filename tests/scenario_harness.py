@@ -66,8 +66,7 @@ TIMELINE_FIELDS = {
     "solar_power", "grid_power", "battery_power", "ev_power",
     "battery_soc", "battery_temperature", "battery_soc_unavailable",
     # (#934) seconds the SOC has been HELD through a dark read. Without it
-    # a dark cycle is fail-closed (unknown); with it a limit-type consumer
-    # (charge pacing) holds through the blink — the fixed path itself.
+    # a dark cycle is fail-closed (unknown); with it the hold says its age.
     "battery_soc_stale_s",
     "ev_connected", "ev_charging",
     # (#925/#906) THE DARK-READ FLAGS. PowerReadings carries five of these

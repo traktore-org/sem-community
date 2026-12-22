@@ -1408,8 +1408,7 @@ class AnalyticsCycleMixin:
         # It fails safe numerically — the reserve always exceeds a stored
         # zero, so the answer is 0.0 either way — but a number a user
         # cannot explain is one they will not trust, which is the module's
-        # own rule 5. `_run_charge_pacing` sixty lines away already asks
-        # this question correctly.
+        # own rule 5.
         soc_now = (
             None if getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — spendable rule 4, an unknown input spends nothing; a blink costs one cycle's budget (#934, decision)
             else getattr(power, "battery_soc", None))

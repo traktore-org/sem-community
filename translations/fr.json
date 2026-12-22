@@ -413,15 +413,13 @@
           "battery_charge_platform": "Plateforme de charge de la batterie",
           "battery_replan_interval_min": "Intervalle de replanification (min)",
           "battery_prefer_consecutive_window": "Préférer une fenêtre de charge continue",
-          "battery_charge_power_limit_entity": "Entité de limite de puissance de charge batterie (pour le lissage)",
           "inverter_ac_limit_w": "Limite de sortie AC de l'onduleur"
         },
         "data_description": {
           "battery_charge_platform": "Onduleur que SEM pilote pour la charge réseau planifiée. Choisissez Deye pour afficher l'étape de câblage Deye.",
           "battery_replan_interval_min": "Fréquence de recalcul du plan de charge selon les dernières prévisions et prix.",
           "battery_prefer_consecutive_window": "Activé : heures bon marché en un seul bloc (moins de cycles marche/arrêt) ; désactivé : les heures les moins chères même dispersées.",
-          "battery_charge_power_limit_entity": "Le nombre de puissance de charge max. de l'onduleur sur lequel le lissage de charge écrit (par exemple 'Maximum charging power' chez Huawei). Laissez vide pour garder le lissage purement indicatif.",
-          "inverter_ac_limit_w": "La sortie AC maximale de votre onduleur en watts. Le lissage de charge ouvre son plafond partout où le solaire dépasserait ce niveau, afin de capter le soleil écrêté. 0 = non défini."
+          "inverter_ac_limit_w": "La sortie AC maximale de votre onduleur en watts. 0 = non défini."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Dérive de capacité"
-      },
-      "battery_charge_pacing": {
-        "name": "Lissage de charge batterie"
       },
       "battery_charge_power": {
         "name": "Puissance charge batterie"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Dépense guidée par les prévisions"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Lissage de charge batterie"
       },
       "export_guard_enabled": {
         "name": "Garde d'export"

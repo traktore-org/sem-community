@@ -413,15 +413,13 @@
           "battery_charge_platform": "Batteriets laddplattform",
           "battery_replan_interval_min": "Omplaneringsintervall (min)",
           "battery_prefer_consecutive_window": "Föredra ett sammanhängande laddfönster",
-          "battery_charge_power_limit_entity": "Entitet för batteriets laddeffektgräns (för dämpning)",
           "inverter_ac_limit_w": "Växelriktarens AC-uteffektgräns"
         },
         "data_description": {
           "battery_charge_platform": "Vilken växelriktare SEM styr för schemalagd nätladdning. Välj Deye för att visa Deye-kopplingssteget.",
           "battery_replan_interval_min": "Hur ofta laddschemat räknas om utifrån senaste prognos och priser.",
           "battery_prefer_consecutive_window": "På: de billiga timmarna i ett block (färre start/stopp-cykler); av: de enskilt billigaste timmarna, även utspridda.",
-          "battery_charge_power_limit_entity": "Växelriktarens number-entitet för max laddeffekt som laddningsdämpningen skriver till (t.ex. Huaweis 'Maximum charging power'). Lämna tom för att hålla dämpningen enbart rådgivande.",
-          "inverter_ac_limit_w": "Din växelriktares maximala AC-uteffekt i watt. Laddningsdämpningen öppnar sitt tak där solen annars skulle överstiga detta, så att klippt sol fångas upp. 0 = ej inställt."
+          "inverter_ac_limit_w": "Din växelriktares maximala AC-uteffekt i watt. 0 = ej inställt."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Kapacitetsavvikelse"
-      },
-      "battery_charge_pacing": {
-        "name": "Batteriets laddningstakt"
       },
       "battery_charge_power": {
         "name": "Batteriets laddeffekt"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Prognosstyrd förbrukning"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Batteriets laddningstakt"
       },
       "export_guard_enabled": {
         "name": "Exportvakt"

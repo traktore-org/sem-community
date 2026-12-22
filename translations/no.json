@@ -413,15 +413,13 @@
           "battery_charge_platform": "Batteriets ladeplattform",
           "battery_replan_interval_min": "Replanleggingsintervall (min)",
           "battery_prefer_consecutive_window": "Foretrekk et sammenhengende ladevindu",
-          "battery_charge_power_limit_entity": "Entitet for batteriets ladeeffektgrense (for tilpasning)",
           "inverter_ac_limit_w": "Inverterens AC-utgangsgrense"
         },
         "data_description": {
           "battery_charge_platform": "Hvilken inverter SEM styrer for planlagt nettlading. Velg Deye for å vise Deye-koblingstrinnet.",
           "battery_replan_interval_min": "Hvor ofte ladeplanen beregnes på nytt ut fra nyeste prognose og priser.",
           "battery_prefer_consecutive_window": "På: de billige timene i én blokk (færre start/stopp-sykluser); av: de enkeltvis billigste timene, selv spredt.",
-          "battery_charge_power_limit_entity": "Inverterens maks.-ladeeffekt-tall som ladetilpasningen skriver til (f.eks. Huaweis 'Maximum charging power'). La stå tom for å holde tilpasningen kun veiledende.",
-          "inverter_ac_limit_w": "Inverterens maksimale AC-utgangseffekt i watt. Ladetilpasning åpner taket sitt der solen ville overstige dette, slik at beskåret sol fanges opp. 0 = ikke satt."
+          "inverter_ac_limit_w": "Inverterens maksimale AC-utgangseffekt i watt. 0 = ikke satt."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Kapasitetsavvik"
-      },
-      "battery_charge_pacing": {
-        "name": "Batteriladetilpasning"
       },
       "battery_charge_power": {
         "name": "Batteri ladeeffekt"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Prognosestyrt bruk"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Batteriladetilpasning"
       },
       "export_guard_enabled": {
         "name": "Eksportvakt"

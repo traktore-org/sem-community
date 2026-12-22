@@ -413,15 +413,13 @@
           "battery_charge_platform": "Platforma ładowania baterii",
           "battery_replan_interval_min": "Interwał ponownego planowania (min)",
           "battery_prefer_consecutive_window": "Preferuj ciągłe okno ładowania",
-          "battery_charge_power_limit_entity": "Encja limitu mocy ładowania baterii (do rozkładania)",
           "inverter_ac_limit_w": "Limit mocy wyjściowej AC falownika"
         },
         "data_description": {
           "battery_charge_platform": "Którym falownikiem SEM steruje przy zaplanowanym ładowaniu z sieci. Wybierz Deye, aby pokazać krok okablowania Deye.",
           "battery_replan_interval_min": "Jak często harmonogram ładowania jest przeliczany na podstawie najnowszej prognozy i cen.",
           "battery_prefer_consecutive_window": "Wł.: tanie godziny w jednym bloku (mniej cykli start/stop); wył.: pojedyncze najtańsze godziny, nawet rozproszone.",
-          "battery_charge_power_limit_entity": "Liczba maks. mocy ładowania falownika, do której zapisuje rozkładanie ładowania (np. „Maximum charging power” Huawei). Zostaw puste, aby rozkładanie pozostało tylko doradcze.",
-          "inverter_ac_limit_w": "Maksymalna moc wyjściowa AC Twojego falownika w watach. Rozkładanie ładowania otwiera tu swój limit wszędzie, gdzie solar przekroczyłby tę wartość, aby przechwycić obcięte słońce. 0 = nieustawione."
+          "inverter_ac_limit_w": "Maksymalna moc wyjściowa AC Twojego falownika w watach. 0 = nieustawione."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Odchylenie pojemności"
-      },
-      "battery_charge_pacing": {
-        "name": "Rozkładanie ładowania baterii"
       },
       "battery_charge_power": {
         "name": "Moc ładowania baterii"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Wydatkowanie oparte na prognozie"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Rozkładanie ładowania baterii"
       },
       "export_guard_enabled": {
         "name": "Strażnik eksportu"

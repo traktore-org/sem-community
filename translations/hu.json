@@ -413,15 +413,13 @@
           "battery_charge_platform": "Akkumulátor töltési platform",
           "battery_replan_interval_min": "Újratervezési intervallum (min)",
           "battery_prefer_consecutive_window": "Összefüggő töltési ablak előnyben részesítése",
-          "battery_charge_power_limit_entity": "Akkumulátor töltési teljesítmény limit entitás (ütemezéshez)",
           "inverter_ac_limit_w": "Inverter AC kimeneti limit"
         },
         "data_description": {
           "battery_charge_platform": "Melyik invertert vezérli a SEM az ütemezett hálózati töltéshez. Válaszd a Deye-t a Deye bekötési lépés megjelenítéséhez.",
           "battery_replan_interval_min": "Milyen gyakran számolja újra a töltési ütemtervet a legfrissebb előrejelzés és árak alapján.",
           "battery_prefer_consecutive_window": "Be: az olcsó órák egy blokkban (kevesebb indítás/leállítás ciklus); ki: az egyenként legolcsóbb órák, akár szétszórtan is.",
-          "battery_charge_power_limit_entity": "Az inverter max. töltési teljesítmény értéke, amelyre a töltésütemezés ír (pl. Huawei „Maximum charging power”). Hagyja üresen, ha az ütemezés csak tájékoztató jellegű maradjon.",
-          "inverter_ac_limit_w": "Az inverter maximális AC kimenete wattban. A töltésütemezés feloldja a felső határt ott, ahol a napenergia ezt meghaladná, hogy a levágott nap is befogható legyen. 0 = nincs beállítva."
+          "inverter_ac_limit_w": "Az inverter maximális AC kimenete wattban. 0 = nincs beállítva."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Kapacitáseltérés"
-      },
-      "battery_charge_pacing": {
-        "name": "Akkumulátor-töltés ütemezése"
       },
       "battery_charge_power": {
         "name": "Akkumulátor töltési teljesítménye"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Előrejelzés-vezérelt költés"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Akkumulátor-töltés ütemezése"
       },
       "export_guard_enabled": {
         "name": "Export-őr"

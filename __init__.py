@@ -126,14 +126,15 @@ _VERSION_STORE_KEY_PREFIX = "sem_seen_version_"
 # without deactivating anything.
 _PENDING_LOAD_TEARDOWN: Dict[str, List["ControllableDevice"]] = {}
 
-# (#949) Same shape, for the charge pacer's hold on the inverter's
-# max-charge-power register: ``(entity_id, captured_value, store)`` parked at
-# unload and either replayed by ``async_remove_entry`` or dropped by the next
-# ``async_setup_entry``. A removed or disabled entry has no next lifetime to
-# adopt the engagement, so without this the register keeps SEM's cap for good.
-_PENDING_PACING_RESTORE: Dict[str, tuple] = {}
+# (#949, #1529) Same shape, for a cap the removed charge pacing left on the
+# inverter's charge-power limit and SEM has not put back yet
+# (``coordinator/retired_charge_cap.py``): ``(entity_id, watts, store)``
+# parked at unload and either replayed by ``async_remove_entry`` or dropped
+# by the next ``async_setup_entry``. A removed entry has no next start to
+# put it back, so without this the limit keeps SEM's cap for good.
+_PENDING_CHARGE_CAP_PUT_BACK: Dict[str, tuple] = {}
 #: (#955) entry_id -> {battery_id: release recipe} stashed by unload for a
-#: removal, exactly like the pacer's tuple above; a reload never pops it and
+#: removal, exactly like the tuple above; a reload never pops it and
 #: the next setup clears it.
 _PENDING_EXPORT_RELEASE: dict = {}
 
@@ -2647,9 +2648,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     # and bouncing a running heat pump on every options change is not a safety
     # improvement.
     _PENDING_LOAD_TEARDOWN.pop(entry.entry_id, None)
-    # (#949) Same reasoning for the paced charge limit: SEM is back, and the
-    # fresh writer adopts the engagement from its own record.
-    _PENDING_PACING_RESTORE.pop(entry.entry_id, None)
+    # (#949, #1529) Same reasoning for a charge cap still owed: SEM is
+    # back, and the next cycle puts it back from the record.
+    _PENDING_CHARGE_CAP_PUT_BACK.pop(entry.entry_id, None)
     _PENDING_EXPORT_RELEASE.pop(entry.entry_id, None)   # (#955) a stale stash never replays
     # (#935) A reload is not an abandonment: the charger stays parked and the
     # fresh cycle decides again in seconds.
@@ -4124,10 +4125,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> None
                 _bid, str(e) or type(e).__name__, _rec.get("domain"),
                 _rec.get("service"), dict(_rec.get("data") or {}))
 
-    held = _PENDING_PACING_RESTORE.pop(entry.entry_id, None)
+    held = _PENDING_CHARGE_CAP_PUT_BACK.pop(entry.entry_id, None)
     if held:
-        from .coordinator.charge_pacing import async_release_pacing
-        said = await async_release_pacing(hass, held, "integration removed")
+        from .coordinator.retired_charge_cap import async_put_back_on_unload
+        said = await async_put_back_on_unload(hass, held, "integration removed")
         if said:
             _LOGGER.info("SEM removed: %s", said)
 
@@ -4377,11 +4378,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             # .46 observer rig rewrote the SHARED Huawei discharge-limit
             # register (750 → 5000 W) while PROD was holding it. The #908
             # rule, extended from loads to batteries.
-            # (#949) Read the pacer's hold FIRST: the battery release below
-            # flips the coordinator into observer mode, and everything after
-            # that point is reasoning about a rig, not about this install.
-            # (#955) The export cut FIRST — same branch structure as the pacer
-            # below and the charger above: a DISABLE hands the inverter back now;
+            # (#955) The export cut FIRST — same branch structure as the
+            # charge cap below and the charger above: a DISABLE hands the inverter back now;
             # a plain RELOAD leaves the cut in place (SEM is back in seconds and
             # the store lets the next lifetime adopt it — releasing here would
             # open the meter for a whole engage hold in a negative hour); a
@@ -4401,9 +4399,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
                         _PENDING_EXPORT_RELEASE[entry.entry_id] = _recipes
             except Exception as exc:  # noqa: BLE001 — teardown must finish
                 _LOGGER.warning("export guard hand-back failed on unload: %s", exc)
-            from .coordinator.charge_pacing import (
-                async_pending_pacing_release, async_release_pacing,
-            )
             # (#935) The charger, on the same "only what SEM commanded"
             # rule and the same branch structure: a reload leaves a parked
             # box parked (SEM is coming back in seconds and will decide
@@ -4439,18 +4434,30 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
                 else:
                     _PENDING_CHARGER_RELEASE[entry.entry_id] = _parked
 
-            # (#820 review 4) from the RECORD when the writer never adopted
-            # it — an observer-only lifetime holds the register just the same
-            _held = await async_pending_pacing_release(coordinator)
-            if _held:
+            # (#1529) A cap the removed charge pacing left on the charge
+            # limit and no cycle has put back yet (observer on, or the
+            # integration said no): read from the record when no cycle
+            # asked — an observer-only lifetime holds the limit just the same
+            _held = None
+            try:
+                _held = await coordinator._retired_charge_cap_job().pending(
+                    coordinator.config.get("battery_max_charge_power_w", 5000.0)
+                    or 5000.0)
+            except Exception:  # noqa: BLE001 — teardown must finish
+                _LOGGER.debug("retired charge cap: unload read failed",
+                              exc_info=True)
+            if isinstance(_held, tuple) and len(_held) == 3:
                 if entry.disabled_by is not None:
-                    # Nothing is coming back — hand the register back now.
-                    _said = await async_release_pacing(hass, _held, "disabled")
+                    # Nothing is coming back — hand the limit back now.
+                    from .coordinator.retired_charge_cap import (
+                        async_put_back_on_unload,
+                    )
+                    _said = await async_put_back_on_unload(hass, _held, "disabled")
                     if _said:
                         _LOGGER.info("SEM disabled: %s", _said)
                 else:
-                    # A reload adopts it; a removal replays it from here.
-                    _PENDING_PACING_RESTORE[entry.entry_id] = _held
+                    # The next start puts it back; a removal replays it.
+                    _PENDING_CHARGE_CAP_PUT_BACK[entry.entry_id] = _held
 
             from .coordinator.battery_adapters.base import (
                 async_release_batteries_on_unload,
@@ -8073,18 +8080,14 @@ async def _async_register_phase_services(
                     hass, coordinator)
             except Exception as exc:  # noqa: BLE001
                 payload["battery_actuation"] = {"error": str(exc)}
-            # (#820) the charge-pacing register: what it holds and accepts,
-            # what SEM believes, the record it would restore from, and the
-            # other integration's refusals that never reach SEM's own log
+            # (#820) another integration's refusals that name an entity SEM
+            # writes to: they never reach SEM's own log
             try:
-                from .coordinator.battery_diag import pacing_actuation_diag
-                pacing = await pacing_actuation_diag(hass, coordinator)
                 buf = hass.data.get(f"{DOMAIN}_log_buffer")
                 if hasattr(buf, "get_foreign_lines"):
-                    pacing["foreign_log"] = buf.get_foreign_lines()
-                payload["pacing_actuation"] = pacing
+                    payload["foreign_log"] = buf.get_foreign_lines()
             except Exception as exc:  # noqa: BLE001
-                payload["pacing_actuation"] = {"error": str(exc)}
+                payload["foreign_log"] = [f"error: {exc}"]
 
         if section in ("all", "trace", "ev_chargers"):
             # Layered-trace observability (1.7.5) — the recent

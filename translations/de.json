@@ -413,15 +413,13 @@
           "battery_charge_platform": "Batterie-Ladeplattform",
           "battery_replan_interval_min": "Neuplanungsintervall (min)",
           "battery_prefer_consecutive_window": "Zusammenhängendes Ladefenster bevorzugen",
-          "battery_charge_power_limit_entity": "Entität für Batterie-Ladeleistungs-Limit (für Ladetempo)",
           "inverter_ac_limit_w": "AC-Ausgangsgrenze des Wechselrichters"
         },
         "data_description": {
           "battery_charge_platform": "Welchen Wechselrichter SEM für die geplante Netzladung ansteuert. Wähle Deye, um den Deye-Verdrahtungsschritt einzublenden.",
           "battery_replan_interval_min": "Wie oft der Ladeplan anhand der neuesten Prognose und Preise neu berechnet wird.",
           "battery_prefer_consecutive_window": "Ein: günstige Stunden in einem Block (weniger Start/Stopp-Zyklen); Aus: einzelne günstigste Stunden, auch wenn verstreut.",
-          "battery_charge_power_limit_entity": "Die Max-Ladeleistungs-Number des Wechselrichters, in die das Ladetempo schreibt (z. B. Huaweis 'Maximale Ladeleistung'). Leer lassen = Ladetempo bleibt rein informativ.",
-          "inverter_ac_limit_w": "Maximale AC-Ausgangsleistung des Wechselrichters in Watt. Das Ladetempo öffnet seine Grenze, wo Solar dies überschreiten würde — so wird abgeregelte Sonne genutzt. 0 = nicht gesetzt."
+          "inverter_ac_limit_w": "Maximale AC-Ausgangsleistung des Wechselrichters in Watt. 0 = nicht gesetzt."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Kapazitätsabweichung"
-      },
-      "battery_charge_pacing": {
-        "name": "Batterie-Ladetempo"
       },
       "battery_charge_power": {
         "name": "Batterie-Ladeleistung"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Prognosebasiertes Ausgeben"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Batterie-Ladetempo"
       },
       "export_guard_enabled": {
         "name": "Einspeise-Wächter"

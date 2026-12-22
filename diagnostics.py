@@ -180,15 +180,6 @@ def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
     return [_back_to_name(r) for r in redacted]
 
 
-async def _pacing_actuation(hass: HomeAssistant, coordinator) -> dict:
-    """(#820) The charge-pacing register truth; never raises."""
-    try:
-        from .coordinator.battery_diag import pacing_actuation_diag
-        return await pacing_actuation_diag(hass, coordinator)
-    except Exception as exc:  # noqa: BLE001
-        return {"error": str(exc)}
-
-
 async def _get_recent_sem_logs(hass: HomeAssistant) -> list[str]:
     """Return the most recent SEM-related lines from ``home-assistant.log``.
 
@@ -1042,9 +1033,8 @@ async def async_get_config_entry_diagnostics(
         },
         "recent_logs": recent_logs,
         # (#820) other integrations' warnings that name an entity SEM writes
-        # to — a refused charge limit is logged there, never by SEM
+        # to — a refused write is logged there, never by SEM
         "foreign_logs": _foreign_logs(hass),
-        "pacing_actuation": await _pacing_actuation(hass, coordinator),
     }
     # (#1442) One scrubber over the whole file — config, options and the log
     # lines alike. The ids the config section hides are hidden in the logs

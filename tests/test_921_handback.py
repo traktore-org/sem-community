@@ -87,10 +87,11 @@ class TestRelease:
 
 
 class TestTheUnloadHookOrder:
-    def test_the_export_release_precedes_the_pacer_release_in_unload(self):
+    def test_the_export_release_precedes_the_battery_release_in_unload(self):
         """AST, not source strings (#925): the #955 release sits inside
-        async_unload_entry before the #949 pacer read, so it runs before
-        observer mode flips."""
+        async_unload_entry before the battery adapters' release, so it runs
+        before observer mode flips. (#1529: the pacer's read, which stood
+        between them, is gone with charge pacing.)"""
         import ast, inspect
         import custom_components.solar_energy_management as init_mod
         tree = ast.parse(inspect.getsource(init_mod.async_unload_entry))
@@ -98,13 +99,11 @@ class TestTheUnloadHookOrder:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
-                # (#820 review 4) the pacer read moved to its async, record-
-                # reading twin; the order is the same
-                if name == "async_pending_pacing_release":
-                    name = "pending_pacing_release"
-                if name in ("async_release_export_guard", "pending_pacing_release"):
+                if name in ("async_release_export_guard",
+                            "async_release_batteries_on_unload"):
                     first.setdefault(name, node.lineno)
-        assert first["async_release_export_guard"] < first["pending_pacing_release"]
+        assert (first["async_release_export_guard"]
+                < first["async_release_batteries_on_unload"])
 
 
 # ── review (HIGH): the cut must outlive a restart, survive a reload, and be replayable on removal ──

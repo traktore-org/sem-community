@@ -57,7 +57,6 @@ BUILT = (
     (r"next_override_.+", "'next_override_'", "sem-next-plan-card.js"),
     (r"next_status_.+", "'next_status_'", "sem-next-plan-card.js"),
     (r"overnight_.+", "'overnight_'", "util/next-devices-load.js"),
-    (r"pacing_.+", "'pacing_'", "util/next-devices-battery.js"),
     (r"phase_mode_.+", "'phase_mode_'", "util/next-devices-charger.js"),
     (r"planning_phase_.+", "'planning_phase_'", "util/next-devices-battery.js"),
     # a list of values mapped to label keys
@@ -108,7 +107,7 @@ KEPT_FOR_TESTS = {
     ),
     "tests/test_21_usability.py": (
         "config_ev_phase_switching", "config_help_ev_phase_switching",
-        "config_inverter_ac_limit", "config_help_inverter_ac_limit",
+        "config_inverter_ac_limit",
         "config_section_battery_intelligence", "forecast_spending",
     ),
     "tests/test_628_sensor_sources_section.py": (

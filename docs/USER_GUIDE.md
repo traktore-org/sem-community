@@ -430,14 +430,9 @@ On **Devices** the battery shows three levels:
   - **Plus discharges, minus charges** (default).
   - **Plus charges, minus discharges**.
   - **A selector sets the direction**: the **Charge or discharge selector** picks the direction, then the watts follow.
-- **Charge-power limit entity**: used by Charge pacing.
 
 ### Battery features
 
-- **Charge pacing**: fills the battery by the time the price turns, using the
-  charge-power limit entity you name. Writes at most once every five minutes.
-  After pacing, SEM sets the old charge power again. If the inverter says no,
-  SEM tries again.
 - **Discharge protection**: during night charging the battery
   powers only the house. The limit follows the house load in 250 W steps.
   It rises when the house draws more. It drops about a minute after the house draws less.

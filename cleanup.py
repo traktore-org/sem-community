@@ -37,7 +37,8 @@ _LOGGER = logging.getLogger(__name__)
 #: the inventory reads like the code that creates them:
 #:   coordinator/storage.py  -> f"{DOMAIN}_{entry_id}_energy" / "_daily"
 #:   __init__.py             -> f"sem_seen_version_{entry_id}"
-#:   coordinator/coordinator.py (#949) -> f"sem.pacing.{entry_id}"
+#:   coordinator/retired_charge_cap.py (#949, #1529) -> f"sem.pacing.{entry_id}"
+#:     (charge pacing is removed; an install may still hold its record)
 #:   coordinator/coordinator.py (#955) -> f"sem.export_guard.{entry_id}"
 #:   coordinator/coordinator.py (#1180) -> f"sem.charge_target.{entry_id}"
 #:   coordinator/coordinator.py (#1181) -> f"sem.forced_charge.{entry_id}"

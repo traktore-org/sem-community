@@ -40,10 +40,8 @@ from .test_1522_going_away_notice import (
 
 _ROOT = Path(__file__).resolve().parents[1]
 SENSORS, FEATURES, ACTIONS = "sensors_going_away", "features_going_away", "actions_going_away"
-PACING = "battery_charge_pacing_enabled"
 #: option key -> (a stored value that switches it on, the name SEM shows)
 ON = {
-    PACING: (True, "Battery charge pacing"),
     "vpp_enabled": (True, "VPP dispatch"),
     "curtailment_probe_enabled": (True, "Curtailment probe (harvest limited solar)"),
     "hints": ("weekly", "Hints"),
@@ -71,8 +69,8 @@ def _sem(hass, **options) -> MockConfigEntry:
 # ── the table ────────────────────────────────────────────────────────────
 
 def test_the_table_holds_three_kinds_and_one_release():
-    assert [len(of_kind(k)) for k in (KIND_SENSOR, KIND_FEATURE, KIND_ACTION)] == [21, 4, 4]
-    assert len(GOING_AWAY) == 29
+    assert [len(of_kind(k)) for k in (KIND_SENSOR, KIND_FEATURE, KIND_ACTION)] == [21, 3, 4]
+    assert len(GOING_AWAY) == 28
     assert {i.kind for i in GOING_AWAY} == {KIND_SENSOR, KIND_FEATURE, KIND_ACTION}
     assert {i.gone_in for i in GOING_AWAY} == {GONE_IN} == {"2.5.0"}
     assert {i.key for i in of_kind(KIND_FEATURE)} == set(ON)
@@ -87,18 +85,8 @@ def test_every_feature_is_a_real_option_that_is_off_by_default():
     from custom_components.solar_energy_management.coordinator.vpp_dispatch import (
         PHASE_IDLE, evaluate_vpp,
     )
-    from custom_components.solar_energy_management.persisted_flags import (
-        PERSISTED_FLAG_DEFAULTS,
-    )
     by_key = {i.key: i for i in of_kind(KIND_FEATURE)}
     coordinator = _read("coordinator/coordinator.py")
-
-    # charge pacing: a switch; silence means off, at setup and every cycle
-    pacing = by_key[PACING]
-    assert pacing.platform == "switch" and pacing.on == ()
-    assert PACING in _description_keys("switch.py", "SWITCH_TYPES")
-    assert PERSISTED_FLAG_DEFAULTS[PACING] is False
-    assert f'bool(self.config.get("{PACING}", False))' in coordinator
 
     # grid events: an option the SEM dashboard writes; no key means idle
     vpp = by_key["vpp_enabled"]
@@ -243,7 +231,9 @@ async def test_a_feature_switched_on_raises_the_repair_by_its_name(hass, key):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("options", [
-    {PACING: False}, {"vpp_enabled": False}, {"curtailment_probe_enabled": False},
+    {"vpp_enabled": False}, {"curtailment_probe_enabled": False},
+    # (#1529) a feature that is gone: its saved key is no feature
+    {"battery_charge_pacing_enabled": True},
     {"hints": "off"}, {"hints": "something else"}, {"hints": None},
     # a setting OF a feature that is off is not the feature
     {"vpp_observer_mode": True, "vpp_reserve_soc": 30},
@@ -260,9 +250,9 @@ async def test_a_feature_that_is_off_raises_nothing(hass, options):
 @pytest.mark.asyncio
 async def test_the_options_decide_over_the_install_choice(hass):
     """As SEM reads its config: options over data."""
-    MockConfigEntry(domain=DOMAIN, data={"hints": "all", PACING: False},
-                    options={"hints": "off", PACING: True}).add_to_hass(hass)
-    assert await async_check_going_away(hass) == {PACING: ["on"]}
+    MockConfigEntry(domain=DOMAIN, data={"hints": "all", "vpp_enabled": False},
+                    options={"hints": "off", "vpp_enabled": True}).add_to_hass(hass)
+    assert await async_check_going_away(hass) == {"vpp_enabled": ["on"]}
 
 
 @pytest.mark.asyncio
@@ -275,11 +265,11 @@ async def test_every_hint_option_that_sends_something_counts(hass):
 
 @pytest.mark.asyncio
 async def test_switching_the_feature_off_clears_the_repair(hass):
-    entry = _sem(hass, **{PACING: True})
+    entry = _sem(hass, vpp_enabled=True)
     await async_check_going_away(hass)
     assert _issue(hass, FEATURES) is not None
 
-    hass.config_entries.async_update_entry(entry, options={PACING: False})
+    hass.config_entries.async_update_entry(entry, options={"vpp_enabled": False})
 
     assert await async_check_going_away(hass) == {}
     assert _issue(hass, FEATURES) is None
@@ -295,8 +285,8 @@ async def test_several_features_are_listed_in_table_order(hass):
 
 @pytest.mark.asyncio
 async def test_the_names_are_in_the_homes_language(sem_real_hass):
-    """A switch, a select and an options field are named as Home Assistant
-    names them; a settings row as the SEM dashboard names it."""
+    """A select and an options field are named as Home Assistant names
+    them; a settings row as the SEM dashboard names it."""
     hass = sem_real_hass
     _sem(hass, **{key: value for key, (value, _name) in ON.items()})
     features = of_kind(KIND_FEATURE)
@@ -308,14 +298,13 @@ async def test_the_names_are_in_the_homes_language(sem_real_hass):
     german = json.loads(_read("translations/de.json"))
     names = await going_away.feature_names(hass, features)
     assert names == {
-        PACING: german["entity"]["switch"][PACING]["name"],
         "vpp_enabled": json.loads(
             _read("dashboard/translations.json"))["de"]["config_vpp_enabled"],
         "curtailment_probe_enabled": german["options"]["step"]["settings_ev"][
             "data"]["curtailment_probe_enabled"],
         "hints": german["entity"]["select"]["hints"]["name"],
     }
-    assert all(names[key] != english[key] for key in (PACING, "hints"))
+    assert names["curtailment_probe_enabled"] != english["curtailment_probe_enabled"]
 
     await async_check_going_away(hass)
     assert _issue(hass, FEATURES).translation_placeholders["uses"] == "\n".join(
@@ -478,7 +467,7 @@ async def test_all_three_repairs_stand_at_once_and_clear_one_by_one(hass, caplog
     assert [r.getMessage() for r in caplog.records
             if "going-away notice: sensors" in r.getMessage()] == [
         f"going-away notice: sensors 1 of 1 in use ({sensor}: dashboard), Repair raised; "
-        "features 1 of 4 on (hints), Repair raised; "
+        "features 1 of 3 on (hints), Repair raised; "
         f"actions 1 of 4 called ({action}: dashboard), Repair raised"]
     assert {key for key in (SENSORS, FEATURES, ACTIONS) if _issue(hass, key)} == {
         SENSORS, FEATURES, ACTIONS}
@@ -515,7 +504,7 @@ async def test_a_check_that_ends_after_unload_leaves_all_three_alone(hass, caplo
 # ── when it runs ─────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_a_switch_flipped_without_a_reload_arms_one_check(hass, monkeypatch):
+async def test_a_select_flipped_without_a_reload_arms_one_check(hass, monkeypatch):
     """SEM's switches and selects store a flip in the config entry and skip
     the reload. Home Assistant then calls the entry's update listeners."""
     entry = _sem(hass)
@@ -524,15 +513,15 @@ async def test_a_switch_flipped_without_a_reload_arms_one_check(hass, monkeypatc
         await run.first_check()
         assert _issue(hass, FEATURES) is None
 
-        hass.config_entries.async_update_entry(entry, options={PACING: True})
+        hass.config_entries.async_update_entry(entry, options={"hints": "all"})
         await hass.async_block_till_done()
         assert run.checks == 1                                # armed, not run yet
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 2
         assert _issue(hass, FEATURES).translation_placeholders["uses"] == (
-            "- Battery charge pacing")
+            "- Hints")
 
-        hass.config_entries.async_update_entry(entry, options={PACING: False})
+        hass.config_entries.async_update_entry(entry, options={"hints": "off"})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 3 and _issue(hass, FEATURES) is None
     finally:
@@ -566,7 +555,8 @@ async def test_a_burst_of_flips_gives_one_check_and_none_before_the_first(
     entry = _sem(hass)
     run = _Scheduled(hass, monkeypatch, entry)
     try:
-        hass.config_entries.async_update_entry(entry, options={PACING: True})
+        hass.config_entries.async_update_entry(
+            entry, options={"curtailment_probe_enabled": True})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 0 and _issue(hass, FEATURES) is None   # too early
 
@@ -574,11 +564,12 @@ async def test_a_burst_of_flips_gives_one_check_and_none_before_the_first(
         assert _issue(hass, FEATURES) is not None
 
         hass.config_entries.async_update_entry(
-            entry, options={PACING: True, "hints": "all"})
+            entry, options={"curtailment_probe_enabled": True, "hints": "all"})
         hass.config_entries.async_update_entry(
-            entry, options={PACING: False, "hints": "all"})
+            entry, options={"curtailment_probe_enabled": False, "hints": "all"})
         hass.config_entries.async_update_entry(
-            entry, options={PACING: False, "hints": "all", "vpp_enabled": True})
+            entry, options={"curtailment_probe_enabled": False, "hints": "all",
+                            "vpp_enabled": True})
         await run.after(going_away.RECHECK_DELAY_S + 1)
         assert run.checks == 2
         assert _issue(hass, FEATURES).translation_placeholders["uses"] == (
@@ -667,8 +658,9 @@ def test_the_docs_say_what_to_do_for_each_and_name_no_action():
     text = _read("docs/TROUBLESHOOTING.md")
     feature = text.split("### A feature you use will be removed", 1)[1].split("\n### ", 1)[0]
     action = text.split("### An action you use will be removed", 1)[1].split("\n## ", 1)[0]
-    for name in ("Battery charge pacing", "VPP dispatch", "Curtailment probe", "Hints"):
+    for name in ("VPP dispatch", "Curtailment probe", "Hints"):
         assert f"**{name}**" in feature, name
+    assert "pacing" not in feature.lower()      # (#1529) gone, not going
     assert "GitHub" in feature and "GitHub" in action
     assert "deprecat" not in (feature + action).lower()
     for key in (FEATURES, ACTIONS):

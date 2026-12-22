@@ -10,7 +10,7 @@ So the arc's one model is a per-cycle verdict per destination a kWh can take:
     CLOSED — it may not; for the grid this is ENFORCED by the export guard
 
 Computed ONCE per cycle here, threaded into ``FleetCycleState``, and consumed
-by the routers (surplus, decide_battery, pacing, the plan). No consumer
+by the routers (surplus, decide_battery, the plan). No consumer
 re-derives a verdict from a price. Pure: no hass, no clock of its own.
 
 An UNKNOWN price is OPEN, never CLOSED (#925, class 86): "I could not ask" is
@@ -393,7 +393,8 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
             until=win[0] if win else None,
             reason_code=RC.EXPORT_RELEASED)
 
-    # battery — HELD headroom when a CLOSED window starts inside the pacing horizon (#926)
+    # battery — HELD headroom when a CLOSED window starts before the day's
+    # sun ends (#926). Charge pacing acted on it; since #1529 it is only said.
     if win and pacing_horizon_end is not None and win[0] < pacing_horizon_end:
         out["battery"] = SinkVerdict(
             "battery", HELD, "hold headroom — the meter closes before the day ends",

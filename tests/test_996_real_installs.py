@@ -64,12 +64,12 @@ def test_prod_loses_only_what_a_flat_tariff_without_a_plant_size_cannot_use():
     ]
 
 
-def test_prod_keeps_its_export_guard_forecast_pacing_and_roi():
+def test_prod_keeps_its_export_guard_forecast_and_roi():
     result = _audit()(_options("996_prod_options.json"),
                       solar_forecast=True, export_limit=True, ed_battery=True, ed_ev=True)
     gone = set(result["dropped"])
     for kept in ("switch.sem_export_guard_enabled", "sensor.sem_forecast_today_kwh",
-                 "switch.sem_battery_charge_pacing_enabled", "switch.sem_forecast_spending_enabled",
+                 "switch.sem_forecast_spending_enabled",
                  "sensor.sem_roi_percentage", "number.sem_battery_max_discharge_power",
                  "number.sem_system_size_kwp", "number.sem_electricity_import_rate"):
         assert kept not in gone, kept

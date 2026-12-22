@@ -1515,8 +1515,8 @@ class EnergyPlanAssemblyMixin:
             # Home per slot: the weekday-aware hourly profile when trained,
             # else the flat night estimate (same fallback chain as the EV
             # peak-managed rate). (#820) This closure was the original; it
-            # now lives on the coordinator so the pacing ledger and both
-            # tomorrow previews read the same house instead of a flat night.
+            # now lives on the coordinator so both tomorrow previews read
+            # the same house instead of a flat night.
             _home_at = self._day_home_w_at(now, energy)
             # The advisor below prices tomorrow's free sun against a FLAT
             # daytime house (12 h of it), so it keeps its own scalar.

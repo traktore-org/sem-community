@@ -1,5 +1,5 @@
 {
- "total": 134,
+ "total": 132,
  "sites": {
   "__init__.py::_async_register_phase_services::async_call": 4,
   "__init__.py::_async_register_services::async_call": 4,
@@ -33,9 +33,6 @@
   "coordinator/battery_adapters/huawei.py::command_force_discharge::async_call": 1,
   "coordinator/battery_adapters/huawei.py::command_limit_export::async_call_answered": 2,
   "coordinator/battery_adapters/huawei.py::command_release_export::async_call_answered": 1,
-  "coordinator/charge_pacing.py::_put_back::async_call_answered": 1,
-  "coordinator/charge_pacing.py::_write::async_call": 1,
-  "coordinator/charge_pacing.py::async_release_pacing::async_call_answered": 1,
   "coordinator/charger_adapters/base.py::ensure_enabled::send": 2,
   "coordinator/charger_adapters/generic.py::command_current::_set_current": 1,
   "coordinator/charger_adapters/generic.py::command_current::start_session": 1,
@@ -59,6 +56,7 @@
   "coordinator/notifications.py::_send_mobile_notification::async_call": 1,
   "coordinator/power_control.py::async_write_power_setpoint_verbose::async_call": 1,
   "coordinator/retention.py::run_purge::async_call": 1,
+  "coordinator/retired_charge_cap.py::async_send::async_call_answered": 1,
   "dashboard_migration.py::async_retire_classic::async_call": 1,
   "devices/base.py::_failsafe_readback::arm_failsafe_off": 1,
   "devices/base.py::_send_phase_shape::send": 2,

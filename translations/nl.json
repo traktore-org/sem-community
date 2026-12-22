@@ -413,15 +413,13 @@
           "battery_charge_platform": "Batterij-laadplatform",
           "battery_replan_interval_min": "Herplan-interval (min)",
           "battery_prefer_consecutive_window": "Aaneengesloten laadvenster verkiezen",
-          "battery_charge_power_limit_entity": "Batterij-laadvermogenslimiet-entiteit (voor spreiden)",
           "inverter_ac_limit_w": "AC-uitgangslimiet omvormer"
         },
         "data_description": {
           "battery_charge_platform": "Welke omvormer SEM aanstuurt voor geplande netladen. Kies Deye om de Deye-bedradingsstap te tonen.",
           "battery_replan_interval_min": "Hoe vaak het laadschema opnieuw wordt berekend op basis van de nieuwste voorspelling en prijzen.",
           "battery_prefer_consecutive_window": "Aan: goedkope uren in één blok (minder start/stop-cycli); uit: de afzonderlijk goedkoopste uren, ook verspreid.",
-          "battery_charge_power_limit_entity": "Het max-laadvermogen-nummer van de omvormer waarnaar het spreiden van het laden schrijft (bijv. Huawei's 'Maximum charging power'). Laat leeg om spreiden alleen adviserend te houden.",
-          "inverter_ac_limit_w": "Het maximale AC-uitgangsvermogen van je omvormer in watt. Laden spreiden verruimt zijn grens zodra zon dit zou overschrijden, zodat afgetopte zon alsnog wordt benut. 0 = niet ingesteld."
+          "inverter_ac_limit_w": "Het maximale AC-uitgangsvermogen van je omvormer in watt. 0 = niet ingesteld."
         }
       },
       "ev_charger_edit": {
@@ -815,9 +813,6 @@
       },
       "battery_capacity_drift_pct": {
         "name": "Capaciteitsafwijking"
-      },
-      "battery_charge_pacing": {
-        "name": "Laden spreiden"
       },
       "battery_charge_power": {
         "name": "Batterij Laadvermogen"
@@ -1620,9 +1615,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Voorspellinggestuurd besteden"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Laden spreiden"
       },
       "export_guard_enabled": {
         "name": "Exportwaker"

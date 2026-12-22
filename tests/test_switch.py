@@ -43,9 +43,6 @@ class TestSEMSwitches:
                         # the Config tab: the master switch, then what it is
                         # allowed to spend on.
                         "forecast_spending_enabled",
-                        # #820 — charge pacing, asleep by default; sits with
-                        # the battery family it paces.
-                        "battery_charge_pacing_enabled",
                         # (#1381) battery help is each charger's own switch now
                         "battery_may_export",
                         # #1078 — a discharge limit that also caps charging
