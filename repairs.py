@@ -10,11 +10,10 @@ by the raiser.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from homeassistant import data_entry_flow
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
@@ -22,6 +21,9 @@ from homeassistant.helpers import selector
 from .const import DOMAIN
 from .coordinator.battery_controls import rename_battery_unit
 from .coordinator.battery_sensor_check import apply_replacements, candidates
+
+if TYPE_CHECKING:
+    from homeassistant.components.repairs import RepairsFlowResult
 
 # The three report-side keys (#831's split). Everything else keeps the plain
 # ignore flow HA gives non-fixable issues.
@@ -38,10 +40,10 @@ class SEMContextCopyFlow(RepairsFlow):
     def __init__(self, data: dict[str, Any] | None) -> None:
         self._data = dict(data or {})
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         return await self.async_step_confirm()
 
-    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         if user_input is not None:
             return self.async_create_entry(data={})
         return self.async_show_form(
@@ -76,10 +78,10 @@ class SEMBatteryFixFlow(RepairsFlow):
         self._chosen: dict[str, str] = {}
         self._at = 0
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         return await self.async_step_pick()
 
-    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         if user_input is not None:
             new = str(user_input.get("replacement") or "").strip()
             if new:
@@ -104,7 +106,7 @@ class SEMBatteryFixFlow(RepairsFlow):
             },
         )
 
-    def _finish(self) -> data_entry_flow.FlowResult:
+    def _finish(self) -> RepairsFlowResult:
         entries = self.hass.config_entries.async_entries(DOMAIN)
         if not self._chosen or not entries:
             return self.async_abort(reason="nothing_chosen")
@@ -126,10 +128,10 @@ class SEMClassicDashboardFlow(RepairsFlow):
     def __init__(self, data: dict[str, Any] | None) -> None:
         self._path = str((data or {}).get("path") or "sem-dashboard")
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         return await self.async_step_confirm()
 
-    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> data_entry_flow.FlowResult:
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         if user_input is not None:
             from .cleanup import async_remove_dashboard
             await async_remove_dashboard(self.hass, self._path)

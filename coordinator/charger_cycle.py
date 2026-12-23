@@ -10,7 +10,8 @@ Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
+from collections.abc import Mapping
 
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
@@ -406,7 +407,7 @@ class ChargerCycleMixin(_TypedHost):
         # 4140 W to start a 1380 W charge; the amps below were always read
         # on 3 × 230; and the flat ``ev_max_current`` is not mirrored from
         # the charger (#255), so a 16 A charger's Now cap read 32 A.
-        _vc = _primary_view.config
+        _vc: Mapping[str, Any] = _primary_view.config
 
         def _num(key: str, default: int) -> float:
             try:
@@ -510,7 +511,7 @@ class ChargerCycleMixin(_TypedHost):
         return read_night_lane(
             night=bool(self.time_manager.is_night_mode()),
             context=context, vote=vote,
-            config=self.config, hass=getattr(self, "hass", None),
+            config=self.config, hass=cast(Any, getattr(self, "hass", None)),
         )
 
     def _update_ev_intelligence(
@@ -525,7 +526,7 @@ class ChargerCycleMixin(_TypedHost):
         from .types import EVIntelligenceData, EVTaperData
 
         now = _c.dt_util.now()
-        interval_hours = self.update_interval.total_seconds() / 3600
+        interval_hours = cast(Any, self.update_interval).total_seconds() / 3600
 
         # #589 (EV W2/W3): the PRIMARY charger's own per-charger taper result,
         # captured in the loop below so the fleet-sum re-update is not needed.

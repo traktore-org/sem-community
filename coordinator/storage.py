@@ -1135,7 +1135,7 @@ class SEMStorage:
         # new write on this store while the one below waits for the disk.
         self._closed = True
         if getattr(self, "_shutdown_listener", None) is not None:
-            self._shutdown_listener()
+            self._shutdown_listener()  # type: ignore[misc]  # asked on the line above
             self._shutdown_listener = None
         if getattr(self, "_loaded", False):   # never write the empty containers of a failed load
             # also drops a queued write and its final-write hook (HA Store)

@@ -242,7 +242,7 @@ def charger_wiring_targets(read: Callable[..., Any] | None) -> frozenset[str]:
     out = set()
     for key in CHARGER_WIRING_KEYS:
         try:
-            value = read(key)
+            value = read(key)  # type: ignore[misc]  # a missing reader raises and is caught below
         except Exception:  # noqa: BLE001 — an unreadable key names nothing
             continue
         if isinstance(value, str) and "." in value and " " not in value.strip():
@@ -708,17 +708,17 @@ class LoadManagementCoordinator:
 
     async def register_ev_charger(
         self,
-        current_control_entity: str = None,
-        power_entity: str = None,
+        current_control_entity: str | None = None,
+        power_entity: str | None = None,
         priority: int = 3,
         is_critical: bool = False,
-        charger_service: str = None,
+        charger_service: str | None = None,
         charger_id: str = "ev_charger",
         charger_name: str = "EV Charger",
-        start_stop_entity: str = None,
-        status_entity: str = None,
-        start_stop_service: str = None,
-        charge_mode_entity: str = None,
+        start_stop_entity: str | None = None,
+        status_entity: str | None = None,
+        start_stop_service: str | None = None,
+        charge_mode_entity: str | None = None,
     ) -> bool:
         """Register EV charger as a load management device.
 
@@ -1841,7 +1841,7 @@ class LoadManagementCoordinator:
                 rows.append((did, info, draw_w))
         return rows
 
-    async def _throw_for_phase(self, device_id: str, info: Dict[str, Any], phase: str) -> bool:
+    async def _throw_for_phase(self, device_id: str, info: Any, phase: str) -> bool:
         """Take one load off for ``phase``: hold a surplus-owned one for its
         owner (#649 — one writer per load), switch off one of ours."""
         if self._peak_managed_elsewhere(info):

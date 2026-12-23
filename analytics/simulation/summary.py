@@ -7,7 +7,6 @@ Pure. Every number here is modelled; the result says so at the top
 from __future__ import annotations
 
 from typing import Iterable, List, Any
-from datetime import date
 
 #: the day types the Simulation tab totals
 SUMMARY_TAGS = ("sunny", "mixed", "grey", "car", "cheap")

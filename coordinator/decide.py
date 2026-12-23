@@ -38,7 +38,6 @@ from abc import ABC, abstractmethod
 from dataclasses import replace
 from typing import Dict, Optional, Any, cast
 from collections.abc import Mapping
-from datetime import datetime
 
 from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
@@ -488,7 +487,7 @@ def amps_from_watts(watts: float, phases: int, voltage: int, table: Mapping[int,
     return amps_that_fit(table, watts, float(denom), max_amps=_LADDER_TOP)
 
 
-def effective_min_amps(cfg: dict[str, Any], fallback: int = 6) -> int:
+def effective_min_amps(cfg: Any, fallback: int = 6) -> int:
     """Effective per-charger minimum current.
 
     Combines two SEM-side floors via three-way max (ADR 0010 pattern 3,
@@ -1526,7 +1525,7 @@ def _thin_sun_top_up(view: "ChargerView",
     )
 
 
-def _no_cheaper_priced(t: datetime, why: str) -> str:
+def _no_cheaper_priced(t: Any, why: str) -> str:
     """(#1469) The reason's tail: the two prices compared, or that the
     charge is held for its minimum block."""
     if why == "held":

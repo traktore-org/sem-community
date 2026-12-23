@@ -137,7 +137,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         mode = str(getattr(st, "state", "") or "").strip()
         return None if mode.lower() in self._UNREAD else mode
 
-    def _external_scheduling(self) -> bool:
+    def _external_scheduling(self) -> bool | None:
         """Is the inverter under an operator's digital-input / remote schedule?
 
         ``True`` / ``False`` / ``None`` — a zero-export write REPLACES this
@@ -321,11 +321,11 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
     #: A wait last asked about longer ago than this is an older one; a
     #: refusal ends its wait, so the next window starts its own.
     EXPORT_MODE_WAIT_S: float = 300.0
-    _export_unread_since = None
-    _export_unread_asked = None
+    _export_unread_since: float | None = None
+    _export_unread_asked: float | None = None
     #: (#1496) The put-back a previous lifetime saved, kept after it was
     #: sent: what SEM found, for a cut made before the mode reads again.
-    _export_found_recipe = None
+    _export_found_recipe: Any = None
     _mono = staticmethod(time.monotonic)
 
     def _export_found_known(self) -> bool:
@@ -542,7 +542,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # another adapter (a number's old value) is not this register's mode.
         # And only one for this inverter.
         if self._export_own_recipe(self._adopted_recipe):
-            self._export_found_recipe = dict(self._adopted_recipe)
+            self._export_found_recipe = dict(cast("dict[str, Any]", self._adopted_recipe))
         self._adopted_recipe = None
         self._export_remember()
         self._last_export_limit_w = None
@@ -751,7 +751,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return
         record = self._device_sale_record()
         if (self._forcible_discharging
-                and abs(watts - self._last_force_discharge_w) < 100.0
+                and abs(watts - self._last_force_discharge_w) < 100.0  # type: ignore[operator]  # set together with _forcible_discharging
                 and self._sale_epoch == record["epoch"]):
             # (#1165 review) The sale stands: a success, so no error from an
             # earlier write is left in ``last_error`` (the base clears it on

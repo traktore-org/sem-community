@@ -476,7 +476,7 @@ class ForecastReader:
             return fallback
         return None
 
-    def _owned_elsewhere(self, entity_id: str, platform: str) -> bool:
+    def _owned_elsewhere(self, entity_id: Any, platform: str) -> bool:
         """(#1507) Is this fallback entity id registered to ANOTHER
         integration? ``sensor.energy_production_today`` can be an inverter's
         own "Energy production today" — what the roof made, not a forecast.
@@ -1002,8 +1002,8 @@ class ForecastReader:
         # across planes for a multi-string install (#838); next-hour and
         # peak are Solcast-only (single-element groups) so they read the
         # single entity unchanged.
-        data.power_now_w = self._read_role_power_w("power_now", 0.0)
-        data.power_next_hour_w = self._read_role_power_w("power_next_hour", 0.0)
+        data.power_now_w = cast(float, self._read_role_power_w("power_now", 0.0))
+        data.power_next_hour_w = cast(float, self._read_role_power_w("power_next_hour", 0.0))
         # (#841) NOT _read_role_power_w: that sums, and peaks do not add.
         data.peak_power_today_w = self._read_role_peak_w("peak_power_today", 0.0)
         # (#867) Say WHICH kind of zero this is. Only Solcast and Helios
@@ -1111,10 +1111,10 @@ class ForecastReader:
         """
         group = self._entity_groups.get(role)
         if group and len(group) > 1:
-            return self._sum_floats(group, default)
+            return cast(float, self._sum_floats(group, default))
         return self._read_float(self._entities.get(role), default)
 
-    def _read_role_power_w(self, role: str, default: float) -> float:
+    def _read_role_power_w(self, role: str, default: float) -> float | None:
         """Read a power role in Watts, summing across planes when the
         source exposes more than one (#838). Single otherwise."""
         group = self._entity_groups.get(role)
@@ -1201,7 +1201,7 @@ class ForecastReader:
                 value = finite_float(state.state)
             except (ValueError, TypeError):
                 continue
-            name = (state.attributes or {}).get("friendly_name") or entity_id
+            name = (state.attributes or cast("dict[str, Any]", {})).get("friendly_name") or entity_id
             for suffix in (" Energy production today",
                            " Estimated energy production - today",
                            " Energy day 1"):  # Helios (#1050)
@@ -1245,7 +1245,7 @@ class ForecastReader:
                 peaks.append(value)
         return max(peaks) if peaks else default
 
-    def _sum_floats(self, entity_ids: list[Any], default: float) -> float:
+    def _sum_floats(self, entity_ids: list[Any], default: float | None) -> Any:
         """Sum the numeric states of several entities (#838).
 
         Unavailable/non-numeric planes contribute nothing; if EVERY plane

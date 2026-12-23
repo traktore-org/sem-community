@@ -12,7 +12,7 @@ Names coordinator.py no longer uses itself are imported here.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
@@ -87,6 +87,7 @@ class BatteryCycleMixin(_TypedHost):
             return          # too early to persist anything
         streaks = getattr(self, "_manual_done_streaks", None)
         if not isinstance(streaks, dict):
+            self._manual_done_streaks: dict[Any, Any]
             streaks = self._manual_done_streaks = {}
         per_battery = _c.has_per_battery_controls(self, count)
         if per_battery and count < 2:
@@ -1137,7 +1138,7 @@ class BatteryCycleMixin(_TypedHost):
         # DataUpdateCoordinator base may throttle this under HA load —
         # config["update_interval"] is the REQUESTED interval, not the
         # observed one). #351 L1.
-        interval_s = self.update_interval.total_seconds()
+        interval_s = cast(Any, self.update_interval).total_seconds()
         hours = interval_s / 3600.0
 
         # Start new session. (#1155) This cycle books one whole interval of

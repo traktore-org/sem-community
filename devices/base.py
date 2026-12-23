@@ -1642,7 +1642,7 @@ class ComfortBandMixin:
     def _comfort_direction(self) -> str:
         return "heat"
 
-    def _comfort_fallback_reading(self) -> None:
+    def _comfort_fallback_reading(self) -> Optional[float]:
         return None
 
     def _comfort_anchor_c(self) -> None:

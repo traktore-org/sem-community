@@ -368,7 +368,7 @@ async def async_setup_entry(
     # (#923) Only the numbers of modules this install has — UNKNOWN keeps.
     static_descriptions = kept_descriptions(
         "number", NUMBER_TYPES, presence_of(coordinator))
-    entities = [
+    entities: list[SEMNumberEntity | SEMPerChargerNumber | SEMPerBatteryNumber] = [
         SEMNumberEntity(coordinator, description, entry)
         for description in static_descriptions
     ]
@@ -945,7 +945,7 @@ class SEMPerBatteryNumber(SEMEntity, NumberEntity):
         coordinator: SEMCoordinator,
         description: NumberEntityDescription,
         entry: ConfigEntry,
-        idx: int,
+        idx: int | None,
         count: int,
         initial_value: float | None,
         *,

@@ -45,6 +45,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TYPE_CHECKING, cast
+from collections.abc import Mapping
 
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.data_entry_flow import FlowResultType
@@ -272,7 +273,7 @@ def _helper_of(hass: HomeAssistant, sensor: Any) -> Tuple[Any, Optional[str]]:
     registry = er.async_get(hass)
     first = None
     for helper in hass.config_entries.async_entries(_HELPER_DOMAIN):
-        options: dict[str, Any] = helper.options or cast("dict[str, Any]", {})
+        options: Mapping[str, Any] = helper.options or cast("dict[str, Any]", {})
         if options.get("source") != sensor or options.get("unit_time") != "h":
             continue
         for ent in er.async_entries_for_config_entry(registry, helper.entry_id):
@@ -795,7 +796,7 @@ def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],
     return gaps
 
 
-def compute_gaps(hass: HomeAssistant, prefs: Optional[Dict[str, Any]],
+def compute_gaps(hass: HomeAssistant, prefs: Any,
                  known: Known) -> List[Gap]:
     """What ``known`` holds that ``prefs`` (the Energy settings) do not."""
     prefs = prefs if isinstance(prefs, dict) else {}
@@ -1028,7 +1029,7 @@ def _said(helpers: List[Dict[str, Any]], err: Any = None,
 
 
 async def async_apply_energy_setup(
-    hass: HomeAssistant, entry: Any, gap_ids: Iterable[str],
+    hass: HomeAssistant, entry: Any, gap_ids: Iterable[str] | None,
 ) -> Dict[str, Any]:
     """Add the named gaps to Home Assistant's Energy settings.
 
@@ -1067,7 +1068,7 @@ async def async_apply_energy_setup(
                 translation_placeholders={"ids": ", ".join(blocked)})
 
         # Everything that needs no counter is checked before one is made.
-        stored: dict[str, Any] = manager.data or {}
+        stored: Any = manager.data or {}
         try:
             _schema_output({name: stored.get(name) or []
                             for name in (_SOURCES, *_DEVICE_LISTS)})
@@ -1137,7 +1138,7 @@ async def async_apply_energy_setup(
                 translation_key="energy_setup_write_failed",
                 translation_placeholders=_said(helpers, err)) from err
 
-        data: dict[str, Any] = manager.data or {}
+        data: Any = manager.data or {}
         result: Dict[str, Any] = {
             "applied": list(where),
             "helpers_created": [h for h in helpers if h["created"]],
@@ -1183,7 +1184,7 @@ async def async_handle_energy_setup(hass: HomeAssistant, call: Any) -> Dict[str,
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="set_option_no_entry")
     wanted = data.get("entry_id")
-    entry = entries[0]
+    entry: Any = entries[0]
     if wanted:
         entry = next((e for e in entries if e.entry_id == wanted), None)
         if entry is None:

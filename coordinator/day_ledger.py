@@ -483,7 +483,7 @@ def market_step_s(prov: Any, default_s: int = 3600) -> int:
     return default_s
 
 
-def align_to_step(t: timedelta, step_s: int) -> Any:
+def align_to_step(t: datetime, step_s: int) -> Any:
     """Floor ``t`` onto the market grid (anchored at the hour)."""
     into = t.minute * 60 + t.second
     floored = (into // step_s) * step_s if step_s < 3600 else 0

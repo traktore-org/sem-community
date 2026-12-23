@@ -31,7 +31,7 @@ from .sensor_reader import SensorReader
 from .storage import SEMStorage
 from .surplus_availability import SurplusAvailability
 from .surplus_controller import SurplusController
-from .types import EnergyTotals, PowerFlows, PowerReadings, SessionData
+from .types import BatterySessionData, EnergyTotals, PowerFlows, PowerReadings, SessionData
 
 class CoordinatorHost:
     hass: HomeAssistant
@@ -66,6 +66,12 @@ class CoordinatorHost:
     _surplus_controller: SurplusController
     _tariff_provider: TariffProvider
     _vacation_active: bool
+    _session_data: SessionData
+    _last_ev_connected: bool
+    _battery_session: BatterySessionData
+    _battery_session_idle_count: int
+    _battery_session_opposite_count: int
+    _plan_overrides: Dict[str, Any]
 
     def _active_export_threshold(self) -> 'Optional[float]': ...
     def _active_phases_for(self, cid: str, cfg: Optional[dict[str, Any]] = ...) -> int | None: ...

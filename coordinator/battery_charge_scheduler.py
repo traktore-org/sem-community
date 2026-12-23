@@ -720,7 +720,7 @@ class BatteryChargeScheduler:
         # Every verdict from this method carries from_arbitrage=True (#533) so
         # decide_battery routes a non-firing stop to STOP_FORCE_DISCHARGE (not
         # the night scheduler's STOP_FORCE_CHARGE).
-        def _v(**kw: SchedulerState | str | float) -> SchedulerDecision:
+        def _v(**kw: Any) -> SchedulerDecision:
             return SchedulerDecision(from_arbitrage=True, evaluated_at=now, **kw)
 
         # ``enabled_override`` lets the coordinator run the economic check

@@ -88,7 +88,7 @@ def charger_watchdog_refresh_map() -> dict[str, Any]:
         if r.get("domain_token") and r.get("watchdog_refresh_s")
     }
 
-INVERTERS = [
+INVERTERS: list[dict[str, Any]] = [
     {"brand": "Huawei Solar", "domains": ['huawei_solar'],
      "integration": "huawei_solar", "pattern": "A",
      "discharge_control": True, "status": "tested-live",
@@ -338,7 +338,7 @@ CHARGERS: list[dict[str, Any]] = [
 # SOC/range entity is what SEM charges TOWARDS (target SOC, reachability,
 # night deadline). A vehicle row says: this car's HA integration has been
 # wired into SEM as that source on a real install.
-VEHICLES = [
+VEHICLES: list[dict[str, Any]] = [
     {"brand": "Renault Zoe", "domains": ['renault'],
      "soc_source": "Renault (native HA integration)",
      "status": "tested-live",
@@ -375,7 +375,7 @@ VEHICLES = [
 # Everything else SEM reads or switches: heat pumps and hot water (the
 # SG-Ready / comfort path), metered loads, and the meter that supplies the
 # grid signal when it does not come from the inverter.
-OTHER_DEVICES = [
+OTHER_DEVICES: list[dict[str, Any]] = [
     {"brand": "NIBE heat pump", "domains": ['nibe_heatpump'],
      "role": "heat pump (SG-Ready)",
      "integration": "nibe_heatpump + SG relays", "status": "tested-live",

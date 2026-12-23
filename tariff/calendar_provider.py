@@ -58,7 +58,7 @@ TARIFF_PRESETS = {
 }
 
 
-def _day_numbers(value: object) -> List[int]:
+def _day_numbers(value: Any) -> List[int]:
     """A rule's weekday list as integers 0-6, silently dropping the rest.
 
     (#994) Storage and YAML both hand back ``["0", "1"]`` readily enough,
@@ -153,8 +153,8 @@ class CalendarTariffProvider(TariffProvider):
         schedule_entity: Optional[str] = None,
         currency: str = "CHF",
         # Backward compat kwargs
-        ht_rate: float = None,
-        nt_rate: float = None,
+        ht_rate: float | None = None,
+        nt_rate: float | None = None,
     ) -> None:
         self.hass = hass
         self.peak_rate = ht_rate if ht_rate is not None else peak_rate
@@ -284,7 +284,7 @@ class CalendarTariffProvider(TariffProvider):
         """
         if not self.holiday_entity:
             return True
-        state = self.hass.states.get(self.holiday_entity)
+        state: Any = self.hass.states.get(self.holiday_entity)
         return bool(state) and state.state not in ("unknown", "unavailable")
 
     def _is_holiday(self) -> bool:
@@ -369,7 +369,7 @@ class CalendarTariffProvider(TariffProvider):
         state copied to every hour gave one block all day on the strip and
         no spread for the battery break-even (class 86).
         """
-        state = self.hass.states.get(self.schedule_entity)
+        state = self.hass.states.get(cast(str, self.schedule_entity))
         if not state or state.state in ("unknown", "unavailable"):
             return None
         if self._state_covers(when, state):
@@ -518,7 +518,7 @@ class CalendarTariffProvider(TariffProvider):
         return (PriceLevel.NORMAL if self._is_high_tariff(when)
                 else PriceLevel.CHEAP)
 
-    def _change_times(self) -> set[str]:
+    def _change_times(self) -> set[time]:
         """(#1456) Every time of day where the rules or the helper's week
         can change the tariff, and midnight (the weekday changes). Between
         two of them, on one day, ``_get_tariff_at`` gives one answer."""
@@ -708,7 +708,7 @@ class CalendarTariffProvider(TariffProvider):
 
         blocks = []
         current_tariff = None
-        block_start = None
+        block_start: Any = None
 
         def _close(end_str: str) -> None:
             blocks.append({

@@ -477,7 +477,7 @@ class DayTagger:
             days = max(0, min(int(days), BACKFILL_DAYS))
         except (TypeError, ValueError):
             days = BACKFILL_DAYS
-        ids = {role: self._entity_id(key)
+        ids: dict[str, Any] = {role: self._entity_id(key)
                for role, (key, _stat) in BACKFILL_ROLES.items()}
         ids = {role: eid for role, eid in ids.items() if eid}
         if "solar" not in ids:

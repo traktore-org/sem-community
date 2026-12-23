@@ -442,9 +442,9 @@ class SEMSolarSwitch(SEMEntity, SwitchEntity, RestoreEntity):
         running config in place, then write the entry options.
         """
         if self.hass is None:
-            return  # pre-add lifecycle / bare test stubs — nothing to persist to
+            return  # pre-add lifecycle / bare test stubs — nothing to persist to  # type: ignore[unreachable]  # Home Assistant sets hass before it adds the entity
         key = self.entity_description.key
-        entry = self.coordinator.config_entry
+        entry: Any = self.coordinator.config_entry
         if key in PERMISSION_SWITCHES:
             # Merge into the existing dict rather than replacing it: the two
             # permissions share one mapping, and a replace would silently

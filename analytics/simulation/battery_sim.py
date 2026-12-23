@@ -60,7 +60,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date as _date, datetime, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING
+from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING, cast
 
 from ...consts.battery_modes import reserve_soc_of
 from ...consts.core import DEFAULT_NIGHT_LATEST_END
@@ -484,7 +484,7 @@ def day_need_kwh(hours: List["SimHour"]) -> float:
 
 def _scheduler(cfg: Mapping[str, Any]) -> tuple[BatteryChargeScheduler, SchedulerConfig]:
     sched_cfg = SchedulerConfig.from_config(dict(cfg))
-    return BatteryChargeScheduler(None, sched_cfg), sched_cfg
+    return BatteryChargeScheduler(None, sched_cfg), sched_cfg  # type: ignore[arg-type]  # the replay has no Home Assistant; the planning part never asks it
 
 
 def negative_price_decision(hour: "SimHour", soc_kwh: float,
@@ -512,7 +512,7 @@ def negative_price_decision(hour: "SimHour", soc_kwh: float,
 
 
 def cap_deficit(decision: SchedulerDecision | None, need_kwh: float, soc_kwh: float, floor_kwh: float,
-                sched_cfg: SchedulerConfig, eff: float) -> SchedulerDecision:
+                sched_cfg: SchedulerConfig, eff: float) -> SchedulerDecision | None:
     """The scheduler's verdict with its deficit cut to what the day needs.
 
     ``need_kwh`` is the day's draw on the pack (AC, ``day_need_kwh``); the
@@ -722,7 +722,7 @@ def _dispatch(decision: BatteryDecision, hour: SimHour, soc: float,
                      grid_import=max(0.0, need - dis),
                      grid_export=max(0.0, dis - need),
                      battery_export=max(0.0, dis - need)), None
-    note = f"intent {getattr(intent, 'value', intent)} run as normal"
+    note = f"intent {getattr(intent, 'value', intent)} run as normal"  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
     return _self_consume(hour, soc, reserve_kwh, cap, eff, params, inf), note
 
 
@@ -852,7 +852,7 @@ def simulate_day(day: HourlyDay, params: SimParams,
     story: List[str] = []
     the_cfg = sim_config(cfg, params)
     flat_in = float(cfg.get("electricity_import_rate") or DEFAULT_IMPORT_RATE)
-    flat_out = float(cfg.get("electricity_export_rate")
+    flat_out = float(cfg.get("electricity_export_rate")  # type: ignore[arg-type]  # asked for None on the next line
                      if cfg.get("electricity_export_rate") is not None
                      else DEFAULT_EXPORT_RATE)
     midnight = datetime.combine(_date.fromisoformat(day.date),
@@ -1039,7 +1039,7 @@ def simulate_day(day: HourlyDay, params: SimParams,
                      f"{night_cost / night_grid:.2f}")
     if neg_grid > 0.05:
         story.append(f"charge at a negative price {neg_grid:.1f} kWh")
-    if sched is not None and getattr(sched, "deficit_kwh", 0) and str(
+    if sched is not None and getattr(sched, "deficit_kwh", cast(Any, 0)) and str(
             getattr(sched, "reason", "")).endswith("what the day needs"):
         story.append("night charge cut to what the day needs")
     if retimed.not_delivered_kwh > 0.01:
@@ -1169,7 +1169,7 @@ class PeriodChain:
     def _bridge_start(self, prev: DayResult, day: HourlyDay) -> tuple[float, int]:
         """The pack after the missing days: its level, moved by the real
         pack's change over them. Returns ``(start_kwh, missing_days)``."""
-        missing = days_between(prev.date, day.date) - 1
+        missing = days_between(prev.date, day.date) - 1  # type: ignore[operator]  # a stored day has its date
         start = prev.end_kwh
         if missing <= 0:
             return start, 0

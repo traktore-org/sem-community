@@ -203,7 +203,7 @@ async def async_retire_classic(hass: HomeAssistant, entry: ConfigEntry) -> str:
     if verdict == "classic":
         # Keep a copy first, so a removal or rewrite can be undone by hand:
         # a layout-only edit (SEM cards moved or removed) reads as unedited.
-        await Store(hass, 1, COPY_KEY).async_save(
+        await cast("Store[dict[str, Any]]", Store(hass, 1, COPY_KEY)).async_save(
             {"url_path": CLASSIC_PATH, "item": row, "config": stored.get("config")})
         if NEXT_DASHBOARD_PATH in await _registered_paths(hass):
             from .cleanup import async_remove_dashboard

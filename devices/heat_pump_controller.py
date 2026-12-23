@@ -763,7 +763,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
                 return None
         return (svc_domain, service, {"entity_id": entity_id, key: value})
 
-    async def _write_contact(self, idx: int, entity_id: str, on: bool) -> bool:
+    async def _write_contact(self, idx: int, entity_id: str | None, on: bool) -> bool:
         """Drive one SG-Ready contact. Raises on failure, so the callers'
         existing per-relay error handling (and the I3 restore) is unchanged.
 
@@ -1039,7 +1039,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
     _TEMP_PATH_LABELS = {"no_source_configured": "no_sensor_configured"}
 
     @property
-    def own_temperature_entity_id(self) -> Optional[str]:
+    def own_temperature_entity_id(self) -> Optional[str]:  # type: ignore[override]  # a property may stand for the plain attribute
         """The pump's climate entity reports a room temperature (#1380)."""
         return self.climate_entity_id
 

@@ -491,7 +491,7 @@ class TariffProvider(ABC):
         """Get current export price per kWh."""
 
     @abstractmethod
-    def get_price_level(self) -> PriceLevel:
+    def get_price_level(self) -> Optional[PriceLevel]:
         """Classify current price level."""
 
     @abstractmethod

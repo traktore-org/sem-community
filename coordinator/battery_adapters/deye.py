@@ -54,7 +54,6 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, time
 from typing import Any, Optional, TYPE_CHECKING, cast
 from uuid import uuid4
-from collections.abc import Collection
 
 from homeassistant.util import dt as dt_util
 
@@ -435,7 +434,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
 
     async def command_force_discharge(self, watts: float,
                                       floor_soc: float | None = None) -> bool:
-        """(#827) The brand's FIRST discharge surface: flip the export
+        """(#827) The brand's FIRST discharge surface: flip the export  # type: ignore[x]  # x
         policy to Selling First. ``watts`` is advisory here — see
         discharge_rate_caveat — and the prior mode is captured for the
         stop's restore."""
@@ -501,7 +500,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0
 
-    def export_release_recipe(self) -> dict[str, Collection[str]] | None:
+    def export_release_recipe(self) -> dict[str, Any] | None:
         ent = self._system_work_mode_entity
         prior = getattr(self, "_export_mode_prior", None)
         if not ent or not prior:
@@ -1025,9 +1024,9 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         charging: list[str] = []
         for slot in slots:
             assert slot is not None
-            time_state = self._get_state(slot["time"])
+            time_state: Any = self._get_state(slot["time"])
             soc_state = self._get_state(slot["soc"])
-            charge_state = self._get_state(slot["charge"])
+            charge_state: Any = self._get_state(slot["charge"])
             if not all(
                 self._state_is_usable(state)
                 for state in (time_state, soc_state, charge_state)
@@ -1103,7 +1102,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         domain = entity_id.split(".", 1)[0]
         if kind == "switch":
             service = "turn_on" if bool(value) else "turn_off"
-            data = {"entity_id": entity_id}
+            data: dict[str, Any] = {"entity_id": entity_id}
         elif kind == "select":
             service = "select_option"
             data = {"entity_id": entity_id, "option": value}

@@ -1238,7 +1238,7 @@ class ChargerView:
     """Resolved per-charger charge mode (one of EV_CHARGE_MODES).
     Pre-resolved so decide() doesn't re-call ``effective_charge_mode_for``."""
 
-    config: Mapping[str, object]
+    config: Mapping[str, Any]
     """The per-charger config dict (``ev_chargers[i]`` entry)."""
 
     fleet: FleetContext

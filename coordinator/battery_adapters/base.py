@@ -215,7 +215,7 @@ class BatteryControlAdapter(ABC):
     FORCE_DISCHARGE_RETRY_S: float = 600.0
 
     @classmethod
-    def expected_operating_modes(cls) -> None:
+    def expected_operating_modes(cls) -> set[str] | None:
         """(#845) The inverter operating-policy states SEM's model assumes,
         or ``None`` when this brand has no known expectation (the watch then
         publishes the mode and never judges it). Observe-only: nothing in
@@ -834,7 +834,7 @@ class BatteryControlAdapter(ABC):
         else:
             self._last_error = "write_force_discharge failed"
 
-    async def command_stop_force_discharge(self) -> None:
+    async def command_stop_force_discharge(self) -> Any:
         """Stop selling — zero the forcible-discharge power and restore
         the brand default discharge limit.
 
@@ -890,7 +890,7 @@ class BatteryControlAdapter(ABC):
         except Exception:  # noqa: BLE001 — a store never costs the cut
             _LOGGER.debug("export cut not saved before it was sent", exc_info=True)
 
-    def export_release_recipe(self) -> None:
+    def export_release_recipe(self) -> dict[str, Any] | None:
         """(#955) How to undo THIS adapter's export cut without the adapter —
         ``{"domain","service","data"}`` — persisted so a restart can adopt the
         cut and a removal can replay the release. None = nothing to undo."""
@@ -900,7 +900,7 @@ class BatteryControlAdapter(ABC):
     #: ONLY record of what that lifetime found, so it outranks anything this
     #: one can read back — by the time we adopt, the inverter is already
     #: showing SEM's own cut.
-    _adopted_recipe = None
+    _adopted_recipe: Any = None
 
     def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         """(#955) A previous lifetime engaged the cut; take over its prior so

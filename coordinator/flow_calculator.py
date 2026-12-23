@@ -62,7 +62,7 @@ def hold_published_flows(flows: EnergyFlows, published: Optional[Dict[str, Any]]
     """
     day = None if day is None else str(day)
     same_day = isinstance(published, dict) and published.get("day") == day
-    held = dict(published.get("cells") or {}) if same_day else {}
+    held = dict(published.get("cells") or {}) if same_day else {}  # type: ignore[union-attr]  # same_day says published is a record
     cells: Dict[str, float] = {}
     lifted: Dict[str, float] = {}
     for attr in _FLOW_CELLS.values():

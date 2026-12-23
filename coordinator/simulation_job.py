@@ -110,7 +110,7 @@ def _day_detail(res: Any) -> Dict[str, Any]:
         return {}
     a, s = res.actual, res.simulated
     rec_end = getattr(res, "recorded_end_kwh", None)
-    out = {}
+    out: dict[str, Any] = {}
     for key in ("grid_import", "grid_export", "battery_charge",
                 "battery_discharge"):
         out[f"actual_{key}_kwh"] = _r(a.get(key, 0.0), 1)
@@ -166,7 +166,7 @@ def energy_totals(results: Iterable[Any], sim_cap: float,
     (#1216) Self-consumption takes only solar's export away from solar: a
     pack's sale is not solar sent out. A day with no recorded split of who
     exported counts all its export as solar's, as before."""
-    out = {}
+    out: dict[str, dict[str, Any]] = {}
     for side, cap in (("actual", real_cap), ("simulated", sim_cap)):
         imp = exp = sale = solar = charge = dis = cost = 0.0
         for r in results:
@@ -283,8 +283,8 @@ class SimulationJob:
             from .recorder_history import read_hourly_statistics as _rh
             read_stats = _rh
         self._read_stats = read_stats
-        self._task: Optional[asyncio.Task] = None
-        self._run: Optional[Dict[str, Any]] = None
+        self._task: Optional[asyncio.Task[Any]] = None
+        self._run: Any = None
         self.progress: Dict[str, Any] = _blank_progress()
         #: a run record is in the store's memory but not on disk yet
         self._unsaved = False
@@ -642,7 +642,7 @@ class SimulationJob:
                 **_day_detail(res),
             })
 
-        def _short(t: datetime) -> dict[str, Any]:
+        def _short(t: dict[str, Any]) -> dict[str, Any]:
             return {"days": t["days"], "actual": t["actual_cost"],
                     "simulated": t["simulated_cost"], "delta": t["delta"],
                     "net_delta": t.get("net_delta", t["delta"])}

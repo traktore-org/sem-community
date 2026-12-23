@@ -166,6 +166,7 @@ class SetpointMemoMixin:
             capped = hi
             seen = getattr(self, "_sp_above_max", None)
             if not isinstance(seen, dict):
+                self._sp_above_max: dict[str, Any]
                 seen = self._sp_above_max = {}
             seen[str(entity_id)] = {"wanted": float(target), "unit_max": hi}
             log_on_change(
@@ -197,11 +198,12 @@ class SetpointMemoMixin:
     def _sp_waits(self) -> dict[str, Any]:
         waits = getattr(self, "_sp_wait", None)
         if not isinstance(waits, dict):
+            self._sp_wait: dict[str, Any]
             waits = self._sp_wait = {}
         return waits
 
     @staticmethod
-    def _sp_wait_key(entity_id: str, purpose: str) -> str:
+    def _sp_wait_key(entity_id: str | None, purpose: str) -> str:
         return f"{entity_id}|{purpose or 'everyday'}"
 
     def sp_refused_for(self, entity_id: Optional[str],
@@ -273,6 +275,7 @@ class SetpointMemoMixin:
         if not self._sp_fresh(memo):
             self._sp_memo = None
             return "expired"
+        entity: Any
         entity, domain = memo.get("entity"), memo.get("domain") or "climate"
         live = self._sp_read(entity)
         if live is None:

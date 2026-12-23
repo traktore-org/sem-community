@@ -848,7 +848,7 @@ class LoadDeviceDiscovery:
             # (#781) Every ESPHome node publishes a ``restart`` switch, and
             # many publish more config toggles. They are not the load. Nor is
             # ``pump_10`` a match for ``pump_1`` — see _control_name_matches.
-            boundary: Optional[str] = None
+            boundary = None
             for entity in all_entities:
                 if not entity.startswith("switch.") or self.is_not_a_control(entity):
                     continue
@@ -909,7 +909,7 @@ class LoadDeviceDiscovery:
         """
         # Handle None power_entity
         if power_entity:
-            power_state = self.hass.states.get(power_entity)
+            power_state: Any = self.hass.states.get(power_entity)
             power_available = power_state and power_state.state not in ("unknown", "unavailable")
         else:
             power_available = True  # No power sensor, assume available
@@ -918,7 +918,7 @@ class LoadDeviceDiscovery:
         if switch_entity is None:
             return power_available
 
-        switch_state = self.hass.states.get(switch_entity)
+        switch_state: Any = self.hass.states.get(switch_entity)
         switch_available = switch_state and switch_state.state not in ("unknown", "unavailable")
 
         # If no power entity, only check switch

@@ -431,7 +431,7 @@ class ChargerAdapter(ABC):
             return None
         entity, option = chosen
         try:
-            st = dev.hass.states.get(entity)  # type: ignore[union-attr]  # a None raises and is caught below
+            st = dev.hass.states.get(entity)
         except Exception:  # noqa: BLE001
             return None
         raw = getattr(st, "state", None)

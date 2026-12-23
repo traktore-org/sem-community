@@ -58,7 +58,7 @@ _LOGGER = logging.getLogger(__name__)
 _SCHEDULER_STOP_STATES = ("target_reached", "not_needed", "idle", "not_profitable")
 
 
-def _flag(value: Any) -> None:
+def _flag(value: Any) -> bool | None:
     """A tri-state flag as SEM wrote it: True / False, else unknown (None)."""
     return value if isinstance(value, bool) else None
 
@@ -227,7 +227,7 @@ def sale_surface_count(units: 'list[tuple[Any, ...]]', may_sell: Callable[[Any],
     before. ``may_sell(pbc)``, when given, drops a battery that may not take
     this sale (#1277). Returns at least 1.
     """
-    surfaces: set[str] = set()
+    surfaces: set[tuple[str, str]] = set()
     unknown = 0
     for pbc, adapter in units:
         if str(pbc.get("battery_mode", "auto") or "auto").lower() == "off":
@@ -728,7 +728,7 @@ def _cap_forced_charge(view: BatteryView, decision: BatteryDecision) -> BatteryD
     if room_w is None or float(decision.charge_power_w) <= room_w:
         return decision
     stepped_w = (room_w // FORCED_CHARGE_STEP_W) * FORCED_CHARGE_STEP_W
-    allowed_w = float(view.fleet.peak_slot_allowed_w)
+    allowed_w = float(view.fleet.peak_slot_allowed_w)  # type: ignore[arg-type]  # asked for None above
     if stepped_w < FORCED_CHARGE_STEP_W:
         return BatteryDecision(
             battery_id=decision.battery_id,
@@ -859,7 +859,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             # Not the "never read" signal — that is the flag above — but the
             # field is typed float and a caller can still hand us None, and
             # a formatting crash here takes out the whole battery decision.
-            _why = "SOC unknown — not selling blind"
+            _why = "SOC unknown — not selling blind"  # type: ignore[unreachable]  # typed float, but a caller can still hand None (see above)
         elif not rt.available:
             _why = (f"SOC unreadable (last seen {soc:.0f}%) — not selling blind"
                     if _soc_ever_read else
@@ -1437,7 +1437,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                 reason=(
                     f"{why} → discharge limit {home_w + _cars_w:.0f} W "
                     + (f"— raised, the meter may buy only "
-                       f"{float(view.fleet.peak_slot_allowed_w):.0f} W for the "
+                       f"{float(view.fleet.peak_slot_allowed_w):.0f} W for the "  # type: ignore[arg-type]  # asked for None above
                        f"rest of this quarter hour"
                        if _peak_raised else f"(home/{n} across fleet)")
                 ),
@@ -1481,7 +1481,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
                     f"grid-funded load(s) {gf_w:.0f}W running (cheap-hours "
                     f"top-up) → discharge limit {home_w:.0f} W "
                     + (f"— raised, the meter may buy only "
-                       f"{float(view.fleet.peak_slot_allowed_w):.0f} W for the "
+                       f"{float(view.fleet.peak_slot_allowed_w):.0f} W for the "  # type: ignore[arg-type]  # asked for None above
                        f"rest of this quarter hour"
                        if _peak_raised else
                        f"(home/{n} across fleet) so the grid feeds them")

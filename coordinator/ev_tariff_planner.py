@@ -25,7 +25,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any, cast
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from .price_view import LEVEL_RANK, answer_for_level  # (#1372)
 
 
@@ -218,7 +218,7 @@ def _rank(level: Any) -> int:
 
 
 def affordable_start(now: datetime, deadline: datetime, need_kwh: float,
-                     rate_kw: float, level_at: Callable[[datetime], Any], edges: tuple[()] | list[Any] = ()) -> Optional[datetime]:
+                     rate_kw: float, level_at: Callable[[datetime], Any], edges: Sequence[Any] = ()) -> Optional[datetime]:
     """(#967) When a cheap-hours charge that is not yet planned should start.
 
     Walks the hours between ``now`` and ``deadline`` and keeps the ones that
@@ -297,7 +297,7 @@ def plan_night_charge(
     finish_by_departure: bool = False,
     night_over: bool = False,
     wpa_table: dict[int, float] | None = None,
-    level_edges: tuple[()] = (),
+    level_edges: Sequence[Any] = (),
 ) -> NightChargePlan:
     """Decide this cycle's night-charging action for one charger.
 

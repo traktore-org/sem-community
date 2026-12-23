@@ -144,7 +144,7 @@ async def async_setup_entry(
     # seeded from the globals by the v3→v4 migration (#255), so no
     # data is lost.
 
-    entities = [
+    entities: list[SEMSelectEntity | SEMPerChargerSelect | SEMPerBatterySelect] = [
         SEMSelectEntity(coordinator, entry, description)
         for description in SELECT_TYPES
     ]
@@ -646,7 +646,7 @@ class SEMPerBatterySelect(SEMEntity, SelectEntity):
         coordinator: SEMCoordinator,
         description: SelectEntityDescription,
         entry: SEMConfigEntry,
-        idx: int,
+        idx: int | None,
         count: int,
         initial_value: str,
     ) -> None:

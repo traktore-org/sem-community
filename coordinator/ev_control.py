@@ -60,7 +60,7 @@ def _calendar_next_for(host: Any, cid: str) -> Optional[datetime]:
     return result if isinstance(result, datetime) else None
 
 
-def _wpa_table_or_none(host: Any, cfg: dict[str, Any], phases: int) -> Optional[dict[str, Any]]:
+def _wpa_table_or_none(host: Any, cfg: dict[str, Any], phases: int) -> Optional[dict[int, float]]:
     """(#1415) ``host._wpa_table_for(cid)``, the charger's measured
     ``{amps: W/A}`` table, or ``None`` for a test double without it. Same
     defensive shape as :func:`_calendar_next_for`: only a real dict
@@ -1466,7 +1466,7 @@ class EVControlMixin(_TypedHost):
         first few attempts and a re-plug starts fresh. Charger-agnostic; does
         not depend on SOC estimation.
         """
-        ev = self._ev_device
+        ev: Any = self._ev_device
         if not ev._session_active:
             return False
         # v1.6.8: per-charger power (not fleet sum). See ``docs/MULTI_CHARGER.md``.
@@ -1483,8 +1483,8 @@ class EVControlMixin(_TypedHost):
                 return False
             if dt_util.now().timestamp() - self._ev_stalled_since > 30:
                 self._ev_stalled_since = None
-                max_attempts: float | None = int(self.config.get("ev_max_reenable_attempts", 3))
-                self._ev_reenable_attempts: float | None = getattr(self, "_ev_reenable_attempts", 0) + 1
+                max_attempts = int(self.config.get("ev_max_reenable_attempts", 3))
+                self._ev_reenable_attempts: int = getattr(self, "_ev_reenable_attempts", 0) + 1
                 if self._ev_reenable_attempts > max_attempts:
                     # (#983) Car keeps declining. Why is the car's to say —
                     # report the offer and the draw. Stop re-enabling.
@@ -2274,7 +2274,7 @@ class EVControlMixin(_TypedHost):
                 cid, "switching" if sent else "WOULD switch (withheld)",
                 r.issue_switch, device.phase_service)
         elif r.issue_switch is not None:
-            value = v1 if r.issue_switch == 1 else v3
+            value: Any = v1 if r.issue_switch == 1 else v3
             cmd = phase_switch_command(entity, value, self.hass)
             if cmd is not None:
                 domain, service, data = cmd

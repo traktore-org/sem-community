@@ -197,6 +197,7 @@ def packs_judged_together(rows: list[Any]) -> list[Any]:
         moves = any(getattr(d, "pack_moves", False) is True for d in ds)
         idle = all(getattr(d, "pack_idle_soc", None) is not None for d in ds)
         for i in idx:
+            d: Any
             bid, ad, d = rows[i]
             if not is_dataclass(d):
                 continue
@@ -355,7 +356,7 @@ async def actuate_batteries(
         return {}
     rows = packs_judged_together(rows)
     ads = {bid: ad for bid, ad, _ in rows}
-    wishes = {bid: wish_of(d, ad, inputs_degraded=inputs_degraded)
+    wishes: dict[str, Any] = {bid: wish_of(d, ad, inputs_degraded=inputs_degraded)
               for bid, ad, d in rows}
     groups = [(m, r) for m, r in shared_groups(
         (bid, limit_entity(ad), wishes[bid]) for bid, ad, _ in rows) if r]

@@ -44,13 +44,13 @@ def sanitize(raw: Any, now_hour: int) -> List[list[Any]]:
         except (TypeError, ValueError):
             continue
         h, slope, mean, n = _finite(h), _finite(slope), _finite(mean), _finite(n)
-        if None in (h, slope, mean, n) or n < 1:
+        if None in (h, slope, mean, n) or n < 1:  # type: ignore[operator]  # None was asked first
             continue
-        if not now_hour - KEEP_HOURS <= h <= now_hour:
+        if not now_hour - KEEP_HOURS <= h <= now_hour:  # type: ignore[operator]  # None is ruled out above
             continue
-        rows[int(h)] = [int(h), round(slope, 4), round(mean, 2),
+        rows[int(h)] = [int(h), round(slope, 4), round(mean, 2),  # type: ignore[arg-type]  # None is ruled out above
                         None if _finite(out) is None else round(float(out), 1),
-                        int(n)]
+                        int(n)]  # type: ignore[arg-type]  # None is ruled out above
     return [rows[h] for h in sorted(rows)]
 
 
@@ -96,9 +96,10 @@ def summarize(rows: Iterable[list[Any]]) -> Optional[Dict[str, Any]]:
         max(x for x, _ in pts) - min(x for x, _ in pts)
         >= MIN_OUTDOOR_SPREAD_K) else None
     if fit is not None:
+        ref: float | None
         rate, ref = fit[0] + fit[1] * REFERENCE_OUTDOOR_C, REFERENCE_OUTDOOR_C
     else:
         rate = sum(r[1] for r in rows) / len(rows)
-        ref: float | None = (round(sum(x for x, _ in pts) / len(pts), 1) if pts else None)
+        ref = (round(sum(x for x, _ in pts) / len(pts), 1) if pts else None)
     out.update(state=LEARNED, rate_c_per_h=round(rate, 3), ref_outdoor_c=ref)
     return out

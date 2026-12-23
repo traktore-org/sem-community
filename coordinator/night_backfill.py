@@ -163,7 +163,7 @@ def nights_from_statistics(
     reserve_soc: Optional[float] = None,
     capacity_kwh: Optional[float] = None,
     known_dates: Optional[Set[str]] = None,
-    counters: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    counters: Optional[Mapping[str, Optional[Mapping[datetime.datetime, float]]]] = None,
     has_ev: bool = True,
 ) -> List[Dict[str, Any]]:
     """Reconstruct sealed-night records from a cumulative discharge counter.

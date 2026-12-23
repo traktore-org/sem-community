@@ -124,7 +124,7 @@ def evaluate_forecast_sell(
     STOP_FORCE_DISCHARGE (never the night scheduler's stop), plus
     ``from_forecast_spend=True`` so ``decide_battery`` checks the SPEND
     gate and the SPEND switch instead of arbitrage's."""
-    def _v(**kw: SchedulerState | str | float) -> SchedulerDecision:
+    def _v(**kw: Any) -> SchedulerDecision:
         return SchedulerDecision(
             from_arbitrage=True, from_forecast_spend=True,
             evaluated_at=now, **kw)
@@ -152,7 +152,7 @@ def evaluate_forecast_sell(
             and export_not_worth(export_rate, export_threshold)):
         # CAUSE: export_rate < export_threshold, tested on the line above
         return _v(state=SchedulerState.IDLE,
-                  reason=f"export value {float(export_rate):.3f} below "
+                  reason=f"export value {float(export_rate):.3f} below "  # type: ignore[arg-type]  # export_not_worth is True only for a known value
                          f"{export_threshold:g} — not worth exporting")
     kwh = float(spendable_kwh or 0.0)
     if kwh < MIN_SPEND_KWH:

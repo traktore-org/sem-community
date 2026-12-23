@@ -148,6 +148,7 @@ class SelectHold:
         #: a hold on this select was refused lately (read from the record)
         self.refused = False
         self._why = ""
+        self._spent: str | None
         self._writes, self._seen, self._spent = 0, False, None
         self._wrote_at: Optional[float] = None
         #: (#1377) since when the select reads its old option after it
@@ -166,6 +167,7 @@ class SelectHold:
         #: (#1362) entities a put-back write reached since last asked
         self._sent_ok: set[str] = set()
         #: (#1362) hold writes that raised in a row, when the last did, why
+        self._hold_failed_at: float | None
         self._hold_fails, self._hold_failed_at, self._hold_why = 0, None, ""
         #: (#1362) the last hold write had no answer in time and went on
         self._hold_late = False
@@ -241,7 +243,7 @@ class SelectHold:
     def _hold_waits(self) -> bool:
         """(#1362) A hold write raised lately and its wait is not over."""
         return bool(self._hold_fails) and (
-            time.monotonic() - self._hold_failed_at
+            time.monotonic() - self._hold_failed_at  # type: ignore[operator]  # set together with the count of fails
             < self._retry_wait(self._hold_fails))
 
     async def _mode_write_waits(self, entity: str) -> Optional[str]:
@@ -474,7 +476,7 @@ class SelectHold:
             _LOGGER.debug("old hold option not sent again", exc_info=True)
 
     async def _give_up(self, entity: str, why: str) -> str:
-        self._spent: str | None = why
+        self._spent = why
         self.active = False
         await self._send_prior_once(entity)         # (#1377)
         await self.record.left(entity, self._battery())
@@ -500,7 +502,7 @@ class SelectHold:
             # counts for the day, which bounds the tries. The record keeps
             # SEM's name, so a write that lands late is still put back.
             self._hold_fails += 1
-            self._hold_failed_at: float | None = time.monotonic()
+            self._hold_failed_at = time.monotonic()
             # (#1362) a late answer: the write goes on and may land, so the
             # hold may be in force (the unload hands it back)
             self._hold_late = isinstance(exc, AnswerLate)
@@ -743,7 +745,7 @@ class SelectHold:
         if back is not None:
             back.prior_since = None
             if (back.taken >= PUT_BACK_TAKEN_TRIES
-                    and now - back.at >= self._retry_wait(back.tries)):
+                    and now - back.at >= self._retry_wait(back.tries)):  # type: ignore[operator]  # a put-back that was taken has its time
                 await self._back_done(entity)
                 return (f"{entity} still shows '{shown}' after SEM put back "
                         f"'{prior}' {back.taken} times — SEM leaves it; set "
@@ -758,7 +760,7 @@ class SelectHold:
                     f"'{prior}' — SEM sends it again")
         return SETTLING
 
-    async def _back_read(self, entity: str) -> None:
+    async def _back_read(self, entity: str) -> Optional[str]:
         """The select shows another option than SEM's: back, as far as the
         decisions go. The record drops the entity once SEM's last put-back
         is ``AWAY_FOR_S`` old (review 3: a cloud that polls slower than a
@@ -772,7 +774,7 @@ class SelectHold:
             return None
         return await self._back_done(entity)
 
-    async def _back_done(self, entity: str) -> None:
+    async def _back_done(self, entity: str) -> Optional[str]:
         self._back.pop(entity, None)
         await self.record.stopped(entity)
         return None

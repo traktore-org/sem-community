@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 from typing import Optional, Any, TYPE_CHECKING, cast
-from collections.abc import Collection
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import (
@@ -512,7 +511,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         ent = str(self._config.get("export_limit_entity", "") or "")
         return ent.startswith("number.")
 
-    def export_release_recipe(self) -> dict[str, Collection[str]] | None:
+    def export_release_recipe(self) -> dict[str, Any] | None:
         ent = str(self._config.get("export_limit_entity", "") or "")
         prior = getattr(self, "_export_prior", None)
         if not ent or prior is None:
@@ -646,7 +645,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 return self.NO_PARTIAL_HOLD_ERROR
             if self.hold_refused:
                 return (f"{self.HOLD_ERROR}: "
-                        f"{self._hold.refused_text(hold_setup(self._config)[0])}")
+                        f"{self._hold.refused_text(hold_setup(self._config)[0])}")  # type: ignore[index]  # a wired hold has its setup
             return None
         return super().discharge_limit_gap(watts)
 
@@ -809,7 +808,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if not isinstance(why, str) or not why:
             return False
         self._last_error = f"start_forced_charge failed: {why}"
-        if select_setup(self._config) and not self._charge_adapter.is_active:
+        if select_setup(self._config) and not self._charge_adapter.is_active:  # type: ignore[union-attr]  # a select setup makes the charge adapter
             self._last_intent = None
         await self._give_back_charge_hold()
         return True
