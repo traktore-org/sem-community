@@ -14,7 +14,7 @@ import datetime as dt
 import io
 import logging
 from collections.abc import Mapping
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -26,6 +26,9 @@ from .charger_refs import REFS_KEY
 from .const import DOMAIN
 from .utils.device_names import charger_display_name
 from .utils.xlsx import write_workbook
+
+if TYPE_CHECKING:
+    from homeassistant.components.websocket_api import ActiveConnection
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,7 +58,7 @@ CSV_COLUMNS = (
 )
 
 
-def _value(row: dict, key: str, names: Optional[Mapping]):
+def _value(row: dict[str, Any], key: str, names: Optional[Mapping[str, Any]]):
     """One cell's value. The charger column is the charger's name now; a
     charger no longer set up keeps its id, a record with no id stays
     empty."""
@@ -68,11 +71,11 @@ def _value(row: dict, key: str, names: Optional[Mapping]):
 
 
 def select_sessions(
-    history: Iterable[dict],
+    history: Iterable[dict[str, Any]],
     charger_id: Optional[str] = None,
     month: Optional[str] = None,
     since: Optional[str] = None,
-) -> list:
+) -> list[Any]:
     """Rows newest first, narrowed by charger, ``YYYY-MM`` month or a
     ``YYYY-MM-DD`` floor. A record without a start sorts last; an old
     record without a charger matches every charger filter — it was written
@@ -110,7 +113,7 @@ def _cell(value):
     return value
 
 
-def sessions_csv(rows: Iterable[dict], names: Optional[Mapping] = None) -> str:
+def sessions_csv(rows: Iterable[dict[str, Any]], names: Optional[Mapping[str, Any]] = None) -> str:
     """The rows as CSV text, header first, comma-safe, formula-safe.
     ``names`` maps a charger id to its name (``charger_names``)."""
     out = io.StringIO()
@@ -135,7 +138,7 @@ def _xlsx_value(key: str, value):
     return value
 
 
-def sessions_xlsx(rows: Iterable[dict], names: Optional[Mapping] = None) -> bytes:
+def sessions_xlsx(rows: Iterable[dict[str, Any]], names: Optional[Mapping[str, Any]] = None) -> bytes:
     """The rows as an .xlsx workbook: the CSV's columns, cells typed."""
     table = [[name for name, _ in CSV_COLUMNS]]
     for row in rows:
@@ -153,7 +156,7 @@ def _entry_for(hass: HomeAssistant, entry_id: Optional[str]):
     return entries[0]
 
 
-def charger_names(hass: HomeAssistant, entry_id: Optional[str] = None) -> dict:
+def charger_names(hass: HomeAssistant, entry_id: Optional[str] = None) -> dict[str, Any]:
     """(#1410) Each set-up charger's id -> the name the user sees now.
 
     Read from the entry's saved charger list (options first: they are the
@@ -177,7 +180,7 @@ def charger_names(hass: HomeAssistant, entry_id: Optional[str] = None) -> dict:
                      or config.get("ev_current_control_entity"))):
             return {"ev_charger": charger_display_name(hass, None)}
         return {}
-    names: dict = {}
+    names: dict[str, Any] = {}
     for idx, cfg in enumerate(chargers):
         if not isinstance(cfg, dict):
             continue
@@ -187,7 +190,7 @@ def charger_names(hass: HomeAssistant, entry_id: Optional[str] = None) -> dict:
     return names
 
 
-def history_for(hass: HomeAssistant, entry_id: Optional[str] = None) -> Optional[list]:
+def history_for(hass: HomeAssistant, entry_id: Optional[str] = None) -> Optional[list[Any]]:
     """The stored session list of one SEM entry, or None when there is no
     entry (or it has no coordinator yet)."""
     entry = _entry_for(hass, entry_id)
@@ -210,7 +213,7 @@ def history_for(hass: HomeAssistant, entry_id: Optional[str] = None) -> Optional
     vol.Optional("since"): str,
 })
 @callback
-def ws_session_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_session_history(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """The card's read: rows newest first."""
     history = history_for(hass, msg.get("entry_id"))
     if history is None:
@@ -230,7 +233,7 @@ def ws_session_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     vol.Optional("since"): str,
 })
 @callback
-def ws_session_history_xlsx(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_session_history_xlsx(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """(#1083) The card's download: the same rows as an .xlsx, base64."""
     history = history_for(hass, msg.get("entry_id"))
     if history is None:
@@ -259,7 +262,7 @@ def _name_slug(name) -> str:
     return slug[:60].strip("_")
 
 
-def _xlsx_filename(charger_id: Optional[str], names: Mapping) -> str:
+def _xlsx_filename(charger_id: Optional[str], names: Mapping[str, Any]) -> str:
     """``sem-sessions-<charger>-<date>.xlsx``. (review) Two chargers must
     not download the same file name, so the charger part is there when
     one charger is asked for: (#1410) its name as a slug. Its id when it

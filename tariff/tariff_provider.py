@@ -666,7 +666,7 @@ class StaticTariffProvider(TariffProvider):
         peak_start: int = 7,   # Peak starts at 07:00
         peak_end: int = 20,    # Peak ends at 20:00
         currency: str = "CHF",
-    ):
+    ) -> None:
         self.peak_rate = peak_rate
         self.off_peak_rate = off_peak_rate
         self.export_rate = export_rate
@@ -865,7 +865,7 @@ class DynamicTariffProvider(TariffProvider):
         # applies to export; never mutates the raw spot series (classification,
         # ordering, scheduling and raw display all keep raw values).
         grid_import_surcharge: float = 0.0,
-    ):
+    ) -> None:
         self.hass = hass
         self.export_rate = export_rate
         # The wizard's NumberSelector (min=0.0) is the primary guard, but a
@@ -929,7 +929,7 @@ class DynamicTariffProvider(TariffProvider):
         # refreshes, or the percentile window's slot rolls over — all
         # captured in the memo key.
         self._parse_memo: Optional[List[PricePoint]] = None
-        self._parse_memo_key: Optional[tuple] = None
+        self._parse_memo_key: Optional[tuple[Any, ...]] = None
         # Parse diagnostics (also read by the memo key derivation —
         # must exist before the first parse).
         self._last_parsed_attribute: Optional[str] = None
@@ -956,7 +956,7 @@ class DynamicTariffProvider(TariffProvider):
         # Entries unseen for 7 days age out (plan changes).
         self._tier_ledger: Dict[float, datetime] = {}
         self._tier_memo: Optional[List[float]] = None
-        self._tier_memo_for: Optional[tuple] = None
+        self._tier_memo_for: Optional[tuple[Any, ...]] = None
         # #728: a level, once displayed for a past slot, is never
         # rewritten — re-ranking the past at read time made Friday's
         # honest very_expensive read "normal" on Saturday. Keyed by
@@ -1123,7 +1123,7 @@ class DynamicTariffProvider(TariffProvider):
         return any(p in eid for p in ("nordpool", "awattar"))
 
     @staticmethod
-    def _entsoe_registry_rows(hass) -> list:
+    def _entsoe_registry_rows(hass: HomeAssistant) -> list[Any]:
         """ENTSO-e's enabled sensors in the entity registry. Empty when the
         registry cannot be read (a mocked hass, or one still starting)."""
         try:
@@ -1137,7 +1137,7 @@ class DynamicTariffProvider(TariffProvider):
                 and getattr(e, "disabled_by", None) is None]
 
     @staticmethod
-    def entsoe_entity_ids(hass) -> set:
+    def entsoe_entity_ids(hass: HomeAssistant) -> set[str]:
         """(#1051) Every ENTSO-e sensor, for the options-flow auto-fill to
         pass over. Its average sensor's id contains ``electricity_price``,
         which the Tibber pattern above matches, and saving it as the price
@@ -1156,7 +1156,7 @@ class DynamicTariffProvider(TariffProvider):
         and a price a thousand times too high would classify and cost as
         such.
         """
-        by_setup: Dict[str, list] = {}
+        by_setup: Dict[str, list[Any]] = {}
         for row in self._entsoe_registry_rows(self.hass):
             by_setup.setdefault(str(row.config_entry_id or ""), []).append(row)
         for _setup, rows in sorted(by_setup.items()):
@@ -1426,7 +1426,7 @@ class DynamicTariffProvider(TariffProvider):
         return None
 
     @staticmethod
-    def _curve_memo_key(state, fc_state, interval_s: float, *extra) -> tuple:
+    def _curve_memo_key(state, fc_state, interval_s: float, *extra) -> tuple[Any, ...]:
         """When a parsed price curve may be reused — ONE rule for the import
         and the feed-in curve (#1162).
 
@@ -1632,7 +1632,7 @@ class DynamicTariffProvider(TariffProvider):
         # Nordpool-style ``raw_today``) would otherwise double every
         # point and skew the percentile breaks and today's avg.
         if prices:
-            seen: set = set()
+            seen: set[str] = set()
             deduped: List[PricePoint] = []
             for p in prices:
                 if p.timestamp in seen:
@@ -1887,7 +1887,7 @@ class DynamicTariffProvider(TariffProvider):
     # #728: the plan's tier count maps onto the level scale center-out.
     # Two rates have no middle; the common 4-tier shape (super-off-peak /
     # off-peak / mid / peak) grows a deeper cheap end, not a second peak.
-    _TIER_LEVELS: Dict[int, tuple] = {
+    _TIER_LEVELS: Dict[int, tuple[Any, ...]] = {
         2: (PriceLevel.CHEAP, PriceLevel.EXPENSIVE),
         3: (PriceLevel.CHEAP, PriceLevel.NORMAL, PriceLevel.EXPENSIVE),
         4: (PriceLevel.VERY_CHEAP, PriceLevel.CHEAP,
@@ -2323,7 +2323,7 @@ class DynamicTariffProvider(TariffProvider):
             if pairs:
                 break
         curve: List[PricePoint] = []
-        seen: set = set()
+        seen: set[str] = set()
         try:
             for dt, val in sorted(pairs, key=lambda p: p[0]):
                 if dt in seen:
@@ -2833,7 +2833,7 @@ class SpotMarketProvider(DynamicTariffProvider):
         grid_fees: float = 0.10,
         taxes: float = 0.05,
         currency: str = "EUR",
-    ):
+    ) -> None:
         super().__init__(
             hass,
             price_entity=price_entity,

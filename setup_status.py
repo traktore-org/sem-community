@@ -84,7 +84,7 @@ def forecast_part(coordinator: Any) -> dict[str, Any]:
     return out
 
 
-def tariff_configured(config: dict) -> bool:
+def tariff_configured(config: dict[str, Any]) -> bool:
     """A dynamic or calendar tariff, or a price the owner typed in."""
     if config.get("tariff_mode", "static") != "static":
         return True

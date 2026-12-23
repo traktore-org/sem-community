@@ -37,9 +37,12 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 from ..utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,13 +70,13 @@ def _as_float(value) -> Optional[float]:
         return None
 
 
-def _scale(hass, entity_id: str) -> Optional[float]:
+def _scale(hass: HomeAssistant, entity_id: str) -> Optional[float]:
     from .power_control import native_power_scale
     scale = native_power_scale(hass, entity_id)
     return scale if scale is not None and scale > 0 else None
 
 
-def _read_watts(hass, entity_id: str) -> Optional[float]:
+def _read_watts(hass: HomeAssistant, entity_id: str) -> Optional[float]:
     """The limit's value in watts, or None when it cannot be read."""
     state = hass.states.get(entity_id)
     value = _as_float(getattr(state, "state", None)) if state is not None else None
@@ -83,7 +86,7 @@ def _read_watts(hass, entity_id: str) -> Optional[float]:
     return value * scale
 
 
-def _step_w(hass, entity_id: str) -> float:
+def _step_w(hass: HomeAssistant, entity_id: str) -> float:
     state = hass.states.get(entity_id)
     attrs = getattr(state, "attributes", None) if state is not None else None
     scale = _scale(hass, entity_id)
@@ -93,7 +96,7 @@ def _step_w(hass, entity_id: str) -> float:
     return step * scale if step and step > 0 else 0.0
 
 
-def _fit(hass, entity_id: str, watts: float):
+def _fit(hass: HomeAssistant, entity_id: str, watts: float):
     """``(native value, watts)`` the limit can take, or None: scaled to the
     entity's unit and clamped to its range by the one shared clamp."""
     from .power_control import clamp_to_entity_range
@@ -107,7 +110,7 @@ def _fit(hass, entity_id: str, watts: float):
     return round(fitted / scale, 6), fitted
 
 
-def full_power_w(hass, entity_id: str, configured) -> float:
+def full_power_w(hass: HomeAssistant, entity_id: str, configured) -> float:
     """The battery's full charge power in watts: the configured one; when
     none is configured, the limit's own maximum; else the default."""
     value = _as_float(configured)
@@ -123,7 +126,7 @@ def full_power_w(hass, entity_id: str, configured) -> float:
     return DEFAULT_FULL_POWER_W
 
 
-def _say_not_put_back(hass, entity_id: str, target_w: float, current_w) -> None:
+def _say_not_put_back(hass: HomeAssistant, entity_id: str, target_w: float, current_w) -> None:
     """The one Repair. Never raises."""
     try:
         from .repair_issues import raise_battery_charge_limit_not_put_back
@@ -133,7 +136,7 @@ def _say_not_put_back(hass, entity_id: str, target_w: float, current_w) -> None:
         _LOGGER.debug("retired charge cap: Repair not raised", exc_info=True)
 
 
-def _unsay_not_put_back(hass) -> None:
+def _unsay_not_put_back(hass: HomeAssistant) -> None:
     try:
         from .repair_issues import clear_battery_charge_limit_not_put_back
         clear_battery_charge_limit_not_put_back(hass)
@@ -141,7 +144,7 @@ def _unsay_not_put_back(hass) -> None:
         _LOGGER.debug("retired charge cap: Repair not cleared", exc_info=True)
 
 
-def owed_from_record(record, hw_max_w) -> Optional[tuple]:
+def owed_from_record(record, hw_max_w) -> Optional[tuple[Any, ...]]:
     """``(entity_id, watts, value held before)`` a record still owes, or
     None."""
     if not isinstance(record, dict):
@@ -160,7 +163,7 @@ def owed_from_record(record, hw_max_w) -> Optional[tuple]:
     return (entity, max(candidates), restore)
 
 
-async def async_send(hass, entity_id: str, native: float) -> None:
+async def async_send(hass: HomeAssistant, entity_id: str, native: float) -> None:
     """The put-back itself. Raises when the integration says no."""
     # The longer wait: a slow Modbus write is cancelled by a wait cut short
     # (#1495), and the limit can be any brand's.
@@ -181,7 +184,7 @@ class RetiredChargeCap:
         self._store = store
         #: nothing is owed (any more) in this lifetime
         self.done: bool = store is None
-        self._owed: Optional[tuple] = None
+        self._owed: Optional[tuple[Any, ...]] = None
         self._record: Any = None
         self._loaded: bool = False
         #: when SEM could first act on a put-back that is still owed
@@ -214,7 +217,7 @@ class RetiredChargeCap:
             _LOGGER.debug("retired charge cap: could not clear the record",
                           exc_info=True)
 
-    async def pending(self, hw_max_w, hass=None) -> Optional[tuple]:
+    async def pending(self, hw_max_w, hass: HomeAssistant | None = None) -> Optional[tuple[Any, ...]]:
         """``(entity_id, watts, store)`` still owed, for an unload: read
         from the record when no cycle has asked yet. Never raises."""
         if self._store is None:
@@ -231,7 +234,7 @@ class RetiredChargeCap:
         owed = owed_from_record(record, full_power_w(hass, entity, hw_max_w))
         return (owed[0], owed[1], self._store) if owed else None
 
-    async def step(self, hass, *, hw_max_w, observer: bool,
+    async def step(self, hass: HomeAssistant, *, hw_max_w, observer: bool,
                    yielded: bool = False) -> Optional[str]:
         """One cycle. Returns None when nothing is owed, else a token:
         restored | refused | waiting | unreadable | observer | yielded."""
@@ -285,7 +288,7 @@ class RetiredChargeCap:
         await self._finish(hass)
         return "restored"
 
-    async def _finish(self, hass) -> None:
+    async def _finish(self, hass: HomeAssistant) -> None:
         self.done = True
         self._owed = None
         self._record = None
@@ -294,7 +297,7 @@ class RetiredChargeCap:
         _unsay_not_put_back(hass)
         await self._forget()
 
-    def _say_once(self, hass, entity: str, watts: float, now) -> None:
+    def _say_once(self, hass: HomeAssistant, entity: str, watts: float, now) -> None:
         """An hour after SEM could first act and the cap may still be on:
         one WARNING and one Repair. The limit's own reading is named when
         there is one, else the cap the record holds."""
@@ -311,7 +314,7 @@ class RetiredChargeCap:
             "it sooner.", entity, watts, REPAIR_AFTER_S / 60.0)
         _say_not_put_back(hass, entity, watts, current)
 
-    def _seen(self, hass, entity: str, watts: float, restore, now) -> bool:
+    def _seen(self, hass: HomeAssistant, entity: str, watts: float, restore, now) -> bool:
         """(#1497) Has the limit read a value that is no cap of SEM's for
         ``SEEN_S``? A cap never passes the battery's full power, and the
         put-back is at least that, so a read at or above it counts, and so
@@ -344,7 +347,7 @@ class RetiredChargeCap:
                 entity, watts, str(err) or type(err).__name__, n, wait)
 
 
-async def async_put_back_on_unload(hass, held: Optional[tuple],
+async def async_put_back_on_unload(hass: HomeAssistant, held: Optional[tuple[Any, ...]],
                                    reason: str) -> Optional[str]:
     """One try for an entry that is disabled or removed: put the value
     back, and drop the record once the integration took it. Never raises."""

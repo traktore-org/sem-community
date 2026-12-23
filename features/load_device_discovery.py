@@ -258,7 +258,7 @@ def is_security_control(hass: HomeAssistant, control: Any, *,
 class LoadDeviceDiscovery:
     """Auto-discover controllable devices for load management."""
 
-    def __init__(self, hass: HomeAssistant):
+    def __init__(self, hass: HomeAssistant) -> None:
         """Initialize device discovery."""
         self.hass = hass
         self._entity_registry = entity_registry.async_get(hass)
@@ -376,7 +376,7 @@ class LoadDeviceDiscovery:
         except Exception:  # noqa: BLE001 — an unreadable registry filters nothing
             return False
 
-    async def discover_from_energy_dashboard(self) -> Dict[str, Dict]:
+    async def discover_from_energy_dashboard(self) -> Dict[str, Dict[str, Any]]:
         """Discover devices from HA Energy Dashboard individual devices.
 
         This method reads the 'Individual devices' section from the Energy Dashboard
@@ -924,7 +924,7 @@ class LoadDeviceDiscovery:
 
         return switch_available and power_available
 
-    def get_device_current_state(self, device_info: Dict) -> Dict:
+    def get_device_current_state(self, device_info: Dict[str, Any]) -> Dict[str, Any]:
         """Get current state of a device.
 
         For devices with switch_entity = None (e.g., service-based EV charger),

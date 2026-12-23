@@ -229,7 +229,7 @@ class LedgerSlot:
 def build_night_ledger(slots, *, soc_kwh, floor_kwh, max_discharge_w,
                        peak_limit_w, capacity_kwh=0.0,
                        house_sink_enabled=False, peak_hold=None,
-                       keep_for_dear=None) -> list:
+                       keep_for_dear=None) -> list[Any]:
     """Walk the night once: home draws the battery down to the sunrise floor
     (bounded by discharge power), the remainder lands on the meter, and the
     grid headroom per slot follows. ``_walk`` re-runs whenever packing
@@ -338,7 +338,7 @@ def _walk(ledger, soc_kwh, floor_kwh, max_discharge_w, peak_limit_w) -> None:
             s.headroom_w = float("inf")
 
 
-def battery_at_end(ledger, floor_kwh, capacity_kwh) -> Optional[dict]:
+def battery_at_end(ledger, floor_kwh, capacity_kwh) -> Optional[dict[str, Any]]:
     """(#1321) The battery's expected level when the walked ledger ends:
     ``{"kwh", "pct", "at"}``. The last slot replays the walk's own step
     (charge in, house draw, battery-sourced loads), so the number is the
@@ -363,7 +363,7 @@ _ONE_RATE_MIN_HOURS = 3.0
 
 
 def demand_why(allocations, ledger, source: str = "grid",
-               cop_at=None) -> Optional[dict]:
+               cop_at=None) -> Optional[dict[str, Any]]:
     """(#1321) One reason code for where a demand's runs landed, for the
     Plan card's "Why this plan" list: ``{"code", "params"}`` or None when
     nothing was placed. Read off what the packer did, never re-decided:
@@ -469,13 +469,13 @@ class DemandResult:
     note: str = ""
     # (#1354) The same note as codes + params, for the card to translate:
     # ((code, {param: value}), ...). ``note`` stays for logs.
-    note_codes: tuple = ()
+    note_codes: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
 class EnergyPlan:
-    allocations: tuple
-    results: tuple
+    allocations: tuple[Any, ...]
+    results: tuple[Any, ...]
     total_cost: float
     fits: bool
     takeover: Optional[datetime] = None   # first slot home hits the meter
@@ -483,7 +483,7 @@ class EnergyPlan:
     #: slot on, at full power — see ``_cost_if_now``. None = unknown.
     cost_if_now: Optional[float] = None
 
-    def summary_lines(self) -> list:
+    def summary_lines(self) -> list[Any]:
         """The 22:00 answer, one line per demand."""
         out = []
         for r in self.results:
@@ -642,9 +642,9 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
             return p
         return _blend(ledger[i], sun[1], power)
 
-    _one_price_memo: dict = {}
-    _cheap_ref_memo: dict = {}
-    _dark_ref_memo: dict = {}
+    _one_price_memo: dict[str, Any] = {}
+    _cheap_ref_memo: dict[str, Any] = {}
+    _dark_ref_memo: dict[str, Any] = {}
 
     def _cheap(d, i):
         """(#812) Is the slot cheap for THIS demand — the live gate's rule."""
@@ -851,7 +851,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         return fill_to - max(level_after_charge(ledger[j])
                              for j in range(i, len(ledger)))
 
-    def _book_grid(s, d, power, e_kwh):
+    def _book_grid(s, d, power, e_kwh) -> None:
         """(#1377) One bookkeeping for every grid placement: the power is
         spent, and a battery charge also raises the pack's trajectory."""
         s.grid_committed_w += power   # survives trajectory re-walks
@@ -927,8 +927,8 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
         cost_known = True               # (#1102) false once an unpriced slot is used
         note = ""
         block_note = ""
-        codes: list = []
-        block_code: list = []
+        codes: list[Any] = []
+        block_code: list[Any] = []
         if (d.late_s > 0 and d.deadline is not None
                 and d.source != "battery" and need > 1e-9):
             # (#1023) The late part first: latest slot first, each run
@@ -1176,7 +1176,7 @@ def pack_night(demands, ledger, *, floor_kwh=0.0, max_discharge_w=5000.0,
     )
 
 
-def plan_savings(total_cost, device_if_now, house_cost, has_grid_blocks) -> dict:
+def plan_savings(total_cost, device_if_now, house_cost, has_grid_blocks) -> dict[str, Any]:
     """(#1321) ``{"cost_if_now", "saved"}`` for the published plan.
 
     ``cost_if_now`` = the plan's grid energy bought from the first slot on at
@@ -1251,7 +1251,7 @@ def takeover_of(ledger):
                  and not getattr(s, "pack_kept", False)), None)
 
 
-def house_grid_cost(ledger) -> dict:
+def house_grid_cost(ledger) -> dict[str, Any]:
     """(#1325) What the house itself buys from the grid over the ledger.
 
     The packer prices only the demands it places. When the battery's walk

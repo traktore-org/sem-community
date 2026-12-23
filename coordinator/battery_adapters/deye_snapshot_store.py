@@ -25,9 +25,12 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 from homeassistant.helpers.storage import Store
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +63,7 @@ class DeyeSnapshotStore:
     to the adapter at runtime.  It is *not* part of entry ``data``/``options``.
     """
 
-    def __init__(self, hass, config_entry_id: str, battery_id: str) -> None:
+    def __init__(self, hass: HomeAssistant, config_entry_id: str, battery_id: str) -> None:
         self.hass = hass
         self.config_entry_id = str(config_entry_id)
         self.battery_id = str(battery_id)
@@ -89,7 +92,7 @@ class DeyeSnapshotStore:
     # ─── a battery that changed number (#1257) ─────────────────
 
     @staticmethod
-    def _mapping_of(data: Any) -> Optional[tuple]:
+    def _mapping_of(data: Any) -> Optional[tuple[Any, ...]]:
         if not isinstance(data, dict):
             return None
         try:
@@ -119,7 +122,7 @@ class DeyeSnapshotStore:
             _LOGGER.debug("Deye: sibling snapshot not adopted", exc_info=True)
             return False
 
-    async def _adopt_sibling_snapshot(self, mapping: tuple) -> bool:
+    async def _adopt_sibling_snapshot(self, mapping: tuple[Any, ...]) -> bool:
         if not re.fullmatch(r"b\d+", self.battery_id) or not mapping:
             return False
         mine = await self.async_load()

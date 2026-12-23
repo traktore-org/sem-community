@@ -14,13 +14,16 @@ plain watts, and the question takes its sign from the user's answer.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
 
 from .coordinator.units import power_state_to_watts
 from .coordinator.units import finite_float
 from .ha_energy_reader import (
     battery_units, one_battery_soc, unit_soc_sensor, unpowered_battery_socs,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 # Below this a meter's sign says nothing: a house at rest reads a few watts
 # either way.
@@ -66,7 +69,7 @@ class SetupCheck:
         return tuple(out)
 
 
-def _watts(hass, entity_id: Optional[str]) -> Optional[float]:
+def _watts(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
     if not entity_id or hass is None:
         return None
     return power_state_to_watts(hass.states.get(entity_id))
@@ -77,7 +80,7 @@ def _sum(values) -> Optional[float]:
     return sum(vals) if vals else None
 
 
-def _find_grid_pair(hass, cfg: Any) -> Tuple[Optional[str], Optional[str]]:
+def _find_grid_pair(hass: HomeAssistant, cfg: Any) -> Tuple[Optional[str], Optional[str]]:
     """(#1237) The grid meter's import / export power sensors, found by the
     SAME search SEM runs once it is up (declared keys, then names, device
     first). Setup must not ask about a meter SEM finds by itself, and a
@@ -98,7 +101,7 @@ def _find_grid_pair(hass, cfg: Any) -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-def _percent(hass, entity_id: Optional[str]) -> Optional[float]:
+def _percent(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
     if not entity_id or hass is None:
         return None
     state = hass.states.get(entity_id)
@@ -108,7 +111,7 @@ def _percent(hass, entity_id: Optional[str]) -> Optional[float]:
         return None
 
 
-def build_setup_check(hass, cfg: Any,
+def build_setup_check(hass: HomeAssistant, cfg: Any,
                       proposals: Optional[Dict[str, Any]] = None) -> SetupCheck:
     """Read what the Energy Dashboard (plus SEM's own guesses) gave."""
     check = SetupCheck()

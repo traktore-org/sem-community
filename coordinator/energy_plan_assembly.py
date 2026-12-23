@@ -9,13 +9,15 @@ stay the same.
 """
 from __future__ import annotations
 
+from typing import Any
+
 from . import coordinator as _c
 
 
 class EnergyPlanAssemblyMixin:
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
-    def _energy_plan_demand_signature(self, power, energy=None) -> tuple:
+    def _energy_plan_demand_signature(self, power, energy=None) -> tuple[Any, ...]:
         """(#638) What the night is being ASKED for, as a comparable value.
 
         The stamp is once per night; this is how it learns the night changed
@@ -31,7 +33,7 @@ class EnergyPlanAssemblyMixin:
         constant rather than raising, because a signature that throws would
         take the whole trigger down with it.
         """
-        sig: list = []
+        sig: list[Any] = []
         # 0. The collector's own gates, mirrored (round 4, 15.08). #759's
         #    rule — watch what the plan READS — has three more instances,
         #    and the collector names them: it stops at the charge MODE
@@ -367,8 +369,8 @@ class EnergyPlanAssemblyMixin:
         asks = []
         # (#1081) the COP function of each ask, by index — kept beside the
         # asks, not in them: ``known_asks`` is published as it is
-        ask_cop: dict = {}
-        _t_now_c2: list = []
+        ask_cop: dict[str, Any] = {}
+        _t_now_c2: list[Any] = []
         try:
             from ..devices.base import DeviceControlMode as _DCM
             _ctrl = getattr(self, "_surplus_controller", None)
@@ -1008,7 +1010,7 @@ class EnergyPlanAssemblyMixin:
             # ONLY: the kWh it asks for and the cost the plan reports stay
             # electricity. No curve → None → the packer sees exactly today's
             # demand.
-            _t_now_c: list = []
+            _t_now_c: list[Any] = []
 
             def _plan_cop_at(dev):
                 return _c._plan_cop_fn(self, dev, _t_now_c)
@@ -1043,7 +1045,7 @@ class EnergyPlanAssemblyMixin:
             # name never got one and the card fell back to the id slug:
             # PROD read `energy_dashboard_shellyplus1pm_441793d5470c`
             # where its roster says "Bad / Dusche / Gäste".
-            def _left_out(dev, why):
+            def _left_out(dev, why) -> None:
                 left_out_loads.append({
                     "id": f"load:{dev.device_id}", "why": why,
                     "label": str(getattr(dev, "name", "") or "").strip() or None,
@@ -1217,7 +1219,7 @@ class EnergyPlanAssemblyMixin:
             batt_max_w = float(getattr(
                 getattr(scheduler, "_config", None),
                 "battery_max_charge_power_w", 5000.0))
-            battery_left_out: list = []
+            battery_left_out: list[Any] = []
             _share_fn = getattr(self, "_charge_command_share", None)
             _cs = _share_fn(power) if callable(_share_fn) and deficit > 0.1 else None
             if isinstance(_cs, tuple):

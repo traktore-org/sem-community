@@ -145,7 +145,7 @@ def written_entities(config) -> frozenset[str]:
     lists of dicts) in a domain SEM sets."""
     found: set[str] = set()
 
-    def _walk(node, key=""):
+    def _walk(node, key: str = "") -> None:
         if isinstance(node, dict):
             for k, v in node.items():
                 _walk(v, str(k))

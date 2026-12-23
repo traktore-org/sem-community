@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple, Any
 
 from ..utils.log_gate import log_on_change
 from .charger_types import ChargerDecision, ChargerIntent, ChargerPower
@@ -426,7 +426,7 @@ class ChargerReconciler:
         # a CONSTANT interval after our DISABLE — a retrying car or a human
         # does not. Two matching gaps name it; the report never changes the
         # stop cadence (that war the box always wins, #763).
-        self._failsafe_gaps: list = []
+        self._failsafe_gaps: list[Any] = []
         self._failsafe_reported: bool = False
         self._failsafe_interval_s: float = 0.0
         # (#1009) the hands-off row's OWN stop anchor. ``_last_disable_issued_at``
@@ -440,7 +440,7 @@ class ChargerReconciler:
         # guard); mixing them with this row's would let a first Off episode
         # pair with an older gap and speak early. One Repair per charger
         # either way: the reported flag and interval stay shared.
-        self._released_gaps: list = []
+        self._released_gaps: list[Any] = []
         # (#823) A gap only counts if the stop actually TOOK in between —
         # the box settled and then returned. Continuous drawing against a
         # stop is a DIFFERENT fault (stop-not-taking, #548) and produced
@@ -503,7 +503,7 @@ class ChargerReconciler:
         # Set only by a stop SEM sends (not in observer mode or a yield).
         self._blind_stop_sent: bool = False
 
-    def snapshot_war(self, now: float) -> dict:
+    def snapshot_war(self, now: float) -> dict[str, Any]:
         """(#763 beta.7) The war state for the diagnostics download.
 
         onkelfu's dump carried the charge-stability giveup fields (all
@@ -535,7 +535,7 @@ class ChargerReconciler:
         charger: the other party may start it again)."""
         self._blind_stop_sent = False
 
-    def stand_down_snapshot(self, now: float) -> dict:
+    def stand_down_snapshot(self, now: float) -> dict[str, Any]:
         """(#944) SEM holding fire while the box draws, for the EV surface.
 
         The ceasefire (#763) is the right call for the car, and it was
@@ -608,7 +608,7 @@ class ChargerReconciler:
         self._anticycle_hold_kind = ""
         self._anticycle_hold_until = 0.0
 
-    def anticycle_snapshot(self, now: float) -> dict:
+    def anticycle_snapshot(self, now: float) -> dict[str, Any]:
         """(#940) The hold, for the diagnostics dump and the EV surface."""
         remaining = max(0.0, self._anticycle_hold_until - now)
         return {
@@ -725,7 +725,7 @@ class ChargerReconciler:
             "longer reads 'stop' — setting it back (#1474)", self.charger_id)
         return [Action(ActionKind.DISABLE)]
 
-    def _failsafe_action(self, gaps: Optional[list] = None) -> List[Action]:
+    def _failsafe_action(self, gaps: Optional[list[Any]] = None) -> List[Action]:
         """(#823) Name a constant-interval self-re-enable, once.
 
         Two gaps within 2% (or 5 s) of each other is the signature — a

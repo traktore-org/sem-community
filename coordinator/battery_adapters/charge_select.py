@@ -70,7 +70,7 @@ class PutBackWait:
         return self.tries > 0 and self.tries & (self.tries - 1) == 0
 
 
-def select_setup(config: dict) -> Optional[tuple]:
+def select_setup(config: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     """``(select entity, charge option)`` when the select path is set up:
     both settings given. Else None."""
     config = config or {}
@@ -81,7 +81,7 @@ def select_setup(config: dict) -> Optional[tuple]:
     return entity, option
 
 
-def permit_switch(config: dict) -> str:
+def permit_switch(config: dict[str, Any]) -> str:
     """(#1377) The switch that must be ON for the select's option to charge
     from the grid, or "". Only beside a select pair: alone it is the start."""
     if select_setup(config) is None:
@@ -89,7 +89,7 @@ def permit_switch(config: dict) -> str:
     return str((config or {}).get("battery_force_charge_switch") or "").strip()
 
 
-def read_select(hass: Any, entity: str) -> tuple:
+def read_select(hass: Any, entity: str) -> tuple[Any, ...]:
     """``(state, options)``. ``state`` is None when the select cannot be
     read (not loaded, unknown, unavailable): could-not-ask, never a guess."""
     try:

@@ -11,6 +11,11 @@ AST-linted), which ``decide()`` counts like measured solar.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
 
 def absorb_grant_w(*, closed: bool, ev_connected: bool, wants_solar: bool,
                    solar_w: float, home_w: float, battery_charge_w: float,
@@ -49,7 +54,7 @@ def absorb_grant_w(*, closed: bool, ev_connected: bool, wants_solar: bool,
     return gap if gap * price < sun * loss else 0.0
 
 
-def solar_mode_floor(hass, config, phases_for=None) -> "tuple[bool, float]":
+def solar_mode_floor(hass: HomeAssistant, config, phases_for=None) -> "tuple[bool, float]":
     """(#1080) Does any charger charge from the sun, and what is the
     smallest start power of that charger? The closed-meter grant reads it.
 

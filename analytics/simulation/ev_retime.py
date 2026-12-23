@@ -68,7 +68,7 @@ class ChargerLimits:
                 ch = c
                 break
 
-        def num(key, default):
+        def num(key: str, default):
             for src in (ch, cfg):
                 try:
                     v = src.get(key)

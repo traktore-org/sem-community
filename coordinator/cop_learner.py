@@ -334,7 +334,7 @@ def _looks_electric(state: Dict[str, Any], need: int) -> bool:
     return under >= need and under > len(cops)
 
 
-def learned_points(state: Any, *, need: int = TRUST_HOURS) -> list:
+def learned_points(state: Any, *, need: int = TRUST_HOURS) -> list[Any]:
     """The learned curve: ``[(°C, COP)]`` from trusted bins, sorted."""
     state = _valid(state)
     if _looks_electric(state, need):

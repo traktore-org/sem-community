@@ -156,7 +156,7 @@ class AskSuggestion:
         }
 
 
-def suggest_ask(demand_id: str, records: List, configured_kwh: float, *,
+def suggest_ask(demand_id: str, records: List[Any], configured_kwh: float, *,
                 min_nights: int = DEFAULT_MIN_NIGHTS,
                 percentile: float = DEFAULT_PERCENTILE) -> AskSuggestion:
     """The ask this demand's own history supports.

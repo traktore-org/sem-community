@@ -207,7 +207,7 @@ class SimState:
     forced_charge: Optional[bool] = False
     forced_discharge: Optional[bool] = False
     scheduler_decision: Any = None
-    plan: Optional[dict] = None
+    plan: Optional[dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -247,7 +247,7 @@ class DayResult:
     indicative: bool
     indicative_reasons: List[str]
     stored_energy_value: float = 0.0
-    hours: List[dict] = field(default_factory=list)
+    hours: List[dict[str, Any]] = field(default_factory=list)
     modelled: bool = True
     #: the simulated pack at the end of the day (kWh) — the next day's start
     end_kwh: float = 0.0
@@ -278,7 +278,7 @@ class DayResult:
     pack_change_kwh: float = 0.0
     pack_change_value: float = 0.0
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "date": self.date, "tags": list(self.tags),
             "modelled": True,
@@ -934,8 +934,8 @@ def simulate_day(day: HourlyDay, params: SimParams,
     sched, plan = plan_night(day, hours, soc, params, the_cfg,
                              forecast_kwh=forecast, end_hour=end_hour)
 
-    actual_rows: List[dict] = []
-    sim_rows: List[dict] = []
+    actual_rows: List[dict[str, Any]] = []
+    sim_rows: List[dict[str, Any]] = []
     night_grid = night_cost = neg_grid = 0.0
     for hour in hours:
         h = hour.index

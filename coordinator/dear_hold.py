@@ -117,9 +117,9 @@ class DearHoldTracker:
 
     def __init__(self) -> None:
         self._held = False
-        self._memo: Optional[tuple] = None
-        self._last: tuple = (None, None)
-        self._cheap_days: Dict[Any, tuple] = {}
+        self._memo: Optional[tuple[Any, ...]] = None
+        self._last: tuple[Any, ...] = (None, None)
+        self._cheap_days: Dict[Any, tuple[Any, ...]] = {}
 
     def update(self, *, now: datetime, view: Any, enabled: bool,
                daylights: Sequence[Daylight], room_kwh: Optional[float],

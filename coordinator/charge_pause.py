@@ -38,7 +38,7 @@ snap a mode back over a deliberate choice.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Any
 
 #: The per-charger config keys. Two facts, no third.
 PAUSE_UNTIL_KEY = "pause_charging_until"
@@ -107,7 +107,7 @@ def deadline_for_minutes(minutes, now: datetime) -> Optional[str]:
     return (now + timedelta(minutes=m)).isoformat()
 
 
-def forget_on_mode_write(charger_cfg: dict, key: str, value) -> bool:
+def forget_on_mode_write(charger_cfg: dict[str, Any], key: str, value) -> bool:
     """Drop the record when a write puts the charger in a mode other than off.
 
     Every config writer applies this right after ``charger_cfg[key] = value``
@@ -131,7 +131,7 @@ def forget_on_mode_write(charger_cfg: dict, key: str, value) -> bool:
     return had
 
 
-def tick(charger_cfg, now: datetime) -> dict:
+def tick(charger_cfg, now: datetime) -> dict[str, Any]:
     """The per-charger keys to write this cycle. ``{}`` = nothing to do.
 
     Three outcomes, and the second one is why this is a dict and not a mode:
@@ -166,7 +166,7 @@ def tick(charger_cfg, now: datetime) -> dict:
     return {"charge_mode": str(resume_to), **cleared}
 
 
-def press(charger_cfg, option: Optional[str], now: datetime) -> dict:
+def press(charger_cfg, option: Optional[str], now: datetime) -> dict[str, Any]:
     """What one press of the Pause button writes. Pure.
 
     The button means "apply the dropdown": pause for that long, or — pressed

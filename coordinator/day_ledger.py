@@ -29,6 +29,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from .energy_planner import LedgerSlot
 from .price_view import PriceView
@@ -112,7 +113,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                     step_s: int = 3600,
                     export_known: bool = False,
                     level_peak_at=None,
-                    edges=()) -> list:
+                    edges=()) -> list[Any]:
     """Tile ``[start, end)`` into day-shaped ``LedgerSlot``s.
 
     ``home_w_at(t)`` — expected home draw (the predictor's hourly profile
@@ -248,7 +249,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     return slots
 
 
-def _merge_windows(slots) -> list:
+def _merge_windows(slots) -> list[Any]:
     """Adjacent qualifying slots become one window — the card draws bands,
     not slivers."""
     out = []
@@ -263,7 +264,7 @@ def _merge_windows(slots) -> list:
 
 def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
                      home_w_at, price_at, level_cheap_at, stamps_at,
-                     export_rate=0.0, rate_cheap_at=None, edges=()) -> dict:
+                     export_rate=0.0, rate_cheap_at=None, edges=()) -> dict[str, Any]:
     """(#638 consolidation / #722) The NEXT energy day's books, previewed.
 
     tintinz's Today|Tomorrow idea (#722), adopted onto the one data path:
@@ -329,7 +330,7 @@ def tariff_price_at(prov, ts):
 RATE_RUN_STEP = timedelta(minutes=15)
 
 
-def rate_runs(prov, start, end, step=RATE_RUN_STEP) -> list:
+def rate_runs(prov, start, end, step=RATE_RUN_STEP) -> list[Any]:
     """(#1390) The tariff's own prices from ``start`` to ``end``, as runs
     ``[{"start", "end", "price"}]`` in the shape of the plan's slots.
 
@@ -344,7 +345,7 @@ def rate_runs(prov, start, end, step=RATE_RUN_STEP) -> list:
     tz = start.tzinfo
     t = start.astimezone(timezone.utc)
     stop = end.astimezone(timezone.utc)
-    runs: list = []
+    runs: list[Any] = []
     while t < stop:
         e = min(t + step, stop)
         p = tariff_price_at(prov, t.astimezone(tz))
@@ -420,7 +421,7 @@ def rate_cheap_fn(prov):
 
 
 def provisional_soc_curve(ledger, *, capacity_kwh: float,
-                          max_charge_w: float) -> list:
+                          max_charge_w: float) -> list[Any]:
     """(08-08: "we can also predict the battery level") — the
     battery's likely path through a walked day ledger.
 
@@ -486,7 +487,7 @@ def align_to_step(t, step_s: int):
         seconds=floored)
 
 
-def tariff_edges(providers, start, end) -> list:
+def tariff_edges(providers, start, end) -> list[Any]:
     """(#1456) Where a price changes inside ``(start, end)``, sorted.
 
     The slot grid is the market step from the hour (``market_step_s``).

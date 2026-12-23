@@ -100,7 +100,7 @@ def _block_edge(value: object) -> Optional[time]:
         return None
 
 
-def timetable_from_schedule(week: object) -> Optional[List[tuple]]:
+def timetable_from_schedule(week: object) -> Optional[List[tuple[Any, ...]]]:
     """(#1040) A Schedule helper's week as ``(weekday, start, end)`` blocks.
 
     ``None`` when the answer is not a week we understand — not a dict, or
@@ -110,7 +110,7 @@ def timetable_from_schedule(week: object) -> Optional[List[tuple]]:
     """
     if not isinstance(week, dict):
         return None
-    blocks: List[tuple] = []
+    blocks: List[tuple[Any, ...]] = []
     for day, key in enumerate(_WEEKDAYS):
         for block in (week.get(key) or []):
             if not isinstance(block, dict):
@@ -155,7 +155,7 @@ class CalendarTariffProvider(TariffProvider):
         # Backward compat kwargs
         ht_rate: float = None,
         nt_rate: float = None,
-    ):
+    ) -> None:
         self.hass = hass
         self.peak_rate = ht_rate if ht_rate is not None else peak_rate
         self.off_peak_rate = nt_rate if nt_rate is not None else off_peak_rate
@@ -168,13 +168,13 @@ class CalendarTariffProvider(TariffProvider):
         # day strip, the next change and the battery break-even ask about
         # other hours, so the helper's week is read into this table by
         # ``async_refresh_service_prices``. ``None`` = not read yet.
-        self._timetable: Optional[List[tuple]] = None
+        self._timetable: Optional[List[tuple[Any, ...]]] = None
         self._timetable_stamp: Any = None
         self._timetable_read_at: Optional[datetime] = None
         self._timetable_failed_at: Optional[datetime] = None
 
         # Parse rules into (days, start_time, end_time, tariff) tuples
-        self._rules: List[tuple] = []
+        self._rules: List[tuple[Any, ...]] = []
         for rule in (rules or []):
             # (#994) Normalise HERE, once. `_get_tariff_at` returned the
             # rule's word verbatim and `_is_high_tariff` compared it with a
@@ -518,7 +518,7 @@ class CalendarTariffProvider(TariffProvider):
         return (PriceLevel.NORMAL if self._is_high_tariff(when)
                 else PriceLevel.CHEAP)
 
-    def _change_times(self) -> set:
+    def _change_times(self) -> set[str]:
         """(#1456) Every time of day where the rules or the helper's week
         can change the tariff, and midnight (the weekday changes). Between
         two of them, on one day, ``_get_tariff_at`` gives one answer."""

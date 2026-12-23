@@ -140,7 +140,7 @@ def _foreign_logs(hass: HomeAssistant) -> list[str]:
     return []
 
 
-def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
+def _decision_log_records(coordinator: Any, stand_ins: dict[str, Any] | None = None) -> list[Any]:
     """(#1084) The decision log's ring buffer; empty when there is none.
 
     Each record's ``name`` is the SAME box-name privacy class #1092
@@ -417,7 +417,7 @@ async def async_get_config_entry_diagnostics(
         # reports diagnosable at a glance.
         derived = getattr(ed_config, "derived_power", {}) or {}
 
-        def _power_source(kind: str, entity_id) -> str | None:
+        def _power_source(kind: str, entity_id: str) -> str | None:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else None
@@ -434,7 +434,7 @@ async def async_get_config_entry_diagnostics(
         #   (b) one of the entities is unavailable / returns non-numeric.
         # Capturing the lists + each entity's current state makes the
         # triage one-shot from the diagnostics dump alone.
-        def _read_state(eid):
+        def _read_state(eid: str):
             if not eid:
                 return None
             s = hass.states.get(eid)
@@ -793,7 +793,7 @@ async def async_get_config_entry_diagnostics(
     from .hardware_detection import redact_box_names
     # (#1092 sibling fix) the same stand-in table as decision_log below,
     # so one box reads as the same box_N in both sections.
-    _box_stand_ins: dict = {}
+    _box_stand_ins: dict[str, Any] = {}
     detection = redact_box_names(detection, in_ids=True, stand_ins=_box_stand_ins)
 
     payload = {
@@ -1044,7 +1044,7 @@ async def async_get_config_entry_diagnostics(
                         for line in payload[key]]
     return scrub_payload(payload)
 
-def pv_strings_diagnostics(reader) -> dict:
+def pv_strings_diagnostics(reader) -> dict[str, Any]:
     """(#379) The discovered PV string sources, split by kind.
 
     ``SensorReader._pv_strings`` holds both kinds in one dict: a direct power
@@ -1053,8 +1053,8 @@ def pv_strings_diagnostics(reader) -> dict:
     it), so the pairs always showed empty (a ruflo review, 03.12.2026).
     When a user reports "PV2 is empty in the dashboard", this tells whether
     discovery found nothing, found one entry, or found both."""
-    direct: dict = {}
-    pairs: dict = {}
+    direct: dict[str, Any] = {}
+    pairs: dict[str, Any] = {}
     for slot, source in (getattr(reader, "_pv_strings", None) or {}).items():
         if isinstance(source, (tuple, list)):
             pairs[slot] = list(source)

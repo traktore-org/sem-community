@@ -21,7 +21,7 @@ from .utils.device_names import (  # (#1053)
 )
 
 
-def _flow_text(flow, key, default, **kwargs):
+def _flow_text(flow, key: str, default, **kwargs):
     """(#1053) A flow label in Home Assistant's language, from the shared
     translation file; English when the language or key is unknown."""
     from .utils.translate import get_text
@@ -149,7 +149,7 @@ def _clearable_keys(schema: Any) -> set[str]:
     }
 
 
-def _parse_service_data(raw) -> dict | None:
+def _parse_service_data(raw) -> dict[str, Any] | None:
     """#801: service data is stored as a JSON string in the flow.
 
     Returns the dict, {} for empty, None for invalid — the caller turns
@@ -169,7 +169,7 @@ def _parse_service_data(raw) -> dict | None:
 
 
 
-def _heat_pump_hits_security(hass, user_input) -> bool:
+def _heat_pump_hits_security(hass: HomeAssistant, user_input: dict[str, Any] | None) -> bool:
     """(#1443) Do the heat pump's relay entities or its SG-Ready service name
     a security device (camera, alarm panel, siren, lock)? SEM never switches
     one, so the form says so instead of saving it."""
@@ -212,7 +212,7 @@ def _running_coordinator(entry: Any) -> Any:
     return getattr(entry, "runtime_data", None)
 
 
-def _draft_list(flow: Any, key: str) -> list:
+def _draft_list(flow: Any, key: str) -> list[Any]:
     """Working copy of a list-valued option — draft first, saved second (#990).
 
     ``flow._data`` is the DRAFT this dialog is building; ``entry.options`` is
@@ -241,7 +241,7 @@ def _draft_list(flow: Any, key: str) -> list:
     return [dict(row) if isinstance(row, dict) else row for row in (raw or [])]
 
 
-def _new_unit_id(flow: Any, kind: str, draft: list,
+def _new_unit_id(flow: Any, kind: str, draft: list[Any],
                  start: int | None = None) -> str:
     """(#1421) A new charger's or heat pump's id: not in this dialog's
     draft, and no id the kind ever had (``unit_ids.used_unit_ids``)."""
@@ -265,7 +265,7 @@ def _first_charger_id(flow: Any) -> str:
     return _new_unit_id(flow, CHARGERS, [])
 
 
-def _suggest_discovered(saved: dict, discovered: dict, key: str):
+def _suggest_discovered(saved: dict[str, Any], discovered: dict[str, Any], key: str):
     """Offer a detected entity only where the user never answered (#990).
 
     ``saved.get(k) or discovered.get(k)`` is ``_draft_list``'s bug on a
@@ -285,7 +285,7 @@ def _suggest_discovered(saved: dict, discovered: dict, key: str):
 #: group belongs to the control named first: it is saved with the charger
 #: only while the submitted form still carries that same control, so a user
 #: who picks another service or another box never inherits stale wiring.
-_HIDDEN_CHARGER_WIRING: tuple = (
+_HIDDEN_CHARGER_WIRING: tuple[Any, ...] = (
     ("ev_charger_service", ("ev_service_param_name", "ev_charger_service_data",
                             "ev_service_device_id")),
     ("ev_charging_power_sensor", ("ev_start_service", "ev_start_service_data",
@@ -296,7 +296,7 @@ _HIDDEN_CHARGER_WIRING: tuple = (
 )
 
 
-def _carry_hidden_wiring(discovered: dict, submitted: dict, target: dict) -> None:
+def _carry_hidden_wiring(discovered: dict[str, Any], submitted: dict[str, Any], target: dict[str, Any]) -> None:
     """Copy the crawler's hidden wiring into ``target`` (the saved charger)
     where the user kept the control it belongs to. A key the form DID show
     is the user's and is never overwritten."""
@@ -319,7 +319,7 @@ _RECONFIGURE_CHARGER_KEYS = (
 )
 
 
-def _stale_service_wiring(before: dict, submitted: dict) -> tuple:
+def _stale_service_wiring(before: dict[str, Any], submitted: dict[str, Any]) -> tuple[Any, ...]:
     """The field name, service data and box name of a service the user
     CHANGED: they belong to the service it replaced."""
     if "ev_charger_service" not in submitted:
@@ -329,14 +329,14 @@ def _stale_service_wiring(before: dict, submitted: dict) -> tuple:
     return _HIDDEN_CHARGER_WIRING[0][1]
 
 
-def _drop_stale_service_wiring(before: dict, submitted: dict, target: dict) -> None:
+def _drop_stale_service_wiring(before: dict[str, Any], submitted: dict[str, Any], target: dict[str, Any]) -> None:
     """Edit: a service the user CHANGED takes no field names or box name
     from the one it replaced."""
     for k in _stale_service_wiring(before, submitted):
         target.pop(k, None)
 
 
-def _unsaved_off_peak_shown(config: dict) -> Any:
+def _unsaved_off_peak_shown(config: dict[str, Any]) -> Any:
     """(#1040/#1122) What the Tariff page shows for an off-peak rate never
     saved: the import rate, one price, as the backend reads it. ``None``
     when an off-peak (or legacy night) rate is saved. The page shows it and
@@ -355,7 +355,7 @@ def _unsaved_off_peak_shown(config: dict) -> Any:
 _OWNER_VALUE_FACTORY = OWNER_VALUE_FACTORY
 
 
-def _mark_owner_values(before: dict, user_input: dict, charger: dict) -> None:
+def _mark_owner_values(before: dict[str, Any], user_input: dict[str, Any], charger: dict[str, Any]) -> None:
     """Set `<key>_by_owner` on `charger` for a capacity the owner changed."""
     for key, factory in _OWNER_VALUE_FACTORY.items():
         flag = f"{key}_by_owner"
@@ -370,7 +370,7 @@ def _mark_owner_values(before: dict, user_input: dict, charger: dict) -> None:
             charger[flag] = before[flag]
 
 
-def _phase_switch_values_misfit(hass: Any, before: dict, after: dict) -> bool:
+def _phase_switch_values_misfit(hass: Any, before: dict[str, Any], after: dict[str, Any]) -> bool:
     """(#1412) True when a 1-phase or 3-phase value this form CHANGES does
     not fit the number entity it is written to.
 
@@ -389,7 +389,7 @@ def _phase_switch_values_misfit(hass: Any, before: dict, after: dict) -> bool:
     return bool(changed_switch_values_problem(states.get, before, after))
 
 
-def _merge_form_input(flow: Any, target: dict, user_input: dict) -> None:
+def _merge_form_input(flow: Any, target: dict[str, Any], user_input: dict[str, Any]) -> None:
     """Merge a submitted form into ``target``, honouring CLEARED fields.
 
     ``target.update(user_input)`` — what every step used to do — cannot tell
@@ -423,7 +423,7 @@ def _merge_form_input(flow: Any, target: dict, user_input: dict) -> None:
     target.update(user_input)
 
 
-def _charger_field(marker: Any, has_charger: bool, saved: dict) -> Any:
+def _charger_field(marker: Any, has_charger: bool, saved: dict[str, Any]) -> Any:
     """(#990) A required charger field, as a page should ask it.
 
     With a charger it stays as written. A home with no charger cannot fill
@@ -460,7 +460,7 @@ _SETUP_WORDS_EN = {
 }
 
 
-async def _setup_words(hass) -> dict[str, str]:
+async def _setup_words(hass: HomeAssistant) -> dict[str, str]:
     """(#1213) The words inside the setup numbers, in the user's language.
     Kept as selector options because a form description can only hold
     placeholders, and HA translates selector options for us."""
@@ -477,7 +477,7 @@ async def _setup_words(hass) -> dict[str, str]:
     return words
 
 
-def _power_sensor_selector(hass) -> selector.EntitySelector:
+def _power_sensor_selector(hass: HomeAssistant) -> selector.EntitySelector:
     """(#1054 follow-up) The picker for a POWER sensor offers what the
     crawler reads as power — device_class ``power``, or a unit in W/kW when
     the integration set no class (go-e's ``p_all``). ``device_class="power"``
@@ -491,7 +491,7 @@ def _power_sensor_selector(hass) -> selector.EntitySelector:
         selector.EntitySelectorConfig(domain="sensor", device_class="power"))
 
 
-def _charger_already_installed(discovery: dict, installed: Any) -> bool:
+def _charger_already_installed(discovery: dict[str, Any], installed: Any) -> bool:
     """Is this discovery a box the user already has?
 
     Compared by ENTITY OVERLAP. The dedup this replaces compared
@@ -518,7 +518,7 @@ def _charger_already_installed(discovery: dict, installed: Any) -> bool:
 #: entity_id the glob fallback below matches. Grounded live on huawei_solar
 #: (a German install: ``sensor.batterien_akkukapazitat`` carries
 #: ``tk=storage_rated_capacity``).
-_SPEC_REGISTRY_KEYS: Dict[str, tuple] = {
+_SPEC_REGISTRY_KEYS: Dict[str, tuple[Any, ...]] = {
     "battery_capacity_kwh": (
         "storage_rated_capacity", "battery_capacity", "usable_capacity",
         "rated_capacity",
@@ -542,7 +542,7 @@ _ROSTER_SPEC_ROLES: Dict[str, str] = {
 }
 
 
-def _spec_exact_only(spec: str, platform: str) -> tuple:
+def _spec_exact_only(spec: str, platform: str) -> tuple[Any, ...]:
     """Which of this spec's keys may be matched by translation_key ONLY."""
     role = _ROSTER_SPEC_ROLES.get(spec)
     if not role or not platform:
@@ -566,7 +566,7 @@ def _spec_matches(entry, spec: str, platform: str):
         return None
 
 
-def _spec_keys(spec: str, platform: str) -> tuple:
+def _spec_keys(spec: str, platform: str) -> tuple[Any, ...]:
     """The entity keys that identify ``spec`` on ``platform``.
 
     Hand-written keys FIRST and always — they were harvested from real
@@ -844,7 +844,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Get the options flow for this handler."""
         return OptionsFlowHandler(config_entry)
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the config flow."""
         self._data = {}
         self._errors = {}
@@ -960,7 +960,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._data["energy_plan_actuation"] = True
                 return await self.async_step_hardware()
 
-        def _sug(key: str) -> dict:
+        def _sug(key: str) -> dict[str, Any]:
             hit = proposals.get(key)
             return {"suggested_value": hit["entity"]} if hit else {}
 
@@ -1151,7 +1151,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return (len(battery_units(cfg)) <= 1
                 and not cfg.battery_power_pairs)
 
-    def _own_sensors_section(self, grid: bool = True) -> dict:
+    def _own_sensors_section(self, grid: bool = True) -> dict[str, Any]:
         """The pickers, closed: most people never open them."""
         found = self._found_sources()
         hass = getattr(self, "hass", None)
@@ -1159,7 +1159,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # prefill back: a found sensor the picker cannot offer would block a
         # section the user never opened.
         allowed = set(power_sensor_ids(hass)) if hass is not None else set()
-        fields: dict = {}
+        fields: dict[str, Any] = {}
         for key in ("solar_production_sensor", "grid_power_sensor",
                     "battery_power_sensor", "battery_soc_sensor"):
             if key == "grid_power_sensor" and not grid:
@@ -1679,7 +1679,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except Exception:
             pass
 
-        trio_fields: dict = {} if list_only else {
+        trio_fields: dict[str, Any] = {} if list_only else {
             # (#990) an optional entity field takes a suggestion, never
             # default="": HA validates the default too, and "" is not an
             # entity id, so the page could not be saved without both.
@@ -1944,7 +1944,7 @@ OPTIONS_FLOW_OWNED_KEYS = frozenset({
 
 
 
-def _suggest_battery_mode_entity(hass) -> str | None:
+def _suggest_battery_mode_entity(hass: HomeAssistant) -> str | None:
     """(#915) The inverter's operating-policy selector, for ANY brand.
 
     #845 hardcoded Huawei's three option labels because the entity id is
@@ -1971,7 +1971,7 @@ def _suggest_battery_mode_entity(hass) -> str | None:
     return None
 
 
-def _suggest_select_with_options(hass, labels) -> str | None:
+def _suggest_select_with_options(hass: HomeAssistant, labels) -> str | None:
     """(#827, 2.1 audit) The select entity whose options contain ALL the
     given labels — the Deye System Work Mode selector identifies itself by
     its vocabulary, whatever the integration named the entity. Detection,
@@ -2058,7 +2058,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         self._data["ev_chargers"] = _draft_list(self, "ev_chargers")
         return await self.async_step_ev_charger_menu()
 
-    def _discovered_pv_strings(self) -> dict:
+    def _discovered_pv_strings(self) -> dict[str, Any]:
         """(#566) Live coordinator's discovered PV-string slot->source map.
 
         Same source the ``pv_naming`` step reads; used by the charger menu to
@@ -2070,7 +2070,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         return dict(getattr(reader, "_pv_strings", {}) or {})
 
     @staticmethod
-    def _cfg(config: dict, key: str, fallback: Any) -> Any:
+    def _cfg(config: dict[str, Any], key: str, fallback: Any) -> Any:
         """Null-safe config lookup.
 
         ``dict.get(key, fallback)`` returns ``None`` when the key exists
@@ -2158,7 +2158,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             errors=errors
         )
 
-    def _ev_charger_schema(self, current_config: dict) -> vol.Schema:
+    def _ev_charger_schema(self, current_config: dict[str, Any]) -> vol.Schema:
         """The primary charger page — one builder, so ``async_step_init``
         can name the keys this page owns without a second list (#990)."""
         _c = lambda key, fb: self._cfg(current_config, key, fb)
@@ -2880,7 +2880,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             self.config_entry,
             data={**(self.config_entry.data or {}), "ev_chargers": pruned})
 
-    def _without_flat_wiring_of_removed_first(self, new_options: dict) -> dict:
+    def _without_flat_wiring_of_removed_first(self, new_options: dict[str, Any]) -> dict[str, Any]:
         """(#1154) A first charger removed in this dialog takes its flat keys
         along. The setup wizard copied its wiring there and the builder lets
         the first charger fill a gap from them, so the next charger — first
@@ -3915,7 +3915,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             errors=errors
         )
 
-    def _heat_pump_tariff_fields(self, current) -> dict:
+    def _heat_pump_tariff_fields(self, current) -> dict[str, Any]:
         """(#812) The pump's own tariff: a fixed rate or a price entity, and
         its own meter. All empty = the house tariff. ``current(key)`` reads the
         saved value (the primary pump's flat key, or one row of ``heat_pumps``).
@@ -3997,7 +3997,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         current_config = {**self.config_entry.data, **self.config_entry.options}
         _c = lambda key, fb: self._cfg(current_config, key, fb)
 
-        def _opt(key):
+        def _opt(key: str):
             v = current_config.get(key)
             return v if v is not None else None
 
@@ -4216,7 +4216,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 self._edit_hp_index = None
                 return await self.async_step_heat_pump_menu()
 
-        def _row(key, fb=None):
+        def _row(key: str, fb=None):
             v = row.get(key)
             return v if v not in (None, "") else fb
 

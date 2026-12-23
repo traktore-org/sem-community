@@ -44,7 +44,7 @@ KIND_SERVICE = "service"
 RESTORE, DROP, WAIT = "restore", "drop", "wait"
 
 
-def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, str, dict]]]:
+def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, str, dict[str, Any]]]]:
     """Decide one record against the entity's state now.
 
     Returns ``(RESTORE, (domain, service, data))``, ``(DROP, None)`` when the
@@ -123,7 +123,7 @@ class ShedLedger:
     def __init__(self, store: Any) -> None:
         self._store = store
         self.records: Dict[str, Dict[str, Any]] = {}
-        self._pending: set = set()
+        self._pending: set[str] = set()
 
     async def async_load(self) -> None:
         try:

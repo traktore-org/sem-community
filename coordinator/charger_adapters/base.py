@@ -388,7 +388,7 @@ class ChargerAdapter(ABC):
                     return None
         return (entity_id, changed, status or None, status_changed)
 
-    def _device_reports(self, entity_id) -> bool:
+    def _device_reports(self, entity_id: str) -> bool:
         """(#1515) Does this entity's state come from the device? Not for a
         helper (``input_*``) or a state with ``assumed_state``: those may
         only echo SEM's own last write."""

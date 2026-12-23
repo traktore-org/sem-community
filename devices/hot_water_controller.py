@@ -134,7 +134,7 @@ class HotWaterController(SwitchDevice):
         min_off_time: int = 300,
         daily_min_runtime_sec: int = 0,
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         super().__init__(
             hass=hass,
             device_id=device_id,

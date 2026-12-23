@@ -143,7 +143,7 @@ class SetpointMemoMixin:
             "at": kept["at"] if kept else _now(),
             "entity": entity_id, "domain": domain}
 
-    def sp_unit_range(self, entity_id: Optional[str]) -> tuple:
+    def sp_unit_range(self, entity_id: Optional[str]) -> tuple[Any, ...]:
         """(#1396) The unit's own ``(min_temp, max_temp)``, each None when the
         entity does not give a number."""
         hass = getattr(self, "hass", None)
@@ -179,7 +179,7 @@ class SetpointMemoMixin:
         return capped
 
     @property
-    def sp_above_max(self) -> dict:
+    def sp_above_max(self) -> dict[str, Any]:
         """(#1396) entity → {wanted, unit_max} for values the unit cannot take."""
         seen = getattr(self, "_sp_above_max", None)
         return dict(seen) if isinstance(seen, dict) else {}
@@ -194,14 +194,14 @@ class SetpointMemoMixin:
             {"entity_id": entity_id,
              "temperature": self._sp_capped(entity_id, temperature)}, why=why)
 
-    def _sp_waits(self) -> dict:
+    def _sp_waits(self) -> dict[str, Any]:
         waits = getattr(self, "_sp_wait", None)
         if not isinstance(waits, dict):
             waits = self._sp_wait = {}
         return waits
 
     @staticmethod
-    def _sp_wait_key(entity_id, purpose: str) -> str:
+    def _sp_wait_key(entity_id: str, purpose: str) -> str:
         return f"{entity_id}|{purpose or 'everyday'}"
 
     def sp_refused_for(self, entity_id: Optional[str],

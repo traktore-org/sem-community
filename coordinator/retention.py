@@ -27,7 +27,10 @@ is none of SEM's business. This module only ever feeds
 """
 from __future__ import annotations
 
-from typing import Iterable, Optional, Sequence, Tuple
+from typing import Iterable, Optional, Sequence, Tuple, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 #: Retention disabled — Home Assistant's own policy applies, unchanged.
 RETENTION_OFF: int = 0
@@ -95,7 +98,7 @@ def describe(entities: Sequence[str], retention_days: int) -> str:
     )
 
 
-async def run_purge(hass, retention_days) -> list[str]:
+async def run_purge(hass: HomeAssistant, retention_days) -> list[str]:
     """Purge SEM's statistics-less entities, keeping ``retention_days`` days.
 
     Shared by the "clean up now" service and the daily job so both can only

@@ -28,7 +28,7 @@ the session, so a restart mid-charge loses nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Any
 
 #: a drop larger than this is a counter reset, not jitter
 RESET_DROP_KWH = 0.01
@@ -50,7 +50,7 @@ class SessionTotals:
     source: str
 
 
-def seed_from_legacy(meter: dict, energy_kwh: float, solar_kwh: float,
+def seed_from_legacy(meter: dict[str, Any], energy_kwh: float, solar_kwh: float,
                      grid_kwh: float, battery_kwh: float, cost: float) -> None:
     """A session stored before this module (or restored without its meter
     state) carries totals but no meter history. Treat what it has as
@@ -65,7 +65,7 @@ def seed_from_legacy(meter: dict, energy_kwh: float, solar_kwh: float,
     meter.setdefault("measured", float(energy_kwh or 0.0))
 
 
-def _session_meter(meter: dict, value: Optional[float]) -> Optional[float]:
+def _session_meter(meter: dict[str, Any], value: Optional[float]) -> Optional[float]:
     if value is not None:
         first, last = meter.get("sm_first"), meter.get("sm_last")
         if last is None:
@@ -86,7 +86,7 @@ def _session_meter(meter: dict, value: Optional[float]) -> Optional[float]:
     return meter.get("sm_offset", 0.0) + meter["sm_last"]
 
 
-def _lifetime_meter(meter: dict, value: Optional[float],
+def _lifetime_meter(meter: dict[str, Any], value: Optional[float],
                     skip: Optional[Tuple[float, float]] = None) -> Optional[float]:
     if value is not None:
         last = meter.get("lt_last")
@@ -111,7 +111,7 @@ def _lifetime_meter(meter: dict, value: Optional[float],
 
 
 def step(
-    meter: dict,
+    meter: dict[str, Any],
     *,
     solar_kwh: float,
     grid_kwh: float,

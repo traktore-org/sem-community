@@ -769,7 +769,7 @@ def _kept_period_row(row) -> bool:
 class EnergyCalculator:
     """Calculates energy totals from power readings over time."""
 
-    def __init__(self, config: Dict[str, Any], time_manager: TimeManager):
+    def __init__(self, config: Dict[str, Any], time_manager: TimeManager) -> None:
         """Initialize energy calculator."""
         self.config = config
         self._time_manager = time_manager
@@ -794,8 +794,8 @@ class EnergyCalculator:
         #: (#1177) input → (its fields' watts, when in UTC) at its last live
         #: read; the inputs held this cycle; the battery's live flow shares
         self._integral_last_live: Dict[str, Tuple[Tuple[float, ...], datetime]] = {}
-        self._integral_held: frozenset = frozenset()
-        self._integral_live: frozenset = frozenset()
+        self._integral_held: frozenset[str] = frozenset()
+        self._integral_live: frozenset[str] = frozenset()
         self._battery_live_flows: Optional[SimpleNamespace] = None
         # (#1203 review) each battery's charge watts at that same live read
         self._battery_live_charging: Dict[str, float] = {}
@@ -815,7 +815,7 @@ class EnergyCalculator:
         self._export_rate = config.get("electricity_export_rate", 0.075)
 
         # Rate history for 7-day averaging (dynamic tariffs)
-        self._rate_history: deque = deque(maxlen=30)
+        self._rate_history: deque[Any] = deque(maxlen=30)
         #: (#812) device id → the stamped baseline of a device's own meter
         #: (entity, date, value, time), kept with the energy state so a
         #: restart books the first step after it. (#1230) ``moved``: when
@@ -866,11 +866,11 @@ class EnergyCalculator:
         #: read's ``since_own`` is read against it)
         self._meter_own_flow: Dict[str, List[float]] = {}
         #: (#812) this cycle's own-tariff devices, staged by the coordinator
-        self._device_tariff_cycle: list = []
+        self._device_tariff_cycle: list[Any] = []
         #: (#1449) this cycle's own-tariff use by source, ``_own_use``'s
         #: ``(price, {"solar": kWh, "battery": kWh})`` — set by the import
         #: booking, read by the savings rows of the same cycle
-        self._own_use_now: list = []
+        self._own_use_now: list[Any] = []
         #: (#812) the calendar day the last cycle booked under — the day the
         #: per-device cost sensors read, so they need no clock of their own
         self.booking_day: Optional[date] = None
@@ -1114,7 +1114,7 @@ class EnergyCalculator:
         # (#773) Sealed days of the true-baseload residual, newest last.
         # One row per finished calendar day WITH a home row — a day without
         # one is a gap and is refused, never recorded as zero. Persisted.
-        self._baseload_history: deque = deque(maxlen=_BASELOAD_HISTORY_DAYS)
+        self._baseload_history: deque[Any] = deque(maxlen=_BASELOAD_HISTORY_DAYS)
         # (#1044) The first calendar day whose mirror held home members only
         # (SEM's own chargers left out). Persisted, the ``midnight_ev_since``
         # way: a restart must not look like the upgrade day.
@@ -2074,7 +2074,7 @@ class EnergyCalculator:
         if not ed_config:
             return
 
-        def _read(entity_id):
+        def _read(entity_id: str):
             if not entity_id:
                 return 0.0
             state = hass.states.get(entity_id)
@@ -3090,7 +3090,7 @@ class EnergyCalculator:
                         sem_kwh.setdefault(month_ids[entity_id], {})[bucket[1]] = value
 
         ed_kwh: Dict[str, Dict[int, float]] = {}
-        ed_full: Dict[str, set] = {}
+        ed_full: Dict[str, set[str]] = {}
         if ed_config:
             series_ids: Dict[str, str] = {}
             for series in ENERGY_COUNTER_CATEGORIES:
@@ -3113,7 +3113,7 @@ class EnergyCalculator:
                     "day", {"sum", "change", "state"})
                 if stats is None:
                     return None
-                seen: Dict[str, List[set]] = {}
+                seen: Dict[str, List[set[str]]] = {}
                 for entity_id, series in series_ids.items():
                     rows = stats.get(entity_id) or []
                     got = _month_changes(
@@ -3840,7 +3840,7 @@ class EnergyCalculator:
         category: str,
         day: date,
         baselines: Dict[str, Any],
-        periods: tuple = (),
+        periods: tuple[Any, ...] = (),
     ) -> None:
         """Shared body of the two EV counter reconciliations (#658, #628).
 
@@ -5554,7 +5554,7 @@ class EnergyCalculator:
             return float(self._grid_co2_kg)
         return GRID_CO2_KG_PER_KWH
 
-    def _co2_correction(self, period: str, key) -> float:
+    def _co2_correction(self, period: str, key: str) -> float:
         """(#1088) The accumulated live-intensity correction, unrounded."""
         c = CO2_CORRECTION_CATEGORY
         if period == "daily":
@@ -5858,7 +5858,7 @@ class EnergyCalculator:
         flow["flow_cost"] += share * home * house_rate
         return share * home
 
-    def _add_own_flow(self, did: str, mine: Optional[tuple],
+    def _add_own_flow(self, did: str, mine: Optional[tuple[Any, ...]],
                       interval_hours: float, own: float, house_rate: float
                       ) -> None:
         """(#1450) Add this cycle to an own meter's own split
@@ -6656,7 +6656,7 @@ class EnergyCalculator:
         return rows
 
     @property
-    def baseload_history(self) -> list:
+    def baseload_history(self) -> list[Any]:
         """(#773) Sealed baseload days, oldest first, for the drift check."""
         return list(self._baseload_history)
 

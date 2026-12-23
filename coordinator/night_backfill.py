@@ -29,7 +29,10 @@ the service seam, so every rule here is testable without a database.
 from __future__ import annotations
 
 import datetime
-from typing import Dict, Iterable, List, Mapping, Optional, Set
+from typing import Dict, Iterable, List, Mapping, Optional, Set, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 #: A night must be bounded by a reading at each end. Statistics are hourly, so
 #: allow the endpoint to be found within this many hours of the boundary — a
@@ -160,9 +163,9 @@ def nights_from_statistics(
     reserve_soc: Optional[float] = None,
     capacity_kwh: Optional[float] = None,
     known_dates: Optional[Set[str]] = None,
-    counters: Optional[Mapping[str, Mapping]] = None,
+    counters: Optional[Mapping[str, Mapping[str, Any]]] = None,
     has_ev: bool = True,
-) -> List[Dict]:
+) -> List[Dict[str, Any]]:
     """Reconstruct sealed-night records from a cumulative discharge counter.
 
     ``known_dates`` are nights SEM already recorded live; they are skipped
@@ -175,7 +178,7 @@ def nights_from_statistics(
 
     known = known_dates or set()
     days = sorted({t.date() for t in discharge})
-    out: List[Dict] = []
+    out: List[Dict[str, Any]] = []
 
     for day in days:
         key = str(day)
@@ -230,9 +233,9 @@ def nights_from_statistics(
     return out
 
 
-def merge_nights(existing: Optional[Iterable[Dict]],
-                 recovered: Iterable[Dict],
-                 *, max_nights: int) -> List[Dict]:
+def merge_nights(existing: Optional[Iterable[Dict[str, Any]]],
+                 recovered: Iterable[Dict[str, Any]],
+                 *, max_nights: int) -> List[Dict[str, Any]]:
     """Live records first, recovered ones filling the gaps, newest kept.
 
     Sorted by date so the window ``max_nights`` prunes to is the most recent
@@ -245,7 +248,7 @@ def merge_nights(existing: Optional[Iterable[Dict]],
     return merged[-int(max_nights):] if max_nights else merged
 
 
-async def run_backfill(hass, tracker, config, *, days: int = 365) -> dict:
+async def run_backfill(hass: HomeAssistant, tracker, config, *, days: int = 365) -> dict[str, Any]:
     """Fill ``tracker``'s sealed nights from this install's own history.
 
     The seam: everything that needs a database or a config lives here, so the

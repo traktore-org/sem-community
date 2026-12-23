@@ -54,7 +54,7 @@ class ActivePhaseGuard:
         # (#1048) per phase: consecutive cycles over the limit, and the
         # phases that have been over since the latch last cleared
         self._over_cycles: Dict[str, int] = {}
-        self._latched_phases: set = set()
+        self._latched_phases: set[str] = set()
 
     def update(self, guard: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any]:
         """Consume one measurement snapshot and return runtime diagnostics."""
@@ -129,7 +129,7 @@ class ActivePhaseGuard:
         return reason
 
     @property
-    def latched_phases(self) -> frozenset:
+    def latched_phases(self) -> frozenset[str]:
         """(#1048) Phases over since the latch last cleared."""
         return frozenset(self._latched_phases)
 

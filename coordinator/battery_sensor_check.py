@@ -52,15 +52,15 @@ def entity_is_down(hass: Any, entity_id: str) -> bool:
     return state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
-def _add(found: dict, entity: Any, role: str, place: list) -> None:
+def _add(found: dict[str, Any], entity: Any, role: str, place: list[Any]) -> None:
     if isinstance(entity, str) and "." in entity:
         slot = found.setdefault(entity, {"entity": entity, "role": role, "places": []})
         slot["places"].append(place)
 
 
-def _wired(merged: Mapping, ed: Any) -> dict[str, dict]:
+def _wired(merged: Mapping[str, Any], ed: Any) -> dict[str, dict[str, Any]]:
     """Every battery entity SEM is wired to, with the places that name it."""
-    found: dict[str, dict] = {}
+    found: dict[str, dict[str, Any]] = {}
     for key, role in _ROLE_OF_KEY.items():
         _add(found, merged.get(key), role, ["config", key, None])
     for key, role in _ROLE_OF_LIST_KEY.items():
@@ -82,9 +82,9 @@ def _wired(merged: Mapping, ed: Any) -> dict[str, dict]:
     return found
 
 
-def battery_problems(hass: Any, merged: Mapping, ed: Any = None, *,
+def battery_problems(hass: Any, merged: Mapping[str, Any], ed: Any = None, *,
                      unsourced: str | None = None,
-                     beside: bool = False) -> list[dict]:
+                     beside: bool = False) -> list[dict[str, Any]]:
     """The battery entities that are gone or unavailable, one row per entity.
 
     A row: ``entity``, ``role``, ``places`` (``[where, key, slot]``: the
@@ -112,7 +112,7 @@ def battery_problems(hass: Any, merged: Mapping, ed: Any = None, *,
     return out
 
 
-def candidates(hass: Any, row: Mapping, *, taken: Iterable[str] = ()) -> list[str]:
+def candidates(hass: Any, row: Mapping[str, Any], *, taken: Iterable[str] = ()) -> list[str]:
     """Entities that fit this row's role, those that answer first.
 
     A power, SOC or energy sensor must carry that device class and unit; a
@@ -139,12 +139,12 @@ def candidates(hass: Any, row: Mapping, *, taken: Iterable[str] = ()) -> list[st
     return sorted(live)[:MAX_CANDIDATES] or sorted(down)[:MAX_CANDIDATES]
 
 
-def apply_replacements(merged: Mapping, replacements: Mapping[str, str],
-                       rows: Iterable[Mapping]) -> dict:
+def apply_replacements(merged: Mapping[str, Any], replacements: Mapping[str, str],
+                       rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """The option changes that point each ``replacements`` old entity to its
     new one, in every config place that names it (a list place keeps its
     slot). Pure."""
-    changes: dict = {}
+    changes: dict[str, Any] = {}
     for row in rows:
         new = replacements.get(row["entity"])
         if not new:

@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Any
 from .price_view import LEVEL_RANK, answer_for_level  # (#1372)
 
 
@@ -78,7 +78,7 @@ class NightChargePlan:
     # measured, or measured on another phase count) and the nameplate W/A.
     # The departure wait proves itself with this same model, because the
     # floor is what charges when a wait fails.
-    wpa_table: Optional[dict] = None
+    wpa_table: Optional[dict[str, Any]] = None
     watts_per_amp: float = 0.0
     hours_to_deadline: Optional[float] = None
     remaining_kwh: float = 0.0

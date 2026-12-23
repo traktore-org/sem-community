@@ -27,7 +27,7 @@ were both found by users rather than by us.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ class Range:
     ceiling can never be lower than the ceiling it sits under (#826)."""
     at_least: Optional[str] = None
 
-    def selector_kwargs(self, mode="box") -> dict:
+    def selector_kwargs(self, mode="box") -> dict[str, Any]:
         """Kwargs for ``selector.NumberSelectorConfig``.
 
         ``mode`` stays with the CALL SITE on purpose. The table owns the

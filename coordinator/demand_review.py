@@ -82,11 +82,11 @@ class DemandVerdict:
         }
 
 
-def _newest(records: Sequence) -> Any:
+def _newest(records: Sequence[Any]) -> Any:
     return max(records, key=lambda r: str(getattr(r, "night", "")))
 
 
-def review_demand(demand_id: str, records: List, *,
+def review_demand(demand_id: str, records: List[Any], *,
                   configured_kwh: Optional[float] = None,
                   kind: Optional[str] = None,
                   min_nights: int = DEFAULT_MIN_NIGHTS,
@@ -141,7 +141,7 @@ def review_demand(demand_id: str, records: List, *,
     return verdict
 
 
-def review_share(summaries: Sequence) -> Optional[Dict[str, Any]]:
+def review_share(summaries: Sequence[Any]) -> Optional[Dict[str, Any]]:
     """The most recent night whose solar share can honestly be judged.
 
     Skipped when the plan made no claim (nothing to compare) or the sky was
@@ -221,14 +221,14 @@ def review_battery_night(record) -> Optional[Dict[str, Any]]:
     return out
 
 
-def review_night(records: List, summaries: Optional[Sequence] = None,
+def review_night(records: List[Any], summaries: Optional[Sequence[Any]] = None,
                  **kwargs) -> Dict[str, Any]:
     """The whole review: one row per demand, plus the night's solar share.
 
     Takes the recorder's flat history and does the grouping itself, so the
     caller never has to hold a shape this module could have derived.
     """
-    by_id: Dict[str, List] = {}
+    by_id: Dict[str, List[Any]] = {}
     for r in records or []:
         did = str(getattr(r, "demand_id", "") or "")
         if did:

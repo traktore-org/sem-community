@@ -10,6 +10,7 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any, TYPE_CHECKING
 
 from ..utils.log_gate import log_on_change
 from .units import (
@@ -18,6 +19,9 @@ from .units import (
     power_unit_scale,
 )
 from .units import finite_float
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 _UNREADABLE_STATES = {"unknown", "unavailable", "none", ""}
@@ -48,7 +52,7 @@ def _percent_base(percent_of_w) -> float | None:
     return base if math.isfinite(base) and base > 0 else None
 
 
-def is_percent_control(hass, entity_id: str) -> bool:
+def is_percent_control(hass: HomeAssistant, entity_id: str) -> bool:
     """(#1158) Does this control take percent of the pack's rating?"""
     try:
         state = hass.states.get(entity_id) if entity_id else None
@@ -58,7 +62,7 @@ def is_percent_control(hass, entity_id: str) -> bool:
 
 
 def _native_power_scale(
-    hass,
+    hass: HomeAssistant,
     entity_id: str,
     *,
     require_explicit_unit: bool = False,
@@ -123,7 +127,7 @@ def _native_power_scale(
     return 1.0
 
 
-def control_state_readable(hass, entity_id: str) -> bool:
+def control_state_readable(hass: HomeAssistant, entity_id: str) -> bool:
     """(#1479) Does the entity have a state SEM can read now?
 
     ``native_power_scale`` answers ``None`` both for an entity whose unit is
@@ -141,7 +145,7 @@ def control_state_readable(hass, entity_id: str) -> bool:
 
 
 def native_power_scale(
-    hass,
+    hass: HomeAssistant,
     entity_id: str,
     *,
     require_explicit_unit: bool = False,
@@ -215,7 +219,7 @@ def clamp_to_entity_range(
 
 
 def is_valid_power_control_entity(
-    hass,
+    hass: HomeAssistant,
     entity_id: str,
     *,
     require_explicit_unit: bool = False,
@@ -228,7 +232,7 @@ def is_valid_power_control_entity(
     ) is not None
 
 
-def entity_max_watts(hass, entity_id: str, *,
+def entity_max_watts(hass: HomeAssistant, entity_id: str, *,
                      percent_of_w: float | None = None) -> float | None:
     """The highest value the control entity accepts, in watts.
 
@@ -256,7 +260,7 @@ def entity_max_watts(hass, entity_id: str, *,
 
 
 def prepare_power_setpoint(
-    hass,
+    hass: HomeAssistant,
     entity_id: str,
     watts: float,
     *,
@@ -364,14 +368,14 @@ def prepare_power_setpoint(
 
 
 async def async_write_power_setpoint_verbose(
-    hass,
+    hass: HomeAssistant,
     entity_id: str,
     watts: float,
     *,
     context: str,
     force: bool = False,
     percent_of_w: float | None = None,
-) -> tuple:
+) -> tuple[Any, ...]:
     """Validate, convert, and write a watt setpoint.
 
     Returns ``(ok, wrote)``: ``ok`` is success as before; ``wrote`` is True
@@ -418,7 +422,7 @@ async def async_write_power_setpoint_verbose(
 
 
 async def async_write_power_setpoint(
-    hass,
+    hass: HomeAssistant,
     entity_id: str,
     watts: float,
     *,

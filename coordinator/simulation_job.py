@@ -35,7 +35,7 @@ import asyncio
 import logging
 import uuid
 from datetime import date as _date, timedelta
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, TYPE_CHECKING
 
 from ..analytics.simulation.battery_sim import (
     DEFAULT_EXPORT_RATE,
@@ -64,6 +64,9 @@ from .day_tag_store import (
     car_spans,
     simulation_tab_on,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -154,7 +157,7 @@ def _r(value: float, nd: int = 2) -> float:
     return round(float(value or 0.0), nd)
 
 
-def energy_totals(results: Iterable, sim_cap: float,
+def energy_totals(results: Iterable[Any], sim_cap: float,
                   real_cap: float) -> Dict[str, Dict[str, float]]:
     """Actual against simulated over the days: grid in and out (kWh), money,
     self-consumption (% of the solar used on site) and battery cycles
@@ -188,7 +191,7 @@ def energy_totals(results: Iterable, sim_cap: float,
     return out
 
 
-def month_rows(results: Iterable) -> List[Dict[str, Any]]:
+def month_rows(results: Iterable[Any]) -> List[Dict[str, Any]]:
     """The difference per month, oldest first. ``net_delta`` counts what
     the pack gained over each day (``pack_change_value``), so a month that
     filled a bigger pack is not shown dearer for energy the next month
@@ -271,8 +274,8 @@ class Calibration(_Tally):
 class SimulationJob:
     """Runs one Simulation at a time for one coordinator."""
 
-    def __init__(self, hass, coordinator, storage=None,
-                 read_stats: Optional[Callable] = None) -> None:
+    def __init__(self, hass: HomeAssistant, coordinator: Any, storage=None,
+                 read_stats: Optional[Callable[..., Any]] = None) -> None:
         self.hass = hass
         self.coordinator = coordinator
         self._fixed_storage = storage

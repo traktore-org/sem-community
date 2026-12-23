@@ -86,7 +86,7 @@ _HELP_OF_STRATEGY: dict[str, bool] = {
     "solar_plus_cheap": False,
     "min_plus_solar": True,
 }
-_STRATEGY_FOR: dict[tuple, str] = {
+_STRATEGY_FOR: dict[tuple[Any, ...], str] = {
     ("sun", False): "solar_only",
     ("sun", True): "solar_plus_battery",
     ("sun_tariff", False): "solar_plus_cheap",
@@ -131,7 +131,7 @@ def strategy_for(user_mode: str, battery_help: bool) -> str:
     return _STRATEGY_FOR[(user_mode, bool(battery_help))]
 
 
-def apply_user_mode_write(charger: dict, key: str, value: Any) -> None:
+def apply_user_mode_write(charger: dict[str, Any], key: str, value: Any) -> None:
     """Write one per-charger key, in place; ``charge_mode`` and the
     battery-help switch become the stored pair. THE one place both config writers (the per-charger
     entity path and ``set_option``'s merge) go through.

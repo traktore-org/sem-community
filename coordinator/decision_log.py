@@ -23,9 +23,12 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
-from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple, TYPE_CHECKING
 
 from . import reason_codes as RC
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -162,7 +165,7 @@ class DecisionRecord:
 class DecisionLog:
     """Ring buffer of :class:`DecisionRecord`, written on command changes."""
 
-    def __init__(self, hass=None, maxlen: int = DECISION_LOG_SIZE) -> None:
+    def __init__(self, hass: HomeAssistant | None = None, maxlen: int = DECISION_LOG_SIZE) -> None:
         self.hass = hass
         self._records: Deque[DecisionRecord] = deque(maxlen=maxlen)
         # "<kind>:<device_id>" → (verb, value, observer, command string).
@@ -350,7 +353,7 @@ def _num(value: Any) -> Optional[float]:
         and not isinstance(value, bool) else None
 
 
-def _live_reason(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
+def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[str, Any]]:
     """(text, intent) the coordinator publishes for this device now."""
     if kind == KIND_CHARGER:
         data = getattr(coordinator, "data", None) or {}
@@ -395,7 +398,7 @@ def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
     return True
 
 
-def current(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
+def current(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[str, Any]]:
     """Why ``device_id`` does what it does NOW: its last record while that
     still fits, else the live reason (``live: True``), else ``None``."""
     log = getattr(coordinator, "decision_log", None)
@@ -411,7 +414,7 @@ def current(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
             "inputs": {}, "observer": False, "live": True}
 
 
-def current_by_kind(kind: str, coordinator) -> Dict[str, Dict[str, Any]]:
+def current_by_kind(kind: str, coordinator: Any) -> Dict[str, Dict[str, Any]]:
     """:func:`current` for every device of ``kind`` that has a record or a
     live reason."""
     log = getattr(coordinator, "decision_log", None)

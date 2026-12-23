@@ -64,7 +64,7 @@ class EnergyAssistantData:
 class EnergyAssistant:
     """Generates energy optimization recommendations."""
 
-    def __init__(self, hass: HomeAssistant):
+    def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._tips: List[EnergyTip] = []
         self._tip_rotation_index: int = 0
@@ -74,7 +74,7 @@ class EnergyAssistant:
         # (#1051) the words shown, held until the next rotation: a tip's
         # numbers move every cycle, and the text is a sensor STATE — one
         # logbook row in Activity per change ("114%", then "111%" …).
-        self._shown_tip: Optional[tuple] = None   # (key, text, category)
+        self._shown_tip: Optional[tuple[Any, ...]] = None   # (key, text, category)
         self._last_analysis: Optional[datetime] = None
         self._last_data = EnergyAssistantData()
         self._daily_stats: List[Dict[str, float]] = []

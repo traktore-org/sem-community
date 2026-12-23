@@ -7,6 +7,7 @@ the recovered-nights count make it exist for people who do not read logs.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.config_entries import ConfigEntry
@@ -42,7 +43,7 @@ async def async_setup_entry(
     coordinator: SEMCoordinator = entry.runtime_data
     # (#923) The battery-night backfill is a battery entity.
     static_descriptions = kept_descriptions("button", BUTTONS, presence_of(coordinator))
-    entities: list = [SEMButton(coordinator, d) for d in static_descriptions]
+    entities: list[Any] = [SEMButton(coordinator, d) for d in static_descriptions]
 
     # (#980) One Pause button per charger. It applies the duration dropdown
     # beside it — which is how the same button also cancels.
@@ -81,7 +82,7 @@ async def async_setup_entry(
 class SEMButton(SEMEntity, ButtonEntity):
     _platform_domain = "button"
 
-    def __init__(self, coordinator, description: ButtonEntityDescription) -> None:
+    def __init__(self, coordinator: Any, description: ButtonEntityDescription) -> None:
         super().__init__(coordinator, description)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
@@ -114,7 +115,7 @@ class SEMChargerPauseButton(SEMEntity, ButtonEntity):
     _platform_domain = "button"
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, coordinator, description: ButtonEntityDescription,
+    def __init__(self, coordinator: Any, description: ButtonEntityDescription,
                  entry: ConfigEntry, charger_id: str,
                  charger_name: str = "EV Charger") -> None:
         super().__init__(coordinator, description)
@@ -125,7 +126,7 @@ class SEMChargerPauseButton(SEMEntity, ButtonEntity):
         self._entry = entry
         self._charger_id = charger_id
 
-    def _charger_cfg(self) -> dict:
+    def _charger_cfg(self) -> dict[str, Any]:
         for c in (self.coordinator.config.get("ev_chargers") or []):
             if isinstance(c, dict) and (c.get("id") or "ev_charger") == self._charger_id:
                 return c

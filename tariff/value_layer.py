@@ -291,7 +291,7 @@ def basis_contradiction(config: Mapping[str, Any] | None,
 
 
 def apply_value_preset(submitted: Mapping[str, Any],
-                       stored: Mapping[str, Any]) -> dict:
+                       stored: Mapping[str, Any]) -> dict[str, Any]:
     """Fill the fields a preset owns, on the way into the options.
 
     * The preset was CHANGED → its fields are written (overriding what the

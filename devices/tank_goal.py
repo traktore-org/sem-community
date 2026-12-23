@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Any
 
 # (#1369) The shared numbers live HERE, once: the controller imports them, so
 # today's rules and the goal cannot drift apart. No Home Assistant import.
@@ -206,7 +206,7 @@ def _must_stop(i: TankInputs, reading: Optional[float], state: str,
     return reading >= top
 
 
-def _start_lines(i: TankInputs) -> list:
+def _start_lines(i: TankInputs) -> list[Any]:
     return [v for v in (_band_top(i), i.user_stop_c) if v is not None]
 
 
@@ -284,7 +284,7 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def differences(goal: TankGoal, seen: dict) -> dict:
+def differences(goal: TankGoal, seen: dict[str, Any]) -> dict[str, Any]:
     """{field: (goal's value, what today's code decided)} for each compared
     field where the two differ. ``seen`` carries today's value per field."""
     out = {}

@@ -50,7 +50,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import replace
-from typing import Dict, List, Optional, TYPE_CHECKING
+from typing import Dict, List, Optional, TYPE_CHECKING, Any
 
 from ..const import (
     DEFAULT_EV_DISABLE_DELAY_SEC,
@@ -273,7 +273,7 @@ def _start_code(decision: ChargerDecision) -> str:
     return str(getattr(decision, "reason_code", "") or "") or RC.CHARGER_START
 
 
-def _start_params(decision: ChargerDecision) -> dict:
+def _start_params(decision: ChargerDecision) -> dict[str, Any]:
     """(#1472) The params that go with :func:`_start_code`: the asking
     decision's own, or none for the bare ``charger_start``."""
     if not getattr(decision, "reason_code", ""):
@@ -356,7 +356,7 @@ class ChargeStability:
     # Restart-safe timer persistence (#589)                               #
     # ------------------------------------------------------------------ #
 
-    def snapshot_timers(self, now_mono: float) -> dict:
+    def snapshot_timers(self, now_mono: float) -> dict[str, Any]:
         """Return elapsed-seconds for each per-charger timer dict.
 
         Encodes the ELAPSED time (``now_mono - stamp``) rather than the
@@ -399,7 +399,7 @@ class ChargeStability:
             },
         }
 
-    def restore_timers(self, saved: dict, now_mono: float) -> None:
+    def restore_timers(self, saved: dict[str, Any], now_mono: float) -> None:
         """Rebase persisted elapsed-seconds back onto the current monotonic clock.
 
         The rebase formula is: ``stamp = now_mono - elapsed``, so that

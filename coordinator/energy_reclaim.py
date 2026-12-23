@@ -12,7 +12,7 @@ the evening: below it, the battery still fills first.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Any
 
 
 def ev_reclaims_battery_charge(
@@ -131,7 +131,7 @@ CAR_START_HOLD_S: float = LOADS_IMPORT_SUSTAIN_S + 60.0
 
 
 def car_may_be_charging(
-    state: dict,
+    state: dict[str, Any],
     now_s: float,
     *,
     plugged: bool,
@@ -175,7 +175,7 @@ def car_may_be_charging(
 
 
 def sustained_import(
-    state: dict,
+    state: dict[str, Any],
     now_s: float,
     *,
     grid_import_w: float,
@@ -223,7 +223,7 @@ def sustained_import(
 
 
 def sustained_car_draw(
-    state: dict,
+    state: dict[str, Any],
     now_s: float,
     *,
     ev_draw_w: float,

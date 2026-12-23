@@ -22,11 +22,14 @@ import asyncio
 import logging
 import re
 from datetime import date as _date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 from ..analytics.day_tags import CAR_MIN_KWH, clear_sky_envelope, tag_day
 from ..analytics.simulation.hourly_day import CAR_DOUBT
 from ..consts.core import CONF_DAY_TAGS, CONF_SIMULATION_TAB, DEFAULT_DAY_TAGS
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,7 +77,7 @@ _COULD_NOT_ASK = object()
 _CAR_DAILY_UID = re.compile(r"^sem_charger_(.+)_daily_energy$")
 
 
-def car_daily_entities(hass) -> Dict[str, bool]:
+def car_daily_entities(hass: HomeAssistant) -> Dict[str, bool]:
     """(#1176) Every charger's daily-energy sensor → is it live. A removed
     charger's sensor is listed (False) while the entity registry still
     remembers it.
@@ -104,7 +107,7 @@ def car_daily_entities(hass) -> Dict[str, bool]:
     return dict(sorted(found.items()))
 
 
-def car_daily_entity_ids(hass) -> List[str]:
+def car_daily_entity_ids(hass: HomeAssistant) -> List[str]:
     """(#1176) The ids of ``car_daily_entities``, live and removed."""
     return list(car_daily_entities(hass))
 
@@ -147,7 +150,7 @@ def car_day_notes(stats: Dict[str, Any], live: Dict[str, bool],
     Each note starts with ``CAR_DOUBT``; such a day is not exact. Nothing
     when no charger has a row on the day (the fleet row is read instead)."""
     start, end = _utc(day_start), _utc(day_end)
-    hours: Dict[str, set] = {}
+    hours: Dict[str, set[str]] = {}
     for eid in live:
         hours[eid] = {t for t in (_row_time(r) for r in stats.get(eid) or [])
                       if t is not None and start <= t < end}
@@ -284,10 +287,10 @@ def daylight(series: Sequence[Tuple[float, Optional[float]]]) -> Tuple[float, fl
 class DayTagger:
     """Reads one finished day and stores its tags."""
 
-    def __init__(self, hass, coordinator, storage=None,
-                 read_states: Optional[Callable] = None,
-                 read_stats: Optional[Callable] = None,
-                 raw_days: Optional[Callable] = None) -> None:
+    def __init__(self, hass: HomeAssistant, coordinator: Any, storage=None,
+                 read_states: Optional[Callable[..., Any]] = None,
+                 read_stats: Optional[Callable[..., Any]] = None,
+                 raw_days: Optional[Callable[..., Any]] = None) -> None:
         self.hass = hass
         self.coordinator = coordinator
         self._fixed_storage = storage
@@ -322,7 +325,7 @@ class DayTagger:
             return None
 
     async def _day_states(self, key: str, day: _date,
-                          day_start: datetime) -> Optional[list]:
+                          day_start: datetime) -> Optional[list[Any]]:
         eid = self._entity_id(key)
         if not eid:
             return []
@@ -440,7 +443,7 @@ class DayTagger:
         if task is not None and not task.done():
             task.cancel()
 
-    def _needs_tag(self, rec: Optional[dict], retag_backfilled: bool) -> bool:
+    def _needs_tag(self, rec: Optional[dict[str, Any]], retag_backfilled: bool) -> bool:
         """No record yet, or a backfilled one that is out of date or could
         not judge the sky. A record the nightly job made is never touched."""
         if rec is None:
@@ -633,7 +636,7 @@ def _hourly(rows, stat: str, day_start: datetime,
     return out
 
 
-def start_backfill(hass, coordinator, days: int = BACKFILL_DAYS) -> None:
+def start_backfill(hass: HomeAssistant, coordinator: Any, days: int = BACKFILL_DAYS) -> None:
     """Backfill day tags once Home Assistant has started (#967), and keep
     the way to stop it on the coordinator — ``cancel_pending_recorder_work``
     calls ``cancel_backfill`` on unload."""
@@ -656,7 +659,7 @@ def start_backfill(hass, coordinator, days: int = BACKFILL_DAYS) -> None:
     coordinator._day_tag_backfill_cancel = _cancel
 
 
-def cancel_backfill(coordinator) -> None:
+def cancel_backfill(coordinator: Any) -> None:
     """Stop a pending or running backfill; harmless when there is none."""
     cancel = getattr(coordinator, "_day_tag_backfill_cancel", None)
     try:

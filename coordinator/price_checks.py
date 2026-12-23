@@ -12,7 +12,7 @@ SEM's price changes over the day.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, TYPE_CHECKING
 
 from .repair_issues import (
     clear_dashboard_price_differs,
@@ -20,6 +20,9 @@ from .repair_issues import (
     raise_dashboard_price_differs,
     raise_price_not_read,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 #: how long a price must stay unread before the Repair says so: a price
 #: source that misses one update is not news
@@ -90,7 +93,7 @@ class PriceChecks:
             if dashboard_known:
                 self._differs(hass, provider, ed_config, side, currency)
 
-    def _not_read(self, hass, provider, side, now_mono) -> None:
+    def _not_read(self, hass: HomeAssistant, provider, side, now_mono) -> None:
         key = f"not_read_{side}"
         read = getattr(provider, "current_rate_is_read", None)
         dark = callable(read) and read(side) is False
@@ -114,7 +117,7 @@ class PriceChecks:
         self._raised.add(key)
         self._last[key] = entity
 
-    def _differs(self, hass, provider, ed_config, side, currency) -> None:
+    def _differs(self, hass: HomeAssistant, provider, ed_config, side, currency) -> None:
         key = f"differs_{side}"
         prices = getattr(ed_config, "grid_prices", None)
         entries = prices.get(side) if isinstance(prices, dict) else None

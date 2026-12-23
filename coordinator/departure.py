@@ -28,7 +28,7 @@ WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKDAY_KEY = "ev_departure_by_weekday"
 
 
-def _hm(value: Any) -> Optional[tuple]:
+def _hm(value: Any) -> Optional[tuple[Any, ...]]:
     """``(hour, minute)`` of an ``HH:MM`` that names a time of day, else
     None. What the ``Charge by`` entity writes; "25:00" is no time."""
     if value is None or isinstance(value, bool):
@@ -69,7 +69,7 @@ def weekday_departures(charger_cfg: Optional[Mapping[str, Any]]) -> Dict[str, st
 
 def departure_signature(charger_cfg: Optional[Mapping[str, Any]],
                         config: Optional[Mapping[str, Any]],
-                        calendar_next: Optional[datetime] = None) -> tuple:
+                        calendar_next: Optional[datetime] = None) -> tuple[Any, ...]:
     """What the departure is configured to: changes when the user edits a
     time, not as the clock passes one. ``calendar_next`` (#1087) — the
     calendar's own next-event start, pre-fetched by the coordinator —

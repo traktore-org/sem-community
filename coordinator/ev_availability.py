@@ -46,7 +46,7 @@ def operational_night_target(devices: Mapping[str, Any] | None, target_kwh: floa
     return float(target_kwh) if devices else 0.0
 
 
-def plan_connectivity(cid, charger_cfg, full_config, power):
+def plan_connectivity(cid: str, charger_cfg, full_config, power):
     """Three-state connectivity for the night demand collector (#638 night 3).
 
     ``True``/``False`` when a CONFIGURED plug sensor answers; ``None`` when
@@ -115,7 +115,7 @@ def fleet_flag_is_own(full_config) -> bool:
     return len((full_config or {}).get("ev_chargers") or []) <= 1
 
 
-def charger_state(cid, power, full_config, field: str) -> bool:
+def charger_state(cid: str, power, full_config, field: str) -> bool:
     """One charger's ``connected`` or ``charging`` (#584, #1150).
 
     Its own entry in the reader's per-charger map first. Without one, the
@@ -139,7 +139,7 @@ def charger_state(cid, power, full_config, field: str) -> bool:
         return False
 
 
-def charger_power_known(cid, power) -> bool:
+def charger_power_known(cid: str, power) -> bool:
     """(#1422) Did THIS charger's power read give a number this cycle?
 
     The same choice as the watts it goes with (``build_charger_view``):
@@ -152,7 +152,7 @@ def charger_power_known(cid, power) -> bool:
     return getattr(power, "ev_power_fleet_read", True) is not False
 
 
-def charger_power_raw_w(cid, power):
+def charger_power_raw_w(cid: str, power):
     """(#1425) THIS charger's raw power read this cycle, in watts, before
     the median — the same choice of sensor as :func:`charger_power_known`.
     None when the read was dark or nothing raw was recorded: unsaid is no

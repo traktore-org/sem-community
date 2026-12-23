@@ -102,7 +102,7 @@ def _failed(exc: BaseException) -> str:
     return f"failed: {_said(exc)}"
 
 
-def hold_setup(config: dict) -> Optional[tuple]:
+def hold_setup(config: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     """``(select entity, hold option)`` when both are set, else None. The
     grid charge's own select is never the hold select: one entity, two
     meanings, one record."""
@@ -116,7 +116,7 @@ def hold_setup(config: dict) -> Optional[tuple]:
     return entity, option
 
 
-def guard_setup(config: dict) -> Optional[tuple]:
+def guard_setup(config: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     """(#1362) ``(charge-source select, its grid-charge option)`` when a hold
     select AND a charge select are both set, else None. The hold mode runs
     the house from the grid; on many inverters it then also charges the
@@ -140,7 +140,7 @@ class SelectHold:
     #: a record older than this is not acted on after a restart
     ORPHAN_MAX_AGE_H = 48.0
 
-    def __init__(self, hass: Any, config: dict) -> None:
+    def __init__(self, hass: Any, config: dict[str, Any]) -> None:
         self.hass, self.config = hass, config
         rec = config.get(RECORD_KEY)
         self.record = rec if isinstance(rec, ForcedChargeRecord) else ForcedChargeRecord()
@@ -164,7 +164,7 @@ class SelectHold:
         #: (#1362) each put-back that went out and is not yet read back
         self._back: dict[str, _Back] = {}
         #: (#1362) entities a put-back write reached since last asked
-        self._sent_ok: set = set()
+        self._sent_ok: set[str] = set()
         #: (#1362) hold writes that raised in a row, when the last did, why
         self._hold_fails, self._hold_failed_at, self._hold_why = 0, None, ""
         #: (#1362) the last hold write had no answer in time and went on

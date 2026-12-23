@@ -57,7 +57,7 @@ class EVChargerDetector:
     glob-pattern detection is retired: suggestions come from one crawler
     (``discover_ev_charger_from_registry``), never from a second reader."""
 
-    def __init__(self, hass: HomeAssistant):
+    def __init__(self, hass: HomeAssistant) -> None:
         """Initialize EV charger detector."""
         self.hass = hass
         self._entity_registry = entity_registry.async_get(hass)
@@ -241,7 +241,7 @@ _UNIT_FAMILY = {
 }
 
 
-def _id_segments(entity_id: str) -> frozenset:
+def _id_segments(entity_id: str) -> frozenset[str]:
     """The object-id's underscore-separated segments, lowercased.
 
     A rule written over SUBSTRINGS silently claims the brands that happen to
@@ -278,7 +278,7 @@ def _is_phase_leg(entity_id: str) -> bool:
                for word, nxt in zip(tokens, tokens[1:], strict=False))
 
 
-def _without_phase(entity_id: str) -> tuple:
+def _without_phase(entity_id: str) -> tuple[Any, ...]:
     """(#1035) An id with its phase taken out, and any "total" or "sum": the
     name the sum of the legs goes by. ``sensor.box_power_phase_3`` and
     ``sensor.box_power`` give the same answer; ``sensor.box_grid_power``
@@ -341,7 +341,7 @@ def says_a_link(entry) -> bool:
             and _declared_dc(entry) == "connectivity")
 
 
-def says_a_site_limit(entity_id, entry=None) -> bool:
+def says_a_site_limit(entity_id: str, entry=None) -> bool:
     """(#1144) Is this number the current limit of a whole site?
 
     Zaptec's installation "Available current" is one: every charger on the
@@ -644,7 +644,7 @@ def _unit_family(entry) -> Optional[str]:
     return _UNIT_FAMILY.get(str(unit).strip().lower())
 
 
-def _rank_measurand(entity_id: str, role: str) -> tuple:
+def _rank_measurand(entity_id: str, role: str) -> tuple[Any, ...]:
     """A STABLE order over one measurand family — lower is better.
 
     The whole bug is that registry ordering decided; every pick made here is
@@ -818,7 +818,7 @@ def _reject_offline_current_control(result: Dict[str, str], entities) -> None:
 
 
 def _range_twins(bound, entities,
-                 words: Dict[str, List[str]]) -> Tuple[set, set]:
+                 words: Dict[str, List[str]]) -> Tuple[set[str], set[str]]:
     """(#1034) The numbers named like ``bound`` but for its min/max word,
     as (set-points, ceilings): ``…_intensity`` and ``…_max_intensity`` for
     ``…_min_intensity``. Compared only on the side that holds the word:
@@ -839,8 +839,8 @@ def _range_twins(bound, entities,
                and str(e.entity_id).startswith("number.")
                and getattr(e, "original_device_class", None) == want_dc
                and _unit_family(e) == want_unit]
-    set_points: set = set()
-    ceilings: set = set()
+    set_points: set[str] = set()
+    ceilings: set[str] = set()
     for words_of in sides:
         base = [w for w in words_of(bound) if w not in ends]
         if not base:
@@ -1001,7 +1001,7 @@ _CHARGER_ONLY_ROLES = (
 )
 
 
-def meters_beside_chargers(platform: str, units, disabled=()) -> set:
+def meters_beside_chargers(platform: str, units, disabled=()) -> set[str]:
     """(#1036) The units of ONE integration that are meters next to its
     charger — never chargers themselves.
 
@@ -1063,7 +1063,7 @@ def meters_beside_chargers(platform: str, units, disabled=()) -> set:
     if not charger_keys:
         return set()
 
-    def _whole_device(ents) -> list:
+    def _whole_device(ents) -> list[Any]:
         devices = {e.device_id for e in ents if getattr(e, "device_id", None)}
         return list(ents) + [d for d in disabled
                              if getattr(d, "device_id", None) in devices]
@@ -1654,20 +1654,20 @@ def charger_is_complete(charger: Any) -> bool:
     return not _offer_missing({k: v for k, v in charger.items() if v})
 
 
-def charger_entity_ids(charger: Any) -> set:
+def charger_entity_ids(charger: Any) -> set[str]:
     """The entities a charger config points at — its fingerprint."""
     if not isinstance(charger, dict):
         return set()
     return {str(v) for k, v in charger.items() if k in CHARGER_ENTITY_KEYS and v}
 
 
-def power_sensor_ids(hass) -> List[str]:
+def power_sensor_ids(hass: HomeAssistant) -> List[str]:
     """(#1054 follow-up) Every sensor the crawler reads as a POWER reading:
     device_class ``power``, or — when the integration set no class — a unit
     in W/kW (``_roles_dc``'s rule, the one that found go-e's ``p_all``).
     The power pickers offer this list; a picker that filtered on the device
     class alone could not show the very sensor the crawler had matched."""
-    out: set = set()
+    out: set[str] = set()
     if hass is None:
         return []
     try:
@@ -1697,7 +1697,7 @@ def power_sensor_ids(hass) -> List[str]:
     return sorted(out)
 
 
-def _role_discovered_chargers(hass, registry, found) -> List[Dict[str, Any]]:
+def _role_discovered_chargers(hass: HomeAssistant, registry, found) -> List[Dict[str, Any]]:
     """(#1032) Complete role offers for units no brand path claimed, in the
     shape discovery returns (``_platform`` / ``_device_id`` instead of the
     near miss's ``id`` / ``name``)."""
@@ -1829,7 +1829,7 @@ def probe_charger_candidates(hass: Optional[HomeAssistant] = None,
 # entities. The glob matrix never asked; the census always does.
 # ============================================================
 
-def known_charger_domains() -> frozenset:
+def known_charger_domains() -> frozenset[str]:
     """Charger domains SEM has a discovery function for. ``mqtt`` is
     excluded from census bookkeeping on purpose: it is a transport, not a
     brand — its presence proves nothing and its "row" (JuiceBox) is
@@ -1935,7 +1935,7 @@ def describe_domain(domain: str) -> Optional[Dict[str, Any]]:
                 (getattr(r, "ROLE_VOCAB", {}) or {}).get(str(domain)))}
 
 
-def roster_role_vocab(domain: str, role: str) -> Dict[str, tuple]:
+def roster_role_vocab(domain: str, role: str) -> Dict[str, tuple[Any, ...]]:
     """What an integration DECLARES for a SEM role, from its own repository:
     ``{"keys": (...), "exact_only": (...)}``. ``exact_only`` names the keys
     that may be matched by translation_key alone — each is a segment-suffix
@@ -1954,7 +1954,7 @@ def roster_role_vocab(domain: str, role: str) -> Dict[str, tuple]:
             "exact_only": tuple(body.get("exact_only", ()))}
 
 
-def roster_role_keys(domain: str, role: str) -> tuple:
+def roster_role_keys(domain: str, role: str) -> tuple[Any, ...]:
     """The entity keys an integration DECLARES for a SEM role. Empty when the
     roster has no vocabulary for it. Callers that MATCH must use
     ``_entry_matches_declared`` with ``roster_role_vocab``, never a bare
@@ -1997,7 +1997,7 @@ def _current_field(fields) -> Optional[str]:
     return None
 
 
-def _services_of(hass):
+def _services_of(hass: HomeAssistant):
     """(#956) A callback answering "which services does this domain offer
     right now", or None when that cannot be asked (no hass, not running).
     None is an UNKNOWN: the caller proposes nothing and says why, never
@@ -2012,7 +2012,7 @@ def _services_of(hass):
         """The domain's service names (a set, as before); (#1032) each
         name's fields ride along in ``.fields``, read from the service's own
         schema, so a role can be read from what a service TAKES."""
-        out: Dict[str, list] = {}
+        out: Dict[str, list[Any]] = {}
         try:
             for name, svc in ((services.async_services() or {})
                               .get(str(domain), {}) or {}).items():
@@ -2023,12 +2023,12 @@ def _services_of(hass):
     return _of
 
 
-def _schema_fields(hass, domain: str, name: str, svc) -> list:
+def _schema_fields(hass: HomeAssistant, domain: str, name: str, svc) -> list[Any]:
     """The fields one registered service takes: its schema's keys, else
     (#1054) its services.yaml — a service registered with NO schema (go-e's
     set_max_current) tells its fields only through Home Assistant's
     description cache."""
-    fields: list = []
+    fields: list[Any] = []
     inner = getattr(getattr(svc, "schema", None), "schema", None)
     if isinstance(inner, dict):
         fields = sorted(str(getattr(k, "schema", k)) for k in inner)
@@ -2037,7 +2037,7 @@ def _schema_fields(hass, domain: str, name: str, svc) -> list:
     return fields
 
 
-def service_fields(hass, service) -> Optional[list]:
+def service_fields(hass: HomeAssistant, service) -> Optional[list[Any]]:
     """(#1376) The fields ``domain.name`` takes, read as the crawler reads
     them (``_services_of``) — but a service that is registered can be read
     before Home Assistant has finished starting, so this does not wait for
@@ -2061,7 +2061,7 @@ def service_fields(hass, service) -> Optional[list]:
     return fields or None
 
 
-def _described_fields(hass, domain: str, service: str) -> list:
+def _described_fields(hass: HomeAssistant, domain: str, service: str) -> list[Any]:
     """The fields of ``domain.service`` from Home Assistant's cached service
     descriptions (filled from services.yaml; SEM primes it after start)."""
     try:
@@ -2075,7 +2075,7 @@ def _described_fields(hass, domain: str, service: str) -> list:
     return sorted(str(f) for f in fields) if isinstance(fields, dict) else []
 
 
-def _device_ident_of(hass):
+def _device_ident_of(hass: HomeAssistant):
     """(#1054) A callback answering "what does this integration call this
     device": the registry identifier ``(domain, <name>)`` of the entities'
     device. go-e's services take that name in ``charger_name``. None when it
@@ -2102,9 +2102,9 @@ def _device_ident_of(hass):
 class _ServiceNames(set):
     """A set of service names that also knows each one's fields."""
 
-    def __init__(self, fields: Optional[Dict[str, list]] = None) -> None:
+    def __init__(self, fields: Optional[Dict[str, list[Any]]] = None) -> None:
         super().__init__(fields or ())
-        self.fields: Dict[str, list] = dict(fields or {})
+        self.fields: Dict[str, list[Any]] = dict(fields or {})
 
     def get(self, name, default=None):
         return self.fields.get(name, default)
@@ -2638,7 +2638,7 @@ def _device_name_data(fields, device_ident) -> Dict[str, Any]:
     return {f: device_ident for f in fields if f in lex.DEVICE_NAME_FIELDS}
 
 
-def _service_current_role(domain: str, services: Dict[str, list], *,
+def _service_current_role(domain: str, services: Dict[str, list[Any]], *,
                           device_ident=None) -> Optional[Dict[str, Any]]:
     """(#956 rule, read live) a current-setting service with a current field
     is a CONTROL — a service-driven charger is never read-only."""
@@ -2660,7 +2660,7 @@ def _service_current_role(domain: str, services: Dict[str, list], *,
     return None
 
 
-def _service_field_roles(domain: str, services: Dict[str, list]) -> Dict[str, Any]:
+def _service_field_roles(domain: str, services: Dict[str, list[Any]]) -> Dict[str, Any]:
     """R6 — services read by their FIELDS (report data)."""
     from .consts import role_lexicon as lex
     out: Dict[str, Any] = {}
@@ -3026,7 +3026,7 @@ def propose_for_installed(registry, *, limit_per_domain: int = 8,
                           configured_entities=None, state_of=None,
                           strategy_values=None, services_of=None,
                           device_ident_of=None, program_entities=(),
-                          program_platform: bool = False) -> list:
+                          program_platform: bool = False) -> list[Any]:
     """(#915) Every INSTALLED integration the roster has vocabulary for, with
     the controls it declares matched against this box's own entities.
 
@@ -3047,7 +3047,7 @@ def propose_for_installed(registry, *, limit_per_domain: int = 8,
     if r is None or registry is None:
         return []
     vocab = getattr(r, "ROLE_VOCAB", {}) or {}
-    by_domain: Dict[str, list] = {}
+    by_domain: Dict[str, list[Any]] = {}
     for e in registry.entities.values():
         if e.disabled_by:
             continue
@@ -3087,7 +3087,7 @@ def propose_for_installed(registry, *, limit_per_domain: int = 8,
 _POWER_DEVICE_WORDS = ("solar", "pv", "grid", "meter", "batter", "inverter")
 
 
-def _power_device_ids(registry) -> set:
+def _power_device_ids(registry) -> set[str]:
     """Device ids that carry a solar / grid / battery power sensor."""
     out = set()
     for e in registry.entities.values():
@@ -3100,7 +3100,7 @@ def _power_device_ids(registry) -> set:
     return out
 
 
-def _live_options(state_of, eid: str) -> list:
+def _live_options(state_of, eid: str) -> list[Any]:
     st = state_of(eid) if state_of else None
     raw = getattr(st, "attributes", None) or {}
     opts = raw.get("options") if hasattr(raw, "get") else None
@@ -3108,7 +3108,7 @@ def _live_options(state_of, eid: str) -> list:
 
 
 def propose_option_roles(registry, *, state_of=None,
-                         configured_entities=None) -> list:
+                         configured_entities=None) -> list[Any]:
     """(#1362) A grid-charge and a hold select, proposed by their OPTIONS.
 
     Roster rows (above) are keyed on the integration; an integration SEM has
@@ -3129,7 +3129,7 @@ def propose_option_roles(registry, *, state_of=None,
                   if not e.disabled_by and str(e.entity_id).startswith("select.")
                   and e.device_id in devices and str(e.entity_id) not in used]
     # (#964) one physical unit per bucket, through the one grouping helper
-    found: Dict[tuple, list] = {}
+    found: Dict[tuple[Any, ...], list[Any]] = {}
     for unit, unit_entities in group_entities_by_unit(candidates).items():
         for e in unit_entities:
             eid = str(e.entity_id)
@@ -3137,7 +3137,7 @@ def propose_option_roles(registry, *, state_of=None,
                 eid, getattr(e, "translation_key", ""), getattr(e, "original_name", "")))
             for role, opt in lex.option_roles(_live_options(state_of, eid), name).items():
                 found.setdefault((e.platform, str(unit), role), []).append((eid, opt))
-    rows: Dict[tuple, Dict[str, Any]] = {}
+    rows: Dict[tuple[Any, ...], Dict[str, Any]] = {}
     for (dom, dev, role), hits in sorted(found.items(), key=str):
         if len(hits) != 1:
             continue
@@ -3170,7 +3170,7 @@ _SOURCE_ROLE_TO_KEY = {
 }
 
 
-def _pair_role_names() -> frozenset:
+def _pair_role_names() -> frozenset[str]:
     try:
         from .consts import role_lexicon as _lex
     except Exception:  # noqa: BLE001
@@ -3182,7 +3182,7 @@ def _pair_role_names() -> frozenset:
 _PAIR_ROLE_NAMES = _pair_role_names()
 
 
-def propose_energy_sources(hass=None, registry=None) -> Dict[str, Any]:
+def propose_energy_sources(hass: HomeAssistant | None = None, registry=None) -> Dict[str, Any]:
     """(#915) The solar / grid / battery power sensors, proposed from the
     integrations this box already runs.
 
@@ -3215,7 +3215,7 @@ def propose_energy_sources(hass=None, registry=None) -> Dict[str, Any]:
     r = _roster()
     vocab = (getattr(r, "ROLE_VOCAB", {}) or {}) if r is not None else {}
 
-    by_domain: Dict[str, list] = {}
+    by_domain: Dict[str, list[Any]] = {}
     for e in registry.entities.values():
         if e.disabled_by:
             continue
@@ -3227,7 +3227,7 @@ def propose_energy_sources(hass=None, registry=None) -> Dict[str, Any]:
 
     # Rung 1 — the integration's own declared key. Prefer a domain SEM
     # already knows about, then any domain the roster calls energy-shaped.
-    def _domain_rank(dom: str) -> tuple:
+    def _domain_rank(dom: str) -> tuple[Any, ...]:
         row = (getattr(r, "ROSTER", {}) or {}).get(dom, {}) if r else {}
         return (0 if dom in KNOWN_INVERTER_DOMAINS else 1,
                 -int(row.get("installs") or 0), dom)
@@ -3277,7 +3277,7 @@ def propose_energy_sources(hass=None, registry=None) -> Dict[str, Any]:
               ("batter", "battery_power_sensor"))
     bad_words = ("today", "daily", "total", "forecast", "l1", "l2", "l3")
     phase_tail = re.compile(r"_[abc](_|$)")
-    found: Dict[str, Dict[str, list]] = {}
+    found: Dict[str, Dict[str, list[Any]]] = {}
     for dom in sorted(by_domain, key=_domain_rank):
         ents = by_domain[dom]
         if not _census_energy_shaped(ents):
@@ -3314,7 +3314,7 @@ def propose_energy_sources(hass=None, registry=None) -> Dict[str, Any]:
     return out
 
 
-def build_integration_census(hass=None, registry=None, config_domains=None,
+def build_integration_census(hass: HomeAssistant | None = None, registry=None, config_domains=None,
                              matched_charger_platforms=None) -> Dict[str, Any]:
     """The census: what is installed, what SEM knows, and the two gaps.
 
@@ -3327,7 +3327,7 @@ def build_integration_census(hass=None, registry=None, config_domains=None,
         registry = entity_registry.async_get(hass)
     entries = [e for e in (registry.entities.values() if registry else [])
                if not e.disabled_by]
-    by_domain: Dict[str, list] = {}
+    by_domain: Dict[str, list[Any]] = {}
     for e in entries:
         dom = str(e.platform or "")
         if dom and dom not in _CENSUS_IGNORED:
@@ -3528,7 +3528,7 @@ def _roles_pass(report, registry, brand_units, configured_entities,
     # installation): a current it holds limits every charger there, and the
     # owner sets it as a grid guard (#804). The offer keeps its own controls.
     dev_entry: Dict[Optional[str], Optional[str]] = {}
-    dev_entities: Dict[Optional[str], list] = {}
+    dev_entities: Dict[Optional[str], list[Any]] = {}
     for ukey, uents in group_entities_by_unit(entries).items():
         did = unit_device_id(ukey)
         if did:
@@ -4080,7 +4080,7 @@ def entity_evidence(e, state_of=None) -> Dict[str, Any]:
 
 #: (#1092) Service fields whose VALUE names one person's box — the name
 #: they gave it, a serial. Redacted in every download (``redact_box_names``).
-BOX_VALUE_FIELDS: frozenset = frozenset({
+BOX_VALUE_FIELDS: frozenset[str] = frozenset({
     "charger_name", "charger", "device_name", "charger_id", "serial",
     "serial_number"})
 
@@ -4102,7 +4102,7 @@ def redact_box_names(obj: Any, *, stand_ins: Optional[Dict[str, str]] = None,
     import json as _json
     found: Dict[str, str] = stand_ins if stand_ins is not None else {}
 
-    def _collect(o):
+    def _collect(o) -> None:
         if isinstance(o, dict):
             for k, v in o.items():
                 if k in BOX_VALUE_FIELDS and isinstance(v, str) and v \
@@ -4220,7 +4220,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
     _unit_of_entity: Dict[str, Any] = {
         str(e.entity_id): key for key, ents in _live_units.items() for e in ents}
     _by_eid = {str(e.entity_id): e for e in entries}
-    configured_charger_entities: set = set()
+    configured_charger_entities: set[str] = set()
     for cfg in (configured_chargers or ()):
         if not isinstance(cfg, dict) or not cfg.get("id"):
             continue
@@ -5280,10 +5280,10 @@ def _discover_ocpp(entities) -> Dict[str, str]:
     them, so the family is filtered and then ranked by name.
     """
     result: Dict[str, str] = {}
-    powers: list = []
-    energies: list = []
-    all_powers: list = []
-    all_energies: list = []
+    powers: list[Any] = []
+    energies: list[Any] = []
+    all_powers: list[Any] = []
+    all_energies: list[Any] = []
     own = _own_names(entities)
     for entry in entities:
         eid = str(entry.entity_id)
@@ -6212,7 +6212,7 @@ _NON_INVERTER_TEMP_TOKENS = re.compile(
 )
 
 
-def _bare_temperature_inverter_sensor(hass, sibling_sensors, exclude):
+def _bare_temperature_inverter_sensor(hass: HomeAssistant, sibling_sensors, exclude):
     """Pick a plain ``*temperature`` sensor as the inverter temp (#564).
 
     A candidate must (a) not already be claimed, (b) carry no non-inverter
@@ -6244,7 +6244,7 @@ def _bare_temperature_inverter_sensor(hass, sibling_sensors, exclude):
 
 
 # ── (#976) OCPP: the charge-control switch is the stop verb ─────────────
-def _registry_entry(hass, entity_id: str):
+def _registry_entry(hass: HomeAssistant, entity_id: str):
     """``entity_id``'s registry entry, or None when there is none to read."""
     try:
         from homeassistant.helpers import entity_registry as er
@@ -6253,7 +6253,7 @@ def _registry_entry(hass, entity_id: str):
         return None
 
 
-def entity_platform(hass, entity_id: str):
+def entity_platform(hass: HomeAssistant, entity_id: str):
     """The integration that owns ``entity_id`` (registry platform), or None."""
     try:
         from homeassistant.helpers import entity_registry as er
@@ -6263,7 +6263,7 @@ def entity_platform(hass, entity_id: str):
         return None
 
 
-def ocpp_charge_control_switch(hass, number_entity_id: str):
+def ocpp_charge_control_switch(hass: HomeAssistant, number_entity_id: str):
     """(#976) The ``switch.<charge point>_charge_control`` sibling of an OCPP
     maximum-current number — the entity that ends a transaction (RemoteStop).
 
@@ -6299,7 +6299,7 @@ def ocpp_charge_control_switch(hass, number_entity_id: str):
     return None
 
 
-def wattpilot_force_buttons(hass, number_entity_id: str) -> Dict[str, str]:
+def wattpilot_force_buttons(hass: HomeAssistant, number_entity_id: str) -> Dict[str, str]:
     """(#804) The Wattpilot's own start and stop, found on the same device as
     its current number.
 
@@ -6352,7 +6352,7 @@ def wattpilot_force_buttons(hass, number_entity_id: str) -> Dict[str, str]:
         return {}
 
 
-def _wire_wattpilot(hass, device, charger_id: str, current_entity_id) -> None:
+def _wire_wattpilot(hass: HomeAssistant, device, charger_id: str, current_entity_id) -> None:
     """(#804) A Wattpilot SEM could not stop. Its stop is a button, and a
     button-started charger's only stop was a 0 A write — below the box's 6 A
     minimum, so it was skipped: Off, Solar only and every phase switch did
@@ -6384,7 +6384,7 @@ def _wire_wattpilot(hass, device, charger_id: str, current_entity_id) -> None:
         ctl["stop"])
 
 
-def wire_current_entity(hass, device, charger_id: str, current_entity_id) -> None:
+def wire_current_entity(hass: HomeAssistant, device, charger_id: str, current_entity_id) -> None:
     """(#976) What the current entity's PLATFORM implies for control, applied
     to a freshly built charger device — the ONE producer, called by every
     builder (the setup-time builder in ``__init__``; a charger found after
@@ -6444,7 +6444,7 @@ def wire_current_entity(hass, device, charger_id: str, current_entity_id) -> Non
             "ev_start_stop_entity (#976)", charger_id, current_entity_id)
 
 
-def refuse_site_limit_service(hass, device, charger_id: str) -> Optional[bool]:
+def refuse_site_limit_service(hass: HomeAssistant, device, charger_id: str) -> Optional[bool]:
     """(#1376) Take a service that sets a whole site's current off a built
     charger device — asked by the device before each write through its
     service (``_settle_charger_service``) until this can tell.
@@ -6520,7 +6520,7 @@ def phase_current_legs(dev_entities) -> Optional[Tuple[str, str, str]]:
     return legs[1][0], legs[2][0], legs[3][0]
 
 
-def wire_phase_service(hass, device, charger_id: str, *, services_of=None) -> bool:
+def wire_phase_service(hass: HomeAssistant, device, charger_id: str, *, services_of=None) -> bool:
     """(#1015) Phases set by one current per phase, applied to a charger
     device — the ONE producer, as ``wire_current_entity`` is for the current
     entity. True when the capability is wired.
@@ -6586,7 +6586,7 @@ def wire_phase_service(hass, device, charger_id: str, *, services_of=None) -> bo
     return True
 
 
-def phase_circuit_key(hass, device) -> Optional[str]:
+def phase_circuit_key(hass: HomeAssistant, device) -> Optional[str]:
     """(#1015) Which circuit this charger is on, as the install says it:
     an attribute named for the circuit's id on one of the device's own
     entities. None when nothing says — an unknown, never "its own circuit"."""
@@ -6607,7 +6607,7 @@ def phase_circuit_key(hass, device) -> Optional[str]:
     return None
 
 
-def shared_phase_circuit(hass, device, others) -> Optional[str]:
+def shared_phase_circuit(hass: HomeAssistant, device, others) -> Optional[str]:
     """(#1015) Why this charger may NOT set its phases by current, or None.
 
     The per-phase limit is the whole circuit's. With a second SEM charger

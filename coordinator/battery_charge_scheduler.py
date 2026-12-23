@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple, Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -251,7 +251,7 @@ class SchedulerConfig:
     # no cap. Defaults to the configured grid export limit (max_export_power).
 
     @classmethod
-    def from_config(cls, config: dict) -> "SchedulerConfig":
+    def from_config(cls, config: dict[str, Any]) -> "SchedulerConfig":
         """Create from HA config entry options."""
         return cls(
             enabled=config.get("battery_charge_scheduler_enabled", False),
@@ -1163,7 +1163,7 @@ def forecast_sun_w(
     return out
 
 
-def schedule_view_from_plan(plan, now) -> dict:
+def schedule_view_from_plan(plan, now) -> dict[str, Any]:
     """The ``battery_scheduler_schedule`` entity payload, read from the
     stamped joint plan's ``battery`` blocks.
 
@@ -1219,7 +1219,7 @@ def schedule_view_from_plan(plan, now) -> dict:
     }
 
 
-def serialize_battery_verdict(decision) -> Optional[dict]:
+def serialize_battery_verdict(decision) -> Optional[dict[str, Any]]:
     """The WHAT half of a SCHEDULED night, shaped for the plan stash.
 
     Only a SCHEDULED verdict is worth persisting — a reboot mid-block

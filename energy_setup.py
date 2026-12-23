@@ -871,7 +871,7 @@ def build_update(
         _DEVICES: list(prefs.get(_DEVICES) or []),
     }
     held = held_sensors(prefs)
-    changed: set = set()
+    changed: set[str] = set()
     where: Dict[str, Tuple[str, int]] = {}
     for gap in gaps:
         new = dict(gap.writes)

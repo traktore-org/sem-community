@@ -268,7 +268,7 @@ class EVBudget:
     net_w: float
     current_a: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         # Defensive: protect downstream from negative leaks.
         if self.net_w < 0:
             self.net_w = 0.0
@@ -427,7 +427,7 @@ def battery_assist_potential_w(
 class FlowCalculator:
     """Calculates power and energy flows using proportional allocation."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize flow calculator."""
         # Accumulators for energy flows (reset daily)
         self._flow_accumulators: Dict[str, float] = {}
@@ -791,7 +791,7 @@ class FlowCalculator:
 
         return flows
 
-    def get_flow_accumulator_state(self) -> dict:
+    def get_flow_accumulator_state(self) -> dict[str, Any]:
         """Snapshot for persistence (#282). Keys + date so restore can
         detect a stale snapshot from a previous day.
 
@@ -815,7 +815,7 @@ class FlowCalculator:
             }
         return snap
 
-    def restore_flow_accumulator_state(self, state: dict) -> None:
+    def restore_flow_accumulator_state(self, state: dict[str, Any]) -> None:
         """Restore on coordinator startup so an HA restart mid-day doesn't
         reset the daily flow counters back to 0 (#282)."""
         if not isinstance(state, dict):

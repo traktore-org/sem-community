@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +75,7 @@ class NightModeVote:
         return self._cached
 
 
-def any_mode_charges_at_night(config, hass) -> bool:
+def any_mode_charges_at_night(config, hass: HomeAssistant) -> bool:
     """The raw answer for ``NightModeVote``: True when any charger's
     ``charge_mode`` charges at night (``solar_plus_cheap`` /
     ``min_plus_solar`` / ``always_max``).
@@ -140,7 +143,7 @@ class NightLane:
 
 
 def read_night_lane(*, night: bool, context, vote: NightModeVote,
-                    config, hass) -> NightLane:
+                    config, hass: HomeAssistant) -> NightLane:
     """This cycle's ``NightLane``, from the night clock and the charging
     context. The vote is asked only at night with a car connected, as the
     state machine asked it (#290): each ask counts toward its two cycles.
@@ -173,7 +176,7 @@ def charger_target_type(config, cfg) -> str:
             or (config or {}).get("ev_target_type", "kwh"))
 
 
-def build_night_target_map(coord, energy) -> Dict[str, float]:
+def build_night_target_map(coord: Any, energy) -> Dict[str, float]:
     """Per-charger remaining night-charge need, in kWh (#193/#245/#464).
 
     - ``soc`` target type: kWh to reach the PER-CHARGER SOC floor (#245
@@ -264,7 +267,7 @@ def night_state_after_decision(state, *, mode, charging, skipped):
     return state
 
 
-def resolve_per_charger_mode(coord, cid, charger_cfg):
+def resolve_per_charger_mode(coord: Any, cid: str, charger_cfg):
     """(#629 slice 4) Per-charger effective mode + the mismatch diagnostic.
 
     ``_effective_charge_mode_for`` corrects the primary-only mode for THIS

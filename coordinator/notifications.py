@@ -68,7 +68,7 @@ def _display_token(service: str) -> Optional[str]:
 
 
 def display_owner(service: str,
-                  identities: Mapping[str, frozenset]) -> Optional[str]:
+                  identities: Mapping[str, frozenset[str]]) -> Optional[str]:
     """(#1404) The one charger a display service belongs to, or None.
 
     ``identities`` maps each charger id to the names of its integrations
@@ -96,11 +96,11 @@ _GUARD_LANES = ("grid", "inverter")
 _GUARD_PHASES = ("l1", "l2", "l3")
 
 
-def _reason_parts(reason: str) -> list:
+def _reason_parts(reason: str) -> list[Any]:
     return [piece.strip() for piece in reason.split(",")]
 
 
-def _over_limit_parts(snapshot: Dict[str, Any], reason: str) -> list:
+def _over_limit_parts(snapshot: Dict[str, Any], reason: str) -> list[Any]:
     """(#1315) ``lane:phase:over_limit`` for every phase measured over its
     limit. Read from the phase entries, which the enforcer never rewrites,
     and from the stop reason."""
@@ -137,7 +137,7 @@ def _no_reading_yet(reason: str) -> bool:
 class NotificationManager:
     """Manages notifications for charging events."""
 
-    def __init__(self, hass: HomeAssistant, config: Dict[str, Any]):
+    def __init__(self, hass: HomeAssistant, config: Dict[str, Any]) -> None:
         """Initialize notification manager."""
         self.hass = hass
         self.config = config
@@ -159,17 +159,17 @@ class NotificationManager:
         self._pending_state_since_per_charger: Dict[str, float] = {}
         self._last_mobile_time: float = -(2 * _MOBILE_COOLDOWN_SECONDS)
         self._daily_summary_sent: Optional[str] = None
-        self._notified_flags: set = set()
+        self._notified_flags: set[str] = set()
         # Service validation caching (#47)
         self._charger_notify_checked: bool = False
         self._charger_notify_available: bool = True
         self._charger_notify_service: str = ""
-        self._charger_notify_services: list = []
+        self._charger_notify_services: list[Any] = []
         # (#1404) Each charger's integration names, from the coordinator,
         # which knows the chargers. Empty: no charger list to tie a display
         # to, so the first display found takes every notice (as before).
-        self.charger_identities: Callable[[], Mapping[str, frozenset]] = dict
-        self._display_unowned_logged: set = set()
+        self.charger_identities: Callable[[], Mapping[str, frozenset[str]]] = dict
+        self._display_unowned_logged: set[str] = set()
         self._mobile_service_checked: bool = False
         self._mobile_service_available: bool = True
         self._mobile_service_name: str = ""
@@ -342,7 +342,7 @@ class NotificationManager:
             return
 
         try:
-            service_data: dict = {"message": message}
+            service_data: dict[str, Any] = {"message": message}
             # KEBA-specific: display timing parameters
             if "keba" in service:
                 service_data["data"] = {"min_time": 3, "max_time": 10}
@@ -359,7 +359,7 @@ class NotificationManager:
         an old saved name is moved to it by the 18.3 entry migration."""
         return self.config.get("enable_charger_notifications", True)
 
-    def _display_services(self) -> list:
+    def _display_services(self) -> list[Any]:
         """Every charger display service found, checked once per session."""
         if not self._charger_notify_checked:
             self._charger_notify_checked = True
@@ -385,7 +385,7 @@ class NotificationManager:
             return list(self._charger_notify_services)
         return [self._charger_notify_service] if self._charger_notify_service else []
 
-    def _display_for(self, services: list, charger_id: Optional[str]) -> Optional[str]:
+    def _display_for(self, services: list[Any], charger_id: Optional[str]) -> Optional[str]:
         """(#1404) The display a notice about ``charger_id`` goes to."""
         try:
             identities = dict(self.charger_identities() or {})
@@ -412,9 +412,9 @@ class NotificationManager:
         found = self._detect_charger_notify_services()
         return found[0] if found else ""
 
-    def _detect_charger_notify_services(self) -> list:
+    def _detect_charger_notify_services(self) -> list[Any]:
         """Every notify service named like a charger display, in pattern order."""
-        out: list = []
+        out: list[Any] = []
         try:
             services = self.hass.services.async_services().get("notify", {})
             for pattern in _DISPLAY_PATTERNS:
@@ -430,7 +430,7 @@ class NotificationManager:
         message: str,
         channel: str = _CHANNEL_CHARGING,
         group: str = "sem",
-        actions: Optional[list] = None,
+        actions: Optional[list[Any]] = None,
     ) -> None:
         """Send mobile notification with channel and optional action buttons (#47).
 

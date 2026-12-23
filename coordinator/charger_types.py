@@ -557,7 +557,7 @@ class BatteryView:
     #: all, so a pack's discharge counts only up to their sum: two packs on
     #: one inverter level out after a load ends, one giving what the other
     #: takes. Empty — a view built without it — means this pack only.
-    packs_w: tuple = ()
+    packs_w: tuple[Any, ...] = ()
     sink_verdicts: "Any" = None
     #: (#892) the morning window is genuinely OPEN this cycle: the switch is on
     #: AND the verdict is open. decide_battery reads THIS, never the raw verdict —
@@ -600,7 +600,7 @@ class BatteryView:
     sem_stop_misses: int = 0
     #: (#1179) this cycle's ``(grid import W, sun W)`` when both are a
     #: measurement (:func:`decide_battery.sale_stall_site`), else ``None``.
-    grid_and_sun: Optional[tuple] = None
+    grid_and_sun: Optional[tuple[Any, ...]] = None
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -889,7 +889,7 @@ class FleetContext:
 
     inputs_degraded: bool = False
     #: (#992) the names behind that flag — see PowerReadings.dark_inputs.
-    dark_inputs: tuple = ()
+    dark_inputs: tuple[Any, ...] = ()
     """#818 — one or more of the shared inputs above was UNAVAILABLE this
     cycle, so its number is ``_read_sensor``'s 0.0 fallback rather than a
     measurement. On PROD the Huawei modbus blips 8-15 % of the time, which

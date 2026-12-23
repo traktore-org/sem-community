@@ -11,7 +11,7 @@ Key methods:
 """
 import logging
 from datetime import datetime, timedelta, date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
@@ -31,7 +31,7 @@ class TimeManager:
     - Sunrise-based meter day calculations for daily energy tracking
     """
 
-    def __init__(self, hass: "HomeAssistant", config: dict = None):
+    def __init__(self, hass: "HomeAssistant", config: dict[str, Any] = None) -> None:
         """Initialize time manager.
 
         Args:
@@ -211,7 +211,7 @@ class TimeManager:
         self._last_night_window_path = "outside_night_window"
         return False
 
-    def get_night_window(self) -> tuple:
+    def get_night_window(self) -> tuple[Any, ...]:
         """Get the computed night window (start, end) as HH:MM strings.
 
         Returns:
@@ -512,7 +512,7 @@ class TimeManager:
             self._last_meter_day_path = "after_offset"
             return now.date()
 
-    def get_diagnostics(self) -> dict:
+    def get_diagnostics(self) -> dict[str, Any]:
         """Return the audit telemetry surface (#424).
 
         Used by the coordinator to expose ``*_path`` strings on the

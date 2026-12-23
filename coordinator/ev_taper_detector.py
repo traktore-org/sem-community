@@ -182,12 +182,12 @@ class EVTaperDetector:
         full_detected: True when a full charge was detected this session.
     """
 
-    def __init__(self, config: Dict[str, Any], charger_id: Optional[str] = None):
+    def __init__(self, config: Dict[str, Any], charger_id: Optional[str] = None) -> None:
         self._config = config
         # (#1127) The charger whose car this detector tracks. None is the
         # primary (ev_chargers[0]) — the default detector and a bare install.
         self._charger_id = charger_id
-        self._buffer: deque = deque(maxlen=BUFFER_SIZE)
+        self._buffer: deque[Any] = deque(maxlen=BUFFER_SIZE)
 
         # Session state
         self._session_peak_w: float = 0.0
@@ -212,7 +212,7 @@ class EVTaperDetector:
         self._last_full_timestamp: Optional[str] = None
         self._energy_since_full: float = 0.0
         self._estimated_soc: float = 0.0
-        self._battery_health_samples: List[Dict] = []
+        self._battery_health_samples: List[Dict[str, Any]] = []
         self._battery_health_pct: float = 0.0
         # SOC anchor: set True after first reliable SOC reference point
         # (taper detection, car API calibration, or first session bootstrap)
@@ -310,7 +310,7 @@ class EVTaperDetector:
     # Public API — called each coordinator cycle
     # ------------------------------------------------------------------
 
-    def diagnostics_view(self) -> dict:
+    def diagnostics_view(self) -> dict[str, Any]:
         """(#708) The stop-decision internals for the diagnostics download.
 
         Every report of the taper family needed someone reading the source
@@ -1092,7 +1092,7 @@ class EVTaperDetector:
         energy_kwh = 0.0
         prev_time = None
         prev_val = 0.0
-        tail: list = []  # (#1470) this session's charging points, for the taper shape
+        tail: list[Any] = []  # (#1470) this session's charging points, for the taper shape
 
         for ts, val in readings:
             if val > 0.5 and not in_session:

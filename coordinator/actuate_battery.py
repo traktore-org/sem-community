@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import reason_codes as RC
 from .charger_types import BatteryIntent, rewrite
@@ -25,6 +25,7 @@ from ..utils.log_gate import log_on_change
 if TYPE_CHECKING:  # pragma: no cover
     from .battery_adapters.base import BatteryControlAdapter
     from .charger_types import BatteryDecision
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -214,7 +215,7 @@ def _settled_rise_w(raw_w: float, last_w: float, adapter) -> float:
     import math
     raw = max(0.0, float(raw_w or 0.0))
     kept = getattr(adapter, "_limit_rise", None)
-    houses: list = []
+    houses: list[Any] = []
     for h in reversed(kept if isinstance(kept, tuple) else ()):
         if not h > last_w:
             break
@@ -440,7 +441,7 @@ class _WouldView:
     send history comes from (and goes to) the would-history; every other
     read passes through. Nothing is ever written to the adapter."""
 
-    def __init__(self, adapter, store: dict) -> None:
+    def __init__(self, adapter, store: dict[str, Any]) -> None:
         object.__setattr__(self, "_adapter", adapter)
         object.__setattr__(self, "_store", store)
 
@@ -634,7 +635,7 @@ async def _dispatch_battery(
         h._pack_floor = None
         h._floor_held = False
 
-    def _would(row, *, value_w=None, verb=None, action=None, sent=None):
+    def _would(row, *, value_w=None, verb=None, action=None, sent=None) -> None:
         """Watch-only: record the row and move the would-history as the
         command would have (``sent``: the intent it would leave in force)."""
         record_battery(_log, row, value_w=value_w, observer=True,
@@ -930,7 +931,7 @@ async def _dispatch_battery(
 
 
 async def restore_discharge_limit_on_startup(
-    hass, config: dict, yielded: bool = False,
+    hass: HomeAssistant, config: dict[str, Any], yielded: bool = False,
 ) -> None:
     """Startup-only: push the configured max discharge limit.
 

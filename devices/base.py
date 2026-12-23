@@ -208,7 +208,7 @@ class DeviceStatus:
     activation_count: int = 0
 
 
-def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
+def _names_security_entity(hass: Any, payload: dict[str, Any], *, domain: str = "",
                            service: str = "") -> bool:
     """(#1443, #1460) Does this send reach a security device?
 
@@ -319,7 +319,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         entity_id: Optional[str] = None,
         power_entity_id: Optional[str] = None,
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         self.hass = hass
         self.device_id = device_id
         self.name = name
@@ -501,7 +501,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # the observation surface: it names the exact service and payload
         # that would have gone to the box, which is the thing the old
         # decision-level WOULD could not say (#854 hid an enable here).
-        self.withheld_commands: list = []
+        self.withheld_commands: list[Any] = []
         # (#1079) Set each cycle by the coordinator from the user's
         # external-control mode; True = another party steers, SEM yields.
         self.external_yield: bool = False
@@ -512,8 +512,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # ``undo`` argument of ``send`` — per call, never a shared flag.)
         self.command_source: str = ""
         self.command_klass: int = 0
-        self.command_ledger: list = []
-        self.yielded_commands: list = []
+        self.command_ledger: list[Any] = []
+        self.yielded_commands: list[Any] = []
         self._commanded_claim: bool = False  # backing field, see _sem_commanded
         # Monotonic anchor for the "belief says on but the entity reads off"
         # drift grace window (a transient unavailable/poll gap must not flip us).
@@ -1085,7 +1085,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         self._enabled = False
 
     async def send(self, domain: str, service: str,
-                   data: dict | None = None, *, why: str = "",
+                   data: dict[str, Any] | None = None, *, why: str = "",
                    undo: bool = False) -> bool:
         """(#855) THE SINGLE HARDWARE SEAM for a charger.
 
@@ -1225,7 +1225,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     #: (#1381) entries kept in the in-memory ledger per device
     LEDGER_KEEP = 40
 
-    def take_owed(self) -> list:
+    def take_owed(self) -> list[Any]:
         """(#1381) The ledger entries SEM owes back, removed from the owed
         set (they stay in the ledger as history)."""
         out = []
@@ -1632,10 +1632,10 @@ class ComfortBandMixin:
     def _comfort_direction(self) -> str:
         return "heat"
 
-    def _comfort_fallback_reading(self):
+    def _comfort_fallback_reading(self) -> None:
         return None
 
-    def _comfort_anchor_c(self):
+    def _comfort_anchor_c(self) -> None:
         """The LIVE anchor the band rides, in °C — or None.
 
         (#705, Azlinon's review) A thermostat has its own schedule:
@@ -2221,7 +2221,7 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
         battery_assist_enabled: bool = False,  # (#620) Tier 1 — Solar + battery
         battery_eligible_overnight: bool = False,  # (#620) Tier 2 — overnight
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         # (#576) 1 kW default for a sensor-less / discovery-zero switch: a saner
         # floor than 0 W (which left the activation threshold tiny, so the
         # switch turned on at any surplus and imported the rest from grid).
@@ -2497,7 +2497,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         comfort_offset: float = 0.0,
         comfort_limit: float = 0.0,        # 0.0 = band disabled — a true 0 °C
                                            # threshold needs 0.1 (sentinel)
-    ):
+    ) -> None:
         super().__init__(
             hass, device_id, name, priority,
             min_power_threshold or rated_power,
@@ -2939,7 +2939,7 @@ class CurrentControlDevice(ControllableDevice):
         charger_service: Optional[str] = None,
         charger_service_entity_id: Optional[str] = None,
         min_power_change_interval: float = 30.0,
-    ):
+    ) -> None:
         min_power = min_current * phases * voltage
         super().__init__(
             hass, device_id, name, priority, min_power,
@@ -3013,7 +3013,7 @@ class CurrentControlDevice(ControllableDevice):
         # (None = never asked, so the plain current service is used and
         # nothing changes for this charger).
         self.phase_service: Optional[str] = None
-        self.phase_fields: tuple = ()
+        self.phase_fields: tuple[Any, ...] = ()
         self.phase_readback_entity: Optional[str] = None
         self.phase_target: Optional[int] = None
         self._phase_written: Optional[int] = None
@@ -3038,9 +3038,9 @@ class CurrentControlDevice(ControllableDevice):
         self.charge_mode_stop: Optional[str] = None  # select option for "stop"
         # Service-based start/stop (Easee action_command)
         self.start_service: Optional[str] = None  # e.g. "easee.action_command"
-        self.start_service_data: Optional[Dict] = None  # e.g. {"action_command": "resume"}
+        self.start_service_data: Optional[Dict[str, Any]] = None  # e.g. {"action_command": "resume"}
         self.stop_service: Optional[str] = None
-        self.stop_service_data: Optional[Dict] = None
+        self.stop_service_data: Optional[Dict[str, Any]] = None
         self._current_setpoint: float = 0.0
         # #392: monotonic timestamp of the last successful write to the
         # device's current-control surface. Used by _set_current to decide
@@ -3158,7 +3158,7 @@ class CurrentControlDevice(ControllableDevice):
             return
         self._start_stop_entity = entity_id
 
-    def _discrete_contactor_surfaces(self) -> tuple:
+    def _discrete_contactor_surfaces(self) -> tuple[Any, ...]:
         """(#940) ``(can_open, can_close)`` — has SEM a DISCRETE mechanism
         for this charger, in each direction?
 
@@ -3241,7 +3241,7 @@ class CurrentControlDevice(ControllableDevice):
             return SESSION_START_CHARGER_SERVICE
         return SESSION_START_NONE
 
-    def stop_select(self) -> Optional[tuple]:
+    def stop_select(self) -> Optional[tuple[Any, ...]]:
         """(#1474) ``(entity, option)`` when ``stop_session`` stops this
         charger by writing its charge-mode select, else None.
 
@@ -3439,7 +3439,7 @@ class CurrentControlDevice(ControllableDevice):
 
     def _bound_to_entity_range(
         self, entity_id: str, current: float,
-    ) -> tuple:
+    ) -> tuple[Any, ...]:
         """Bound a current command to the target number entity's range.
 
         Returns ``(bounded_current, skip_write)``. ``skip_write`` is
@@ -3611,7 +3611,7 @@ class CurrentControlDevice(ControllableDevice):
             ids.append(sdid)
         return ids
 
-    def _phase_leg_entities(self) -> Optional[tuple]:
+    def _phase_leg_entities(self) -> Optional[tuple[Any, ...]]:
         """(#1407) This charger's own per-phase current sensors (phase 1, 2,
         3), or None when its device has no such three. Kept for a while,
         then asked again, so a sensor that comes or goes is followed."""
@@ -5108,7 +5108,7 @@ class SetpointDevice(ControllableDevice):
         boost_offset: float = 2.0,
         min_power_change_interval: float = 300.0,
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         super().__init__(
             hass, device_id, name, priority,
             min_power_threshold or rated_power,
@@ -5310,8 +5310,8 @@ from ..coordinator.units import finite_float
 LEDGER_KEEP = 40
 
 
-def prepare_command(self: Any, domain: str, service: str, payload: dict,
-                    *, undo: bool = False) -> Optional[dict]:
+def prepare_command(self: Any, domain: str, service: str, payload: dict[str, Any],
+                    *, undo: bool = False) -> Optional[dict[str, Any]]:
     """(#1381) The ledger entry for a write about to go out: the entity's
     state now, who asked, and whether SEM owes it back. Never raises."""
     try:
@@ -5344,7 +5344,7 @@ def prepare_command(self: Any, domain: str, service: str, payload: dict,
         return None
 
 
-def commit_command(self: Any, entry: Optional[dict]) -> None:
+def commit_command(self: Any, entry: Optional[dict[str, Any]]) -> None:
     """Append a write that returned to the device's ledger. Never raises."""
     if entry is None:
         return

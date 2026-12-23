@@ -89,7 +89,7 @@ class FleetEvPower(float):
         return f"FleetEvPower({float(self):.1f})"
 
 
-def balance_terms(power) -> tuple:
+def balance_terms(power) -> tuple[Any, ...]:
     """(arch audit) THE two sides of the house energy balance:
     ``(solar + import + discharge, ev + export + charge)``. The derive step,
     the #690 sign heal and the health check all read them here, so the
@@ -172,7 +172,7 @@ class PowerReadings:
     # so these say which of SEM's chargers are already out of ``home``
     # (``health_check.chargers_outside_home``). Both empty: no EV sensor
     # was read, and every charger's draw is still inside ``home``.
-    ev_power_entities: "frozenset" = frozenset()
+    ev_power_entities: 'frozenset[str]' = frozenset()
     ev_power_fleet_entity: Optional[str] = None
 
     # Per-charger EV plug / charging state (#584). The boolean mirror of
@@ -276,7 +276,7 @@ class PowerReadings:
     #: them are sensors that answered perfectly well with a number SEM
     #: chose to disbelieve, so the user went looking for a broken entity
     #: that was fine. The reader knows the names; now they travel.
-    dark_inputs: tuple = ()
+    dark_inputs: tuple[Any, ...] = ()
     solar_power_unavailable: bool = False
     # (#1335) was there a solar reading at all? An install with no solar
     # sensor reads 0.0 with nothing dark, which is not night.
@@ -787,7 +787,7 @@ class LoadManagementData:
     # so ``sensor.sem_load_management_status`` read a key nothing wrote and
     # its device table was permanently empty. Excluded from the recorder by
     # the sensor (see #581) — it's a live-only structure.
-    devices: Dict[str, dict] = field(default_factory=dict)
+    devices: Dict[str, dict[str, Any]] = field(default_factory=dict)
     # (#896) The load manager's own telemetry. ``get_load_management_data()``
     # has reported these since #433 (the four ``*_path`` keys) and #896 (the
     # shed verdict), and the hand-picked copy in ``_build_load_management_
@@ -852,7 +852,7 @@ class ForecastSensorData:
     forecast_source: str = "none"
     forecast_available: bool = False
     # (#819) Which forecast integrations are installed on this system.
-    forecast_sources_available: list = field(default_factory=list)
+    forecast_sources_available: list[Any] = field(default_factory=list)
     charging_recommendation: str = "no_forecast"
     best_surplus_window: str = ""
     forecast_surplus_kwh: float = 0.0
@@ -1098,11 +1098,11 @@ class SessionData:
     #: (#1024) where the total came from: charger_meter | lifetime_delta |
     #: sem_estimate — and the meter state behind it (session_energy.step).
     energy_source: str = "sem_estimate"
-    meter: dict = field(default_factory=dict)
+    meter: dict[str, Any] = field(default_factory=dict)
 
 
 
-    def published(self) -> dict:
+    def published(self) -> dict[str, Any]:
         """(#829) What the entities PUBLISH — on-change precision. Durations in
         tenths of a minute and averages as raw floats changed every 10 s
         cycle (~6,200 rows/day each on PROD); whole minutes, 10 W steps and
@@ -1243,7 +1243,7 @@ class SEMData:
     # EV intelligence
     ev_intelligence: EVIntelligenceData = field(default_factory=EVIntelligenceData)
     # Per-charger intelligence (#193)
-    per_charger_intelligence: Dict[str, dict] = field(default_factory=dict)
+    per_charger_intelligence: Dict[str, dict[str, Any]] = field(default_factory=dict)
     # Per-charger daily energy (#193)
     per_charger_daily_energy: Dict[str, float] = field(default_factory=dict)
 

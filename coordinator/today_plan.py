@@ -117,7 +117,7 @@ def _slot_duration(points: List[Dict[str, Any]]) -> timedelta:
 
 def _consecutive_blocks(
     points: List[Dict[str, Any]],
-    levels: tuple,
+    levels: tuple[Any, ...],
     min_block_len: int = 1,
 ) -> List[Dict[str, Any]]:
     """Group consecutive `upcoming` points whose level ∈ levels into blocks.
@@ -151,9 +151,9 @@ def _consecutive_blocks(
 
 
 def _merge_touching(
-    blocks: List[tuple],
+    blocks: List[tuple[Any, ...]],
     join_gap: timedelta = timedelta(minutes=1),
-) -> List[tuple]:
+) -> List[tuple[Any, ...]]:
     """(#963) Collapse ``(start, end)`` pairs that touch into single windows.
 
     The joint plan hands out one block per pricing slot, but a user reads the
@@ -165,7 +165,7 @@ def _merge_touching(
 
     Assumes ``blocks`` is sorted by start, which is the caller's contract.
     """
-    windows: List[tuple] = []
+    windows: List[tuple[Any, ...]] = []
     for start, end in blocks:
         if windows and start <= windows[-1][1] + join_gap:
             windows[-1] = (windows[-1][0], max(windows[-1][1], end))
@@ -208,7 +208,7 @@ def compose_today_plan(
     ev_tariff_optimized: bool = False,
     ev_tariff_waiting: bool = False,
     ev_next_cheap_window: Optional[datetime] = None,
-    ev_plan_blocks: Optional[list] = None,
+    ev_plan_blocks: Optional[list[Any]] = None,
     ev_effective_rate_kw: Optional[float] = None,
     # #298 — live ETAs while a session is actually charging / discharging.
     # Pass ``None`` to suppress the row (e.g. when SOC is already at the

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -21,6 +21,9 @@ from .const import DOMAIN
 from .consts.bounds import BOUNDS, Range
 from .coordinator.simulation_job import SimulationError
 from .utils.xlsx import write_workbook
+
+if TYPE_CHECKING:
+    from homeassistant.components.websocket_api import ActiveConnection
 
 WS_PREFIX = f"{DOMAIN}/simulation"
 WS_DAYS = f"{WS_PREFIX}/days"
@@ -64,11 +67,11 @@ def _job(hass: HomeAssistant, entry_id: Optional[str]):
     return getattr(coordinator, "_simulation_job", None)
 
 
-def _no_job(connection, msg) -> None:
+def _no_job(connection: ActiveConnection, msg) -> None:
     connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no SEM entry")
 
 
-def _params(job, raw: dict) -> SimParams:
+def _params(job, raw: dict[str, Any]) -> SimParams:
     """The form's values on top of the install's config."""
     cap = float(raw["capacity_kwh"])
     reserve = float(raw["reserve_pct"])
@@ -114,7 +117,7 @@ def _params(job, raw: dict) -> SimParams:
                                  **power, **rates)
 
 
-def _pv_factor(cfg: dict, raw: dict) -> float:
+def _pv_factor(cfg: dict[str, Any], raw: dict[str, Any]) -> float:
     """The solar scale: a factor, or extra kWp over the install's size
     (``system_size_kwp``) — (kWp + extra) ÷ kWp. Extra kWp without a known
     size cannot be turned into a factor: the form then asks for one."""
@@ -142,7 +145,7 @@ def _pv_factor(cfg: dict, raw: dict) -> float:
     vol.Optional("entry_id"): str,
 })
 @callback
-def ws_days(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_days(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """The tagged days on offer."""
     job = _job(hass, msg.get("entry_id"))
     if job is None:
@@ -157,7 +160,7 @@ def ws_days(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     vol.Optional("entry_id"): str,
 })
 @callback
-def ws_defaults(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_defaults(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """The form's current values."""
     job = _job(hass, msg.get("entry_id"))
     if job is None:
@@ -191,7 +194,7 @@ def ws_defaults(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     vol.Optional("include_gaps", default=False): bool,
 })
 @callback
-def ws_start(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_start(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """Start a run: ``{"run_id"}``, or the error ``busy`` / ``invalid``.
 
     ``from`` + ``to`` is the period the card sends: every stored day in it
@@ -223,7 +226,7 @@ def ws_start(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     vol.Optional("entry_id"): str,
 })
 @callback
-def ws_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_status(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """The progress of the current (or last) run."""
     job = _job(hass, msg.get("entry_id"))
     if job is None:
@@ -238,7 +241,7 @@ def ws_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     vol.Optional("entry_id"): str,
 })
 @callback
-def ws_cancel(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_cancel(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """Stop the running run; what ran is kept, flagged."""
     job = _job(hass, msg.get("entry_id"))
     if job is None:
@@ -247,7 +250,7 @@ def ws_cancel(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], {"cancelled": job.cancel()})
 
 
-def result_payload(run: dict) -> dict:
+def result_payload(run: dict[str, Any]) -> dict[str, Any]:
     """A stored run, flat, marked modelled."""
     out = {k: v for k, v in run.items() if k != "result"}
     out.update(run.get("result") or {})
@@ -262,7 +265,7 @@ def result_payload(run: dict) -> dict:
     vol.Optional("run_id"): str,
 })
 @callback
-def ws_result(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_result(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """A stored run (the latest when no ``run_id``)."""
     job = _job(hass, msg.get("entry_id"))
     if job is None:
@@ -295,7 +298,7 @@ _ENERGY = (("grid_import_kwh", "Grid import kWh"),
            ("cycles", "Battery cycles"))
 
 
-def run_xlsx(run: dict) -> bytes:
+def run_xlsx(run: dict[str, Any]) -> bytes:
     """Four sheets: one row per day (with its energy and why it differs),
     the difference per month, the totals per day type and actual against
     simulated energy, and notes."""
@@ -380,7 +383,7 @@ def run_xlsx(run: dict) -> bytes:
     vol.Optional("run_id"): str,
 })
 @callback
-def ws_xlsx(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_xlsx(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """A stored run as an .xlsx, base64."""
     job = _job(hass, msg.get("entry_id"))
     if job is None:

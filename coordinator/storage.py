@@ -203,7 +203,7 @@ def _copy_value(value: Any) -> Any:
 class SEMStorage:
     """Handles persistence of SEM data."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str):
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialize storage handler."""
         self.hass = hass
         self._entry_id = entry_id
@@ -222,7 +222,7 @@ class SEMStorage:
 
         # State tracking
         self._loaded = False
-        self._shutdown_listener: Optional[Callable] = None
+        self._shutdown_listener: Optional[Callable[..., Any]] = None
         # monotonic, for the throttles. "Never saved" is minus infinity, not
         # 0: time.monotonic() counts from the host's boot, so 0 read as "saved
         # at boot" and refused every save in the first minutes of uptime.
@@ -484,7 +484,7 @@ class SEMStorage:
         self._daily_data["monthly_accumulators"][key] = value
 
     # Device runtime persistence
-    def get_device_runtimes(self) -> Dict[str, Dict]:
+    def get_device_runtimes(self) -> Dict[str, Dict[str, Any]]:
         """Get all persisted device runtimes."""
         return self._daily_data.get("device_runtimes", {})
 
@@ -883,22 +883,22 @@ class SEMStorage:
         state["session_history"] = history
         self._energy_data["ev_intelligence"] = state
 
-    def get_session_history(self) -> list:
+    def get_session_history(self) -> list[Any]:
         """Get EV session history (bounded to ``SESSION_HISTORY_MAX``)."""
         state = self.get_ev_intelligence_state()
         return state.get("session_history", [])
 
-    def unit_ids_used(self, kind: str) -> set:
+    def unit_ids_used(self, kind: str) -> set[str]:
         """(#1421) Every id ``kind`` (``ev_chargers``, ``heat_pumps``) had:
         the ids noted at setup, and the ids this store keeps data under —
         so a unit removed before the note existed counts too. A new unit
         must not get one of them (``unit_ids.next_unit_id``). Each part is
         read on its own: a bad one adds nothing and hides no other."""
-        def _dict(store, key):
+        def _dict(store, key: str):
             value = store.get(key) if isinstance(store, dict) else None
             return value if isinstance(value, dict) else {}
 
-        out: set = set()
+        out: set[str] = set()
         noted = _dict(self._energy_data, "unit_ids_used").get(kind)
         if isinstance(noted, list):
             out |= {str(i) for i in noted if isinstance(i, str) and i}
@@ -942,7 +942,7 @@ class SEMStorage:
         self._energy_data["unit_ids_used"] = record
         return True
 
-    def get_day_tags(self) -> list:
+    def get_day_tags(self) -> list[Any]:
         """(#1083) The stored day tags, oldest first."""
         tags = self._daily_data.get("day_tags")
         return list(tags) if isinstance(tags, list) else []
@@ -959,7 +959,7 @@ class SEMStorage:
         tags.sort(key=lambda t: str(t.get("date")))
         self._daily_data["day_tags"] = tags[-DAY_TAGS_MAX:]
 
-    def get_simulation_runs(self) -> list:
+    def get_simulation_runs(self) -> list[Any]:
         """(#1083) The stored Simulation runs, oldest first."""
         runs = self._daily_data.get("simulation_runs")
         return [r for r in runs if isinstance(r, dict)] if isinstance(runs, list) else []

@@ -27,9 +27,12 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Any, TYPE_CHECKING
 
 from .const import DOMAIN
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,7 +116,7 @@ def install_wide_store_keys() -> List[str]:
     return [*_INSTALL_WIDE_STORES, *_LEGACY_STORES]
 
 
-def _storage_dir(hass) -> Optional[str]:
+def _storage_dir(hass: HomeAssistant) -> Optional[str]:
     try:
         return os.path.join(hass.config.config_dir, ".storage")
     except Exception:  # noqa: BLE001 — a stand-in hass in tests
@@ -141,7 +144,7 @@ def _listdir(path: str) -> List[str]:
         return []
 
 
-async def async_existing_store_files(hass) -> List[str]:
+async def async_existing_store_files(hass: HomeAssistant) -> List[str]:
     """The SEM store keys actually present on disk.
 
     Reading the directory rather than trusting the inventory is deliberate:
@@ -224,7 +227,7 @@ def _looks_entry_scoped(name: str) -> bool:
     return False
 
 
-async def async_delete_stores(hass, keys: Sequence[str]) -> List[str]:
+async def async_delete_stores(hass: HomeAssistant, keys: Sequence[str]) -> List[str]:
     """Remove each store by key. Returns the keys actually removed."""
     from homeassistant.helpers.storage import Store
 
@@ -239,7 +242,7 @@ async def async_delete_stores(hass, keys: Sequence[str]) -> List[str]:
     return removed
 
 
-async def async_entry_stores_removed(hass, entry_id: str) -> List[str]:
+async def async_entry_stores_removed(hass: HomeAssistant, entry_id: str) -> List[str]:
     """Delete everything this entry owns, including its prefix-scoped stores."""
     keys = list(per_entry_store_keys(entry_id))
     prefixes = per_entry_store_prefixes(entry_id)
@@ -252,7 +255,7 @@ async def async_entry_stores_removed(hass, entry_id: str) -> List[str]:
     return await async_delete_stores(hass, keys)
 
 
-def delete_repairs(hass) -> int:
+def delete_repairs(hass: HomeAssistant) -> int:
     """Delete every Repair issue SEM raised. Returns how many.
 
     SEM's issues are all created under its own domain, so the domain IS the
@@ -287,7 +290,7 @@ SEM_NOTIFICATION_IDS = (
 )
 
 
-def dismiss_notifications(hass) -> int:
+def dismiss_notifications(hass: HomeAssistant) -> int:
     """(#1428) Dismiss SEM's persistent notifications. Returns how many ids."""
     try:
         from homeassistant.components import persistent_notification
@@ -299,7 +302,7 @@ def dismiss_notifications(hass) -> int:
         return 0
 
 
-def delete_own_labels(hass, sem_entry_ids: Iterable[str]) -> int:
+def delete_own_labels(hass: HomeAssistant, sem_entry_ids: Iterable[str]) -> int:
     """(#1428) Delete the labels SEM made, when the last SEM entry goes.
 
     SEM creates its labels in HA's label list (#670); uninstall left them
@@ -342,7 +345,7 @@ def delete_own_labels(hass, sem_entry_ids: Iterable[str]) -> int:
     return removed
 
 
-def _targeted_by_yours(hass, label_id: str) -> bool:
+def _targeted_by_yours(hass: HomeAssistant, label_id: str) -> bool:
     """(#1428) An automation or script that targets the label. Unknown (the
     component not loaded or the call failing) counts as yes: keep it."""
     for module, fn in (("automation", "automations_with_label"),
@@ -371,7 +374,7 @@ def _is_sem_resource(url: str) -> bool:
         f"/local/{DOMAIN}/")
 
 
-async def async_deregister_resources(hass) -> List[str]:
+async def async_deregister_resources(hass: HomeAssistant) -> List[str]:
     """Drop SEM's Lovelace resource rows. Returns the URLs removed.
 
     Registration happens on every setup and nothing ever undid it, so after a
@@ -396,7 +399,7 @@ async def async_deregister_resources(hass) -> List[str]:
         return []
 
 
-def sem_statistic_ids(hass, entry_id: Optional[str] = None) -> List[str]:
+def sem_statistic_ids(hass: HomeAssistant, entry_id: Optional[str] = None) -> List[str]:
     """The long-term statistic ids that belong to SEM's own entities.
 
     Read from the entity registry, so it is this install's actual entities
@@ -422,7 +425,7 @@ def sem_statistic_ids(hass, entry_id: Optional[str] = None) -> List[str]:
         return []
 
 
-async def async_clear_statistics(hass, statistic_ids: Sequence[str]) -> int:
+async def async_clear_statistics(hass: HomeAssistant, statistic_ids: Sequence[str]) -> int:
     """Clear SEM's long-term statistics — ONLY ever on an explicit choice.
 
     Home Assistant keeps statistics after an entity is removed on purpose:
@@ -471,7 +474,7 @@ SEM_DASHBOARD_PATHS = ("sem-dashboard", "sem-next")
 CLASSIC_DASHBOARD_COPY = f"{DOMAIN}.classic_dashboard_copy"
 
 
-async def async_remove_dashboards(hass) -> list:
+async def async_remove_dashboards(hass: HomeAssistant) -> list[Any]:
     """(#1428) Remove every SEM dashboard and the classic copy. Explicit only."""
     removed = [p for p in SEM_DASHBOARD_PATHS if await async_remove_dashboard(hass, p)]
     if await async_delete_stores(hass, [CLASSIC_DASHBOARD_COPY]):
@@ -479,7 +482,7 @@ async def async_remove_dashboards(hass) -> list:
     return removed
 
 
-def running_dashboards_collection(hass):
+def running_dashboards_collection(hass: HomeAssistant):
     """HA's own dashboards collection, when Lovelace is loaded, else None.
 
     Lovelace keeps the collection to itself; the only public handle is the
@@ -513,7 +516,7 @@ def running_dashboards_collection(hass):
     return None
 
 
-async def async_dashboard_item(hass, url_path: str) -> dict | None:
+async def async_dashboard_item(hass: HomeAssistant, url_path: str) -> dict[str, Any] | None:
     """The dashboard row for ``url_path``, looked up by its URL, never by an
     assumed id (a dashboard made in the UI has a slug id of its own)."""
     from homeassistant.helpers.storage import Store
@@ -526,7 +529,7 @@ async def async_dashboard_item(hass, url_path: str) -> dict | None:
     return next((dict(i) for i in items if i.get("url_path") == url_path), None)
 
 
-async def async_remove_dashboard(hass, path: str = _DASHBOARD_PATH) -> bool:
+async def async_remove_dashboard(hass: HomeAssistant, path: str = _DASHBOARD_PATH) -> bool:
     """Delete the generated dashboard and its sidebar entry. Explicit only.
 
     Returns True when something was removed. Through HA's running collection

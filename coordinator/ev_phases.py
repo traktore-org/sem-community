@@ -24,9 +24,12 @@ from __future__ import annotations
 
 import math as _math
 
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Tuple, Any, TYPE_CHECKING
 
 from ..utils.select_option import listed_option
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 # Below this draw the reading is ramp-up or trickle, not a measurement —
 # same floor the W/A EMA uses (#638).
@@ -153,7 +156,7 @@ _SWITCH_VALUE_DEFAULTS = {
 }
 
 
-def resolve_switch_values(entity_id: str, cfg: dict):
+def resolve_switch_values(entity_id: str, cfg: dict[str, Any]):
     """The (value_1p, value_3p, ready) triple for the named entity.
 
     Explicit ``ev_phase_switch_value_1p``/``_3p`` config wins (go-e's
@@ -215,7 +218,7 @@ def active_phases(charger_cfg, believed, capable: bool = True) -> Optional[int]:
     return int(believed) if believed in (1, 3) else None
 
 
-def _own_charger_cfg(coord, cid, cfg=None) -> dict:
+def _own_charger_cfg(coord: Any, cid: str, cfg=None) -> dict[str, Any]:
     """This charger's config row: the one given, else its row in
     ``ev_chargers``, else {} (an older single-charger install)."""
     if isinstance(cfg, dict):
@@ -234,7 +237,7 @@ def _own_charger_cfg(coord, cid, cfg=None) -> dict:
     return {}
 
 
-def active_phases_of(coord, cid, cfg=None) -> Optional[int]:
+def active_phases_of(coord: Any, cid: str, cfg=None) -> Optional[int]:
     """(#1412) ``active_phases`` for one charger of a coordinator: the
     tick's belief and its word that the switch is there. A module function
     so trace stubs that bind single coordinator methods can call it."""
@@ -244,7 +247,7 @@ def active_phases_of(coord, cid, cfg=None) -> Optional[int]:
     return active_phases(cfg, believed, capable)
 
 
-def running_phases(coord, cid, cfg=None) -> int:
+def running_phases(coord: Any, cid: str, cfg=None) -> int:
     """(#1476) The phase count this charger's amps run on now: what SEM set
     or measured for a charger that changes phases, else its configured
     count (its own row, then the flat key, then 3).
@@ -351,7 +354,7 @@ def entity_bounds(state):
     return low, high
 
 
-def phase_switch_command(entity_id: str, value: str, hass):
+def phase_switch_command(entity_id: str, value: str, hass: HomeAssistant):
     """The one service call a phase switch turns into, or None.
 
     (domain, service, service_data) — the caller owns the actual call,

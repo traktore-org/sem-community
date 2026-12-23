@@ -546,7 +546,7 @@ async def async_setup_entry(
     reserve_cfg = full_config.get("battery_reserve_socs") or []
     per_battery_descriptions = []
 
-    def _reserve_desc(key):
+    def _reserve_desc(key: str):
         return NumberEntityDescription(
             key=key,
             native_min_value=0,
@@ -615,7 +615,7 @@ async def async_setup_entry(
                        for d in all_descriptions))
 
 
-def _fix_entity_ids(hass, entry, descriptions, platform):
+def _fix_entity_ids(hass: HomeAssistant, entry, descriptions, platform) -> None:
     """Fix entity_ids from pre-translation installs."""
     try:
         registry = er.async_get(hass)
@@ -653,7 +653,7 @@ class SEMNumberEntity(SEMEntity, NumberEntity):
     # Solar-ceiling (Max) entities are enabled: they are the Max handle of the
     # dual-handle range slider on the EV card (#245), and default to full
     # (100% / 100 kWh) = "charge freely from sun" until the user caps surplus.
-    DISABLED_BY_DEFAULT: set = set()
+    DISABLED_BY_DEFAULT: set[str] = set()
 
     def __init__(
         self,

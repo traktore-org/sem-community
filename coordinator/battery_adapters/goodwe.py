@@ -7,10 +7,14 @@ where supported.
 from __future__ import annotations
 
 import logging
+from typing import Any, TYPE_CHECKING
 
 from ..charger_types import BatteryIntent
 from ..power_control import async_write_power_setpoint
 from .base import BatteryControlAdapter
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -18,7 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 class GoodWeBatteryAdapter(BatteryControlAdapter):
     #: (#1427) the limit is written in watts only (no percent base)
     PERCENT_LIMIT_OK = False
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         self._discharge_control_entity = config.get(
             "battery_discharge_control_entity", "",

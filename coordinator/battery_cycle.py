@@ -12,7 +12,7 @@ Names coordinator.py no longer uses itself are imported here.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
@@ -28,8 +28,8 @@ class BatteryCycleMixin:
     """The battery half of the cycle; mixed into ``SEMCoordinator``."""
 
     def _finish_manual_battery_modes(
-        self, battery_items, soc_read: dict, count: int,
-        power_read: "dict | None" = None, site=None,
+        self, battery_items, soc_read: dict[str, Any], count: int,
+        power_read: 'dict[str, Any] | None' = None, site=None,
     ) -> None:
         """(#1131) Put a battery back on Auto when its manual job is done.
 
@@ -107,10 +107,10 @@ class BatteryCycleMixin:
         _ov_now = _c.dt_util.now()
         _ovs = getattr(self, "_plan_overrides", None)
         _ovs = _ovs if isinstance(_ovs, dict) else {}
-        new_stalls: dict = {}
-        new_sales: dict = {}
-        stalled_ids: set = set()
-        done: list = []
+        new_stalls: dict[str, Any] = {}
+        new_sales: dict[str, Any] = {}
+        stalled_ids: set[str] = set()
+        done: list[Any] = []
 
         def _asked(adapter, attr):
             # What actuate_battery last SENT this battery (0 when it sent a
@@ -774,7 +774,7 @@ class BatteryCycleMixin:
         # (#1178) Every battery decides before any command goes out: two
         # batteries on one discharge limit entity need ONE writer, and the
         # rule needs both decisions (battery_shared_limit).
-        _cycle_rows: list = []
+        _cycle_rows: list[Any] = []
         # (#1362) every pack's own power, for the hold check: one select
         # holds them all, so one pack's discharge counts only up to their sum
         _packs_w = tuple(
@@ -1000,7 +1000,7 @@ class BatteryCycleMixin:
         # (#1178) One writer per shared discharge limit entity.
         _degraded = bool(getattr(power, "inputs_degraded", False))
 
-        async def _send(decision, adapter):
+        async def _send(decision, adapter) -> None:
             await actuate_battery(
                 decision, adapter,
                 observer=self._observer_mode,
@@ -1013,7 +1013,7 @@ class BatteryCycleMixin:
 
         if getattr(self, "_battery_reload_pending", False) is True:
             return          # (#1195) see above: an adapter may await
-        _sale_writers: dict = {}
+        _sale_writers: dict[str, Any] = {}
         _writers = await actuate_batteries(
             _cycle_rows, _send, observer=self._observer_mode,
             inputs_degraded=_degraded, sale_writers=_sale_writers,

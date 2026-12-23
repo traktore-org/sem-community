@@ -57,14 +57,14 @@ PERMISSION_FALLBACK: Dict[str, bool] = {
 LEGACY_ARBITRAGE_MODE = "allow_arbitrage"
 
 
-def _perm(permissions: Optional[dict], key: str):
+def _perm(permissions: Optional[dict[str, Any]], key: str):
     """The user's explicit choice, or ``None`` when they have not made one."""
     if not isinstance(permissions, dict) or permissions.get(key) is None:
         return PERMISSION_UNSET
     return bool(permissions[key])
 
 
-def may_export(mode, permissions: Optional[dict], global_enabled: bool) -> bool:
+def may_export(mode, permissions: Optional[dict[str, Any]], global_enabled: bool) -> bool:
     """May this battery sell to the grid this cycle?
 
     An explicit permission decides. When UNSET, the legacy rule for the mode
@@ -93,7 +93,7 @@ def may_export(mode, permissions: Optional[dict], global_enabled: bool) -> bool:
     return PERMISSION_FALLBACK["may_export"]
 
 
-def may_assist_ev(mode, permissions: Optional[dict]) -> bool:
+def may_assist_ev(mode, permissions: Optional[dict[str, Any]]) -> bool:
     """May this battery be spent on the car?
 
     Not gated by the arbitrage kill switch — that switch is about selling to
@@ -108,7 +108,7 @@ def may_assist_ev(mode, permissions: Optional[dict]) -> bool:
     return PERMISSION_FALLBACK["may_assist_ev"]
 
 
-def migrate_mode(mode) -> tuple:
+def migrate_mode(mode) -> tuple[Any, ...]:
     """Split a legacy mode value into ``(mode, permission_overrides)``.
 
     ``allow_arbitrage`` was a permission all along, so it becomes
@@ -127,7 +127,7 @@ def migrate_mode(mode) -> tuple:
     return m, {}
 
 
-def effective_permissions(mode, stored: Optional[dict]) -> Dict[str, Any]:
+def effective_permissions(mode, stored: Optional[dict[str, Any]]) -> Dict[str, Any]:
     """The permission map in force: the user's explicit choices, plus anything
     a legacy mode implies that they have not overridden.
 

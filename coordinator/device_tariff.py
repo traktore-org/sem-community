@@ -188,14 +188,14 @@ class DeviceCycle:
     #: (``device_id`` = ``meter:<entity>``), booked through the same path as
     #: one device's own meter (#1228 hold, #1230 spread); ``members`` = each
     #: device's id and draw now (W), what its booked kWh are split by.
-    members: tuple = ()
+    members: tuple[Any, ...] = ()
     #: (#1449) ``(device id, charger id)`` of each device here that is a
     #: charger: its use came from its own slice of the EV flows, not from
     #: the house's (``use_sources``).
-    chargers: tuple = ()
+    chargers: tuple[Any, ...] = ()
 
 
-def _charger_pairs(device: Any) -> tuple:
+def _charger_pairs(device: Any) -> tuple[Any, ...]:
     """(#1449) ``((device id, charger id),)`` when the device is a charger."""
     cid = getattr(device, "charger_id", "")
     if not isinstance(cid, str) or not cid:
@@ -298,7 +298,7 @@ class DeviceTariffs:
         #: The house import rate, the noise floor of a device curve's
         #: classifier (see ``DynamicTariffProvider.fallback_price``).
         self.house_rate: Optional[float] = None
-        self._providers: Dict[str, tuple] = {}
+        self._providers: Dict[str, tuple[Any, ...]] = {}
 
     # ── price and level ───────────────────────────────────────────────
 
@@ -390,7 +390,7 @@ class DeviceTariffs:
         return PlanTariff(provider, tariff_of(device).rate)
 
     def cycle(self, devices: Iterable[Any], store: Dict[str, Any],
-              now: datetime) -> list:
+              now: datetime) -> list[Any]:
         """(#812) This cycle's own-tariff devices for the import booking.
 
         (#1417) A meter named by more than one device (the heat pump and the
@@ -420,8 +420,8 @@ class DeviceTariffs:
                 chargers=_charger_pairs(device)))
         return out
 
-    def _shared_cycle(self, meter: str, group: list, store: Dict[str, Any],
-                      now: datetime) -> list:
+    def _shared_cycle(self, meter: str, group: list[Any], store: Dict[str, Any],
+                      now: datetime) -> list[Any]:
         """(#1417) A meter several devices share, as ONE own-meter entry.
 
         The meter is read once (its baseline under ``meter:<entity>``) and
@@ -445,7 +445,7 @@ class DeviceTariffs:
             baseline=baseline, members=members,
             chargers=tuple(p for d in group for p in _charger_pairs(d)))]
 
-    def group_price(self, group: list) -> Optional[float]:
+    def group_price(self, group: list[Any]) -> Optional[float]:
         """(#1417) A shared meter's one price: its first device's."""
         return self.price_now(group[0]) if group else None
 
@@ -467,15 +467,15 @@ class DeviceTariffs:
         return self.price_now(device)
 
     @staticmethod
-    def mixed_prices(group: list) -> bool:
+    def mixed_prices(group: list[Any]) -> bool:
         """(#1417) Do the devices that name one meter carry different
         tariffs? One meter has one price: the first device's is used."""
         return len({(tariff_of(d).rate, tariff_of(d).entity) for d in group}) > 1
 
-    def shared_groups(self, devices: Iterable[Any]) -> Dict[str, list]:
+    def shared_groups(self, devices: Iterable[Any]) -> Dict[str, list[Any]]:
         """(#1417) meter entity → the configured devices that name it, for
         every meter named more than once (in device order)."""
-        by_meter: Dict[str, list] = {}
+        by_meter: Dict[str, list[Any]] = {}
         for device in devices:
             t = tariff_of(device)
             if t.configured and t.meter:

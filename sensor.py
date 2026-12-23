@@ -345,7 +345,7 @@ def _plan_ends_at(slots: Any) -> Optional[str]:
     return best_text
 
 
-def _zoned_span(row: Any) -> Optional[tuple]:
+def _zoned_span(row: Any) -> Optional[tuple[Any, ...]]:
     """(#1408) A slot row's ``(start, end)`` as zoned times; None when it
     has no readable, zoned span."""
     if not isinstance(row, dict):
@@ -2020,7 +2020,7 @@ async def _apply_labels_to_sensors(hass: HomeAssistant, sensors) -> None:
 def _fix_entity_ids(
     hass: HomeAssistant,
     entry: ConfigEntry,
-    descriptions: list,
+    descriptions: list[Any],
     platform: str,
 ) -> None:
     """Fix entity_ids from pre-translation installs.
@@ -2061,7 +2061,7 @@ def _fix_entity_ids(
         _LOGGER.debug("Entity ID fix skipped: %s", e)
 
 
-def _device_tariff_descriptions(hass, coordinator) -> list:
+def _device_tariff_descriptions(hass: HomeAssistant, coordinator: Any) -> list[Any]:
     """(#812) One daily cost sensor per device that has its own tariff."""
     from .coordinator.device_tariff import tariff_of
     controller = getattr(coordinator, "_surplus_controller", None)
@@ -2492,7 +2492,7 @@ async def async_setup_entry(
     await _apply_labels_to_sensors(hass, sensors)
 
 
-def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
+def _decision_attributes(coordinator: Any, key: str) -> Dict[str, Any]:
     """(#1084) ``last_decision`` / ``strategy`` attributes for ``key``.
 
     ``charging_state`` carries the per-charger maps (there is no per-charger
@@ -2538,7 +2538,7 @@ def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
 _HELD_TEXT_KEY = re.compile(r"battery(_b\d+)?_status|grid_status")
 
 
-async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
+async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit) -> bool:
     """(#1487) The price sensors had no unit; their stored history holds the
     same numbers. Name the new unit on that history once, so HA keeps its
     statistics instead of pausing them until someone clicks a repair (the
@@ -2688,7 +2688,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     # (review) NOT here: ``grid_status``, ``loads_currently_shed`` and
     # ``tariff_next_cheap_start`` — what SEM alone knows, and a home's own
     # automation may act on them (the same reason they are not removed).
-    DISABLED_BY_DEFAULT: frozenset = frozenset({
+    DISABLED_BY_DEFAULT: frozenset[str] = frozenset({
         "diag_observer_mode", "energy_tip_category", "ev_taper_trend",
         "export_guard_state", "grid_active_power",
         "predicted_surplus_window",
@@ -2793,7 +2793,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
 
             unit = self.native_unit_of_measurement
 
-            async def _label(hass) -> None:
+            async def _label(hass: HomeAssistant) -> None:
                 await _label_unitless_statistics(hass, self.entity_id, unit)
 
             self.async_on_remove(async_at_started(self.hass, _label))

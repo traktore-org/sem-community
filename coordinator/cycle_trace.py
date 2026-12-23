@@ -64,7 +64,7 @@ def ev_layer_match(commanded_amps, observed_w, phases, voltage, connected,
     return observed_w > commanded_amps * phases * voltage * threshold
 
 
-def commanded_per_charger(devices) -> dict:
+def commanded_per_charger(devices) -> dict[str, Any]:
     """(#961) What SEM actually asked each charger for, in amps.
 
     Reads each device's own ``_current_setpoint`` — the same authoritative
@@ -78,7 +78,7 @@ def commanded_per_charger(devices) -> dict:
     ``_trace_ev`` reaches for through ``self`` silently took the whole trace
     record down in two test files when it was added that way.
     """
-    out: dict = {}
+    out: dict[str, Any] = {}
     for cid, dev in (devices or {}).items():
         try:
             out[str(cid)] = int(float(getattr(dev, "_current_setpoint", 0) or 0))
@@ -89,7 +89,7 @@ def commanded_per_charger(devices) -> dict:
 
 def ev_match_per_charger(devices, per_charger_w, connected,
                          default_phases: int = 3, default_voltage: int = 230,
-                         phases_for=None) -> dict:
+                         phases_for=None) -> dict[str, Any]:
     """(#961) Per-charger "is it actually drawing?", each against its OWN
     phases, voltage and measured draw.
 
@@ -109,7 +109,7 @@ def ev_match_per_charger(devices, per_charger_w, connected,
     """
     if not devices or not per_charger_w:
         return {}
-    out: dict = {}
+    out: dict[str, Any] = {}
     for cid, dev in devices.items():
         key = str(cid)
         if cid not in per_charger_w and key not in per_charger_w:
@@ -317,7 +317,7 @@ class TraceCollector:
         self._streak: Dict[str, int] = {}
         # #590 — mismatch keys whose SOURCE already debounced (pre_debounced
         # cross-checks): health() alarms these at streak ≥1, not ≥threshold.
-        self._pre_debounced: set = set()
+        self._pre_debounced: set[str] = set()
 
     def begin(self, wall_iso: str = "") -> CycleTrace:
         """Open a fresh trace for this cycle. Returns it for capture writes."""

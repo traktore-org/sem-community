@@ -291,7 +291,7 @@ class UnifiedDeviceRegistry:
         surplus_controller,
         load_manager,
         discovery: LoadDeviceDiscovery,
-    ):
+    ) -> None:
         self.hass = hass
         self._surplus_controller = surplus_controller
         self._load_manager = load_manager
@@ -305,13 +305,13 @@ class UnifiedDeviceRegistry:
         # (#1119) ids whose mode the USER picked. The #805 freeze writes
         # "peak_only" into the same map for every known id, so a stored
         # peak_only alone does not say the user chose it.
-        self._user_control_modes: set = set()
+        self._user_control_modes: set[str] = set()
         # (#122/#576) device_id → [parent_id] "Requires" link. Persisted HERE so
         # a device rebuild (drag → async_refresh_devices, the 35s re-discovery,
         # config change, restart) re-applies it — pre-fix it lived only on the
         # transient live device and got wiped on every re-sync ("separated all
         # the time").
-        self._dependency_overrides: Dict[str, list] = {}
+        self._dependency_overrides: Dict[str, list[Any]] = {}
         # (#650) device_id → user's "critical" / "controllable" toggles from the
         # priority card. Persisted HERE, exactly like the dependency and
         # priority overrides above, because ``_sync_to_load_manager``
@@ -326,7 +326,7 @@ class UnifiedDeviceRegistry:
         self._critical_overrides: Dict[str, bool] = {}
         # (#896) ids "never switch off" by the host/network guard alone (no
         # explicit user flag): the guard's default, which the user may lift
-        self._host_guarded: set = set()
+        self._host_guarded: set[str] = set()
         self._controllable_overrides: Dict[str, bool] = {}
         # (#650) the legacy adoption must run EXACTLY ONCE. On any later refresh
         # the LoadManagement dict is the registry's OWN last sync, so re-reading
@@ -345,7 +345,7 @@ class UnifiedDeviceRegistry:
         # rule — the highest single reading, so a motor or compressor start
         # could be it. Each is checked once more against the level its
         # sensor HELD in the recorder's history. Persisted until settled.
-        self._ratings_to_recheck: set = set()
+        self._ratings_to_recheck: set[str] = set()
         # (#1067) device_id → the saved rating ``_initial_rated_power`` built
         # it with. Only a device built from the saved number may be moved
         # DOWN by its re-check; a rating a device was given (a heat pump's
@@ -353,7 +353,7 @@ class UnifiedDeviceRegistry:
         self._built_from_store: Dict[str, float] = {}
         # device_ids we've already tried to seed from history this session — so
         # a device with no history yet isn't re-queried on every 35 s refresh.
-        self._rating_seed_attempted: set = set()
+        self._rating_seed_attempted: set[str] = set()
         # (#967) The history seed reads the recorder, and the recorder is slow
         # on a long window. Setup does not wait for it: Home Assistant cancels
         # a setup that overruns its start-up budget, and the whole integration
@@ -405,7 +405,7 @@ class UnifiedDeviceRegistry:
         """Return current device list."""
         return self._devices
 
-    async def _restore_from_copy(self, data: dict) -> tuple:
+    async def _restore_from_copy(self, data: dict[str, Any]) -> tuple[Any, ...]:
         """(#1253) A device file with no hands-off latch was rewritten by an
         older build, which keeps only the keys it knows. Put the two it
         dropped back from the copy; a mode the older build changed or
@@ -631,7 +631,7 @@ class UnifiedDeviceRegistry:
         self._register_service_devices()
 
         # Schedule delayed re-discovery after entities are fully loaded
-        async def _delayed_rediscovery():
+        async def _delayed_rediscovery() -> None:
             await self._rediscovery_wait()
             _LOGGER.info("Running delayed device re-discovery...")
             await self.async_refresh_devices()
@@ -1629,7 +1629,7 @@ class UnifiedDeviceRegistry:
             return "peak_only"
         return mode
 
-    def _critical_for(self, device_id: str, name: str, *entities) -> tuple:
+    def _critical_for(self, device_id: str, name: str, *entities) -> tuple[Any, ...]:
         """(#896) ``(is_critical, host_guard)``: the user's flag when they
         set one (either way), else the host/network guard's default."""
         ents = [e for e in entities if e]
@@ -1691,7 +1691,7 @@ class UnifiedDeviceRegistry:
             for spec in self._service_registrations.values()
             if spec.get("entity_id")
         }
-        written: set = set()
+        written: set[str] = set()
         # (#1409) The heat pump / hot water twin is folded here too. The
         # surplus sync no longer registers it, so its row here would read
         # "not surplus-managed" and the shedder would take it as its own:
@@ -2408,7 +2408,7 @@ class UnifiedDeviceRegistry:
         except Exception as e:  # noqa: BLE001 — never break the cycle handover
             _LOGGER.debug("#748 charger-roster resync skipped: %s", e)
 
-    def _drop_charger_duplicate_surplus_devices(self, charger_entities: set) -> None:
+    def _drop_charger_duplicate_surplus_devices(self, charger_entities: set[str]) -> None:
         """(#748 seam) Unregister any ALREADY-registered surplus device that the
         current charger roster now identifies as the charger itself.
 
@@ -2448,7 +2448,7 @@ class UnifiedDeviceRegistry:
         "service_entity",
     )
 
-    def _is_charger_duplicate(self, device, charger_entities: set) -> bool:
+    def _is_charger_duplicate(self, device, charger_entities: set[str]) -> bool:
         """(#700/#748) Is this discovered row the same physical thing as a
         configured charger?
 
@@ -2476,7 +2476,7 @@ class UnifiedDeviceRegistry:
             or self._same_registry_device_as_charger(device.energy_sensor)
         )
 
-    def _configured_charger_entities(self) -> set:
+    def _configured_charger_entities(self) -> set[str]:
         """(#576/#700/#748) EVERY HA entity a configured charger declares —
         power sensor, start/stop switch, current-limit number, status sensor,
         charge-mode select and control/service entities. A charger is
@@ -2490,7 +2490,7 @@ class UnifiedDeviceRegistry:
         rows (``_charger_priority_rows``, #748) — a legacy row that carries
         only ``power_entity`` degrades to the old power-only behaviour, never
         an error."""
-        entities: set = set()
+        entities: set[str] = set()
         for c in self._ev_charger_rows:
             for key in self._CHARGER_ENTITY_KEYS:
                 ent = c.get(key)
@@ -2498,7 +2498,7 @@ class UnifiedDeviceRegistry:
                     entities.add(ent)
         return entities
 
-    def _same_registry_device_as_charger(self, entity_id) -> bool:
+    def _same_registry_device_as_charger(self, entity_id: str) -> bool:
         """(#700) Does ``entity_id`` live on the same HA registry device as a
         configured charger's power entity? The identity test behind the ED
         duplicate-row suppression — an ED row pointing at the charger's own
@@ -2527,7 +2527,7 @@ class UnifiedDeviceRegistry:
             return False
         return False
 
-    def _direct_registration_entities(self) -> set:
+    def _direct_registration_entities(self) -> set[str]:
         """(#615) Entities OWNED by a directly-registered surplus device
         (heat pump / hot water / climate — registered straight into the
         controller, not via the ED list). These are authoritative rows,
@@ -2544,7 +2544,7 @@ class UnifiedDeviceRegistry:
         row referencing any of them is suppressed in favour of the
         authoritative control-id row.
         """
-        reserved: set = set()
+        reserved: set[str] = set()
         for dev in self._direct_registrations():
             # (#1409) the climate entity and SG-Ready contacts too: a row
             # controlling one of them is the pump
@@ -2576,7 +2576,7 @@ class UnifiedDeviceRegistry:
     # beside it, never a relay that also switches something else.
     _APPLIANCE_DOMAINS = ("climate", "water_heater")
 
-    def _direct_appliance_devices(self) -> set:
+    def _direct_appliance_devices(self) -> set[str]:
         """(#1409) The HA registry devices that ARE a directly registered
         appliance: the device holding its climate / water_heater entity.
 
@@ -2609,7 +2609,7 @@ class UnifiedDeviceRegistry:
                     ents.add(ent)
         if not ents:
             return set()
-        out: set = set()
+        out: set[str] = set()
         try:
             from homeassistant.helpers import device_registry as dr
             from homeassistant.helpers import entity_registry as er
@@ -2632,8 +2632,8 @@ class UnifiedDeviceRegistry:
             return set()
         return out
 
-    def _is_direct_twin(self, device, direct_entities: set,
-                        appliance_devices: set) -> bool:
+    def _is_direct_twin(self, device, direct_entities: set[str],
+                        appliance_devices: set[str]) -> bool:
         """(#615/#1409) Is this ED row the same appliance as a directly
         registered heat pump / hot water / climate device?
 
@@ -3165,8 +3165,8 @@ class UnifiedDeviceRegistry:
             return  # LM not up yet — try again on the next refresh
         self._legacy_flags_adopted = True
         crit = ctrl = 0
-        _crit_ids: list = []
-        _ctrl_ids: list = []
+        _crit_ids: list[Any] = []
+        _ctrl_ids: list[Any] = []
         for did, info in lm._devices.items():
             if not did.startswith("energy_dashboard_") or not isinstance(info, dict):
                 continue
@@ -3386,7 +3386,7 @@ class UnifiedDeviceRegistry:
         await self._save_storage()
         _LOGGER.info("Device dependency set: %s requires %s", device_id, deps or "nothing")
 
-    def _effective_parents(self, node: str) -> list:
+    def _effective_parents(self, node: str) -> list[Any]:
         """Every device ``node`` currently requires, across BOTH stores (#662).
 
         A "requires" edge can be written from two places that persist
@@ -3404,14 +3404,14 @@ class UnifiedDeviceRegistry:
         mirrors an edge into both stores for service-registered devices, so
         the same parent legitimately appears twice.
         """
-        parents: list = []
+        parents: list[Any] = []
         for store in (
             self._dependency_overrides.get(node),
             (self._service_registrations.get(node) or {}).get("depends_on"),
         ):
             if isinstance(store, (list, tuple)):
                 parents.extend(str(d) for d in store)
-        seen: set = set()
+        seen: set[str] = set()
         return [p for p in parents if not (p in seen or seen.add(p))]
 
     def _dependency_would_cycle(self, device_id: str, new_parent: str) -> bool:
@@ -3476,9 +3476,9 @@ class UnifiedDeviceRegistry:
             for did, reg in (self._service_registrations or {}).items()
             if isinstance(reg, dict) and reg.get("depends_on")
         }
-        cleaned_ovr: Dict[str, list] = {}
-        cleaned_svc: Dict[str, list] = {}
-        dropped: list = []
+        cleaned_ovr: Dict[str, list[Any]] = {}
+        cleaned_svc: Dict[str, list[Any]] = {}
+        dropped: list[Any] = []
 
         def _edges(store, tag):
             for node in sorted(store):
@@ -3683,7 +3683,7 @@ class UnifiedDeviceRegistry:
                 dirty = True
         return dirty
 
-    def _capture_accrued_runtimes(self) -> "Dict[str, tuple]":
+    def _capture_accrued_runtimes(self) -> 'Dict[str, tuple[Any, ...]]':
         """(#586) Snapshot each live device's accrued daily runtime + meter day
         BEFORE ``_sync_to_surplus_controller`` rebuilds the auto-discovered
         devices (which resets ``_daily_runtime_accumulated_sec`` to 0.0).
@@ -3691,7 +3691,7 @@ class UnifiedDeviceRegistry:
         Only records devices that have actually accrued something for a known
         meter day — a fresh device (0.0) has nothing worth preserving. Paired
         with :meth:`_restore_accrued_runtimes`."""
-        snapshot: Dict[str, tuple] = {}
+        snapshot: Dict[str, tuple[Any, ...]] = {}
         for did, dev in getattr(self._surplus_controller, "_devices", {}).items():
             meter_day = getattr(dev, "_daily_runtime_meter_day", None)
             accrued = float(getattr(dev, "_daily_runtime_accumulated_sec", 0.0) or 0.0)
@@ -3699,7 +3699,7 @@ class UnifiedDeviceRegistry:
                 snapshot[did] = (accrued, meter_day)
         return snapshot
 
-    def _restore_accrued_runtimes(self, snapshot: "Dict[str, tuple]") -> None:
+    def _restore_accrued_runtimes(self, snapshot: 'Dict[str, tuple[Any, ...]]') -> None:
         """(#586) Re-apply a pre-rebuild runtime snapshot onto the rebuilt
         devices. A freshly rebuilt auto-discovered device starts at 0.0; this
         refills it so its DAGDOEL progress survives the rebuild.

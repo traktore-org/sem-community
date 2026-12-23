@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
@@ -409,7 +410,7 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
         else:
             self._value = list(description.options or [])[0] if description.options else ""
 
-    def _charger_cfg(self) -> dict:
+    def _charger_cfg(self) -> dict[str, Any]:
         for c in self.coordinator.config.get("ev_chargers", []):
             if c.get("id") == self._charger_id:
                 return c

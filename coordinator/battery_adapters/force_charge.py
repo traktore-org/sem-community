@@ -15,6 +15,7 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 
@@ -118,7 +119,7 @@ class BatteryChargeAdapter(ABC):
     #: (#1281) the record, read whole, does not name this battery
     not_started_by_sem: bool = False
 
-    def __init__(self, hass: HomeAssistant, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         self.hass = hass
         self.config = config
         self._active = False
@@ -1052,7 +1053,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
     _permit_noes: int = 0
     _sel_seen: bool = False
     _sel_spent: "str | None" = None
-    _sel_stop_miss: tuple = (0, ())
+    _sel_stop_miss: tuple[Any, ...] = (0, ())
     #: (#1377) a cloud read can lag a write by minutes (``AWAY_FOR_S``,
     #: ``SHOW_WITHIN_S``): when SEM last wrote the option, since when the
     #: select (and the permit) read their old value after showing SEM's, and
@@ -1224,7 +1225,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         wait.owner = self._battery()        # the pack whose try set it
         return wait
 
-    def _start_parts(self) -> tuple:
+    def _start_parts(self) -> tuple[Any, ...]:
         """(#1516) The entities a select charge writes: the select, the
         permit, the charge target ("" when not set up)."""
         return ((select_setup(self.config) or ("", ""))[0],
@@ -2069,7 +2070,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         return None
 
     async def _put_select_back(self, entity: str, option: str, prior: str,
-                               options: list) -> "ChargeStatus | None":
+                               options: list[Any]) -> "ChargeStatus | None":
         """The write of ``prior``. None: it went out. A status: it did not;
         a ``prior`` the select no longer lists is counted, and the third
         failed cycle on one list files a Repair (#1346)."""

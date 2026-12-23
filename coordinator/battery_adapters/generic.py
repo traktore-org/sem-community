@@ -11,7 +11,7 @@ serves NORMAL / LIMIT_DISCHARGE (the reactive protection only).
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import (
@@ -23,6 +23,9 @@ from .charge_select import select_setup
 from .hold_select import SETTLING, SelectHold, hold_setup
 from ...utils.answered_call import async_call_answered
 from ...utils.select_option import listed_option
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,7 +65,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
     _strategy_self_consume = _StrategyOption()
     _strategy_off = _StrategyOption()
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         self._discharge_control_entity = config.get(
             "battery_discharge_control_entity", "",
@@ -349,7 +352,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         cur = self._read_strategy()
         return cur is not None and cur in self._inert_strategy_values()
 
-    def _inert_strategy_values(self) -> set:
+    def _inert_strategy_values(self) -> set[str]:
         """The modes SEM KNOWS ignore the power setpoint: the self-consumption,
         idle and off values it sets itself on release. Never the active value,
         however the user has configured these."""
@@ -536,7 +539,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
         """(#955) The number write that WOULD happen — see the base class."""
         ent = str(self._config.get("export_limit_entity", "") or "")
         if not ent:

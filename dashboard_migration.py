@@ -97,7 +97,7 @@ def _view_generated(view: Any, titles: frozenset[str]) -> bool:
     return isinstance(cards, list) and all(_card_generated(c) for c in cards)
 
 
-def classify(config: dict | None, titles: frozenset[str] | None = None) -> str:
+def classify(config: dict[str, Any] | None, titles: frozenset[str] | None = None) -> str:
     """``classic`` (generated, unedited), ``next`` (already the SEM dashboard)
     or ``edited``. ``titles`` = the view titles the generator can write
     (English plus its translations); default English only."""
@@ -125,7 +125,7 @@ def _translated_titles() -> frozenset[str]:
     return frozenset(t for lang in table.values() for k in keys if (t := lang.get(k)))
 
 
-def _live_dashboards(hass: HomeAssistant) -> dict:
+def _live_dashboards(hass: HomeAssistant) -> dict[str, Any]:
     ll_data = hass.data.get("lovelace")
     dashboards = getattr(ll_data, "dashboards", None)
     if dashboards is None and isinstance(ll_data, dict):

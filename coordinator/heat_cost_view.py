@@ -24,7 +24,7 @@ def _num(value: Any, digits: int) -> Optional[float]:
     return round(float(value), digits) if value == value else None
 
 
-def _cop_of(cop_at: Optional[Callable], start) -> Optional[float]:
+def _cop_of(cop_at: Optional[Callable[..., Any]], start) -> Optional[float]:
     if cop_at is None:
         return None
     try:
@@ -57,8 +57,8 @@ def _cheap_for(tariff: Any, slot: Any) -> bool:
         return False
 
 
-def device_rows(slots: List[Any], cop_at: Optional[Callable],
-                chosen: Dict[Any, str], tariff: Any = None) -> List[list]:
+def device_rows(slots: List[Any], cop_at: Optional[Callable[..., Any]],
+                chosen: Dict[Any, str], tariff: Any = None) -> List[list[Any]]:
     """``[[start, price, cop, heat_price, cheap, reason], ...]`` in time
     order: every chosen slot, then the cheapest heat among the rest, capped.
     (#1081) ``tariff``: the device's own tariff (the demand's), so a row shows
@@ -85,9 +85,9 @@ def device_rows(slots: List[Any], cop_at: Optional[Callable],
 
 
 def build_heat_cost(slots: List[Any], entries: Iterable[Dict[str, Any]]
-                    ) -> Dict[str, List[list]]:
+                    ) -> Dict[str, List[list[Any]]]:
     """``{device_id: rows}`` for the entries given; ``{}`` when none."""
-    out: Dict[str, List[list]] = {}
+    out: Dict[str, List[list[Any]]] = {}
     for e in entries:
         rows = device_rows(slots, e.get("cop_at"), e.get("chosen") or {},
                            e.get("tariff"))

@@ -29,7 +29,7 @@ nor the verdict exists.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List, Optional, Any
 
 from .battery_charge_scheduler import SchedulerDecision, SchedulerState
 from ..tariff.value_layer import export_not_worth
@@ -50,7 +50,7 @@ def forecast_sell_blocks(
     spendable_kwh: float,
     max_discharge_w: float,
     selling: bool = False,
-) -> List[dict]:
+) -> List[dict[str, Any]]:
     """The plan's WHEN: one JIT block ``[night_start − duration, night_start)``.
 
     Returns ``[]`` whenever there is nothing to say — no budget, no night

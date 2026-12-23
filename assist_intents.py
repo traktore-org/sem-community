@@ -44,7 +44,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -555,7 +555,7 @@ def _wall_exists(at: datetime) -> bool:
     return back.timetuple()[:5] == at.timetuple()[:5]
 
 
-def _which_charger_or_say(response, coordinator, name) -> Optional[str]:
+def _which_charger_or_say(response, coordinator: Any, name) -> Optional[str]:
     charger_id = _first_charger_id(coordinator, name, write=True)
     if charger_id is None:
         response.async_set_speech(

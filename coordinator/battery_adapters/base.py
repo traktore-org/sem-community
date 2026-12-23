@@ -21,11 +21,14 @@ from __future__ import annotations
 import copy
 import logging
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import entity_max_watts
 from ...utils.select_option import listed_option
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,7 +42,7 @@ def export_recipe_well_formed(recipe) -> bool:
             and isinstance(recipe.get("data", {}), dict))
 
 
-def another_holds_export_cut(adapters, battery_id) -> bool:
+def another_holds_export_cut(adapters, battery_id: str) -> bool:
     """(#1498) Does an adapter other than ``battery_id``'s hold SEM's cut?
 
     One cut is made through one adapter. A saved put-back offered while
@@ -107,7 +110,7 @@ def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
     return None
 
 
-async def async_release_batteries_on_unload(coordinator) -> dict:
+async def async_release_batteries_on_unload(coordinator: Any) -> dict[str, Any]:
     """(#936 — rule, 08.09.2026: *"on uninstall SEM should go to observation
     mode on and then uninstall"*.) Flip the coordinator to observer mode
     FIRST, so no cycle still in flight commands anything, then hand back only
@@ -121,7 +124,7 @@ async def async_release_batteries_on_unload(coordinator) -> dict:
         coordinator._observer_mode = True
     except Exception:  # noqa: BLE001 — a read-only stand-in in tests
         pass
-    outcome: dict = {}
+    outcome: dict[str, Any] = {}
     adapters = getattr(coordinator, "_battery_adapters", {}) or {}
     hass = getattr(coordinator, "hass", None)
     if adapters and hass is not None and not was_observer:
@@ -212,7 +215,7 @@ class BatteryControlAdapter(ABC):
     FORCE_DISCHARGE_RETRY_S: float = 600.0
 
     @classmethod
-    def expected_operating_modes(cls):
+    def expected_operating_modes(cls) -> None:
         """(#845) The inverter operating-policy states SEM's model assumes,
         or ``None`` when this brand has no known expectation (the watch then
         publishes the mode and never judges it). Observe-only: nothing in
@@ -267,7 +270,7 @@ class BatteryControlAdapter(ABC):
     _limit_writer: "Optional[str]" = None
     #: (#1178) The ``(watts, force)`` of the limit write held back this
     #: cycle — sent after all if the writer's sale did not go out.
-    _limit_withheld: "Optional[tuple]" = None
+    _limit_withheld: 'Optional[tuple[Any, ...]]' = None
     #: (#1178) This cycle's command sent a stop that the device must not
     #: get a write right after (Huawei's one write per cycle). Reset by the
     #: pipeline each cycle.
@@ -580,7 +583,7 @@ class BatteryControlAdapter(ABC):
 
     _max_discharge_w = _OwnCeiling()
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         self._hass = hass
         self._config = config
         self._last_intent: "Optional[BatteryIntent]" = None
@@ -887,7 +890,7 @@ class BatteryControlAdapter(ABC):
         except Exception:  # noqa: BLE001 — a store never costs the cut
             _LOGGER.debug("export cut not saved before it was sent", exc_info=True)
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> None:
         """(#955) How to undo THIS adapter's export cut without the adapter —
         ``{"domain","service","data"}`` — persisted so a restart can adopt the
         cut and a removal can replay the release. None = nothing to undo."""
@@ -958,7 +961,7 @@ class BatteryControlAdapter(ABC):
         """
         return self._last_export_intent is ExportIntent.LIMIT
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
         """(#955) What the export verb WOULD send this cycle, without sending.
 
         The export axis's half of #855: an observer rig is judged on what

@@ -36,7 +36,7 @@ from . import charger_owner as _SRC  # (#1462) precedence names live in the owne
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import replace
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
 
 from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
@@ -486,7 +486,7 @@ def amps_from_watts(watts: float, phases: int, voltage: int, table=None) -> int:
     return amps_that_fit(table, watts, float(denom), max_amps=_LADDER_TOP)
 
 
-def effective_min_amps(cfg: dict, fallback: int = 6) -> int:
+def effective_min_amps(cfg: dict[str, Any], fallback: int = 6) -> int:
     """Effective per-charger minimum current.
 
     Combines two SEM-side floors via three-way max (ADR 0010 pattern 3,

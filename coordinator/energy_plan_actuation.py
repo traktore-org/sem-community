@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Any
 
 from .energy_planner import FIT_EPS
 
@@ -103,7 +103,7 @@ def _parse_dt(value) -> Optional[datetime]:
         return None
 
 
-def plan_blocks(allocations) -> list:
+def plan_blocks(allocations) -> list[Any]:
     """The stamped ``blocks`` rows, in the ONE shape ``plan_gate`` reads.
 
     ``power_w`` keeps its precision: the gate rebuilds deliverable kWh from
@@ -133,7 +133,7 @@ def plan_blocks(allocations) -> list:
 PARTIAL_RUNS = frozenset({"battery"})
 
 
-def plan_gate(plan: Optional[dict], demand_id: str, now: datetime) -> PlanGate:
+def plan_gate(plan: Optional[dict[str, Any]], demand_id: str, now: datetime) -> PlanGate:
     """Evaluate the trust rule for one demand id against the stamped plan.
 
     Returns :data:`UNCOVERED` on ANY doubt — a missing/malformed plan, a
@@ -241,7 +241,7 @@ def plan_gate(plan: Optional[dict], demand_id: str, now: datetime) -> PlanGate:
         return PlanGate(reason="unreadable plan")
 
 
-def coverage_transition(seen: dict, demand_id: str,
+def coverage_transition(seen: dict[str, Any], demand_id: str,
                         gate: PlanGate) -> Optional[str]:
     """The once-per-change log guard for the gate's verdict.
 
@@ -551,7 +551,7 @@ def merge_load_gates(load_gate: PlanGate, comfort_gate: PlanGate,
                        reason=holds[0].reason)
 
 
-def _now_in_plan_span(plan: dict, computed: datetime, now: datetime) -> bool:
+def _now_in_plan_span(plan: dict[str, Any], computed: datetime, now: datetime) -> bool:
     """(#1272) ``now`` is inside the hours the plan was built for.
 
     The same span rule as :func:`plan_gate`: the plan's authority runs from

@@ -92,7 +92,7 @@ def _name(level: Any) -> str:
 MIN_HORIZON_POINTS: int = 4
 
 
-def _horizon(provider: Any) -> Optional[tuple]:
+def _horizon(provider: Any) -> Optional[tuple[Any, ...]]:
     """``(low, high, mean)`` over the horizon the LEVEL was judged against.
 
     (#994, second review) This used ``today_min_price``/``today_max_price``

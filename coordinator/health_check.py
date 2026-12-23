@@ -25,7 +25,7 @@ nothing. What is NOT by construction is a cross-producer invariant — e.g. the
 per-string sensors versus the inverter total — and that's what remains here.
 """
 import logging
-from typing import Iterable, Mapping, Optional
+from typing import Iterable, Mapping, Optional, Any
 
 from .types import (
     CostData, EnergyFlows, EnergyTotals, PowerFlows, PowerReadings, shown_w,
@@ -34,7 +34,7 @@ from .types import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def sem_ev_chargers(coordinator) -> list:
+def sem_ev_chargers(coordinator: Any) -> list[Any]:
     """(#1044) SEM's own EV chargers — both discovery shapes, deduped by
     identity.
 
@@ -51,7 +51,7 @@ def sem_ev_chargers(coordinator) -> list:
     return devs
 
 
-def chargers_outside_home(chargers, power) -> list:
+def chargers_outside_home(chargers, power) -> list[Any]:
     """(#1044) The chargers whose draw this cycle's ``ev_power`` holds.
 
     ``home`` takes ``ev_power`` out, so these are already out of it. A
@@ -69,7 +69,7 @@ def chargers_outside_home(chargers, power) -> list:
             if c is not None and getattr(c, "power_entity_id", None) in read]
 
 
-def home_members(devices, chargers) -> list:
+def home_members(devices, chargers) -> list[Any]:
     """(#1044) The devices whose draw is INSIDE the home row.
 
     The one answer for every reader that adds devices up against ``home``:
@@ -93,7 +93,7 @@ def home_members(devices, chargers) -> list:
     return [d for d in (devices or ()) if id(d) not in outside]
 
 
-def home_member_totals(devices, chargers, day_rows) -> dict:
+def home_member_totals(devices, chargers, day_rows) -> dict[str, Any]:
     """(#872) The controlled loads that are genuinely members of the HOME row.
 
     EV chargers are not — see ``home_members``, which decides it. Counting a
@@ -129,7 +129,7 @@ def home_member_totals(devices, chargers, day_rows) -> dict:
     return out
 
 
-def home_member_evidence(devices) -> dict:
+def home_member_evidence(devices) -> dict[str, Any]:
     """(#979) For each home member, WHERE its daily number came from.
 
     ``home_member_totals`` answers "how much"; when the reconciler below says
@@ -705,7 +705,7 @@ class HealthCheck:
     _BASELOAD_EST_TOL_KWH = 0.5
 
     def check_baseload_drift(
-        self, history: list, charger_ids: Iterable[str] = (),
+        self, history: list[Any], charger_ids: Iterable[str] = (),
     ) -> list[str]:
         """(#773) Does the leftover behave like a house?
 
@@ -933,7 +933,7 @@ class HealthCheck:
         live_charger_ids: Iterable[str] | None = None,
         per_device_daily: Mapping[str, float] | None = None,
         per_device_evidence: Mapping[str, str] | None = None,
-        baseload_history: list | None = None,
+        baseload_history: list[Any] | None = None,
         charger_ids: Iterable[str] | None = None,
         set_reserve: float | None = None,
     ) -> list[str]:

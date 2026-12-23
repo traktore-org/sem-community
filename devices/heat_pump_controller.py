@@ -148,7 +148,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         relay2_off_value: Optional[str] = None,
         cop: float = 3.0,
         step_down: str = STEP_DOWN_OFF,
-    ):
+    ) -> None:
         super().__init__(
             hass=hass,
             device_id=device_id,
@@ -205,7 +205,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         # "learned" — only "learned" lets the learned curve act.
         self.heat_energy_entity_id: Optional[str] = None
         self.cop_source = ""
-        self.cop_learned: list = []
+        self.cop_learned: list[Any] = []
         self.cop_learn_summary: Optional[Dict[str, Any]] = None
         self._hp_status = HeatPumpStatus()
 

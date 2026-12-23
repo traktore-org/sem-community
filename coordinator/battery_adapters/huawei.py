@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import Any, TYPE_CHECKING
 
 from ..charger_types import BatteryIntent, ExportIntent, ExportNotNow
 from ..power_control import async_write_power_setpoint_verbose
@@ -25,10 +26,13 @@ from ...utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
 from ...utils.log_gate import log_on_change
 from ...utils.device_fields import device_only_field
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
 _LOGGER = logging.getLogger(__name__)
 
 
-def _huawei_identifiers(dev) -> list:
+def _huawei_identifiers(dev) -> list[Any]:
     """Every ``huawei_solar`` identifier on ``dev``, sorted.
 
     Sorted because the registry holds identifiers in a SET: picking "the
@@ -46,7 +50,7 @@ def _huawei_identifiers(dev) -> list:
     return sorted(out)
 
 
-def _huawei_solar_devices(hass, reg) -> list:
+def _huawei_solar_devices(hass: HomeAssistant, reg) -> list[Any]:
     """Every ``huawei_solar`` device, asked the way Home Assistant supports.
 
     (#1026) The two resolvers below used to read ``reg.devices``. In HA 2026.8
@@ -66,8 +70,8 @@ def _huawei_solar_devices(hass, reg) -> list:
     caller's WARNING, never be read as an empty house.
     """
     from homeassistant.helpers import device_registry as dr
-    out: list = []
-    seen: set = set()
+    out: list[Any] = []
+    seen: set[str] = set()
     for entry in hass.config_entries.async_entries("huawei_solar"):
         entry_id = str(getattr(entry, "entry_id", "") or "")
         if not entry_id:
@@ -454,7 +458,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return None
         return self._recipe_for_prior(device_id, mode, nums)
 
-    def _recipe_for_prior(self, device_id: str, mode, nums) -> dict:
+    def _recipe_for_prior(self, device_id: str, mode, nums) -> dict[str, Any]:
         """The service that puts the inverter back into ``mode``."""
         key = str(mode).strip().lower()
         if key in self._RESTORE:
@@ -475,7 +479,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         return self._uncapped_recipe(device_id)
 
     @staticmethod
-    def _uncapped_recipe(device_id: str) -> dict:
+    def _uncapped_recipe(device_id: str) -> dict[str, Any]:
         """Take the cap off, in a dialect the hardware accepts.
 
         Measured on the reference SUN2000 (17.09.2026, .175 against the same
@@ -542,7 +546,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
         """(#955) The verb's answer without the write — see the base class.
 
         Walks the SAME checks as ``command_limit_export`` in the same order
@@ -604,7 +608,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         UNVERIFIED (the issue's item 4 — a guided live test, not a guess)."""
         return {"maximise_self_consumption"}
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         # Lazy import the existing forced-charge adapter so this
         # module's imports stay lightweight + the legacy adapter
@@ -672,12 +676,12 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # multi-battery setup behind ONE inverter issues exactly one orphan
         # stop per device per startup (back-to-back stops block the LUNA2000).
         # Defaults to a private dict so a standalone adapter / unit test works.
-        self._orphan_guard: dict = {}
+        self._orphan_guard: dict[str, Any] = {}
         # (#1275) Packs on one device sell through one service call, and a
         # stop to the device ends every sale on it. The coordinator shares
         # this record across the packs; a standalone adapter gets its own.
         shared = config.get("device_sales")
-        self._device_sales: dict = shared if isinstance(shared, dict) else {}
+        self._device_sales: dict[str, Any] = shared if isinstance(shared, dict) else {}
         self._sale_epoch = None
 
     # ─── Capability ────────────────────────────────────────────
@@ -814,7 +818,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         self._stop_retries = 2
         return True
 
-    def _device_sale_record(self) -> dict:
+    def _device_sale_record(self) -> dict[str, Any]:
         """(#1275) What the packs on this device share: ``epoch`` counts the
         stops sent to it, ``sellers`` holds the packs whose sale stands."""
         return self._device_sales.setdefault(

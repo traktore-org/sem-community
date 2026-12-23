@@ -49,11 +49,14 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, TYPE_CHECKING
 
 from ...utils.answered_call import (
     AnotherWriteOut, AnswerLate, async_call_answered, late_answer, write_out)
 from ...utils.log_gate import log_on_change
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,7 +66,7 @@ class _Target:
     #: the value to put back (as SEM found it); None = lost
     prior: Optional[float]
     #: every value SEM wrote since the save
-    sent: list = field(default_factory=list)
+    sent: list[Any] = field(default_factory=list)
     #: SEM's value is on the number now (a charge holds it)
     held: bool = False
     #: the put-back has not been seen to land
@@ -118,7 +121,7 @@ class ChargeTargetHold:
     #: (``charge_select.AWAY_FOR_S``, ``PUT_BACK_SETTLE_S``)
     LANDED_KEEP_S: float = 15 * 60.0
 
-    def __init__(self, hass, store: Any = None,
+    def __init__(self, hass: HomeAssistant, store: Any = None,
                  configured: Iterable[str] = ()) -> None:
         self._hass = hass
         self._store = store
@@ -481,9 +484,9 @@ class ChargeTargetHold:
         that does not: the old value could not be put back."""
         return self._read(str(entity_id or "")) is not None
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, Any]:
         """For diagnostics: each number SEM holds or still has to put back."""
-        out: dict = {e: {"saved": t.prior, "sent": list(t.sent),
+        out: dict[str, Any] = {e: {"saved": t.prior, "sent": list(t.sent),
                          "held": t.held, "pending": t.pending,
                          "tries": t.tries}
                      for e, t in self._targets.items() if t.held or t.pending}

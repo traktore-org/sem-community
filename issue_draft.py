@@ -51,7 +51,7 @@ _SCRUBS = (
 )
 
 
-def configured_ids(config: dict) -> set[str]:
+def configured_ids(config: dict[str, Any]) -> set[str]:
     """The owner's own entity ids and service names, from the config keys
     diagnostics.py redacts. Used to blank them wherever they appear."""
     found: set[str] = set()
@@ -105,7 +105,7 @@ def _domain_of(hass: HomeAssistant, entity_id: Any) -> str | None:
     return str(entry.platform) if entry else None
 
 
-def detected_hardware(hass: HomeAssistant, config: dict) -> dict[str, list[str]]:
+def detected_hardware(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, list[str]]:
     """Integration domains only, never ids."""
     inverter = {_domain_of(hass, config.get(k))
                 for k in ("solar_power_sensor", "battery_power_sensor")}
@@ -121,7 +121,7 @@ def detected_hardware(hass: HomeAssistant, config: dict) -> dict[str, list[str]]
             "charger": sorted(d for d in charger if d)}
 
 
-def _status_text(status: dict) -> str:
+def _status_text(status: dict[str, Any]) -> str:
     safe = async_redact_data(dict(status), REDACT_CONFIG_KEYS)
     chargers = (safe.get("chargers") or {}).get("count", 0)
     rec = (safe.get("forecast_source") or {}).get("recommended")
@@ -136,7 +136,7 @@ def _status_text(status: dict) -> str:
     ))
 
 
-def _fields(status: dict, hw: dict, what: str, expected: str,
+def _fields(status: dict[str, Any], hw: dict[str, Any], what: str, expected: str,
             status_text: str, logs: list[str], own: set[str]) -> dict[str, str]:
     """Fields in the order of .github/ISSUE_TEMPLATE/bug_report.yml. The two
     dropdowns (inverter, charger) cannot be prefilled by a label SEM does not
@@ -221,7 +221,7 @@ NEXT_STEPS = [
 ]
 
 
-def build_draft(hass: HomeAssistant, config: dict, status: dict,
+def build_draft(hass: HomeAssistant, config: dict[str, Any], status: dict[str, Any],
                 what_happened: str, expected: str = "") -> dict[str, Any]:
     own = configured_ids(config)
     logs = recent_sem_log_lines(hass, own)

@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import replace
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Any
 
 from . import reason_codes as RC
 from .charger_types import BatteryDecision, BatteryIntent, assist_gate_open, rewrite
@@ -60,7 +60,7 @@ def _flag(value):
     return value if isinstance(value, bool) else None
 
 
-def forced_ops(adapter) -> "tuple":
+def forced_ops(adapter) -> 'tuple[Any, ...]':
     """(#1066) ``(charge, discharge)`` — what SEM knows about a forced op on
     this battery: ``None`` unknown, ``True`` started and not stopped,
     ``False`` stopped.
@@ -159,7 +159,7 @@ def _stop_what_sem_started(view, decision: BatteryDecision) -> BatteryDecision:
     )
 
 
-def effective_battery_count(pbcs: "list[dict]") -> int:
+def effective_battery_count(pbcs: 'list[dict[str, Any]]') -> int:
     """The divisor for the per-battery LIMIT_DISCHARGE home split (#691).
 
     #531 introduced the split so N batteries each told to inject the FULL
@@ -196,7 +196,7 @@ def effective_battery_count(pbcs: "list[dict]") -> int:
     return max(1, len(surfaces) + unknown)
 
 
-def may_take_the_sale(pbc: dict, shared: dict, spend: bool) -> bool:
+def may_take_the_sale(pbc: dict[str, Any], shared: dict[str, Any], spend: bool) -> bool:
     """(#1277) Would this battery act on a sale verdict? The rule
     ``decide_battery`` applies, asked before the split so a battery that
     may not sell gets no share. ``spend`` picks the forecast spend (its own
@@ -208,7 +208,7 @@ def may_take_the_sale(pbc: dict, shared: dict, spend: bool) -> bool:
         str(pbc.get("battery_mode", "auto") or "auto"), flag, perms)
 
 
-def sale_surface_count(units: "list[tuple]", may_sell=None) -> int:
+def sale_surface_count(units: 'list[tuple[Any, ...]]', may_sell=None) -> int:
     """(#1182) The divisor for the fleet sale split: the planned sale is
     shared out per thing a sale lands on, not per discharge limit entity.
 
@@ -224,7 +224,7 @@ def sale_surface_count(units: "list[tuple]", may_sell=None) -> int:
     before. ``may_sell(pbc)``, when given, drops a battery that may not take
     this sale (#1277). Returns at least 1.
     """
-    surfaces: set = set()
+    surfaces: set[str] = set()
     unknown = 0
     for pbc, adapter in units:
         if str(pbc.get("battery_mode", "auto") or "auto").lower() == "off":
@@ -498,7 +498,7 @@ def sale_stall_site(fleet, *, sun_down: bool = False):
 PACK_FLOOR_IMPORT_W = 250.0
 
 
-def pack_reading(view: "BatteryView") -> tuple:
+def pack_reading(view: "BatteryView") -> tuple[Any, ...]:
     """(#1179) What this battery's pack showed this cycle, for the discharge
     limit's floor rule in ``actuate_battery``: ``(idle_soc, moves)``.
 

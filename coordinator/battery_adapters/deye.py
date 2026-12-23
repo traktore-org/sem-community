@@ -52,7 +52,7 @@ import logging
 import math
 from dataclasses import asdict, dataclass
 from datetime import datetime, time
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 from uuid import uuid4
 
 from homeassistant.util import dt as dt_util
@@ -64,6 +64,9 @@ from .deye_schedule import (
     compile_deye_charge_window,
     validate_deye_boundaries,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -146,7 +149,7 @@ class DeyeControlSnapshot:
 class DeyeBatteryAdapter(BatteryControlAdapter):
     """Fail-closed Deye battery control with transactional restoration."""
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         self._grid_charge_switch = self._clean_string(
             config.get("deye_grid_charge_switch"),
@@ -524,7 +527,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
         """(#955) The work-mode select that WOULD be written — see the base class."""
         if not self._system_work_mode_control:
             return {"service": None, "data": None,
@@ -745,7 +748,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         except (TypeError, ValueError):
             return None
 
-    def _validate_slot(self, slot: dict, idx: int) -> str:
+    def _validate_slot(self, slot: dict[str, Any], idx: int) -> str:
         """Validate one program slot; return a reason string or ''."""
         # SOC entity: number/input_number, unit %, min<=0 and max>=100.
         soc_eid = slot.get("soc", "")

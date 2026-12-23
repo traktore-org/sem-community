@@ -64,7 +64,7 @@ PARKED_SETTINGS_KEY = "battery_parked_settings"
 _MAX_PARKED = 8
 
 
-def parked_settings(saved: Mapping) -> dict[str, dict]:
+def parked_settings(saved: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """(#1256) The parked slot values, ``{unit: {list key: value}}``."""
     value = saved.get(PARKED_SETTINGS_KEY)
     if not isinstance(value, Mapping):
@@ -216,7 +216,7 @@ def adopt_shared_battery_settings(hass: Any, entry: Any, coordinator: Any,
     return True
 
 
-def _strip_unset_tail(slots: list) -> list:
+def _strip_unset_tail(slots: list[Any]) -> list[Any]:
     """A slot past the end of a list is unset, the same as ``None``."""
     out = list(slots)
     while out and out[-1] is None:
@@ -224,7 +224,7 @@ def _strip_unset_tail(slots: list) -> list:
     return out
 
 
-def _old_slot_of(record: list, units: list) -> list[int | None]:
+def _old_slot_of(record: list[Any], units: list[Any]) -> list[int | None]:
     """For each battery of ``units``, its slot in ``record`` (None: new).
     A sensor named twice takes its slots in turn."""
     unclaimed = list(range(len(record)))
@@ -245,7 +245,7 @@ def _battery_order(value: Any) -> list[str] | None:
     return None
 
 
-def slot_today(slot: int, read_units: Any, saved: Mapping) -> int | None:
+def slot_today(slot: int, read_units: Any, saved: Mapping[str, Any]) -> int | None:
     """(#1204) Where the battery at ``slot`` of the order a writer read is now.
 
     A writer that holds a per-battery list (the Config card, an open
@@ -266,8 +266,8 @@ def slot_today(slot: int, read_units: Any, saved: Mapping) -> int | None:
                 None)
 
 
-def put_battery_slot(saved: Mapping, key: str, slot: int, value: Any,
-                     read_units: Any) -> list:
+def put_battery_slot(saved: Mapping[str, Any], key: str, slot: int, value: Any,
+                     read_units: Any) -> list[Any]:
     """(#1204) The saved list ``key`` with one battery's slot set.
 
     ``slot`` is the battery's place in the order the writer read
@@ -286,8 +286,8 @@ def put_battery_slot(saved: Mapping, key: str, slot: int, value: Any,
     return lst
 
 
-def lists_in_current_order(written: Mapping, read_units: Any,
-                           saved: Mapping) -> dict:
+def lists_in_current_order(written: Mapping[str, Any], read_units: Any,
+                           saved: Mapping[str, Any]) -> dict[str, Any]:
     """(#1204) Whole per-battery lists a writer read in one order, put in
     today's order.
 
@@ -304,7 +304,7 @@ def lists_in_current_order(written: Mapping, read_units: Any,
     if read is None or now is None or read == now:
         return lists
     sources = _old_slot_of(read, now)
-    out: dict = {}
+    out: dict[str, Any] = {}
     for key, lst in lists.items():
         stored = saved.get(key)
         stored = stored if isinstance(stored, list) else []
@@ -319,7 +319,7 @@ def lists_in_current_order(written: Mapping, read_units: Any,
 _MAX_BATTERY_SLOTS = 64
 
 
-def battery_slot_edits(options: Mapping, saved: Mapping) -> dict:
+def battery_slot_edits(options: Mapping[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
     """(#1204) ``set_option`` options with each one-battery edit made whole.
 
     The Config card sends a per-battery list as one battery's edit:
@@ -345,12 +345,12 @@ def battery_slot_edits(options: Mapping, saved: Mapping) -> dict:
     return out
 
 
-def _has_record(saved: Mapping) -> bool:
+def _has_record(saved: Mapping[str, Any]) -> bool:
     record = saved.get(BATTERY_SLOT_UNITS_KEY)
     return isinstance(record, list) and all(isinstance(u, str) for u in record)
 
 
-def _slots_stand_in(saved: Mapping, units: list, before: Any) -> list | None:
+def _slots_stand_in(saved: Mapping[str, Any], units: list[Any], before: Any) -> list[Any] | None:
     """The battery order the saved slots are in: the record, else (#1226)
     ``before`` where it differs from ``units``, else None (as they stand)."""
     if _has_record(saved):
@@ -362,7 +362,7 @@ def _slots_stand_in(saved: Mapping, units: list, before: Any) -> list | None:
     return None
 
 
-def rename_battery_unit(saved: Mapping, old: str, new: str) -> dict:
+def rename_battery_unit(saved: Mapping[str, Any], old: str, new: str) -> dict[str, Any]:
     """(#1256) The option changes that make ``new`` the battery ``old`` was.
 
     The battery's slots follow it by its unit: a record that names ``old``
@@ -371,7 +371,7 @@ def rename_battery_unit(saved: Mapping, old: str, new: str) -> dict:
     no ``old`` (a battery that never had a power sensor) the one parked
     battery is taken, if there is exactly one. Pure.
     """
-    changes: dict = {}
+    changes: dict[str, Any] = {}
     record = saved.get(BATTERY_SLOT_UNITS_KEY)
     if old and new != old and isinstance(record, list) and old in record:
         changes[BATTERY_SLOT_UNITS_KEY] = [new if u == old else u for u in record]
@@ -385,7 +385,7 @@ def rename_battery_unit(saved: Mapping, old: str, new: str) -> dict:
 
 
 def realign_battery_slots(saved: Any, units: Any,
-                          before: Any = None) -> tuple[dict, bool] | None:
+                          before: Any = None) -> tuple[dict[str, Any], bool] | None:
     """(#1195) The per-battery lists put in the order of ``units``.
 
     Slot N of each list is battery bN's, and bN is the N-th entry of
@@ -425,7 +425,7 @@ def realign_battery_slots(saved: Any, units: Any,
         old_slot_of = list(range(len(units)))
     else:
         old_slot_of = _old_slot_of(record, units)
-    changes: dict = {BATTERY_SLOT_UNITS_KEY: list(units)}
+    changes: dict[str, Any] = {BATTERY_SLOT_UNITS_KEY: list(units)}
     parked = parked_settings(saved)
     if record is not None:
         taken = {j for j in old_slot_of if j is not None}

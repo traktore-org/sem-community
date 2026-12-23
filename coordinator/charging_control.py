@@ -157,7 +157,7 @@ class ChargingContext:
 class ChargingStateMachine:
     """Names the fleet charging state, by day and by night. Display only."""
 
-    def __init__(self, hass: HomeAssistant, config: Dict[str, Any], time_manager: TimeManager):
+    def __init__(self, hass: HomeAssistant, config: Dict[str, Any], time_manager: TimeManager) -> None:
         """Initialize charging state machine."""
         self.hass = hass
         self.config = config

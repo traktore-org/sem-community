@@ -29,7 +29,7 @@ class AnalyticsCycleMixin:
         energy_flows: Any,
         performance: Any,
         available_power: float,
-    ) -> tuple:
+    ) -> tuple[Any, ...]:
         """Run analytics phases: forecast, tariff, surplus, PV, assistant (#29).
 
         Extracted from _async_update_data to reduce cyclomatic complexity.

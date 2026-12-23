@@ -43,7 +43,7 @@ SEM_LABELS: Final[Dict[str, str]] = {
 }
 
 # Mapping of sensor keys to their labels
-SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
+SENSOR_LABEL_MAPPING: Final[Dict[str, set[str]]] = {
     # Core power sensors
     "solar_power": {"sem_power", "sem_solar", "sem_core", "sem_realtime", "sem_mobile"},
     "grid_power": {"sem_power", "sem_grid", "sem_core", "sem_realtime", "sem_mobile"},

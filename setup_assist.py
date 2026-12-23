@@ -309,7 +309,7 @@ def _entry(hass: HomeAssistant, entity_id: str) -> Any:
         return None
 
 
-def _unit_and_class(hass: HomeAssistant, entity_id: str) -> tuple:
+def _unit_and_class(hass: HomeAssistant, entity_id: str) -> tuple[Any, ...]:
     """Unit and device class: from the state, else from the registry."""
     state = hass.states.get(entity_id)
     attrs = getattr(state, "attributes", None) or {}
@@ -412,11 +412,11 @@ def unknown_part(name: Any, parts=None) -> Dict[str, Any]:
             "parts": list(parts if parts is not None else PARTS)}
 
 
-def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[tuple]:
+def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[tuple[Any, ...]]:
     """``(entity_id, why)`` for each sensor SEM's own detection proposes for
     ``part`` right now. The one list: ``SemSensorCandidates`` shows it and
     ``SemSetSensor`` takes a sensor only from it."""
-    out: List[tuple] = []
+    out: List[tuple[Any, ...]] = []
     if part.role:
         report = getattr(coordinator, "_detection_report", None)
         rows = report.get("chargers") if isinstance(report, dict) else None

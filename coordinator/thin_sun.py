@@ -36,7 +36,7 @@ the charger does cannot hold two opinions.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any
 
 #: A blend this close to the bar is not "below" it: a rounding tie must not
 #: start a grid charge (and a re-plan must not flip on it).
@@ -266,7 +266,7 @@ def thin_sun_verdict(t: Optional[ThinSun], *, sun_w: float, min_w: float,
                      grid_room_w: Optional[float] = None,
                      running: bool = False,
                      pack_could_pay: bool = False,
-                     hard: Optional[str] = None) -> tuple:
+                     hard: Optional[str] = None) -> tuple[Any, ...]:
     """The live gate's answer → ``(fires, why)``.
 
     ``why`` is a short machine word for the reason text and the tests:
@@ -375,12 +375,12 @@ class ThinSunRefs:
     hour whose spare sun reaches the charger's minimum power.
     """
 
-    dark: tuple = ()
-    strong: tuple = ()
+    dark: tuple[Any, ...] = ()
+    strong: tuple[Any, ...] = ()
     #: (#1469) ``end`` of every dark hour WITHOUT a published price (a
     #: dynamic tariff's tomorrow before it is out). "No cheaper hour" can
     #: only be said when this is empty from now on.
-    dark_unpriced: tuple = ()
+    dark_unpriced: tuple[Any, ...] = ()
     #: The stamped plan had at least one sun hour — a forecast existed and
     #: said "spare sun". Without one the plan cannot show a thin sun block,
     #: and the live rule does not act on a forecast it cannot ask.
@@ -468,7 +468,7 @@ def waiting_gains_nothing(*, import_now: Optional[float],
 def no_cheaper_hour_verdict(t: Optional[ThinSun], *, need_kwh: Optional[float],
                             running: bool = False,
                             pack_could_pay: bool = False,
-                            hard: Optional[str] = None) -> tuple:
+                            hard: Optional[str] = None) -> tuple[Any, ...]:
     """The live "no cheaper hour" step → ``(fires, why)``.
 
     Sun + tariff by day, battery help off (the plan books such a block only

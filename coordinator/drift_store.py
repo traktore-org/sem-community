@@ -34,10 +34,10 @@ def _finite(v: Any) -> Optional[float]:
     return float(v) if math.isfinite(v) else None
 
 
-def sanitize(raw: Any, now_hour: int) -> List[list]:
+def sanitize(raw: Any, now_hour: int) -> List[list[Any]]:
     """Rows from a stored value; anything damaged is dropped, never
     guessed. Sorted, unique per hour, pruned to ``KEEP_HOURS``."""
-    rows: Dict[int, list] = {}
+    rows: Dict[int, list[Any]] = {}
     for item in (raw.get("hours") if isinstance(raw, dict) else None) or []:
         try:
             h, slope, mean, out, n = item
@@ -54,18 +54,18 @@ def sanitize(raw: Any, now_hour: int) -> List[list]:
     return [rows[h] for h in sorted(rows)]
 
 
-def prune(rows: List[list], now_hour: int) -> List[list]:
+def prune(rows: List[list[Any]], now_hour: int) -> List[list[Any]]:
     return [r for r in rows if r[0] >= now_hour - KEEP_HOURS]
 
 
 def make_row(hour: int, slope: float, mean_c: float,
-             outdoor_c: Optional[float], n: int) -> list:
+             outdoor_c: Optional[float], n: int) -> list[Any]:
     out = _finite(outdoor_c)
     return [int(hour), round(float(slope), 4), round(float(mean_c), 2),
             None if out is None else round(out, 1), int(n)]
 
 
-def _fit(points: List[tuple]) -> Optional[tuple]:
+def _fit(points: List[tuple[Any, ...]]) -> Optional[tuple[Any, ...]]:
     """Least squares ``y = a + b x`` over ``(x, y)``; None if flat in x."""
     n = float(len(points))
     mx = sum(x for x, _ in points) / n
@@ -77,7 +77,7 @@ def _fit(points: List[tuple]) -> Optional[tuple]:
     return my - b * mx, b
 
 
-def summarize(rows: Iterable[list]) -> Optional[Dict[str, Any]]:
+def summarize(rows: Iterable[list[Any]]) -> Optional[Dict[str, Any]]:
     """The Diagnose summary, or None with no rows. ``learning`` until
     ``MIN_HOURS`` hours; then ``learned`` with ``rate_c_per_h`` (negative =
     cooling) at ``REFERENCE_OUTDOOR_C`` when the rows span enough outdoor

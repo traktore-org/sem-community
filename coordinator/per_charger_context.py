@@ -140,7 +140,7 @@ class PerChargerContext:
     ev_dev: Any
     """The ``EVDevice`` (KEBA, Wallbox, …) instance for this charger."""
 
-    charger_cfg: dict
+    charger_cfg: dict[str, Any]
     """The per-charger config dict from ``ev_chargers`` (or ``{}``)."""
 
     # ------------------------------------------------------------------
@@ -245,7 +245,7 @@ class PerChargerContext:
         coordinator: "SEMCoordinator",
         cid: str,
         ev_dev: Any,
-        chargers_by_id: Optional[dict] = None,
+        chargers_by_id: Optional[dict[str, Any]] = None,
         power: Any = None,
     ) -> "PerChargerContext":
         """Build a per-charger context.

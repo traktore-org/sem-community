@@ -405,7 +405,7 @@ class ChargerCycleMixin:
         # the charger (#255), so a 16 A charger's Now cap read 32 A.
         _vc = _primary_view.config
 
-        def _num(key, default):
+        def _num(key: str, default):
             try:
                 val = float(_vc.get(key) or 0)
             except (TypeError, ValueError):
@@ -830,7 +830,7 @@ class ChargerCycleMixin:
             ev_battery_health_pct=self._ev_taper_detector.battery_health_pct,
         )
 
-    def _build_per_charger_intelligence(self) -> dict:
+    def _build_per_charger_intelligence(self) -> dict[str, Any]:
         """Build per-charger intelligence data from per-charger taper detectors (#193)."""
         if not self._ev_taper_detectors:
             return {}

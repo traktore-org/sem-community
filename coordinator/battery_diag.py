@@ -17,8 +17,13 @@ has vanished, an adapter that raises).
 """
 from __future__ import annotations
 
+from typing import Any, TYPE_CHECKING
 
-def battery_actuation_diag(hass, coordinator) -> dict:
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
+
+def battery_actuation_diag(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     """Per-battery actuation truth — the #548 block's battery half (#983).
 
     The EV side has had this since #548; the battery side had nothing, so
@@ -37,10 +42,10 @@ def battery_actuation_diag(hass, coordinator) -> dict:
     """
     import time as _time
 
-    out: dict = {}
+    out: dict[str, Any] = {}
     adapters = getattr(coordinator, "_battery_adapters", None) or {}
 
-    def _state(eid):
+    def _state(eid: str):
         if not eid:
             return None
         st = hass.states.get(eid)
@@ -117,7 +122,7 @@ def battery_actuation_diag(hass, coordinator) -> dict:
     return out
 
 
-def _charge_path(ad, read) -> dict:
+def _charge_path(ad, read) -> dict[str, Any]:
     """(#1377) How a grid charge reaches the battery: the select and its
     option, the switch, the charge target — each with what it reads now —
     and what SEM last did with them. A battery report showed "commanded
@@ -129,7 +134,7 @@ def _charge_path(ad, read) -> dict:
         return {"error": str(exc)}
 
 
-def _charge_path_of(ad, read) -> dict:
+def _charge_path_of(ad, read) -> dict[str, Any]:
     cfg = getattr(ad, "_config", None) or {}
     if not isinstance(cfg, dict):
         cfg = {}

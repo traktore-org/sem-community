@@ -160,13 +160,13 @@ _SUFFIX_MAPS = {
 # ``solar_forecast_source`` names one of these; anything else (unset,
 # "auto", a stale value) leaves the ladder exactly as it was.
 
-def ha_is_running(hass) -> bool:
+def ha_is_running(hass: HomeAssistant) -> bool:
     """(#996) True only once Home Assistant has finished starting. A
     registry probe before that can miss an integration that loads later."""
     return getattr(hass, "state", None) is CoreState.running
 
 
-FORECAST_SOURCES: dict = {
+FORECAST_SOURCES: dict[str, Any] = {
     "solcast": (SOLCAST_PLATFORM, "SOLCAST_ENTITIES"),
     "forecast_solar": (FORECAST_SOLAR_PLATFORM, "FORECAST_SOLAR_ENTITIES"),
     # Open-Meteo is registry-only: device-prefixed entity_ids, so there
@@ -188,7 +188,7 @@ _SOURCE_LABELS = {
 }
 
 
-def _sources_above(name: Optional[str]) -> tuple:
+def _sources_above(name: Optional[str]) -> tuple[Any, ...]:
     """(#1507) The sources higher in the order than ``name``, best first;
     empty for the best one and for a name not in the order."""
     order = tuple(FORECAST_SOURCES)
@@ -237,7 +237,7 @@ class ForecastData:
     available: bool = False
     # (#819) Which forecast integrations exist on this install, so the
     # picker can offer what is actually there instead of all four.
-    sources_available: list = field(default_factory=list)
+    sources_available: list[Any] = field(default_factory=list)
     last_update: Optional[datetime] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -266,7 +266,7 @@ class ForecastReader:
         hass: HomeAssistant,
         custom_entities: Optional[Dict[str, str]] = None,
         preferred_source: Optional[str] = None,
-    ):
+    ) -> None:
         self.hass = hass
         self._custom_entities = custom_entities or {}
         # (#819) ``auto``/None/unknown all mean "walk the ladder".
@@ -303,7 +303,7 @@ class ForecastReader:
         # the single ``_entities`` value) for single-plane, Solcast (already a
         # total), custom and hardcoded-fallback installs. Built in the SAME
         # scan as the primary, so the two cannot drift.
-        self._entity_groups: Dict[str, list] = {}
+        self._entity_groups: Dict[str, list[Any]] = {}
         self._last_data = ForecastData()
 
         # (HA Repairs, 2026-06-06) Log-once + Repair gating. Pre-fix
@@ -321,7 +321,7 @@ class ForecastReader:
         self._no_forecast_reconciled: bool = False
         self._mono_time = _time.monotonic
         # (#562) 60 s cache for entity-registry scans: {platform: (mono_ts, entities)}
-        self._registry_cache: Dict[str, tuple] = {}
+        self._registry_cache: Dict[str, tuple[Any, ...]] = {}
 
         # #434 — telemetry surface mirroring classifier_path /
         # dampening_path. Each public method sets the corresponding
@@ -365,7 +365,7 @@ class ForecastReader:
             self._no_forecast_repair_raised = False
         self._no_forecast_reconciled = True
 
-    def _registry_entity_groups(self, platform: str) -> Dict[str, list]:
+    def _registry_entity_groups(self, platform: str) -> Dict[str, list[Any]]:
         """All matching entities per role for a platform (registry scan).
 
         (#562) Entity IDs are localized per HA language; the registry
@@ -400,7 +400,7 @@ class ForecastReader:
             # transient at boot, so this path is deliberately NOT cached
             return {}
 
-        resolved: Dict[str, list] = {}
+        resolved: Dict[str, list[Any]] = {}
         for entry in entries:
             try:
                 if entry.platform != platform or entry.disabled_by is not None:
@@ -552,7 +552,7 @@ class ForecastReader:
         _LOGGER.info("Solar forecast source changed to %s — re-detecting",
                      norm or "auto")
 
-    def available_sources(self) -> list:
+    def available_sources(self) -> list[Any]:
         """(#819) Which forecast integrations are installed RIGHT NOW.
 
         The picker needs this: offering all four regardless lets someone
@@ -1123,8 +1123,8 @@ class ForecastReader:
         return self._read_power_w(self._entities.get(role), default)
 
     @staticmethod
-    def _role_ids(groups: Dict[str, list], fallback: Dict[str, str],
-                  role: str) -> list:
+    def _role_ids(groups: Dict[str, list[Any]], fallback: Dict[str, str],
+                  role: str) -> list[Any]:
         """Registry group for a role, or the hardcoded fallback's single id
         (#822)."""
         found = groups.get(role) or []
@@ -1175,7 +1175,7 @@ class ForecastReader:
             out[name] = entry
         return out
 
-    def plane_breakdown(self) -> list:
+    def plane_breakdown(self) -> list[Any]:
         """(#841) Today's forecast per PLANE, for the card.
 
         #838 made the TOTAL right. The total is what SEM plans on, but it is
@@ -1245,7 +1245,7 @@ class ForecastReader:
                 peaks.append(value)
         return max(peaks) if peaks else default
 
-    def _sum_floats(self, entity_ids: list, default: float) -> float:
+    def _sum_floats(self, entity_ids: list[Any], default: float) -> float:
         """Sum the numeric states of several entities (#838).
 
         Unavailable/non-numeric planes contribute nothing; if EVERY plane
@@ -1267,7 +1267,7 @@ class ForecastReader:
                     pass
         return total if any_available else default
 
-    def _sum_power_w(self, entity_ids: list, default: float) -> float:
+    def _sum_power_w(self, entity_ids: list[Any], default: float) -> float:
         """Sum several power sensors, each normalized to Watts off its
         declared unit (see _read_power_w), keeping the unit-conversion
         counter accurate across planes (#838)."""

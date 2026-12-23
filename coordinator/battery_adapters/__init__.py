@@ -12,22 +12,28 @@ into one :class:`BatteryControlAdapter` protocol with one method
 per :class:`BatteryIntent`. Mirrors the EV ``charger_adapters/``
 pattern.
 """
+
+from __future__ import annotations
+
 import logging
 import re
 
 from .base import BatteryControlAdapter
 from .deye import DeyeBatteryAdapter, DeyeCapability, DeyeControlSnapshot
 from .generic import GenericBatteryAdapter
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING
 
 from .goodwe import GoodWeBatteryAdapter
 from .huawei import HuaweiBatteryAdapter
 from ...utils.log_gate import log_on_change
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
 _LOGGER = logging.getLogger(__name__)
 
 
-def adapter_for(hass, config: dict) -> BatteryControlAdapter:
+def adapter_for(hass: HomeAssistant, config: dict[str, Any]) -> BatteryControlAdapter:
     """Pick the right battery adapter for this battery.
 
     Auto-detect priority (matches today's
@@ -74,10 +80,10 @@ def adapter_for(hass, config: dict) -> BatteryControlAdapter:
 
 #: The brand integrations auto-detect drives a battery through, in the order
 #: a one-battery home asks them, and the platform name each one pins.
-_BRAND_DOMAINS: tuple = (("huawei_solar", "huawei"), ("goodwe", "goodwe"))
+_BRAND_DOMAINS: tuple[Any, ...] = (("huawei_solar", "huawei"), ("goodwe", "goodwe"))
 
 
-def _own_control_surface(config: dict) -> bool:
+def _own_control_surface(config: dict[str, Any]) -> bool:
     """(#531) A battery with its own AC-coupled control: a power-strategy
     select, a bidirectional setpoint or a power-direction entity (#869)."""
     return bool(config.get("battery_strategy_control_entity")
@@ -85,7 +91,7 @@ def _own_control_surface(config: dict) -> bool:
                 or config.get("battery_power_direction_entity"))
 
 
-def _own_brand_domains(hass, config: dict) -> tuple:
+def _own_brand_domains(hass: HomeAssistant, config: dict[str, Any]) -> tuple[Any, ...]:
     """(#1183) The brand integrations this battery may be driven through.
 
     A home with one battery: every brand. The integration loaded there is
@@ -127,10 +133,10 @@ def _own_brand_domains(hass, config: dict) -> tuple:
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 
 
-def _deye_control_entities(config: dict) -> tuple:
+def _deye_control_entities(config: dict[str, Any]) -> tuple[Any, ...]:
     """The entities the config names as Deye controls: every ``deye_*``
     value shaped like an entity id, and each slot of ``deye_program_groups``."""
-    found: list = []
+    found: list[Any] = []
     for key, value in config.items():
         if not str(key).startswith("deye_"):
             continue
@@ -144,7 +150,7 @@ def _deye_control_entities(config: dict) -> tuple:
     return tuple(dict.fromkeys(found))
 
 
-def program_group_setup(config: dict) -> tuple:
+def program_group_setup(config: dict[str, Any]) -> tuple[Any, ...]:
     """(#1158) How this install is set up for program groups, for the
     roster: ``(the control entities the config names, is the platform
     pinned to it)``. The one place that knows; the adapter choice above
@@ -154,7 +160,7 @@ def program_group_setup(config: dict) -> tuple:
     return _deye_control_entities(config), pinned
 
 
-def _own_deye_battery(hass, config: dict) -> bool:
+def _own_deye_battery(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """(#1273) Is this battery the one the Deye controls belong to?
 
     Deye has no single integration to name, so the config's own control
@@ -175,7 +181,7 @@ def _own_deye_battery(hass, config: dict) -> bool:
         from homeassistant.helpers import entity_registry as er
         reg = er.async_get(hass)
 
-        def _platforms(ids) -> set:
+        def _platforms(ids) -> set[str]:
             return {
                 str(getattr(reg.async_get(eid), "platform", "") or "")
                 for eid in ids if isinstance(eid, str) and eid
@@ -191,7 +197,7 @@ def _own_deye_battery(hass, config: dict) -> bool:
         return False
 
 
-def auto_brand(hass, config: dict) -> "Optional[str]":
+def auto_brand(hass: HomeAssistant, config: dict[str, Any]) -> "Optional[str]":
     """The brand integration auto-detect drives this battery through, or
     None for the generic adapter.
 
@@ -214,7 +220,7 @@ def auto_brand(hass, config: dict) -> "Optional[str]":
     return None
 
 
-def pinned_generic_brand(hass, config: dict) -> "Optional[str]":
+def pinned_generic_brand(hass: HomeAssistant, config: dict[str, Any]) -> "Optional[str]":
     """(#900) The brand a ``generic`` install would auto-detect to — or None.
 
     The options wizard used to offer generic / deye only and default to
@@ -232,7 +238,7 @@ def pinned_generic_brand(hass, config: dict) -> "Optional[str]":
     return dict(_BRAND_DOMAINS).get(auto_brand(hass, config) or "")
 
 
-def _pinnable(config: dict) -> bool:
+def _pinnable(config: dict[str, Any]) -> bool:
     """A generic pin without its own control surface — the case #900 names."""
     platform = (config.get("battery_charge_platform") or "auto").lower()
     if platform != "generic":
@@ -240,7 +246,7 @@ def _pinnable(config: dict) -> bool:
     return not _own_control_surface(config)
 
 
-def pinned_generic_pending(hass, config: dict) -> bool:
+def pinned_generic_pending(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """(#933) Could ``pinned_generic_brand``'s None still become a brand?
 
     True for a generic pin while a Huawei/GoodWe config entry exists that has
@@ -259,7 +265,7 @@ def pinned_generic_pending(hass, config: dict) -> bool:
     return False
 
 
-def _integration_loaded(hass, domain: str) -> bool:
+def _integration_loaded(hass: HomeAssistant, domain: str) -> bool:
     """True if ``domain`` is set up — robust to hass.data vs runtime_data."""
     if not hass:
         return False

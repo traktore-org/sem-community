@@ -23,7 +23,7 @@ the charger outright).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Any
 
 SLOT_S: float = 900.0
 
@@ -95,7 +95,7 @@ class PeakSlotTracker:
         #: (#1069) True while every second of the current slot was watched —
         #: it began while we were running and no gap passed the step cap.
         self.watched_from_start: bool = False
-        self._closed: Optional[tuple] = None
+        self._closed: Optional[tuple[Any, ...]] = None
 
     @staticmethod
     def _slot_of(t: datetime) -> datetime:
@@ -153,7 +153,7 @@ class PeakSlotTracker:
             self.blind = False
             self._last_w = float(grid_import_w or 0.0)
 
-    def to_state(self) -> dict:
+    def to_state(self) -> dict[str, Any]:
         """(#1069) What a restart needs to resume THIS slot."""
         return {
             "slot_start": self._slot_start.isoformat() if self._slot_start else None,
@@ -163,7 +163,7 @@ class PeakSlotTracker:
             "watched_from_start": bool(self.watched_from_start),
         }
 
-    def pop_closed(self) -> Optional[tuple]:
+    def pop_closed(self) -> Optional[tuple[Any, ...]]:
         """``(slot_start, average_kw)`` of the slot that just closed, once."""
         closed, self._closed = self._closed, None
         return closed
@@ -203,7 +203,7 @@ def clamp_import_command(
     own_grid_draw_w: float = 0.0,
     grid_import_known: bool = True,
     blind_others_w: Optional[float] = None,
-) -> tuple:
+) -> tuple[Any, ...]:
     """Bound one import-creating command by the slot allowance.
 
     The security-layer contract (29.08): peak management sits ABOVE every

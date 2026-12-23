@@ -130,7 +130,7 @@ class SeniorView:
     battery_priority: Optional[int] = None
     pack_w: Optional[float] = None
     pack_above_w: Optional[float] = None
-    taken: tuple = ()
+    taken: tuple[Any, ...] = ()
 
     def _above_pack(self, device) -> bool:
         if self.battery_priority is None:
@@ -2489,7 +2489,7 @@ class SurplusController:
 
     def record_observer_decision(self, device, intent: "LoadIntent",
                                  *, active: bool,
-                                 command: Optional[dict] = None) -> None:
+                                 command: Optional[dict[str, Any]] = None) -> None:
         """(#764) A load's WOULD decision, mapped onto the shared surface.
 
         ``hold`` means no command would be sent — the device is already
@@ -2531,7 +2531,7 @@ class SurplusController:
         self,
         hass: HomeAssistant,
         regulation_offset: float = DEFAULT_REGULATION_OFFSET,
-    ):
+    ) -> None:
         self.hass = hass
         self.regulation_offset = regulation_offset
         # (#764) Observer mode's WOULD decisions, published as a standard
@@ -2539,7 +2539,7 @@ class SurplusController:
         # (a fresh session reads the current would-state instantly) and a
         # bus event fires on every decision TRANSITION — so a simulation
         # bridge is a five-line HA automation, not an SSH log scraper.
-        self.observer_decisions: Dict[str, dict] = {}
+        self.observer_decisions: Dict[str, dict[str, Any]] = {}
         self._observer_decision_keys: Dict[str, str] = {}
         self._observer_published_this_cycle: set[str] = set()
         # (#1084) The decision log: why a device's command changed. Owned
@@ -2585,7 +2585,7 @@ class SurplusController:
         # elsewhere tonight — don't start now). Absent = the plan has no say.
         # Stamped by update() from the coordinator; empty when actuation is
         # off or no trusted plan exists.
-        self._plan_windows: dict = {}
+        self._plan_windows: dict[str, Any] = {}
         # (#864) the billing slot, stamped each cycle; None = no ceiling
         self._peak_slot_allowed_w: Optional[float] = None
         self._grid_import_w: float = 0.0
@@ -2702,7 +2702,7 @@ class SurplusController:
             device.device_type.value, depends,
         )
 
-    def get_dependents(self, device_id: str) -> list:
+    def get_dependents(self, device_id: str) -> list[Any]:
         """Get all devices that depend on the given device (#122)."""
         return [d for d in self._devices.values()
                 if device_id in getattr(d, 'depends_on', [])]
@@ -3224,7 +3224,7 @@ class SurplusController:
         is_night: bool = True,
         # (#638 G4) device_id → True/False window verdicts from the joint
         # energy plan; None/empty = no trusted plan → today's behaviour.
-        plan_windows: Optional[dict] = None,
+        plan_windows: Optional[dict[str, Any]] = None,
         # (#864) the live 15-min slot allowance + current import — the
         # security layer's preventive gate on grid-backed force starts.
         # None allowance = no ceiling configured / guard off.
@@ -3244,7 +3244,7 @@ class SurplusController:
         daylight_remaining_s: Optional[float] = None,
         # (#1321) device_id → {"action", "until"}: the active one-off
         # overrides. None/empty = none set → behaviour unchanged.
-        load_overrides: Optional[dict] = None,
+        load_overrides: Optional[dict[str, Any]] = None,
         # (#1335) Solar production right now, W. None = no live reading
         # (the default, and a dark solar sensor): the no-sun stop never
         # fires on it.

@@ -64,7 +64,7 @@ may feed the house from one pack while the other rests.
 """
 from __future__ import annotations
 
-from typing import Awaitable, Callable, Iterable, Optional
+from typing import Awaitable, Callable, Iterable, Optional, Any
 
 from .charger_types import BatteryIntent
 
@@ -87,7 +87,7 @@ def limit_entity(adapter) -> str:
 
 
 def wish_of(decision, adapter=None, *,
-            inputs_degraded: bool = False) -> Optional[tuple]:
+            inputs_degraded: bool = False) -> Optional[tuple[Any, ...]]:
     """What this battery's command does to its limit this cycle, as
     ``(rank, intent, limit_w)`` — ``None`` when it writes none."""
     intent = decision.intent
@@ -118,7 +118,7 @@ def setpoint_entity(adapter) -> str:
 
 
 def setpoint_wish_of(decision, adapter, *,
-                     inputs_degraded: bool = False) -> Optional[tuple]:
+                     inputs_degraded: bool = False) -> Optional[tuple[Any, ...]]:
     """(#1182) What this battery's command writes to its sale power entity
     this cycle, as ``(rank, intent, tie)`` — ``None`` when it writes none."""
     from .actuate_battery import held_on_blind_cycle
@@ -144,14 +144,14 @@ def setpoint_wish_of(decision, adapter, *,
     return 2, intent, (0.0 if owes_stop else 1.0)
 
 
-def shared_groups(rows: Iterable[tuple]) -> list:
+def shared_groups(rows: Iterable[tuple[Any, ...]]) -> list[Any]:
     """``rows``: ``(battery_id, entity_id, wish)`` in fleet order.
 
     Returns ``[(members, ranked)]``, one per entity that two or more
     batteries write: ``members`` in fleet order, ``ranked`` the batteries
     whose command writes the limit, best first.
     """
-    by_entity: dict = {}
+    by_entity: dict[str, Any] = {}
     for i, (bid, ent, wish) in enumerate(rows):
         if ent:
             by_entity.setdefault(ent, []).append((i, bid, wish))
@@ -172,7 +172,7 @@ def _set(adapter, attr: str, value) -> None:
         pass
 
 
-def packs_judged_together(rows: list) -> list:
+def packs_judged_together(rows: list[Any]) -> list[Any]:
     """(#1179) Packs behind one limit entity are one pack to the limit's
     floor rule (``actuate_battery._pack_at_floor``): idle only when every
     one of them is idle, moving when any one moves. One inverter can feed
@@ -181,7 +181,7 @@ def packs_judged_together(rows: list) -> list:
     ``rows``: ``(battery_id, adapter, decision)``; returns them in the same
     order, a decision changed only in its pack fields."""
     from dataclasses import is_dataclass, replace
-    by_entity: dict = {}
+    by_entity: dict[str, Any] = {}
     for i, (_, ad, _) in enumerate(rows):
         ent = limit_entity(ad)
         if ent:
@@ -245,7 +245,7 @@ def _drop_unsent_hold(adapter) -> None:
         _set(adapter, "_last_intent", None)
 
 
-async def _settle_setpoint(ads: dict, ranked: list, record) -> str:
+async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record) -> str:
     """(#1182) After the commands: the battery whose write the shared sale
     power entity holds. A writer whose command did not leave its value
     there (it wrote nothing, or the write was refused) gives the entity to
@@ -277,7 +277,7 @@ async def _settle_setpoint(ads: dict, ranked: list, record) -> str:
     return writer
 
 
-async def _would_batteries(rows: list, send, *, inputs_degraded: bool,
+async def _would_batteries(rows: list[Any], send, *, inputs_degraded: bool,
                            controller=None) -> None:
     """(arch audit 3A) Watch-only's twin of :func:`actuate_batteries`: the
     same election — one writer per shared limit, the best wish first — on
@@ -323,14 +323,14 @@ async def _would_batteries(rows: list, send, *, inputs_degraded: bool,
 
 
 async def actuate_batteries(
-    rows: list,
+    rows: list[Any],
     send: Callable[..., Awaitable[None]],
     *,
     observer: bool = False,
     inputs_degraded: bool = False,
-    sale_writers: Optional[dict] = None,
+    sale_writers: Optional[dict[str, Any]] = None,
     controller=None,
-) -> dict:
+) -> dict[str, Any]:
     """Send every battery's decision, one writer per shared limit and per
     shared sale power entity (#1182).
 
@@ -376,7 +376,7 @@ async def actuate_batteries(
     before = {bid: ad.last_discharge_limit_w for bid, ad in ads.items()}
     sp_before = {bid: getattr(ad, "_last_force_discharge_w", None)
                  for bid, ad in ads.items()}
-    stopped: set = set()
+    stopped: set[str] = set()
     effective = dict(top)
     try:
         for ad in ads.values():

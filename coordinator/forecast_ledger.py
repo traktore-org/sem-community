@@ -26,7 +26,7 @@ own, and serialised into SEM's existing store.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
 
 #: Below this many settled days a horizon reports UNKNOWN rather than a ratio.
 #: Seven is a week of weather — enough that one freak day cannot set policy.
@@ -76,7 +76,7 @@ class ForecastLedger:
     def __init__(self, max_days: int = DEFAULT_MAX_DAYS) -> None:
         self._max_days = max(1, int(max_days))
         # date -> {"actual": float|None, "f": {horizon:int -> kwh:float}}
-        self._days: Dict[str, dict] = {}
+        self._days: Dict[str, dict[str, Any]] = {}
 
     # ── writing ──────────────────────────────────────────────────────────
     def record(self, target_date: str, horizon_days: int, forecast_kwh) -> None:
@@ -137,10 +137,10 @@ class ForecastLedger:
     def actual_for(self, target_date: str) -> Optional[float]:
         return self._days.get(str(target_date), {}).get("actual")
 
-    def days(self) -> list:
+    def days(self) -> list[Any]:
         return sorted(self._days)
 
-    def settled_pairs(self, horizon_days) -> Dict[str, tuple]:
+    def settled_pairs(self, horizon_days) -> Dict[str, tuple[Any, ...]]:
         """``{date: (forecast, actual)}`` for every settled day at a horizon.
 
         The one extractor behind accuracy, trust, the sample count and the
@@ -161,7 +161,7 @@ class ForecastLedger:
             pairs[date] = (fc, actual)
         return pairs
 
-    def _ratios(self, horizon_days) -> list:
+    def _ratios(self, horizon_days) -> list[Any]:
         """Every settled actual/forecast ratio at this horizon."""
         return [a / fc for fc, a in self.settled_pairs(horizon_days).values()]
 
@@ -249,14 +249,14 @@ class ForecastLedger:
         return min(1.0, max(0.0, ratios[idx]))
 
     # ── persistence ──────────────────────────────────────────────────────
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "max_days": self._max_days,
             "days": {d: self._day_dict(r) for d, r in self._days.items()},
         }
 
     @staticmethod
-    def _day_dict(r: dict) -> dict:
+    def _day_dict(r: dict[str, Any]) -> dict[str, Any]:
         out = {"actual": r.get("actual"),
                "f": {str(k): v for k, v in r.get("f", {}).items()}}
         if r.get("dark"):
@@ -351,7 +351,7 @@ def _less_error_pct(current_ledger, other_ledger, horizon, skip):
 
 def recommend_source(ledgers, current, min_days: int = RECOMMEND_MIN_DAYS,
                      margin: float = RECOMMEND_MARGIN,
-                     today: Optional[str] = None) -> Optional[dict]:
+                     today: Optional[str] = None) -> Optional[dict[str, Any]]:
     """The source that has clearly been closest for THIS roof, or None.
 
     None means "no hint": the source in use is already best, the lead is

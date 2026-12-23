@@ -29,6 +29,8 @@ adapter commands):
 """
 from __future__ import annotations
 
+from typing import Any
+
 # Order matters: it's the order shown in the HA select UI.
 # NOTE: ``allow_arbitrage`` is intentionally absent in v1.7.3 — automatic
 # battery→grid arbitrage is deactivated for the stable release (#533, returns
@@ -154,7 +156,7 @@ def battery_floor_of(cfg, discharge_end=None, per_battery: bool = False,
 
 
 def arbitrage_allowed_for_mode(
-    mode: str, global_enabled: bool, permissions: dict = None,
+    mode: str, global_enabled: bool, permissions: dict[str, Any] = None,
 ) -> bool:
     """Whether a battery in ``mode`` may act on a DISCHARGING_ARBITRAGE
     verdict this cycle.

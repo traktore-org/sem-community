@@ -8,8 +8,12 @@ it may ask for, and the recorder query itself.
 from __future__ import annotations
 
 import datetime
+from typing import TYPE_CHECKING
 
 from .units import RECORDER_UNITS
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 #: How far back to look. A year of evidence is plenty and keeps the recorder
 #: query bounded; the ledger prunes to its own window afterwards anyway.
@@ -40,7 +44,7 @@ def clamp_lookback_days(days) -> int:
     return max(MIN_LOOKBACK_DAYS, min(MAX_LOOKBACK_DAYS, value))
 
 
-async def read_statistics(hass, statistic_ids, days: int):
+async def read_statistics(hass: HomeAssistant, statistic_ids, days: int):
     """``{statistic_id: {datetime: value}}`` from long-term hourly statistics.
 
     The seam. Statistics survive the recorder's own purge and SEM's status
