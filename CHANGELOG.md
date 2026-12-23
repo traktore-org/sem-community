@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **The hours between Legionella runs show what SEM does** (#1521). Never set, the screen showed 72 hours; SEM heats every 168.
 - 🐛 **SEM keeps the battery size it measured over the winter** (#1540). Before, it fell back to the size typed at setup.
 - 🐛 **SEM keeps the car's charge level over a restart** (#1509). It charged a sleeping car at the high rate, or past its target.
+- 🐛 **A restart no longer stops a car that charges** (#1538). It keeps its current until sensors and plan are ready, ten minutes at most.
 - 🌍 **Two notices use the names on the screen** (#1521): "Never colder than", and what works without a solar forecast.
 - 📝 **README and user docs match the screens again** (#1521). They say which numbers need Home Assistant's Energy settings.
 

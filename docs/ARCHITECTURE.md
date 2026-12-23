@@ -367,6 +367,14 @@ Two phase switches are at least 120 s apart, automatic ones 1800 s, after 300 s 
 
 **The keep-alive (#392, #1530).** A charger's own timeout ends a command that is not said again. So the same current is written again every `watchdog_refresh_interval_s`. One function decides when: `charger_reconciler.refresh_due`. A write sent as the keep-alive (`Action.refresh`) is never skipped by `_set_current`. A current load with no reconciler uses the same function.
 
+**After a start (#1538, `restart_hold.py`).** A car SEM was already charging is left as it is until SEM can decide.
+
+- It waits for what the decision reads: by day the power sensors and the battery level, in Sun + tariff also the plan and the price; at night the plan.
+- The wait is `FORECAST_PLAN_WAIT_S` (600 s) on the wall clock. It is saved with the charger's session, so a second restart does not begin it again. It is free again once SEM, with everything read, decides to charge.
+- SEM's own session: its current is written on (the box's own reading, never above SEM's last). A charge SEM did not start is not held.
+- It ends at once on Off, a skip, another mode or target, full power, a reached target, no car, or a battery that feeds the car. A peak limit, the phase guard and a yield act as always.
+- A saved session without the wait's fields (an older SEM) is not held.
+
 **Known, not changed:** after two or more idle cycles the median still reads "idle". The filter then passes a returning charge decision through, so the 60 s start delay is skipped and the car starts at the decided current. The timing test names it.
 
 ### Why a command changed: one record (#1530)
@@ -559,6 +567,7 @@ See [Charger command owner](#charger-command-owner-1381) and [MULTI_CHARGER.md](
 | `coordinator/per_charger_context.py` | `PerChargerContext`: per-charger state, no swap (#589) |
 | `coordinator/ev_control.py` | Per-charger helpers: `_this_charger_power`, `_charger_config_for(dev)`, session tracking `_track_session` |
 | `coordinator/charger_cycle.py` | `ChargerCycleMixin`: the charging context, per-charger intelligence and the per-charger session loop `_track_charger_sessions`, moved from `coordinator.py` (#1462, #1463) |
+| `coordinator/restart_hold.py` | After a start, a car that already charges is left as it is until SEM can decide (#1538) |
 | `coordinator/charge_stability.py` | Hysteresis and smoothing between decide and act (#610) |
 | `coordinator/active_phase_guard.py` | The per-phase current guard: stop, or step down first (#1420) |
 | `coordinator/dual_phase_guard.py` | Reads the current per phase of grid and inverter |

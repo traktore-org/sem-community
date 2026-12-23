@@ -196,7 +196,9 @@ def test_d23_battery_first_still_holds_with_help():
 def test_d23_the_planner_and_the_live_inputs_ask_one_predicate():
     from .ast_contracts import call_sites
     sites = [(str(p), line) for p, line, _kw in call_sites("_sun_tariff_day_of")]
-    assert len(sites) == 2, sites       # the planner's booking and the live inputs
+    # the planner's booking, the live inputs, and (#1538) the wait after a
+    # restart, which waits for exactly those two
+    assert len(sites) == 3, sites
     from custom_components.solar_energy_management.coordinator.coordinator import (
         SEMCoordinator,
     )
