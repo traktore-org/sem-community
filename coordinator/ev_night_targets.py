@@ -202,9 +202,8 @@ def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
                 energy, per_soc, cfg, bound="min",
             )
         else:
-            target = cfg.get("daily_ev_target")
-            if target is None:
-                target = coord.config.get("daily_ev_target", 10)
+            target = night_kwh_target(coord.config, cfg)
+            if cfg.get("daily_ev_target") is None:
                 if cid not in coord._night_global_fallback_logged:
                     _LOGGER.info(
                         "Charger %s has no per-charger night target; "
@@ -214,6 +213,48 @@ def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
             daily = coord._charger_daily_kwh(cid, energy)
             out[cid] = max(0, target - daily)
     return out
+
+
+def night_kwh_target(config: dict[str, Any], cfg: dict[str, Any]) -> Any:
+    """A kWh-target charger's night target: its own, else the main
+    settings' (#259), else 10 kWh. Read by ``build_night_target_map`` and by
+    the plan's ask signature (``night_need_term``)."""
+    cfg = cfg or {}
+    target = cfg.get("daily_ev_target")
+    if target is None:
+        target = (config or {}).get("daily_ev_target", 10)
+    return target
+
+
+def night_need_term(coord: Any, cid: str, cfg: dict[str, Any]) -> tuple[Any, ...]:
+    """(#1509) The plan's ask-signature term for this charger's night need:
+    the inputs of ``build_night_target_map`` that a delivery does not
+    explain, read by the same readers.
+
+    * ``kwh`` target: the target (own, else the main settings').
+    * ``soc`` target: the % target, the pack size, and whether the need
+      comes from a level at all (``_resolve_charger_soc``). With no level
+      the need is the whole pack (``_calculate_remaining_need``), so the
+      first reading changes the ask: on 23.12.2026 a Tesla asleep since a
+      restart read nothing all day, the plan was made for its 79 kWh pack
+      and did not cover it, and when the car woke and said 1.6 kWh at
+      17:12 nothing made the plan again — it charged on at the dear rate.
+
+    The level itself is left out: it rises while the car charges, and that
+    is the plan working (as a running load's shrinking deficit). A blink
+    after a reading does not move the term either: this plug-in's reading
+    anchors the detector, and ``_resolve_charger_soc`` answers from it
+    while the sensor is dark (#939 restamped on every blink).
+    """
+    cfg = cfg or {}
+    ttype = charger_target_type(coord.config, cfg)
+    if ttype == "soc":
+        capacity, target = coord._soc_need_settings(cfg, "min")
+        level = coord._resolve_charger_soc(cid, cfg) is not None
+        return ("ev_need", cid, "soc", round(float(target), 1),
+                round(float(capacity or 0.0), 1), level)
+    return ("ev_need", cid, "kwh",
+            round(float(night_kwh_target(coord.config, cfg) or 0.0), 1))
 
 
 def resolve_night_effective_state(base_state: str, charging_state: str, pc_target: float, plan: NightChargePlan | None,

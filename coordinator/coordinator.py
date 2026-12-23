@@ -12571,6 +12571,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return cast("float | None", det.get_virtual_soc(None))
         return None
 
+    def _soc_need_settings(self, cfg: dict[str, Any] | None,
+                           bound: str = "min") -> tuple[Any, float]:
+        """(#1509) The two settings a % need is made of: the car's pack size
+        (this charger's, else the main settings, else 40 kWh) and the %
+        target ``bound`` names. ``_calculate_remaining_need`` and the
+        plan's ask signature (``ev_night_targets.night_need_term``) both
+        read them here, so a change to either makes the plan again."""
+        cfg = cfg or {}
+        capacity: Any = (
+            cfg.get("ev_battery_capacity_kwh")
+            if cfg.get("ev_battery_capacity_kwh") is not None
+            else self.config.get("ev_battery_capacity_kwh", 40)
+        )
+        return capacity, self._resolve_target(cfg, "ev_target_soc", bound, 80, 100)
+
     def _calculate_remaining_need(
         self, energy: EnergyTotals, vehicle_soc: float | None = None, charger_cfg: dict[str, Any] | None = None,
         bound: str = "min",
@@ -12605,12 +12620,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             Defaults to "effectively unlimited" when no Max is set.
         """
         cfg = charger_cfg or {}
-        ev_capacity: Any
-        ev_capacity = (
-            cfg.get("ev_battery_capacity_kwh")
-            if cfg.get("ev_battery_capacity_kwh") is not None
-            else self.config.get("ev_battery_capacity_kwh", 40)
-        )
+        # (#1509) the pack size and the % target, read by the one helper the
+        # plan's ask signature reads too
+        ev_capacity, soc_target = self._soc_need_settings(cfg, bound)
         # ``ev_target_mode`` was renamed to ``ev_target_type`` (#235); read
         # both for back-compat. Per-charger config wins over the
         # integration-level default.
@@ -12642,7 +12654,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 det = self._ev_taper_detector  # primary (single-charger installs)
             if det is not None:
                 ceiling_soc = det.energy_accounted_soc()
-            soc_target = self._resolve_target(cfg, "ev_target_soc", bound, 80, 100)
             # (#708) ONE source for the effective-SOC remaining — same helper
             # the estimate-stop announcement uses, so the message can never
             # claim a stop the decision did not make. The measured ceiling
