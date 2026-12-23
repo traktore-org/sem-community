@@ -5689,7 +5689,7 @@ class SensorReader:
             registry = er.async_get(self.hass)
         except Exception as e:  # noqa: BLE001 — no roster, no verdict
             _LOGGER.debug("Declared grid-meter lookup unavailable: %s (#947)", e)
-            return None, None  # type: ignore[return-value]  # known fault: the caller unpacks three
+            return None, None, False
 
         wanted = {"grid_import_power": None, "grid_export_power": None}
         self._declared_rows_waiting = False
@@ -8727,7 +8727,7 @@ class SensorReader:
         a state that is text or "nan" is no reading."""
         if self._energy_dashboard_config:
             ed = self._energy_dashboard_config
-            entities = (ed.solar_power, ed.grid_power)  # type: ignore[attr-defined]  # known fault: the config has no grid_power (only tests call this)
+            entities = (ed.solar_power, ed.grid_import_power)
         else:
             entities = (self.config.solar_power_sensor,
                         self.config.grid_power_sensor)
