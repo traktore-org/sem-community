@@ -967,7 +967,7 @@ class DynamicTariffProvider(TariffProvider):
         # rewritten — re-ranking the past at read time made Friday's
         # honest very_expensive read "normal" on Saturday. Keyed by
         # slot timestamp, pruned past 48 h.
-        self._level_history: Dict[datetime, PriceLevel] = {}
+        self._level_history: Dict[datetime, Optional[PriceLevel]] = {}
         # #359 follow-up — surface which classifier path produced the most
         # recent ``price_level`` via the ``tariff_classifier_path`` sensor
         # attribute. Lets users see WHY their classification is what it
@@ -1499,7 +1499,7 @@ class DynamicTariffProvider(TariffProvider):
         the flat shape is accepted only for the ``today`` / ``tomorrow``
         keys (see ``_flat_list_base``).
         """
-        state = (
+        state: Any = (
             self.hass.states.get(self._price_entity)
             if self._price_entity else None
         )
@@ -1513,7 +1513,7 @@ class DynamicTariffProvider(TariffProvider):
         # (cached PricePoint.level values are classified against that
         # window). A hit skips the full parse AND keeps the diag fields
         # from the last real parse.
-        fc_state = (
+        fc_state: Any = (
             self.hass.states.get(self._forecast_entity)
             if self._forecast_entity else None
         )

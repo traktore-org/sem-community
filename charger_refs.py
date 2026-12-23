@@ -799,7 +799,7 @@ def registry_device_of(hass: HomeAssistant) -> DeviceOf:
 def reconcile(*, data_list: Optional[list[Any]], legacy: Optional[list[Any]],
               refs: Optional[list[Any]], sig: Optional[str],
               device_of: DeviceOf,
-              live_by_device: Dict[str, Dict[str, Any]],
+              live_by_device: Dict[Any, Dict[str, Any]],
               log: Callable[[str], None] = _LOGGER.info,
               refuse: Optional[Refuse] = None,
               sure: Optional[Iterable[str]] = None,

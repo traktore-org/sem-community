@@ -86,6 +86,7 @@ class AnalyticsCycleMixin(_TypedHost):
             # Dynamic weather entity detection — find any weather.* entity,
             # skip forecast_* subentities (HA auto-generated, unusable)
             weather_state = None
+            state: Any
             for state in self.hass.states.async_all("weather"):
                 if state.entity_id.startswith("weather.forecast_"):
                     continue
@@ -987,7 +988,6 @@ class AnalyticsCycleMixin(_TypedHost):
             # unconditionally based on current state. The only thing we
             # still need to track in-memory is the *since-when*
             # threshold for the unavailable timer.
-            state: Any
             for slot, eid, state in (
                 ("relay1", hp_relay1, relay1_state),
                 ("relay2", hp_relay2, relay2_state),

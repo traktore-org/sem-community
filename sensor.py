@@ -18,7 +18,7 @@ from .utils.attr_budget import fit_state_attributes
 from .utils.never_back import (
     NEVER_BACK_MAX, RESET_SHARE, is_never_back, never_back,
 )
-from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
 
 from homeassistant.components.sensor import (
     RestoreSensor,
@@ -355,8 +355,8 @@ def _zoned_span(row: Any) -> Optional[tuple[Any, ...]]:
     if not isinstance(row, dict):
         return None
     try:
-        s = datetime.fromisoformat(row.get("start"))
-        e = datetime.fromisoformat(row.get("end"))
+        s = datetime.fromisoformat(cast(str, row.get("start")))
+        e = datetime.fromisoformat(cast(str, row.get("end")))
     except (TypeError, ValueError):
         return None
     if s.tzinfo is None or e.tzinfo is None or e <= s:
@@ -2575,6 +2575,9 @@ async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit: 
 class SEMSolarSensor(SEMEntity, RestoreSensor):
     """SEM Solar Energy Management sensor with state persistence."""
 
+    # set below or by the owner; named here for the type checker
+    _unavailable_reason: str | None
+
     # Dark-read grace (03.09): a numeric measurement keeps its last good value
     # for SENSOR_DARK_READ_GRACE_S while its source is unreadable, and says so
     # via ``stale_s``. Overridable clock for tests.
@@ -2584,7 +2587,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     _stale_s = 0
     # (#1436) the period start Home Assistant has, and when it last saw a
     # state (``_start_told``); set from the restored state when added
-    _reset_told = None
+    _reset_told: datetime | None = None
     _reset_floor: datetime | None = None
     _reset_seen: datetime | None = None      # the last start seen in this run
     # (#1437) the value last published in its period, and that period
@@ -3093,7 +3096,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         self.async_write_ha_state()
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> Dict[str, Any] | None:
         """Return additional state attributes (+ ``stale_s`` while a dark
         source is being held, see the dark-read grace in
         ``_update_from_coordinator``)."""
@@ -3923,7 +3926,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         return is_available
 
     @property
-    def native_value(self) -> str | int | float | None:
+    def native_value(self) -> Any:
         """Return the state of the sensor."""
         # Always update from coordinator to ensure fresh data in tests
         self._update_from_coordinator()

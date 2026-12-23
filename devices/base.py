@@ -260,6 +260,9 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     to each device that meets its minimum threshold.
     """
 
+    # set below or by the owner; named here for the type checker
+    rated_power: float
+
     #: (#1460) This device is a car charger: set True only where setup builds
     #: one (``__init__.py``). The send seam asks this ROLE, never the class:
     #: a load driven by amperes (``BandedCurrentLoad``) shares the charger's
@@ -1549,7 +1552,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     def to_dict(self) -> Dict[str, Any]:
         """Serialize device info for sensors/diagnostics."""
         obs = self.observed_on()
-        d = {
+        d: Dict[str, Any] = {
             "device_id": self.device_id,
             "name": self.name,
             "type": self.device_type.value,
@@ -2076,7 +2079,7 @@ class ComfortBandMixin(_TypedDevice):
         return {"energy_kwh": kwh, "deadline": deadline}
 
 
-    def _comfort_goal_demand(self, banking_energy_kwh: Callable[..., Any] | None, learn_drift: Callable[[list[tuple[datetime, float]]], DriftEstimate | None], now: datetime | None = None,
+    def _comfort_goal_demand(self, banking_energy_kwh: Callable[..., Any], learn_drift: Callable[[list[tuple[datetime, float]]], DriftEstimate | None], now: datetime | None = None,
                              time_to_limit: Callable[..., Any] | None = None) -> dict[str, float | Any | None] | None:
         """(#1102) Energy to reach Keep at, or None when already there.
         (#1081) With the pre-heat tick in effect and a learned heating rate,
@@ -2132,7 +2135,7 @@ class ComfortBandMixin(_TypedDevice):
         if target_c != keep_c:
             # (#1081) the part above Keep at is bought in cheap hours only
             ask["cheap_only_kwh"] = self._preheat_extra_kwh(
-                banking_energy_kwh, on, temp, keep_c, direction, rated, kwh)
+                banking_energy_kwh, cast(Any, on), temp, keep_c, direction, rated, kwh)
         return ask
 
     def _preheat_extra_kwh(self, banking_energy_kwh: Callable[..., Any], on: DriftEstimate, temp: float, keep_c: float,
@@ -2205,7 +2208,7 @@ class ComfortBandMixin(_TypedDevice):
         about now."""
         if self.comfort_state == "forced":
             return False
-        return cast(bool, super().daily_targets_met)
+        return super().daily_targets_met
 
 
 class SwitchDevice(ComfortBandMixin, ControllableDevice):
@@ -2732,8 +2735,8 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
                             else "target_temp_low")
         return self._attribute_temp_c(raw)
 
-    @property  # type: ignore[override]  # a property may stand for the plain attribute
-    def own_temperature_entity_id(self) -> str | None:
+    @property
+    def own_temperature_entity_id(self) -> str | None:  # type: ignore[override]  # a property may stand for the plain attribute
         return self.entity_id or None
 
     def _comfort_fallback_reading(self) -> float | None:
@@ -4884,7 +4887,7 @@ class CurrentControlDevice(ControllableDevice):
                 await self.send(domain, service, data)
                 stop_method = f"stop_service={self.stop_service}"
             elif cast("tuple[Any, ...]", self.stop_select()) is not None:
-                _select, _option = self.stop_select()
+                _select, _option = cast("tuple[Any, ...]", self.stop_select())
                 await self.send("select", "select_option", {"entity_id": _select, "option": _option})
                 stop_method = f"charge_mode={_option}"
             elif self.start_stop_entity:

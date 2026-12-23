@@ -47,6 +47,9 @@ class ChargerAdapter(ABC):
     (stop_session brand dispatch).
     """
 
+    # set below or by the owner; named here for the type checker
+    _device: Any
+
     # Idle flicker-hold (solar-sensor flicker → spurious IDLE) is now
     # owned by ``ChargerReconciler`` (its own consecutive-idle counter
     # + ``DEFAULT_IDLE_DISABLE_THRESHOLD``). The adapter no longer

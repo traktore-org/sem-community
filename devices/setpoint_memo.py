@@ -72,8 +72,9 @@ class SetpointMemoMixin:
         device_id: str
         name: str
 
-        async def send(self, domain: str, service: str, data: dict[str, Any],
-                       *, target: Any = ..., why: str = ...) -> Any: ...
+        async def send(self, domain: str, service: str,
+                       data: dict[str, Any] | None = None, *, why: str = "",
+                       undo: bool = False) -> bool: ...
 
     # ── reading ─────────────────────────────────────────────────────────
 

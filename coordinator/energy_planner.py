@@ -466,7 +466,7 @@ class DemandResult:
     status: str                     # 'fits' | 'partial' | 'yields'
     planned_kwh: float
     needed_kwh: float
-    est_cost: float
+    est_cost: Optional[float]
     note: str = ""
     # (#1354) The same note as codes + params, for the card to translate:
     # ((code, {param: value}), ...). ``note`` stays for logs.
@@ -477,7 +477,7 @@ class DemandResult:
 class EnergyPlan:
     allocations: tuple[Any, ...]
     results: tuple[Any, ...]
-    total_cost: float
+    total_cost: Optional[float]
     fits: bool
     takeover: Optional[datetime] = None   # first slot home hits the meter
     #: (#1321) What the same grid energy would cost bought from the first
@@ -531,7 +531,7 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
     same load never sit closer than min-gap.
     """
     if not ledger:
-        results = tuple(
+        results: Any = tuple(
             DemandResult(d.id, "fits" if d.energy_kwh <= 1e-9 else "yields",
                          0.0, round(max(0.0, d.energy_kwh), 3), 0.0,
                          note="no night window",
@@ -549,7 +549,7 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
     unpriced = sum(1 for s in ledger if s.price is None)
 
     allocations: list[Any] = []
-    results: list[Any] = []
+    results = []
     late_unpriced = False           # (#1321) a top-up booked an unpriced hour at 0
     last_block_end: dict[str, Any] = {}             # demand id -> datetime of its last block
 
@@ -894,7 +894,7 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                     run_cost += (power / 1000.0 * (grown - run_h)
                                  * float(_price(d, b)))
                     cells[-1] = (b, power, grown)
-            if best is None or run_cost < best_cost - 1e-12:
+            if best is None or run_cost < best_cost - 1e-12:  # type: ignore[operator]  # best_cost is set whenever best is
                 best, best_cost = cells, run_cost
         return best
 
@@ -965,7 +965,7 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                     params={"deadline": d.deadline.isoformat()}))
                 last_block_end[d.id] = max(last_block_end.get(d.id, hi), hi)
                 planned += power / 1000.0 * run_h
-                cost += power / 1000.0 * run_h * price
+                cost += power / 1000.0 * run_h * cast(float, price)
             # The rest ends before the late window opens.
             d = replace(d, deadline=window)
         block_done = False
@@ -1083,7 +1083,7 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                           if price is not None else "unpriced (no price published, ")
                        + f"headroom left {s.headroom_w:.0f} W)")
             if d.source == "battery":
-                code = {"code": "from_battery", "params": {}}
+                code: dict[str, Any] = {"code": "from_battery", "params": {}}
             elif price is None:
                 code = {"code": "no_price_yet", "params": {}}
             elif d.needs_cheap_level and _cheap(d, i):

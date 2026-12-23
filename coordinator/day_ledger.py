@@ -323,7 +323,7 @@ def tariff_price_at(prov: Any, ts: datetime) -> float | None:
     price path starts — add consumers, not copies."""
     if hasattr(prov, "get_price_at"):
         try:
-            p = prov.get_price_at(ts)  # type: ignore[union-attr]  # a None raises and is caught below
+            p = prov.get_price_at(ts)
             return float(p) if p is not None else None
         except Exception:  # noqa: BLE001 — unpriced, honestly
             return None

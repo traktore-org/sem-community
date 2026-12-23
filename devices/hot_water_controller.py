@@ -105,6 +105,12 @@ class HotWaterController(SwitchDevice):
     The Legionella cycle is mandatory and cannot be disabled.
     """
 
+    # set below or by the owner; named here for the type checker
+    _cutout_since: Any
+    _good_since: Any
+    _bad_since: Any
+    _unread_since: Any
+
     #: (#1369) what the "does not warm" repair quotes
     HEAT_CHECK_MINUTES_USED = int(HEAT_CHECK_MINUTES)
 
@@ -246,7 +252,7 @@ class HotWaterController(SwitchDevice):
         """
         if self._entity_domain not in _SETPOINT_DOMAINS:
             return super()._adoptable_now()
-        state = self.hass.states.get(self.entity_id)
+        state = self.hass.states.get(cast(str, self.entity_id))
         if not state or state.state in ("unavailable", None):
             return None
         mode = str(state.state).lower()
@@ -350,7 +356,7 @@ class HotWaterController(SwitchDevice):
         Returns True when the fault starts, False when it clears, None when
         nothing changed."""
         now = dt_util.now()
-        temp = self.get_current_temperature()
+        temp: Any = self.get_current_temperature()
         rated = float(getattr(self, "rated_power", 0.0) or 0.0)
         watts = None
         if getattr(self, "power_entity_id", None) or getattr(self, "energy_entity_id", None):
@@ -527,7 +533,7 @@ class HotWaterController(SwitchDevice):
         unit = ""
         try:
             st = self.hass.states.get(entity) if self.hass else None
-            unit = str((st.attributes or {}).get("unit_of_measurement", "")) if st else ""
+            unit = str((st.attributes or cast("dict[str, Any]", {})).get("unit_of_measurement", "")) if st else ""
         except Exception:  # noqa: BLE001 — no unit read: as typed
             unit = ""
         if unit.endswith("F"):
@@ -600,7 +606,7 @@ class HotWaterController(SwitchDevice):
     own_entity_first = True
 
     @property
-    def own_temperature_entity_id(self) -> Optional[str]:
+    def own_temperature_entity_id(self) -> Optional[str]:  # type: ignore[override]  # a property may stand for the plain attribute
         """A water_heater / climate tank reports its own temperature."""
         return self.entity_id if self._entity_domain in _SETPOINT_DOMAINS else None
 
@@ -1048,7 +1054,7 @@ class HotWaterController(SwitchDevice):
             target = self._active_target_temp()
             # (#1081) remembers the tank's own setpoint before SEM moves it
             sent = await self.sp_write_target(
-                "water_heater", self.entity_id, target, why="hot water heating",
+                "water_heater", cast(str, self.entity_id), target, why="hot water heating",
                 purpose=self._sp_purpose())
             if not sent:
                 # (#1396) refused by the unit (the next try waits) or withheld
@@ -1085,7 +1091,7 @@ class HotWaterController(SwitchDevice):
             try:
                 # (#1396) capped at the tank's range, sent directly
                 sent = await self.sp_send_capped(
-                    "water_heater", self.entity_id, self.min_temperature,
+                    "water_heater", cast(str, self.entity_id), self.min_temperature,
                     why="hot water off")
             except Exception as e:
                 # (#1396) refused: the tank still holds SEM's target. The
@@ -1113,7 +1119,7 @@ class HotWaterController(SwitchDevice):
         try:
             target = self._active_target_temp()
             sent = await self.sp_write_target(
-                "climate", self.entity_id, target, why="hot water heating",
+                "climate", cast(str, self.entity_id), target, why="hot water heating",
                 purpose=self._sp_purpose())
             if not sent:
                 # (#1396) refused by the unit (the next try waits) or withheld

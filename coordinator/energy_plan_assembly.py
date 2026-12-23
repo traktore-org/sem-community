@@ -510,15 +510,15 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     did = ask.get("id") or f"{ask['kind']}:{i}"
                     labels2[did] = ask["label"]
                     power = float(ask.get("power_w") or 0.0)
-                    if ask["kind"] == "ev" and power <= 0:  # type: ignore[operator]  # a None raises and is caught below
+                    if ask["kind"] == "ev" and power <= 0:
                         # the min-amps floor rate — the honest EV pace
                         power = 4140.0
-                    if power <= 0:  # type: ignore[operator]  # a None raises and is caught below
+                    if power <= 0:
                         continue
                     demands2.append(Demand(
                         # DEMAND-KIND: the preview asks are load and ev only
                         id=did, kind=ask["kind"],
-                        energy_kwh=float(ask["kwh"]),  # type: ignore[arg-type]  # a None raises and is caught below
+                        energy_kwh=float(ask["kwh"]),
                         max_power_w=power, min_power_w=power,
                         deadline=day_end, priority=i, source="grid",
                         cop_at=ask_cop.get(i),     # (#1081)
@@ -1917,7 +1917,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 **({"heat_cost": heat_cost} if heat_cost else {}),
                 "computed_at": now.isoformat(),
                 "fits": plan.fits,
-                **_cost_keys(ledger, plan.total_cost, plan.cost_if_now,
+                **_cost_keys(ledger, cast(Any, plan.total_cost), plan.cost_if_now,
                              any(d.source != "battery" for d in demands
                                  if any(a.demand_id == d.id
                                         for a in plan.allocations))),

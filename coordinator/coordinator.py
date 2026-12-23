@@ -2151,7 +2151,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # instead of re-reading the HA state every call. Set in
         # ``PerChargerContext.__enter__`` / cleared in ``__exit__``.
         # ``None`` outside any per-charger iteration.
-        self._current_pcc = None
+        self._current_pcc: Any = None
 
         # _current_charger_budget was DELETED (#589 swap retirement) and
         # ``pcc.budget_w``, which it mirrored, followed it in #651 — that
