@@ -2000,6 +2000,26 @@
       "title": "SEM does not see all your solar or battery power",
       "description": "The Energy Dashboard counts **{energy_entity}** in kWh, and its counter keeps rising. But the power SEM reads (**{power_entity}**) does not cover it, so SEM shows too little solar or battery power. SEM takes no second power sensor from a device it already reads, because it could count the same power twice. To fix it, add a power sensor for this entry in the Energy Dashboard."
     },
+    "sign_declared_disagrees": {
+      "title": "The direction of {sensor} does not match its kWh counters",
+      "description": "Home Assistant's Energy settings say which way **{sensor}** counts, and SEM follows them. But its kWh counters have shown the opposite for hours.\n\nSEM changes nothing on its own. If SEM shows this power the wrong way round, change the direction in **Home Assistant's Energy settings** (edit the entry and pick Standard or Inverted). If SEM shows it right, the two kWh counters are swapped there.\n\nThis message goes away when the sensor and the counters agree."
+    },
+    "sign_counters_win": {
+      "title": "The Energy settings have the wrong direction for {sensor}",
+      "description": "The direction of **{sensor}** in Home Assistant's Energy settings does not match its kWh counters. SEM reads it by its counters, as it did before, so SEM's numbers are right.\n\nTo fix it, edit this entry in **Home Assistant's Energy settings**: pick Standard in place of Inverted.\n\nThis message goes away once the direction is corrected."
+    },
+    "sign_sensors_swapped": {
+      "title": "The two power sensors of a battery are swapped",
+      "description": "This battery is set up per direction in Home Assistant's Energy settings. Home Assistant makes **{sensor}** from those sensors, and for hours it has said the opposite of the battery's kWh counters.\n\nThe two sensors are swapped: in **Home Assistant's Energy settings**, put the charging sensor where the discharging one is, and the other way round. SEM changes nothing on its own.\n\nThis message goes away when the sensor and the counters agree."
+    },
+    "sign_declared_turned": {
+      "title": "The direction of {sensor} is set in two places",
+      "description": "Home Assistant's Energy settings say which way **{sensor}** counts. You also turned it in SEM with **flip sign**. SEM follows your turn, so it reads the opposite of the Energy settings.\n\nTo keep one setting: correct this entry in **Home Assistant's Energy settings**, then tap **flip sign** again under System › What SEM reads to turn it off."
+    },
+    "sign_learned_unsure": {
+      "title": "The kWh counters disagree with {sensor}",
+      "description": "For hours, the kWh counters have shown the opposite of what **{sensor}** says. SEM changes nothing on its own.\n\nCheck in **Home Assistant's Energy settings** that the two kWh counters are not swapped. If SEM shows this power the wrong way round, tap **flip sign** under System › What SEM reads.\n\nThis message goes away when the sensor and the counters agree."
+    },
     "charger_device_gone": {
       "title": "Charger {name}: its device is gone",
       "description": "Home Assistant no longer has the device behind the charger {name}. SEM cannot drive it. Remove the charger in SEM, or add the device back."

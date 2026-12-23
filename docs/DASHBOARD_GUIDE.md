@@ -142,7 +142,7 @@ Home Assistant: the counters in **Settings → Dashboards → Energy** and their
 | kWh of solar, grid import, grid export, battery in and out (today, month, year) | Home Assistant's counters. Today is live: the counter now less its value at midnight. |
 | Bought and earned | Home Assistant's cost and compensation, when the Energy settings have a price. Else kWh × the price of the hour. |
 | House use, energy by source, self-use, own supply, saved, CO2 | Worked out on the screen, hour by hour, from those counters. |
-| The price of an hour | The price entity of the Energy settings. Else SEM's price sensor. |
+| The price of an hour | The price entity of the Energy settings. Else SEM's price sensor. Before those began: what Home Assistant booked per bought kWh. |
 | Car kWh, car energy by source, charging sessions | SEM. Only SEM knows why the car charged when it did. |
 | Lifetime savings, payback | SEM. The prices from before SEM ran are not in Home Assistant. |
 | kg CO2 per kWh | SEM: the fixed value, or your live sensor. |
@@ -150,6 +150,9 @@ Home Assistant: the counters in **Settings → Dashboards → Energy** and their
 
 A counter that is missing in the Energy settings leaves its rows empty. The screen then
 shows **Set up in System › Setup check**; the **Energy dashboard** block there adds it.
+The first time, the year's figures take a moment. Your browser then keeps each closed day for up to 30 days.
+The last seven days are always read again.
+More than 100 kWh for each hour since the last reading, or a counter that falls, is a jump in Home Assistant's data. The screens leave that hour out and name the day.
 Flows and savings are worked out per hour, so they can differ a little from older values.
 
 ---

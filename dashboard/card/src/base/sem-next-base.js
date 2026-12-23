@@ -453,8 +453,17 @@ export class SEMNextBase extends SEMLitBase {
     }
 
     // ── (#1527) energy numbers from Home Assistant's own data (util/ha-energy.js) ──
-    /** What this screen needs: { span: 'day' | 'month' | 'year', lifetime } or null for none. */
+    /** What this screen needs: { span: 'day' | 'month', year, lifetime } (EnergyFeed.want), or null for none. */
     _energyNeeds() { return null; }
+    _wantEnergy() {
+        const hass = this._hass, needs = hass && this._energyNeeds();
+        if (!needs) return;
+        // one load per screen open; `want` asks again only when its data is five minutes old
+        if (!this._feed) this._feed = new EnergyFeed(() => { this._key = ''; this._scheduleUpdate(); });
+        this._feed.want(hass, { ...needs, expect: { solar: !!hass.states['sensor.sem_solar_power'], battery: !!hass.states['sensor.sem_battery_power'] } });
+    }
+    /** The days of a period are still being read. */
+    _energyLoading(period) { return !!this._feed?.loading?.(period); }
     /** One period's numbers ('day', 'yesterday', 'week', 'month', 'year'); null while loading and when Home Assistant refused. */
     _ev(period = 'day') { return this._feed ? this._feed.view(period) : null; }
     /** A total of a period, or null: not loaded, not in Home Assistant, or not known. */
@@ -468,14 +477,28 @@ export class SEMNextBase extends SEMLitBase {
         const unit = this._unitOf(SEM_CO2) || 'kg';
         const kg = (period) => { const v = this._ev(period); return v ? v.co2 : null; };
         const life = this._feed ? this._feed.lifetime() : null;
-        const lifeKg = life ? life.solarUsed * co2Factor(this._hass?.states) : null;
-        return { day: co2InUnit(kg('day'), unit), year: this._feed && this._feed.span === 'year' ? co2InUnit(kg('year'), unit) : null,
+        const lifeKg = life ? life.solarUsed * co2Factor(this._hass?.states, false) : null;
+        return { day: co2InUnit(kg('day'), unit), year: co2InUnit(kg('year'), unit),
                  life: co2InUnit(lifeKg, unit), trees: lifeKg === null ? null : lifeKg / CO2_KG_PER_TREE, unit };
     }
-    /** The one line a screen shows when Home Assistant's Energy settings lack a counter it needs. */
-    _energyHint() {
-        if (!this._feed || this._feed.status !== 'ok' || !this._feed.missing().length) return nothing;
-        return html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>`;
+    /** A day ('YYYY-MM-DD') as the hints say it. */
+    _dayName(ymd) { return new Date(ymd + 'T12:00:00Z').toLocaleDateString(this._hass?.language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }); }
+    /** The line under a saved figure whose first days have no price: from which day it counts. */
+    _savedHint(period) {
+        const from = this._ev(period)?.savedFrom;
+        return from ? html`<p class="help">${this._tf('next_saved_from_hint', { date: this._dayName(from) })}</p>` : nothing;
+    }
+    /**
+     * The small lines under a screen's energy figures: where to set up a counter the
+     * Energy settings lack, and the days whose jump was left out of `period`.
+     */
+    _energyHint(period = 'day') {
+        if (!this._feed || this._feed.status !== 'ok') return nothing;
+        const setup = this._feed.missing().length
+            ? html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>` : nothing;
+        const days = (this._ev(period)?.leftOut || []).slice(-2);
+        if (!days.length) return setup;
+        return html`${setup}<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map((d) => this._dayName(d)).join(', ') })}</p>`;
     }
 
     set hass(hass) {
@@ -489,13 +512,7 @@ export class SEMNextBase extends SEMLitBase {
             this._lang = lang; this._localizeReady = hasLocalize; localeChanged = true;
         }
         this._discover(hass);
-        const needs = this._energyNeeds();
-        if (needs) {
-            // one load per screen open; `want` asks again only when its data is five minutes old
-            if (!this._feed) this._feed = new EnergyFeed(() => { this._key = ''; this._scheduleUpdate(); });
-            this._feed.span = needs.span;
-            this._feed.want(hass, { ...needs, expect: { solar: !!hass.states['sensor.sem_solar_power'], battery: !!hass.states['sensor.sem_battery_power'] } });
-        }
+        this._wantEnergy();
         const ids = this._watchIds();
         const key = ids.map((id) => {
             const st = hass.states[id];

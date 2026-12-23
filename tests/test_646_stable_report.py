@@ -24,7 +24,7 @@ class TestStateClassValidity646:
         sensor is gone (#1522); the rule holds for every one that stays."""
         monetary = [d for d in SENSOR_TYPES
                     if d.device_class == SensorDeviceClass.MONETARY]
-        assert len(monetary) > 10
+        assert len(monetary) >= 10  # (#1527) the period costs went to the cards
         # monetary permits only None or TOTAL
         assert not [d.key for d in monetary
                     if d.state_class not in (None, SensorStateClass.TOTAL)]

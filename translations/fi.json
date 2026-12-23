@@ -2000,6 +2000,26 @@
       "title": "SEM ei näe kaikkea aurinko- tai akkutehoasi",
       "description": "Energia-paneeli laskee **{energy_entity}** kWh:na, ja sen laskuri nousee edelleen. Mutta teho, jonka SEM lukee (**{power_entity}**), ei sisällä sitä, joten SEM näyttää liian vähän aurinko- tai akkutehoa. SEM ei ota toista tehoanturia laitteelta, jota se jo lukee, koska se voisi laskea saman tehon kahdesti. Korjaa se lisäämällä tehoanturi tälle kohdalle Energia-paneelissa."
     },
+    "sign_declared_disagrees": {
+      "title": "Anturin {sensor} suunta ei vastaa sen kWh-laskureita",
+      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee, ja SEM noudattaa niitä. Mutta sen kWh-laskurit ovat näyttäneet päinvastaista tuntien ajan.\n\nSEM ei muuta mitään itse. Jos SEM näyttää tämän tehon väärin päin, vaihda suunta **Home Assistantin Energia-asetuksissa** (muokkaa kohdetta ja valitse Vakio tai Käänteinen). Jos SEM näyttää sen oikein, kaksi kWh-laskuria on siellä vaihtanut paikkaa.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
+    "sign_counters_win": {
+      "title": "Energia-asetuksissa on väärä suunta anturille {sensor}",
+      "description": "Anturin **{sensor}** suunta Home Assistantin Energia-asetuksissa ei vastaa sen kWh-laskureita. SEM lukee anturia laskurien mukaan kuten ennenkin, joten SEMin arvot ovat oikein.\n\nKorjaa se muokkaamalla kohdetta **Home Assistantin Energia-asetuksissa**: valitse Vakio Käänteisen sijaan.\n\nTämä viesti poistuu, kun suunta on korjattu."
+    },
+    "sign_sensors_swapped": {
+      "title": "Akun kaksi tehoanturia ovat vaihtaneet paikkaa",
+      "description": "Tämän akun suunnat on asetettu erikseen Home Assistantin Energia-asetuksissa. Home Assistant tekee niistä antureista anturin **{sensor}**, ja se on tuntien ajan sanonut päinvastaista kuin akun kWh-laskurit.\n\nKaksi anturia on vaihtanut paikkaa: laita **Home Assistantin Energia-asetuksissa** latausanturi purkuanturin paikalle ja päinvastoin. SEM ei muuta mitään itse.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
+    "sign_declared_turned": {
+      "title": "Anturin {sensor} suunta on asetettu kahdessa paikassa",
+      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee. Käänsit sen myös SEMissä valinnalla **käännä etumerkki**. SEM noudattaa valintaasi ja lukee siis päinvastoin kuin Energia-asetukset.\n\nJotta asetuksia on vain yksi: korjaa kohde **Home Assistantin Energia-asetuksissa** ja napauta sitten uudelleen **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee, niin se menee pois päältä."
+    },
+    "sign_learned_unsure": {
+      "title": "kWh-laskurit ovat eri mieltä kuin {sensor}",
+      "description": "kWh-laskurit ovat tuntien ajan näyttäneet päinvastaista kuin **{sensor}**. SEM ei muuta mitään itse.\n\nTarkista **Home Assistantin Energia-asetuksista**, etteivät kaksi kWh-laskuria ole vaihtaneet paikkaa. Jos SEM näyttää tämän tehon väärin päin, napauta **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
     "charger_device_gone": {
       "title": "Laturi {name}: laite puuttuu",
       "description": "Home Assistantissa ei enää ole laturin {name} laitetta. SEM ei voi ohjata sitä. Poista laturi SEMistä tai lisää laite uudelleen."

@@ -722,7 +722,8 @@ def test_the_docs_list_what_this_release_removed():
         assert f"| {feature}" in section or f"**{feature}**" in section, feature
     for action in REMOVED_ACTIONS:
         assert f"`{action}`" in section, action
-    assert section.count("`sensor.sem_") == 21
+    # 21 of #1522 and those of #1527 (tests/test_1527_sensors_removed.py)
+    assert section.count("`sensor.sem_") == 53
     assert "| Use instead |" in section
 
 

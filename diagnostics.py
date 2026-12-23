@@ -338,6 +338,7 @@ REDACT_BATTERY_SIGN_KEYS = {
     "battery_power_sensor", "sensor", "counters",
     "charge_counters", "discharge_counters",
     "user_flip_sensors",               # (#1375) the batteries the user flipped
+    "user_flip_sensor",                # (#1520) the sensor the flip was set on
 }
 
 # (#1294) …and in the grid-sign block. ``grid_source_kind`` keeps the shape.

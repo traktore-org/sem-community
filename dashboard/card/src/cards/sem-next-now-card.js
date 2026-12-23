@@ -629,12 +629,12 @@ class SEMNextNowCard extends SEMNextBase {
         const pick = (v) => { this._view = ioView(v); writeLocal(VIEW_KEY, this._view); };
         const toggle = html`<div class="iov">${this._seg([{ key: 'list', label: this._t('next_view_list') },
             { key: 'flow', label: this._t('next_view_flow') }], this._view, pick, { small: true })}</div>`;
-        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>${this._energyHint()}`;
+        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>${this._energyHint('month')}`;
         return html`<div class="io">
             ${toggle}
             <div class="rows">${head(this._t('next_in_title'))}${ins}</div>
             <div class="rows">${head(this._t('next_out_title'))}${outs}</div>
-        </div>${this._energyHint()}`;
+        </div>${this._energyHint('month')}`;
     }
 
     _todayTiles() {
@@ -821,6 +821,7 @@ class SEMNextNowCard extends SEMNextBase {
         if (exp !== null) sum.push(html`<span>${this._t('next_export')} <b>${this._price(exp)}</b></span>`);
         return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles, { three: tiles.length === 3 }) : nothing}
             ${sum.length ? html`<div class="sumrow">${sum}</div>` : nothing}
+            ${msaved === null ? nothing : this._savedHint('month')}
             ${this._priceStrip()}`,
             { extra: this._link(this._t('next_insights_link'), () => this._go(this._screen('insights'))) });
     }

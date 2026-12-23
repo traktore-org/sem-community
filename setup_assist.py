@@ -174,8 +174,10 @@ def _charger_says(watts: float) -> str:
 
 
 _SIGN_WORDS = {
-    "told": "The user set the direction.",
-    "learned": "SEM learned the direction from the kWh counters.",
+    "told": "Turned by the user in SEM.",
+    "declared": "Declared in Home Assistant's Energy settings. SEM follows it.",
+    "learned": "Learned from the kWh counters.",
+    "no_counters": "No counters to learn from: SEM reads the sensor as it is.",
     "known": "The direction is fixed by the meter: no learning needed.",
     "not_learned_yet": "SEM has not learned the direction yet. Ask the user if it is right.",
     "unknown": "SEM cannot say how it knows the direction.",
@@ -189,6 +191,14 @@ def _grid_sign(reader: Any) -> str:
         return "unknown"
     if decision.source == "option" or decision.flip:
         return "told"
+    # (#1525) the reader says which: set in the Energy settings, or nothing
+    # to learn from
+    try:
+        said = reader.grid_sign_from()
+    except Exception:  # noqa: BLE001 — a stand-in reader has no answer
+        said = None
+    if said in ("declared", "no_counters"):
+        return said
     return {"pair": "known", "model": "known", "lock": "learned"}.get(
         decision.source, "not_learned_yet")
 
@@ -200,6 +210,16 @@ def _battery_sign(config: Dict[str, Any], reader: Any) -> str:
         return "told"
     if getattr(reader, "_battery_read_is_pair", False) is True:
         return "known"
+    # (#1525) the reader's own answer, for the batteries it read last
+    try:
+        bids = reader._battery_read_locks or [None]
+        each = {reader.battery_sign_from(b if b != "__fleet__" else None)
+                for b in bids}
+    except Exception:  # noqa: BLE001 — a stand-in reader has no answer
+        each = set()
+    for answer in ("declared", "no_counters"):
+        if each == {answer}:
+            return answer
     detected = getattr(reader, "_battery_sign_detected", None)
     if isinstance(detected, dict) and detected and all(detected.values()):
         return "learned"

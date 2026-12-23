@@ -2000,6 +2000,26 @@
       "title": "SEM ziet niet al je zonne- of batterijvermogen",
       "description": "Het Energiedashboard telt **{energy_entity}** in kWh, en de teller blijft stijgen. Maar het vermogen dat SEM leest (**{power_entity}**) bevat hem niet, dus SEM toont te weinig zonne- of batterijvermogen. SEM neemt geen tweede vermogenssensor van een apparaat dat het al leest, omdat het hetzelfde vermogen dubbel zou kunnen tellen. Voeg om dit te herstellen een vermogenssensor toe voor deze regel in het Energiedashboard."
     },
+    "sign_declared_disagrees": {
+      "title": "De richting van {sensor} past niet bij de kWh-tellers",
+      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt, en SEM volgt ze. Maar de kWh-tellers tonen al uren het tegenovergestelde.\n\nSEM verandert zelf niets. Toont SEM dit vermogen verkeerd om, wijzig dan de richting in de **Energie-instellingen van Home Assistant** (bewerk de invoer en kies Standaard of Omgekeerd). Toont SEM het goed, dan zijn daar de twee kWh-tellers verwisseld.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
+    "sign_counters_win": {
+      "title": "De Energie-instellingen hebben de verkeerde richting voor {sensor}",
+      "description": "De richting van **{sensor}** in de Energie-instellingen van Home Assistant past niet bij de kWh-tellers. SEM leest de sensor zoals voorheen volgens zijn tellers, dus de waarden in SEM kloppen.\n\nZo los je het op: bewerk deze invoer in de **Energie-instellingen van Home Assistant** en kies Standaard in plaats van Omgekeerd.\n\nDeze melding verdwijnt zodra de richting is gecorrigeerd."
+    },
+    "sign_sensors_swapped": {
+      "title": "De twee vermogenssensoren van een batterij zijn verwisseld",
+      "description": "Deze batterij is in de Energie-instellingen van Home Assistant per richting ingesteld. Home Assistant maakt **{sensor}** uit die sensoren, en die zegt al uren het tegenovergestelde van de kWh-tellers van de batterij.\n\nDe twee sensoren zijn verwisseld: zet in de **Energie-instellingen van Home Assistant** de laadsensor op de plaats van de ontlaadsensor en omgekeerd. SEM verandert zelf niets.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
+    "sign_declared_turned": {
+      "title": "De richting van {sensor} is op twee plaatsen ingesteld",
+      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt. Je hebt hem ook in SEM omgedraaid met **teken omkeren**. SEM volgt jouw keuze en leest dus het tegenovergestelde van de Energie-instellingen.\n\nVoor één instelling: verbeter deze invoer in de **Energie-instellingen van Home Assistant** en tik daarna onder Systeem › Wat SEM leest opnieuw op **teken omkeren** om het uit te zetten."
+    },
+    "sign_learned_unsure": {
+      "title": "De kWh-tellers spreken {sensor} tegen",
+      "description": "Al uren tonen de kWh-tellers het tegenovergestelde van wat **{sensor}** zegt. SEM verandert zelf niets.\n\nControleer in de **Energie-instellingen van Home Assistant** of de twee kWh-tellers niet verwisseld zijn. Toont SEM dit vermogen verkeerd om, tik dan onder Systeem › Wat SEM leest op **teken omkeren**.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
     "charger_device_gone": {
       "title": "Lader {name}: apparaat ontbreekt",
       "description": "Home Assistant heeft het apparaat achter lader {name} niet meer. SEM kan hem niet aansturen. Verwijder de lader in SEM of voeg het apparaat opnieuw toe."

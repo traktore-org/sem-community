@@ -7,8 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    HOUR, sourcesOf, counterIds, priceIds, toKwh, priceFactor, liveTail, splitHour, houseKwh, missingOf, hourTable,
-    sharesOf, periodView, lifetimeOf, co2Factor, co2InUnit, spanStart, loadEnergy, clearEnergyCache, EnergyFeed,
+    HOUR, sourcesOf, counterIds, priceIds, toKwh, priceFactor, liveTail, splitHour, balanceKwh, splitDay, plausibleRows, missingOf, hourTable,
+    sharesOf, periodView, lifetimeOf, co2Factor, co2InUnit, recentStart, daysBetween, DAY_SIZE, loadEnergy, clearEnergyCache, EnergyFeed,
     SEM_PRICE, SEM_EXPORT_PRICE, SEM_CAR, SEM_CO2, CO2_FALLBACK_KG, FLOWS,
 } from '../src/util/ha-energy.js';
 
@@ -85,18 +85,28 @@ test('the running hour is the state now less the last row; a reset reads what it
     assert.equal(liveTail(3, NaN), 0);
 });
 
-test('house use is the balance without the car, never below nothing', () => {
-    near(houseKwh({ solar: 3, gridIn: 1, battOut: 0.5, car: 2, gridOut: 0.4, battIn: 0.6 }), 1.5);
-    assert.equal(houseKwh({ solar: 0, gridIn: 0.2, car: 1 }), 0);
+test('house use is the balance without the car; what an hour is short goes off its neighbours of the day', () => {
+    near(balanceKwh({ solar: 3, gridIn: 1, battOut: 0.5, car: 2, gridOut: 0.4, battIn: 0.6 }), 1.5);
+    const day = [{ solar: 1 }, { solar: 1, gridOut: 1.6 }, { solar: 1 }, { gridOut: 0.7 }];   // +1, −0.6, +1, −0.7
+    splitDay(day);
+    // −0.6 off the next hour, −0.7 off the hours before
+    [0.7, 0, 0, 0].forEach((v, i) => near(day[i].house, v));
+    const out = (k) => day.reduce((a, h) => a + h[k], 0);
+    near(out('solar_home'), 0.7); near(out('solar_grid'), 2.3);
+    // a day that is short as a whole reads 0
+    const short = [{ gridIn: 0.2, car: 1 }];
+    splitDay(short);
+    assert.equal(short[0].house, 0); near(short[0].grid_ev, 0.2);
 });
 
 test('one hour splits in SEM\'s order: the sun serves house, car, battery, grid; the grid fills what is left', () => {
     const f = splitHour({ solar: 5, battOut: 0, gridIn: 1, house: 1.5, car: 3, battIn: 1, gridOut: 0.5 });
-    near(f.solar_home, 1.5); near(f.solar_ev, 3); near(f.solar_battery, 0.5); near(f.solar_grid, 0);
-    near(f.grid_battery, 0.5); near(f.grid_home, 0); near(f.grid_ev, 0);
-    // every source is spent and every sink is served but the export nothing could pay for
+    // the grid cannot feed the grid: the sun made the 0.5 of export, the grid took its place in the house
+    near(f.solar_home, 1); near(f.solar_ev, 3); near(f.solar_battery, 0.5); near(f.solar_grid, 0.5);
+    near(f.grid_battery, 0.5); near(f.grid_home, 0.5); near(f.grid_ev, 0);
     const g = splitHour({ solar: 0, battOut: 2, gridIn: 1, house: 1, car: 1.5, battIn: 0, gridOut: 0.5 });
-    near(g.battery_home, 1); near(g.battery_ev, 1); near(g.battery_grid, 0); near(g.grid_ev, 0.5);
+    // import and export in one hour: the battery made the export, the grid took its place in the house
+    near(g.battery_home, 0.5); near(g.battery_ev, 1); near(g.battery_grid, 0.5); near(g.grid_home, 0.5); near(g.grid_ev, 0.5);
     assert.deepEqual(Object.keys(f).sort(), [...FLOWS].sort());
     // the battery cannot charge itself and the grid cannot feed the grid
     const z = splitHour({ solar: 0, battOut: 1, gridIn: 1, house: 0, car: 0, battIn: 1, gridOut: 1 });
@@ -128,7 +138,7 @@ function dayData(o = {}) {
         'sensor.boiler_kwh': [row(12, 0.8, 90.8)],
     };
     const prices = { 'sensor.spot': [{ t: DAY0, m: 0.20 }, { t: DAY0 + 11 * HOUR, m: 0.30 }, { t: DAY0 + 18 * HOUR, m: 0.40 }] };
-    return { sources: sourcesOf(o.prefs || PREFS, INFO), car: [SEM_CAR], rows, prices, life: o.life || null, startMs: DAY0, at: DAY0 + 19 * HOUR };
+    return { sources: sourcesOf(o.prefs || PREFS, INFO), car: [SEM_CAR], rows, prices, life: o.life || null, startMs: DAY0, tz: TZ, at: DAY0 + 19 * HOUR };
 }
 const NOW = DAY0 + 19 * HOUR + 30 * 60e3;   // 19:30
 const st = (state, unit, extra = {}) => ({ state: String(state), attributes: { unit_of_measurement: unit, ...extra } });
@@ -210,8 +220,8 @@ test('a source the Energy settings lack has no number, and the balance says noth
     near(v.total.gridIn, 1.5); near(v.total.cost, 0.40);        // what Home Assistant has still shows
     // a home with no solar and no battery is whole with the grid alone
     const plain = periodView(hourTable(data, STATES, NOW, {}), 'day', NOW, { tz: TZ });
-    // per hour, as the balance is: the night's and the evening's import is the house's; the noon export and the car leave nothing
-    near(plain.total.house, 1.5);
+    // the day's balance: 1.5 in, 1.4 out and 2 for the car leave nothing for the house
+    near(plain.total.house, 0);
     assert.equal(plain.shares.selfUse, 0);
     // no settings at all
     const none = dayData();
@@ -232,13 +242,16 @@ test('the price: the settings\' entity, SEM\'s own sensor behind it, the fixed n
     data.prices = { [SEM_PRICE]: [{ t: DAY0, m: 250 }] };
     const t2 = hourTable(data, { ...STATES, [SEM_PRICE]: st(300, 'CHF/MWh') }, NOW, {});
     near(t2.hours[4].price, 0.25); near(t2.hours[19].price, 0.30);
-    // no price anywhere: the savings are not known, Home Assistant's cost still is
+    // no recorded price: Home Assistant's cost still is there
     data.prices = {};
-    const src = sourcesOf({ energy_sources: [{ type: 'grid', stat_energy_from: 'sensor.grid_in', stat_cost: 'sensor.grid_in_cost' }] }, null);
-    const t3 = hourTable({ ...data, sources: src }, { 'sensor.grid_in': st(1001.5, 'kWh') }, NOW, {});
+    const src = (cost) => sourcesOf({ energy_sources: [{ type: 'grid', stat_energy_from: 'sensor.grid_in', stat_cost: cost }] }, null);
+    const t3 = hourTable({ ...data, sources: src('sensor.grid_in_cost') }, { 'sensor.grid_in': st(1001.5, 'kWh') }, NOW, {});
     const v3 = periodView(t3, 'day', NOW, { tz: TZ });
-    assert.equal(v3.total.saved, null); assert.equal(v3.total.income, null);
+    assert.equal(v3.total.income, null);
     near(v3.total.cost, 0.28);
+    // no cost either: nothing is known
+    const v4 = periodView(hourTable({ ...data, sources: src(null) }, {}, NOW, {}), 'day', NOW, { tz: TZ });
+    assert.deepEqual([v4.total.saved, v4.total.battSaved, v4.total.wouldCost, v4.total.cost], [null, null, null, null]);
 });
 
 test('a grid charge is bought energy: it is taken off the battery\'s savings and off the own supply', () => {
@@ -269,7 +282,7 @@ test('the shares follow SEM\'s rules: a battery sale is not the sun\'s export', 
 
 test('month and year views are slices of the same hours, bucketed by day and by month', () => {
     const data = dayData();
-    data.startMs = spanStart('year', NOW, TZ);
+    data.startMs = Date.parse('2025-12-31T23:00:00Z');
     data.rows['sensor.pv'] = [{ t: Date.parse('2026-06-15T10:00:00Z'), c: 40, s: 300 }, { t: Date.parse('2026-12-05T11:00:00Z'), c: 6, s: 500 }, ...data.rows['sensor.pv']];
     const t = hourTable(data, STATES, NOW, { solar: true, battery: true });
     const month = periodView(t, 'month', NOW, { tz: TZ });
@@ -280,10 +293,12 @@ test('month and year views are slices of the same hours, bucketed by day and by 
     near(year.series.solar[5], 40); near(year.series.solar[11], 14); near(year.total.solar, 54);
     const span = periodView(t, { start: DAY0 + 11 * HOUR, end: DAY0 + 13 * HOUR }, NOW, { tz: TZ });
     near(span.total.solar, 8); near(span.total.gridOut, 1.4);
-    // the span starts no later than a week back, so Monday and yesterday are in it in January too
-    assert.ok(spanStart('year', Date.parse('2027-01-02T12:00:00Z'), TZ) < Date.parse('2026-12-27T00:00:00Z'));
-    assert.equal(spanStart('day', NOW, TZ), DAY0);
-    assert.equal(spanStart('month', NOW, TZ), Date.parse('2026-11-30T23:00:00Z'));
+    // the days always read again: from the Monday seven days back or earlier (22.12.2026 is a Tuesday)
+    assert.equal(recentStart(NOW, TZ), Date.parse('2026-12-13T23:00:00Z'));
+    assert.equal(recentStart(Date.parse('2027-01-02T12:00:00Z'), TZ), Date.parse('2026-12-20T23:00:00Z'));
+    // a clock change does not shift a day
+    const change = daysBetween(Date.parse('2026-10-23T22:00:00Z'), Date.parse('2026-10-26T23:00:00Z'), TZ);
+    assert.deepEqual(change.map((d) => [d.ymd, (d.end - d.start) / HOUR]), [['2026-10-24', 24], ['2026-10-25', 25], ['2026-10-26', 24]]);
 });
 
 test('lifetime: what the statistics hold, or the reading of a counter that only rises when that is more', () => {
@@ -295,6 +310,9 @@ test('lifetime: what the statistics hold, or the reading of a counter that only 
 
 test('CO2: the kg per kWh SEM shows today, the fixed average without it, in the unit the sensor shows', () => {
     assert.equal(co2Factor({}), CO2_FALLBACK_KG);
+    // a month or a year never takes today's grid mix
+    assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: 0.05, co2_kg_per_kwh: 0.07, co2_fallback_kg_per_kwh: 0.13 }) }, false), 0.13);
+    assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: 0.05 }) }, false), CO2_FALLBACK_KG);
     assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: 0.2, co2_kg_per_kwh: 0.3 }) }), 0.2);
     assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: null, co2_kg_per_kwh: 0.3 }) }), 0.3);
     assert.equal(co2InUnit(2, 'g'), 2000);
@@ -327,25 +345,37 @@ function fakeHass(o = {}) {
     return hass;
 }
 
-test('one load: the settings, the counters\' hours and the prices; a second load inside five minutes asks nothing', async () => {
+test('one load: the settings, the hours and the prices; states only from yesterday on; a second load inside five minutes asks nothing', async () => {
     clearEnergyCache();
     const hass = fakeHass();
-    const data = await loadEnergy(hass, { span: 'day', car: [SEM_CAR], now: NOW });
-    assert.deepEqual(hass.calls.map((c) => c.type), ['energy/get_prefs', 'energy/info', 'recorder/statistics_during_period', 'recorder/statistics_during_period']);
-    const counters = hass.calls[2];
-    assert.equal(counters.period, 'hour');
-    assert.deepEqual(counters.types, ['change', 'state']);
-    assert.deepEqual(counters.units, { energy: 'kWh' });
-    assert.equal(Date.parse(counters.start_time), DAY0 - HOUR);   // the hour before, for the last state
+    const data = await loadEnergy(hass, { span: 'month', car: [SEM_CAR], now: NOW });
+    // the hours before the price sensor began ask once for what was paid per day
+    const days = hass.calls.filter((c) => c.period === 'day');
+    assert.deepEqual(days.map((c) => c.statistic_ids), [['sensor.grid_in', 'sensor.grid_in_cost']]);
+    const stats = hass.calls.filter((c) => c.period === 'hour');
+    assert.deepEqual(hass.calls.slice(0, 2).map((c) => c.type), ['energy/get_prefs', 'energy/info']);
+    assert.deepEqual(stats.map((c) => c.types), [['change'], ['change', 'state'], ['change', 'state'], ['mean']]);
+    assert.deepEqual(stats[1].statistic_ids, [SEM_CAR]);   // the car's hours need its reading
+    assert.ok(stats.every((c) => c.period === 'hour' && c.units.energy === 'kWh'));
+    const monday = Date.parse('2026-12-13T23:00:00Z'), yesterday = DAY0 - 24 * HOUR;
+    assert.deepEqual(stats.map((c) => Date.parse(c.start_time)), [monday - 48 * HOUR, monday - 48 * HOUR, yesterday, monday - 48 * HOUR]);
+    assert.equal(Date.parse(stats[0].end_time), yesterday);
     assert.equal(data.rows['sensor.pv'].length, 2);
+    const n = hass.calls.length;
+    await loadEnergy(hass, { span: 'month', car: [SEM_CAR], now: NOW + 60e3 });
+    // a screen that shows only today takes what is there
     await loadEnergy(hass, { span: 'day', car: [SEM_CAR], now: NOW + 60e3 });
-    assert.equal(hass.calls.length, 4);
+    assert.equal(hass.calls.length, n);
     // after five minutes: only the hours since the last row
-    await loadEnergy(hass, { span: 'day', car: [SEM_CAR], now: NOW + 6 * 60e3 });
-    assert.equal(hass.calls.length, 8);
-    assert.equal(Date.parse(hass.calls[6].start_time), DAY0 + 18 * HOUR);
-    const again = await loadEnergy(hass, { span: 'day', car: [SEM_CAR], now: NOW + 6 * 60e3 });
+    const again = await loadEnergy(hass, { span: 'month', car: [SEM_CAR], now: NOW + 6 * 60e3 });
+    const later = hass.calls.slice(n).filter((c) => c.type.startsWith('recorder/'));
+    assert.deepEqual(later.map((c) => Date.parse(c.start_time)), [DAY0 + 18 * HOUR, DAY0 + 18 * HOUR]);
     assert.equal(again.rows['sensor.grid_in'].length, 5);          // merged, no row twice
+    // the plan and the devices screen alone: yesterday and today
+    clearEnergyCache();
+    const small = fakeHass();
+    await loadEnergy(small, { span: 'day', car: [SEM_CAR], now: NOW });
+    assert.ok(small.calls.filter((c) => c.period === 'hour').every((c) => Date.parse(c.start_time) >= yesterday));
 });
 
 test('a card\'s feed: one load however often hass is set, a view when it came, "failed" when Home Assistant refuses', async () => {
@@ -359,9 +389,9 @@ test('a card\'s feed: one load however often hass is set, a view when it came, "
     await new Promise((r) => setTimeout(r, 5));
     assert.equal(changed, 1);
     assert.equal(feed.status, 'ok');
-    assert.equal(hass.calls.length, 4);
+    const n = hass.calls.length;
     for (let i = 0; i < 5; i++) feed.want(hass, { span: 'day', now: NOW + 1000, expect: { solar: true, battery: true } });
-    assert.equal(hass.calls.length, 4);
+    assert.equal(hass.calls.length, n);
     const v = feed.view('day', NOW);
     near(v.total.solar, 8);
     assert.equal(feed.view('day', NOW), v);                         // worked out once
@@ -370,7 +400,7 @@ test('a card\'s feed: one load however often hass is set, a view when it came, "
     hass.states = { ...STATES, 'sensor.grid_in': st(1002.5, 'kWh') };
     feed.want(hass, { span: 'day', now: NOW + 2000, expect: { solar: true, battery: true } });
     near(feed.view('day', NOW).total.gridIn, 2.5);
-    assert.equal(hass.calls.length, 4);
+    assert.equal(hass.calls.length, n);
     assert.deepEqual(feed.missing(), []);
 
     clearEnergyCache();
@@ -388,19 +418,4 @@ test('a card\'s feed: one load however often hass is set, a view when it came, "
     assert.equal(empty.status, 'ok');
     assert.deepEqual(empty.missing(), ['grid', 'solar']);
     assert.equal(empty.view('day', NOW).total.house, null);
-});
-
-test('a year of hours is worked out at most every 30 seconds, a day at every counter step', async () => {
-    clearEnergyCache();
-    const hass = fakeHass();
-    const feed = new EnergyFeed();
-    const o = { span: 'year', expect: { solar: true, battery: true } };
-    feed.want(hass, { ...o, now: NOW });
-    await new Promise((r) => setTimeout(r, 5));
-    const first = feed.view('day', NOW);
-    near(first.total.gridIn, 1.5);
-    hass.states = { ...STATES, 'sensor.grid_in': st(1002.5, 'kWh') };
-    feed.want(hass, { ...o, now: NOW + 5e3 });
-    assert.equal(feed.view('day', NOW + 5e3), first);
-    near(feed.view('day', NOW + 31e3).total.gridIn, 2.5);
 });

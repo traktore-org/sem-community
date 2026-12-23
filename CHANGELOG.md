@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ✨ **SEM's screens now read their energy numbers from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
 - ⚠️ **28 more sensors that only repeated those numbers are gone** (#1527). Troubleshooting lists each one and what to use instead.
+
+- ✨ **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before. A Repair says when kWh counters disagree.
+
+- 🐛 **Picking another battery or grid sensor no longer keeps the old sensor's direction** (#1520). SEM learns the new one.
 - 🔧 **New installs start with 8 rarely used diagnostic sensors switched off** (#1523). Existing installs keep theirs. Switch one on under Settings → Entities.
 - ✨ **An AI assistant can walk you through SEM's setup** (#1535). It shows each open step and changes a setting only after your yes.
 - ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
@@ -26,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
 - ⚠️ **The "Start current" field is gone from the charger pages** (#1528). SEM had stopped reading it. Charging starts as before.
 
+- 🐛 **The setup list no longer shows a solved problem after a restart** (#1535). It stood there as a code.
 - 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
 - 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
 

@@ -55,7 +55,14 @@ test('Insights: period totals, the house by source, both shares, the solar tiles
     for (const n of [/8\.4/, /120/, /4.?321/, /1.?000/]) assert.match(out, n);   // solar today, month, year; saved this year
     el._period = 'month';
     assert.equal(el._pt('cost'), 59.27);
-    assert.deepEqual(el._energyNeeds(), { span: 'year', lifetime: true });
+    // the year is asked for only while one of its figures shows
+    assert.deepEqual(el._energyNeeds(), { span: 'month', lifetime: true, year: 'all' });
+    el._tab = 'forecast';
+    assert.equal(el._energyNeeds().year, '');
+    el._period = 'year';
+    assert.equal(el._energyNeeds().year, 'sources');
+    el._tab = 'power';
+    assert.equal(el._energyNeeds().year, '');
 });
 
 test('Plan, Devices and the diagram read the same day', () => {
@@ -127,4 +134,43 @@ test('the optional sankey chart gets the day from Home Assistant\'s numbers, the
     // a source the settings lack has no node
     const none = giveEnergy(mount('sem-next-insights-card', STATES), { day: { total: { solar: null } } });
     assert.equal(none._sankeyStates()['sensor.sem_daily_solar_energy'], undefined);
+});
+
+test('while the year is on its way its figures say so, and today and the month stand', () => {
+    const el = giveEnergy(mount('sem-next-insights-card', STATES), { day: DAY, month: MONTH }, { loading: ['year'] });
+    const out = [el._solarCard(), el._sharesCard(), el._moneyCard()].map(text).join('\n');
+    for (const n of [/8\.4/, /120/, /kWh · …/, /… next_this_year/]) assert.match(out, n);
+    assert.match(text(el._moneyCard()), /next_saved_year[^]*…/);
+    assert.doesNotMatch(out, /NaN|undefined|null/);
+    el._period = 'year';
+    assert.match(text(el._energyTab()), /next_loading/);
+    assert.equal(el._lead(), 'next_loading');
+});
+
+test('a jump that was left out is said once, with its date, at most two', () => {
+    const jump = (leftOut) => ({ day: DAY, month: { ...MONTH, leftOut }, year: YEAR });
+    const said = (el, part) => { const seen = []; const tf = el._tf.bind(el); el._tf = (k, p) => { if (k === 'next_energy_jump_hint') seen.push(p.dates); return tf(k, p); }; text(part(el)); return seen; };
+    const now = (days) => said(giveEnergy(mount('sem-next-now-card', STATES), jump(days)), (el) => [el._ioList(), el._todayTiles(), el._moneySec(), el._signals()]);
+    assert.deepEqual(now(['2026-03-06']), ['March 6']);
+    assert.deepEqual(now(['2026-02-26', '2026-03-06', '2026-03-09']), ['March 6, March 9']);
+    assert.deepEqual(now([]), []);
+    const ins = giveEnergy(mount('sem-next-insights-card', STATES), jump(['2026-03-06']));
+    assert.deepEqual(said(ins, (el) => el._energyTab()), [], 'not a day of the period shown');
+    ins._period = 'month';
+    for (const tab of ['_energyTab', '_moneyTab', '_batteryTab', '_forecastTab']) assert.equal(said(giveEnergy(ins, jump(['2026-03-06'])), (el) => el[tab]()).length <= 1, true, tab);
+    const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+    for (const [lang, t] of Object.entries(words)) assert.ok(t.next_energy_jump_hint?.includes('{dates}'), lang);
+});
+
+test('savings without a price at the start say from which day they count, once', () => {
+    const late = { ...VIEWS, month: { ...MONTH, savedFrom: '2026-03-20' }, year: { ...YEAR, savedFrom: '2026-03-20' } };
+    const ins = giveEnergy(mount('sem-next-insights-card', STATES), late);
+    const count = (part) => text(part).split('next_saved_from_hint').length - 1;
+    assert.equal(count(ins._moneyTab()), 1);
+    ins._period = 'year';
+    assert.equal(count(ins._moneyTab()), 1);
+    assert.equal(count(giveEnergy(mount('sem-next-now-card', STATES), late)._moneySec()), 1);
+    assert.equal(count(giveEnergy(mount('sem-next-now-card', STATES), VIEWS)._moneySec()), 0);
+    const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+    for (const [lang, t] of Object.entries(words)) assert.ok(t.next_saved_from_hint?.includes('{date}'), lang);
 });

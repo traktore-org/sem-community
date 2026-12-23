@@ -128,8 +128,14 @@ class SEMNextInsightsCard extends SEMNextBase {
         super.disconnectedCallback();
     }
 
-    /** (#1527) the year's hours from Home Assistant: every period is a slice of them. */
-    _energyNeeds() { return { span: 'year', lifetime: true }; }
+    /** (#1527) Today and this month first. The year only while one of its figures is on this tab:
+     *  its counters alone, or all of it for what is worked out per hour. */
+    _energyNeeds() {
+        // the car's counter starts again every day: its year comes from its hours too
+        const split = this._tab === 'energy' || this._tab === 'money' || (this._tab === 'car' && this._period === 'year');
+        const year = split ? 'all' : (this._period === 'year' && this._tab !== 'power' ? 'sources' : '');
+        return { span: 'month', lifetime: true, year };
+    }
 
     _watchIds() {
         const ids = [];
@@ -224,6 +230,7 @@ class SEMNextInsightsCard extends SEMNextBase {
 
     _lead() {
         const house = this._pt('house'), cost = this._pt('cost');
+        if (this._energyLoading(this._period)) return this._t('next_loading');
         const sunSaved = this._pt('saved'), battSaved = this._pt('batt_saved');
         const saved = sunSaved === null && battSaved === null ? null : (sunSaved || 0) + (battSaved || 0);
         // One basis with the Shares ring: SEM's own-supply rate, which does not
@@ -253,9 +260,11 @@ class SEMNextInsightsCard extends SEMNextBase {
         if (e.key === 'Escape') this._hover = -1;
     }
     _hint(key) { return html`<p class="help">${this._t(key || 'next_no_history')}</p>`; }
+    /** (#1527) A chart of Home Assistant's counters without data: on its way, or none. */
+    _noData() { return this._hint(this._energyLoading(this._period) ? 'next_loading' : ''); }
 
     _stack(model, label) {
-        if (model.empty) return this._hint();
+        if (model.empty) return this._noData();
         const n = model.slots.length;
         const hov = model.slots[this._hover];
         return html`<svg class="chart" viewBox="0 0 ${model.w} ${model.h}" role="img" aria-label="${label}" tabindex="0"
@@ -319,7 +328,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                 ${split.empty ? nothing : this._legend(layers.map(([, c, k], j) => [c, this._t(k), this._kwh(parts[j])]))}
                 ${splitNote ? html`<span class="muted">${splitNote}</span>` : nothing}</div>`;
         const main = this._sec(`${this._t('next_house_by_source')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_house_by_source')) : this._hint()}${model.empty ? nothing : sum}${this._energyHint()}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_house_by_source')) : this._noData()}${model.empty ? nothing : sum}${this._energyHint(this._period)}`, { cls: 'span2' });
         return html`${main}${this._flowsCard()}${this._solarCard()}${this._sharesCard()}`;
     }
 
@@ -406,7 +415,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         if (month !== null || year !== null) {
             tiles.push({ label: this._t('next_month_year'), value: month === null ? '—' : (month >= 100 ? this._int(month) : this._fmt(month, 1)),
-                unit: year === null ? 'kWh' : `kWh · ${this._int(year)} kWh`,
+                unit: year === null ? (this._energyLoading('year') ? 'kWh · …' : 'kWh') : `kWh · ${this._int(year)} kWh`,
                 sub: deg !== null && deg !== 0 ? html`${this._icon(deg > 0 ? 'mdi:trending-down' : 'mdi:trending-up', 's')} ${this._tf('next_per_year', { pct: this._fmt(Math.abs(deg), 1) })}` : '' });
         }
         const rows = [];
@@ -439,7 +448,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         const tiles = [self !== null ? ring(self, C.solar, 'next_self_use', 'next_self_use_sub') : null, aut !== null ? ring(aut, C.home, 'next_own_supply', 'next_own_supply_sub') : null].filter(Boolean);
         const rows = [];
         if (co2d !== null || co2y !== null || co2l !== null) {
-            const sub = [co2y !== null ? `${this._int(co2y)} ${unit} ${this._t('next_this_year')}` : '', co2l !== null ? `${this._co2Text(co2l, unit)} ${this._t('next_in_total')}` : '',
+            const sub = [co2y !== null ? `${this._int(co2y)} ${unit} ${this._t('next_this_year')}` : (this._energyLoading('year') ? `… ${this._t('next_this_year')}` : ''), co2l !== null ? `${this._co2Text(co2l, unit)} ${this._t('next_in_total')}` : '',
                          trees !== null ? this._tf('next_trees', { n: Math.round(trees) }) : ''].filter(Boolean).join(' · ');
             rows.push(this._row('mdi:leaf', this._t('next_co2_avoided'), co2d === null ? '—' : `${this._fmt(co2d, 1)} ${unit} ${this._t('next_today').toLowerCase()}`, sub, { onClick: () => this._moreInfo(S + 'daily_co2_avoided') }));
         }
@@ -483,7 +492,7 @@ class SEMNextInsightsCard extends SEMNextBase {
             : [[null, this._t('next_charge')], floor !== null ? [null, this._t('next_floor'), this._pct(floor)] : null, tonight !== null ? [null, this._t('next_tonight'), this._pct(tonight)] : null].filter(Boolean);
         return this._sec(`${this._t('next_tab_battery')} · ${this._periodLabel()}`, html`
             ${p ? this._line(pm, this._t('next_power')) : this._hint()}${pm.empty ? nothing : html`<div class="sumrow">${this._legend(pSum)}</div>`}
-            ${soc ? html`${this._line(sm, this._t('next_charge'))}${sm.empty ? nothing : html`<div class="sumrow">${this._legend(sSum)}</div>`}` : nothing}`, { cls: 'span2' });
+            ${soc ? html`${this._line(sm, this._t('next_charge'))}${sm.empty ? nothing : html`<div class="sumrow">${this._legend(sSum)}</div>`}` : nothing}${this._energyHint(this._period)}`, { cls: 'span2' });
     }
 
     // ── Car ──
@@ -505,7 +514,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                perKwh !== null ? [null, `${this._fmt(perKwh, 2)} ${this._currency()}/kWh`, per100 ? `· ${this._fmt(perKwh * per100, 2)} ${this._currency()}/100 km` : ''] : null,
                layers.length > 1 ? [null, ''] : null, ...(layers.length > 1 ? layers.map((l) => [l.color, this._chargerName(l.cid)]) : [])].filter(Boolean);
         const main = this._sec(`${this._t('next_src_car')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_src_car')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_src_car')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._energyHint(this._period)}`, { cls: 'span2' });
         return html`${main}${this._sessionsCard()}${this._progressCard()}`;
     }
 
@@ -591,7 +600,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                earned !== null ? [C.export, this._t('next_earned'), this._money(earned)] : null,
                bought !== null && earned !== null ? [null, this._t('next_net'), this._money(bought - earned)] : null].filter(Boolean);
         const main = this._sec(`${this._t('next_cost_savings')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_cost_savings')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._energyHint()}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_cost_savings')) : this._noData()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._savedHint(this._period)}${this._energyHint(this._period)}`, { cls: 'span2' });
         return html`${main}${this._moneyCard()}`;
     }
     _moneyCard() {
@@ -599,6 +608,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         const ys = this._et('saved', 'year'), yb = this._et('battSaved', 'year');
         const pay = this._num(S + 'roi_payback_years'), roi = this._num(S + 'roi_percentage'), inv = this._num('number.sem_system_investment_cost');
         const tiles = [];
+        if (ys === null && this._energyLoading('year')) tiles.push({ label: this._t('next_saved_year'), value: '…', unit: cur, sub: '' });
         if (ys !== null) tiles.push({ label: this._t('next_saved_year'), value: this._int(ys + (yb || 0)), unit: cur, valueColor: C.good,
             sub: `${this._t('next_src_sun')} ${this._int(ys)}${yb !== null ? ` · ${this._t('next_src_battery').toLowerCase()} ${this._int(yb)}` : ''}` });
         if (pay !== null || inv !== null) tiles.push({ label: this._t('next_payback'), value: pay !== null && pay > 0 ? this._fmt(pay, 1) : '—', unit: this._t('next_years'),
@@ -644,7 +654,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                 [co2 !== null ? `${this._co2Text(co2, co2Unit)} CO₂` : '', trees !== null ? this._tf('next_trees', { n: Math.round(trees) }) : ''].filter(Boolean).join(' · '), { more: true }));
         }
         if (!tiles.length && !rows.length) return nothing;
-        return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles) : nothing}${rows.length ? html`<div class="rows" style="margin-top:6px">${rows}</div>` : nothing}`);
+        return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles) : nothing}${this._period === 'year' ? nothing : this._savedHint('year')}${rows.length ? html`<div class="rows" style="margin-top:6px">${rows}</div>` : nothing}`);
     }
 
     // ── Forecast ──
@@ -672,7 +682,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                tom !== null ? [null, this._t('next_tomorrow').toLowerCase(), this._kwh(tom)] : null,
                src || t1 !== null ? [null, [src || '', t1 !== null ? `${this._tf('next_trusted', { pct: Math.round(t1 * 100) })}${t2 !== null ? ` / ${this._pct(t2 * 100)}` : ''}` : ''].filter(Boolean).join(' · ')] : null].filter(Boolean);
         const main = this._sec(`${this._t('next_src_solar')} · ${this._t('next_forecast_actual')}`,
-            html`${series.length ? this._line(model, this._t('next_forecast_actual')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}`, { cls: 'span2' });
+            html`${series.length ? this._line(model, this._t('next_forecast_actual')) : this._noData()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._energyHint(this._period)}`, { cls: 'span2' });
         return html`${main}${this._accuracyCard()}`;
     }
     _accuracyCard() {
@@ -724,11 +734,12 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
     }
 
-    _pick(period) { this._period = period; this._hover = -1; this._load(); }
+    _pick(period) { this._period = period; this._hover = -1; this._wantEnergy(); this._load(); }
     _pickTab(tab) {
         this._tab = tab; this._hover = -1;
         writeInsightsTab(tab);
         try { window.history.replaceState(null, '', '#' + tab); } catch (_e) { /* no history */ }
+        this._wantEnergy();
         this._load();
     }
 
