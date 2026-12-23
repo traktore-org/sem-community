@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Geen zonneprognose-integratie gevonden",
-      "description": "SEM heeft na het opstarten een uur lang gezocht naar een zonneprognose-integratie (Forecast.Solar, Solcast PV Solar of een aangepaste prognose-sensor), maar niets gevonden. Prognose-afhankelijke functies (tips voor het beste overschotvenster, slim nachtladen, prognose-demping) zijn inactief totdat u er een installeert. De melding verdwijnt automatisch zodra SEM een prognose-integratie detecteert."
+      "description": "SEM heeft na het opstarten een uur lang gezocht naar een zonneprognose-integratie (Forecast.Solar, Solcast PV Solar of een aangepaste prognose-sensor), maar niets gevonden. Prognose-afhankelijke functies (tips voor het beste overschotvenster, het plan voor auto en batterij, prognose-demping) zijn inactief totdat u er een installeert. De melding verdwijnt automatisch zodra SEM een prognose-integratie detecteert."
     },
     "no_recorder": {
       "title": "Recorder-integratie niet beschikbaar",

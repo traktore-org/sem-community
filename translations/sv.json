@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Ingen integration för solprognos upptäckt",
-      "description": "SEM letade efter en integration för solprognos (Forecast.Solar, Solcast PV Solar eller en egen prognossensor) under en timme efter uppstart och hittade ingen. Prognosbaserade funktioner (tips om bästa överskottsfönster, smart nattladdning, prognosdämpning) är inaktiva tills du installerar en. Problemet försvinner automatiskt när SEM upptäcker en prognosintegration."
+      "description": "SEM letade efter en integration för solprognos (Forecast.Solar, Solcast PV Solar eller en egen prognossensor) under en timme efter uppstart och hittade ingen. Prognosbaserade funktioner (tips om bästa överskottsfönster, planen för bil och batteri, prognosdämpning) är inaktiva tills du installerar en. Problemet försvinner automatiskt när SEM upptäcker en prognosintegration."
     },
     "no_recorder": {
       "title": "Recorder-integrationen är otillgänglig",

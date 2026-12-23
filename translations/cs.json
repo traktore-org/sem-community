@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Nebyla zjištěna žádná integrace solární předpovědi",
-      "description": "SEM po dobu jedné hodiny od spuštění hledal integraci solární předpovědi (Forecast.Solar, Solcast PV Solar nebo vlastní senzor předpovědi) a žádnou nenašel. Funkce využívající předpověď (tipy na nejlepší okno přebytku, chytré noční nabíjení, tlumení předpovědi) jsou neaktivní, dokud nějakou nenainstalujete. Problém zmizí automaticky, jakmile SEM integraci předpovědi zjistí."
+      "description": "SEM po dobu jedné hodiny od spuštění hledal integraci solární předpovědi (Forecast.Solar, Solcast PV Solar nebo vlastní senzor předpovědi) a žádnou nenašel. Funkce využívající předpověď (tipy na nejlepší okno přebytku, plán pro auto a baterii, tlumení předpovědi) jsou neaktivní, dokud nějakou nenainstalujete. Problém zmizí automaticky, jakmile SEM integraci předpovědi zjistí."
     },
     "no_recorder": {
       "title": "Integrace Recorder je nedostupná",

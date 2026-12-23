@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Ingen solprognoseintegrasjon oppdaget",
-      "description": "SEM lette etter en solprognoseintegrasjon (Forecast.Solar, Solcast PV Solar eller en egendefinert prognosesensor) i én time etter oppstart og fant ingen. Prognosebaserte funksjoner (tips om beste overskuddsvindu, smart nattlading, prognosedemping) er inaktive til du installerer en. Saken lukkes automatisk når SEM oppdager en prognoseintegrasjon."
+      "description": "SEM lette etter en solprognoseintegrasjon (Forecast.Solar, Solcast PV Solar eller en egendefinert prognosesensor) i én time etter oppstart og fant ingen. Prognosebaserte funksjoner (tips om beste overskuddsvindu, planen for bil og batteri, prognosedemping) er inaktive til du installerer en. Saken lukkes automatisk når SEM oppdager en prognoseintegrasjon."
     },
     "no_recorder": {
       "title": "Recorder-integrasjonen er utilgjengelig",
