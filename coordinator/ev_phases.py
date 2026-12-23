@@ -24,12 +24,10 @@ from __future__ import annotations
 
 import math as _math
 
-from typing import Callable, Optional, Tuple, Any, TYPE_CHECKING
+from typing import Callable, Optional, Tuple, Any
 
 from ..utils.select_option import listed_option
 
-if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
 
 # Below this draw the reading is ramp-up or trickle, not a measurement —
 # same floor the W/A EMA uses (#638).
@@ -354,7 +352,7 @@ def entity_bounds(state: Any) -> tuple[float, float] | None:
     return low, high
 
 
-def phase_switch_command(entity_id: str, value: str, hass: HomeAssistant) -> tuple[Any, ...] | None:
+def phase_switch_command(entity_id: str, value: str, hass: Any) -> tuple[Any, ...] | None:
     """The one service call a phase switch turns into, or None.
 
     (domain, service, service_data) — the caller owns the actual call,
