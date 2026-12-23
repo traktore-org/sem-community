@@ -85,9 +85,7 @@ rules:
     comment: A diagnostic sensor starts on only when a SEM card, doc or code reads it, or SEM labels it primary.
   entity-translations: done
   exception-translations: done
-  icon-translations:
-    status: todo
-    comment: Every entity icon is in icons.json; the actions have none yet.
+  icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:

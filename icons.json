@@ -527,5 +527,85 @@
         "default": "mdi:clock-end"
       }
     }
+  },
+  "services": {
+    "generate_dashboard": {
+      "service": "mdi:view-dashboard"
+    },
+    "update_device_priorities": {
+      "service": "mdi:sort"
+    },
+    "update_device_config": {
+      "service": "mdi:tune"
+    },
+    "update_target_peak": {
+      "service": "mdi:gauge"
+    },
+    "set_device_control_mapping": {
+      "service": "mdi:link-variant"
+    },
+    "remove_device_control_mapping": {
+      "service": "mdi:link-variant-off"
+    },
+    "register_surplus_device": {
+      "service": "mdi:power-plug"
+    },
+    "unregister_surplus_device": {
+      "service": "mdi:power-plug-off"
+    },
+    "reset_sign_detection": {
+      "service": "mdi:restore"
+    },
+    "flip_grid_sign": {
+      "service": "mdi:swap-horizontal"
+    },
+    "flip_battery_sign": {
+      "service": "mdi:battery-sync"
+    },
+    "diagnose": {
+      "service": "mdi:stethoscope"
+    },
+    "remove_charger": {
+      "service": "mdi:delete"
+    },
+    "get_config": {
+      "service": "mdi:file-document"
+    },
+    "export_session_history": {
+      "service": "mdi:database-export"
+    },
+    "energy_setup": {
+      "service": "mdi:lightning-bolt"
+    },
+    "set_option": {
+      "service": "mdi:cog"
+    },
+    "start_battery_boost": {
+      "service": "mdi:battery-arrow-down"
+    },
+    "stop_battery_boost": {
+      "service": "mdi:stop"
+    },
+    "plan_override": {
+      "service": "mdi:calendar-edit"
+    },
+    "plan_override_clear": {
+      "service": "mdi:calendar-remove"
+    },
+    "set_charger_departure": {
+      "service": "mdi:car-clock"
+    },
+    "replan": {
+      "service": "mdi:calendar-refresh"
+    },
+    "purge_status_history": {
+      "service": "mdi:delete-sweep"
+    },
+    "backfill_battery_nights": {
+      "service": "mdi:database-clock"
+    },
+    "remove_leftovers": {
+      "service": "mdi:broom"
+    }
   }
 }
