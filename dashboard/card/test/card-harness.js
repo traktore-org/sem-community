@@ -78,3 +78,18 @@ export function mount(tag, states) {
     return el;
 }
 export const writes = (el) => el.__calls.filter((c) => c[1] !== 'get_config');
+
+/**
+ * (#1527) Energy numbers as util/ha-energy.js gives a card: `views` is
+ * { day: { total: { solar: 11.4, … }, shares, series, co2 }, month: …, year: … }.
+ * A period that is not named is still loading (null). `o.missing` names the
+ * sources Home Assistant's Energy settings lack, `o.lifetime` the lifetime kWh.
+ */
+export function giveEnergy(el, views = {}, o = {}) {
+    el._feed = {
+        status: o.status || 'ok', span: o.span || 'year', data: { sources: o.sources || {} },
+        want() {}, ids: () => o.ids || [], missing: () => o.missing || [], lifetime: () => o.lifetime || null,
+        view: (period = 'day') => (views[period] ? { total: {}, series: {}, shares: null, co2: null, devices: {}, avgPaid: null, avgHours: null, ...views[period] } : null),
+    };
+    return el;
+}

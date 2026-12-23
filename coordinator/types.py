@@ -576,23 +576,15 @@ class EnergyTotals:
     # (#1508) the hours SEM booked this month: the time the monthly rows
     # cover. 0 = unknown; a month SEM began late covers less than its days.
     monthly_hours: float = 0.0
-    monthly_grid_import: float = 0.0
     monthly_grid_export: float = 0.0
-    monthly_battery_charge: float = 0.0
-    monthly_battery_discharge: float = 0.0
     # #666 — the accumulator has always been written; the label registry has
     # always declared ``monthly_ev_consumption``; only the field and the sensor
     # were missing, so the data had nowhere to surface.
-    monthly_ev: float = 0.0
 
     # Yearly totals (kWh)
     yearly_solar: float = 0.0
-    yearly_home: float = 0.0
     yearly_grid_import: float = 0.0
     yearly_grid_export: float = 0.0
-    yearly_battery_charge: float = 0.0
-    yearly_battery_discharge: float = 0.0
-    yearly_ev: float = 0.0
 
     # Lifetime total (kWh) — #573: all-time solar production, seeded from the
     # hardware energy counter so it matches the inverter's own lifetime figure
@@ -699,29 +691,14 @@ class CostData:
     daily_battery_savings: float = 0.0
     daily_total_savings: float = 0.0   # #351 M2 — solar + battery savings
 
-    monthly_costs: float = 0.0
     monthly_savings: float = 0.0
     monthly_battery_savings: float = 0.0
     monthly_total_savings: float = 0.0  # #351 M2
-    monthly_export_revenue: float = 0.0
 
     # Yearly costs
-    yearly_costs: float = 0.0
     yearly_savings: float = 0.0
     yearly_battery_savings: float = 0.0
     yearly_total_savings: float = 0.0  # #351 M2
-    yearly_export_revenue: float = 0.0
-
-    # (#1321) average price paid per bought kWh, and the hours' average
-    # price over the same period — None on a fixed tariff (no comparison)
-    # or before there is data. ``price_comparison``: the tariff is dynamic.
-    price_comparison: bool = False
-    daily_avg_price_paid: Optional[float] = None
-    daily_avg_price_hours: Optional[float] = None
-    monthly_avg_price_paid: Optional[float] = None
-    monthly_avg_price_hours: Optional[float] = None
-    yearly_avg_price_paid: Optional[float] = None
-    yearly_avg_price_hours: Optional[float] = None
 
     # Environmental impact
     daily_co2_avoided_kg: float = 0.0
@@ -731,8 +708,6 @@ class CostData:
     daily_co2_kg_per_kwh: Optional[float] = None
     yearly_co2_avoided_kg: float = 0.0
     yearly_trees_equivalent: float = 0.0
-    lifetime_co2_avoided_kg: float = 0.0
-    lifetime_trees_equivalent: float = 0.0
 
     # ROI
     lifetime_total_savings: float = 0.0  # all-time savings (solar + export + battery)
@@ -1365,35 +1340,19 @@ class SEMData:
             "true_baseload_measured": self.energy.true_baseload_measured,
 
             # Monthly energy
-            "monthly_solar_yield_energy": self.energy.monthly_solar,
-            "monthly_home_consumption_energy": self.energy.monthly_home,
-            "monthly_grid_import_energy": self.energy.monthly_grid_import,
             "monthly_grid_export_energy": self.energy.monthly_grid_export,
-            "monthly_battery_charge_energy": self.energy.monthly_battery_charge,
-            "monthly_battery_discharge_energy": self.energy.monthly_battery_discharge,
-            "monthly_ev_consumption_energy": self.energy.monthly_ev,  # #666
 
             # Yearly energy
             "yearly_solar_yield_energy": self.energy.yearly_solar,
             # #573 — lifetime solar production (matches the inverter counter)
             "lifetime_solar_yield_energy": self.energy.lifetime_solar,
-            "yearly_home_consumption_energy": self.energy.yearly_home,
             "yearly_grid_import_energy": self.energy.yearly_grid_import,
             "yearly_grid_export_energy": self.energy.yearly_grid_export,
-            "yearly_battery_charge_energy": self.energy.yearly_battery_charge,
-            "yearly_battery_discharge_energy": self.energy.yearly_battery_discharge,
-            "yearly_ev_energy": self.energy.yearly_ev,
 
             # Energy flows
             # (#829) 10 Wh at publish — the calculator keeps 1 Wh internally
-            "flow_solar_to_home_energy": round(self.energy_flows.solar_to_home or 0.0, 2),
-            "flow_solar_to_battery_energy": round(self.energy_flows.solar_to_battery or 0.0, 2),
             "flow_solar_to_ev_energy": round(self.energy_flows.solar_to_ev or 0.0, 2),
-            "flow_solar_to_grid_energy": round(self.energy_flows.solar_to_grid or 0.0, 2),
-            "flow_grid_to_home_energy": round(self.energy_flows.grid_to_home or 0.0, 2),
             "flow_grid_to_ev_energy": round(self.energy_flows.grid_to_ev or 0.0, 2),
-            "flow_grid_to_battery_energy": round(self.energy_flows.grid_to_battery or 0.0, 2),
-            "flow_battery_to_home_energy": round(self.energy_flows.battery_to_home or 0.0, 2),
             "flow_battery_to_ev_energy": round(self.energy_flows.battery_to_ev or 0.0, 2),
             "flow_battery_to_grid_energy": round(self.energy_flows.battery_to_grid or 0.0, 2),
 
@@ -1454,23 +1413,12 @@ class SEMData:
             # diagnostics read it
             "daily_net_cost": self.costs.daily_net_cost,
             "daily_battery_savings": self.costs.daily_battery_savings,
-            "monthly_costs": self.costs.monthly_costs,
             "monthly_savings": self.costs.monthly_savings,
-            "monthly_export_revenue": self.costs.monthly_export_revenue,
             # Yearly costs
-            "yearly_costs": self.costs.yearly_costs,
             "yearly_savings": self.costs.yearly_savings,
             "yearly_battery_savings": self.costs.yearly_battery_savings,
-            "yearly_export_revenue": self.costs.yearly_export_revenue,
 
             # (#1321) paid vs the hours' average price
-            "price_comparison": self.costs.price_comparison,
-            "daily_avg_price_paid": self.costs.daily_avg_price_paid,
-            "daily_avg_price_hours": self.costs.daily_avg_price_hours,
-            "monthly_avg_price_paid": self.costs.monthly_avg_price_paid,
-            "monthly_avg_price_hours": self.costs.monthly_avg_price_hours,
-            "yearly_avg_price_paid": self.costs.yearly_avg_price_paid,
-            "yearly_avg_price_hours": self.costs.yearly_avg_price_hours,
 
             # Environmental impact
             "daily_co2_avoided": self.costs.daily_co2_avoided_kg,
@@ -1478,8 +1426,6 @@ class SEMData:
             "daily_co2_kg_per_kwh": self.costs.daily_co2_kg_per_kwh,
             "yearly_co2_avoided": self.costs.yearly_co2_avoided_kg,
             "yearly_trees_equivalent": self.costs.yearly_trees_equivalent,
-            "lifetime_co2_avoided": self.costs.lifetime_co2_avoided_kg,
-            "lifetime_trees_equivalent": self.costs.lifetime_trees_equivalent,
 
             # ROI
             "lifetime_total_savings": self.costs.lifetime_total_savings,

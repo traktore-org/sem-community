@@ -87,6 +87,7 @@ const INSIGHTS = (_series, total) => {
     const el = mount('sem-next-insights-card', { 'switch.sem_observer_mode': S('off') });
     const n = el._buckets().n;
     el._series = () => new Array(n).fill(0.1);
+    el._es = el._series;   // (#1527) the house by source comes from Home Assistant's counters
     el._pt = () => total;
     el._flowValue = (src) => (series['f_' + src] ?? null);
     el._sum = () => 0;

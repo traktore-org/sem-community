@@ -69,7 +69,7 @@ const IDS = ['sensor.sem_energy_plan', 'sensor.sem_forecast_tomorrow_kwh', 'sens
              'sensor.sem_tariff_price_level', 'sensor.sem_controllable_devices_count', 'switch.sem_energy_plan_actuation',
              'sensor.sem_charging_state', 'number.sem_expensive_price_threshold', 'select.sem_battery_mode',
              'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_spendable_kwh', 'switch.sem_battery_may_export', 'sensor.sem_forecast_trust_d1',
-             'sensor.sem_battery_power', 'sensor.sem_solar_power', 'sensor.sem_daily_solar_energy',
+             'sensor.sem_battery_power', 'sensor.sem_solar_power',
              'sensor.sem_forecast_remaining_today_kwh'];
 const SHOWN_ROWS = 6;
 const KIND_COLOR = { ev: C.ev, battery_in: C.battery_in, battery_out: C.battery_out, grid: C.grid, load: C.home };
@@ -190,6 +190,9 @@ class SEMNextPlanCard extends SEMNextBase {
         if (hass && this._stats === null) this._loadStats();
     }
     get hass() { return this._hass; }
+
+    /** (#1527) the kWh the panels made today: Home Assistant's solar counter, the figure Now and Insights show. */
+    _energyNeeds() { return { span: 'day' }; }
 
     _watchIds() {
         const per = this._chargers.flatMap((cid) => [`select.sem_charger_${cid}_charge_mode`, `time.sem_charger_${cid}_target_time`]);
@@ -520,7 +523,7 @@ class SEMNextPlanCard extends SEMNextBase {
         const off = dayOffset((pk.s + pk.e) / 2, +new Date(d.now), this._hass?.config?.time_zone);
         const some = (v) => v !== null && v > 0.05;
         if (off === 0) {
-            const made = this._num('sensor.sem_daily_solar_energy'), fc = this._num('sensor.sem_forecast_today_kwh');
+            const made = this._et('solar'), fc = this._num('sensor.sem_forecast_today_kwh');
             const said = [made !== null ? this._tf('next_kwh_today', { kwh: this._fmt(made, 1) }) : '',
                 some(fc) ? this._tf('next_chip_forecast_kwh', { kwh: this._fmt(fc, 1) }) : ''].filter(Boolean);
             const both = said.join(' · ');
@@ -551,7 +554,7 @@ class SEMNextPlanCard extends SEMNextBase {
      * → { left, right, leftX, rightX } (right may be null) or null
      */
     _sunTodayChips(d, X) {
-        const made = this._num('sensor.sem_daily_solar_energy');
+        const made = this._et('solar');
         if (made === null) return null;
         const tz = this._hass?.config?.time_zone, now = +new Date(d.now);
         const today = d.sun.points.filter((p) => p.kw > 0 && dayOffset((p.s + p.e) / 2, now, tz) === 0);

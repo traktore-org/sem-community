@@ -899,14 +899,8 @@
       "daily_co2_avoided": {
         "name": "CO2 Avoided Today"
       },
-      "daily_costs": {
-        "name": "Costs Daily"
-      },
       "daily_ev_energy": {
         "name": "Today EV"
-      },
-      "daily_export_revenue": {
-        "name": "Export Revenue Daily"
       },
       "daily_grid_export_energy": {
         "name": "Today Export"
@@ -1055,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "Battery to Grid"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Battery to Home Energy"
-      },
       "flow_battery_to_home_power": {
         "name": "Battery to Home"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Grid to Battery Energy"
       },
       "flow_grid_to_battery_power": {
         "name": "Grid to Battery"
@@ -1073,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "Grid to EV"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Grid to Home Energy"
-      },
       "flow_grid_to_home_power": {
         "name": "Grid to Home"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Solar to Battery Energy"
       },
       "flow_solar_to_battery_power": {
         "name": "Solar to Battery"
@@ -1091,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "Solar to EV"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Solar to Grid Energy"
-      },
       "flow_solar_to_grid_power": {
         "name": "Solar to Grid"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Solar to Home Energy"
       },
       "flow_solar_to_home_power": {
         "name": "Solar to Home"
@@ -1193,9 +1169,6 @@
       "inverter_temperature": {
         "name": "Inverter Temperature"
       },
-      "lifetime_co2_avoided": {
-        "name": "Lifetime CO2 Avoided"
-      },
       "lifetime_ev_battery_share": {
         "name": "Lifetime EV Battery Share"
       },
@@ -1223,9 +1196,6 @@
       "lifetime_total_savings": {
         "name": "Lifetime Total Savings"
       },
-      "lifetime_trees_equivalent": {
-        "name": "Lifetime Trees Equivalent"
-      },
       "load_management_recommendation": {
         "name": "Load Recommendation"
       },
@@ -1235,41 +1205,17 @@
       "loads_currently_shed": {
         "name": "Loads Shed"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Monthly Charge"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Monthly Discharge"
-      },
       "monthly_battery_savings": {
         "name": "Battery Savings Monthly"
       },
       "monthly_consecutive_peak": {
         "name": "Monthly Peak"
       },
-      "monthly_costs": {
-        "name": "Costs Monthly"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "Monthly EV"
-      },
-      "monthly_export_revenue": {
-        "name": "Export Revenue Monthly"
-      },
       "monthly_grid_export_energy": {
         "name": "Monthly Export"
       },
-      "monthly_grid_import_energy": {
-        "name": "Monthly Import"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Monthly Home"
-      },
       "monthly_savings": {
         "name": "Monthly Savings"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Monthly Solar"
       },
       "night_charging_status": {
         "name": "Night Charging"
@@ -1379,44 +1325,14 @@
       "vehicle_soc": {
         "name": "Vehicle SOC"
       },
-      "yearly_battery_charge_energy": {
-        "name": "Yearly Battery Charge"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Yearly Battery Discharge"
-      },
       "yearly_battery_savings": {
         "name": "Yearly Battery Savings"
-      },
-      "yearly_co2_avoided": {
-        "name": "CO2 Avoided This Year"
-      },
-      "yearly_costs": {
-        "name": "Yearly Costs"
-      },
-      "yearly_ev_energy": {
-        "name": "Yearly EV Energy"
-      },
-      "yearly_export_revenue": {
-        "name": "Yearly Export Revenue"
       },
       "yearly_grid_export_energy": {
         "name": "Yearly Grid Export"
       },
-      "yearly_grid_import_energy": {
-        "name": "Yearly Grid Import"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Yearly Home Consumption"
-      },
       "yearly_savings": {
         "name": "Yearly Savings"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Yearly Solar"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Trees Equivalent This Year"
       },
       "house_meter_power": {
         "name": "House meter"

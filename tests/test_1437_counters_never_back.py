@@ -116,7 +116,7 @@ def test_never_back_covers_keys_and_families():
     assert is_never_back("charger_c2_flow_solar_to_ev_energy")
     assert not is_never_back("charger_c2_session_energy_external")
     assert not is_never_back("daily_tariff_cost_boiler")
-    assert not is_never_back("daily_costs")
+    assert not is_never_back("daily_savings")
 
 
 def test_the_two_prod_counters_are_held():
@@ -182,7 +182,7 @@ def test_midnight_starts_from_the_new_value(mock_coordinator):
 
 
 def test_a_counter_that_may_fall_is_left_alone(mock_coordinator):
-    key = "daily_costs"
+    key = "daily_savings"
     s = _sensor(mock_coordinator, key)
     when = datetime(2026, 11, 26, 12, 0, tzinfo=ZONE)
     _publish(s, key, 3.20, when)
@@ -365,7 +365,7 @@ def test_a_flow_row_reads_the_flow_day_and_the_rest_the_booking_day(
         flow_day=date(2026, 11, 27))
     when = datetime(2026, 11, 27, 0, 0, 0, 400000, tzinfo=ZONE)
     with patch.object(dt_util, "now", return_value=when):
-        assert _sensor(mock_coordinator, "flow_solar_to_home_energy"
+        assert _sensor(mock_coordinator, "flow_solar_to_ev_energy"
                        ).last_reset == _at(0, 0, day=27)
         assert _built(mock_coordinator, "pv_string_pv1_daily_energy"
                       ).last_reset == _at(0, 0, day=27)

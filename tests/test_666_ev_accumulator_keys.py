@@ -136,18 +136,16 @@ class TestAccumulatorKeyRoundTrip666:
         )
 
     @freeze_time("2026-07-15 12:00:00")
-    def test_ev_publishes_all_three_periods(self):
-        """Pinned by name as well as by the sweep: monthly_ev was the field
-        that never existed, so ``monthly_ev_consumption`` — declared in the
-        label registry all along — had no sensor to attach to."""
-        totals = _run_one_cycle(_make_calc())
+    def test_ev_is_booked_in_all_three_periods(self):
+        """The car's row is written in all three periods. (#1527) Its month
+        and year have no sensor any more: Home Assistant keeps the charger's
+        counter. The day has one, and the night target reads it."""
+        calc = _make_calc()
+        totals = _run_one_cycle(calc)
         assert totals.daily_ev > 0
-        assert totals.monthly_ev > 0
-        assert totals.yearly_ev > 0
-        # ...and it reaches the entity layer: the sensor reads the published
-        # dict, so a field with no to_dict entry is still an invisible one.
-        published = SEMData(energy=totals).to_dict()
-        assert published["monthly_ev_consumption_energy"] == totals.monthly_ev
+        assert calc._get_monthly(EV_CATEGORY, "2026_7") > 0
+        assert calc._get_yearly(EV_CATEGORY, "2026") > 0
+        assert SEMData(energy=totals).to_dict()["daily_ev_energy"] == totals.daily_ev
 
     @freeze_time("2026-07-15 12:00:00")
     def test_ev_is_written_under_the_plain_category(self):

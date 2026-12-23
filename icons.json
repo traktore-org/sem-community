@@ -76,23 +76,8 @@
       "daily_ev_energy": {
         "default": "mdi:counter"
       },
-      "monthly_solar_yield_energy": {
-        "default": "mdi:solar-panel"
-      },
-      "monthly_grid_import_energy": {
-        "default": "mdi:transmission-tower-import"
-      },
       "monthly_grid_export_energy": {
         "default": "mdi:transmission-tower-export"
-      },
-      "monthly_battery_charge_energy": {
-        "default": "mdi:battery-plus"
-      },
-      "monthly_battery_discharge_energy": {
-        "default": "mdi:battery-minus"
-      },
-      "monthly_home_consumption_energy": {
-        "default": "mdi:home"
       },
       "flow_solar_to_home_power": {
         "default": "mdi:home-solar-panel"
@@ -124,29 +109,11 @@
       "flow_grid_to_battery_power": {
         "default": "mdi:transmission-tower-import"
       },
-      "flow_solar_to_home_energy": {
-        "default": "mdi:home-solar-panel"
-      },
       "flow_solar_to_ev_energy": {
         "default": "mdi:solar-panel-large"
       },
-      "flow_solar_to_battery_energy": {
-        "default": "mdi:battery-charging"
-      },
-      "flow_solar_to_grid_energy": {
-        "default": "mdi:transmission-tower-export"
-      },
-      "flow_grid_to_home_energy": {
-        "default": "mdi:home-import-outline"
-      },
       "flow_grid_to_ev_energy": {
         "default": "mdi:car-electric"
-      },
-      "flow_grid_to_battery_energy": {
-        "default": "mdi:battery-charging"
-      },
-      "flow_battery_to_home_energy": {
-        "default": "mdi:home-battery"
       },
       "flow_battery_to_ev_energy": {
         "default": "mdi:car-battery"
@@ -166,23 +133,11 @@
       "daily_battery_savings": {
         "default": "mdi:battery-plus"
       },
-      "daily_costs": {
-        "default": "mdi:cash-minus"
-      },
-      "daily_export_revenue": {
-        "default": "mdi:cash-plus"
-      },
       "monthly_savings": {
         "default": "mdi:piggy-bank"
       },
       "monthly_battery_savings": {
         "default": "mdi:battery-plus"
-      },
-      "monthly_costs": {
-        "default": "mdi:cash-minus"
-      },
-      "monthly_export_revenue": {
-        "default": "mdi:cash-plus"
       },
       "power_charge_cost": {
         "default": "mdi:currency-chf"
@@ -346,17 +301,11 @@
       "house_meter_gap": {
         "default": "mdi:scale-balance"
       },
-      "lifetime_co2_avoided": {
-        "default": "mdi:molecule-co2"
-      },
       "lifetime_solar_yield_energy": {
         "default": "mdi:solar-power-variant"
       },
       "lifetime_total_savings": {
         "default": "mdi:cash-check"
-      },
-      "lifetime_trees_equivalent": {
-        "default": "mdi:forest"
       },
       "pv_health": {
         "default": "mdi:solar-panel"
@@ -366,12 +315,6 @@
       },
       "roi_percentage": {
         "default": "mdi:chart-line"
-      },
-      "yearly_co2_avoided": {
-        "default": "mdi:molecule-co2"
-      },
-      "yearly_trees_equivalent": {
-        "default": "mdi:tree"
       }
     },
     "binary_sensor": {

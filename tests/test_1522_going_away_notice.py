@@ -79,7 +79,7 @@ def _description_keys(module: str, table: str) -> set:
 def test_every_table_key_is_a_real_entity_key():
     real = {"sensor": _description_keys("sensor.py", "SENSOR_TYPES"),
             "binary_sensor": _description_keys("binary_sensor.py", "BINARY_SENSOR_TYPES")}
-    assert len(real["sensor"]) > 200 and len(real["binary_sensor"]) >= 10
+    assert len(real["sensor"]) > 150 and len(real["binary_sensor"]) >= 10
     unknown = [i for i in SENSORS if i.key not in real.get(i.platform, ())]
     assert not unknown, f"not an entity key (a typo?): {unknown}"
 

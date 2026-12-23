@@ -43,15 +43,11 @@ const IDS = [
     'sensor.sem_charging_state', 'sensor.sem_energy_plan', 'sensor.sem_controllable_devices_count',
     'sensor.sem_battery_dynamic_floor_pct', 'number.sem_battery_buffer_soc', 'number.sem_battery_priority_soc',
     'sensor.sem_consecutive_peak_15min', 'sensor.sem_target_peak_limit',
-    'sensor.sem_battery_spendable_kwh', 'sensor.sem_daily_battery_savings', 'sensor.sem_monthly_battery_savings',
-    'sensor.sem_daily_solar_energy', 'sensor.sem_forecast_today_kwh', 'sensor.sem_forecast_remaining_today_kwh',
-    'sensor.sem_daily_grid_import_energy', 'sensor.sem_daily_grid_export_energy', 'sensor.sem_daily_home_energy',
-    'sensor.sem_daily_ev_energy', 'sensor.sem_daily_battery_charge_energy', 'sensor.sem_daily_battery_discharge_energy',
-    'sensor.sem_flow_solar_to_home_energy', 'sensor.sem_energy_ev_solar_percentage',
-    'sensor.sem_self_consumption_rate', 'sensor.sem_autarky_rate',
-    'sensor.sem_daily_co2_avoided', 'sensor.sem_lifetime_co2_avoided', 'sensor.sem_lifetime_trees_equivalent',
-    'sensor.sem_daily_costs', 'sensor.sem_daily_savings', 'sensor.sem_daily_export_revenue',
-    'sensor.sem_monthly_costs', 'sensor.sem_monthly_savings',
+    'sensor.sem_battery_spendable_kwh',
+    'sensor.sem_forecast_today_kwh', 'sensor.sem_forecast_remaining_today_kwh',
+    // (#1527) the day's kWh, money, shares and CO2 come from Home Assistant's data (util/ha-energy.js);
+    // the car's kWh and its sun share are SEM's own
+    'sensor.sem_daily_ev_energy', 'sensor.sem_energy_ev_solar_percentage',
     'sensor.sem_tariff_current_import_rate', 'sensor.sem_tariff_current_export_rate', 'sensor.sem_tariff_price_level',
     'sensor.sem_energy_tip', 'sensor.sem_best_surplus_window', 'sensor.sem_energy_optimization_score',
     'number.sem_cheap_price_threshold', 'number.sem_expensive_price_threshold', 'sensor.sem_vehicle_soc',
@@ -172,6 +168,9 @@ class SEMNextNowCard extends SEMNextBase {
         if (this._timer) { clearInterval(this._timer); this._timer = null; }
         super.disconnectedCallback();
     }
+
+    /** (#1527) today and this month from Home Assistant's counters; lifetime for the CO2 row. */
+    _energyNeeds() { return { span: 'month', lifetime: true }; }
 
     _watchIds() {
         const per = [];
@@ -577,7 +576,9 @@ class SEMNextNowCard extends SEMNextBase {
 
     /** One row per source and sink: kW now, the daily kWh and one more fact. */
     _ioList(bar) {
-        const kwhToday = (id) => { const v = this._num(id); return v === null ? '' : this._tf('next_kwh_today', { kwh: this._fmt(v, 1) }); };
+        // (#1527) a number: Home Assistant's counter today; an id: SEM's own sensor (the car)
+        const kwhToday = (x) => { const v = typeof x === 'string' ? this._num(x) : x; return v === null ? '' : this._tf('next_kwh_today', { kwh: this._fmt(v, 1) }); };
+        const day = (name) => this._et(name, 'day');
         const sub = (...parts) => parts.filter(Boolean).join(' · ');
         // (#1321) the power is on the bar once; the list rows say what the day added
         const row = (key, text, w, subText, entity) => this._row(META[key].icon, text, '', subText,
@@ -586,22 +587,22 @@ class SEMNextNowCard extends SEMNextBase {
         const negOf = (id) => { const v = this._powerW(id); return v === null ? null : Math.max(0, -v); };
         const ins = [], outs = [];
         if (this._has('sensor.sem_solar_power')) {
-            const solar = this._num('sensor.sem_daily_solar_energy'), fc = this._num('sensor.sem_forecast_today_kwh');
+            const solar = day('solar'), fc = this._num('sensor.sem_forecast_today_kwh');
             const pct = (solar !== null && fc !== null && fc > 0) ? this._tf('next_pct_forecast', { pct: Math.round(solar / fc * 100) }) : '';
-            ins.push(row('solar', this._t('next_src_solar'), posOf('sensor.sem_solar_power'), sub(kwhToday('sensor.sem_daily_solar_energy'), pct), 'sensor.sem_solar_power'));
+            ins.push(row('solar', this._t('next_src_solar'), posOf('sensor.sem_solar_power'), sub(kwhToday(solar), pct), 'sensor.sem_solar_power'));
         }
         if (this._has('sensor.sem_battery_power')) {
-            ins.push(row('battery_out', this._t('next_battery_out'), negOf('sensor.sem_battery_power'), kwhToday('sensor.sem_daily_battery_discharge_energy'), 'sensor.sem_battery_power'));
+            ins.push(row('battery_out', this._t('next_battery_out'), negOf('sensor.sem_battery_power'), kwhToday(day('battOut')), 'sensor.sem_battery_power'));
         }
         if (this._has('sensor.sem_grid_power')) {
-            const cost = this._num('sensor.sem_daily_costs');
-            ins.push(row('grid_in', this._t('next_grid_import'), negOf('sensor.sem_grid_power'), sub(kwhToday('sensor.sem_daily_grid_import_energy'), cost === null ? '' : this._money(cost)), 'sensor.sem_grid_power'));
+            const cost = day('cost');
+            ins.push(row('grid_in', this._t('next_grid_import'), negOf('sensor.sem_grid_power'), sub(kwhToday(day('gridIn')), cost === null ? '' : this._money(cost)), 'sensor.sem_grid_power'));
         }
         if (this._has('sensor.sem_home_consumption_power')) {
             // The number opens the history chart as before; the rest of the row opens the top 3.
             const hv = html`<button type="button" class="val" aria-label="${this._t('next_history')}" @click=${(e) => { e.stopPropagation(); this._moreInfo('sensor.sem_home_consumption_power'); }}>${this._icon('mdi:chart-line')}</button>`;
             const hr = this._row(META.home.icon, this._t('next_src_house'), hv,
-                sub(kwhToday('sensor.sem_daily_home_energy'), this._t(this._house ? 'next_top_fold' : 'next_top_unfold')),
+                sub(kwhToday(day('house')), this._t(this._house ? 'next_top_fold' : 'next_top_unfold')),
                 { color: META.home.color, onClick: () => { this._house = !this._house; } });
             outs.push(hr);
             if (this._house) outs.push(this._topConsumers());
@@ -617,29 +618,30 @@ class SEMNextNowCard extends SEMNextBase {
             outs.push(row('ev', this._t('next_src_car'), posOf('sensor.sem_ev_power'), kwhToday('sensor.sem_daily_ev_energy'), 'sensor.sem_ev_power'));
         }
         if (this._has('sensor.sem_battery_power')) {
-            outs.push(row('battery_in', this._t('next_battery_in'), posOf('sensor.sem_battery_power'), kwhToday('sensor.sem_daily_battery_charge_energy'), 'sensor.sem_battery_power'));
+            outs.push(row('battery_in', this._t('next_battery_in'), posOf('sensor.sem_battery_power'), kwhToday(day('battIn')), 'sensor.sem_battery_power'));
         }
         if (this._has('sensor.sem_grid_power')) {
-            const rev = this._num('sensor.sem_daily_export_revenue');
-            outs.push(row('grid_out', this._t('next_grid_export'), posOf('sensor.sem_grid_power'), sub(kwhToday('sensor.sem_daily_grid_export_energy'), rev === null ? '' : this._money(rev)), 'sensor.sem_grid_power'));
+            const rev = day('income');
+            outs.push(row('grid_out', this._t('next_grid_export'), posOf('sensor.sem_grid_power'), sub(kwhToday(day('gridOut')), rev === null ? '' : this._money(rev)), 'sensor.sem_grid_power'));
         }
         // (#1321) the power figure is on the bar; the columns only name their side
         const head = (label) => html`<div class="row hd"><div class="k">${label}</div></div>`;
         const pick = (v) => { this._view = ioView(v); writeLocal(VIEW_KEY, this._view); };
         const toggle = html`<div class="iov">${this._seg([{ key: 'list', label: this._t('next_view_list') },
             { key: 'flow', label: this._t('next_view_flow') }], this._view, pick, { small: true })}</div>`;
-        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>`;
+        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>${this._energyHint()}`;
         return html`<div class="io">
             ${toggle}
             <div class="rows">${head(this._t('next_in_title'))}${ins}</div>
             <div class="rows">${head(this._t('next_out_title'))}${outs}</div>
-        </div>`;
+        </div>${this._energyHint()}`;
     }
 
     _todayTiles() {
-        const solar = this._num('sensor.sem_daily_solar_energy'), fc = this._num('sensor.sem_forecast_today_kwh');
-        const home = this._num('sensor.sem_daily_home_energy'), ev = this._num('sensor.sem_daily_ev_energy');
-        const imp = this._num('sensor.sem_daily_grid_import_energy'), exp = this._num('sensor.sem_daily_grid_export_energy');
+        // (#1527) Home Assistant's counters today; the car's kWh is SEM's own (its day rolls at the Charge-by time)
+        const solar = this._et('solar'), fc = this._num('sensor.sem_forecast_today_kwh');
+        const home = this._et('house'), ev = this._num('sensor.sem_daily_ev_energy');
+        const imp = this._et('gridIn'), exp = this._et('gridOut');
         const spark = (id, color, conv) => {
             const v = this._hist?.[id];
             return v && v.length >= 2 ? this._spark(conv ? v.map(conv) : v, color, 120, 22) : nothing;
@@ -651,7 +653,7 @@ class SEMNextNowCard extends SEMNextBase {
                 extra: spark('sensor.sem_solar_power', C.solar) });
         }
         if (home !== null) {
-            const fromSun = this._num('sensor.sem_flow_solar_to_home_energy');
+            const fromSun = this._et('solar_home');
             items.push({ label: this._t('next_src_house'), value: this._fmt(home, 1), unit: 'kWh', color: C.home,
                 sub: fromSun === null ? '' : this._tf('next_kwh_from_sun', { kwh: this._fmt(fromSun, 1) }),
                 extra: spark('sensor.sem_home_consumption_power', C.home) });
@@ -663,19 +665,22 @@ class SEMNextNowCard extends SEMNextBase {
                 extra: spark('sensor.sem_ev_power', C.ev) });
         }
         if (imp !== null) {
-            const rev = this._num('sensor.sem_daily_export_revenue');
+            const rev = this._et('income');
             const outText = exp === null ? '' : (rev === null ? `${this._fmt(exp, 1)} ${this._t('next_out')}` : this._tf('next_grid_out_earned', { kwh: this._fmt(exp, 1), money: this._money(rev) }));
             items.push({ label: this._t('next_src_grid'), value: this._fmt(imp, 1), unit: this._t('next_kwh_in'), color: C.grid,
                 sub: outText, extra: spark('sensor.sem_grid_power', C.grid, (w) => Math.max(0, -w)) });
         }
-        const self = this._num('sensor.sem_self_consumption_rate'), aut = this._num('sensor.sem_autarky_rate');
+        const shares = this._ev('day')?.shares || null;
+        const self = shares ? shares.selfUse : null, aut = shares ? shares.ownSupply : null;
         if (!items.length && self === null && aut === null) return nothing;
-        const ring = (id, pct, color, label, subKey) => html`<div class="tile ring" role="button" tabindex="0" @click=${() => this._moreInfo(id)}
-            @keydown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._moreInfo(id); } }}>
+        // (#1527) a share has no sensor to open any more: the ring opens Insights, where its parts are
+        const open = () => this._go(this._screen('insights'));
+        const ring = (pct, color, label, subKey) => html`<div class="tile ring" role="button" tabindex="0" @click=${open}
+            @keydown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>
             ${this._ring(pct, color, 52, label)}<div><span class="lbl">${label}</span><div class="xs dim">${this._t(subKey)}</div></div></div>`;
         const rings = (self === null && aut === null) ? nothing : html`<div class="tiles" style="margin-top:8px">
-            ${self === null ? nothing : ring('sensor.sem_self_consumption_rate', self, C.solar, this._t('next_self_use'), 'next_self_use_sub')}
-            ${aut === null ? nothing : ring('sensor.sem_autarky_rate', aut, C.home, this._t('next_own_supply'), 'next_own_supply_sub')}
+            ${self === null ? nothing : ring(self, C.solar, this._t('next_self_use'), 'next_self_use_sub')}
+            ${aut === null ? nothing : ring(aut, C.home, this._t('next_own_supply'), 'next_own_supply_sub')}
         </div>`;
         return this._sec(this._t('next_so_far_today'), html`${items.length ? this._tiles(items) : nothing}${rings}`);
     }
@@ -782,10 +787,11 @@ class SEMNextNowCard extends SEMNextBase {
     /** Named apart from the base's _money(v) formatter, which the tiles use. */
     _moneySec() {
         const both = (a, b) => (a === null && b === null ? null : (a || 0) + (b || 0));
-        const cost = this._num('sensor.sem_daily_costs');
-        const saved = both(this._num('sensor.sem_daily_savings'), this._num('sensor.sem_daily_battery_savings'));
-        const mcost = this._num('sensor.sem_monthly_costs');
-        const msaved = both(this._num('sensor.sem_monthly_savings'), this._num('sensor.sem_monthly_battery_savings'));
+        // (#1527) bought: Home Assistant's cost of the import; saved: what the sun and the battery spared the house
+        const cost = this._et('cost');
+        const saved = both(this._et('saved'), this._et('battSaved'));
+        const mcost = this._et('cost', 'month');
+        const msaved = both(this._et('saved', 'month'), this._et('battSaved', 'month'));
         const rateEntity = this._hass?.states['sensor.sem_tariff_current_import_rate'];
         const imp = this._num('sensor.sem_tariff_current_import_rate'), exp = this._num('sensor.sem_tariff_current_export_rate');
         const level = this._str('sensor.sem_tariff_price_level') || String(rateEntity?.attributes?.price_level || '');
@@ -842,11 +848,10 @@ class SEMNextNowCard extends SEMNextBase {
             rows.push(this._row('mdi:speedometer', this._t('next_peak_quarter'), pct !== null && pct > 90 ? html`<span class="bad">${value}</span>` : value, sub,
                 { onClick: () => this._moreInfo('sensor.sem_consecutive_peak_15min') }));
         }
-        const co2 = this._num('sensor.sem_daily_co2_avoided');
+        // (#1527) the solar used on site × the kg per kWh SEM shows today
+        const { day: co2, life, trees, unit } = this._co2();
         if (co2 !== null) {
-            const life = this._num('sensor.sem_lifetime_co2_avoided'), trees = this._num('sensor.sem_lifetime_trees_equivalent');
-            const unit = this._kgUnit('daily_co2_avoided');
-            const lifeText = life === null ? '' : this._co2Text(life, this._kgUnit('lifetime_co2_avoided'));
+            const lifeText = life === null ? '' : this._co2Text(life, unit);
             const sub = life === null ? '' : (trees === null ? this._tf('next_co2_sub_notrees', { life: lifeText })
                 : this._tf('next_co2_sub', { life: lifeText, trees: Math.round(trees) }));
             rows.push(this._row('mdi:leaf', this._t('next_co2_avoided'), `${this._fmt(co2, 1)} ${unit}`, sub, { color: C.ev, onClick: () => this._moreInfo('sensor.sem_daily_co2_avoided') }));

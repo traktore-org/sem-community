@@ -87,8 +87,8 @@ def test_none_is_an_entity_description():
     source = _description_keys("sensor.py", "SENSOR_TYPES")
     built = {d.key for d in SENSOR_TYPES} | {d.key for d in BINARY_SENSOR_TYPES}
     # the scan sees the table: sensors that stay are in it
-    assert {"battery_soc", "daily_costs", "battery_session_avg_power"} <= source
-    assert len(built) > 200
+    assert {"battery_soc", "daily_savings", "battery_session_avg_power"} <= source
+    assert len(built) > 150
     assert not set(REMOVED) & (source | built)
 
 
@@ -100,7 +100,7 @@ def test_none_has_a_name_or_an_icon():
         text = path.read_text(encoding="utf-8")
         sensors = json.loads(text)["entity"]["sensor"]
         # the file is read: a sensor that stays is in it
-        assert "daily_costs" in sensors, path.name
+        assert "daily_savings" in sensors, path.name
         named = [key for key in REMOVED if key in sensors or _word(key).search(text)]
         assert not named, f"{path.name} still names {named}"
 
@@ -180,8 +180,8 @@ async def test_setup_removes_the_old_registry_rows_and_nothing_else(sem_real_has
         "sensor", "other", "sem_daily_net_cost", config_entry=other_entry,
         suggested_object_id="their_daily_net_cost")
     kept = registry.async_get_or_create(
-        "sensor", DOMAIN, "sem_daily_costs", config_entry=entry,
-        suggested_object_id="sem_daily_costs")
+        "sensor", DOMAIN, "sem_daily_savings", config_entry=entry,
+        suggested_object_id="sem_daily_savings")
     assert len(old) == 21 and all(registry.async_get(e) for e in old.values())
 
     assert await hass.config_entries.async_setup(entry.entry_id)

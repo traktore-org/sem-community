@@ -56,10 +56,10 @@ class TestEnergyPrecisionMatchesTheHouseStandard:
         from custom_components.solar_energy_management.coordinator.types import (
             EnergyFlows, SEMData,
         )
-        d = SEMData(energy_flows=EnergyFlows(battery_to_home=1.23456,
-                                             solar_to_home=7.89012)).to_dict()
-        assert d["flow_battery_to_home_energy"] == 1.23
-        assert d["flow_solar_to_home_energy"] == 7.89
+        d = SEMData(energy_flows=EnergyFlows(battery_to_ev=1.23456,
+                                             solar_to_ev=7.89012)).to_dict()
+        assert d["flow_battery_to_ev_energy"] == 1.23
+        assert d["flow_solar_to_ev_energy"] == 7.89
 
 
 @pytest.mark.unit

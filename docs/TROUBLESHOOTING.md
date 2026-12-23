@@ -186,6 +186,41 @@ These 21 sensors are gone too. No SEM screen used them. For what the grid cost a
 | Battery Session Savings | `sensor.sem_battery_session_savings` |
 | Battery Session Duration | `sensor.sem_battery_session_duration` |
 
+These 28 sensors are gone as well. SEM's screens now read these numbers from Home Assistant.
+A counter in the Energy dashboard has its history there. For one figure per day, month or year in an automation, make a
+**Utility meter** helper from that counter.
+
+| Sensor | Entity | Use instead |
+|---|---|---|
+| Monthly Solar | `sensor.sem_monthly_solar_yield_energy` | Your solar counter in the Energy dashboard |
+| Monthly Import | `sensor.sem_monthly_grid_import_energy` | Your grid import counter in the Energy dashboard |
+| Monthly Charge | `sensor.sem_monthly_battery_charge_energy` | Your battery counters in the Energy dashboard |
+| Monthly Discharge | `sensor.sem_monthly_battery_discharge_energy` | Your battery counters in the Energy dashboard |
+| Monthly Home | `sensor.sem_monthly_home_consumption_energy` | **Insights**, or the Energy dashboard (it counts the car too) |
+| Monthly EV | `sensor.sem_monthly_ev_consumption_energy` | The charger's counter in the Energy dashboard |
+| Yearly Solar | `sensor.sem_yearly_solar_yield_energy` | Your solar counter in the Energy dashboard |
+| Yearly Grid Import | `sensor.sem_yearly_grid_import_energy` | Your grid import counter in the Energy dashboard |
+| Yearly Battery Charge | `sensor.sem_yearly_battery_charge_energy` | Your battery counters in the Energy dashboard |
+| Yearly Battery Discharge | `sensor.sem_yearly_battery_discharge_energy` | Your battery counters in the Energy dashboard |
+| Yearly Home Consumption | `sensor.sem_yearly_home_consumption_energy` | **Insights**, or the Energy dashboard (it counts the car too) |
+| Yearly EV Energy | `sensor.sem_yearly_ev_energy` | The charger's counter in the Energy dashboard |
+| Solar to Home Energy | `sensor.sem_flow_solar_to_home_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Solar to Battery Energy | `sensor.sem_flow_solar_to_battery_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Solar to Grid Energy | `sensor.sem_flow_solar_to_grid_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Grid to Home Energy | `sensor.sem_flow_grid_to_home_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Grid to Battery Energy | `sensor.sem_flow_grid_to_battery_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Battery to Home Energy | `sensor.sem_flow_battery_to_home_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Costs Daily | `sensor.sem_daily_costs` | The cost in the Energy dashboard |
+| Costs Monthly | `sensor.sem_monthly_costs` | The cost in the Energy dashboard |
+| Yearly Costs | `sensor.sem_yearly_costs` | The cost in the Energy dashboard |
+| Export Revenue Daily | `sensor.sem_daily_export_revenue` | The compensation in the Energy dashboard |
+| Export Revenue Monthly | `sensor.sem_monthly_export_revenue` | The compensation in the Energy dashboard |
+| Yearly Export Revenue | `sensor.sem_yearly_export_revenue` | The compensation in the Energy dashboard |
+| CO2 Avoided This Year | `sensor.sem_yearly_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+| Trees Equivalent This Year | `sensor.sem_yearly_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+| Lifetime CO2 Avoided | `sensor.sem_lifetime_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+| Lifetime Trees Equivalent | `sensor.sem_lifetime_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+
 ## Values look wrong
 
 ### Grid import and export are swapped

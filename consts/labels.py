@@ -115,13 +115,7 @@ SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
     # Both are labelled above — repointing would have double-labelled them.
 
     # Monthly energy sensors
-    "monthly_solar_yield_energy": {"sem_energy", "sem_solar", "sem_monthly", "sem_secondary"},
-    "monthly_home_consumption_energy": {"sem_energy", "sem_home", "sem_monthly", "sem_secondary"},
-    "monthly_ev_consumption_energy": {"sem_energy", "sem_ev", "sem_monthly", "sem_secondary"},
-    "monthly_grid_import_energy": {"sem_energy", "sem_grid", "sem_monthly", "sem_secondary"},
     "monthly_grid_export_energy": {"sem_energy", "sem_grid", "sem_monthly", "sem_secondary"},
-    "monthly_battery_charge_energy": {"sem_energy", "sem_battery", "sem_monthly", "sem_secondary"},
-    "monthly_battery_discharge_energy": {"sem_energy", "sem_battery", "sem_monthly", "sem_secondary"},
 
     # Load management
     "target_peak_limit": {"sem_config", "sem_primary", "sem_realtime"},
@@ -157,10 +151,6 @@ SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
     # Cost and savings
     "daily_savings": {"sem_energy", "sem_daily", "sem_secondary"},
     "monthly_savings": {"sem_energy", "sem_monthly", "sem_secondary"},
-    "daily_costs": {"sem_energy", "sem_daily", "sem_secondary"},
-    "monthly_costs": {"sem_energy", "sem_monthly", "sem_secondary"},
-    "daily_export_revenue": {"sem_energy", "sem_grid", "sem_daily", "sem_secondary"},
-    "monthly_export_revenue": {"sem_energy", "sem_grid", "sem_monthly", "sem_secondary"},
 
     # Tariff sensors
     "consecutive_peak_15min": {"sem_status", "sem_grid", "sem_secondary"},
