@@ -136,6 +136,20 @@ def test_a_rollback_reads_the_same(row, fresh):
         assert signs(back, back.cycle(20)) == now
 
 
+def test_a_followed_direction_is_saved_as_a_sign_the_old_version_reads():
+    """With counters that never moved: nothing but the saved sign can tell
+    the version before."""
+    home = _new(bat("sensor.b", "per_direction"), grid(kind="inverted"))
+    home.mode = "stuck"
+    assert signs(home, home.cycle()) == (1, 1)
+    saved = home.save()
+    assert saved[0]["battery_detected"] == {FLEET: True}
+    back = Home(ReaderBefore1525, *home.src, store=saved[0], basis=saved[1],
+                b=1500.0, g=1000.0)
+    back.mode = "stuck"
+    assert signs(back, back.cycle(3)) == (1, 1)
+
+
 def test_back_from_an_older_version_is_an_update_again():
     """What the older version learned stays: it dropped the note that SEM
     followed the declaration."""

@@ -97,11 +97,11 @@ def test_sem_convention_both_directions_locks_no_negate():
     # First cycle seeds the baseline (no vote). Then alternate clear
     # export (power>0, export grows) and import (power<0, import grows).
     samples = [(0, 0.0, 0.0)]
-    # (#1525) three cycles each way: a counter step counts only when the
+    # (#1525) two cycles each way: a counter step counts only when the
     # power held its direction since the step before
     for _ in range(4):
-        samples += [(3000, 0.0, 0.02)] * 3   # exporting under SEM
-        samples += [(-3000, 0.02, 0.0)] * 3  # importing under SEM
+        samples += [(3000, 0.0, 0.02)] * 2   # exporting under SEM
+        samples += [(-3000, 0.02, 0.0)] * 2  # importing under SEM
     _drive(r, hass, samples)
     assert r._grid_sign_detected is True
     assert r._grid_sign_inverted is False
@@ -114,8 +114,8 @@ def test_ha_convention_both_directions_locks_negate():
     r, hass = _reader()
     samples = [(0, 0.0, 0.0)]
     for _ in range(4):                       # (#1525) as above
-        samples += [(3000, 0.02, 0.0)] * 3   # power>0 while importing → negate
-        samples += [(-3000, 0.0, 0.02)] * 3  # power<0 while exporting → negate
+        samples += [(3000, 0.02, 0.0)] * 2   # power>0 while importing → negate
+        samples += [(-3000, 0.0, 0.02)] * 2  # power<0 while exporting → negate
     _drive(r, hass, samples)
     assert r._grid_sign_detected is True
     assert r._grid_sign_inverted is True
