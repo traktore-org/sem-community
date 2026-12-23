@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "No solar forecast integration detected",
-      "description": "SEM looked for a solar-forecast integration (Forecast.Solar, Solcast PV Solar, or a custom forecast sensor) for an hour after startup and didn't find one. Forecast-aware features (best-surplus-window tips, smart night charging, forecast dampening) are inactive until you install one. The issue clears automatically when SEM detects a forecast integration."
+      "description": "SEM looked for a solar-forecast integration (Forecast.Solar, Solcast PV Solar, or a custom forecast sensor) for an hour after startup and didn't find one. Forecast-aware features (best-surplus-window tips, the plan for the car and the battery, forecast dampening) are inactive until you install one. The issue clears automatically when SEM detects a forecast integration."
     },
     "no_recorder": {
       "title": "Recorder integration unavailable",

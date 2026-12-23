@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Nie wykryto integracji prognozy słonecznej",
-      "description": "SEM przez godzinę po uruchomieniu szukał integracji prognozy słonecznej (Forecast.Solar, Solcast PV Solar lub własnego czujnika prognozy) i żadnej nie znalazł. Funkcje oparte na prognozie (porady o najlepszym oknie nadwyżki, inteligentne ładowanie nocne, tłumienie prognozy) pozostają nieaktywne, dopóki nie zainstalujesz takiej integracji. Zgłoszenie znika automatycznie, gdy SEM wykryje integrację prognozy."
+      "description": "SEM przez godzinę po uruchomieniu szukał integracji prognozy słonecznej (Forecast.Solar, Solcast PV Solar lub własnego czujnika prognozy) i żadnej nie znalazł. Funkcje oparte na prognozie (porady o najlepszym oknie nadwyżki, plan dla auta i baterii, tłumienie prognozy) pozostają nieaktywne, dopóki nie zainstalujesz takiej integracji. Zgłoszenie znika automatycznie, gdy SEM wykryje integrację prognozy."
     },
     "no_recorder": {
       "title": "Integracja recorder niedostępna",

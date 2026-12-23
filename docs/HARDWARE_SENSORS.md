@@ -1,54 +1,56 @@
-# Hardware sensors — what SEM expects, and how to help it
+# Sensors SEM needs
 
-SEM is **autodetect-first**: for most hardware it finds the right sensors on its own from
-your Home Assistant **Energy Dashboard** and the device registry. This guide is for the rest —
-so if a value reads `0`, `unavailable`, or looks wrong, you can see **what SEM expects** and
-**which override to set**. Every override lives on the **dashboard** (SEM Config card /
-`solar_energy_management.set_option`) — there is no config-flow field to hunt for.
+SEM decides, Home Assistant measures. SEM finds most sensors by itself: in Home
+Assistant's Energy settings, and on the devices they belong to. This page helps
+when a value reads 0, is unavailable, or looks wrong.
 
-## The resolution order (every signal)
+## How SEM finds a sensor
 
-1. **Autodetect** — brand/name keywords + a scan of the sensor's device for a companion sensor. Several sensors fitting the same role (#1213) — one battery module, one phase, not the whole battery or plant — stays empty rather than guessing one; fill it with the manual override below.
-2. **Derive** — compute power from an energy (kWh) counter when no power sensor exists.
-3. **Manual override** — the escape hatch below, when 1–2 miss.
+1. Your own pick on the **System** screen always comes first.
+2. Then the power sensors in Home Assistant's Energy settings.
+3. Then a sensor on the same device that fits by unit and name.
 
-If you find yourself setting an override, that's a signal our autodetect missed your hardware —
-tell us the brand + the sensor's `entity_id` on the issue tracker and we'll add it to the
-autodetect map so the next person gets it for free.
+When several sensors fit the same role, for example one for each battery module,
+SEM leaves the role empty. Pick the sensor for the whole battery or the whole
+roof yourself.
 
-## What SEM needs per signal
+## What SEM needs
 
-| Signal | Unit / convention | Autodetect | Manual override (dashboard) |
+| Value | Unit | How SEM shows the direction | Row on **System** |
 |---|---|---|---|
-| **Solar power** | W, ≥ 0 | Energy-Dashboard solar power; else a `pv_power`/`solar_power`/`production_power` sensor on the solar device | **Solar power sensor** (`solar_production_sensor`) |
-| **Grid power** | W, − = import, + = export | Energy-Dashboard grid power; split import/export supported | **Grid import / export** sensors |
-| **Battery power** | W, − = discharge, + = charge | `battery_power` / `charge_discharge_power` / `lade_entladeleistung` (EN+DE) on the battery device | **Battery power sensor** (`battery_power_sensor`) |
-| **Battery SOC** | %, 0–100 | Each battery's own charge sensor from the Energy Dashboard battery dialog; else on the battery device a sensor HA marks as battery level in `%`, or one named `soc` / `state_of_charge` / `batterieladung` in `%` | **Battery SOC sensor** (`battery_soc_sensor`) |
-| **Battery cycles** | count | `cycles` / `zyklen` / `ladezyklen` / `full_cycles` on the battery device | **Battery cycles sensor** (`battery_cycles_sensor`) — else SEM estimates from throughput |
-| **Load device power** (heat pump / hot water / switch) | W, ≥ 0 | a companion power sensor on the device | **…power sensor**, or a **kWh energy sensor** (SEM derives power) |
+| Solar power | W or kW | Never below 0 | What SEM reads: **Solar power sensor** |
+| Grid power | W or kW | + export, − import | What SEM reads: **Grid power** |
+| Grid, two sensors | W or kW | Two positive sensors. Set both. | What SEM reads: **Grid import sensor**, **Grid export sensor** |
+| Battery power | W or kW | + charge, − discharge | What SEM reads: **Battery power sensor** |
+| Battery level | % | 0 to 100 | Battery rules: **Battery charge level sensor** |
+| Battery cycles | count | Optional. Without it SEM estimates the count. | Battery rules: **Battery cycles sensor** |
+| Heat pump, hot water | W, or a kWh counter | Never below 0 | Heat pump and hot water: **Power sensor**, or the energy sensor |
 
-## Notes per hardware
+Turn on **All settings** to see every row.
 
-- **Huawei (SUN2000 / LUNA2000):** fully autodetected. The combined battery power sensor is
-  named `…_charge_discharge_power` (EN) or `…_lade_entladeleistung` (DE). LUNA2000 exposes no
-  lifetime-cycle sensor, so SEM uses its throughput estimate for cycles.
-- **SolarEdge + energy-only setups:** if your Energy Dashboard has solar/battery **energy**
-  (kWh) but no **power** (W) sensor, live power reads 0 and Home consumption clamps to 0. Set
-  the **Solar power sensor** (and **Battery power sensor**) to your real power entities.
-- **Sonnenbatterie:** SEM autodetects the battery power/SOC. For the true lifetime cycle count
-  (the value on `my.sonnen.de`), set the **Battery cycles sensor** to the `…_cycles` entity from
-  the `ha_sonnenbatterie` integration — SEM then shows it instead of its estimate.
-- **Fronius / SolaX / GoodWe / Growatt / SMA / Victron / Powerwall / Kostal / Enphase / Sessy:**
-  autodetected via the Energy Dashboard; see the split-grid / two-sensor battery patterns in the
-  README supported-hardware list. If a battery power sign looks inverted, use **Fix battery sign**.
-- **Viessmann ViCare (Vitocal heat pump / DHW):** the per-device meters are often cumulative
-  **kWh** counters ("DHW/heating energy this year") with no power sensor. Point the heat pump /
-  hot water device at its **energy sensor (kWh)** — SEM autodetects a companion power sensor if
-  one exists, otherwise derives a smooth live-power signal from the counter (it divides each step
-  by the real elapsed time, so a slow yearly counter never spikes).
+Your sensor may count the other way round. SEM turns it around. For a new sensor
+it starts with the direction set in the Energy settings. If it is wrong, see
+[The direction of a power sensor is in doubt](TROUBLESHOOTING.md#the-direction-of-a-power-sensor-is-in-doubt).
 
-## Still stuck?
+For its screens, SEM also reads the kWh counters and prices in the Energy
+settings. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-come-from).
 
-Open a GitHub issue with: your inverter/battery brand, the sensor `entity_id`s you expect SEM to
-use, and a **System Diagnostics** dump (`diag_ed_config` shows what SEM currently reads). That's
-the input we extend the autodetect keyword-maps from.
+## Notes per brand
+
+- **Huawei (SUN2000, LUNA2000):** found by itself. The battery has no cycle
+  counter, so SEM estimates the cycles.
+- **Solar or battery with a kWh counter only:** SEM needs a power sensor too.
+  Without one it reads that power as 0 W. Pick the power sensor in the table above.
+- **Sonnenbatterie:** for the real cycle count, set **Battery cycles sensor** to
+  the cycles sensor of the `ha_sonnenbatterie` integration.
+- **Viessmann ViCare:** heat pump and hot water often have only a kWh counter. Set
+  it as the energy sensor. SEM works out the power from how fast the counter
+  moves, so the power is an average and changes in steps.
+
+The status of each brand is in [Supported hardware](SUPPORTED_HARDWARE.md).
+
+## If a sensor is still missing
+
+1. Open **System › Health** and press **Diagnose**. It copies what SEM reads.
+2. Open an issue on [GitHub](https://github.com/traktore-org/sem-community/issues)
+   with the brand, the entity id you expect, and the copied text.

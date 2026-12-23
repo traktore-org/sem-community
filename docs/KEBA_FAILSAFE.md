@@ -11,21 +11,22 @@ fall back between SEM's commands. The current then flips, and some cars
 ## Default: SEM manages the failsafe
 
 The option `keba_arm_failsafe` is on by default. It has no row on the
-screens.
+screens. Change it with the action `solar_energy_management.set_option`.
 
 When a charge starts, SEM sets the charger's failsafe to:
 
 - Timeout: 600 s, so the charger does not fall back during charging.
 - Fallback: 6 A, or the charger's minimum current if higher.
 
-When SEM stops a charge, it sets a dead-man's switch:
+When SEM stops a charge, it tells the charger to fall back to 0 A:
 
 - Timeout: 10 s. Fallback: 0 A. Saved on the charger.
 - Sent 0.5 s after the stop. Checked 30 s later. If the fallback is still
   above 0 A, SEM sends it again, up to three times.
 
 Some integrations raise a 0 A fallback to 6 A. Then the charger can start
-again on its own after a stop.
+again on its own after a stop. See
+[Your wallbox undoes SEM's stop](TROUBLESHOOTING.md#your-wallbox-undoes-sems-stop-on-a-timer).
 
 ## Option off: disable the failsafe at the charger
 
@@ -42,5 +43,4 @@ Use this option only if your charger can disable its failsafe.
 ## SEM never calls keba.authorize
 
 SEM does not use the charger's RFID authorization. After a stop, the car
-can ask again and the charger can start again. SEM stops the session again
-with the dead-man's switch above.
+can ask again and the charger can start again. SEM then stops the session again.
