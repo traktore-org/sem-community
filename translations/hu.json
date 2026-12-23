@@ -2000,6 +2000,22 @@
       "title": "A SEM nem látja a teljes nap- vagy akkuteljesítményt",
       "description": "Az Energia irányítópult kWh-ban számolja ezt: **{energy_entity}**, és a számlálója folyamatosan nő. De a SEM által olvasott teljesítmény (**{power_entity}**) nem tartalmazza, ezért a SEM túl keveset mutat a nap- vagy akkuteljesítményből. A SEM nem vesz második teljesítményszenzort olyan eszközről, amelyet már olvas, mert ugyanazt a teljesítményt kétszer számolhatná. A javításhoz adj teljesítményszenzort ehhez a bejegyzéshez az Energia irányítópulton."
     },
+    "sign_declared_disagrees": {
+      "title": "A(z) {sensor} iránya nem egyezik a kWh-számlálóival",
+      "description": "A Home Assistant Energia beállításai megadják, merre számol a(z) **{sensor}**, és a SEM ezt követi. De a(z) **{counter}** az a kWh-számláló, amelyik nő, és eszerint az irány szerint az érzékelő az ellenkezőjét mondja.\n\nA SEM magától semmit nem változtat. Ha a SEM fordítva mutatja ezt a teljesítményt, változtasd meg az irányt a **Home Assistant Energia beállításaiban** (szerkeszd a bejegyzést, és válaszd a Normál vagy a Fordított lehetőséget). Ha a SEM jól mutatja, ott a két kWh-számláló fel van cserélve.\n\nEz az üzenet eltűnik, amint az érzékelő és a számlálók egyeznek."
+    },
+    "sign_counters_win": {
+      "title": "Az Energia beállításokban rossz a(z) {sensor} iránya",
+      "description": "A(z) **{sensor}** iránya a Home Assistant Energia beállításaiban nem egyezik a kWh-számlálóival. A SEM a számlálók szerint olvassa, mint eddig, így a SEM értékei helyesek.\n\nA javításhoz szerkeszd ezt a bejegyzést a **Home Assistant Energia beállításaiban**: válaszd a Normál lehetőséget a Fordított helyett. Ha irányonként van beállítva, ott az érzékelők fel vannak cserélve.\n\nEz az üzenet eltűnik, amint az irány helyes."
+    },
+    "sign_declared_turned": {
+      "title": "A(z) {sensor} iránya két helyen van beállítva",
+      "description": "A Home Assistant Energia beállításai megadják, merre számol a(z) **{sensor}**. A SEM-ben is megfordítottad az **előjel megfordítása** gombbal. A SEM a te választásodat követi, így az Energia beállítások ellenkezőjét olvassa.\n\nHogy egy beállítás maradjon: állítsd be az irányt a **Home Assistant Energia beállításaiban**, majd koppints újra az **előjel megfordítása** gombra a Rendszer › Amit a SEM olvas alatt, hogy kikapcsold."
+    },
+    "sign_learned_unsure": {
+      "title": "A SEM nem tudja megállapítani, merre számol a(z) {sensor}",
+      "description": "A SEM a kWh-számlálókból tanulta meg a(z) **{sensor}** irányát, és ma újra megtanulta. Most a(z) **{counter}** számláló nő, és az érzékelő megint az ellenkezőjét mondja. A SEM nem fordítja meg másodszor.\n\nEllenőrizd a **Home Assistant Energia beállításaiban**, hogy a két kWh-számláló nincs-e felcserélve. Ha a SEM fordítva mutatja ezt a teljesítményt, koppints az **előjel megfordítása** gombra a Rendszer › Amit a SEM olvas alatt."
+    },
     "charger_device_gone": {
       "title": "{name} töltő: az eszköz hiányzik",
       "description": "A Home Assistant már nem ismeri a(z) {name} töltő eszközét. A SEM nem tudja vezérelni. Távolítsd el a töltőt a SEM-ben, vagy add hozzá újra az eszközt."

@@ -320,9 +320,34 @@ def _readers_of_the_flag(source: str) -> set:
     return found
 
 
+def test_inverted_is_final_whatever_the_brand_the_lock_or_the_counters_say():
+    """(#1525) The new rule. The value is the one "read as it is" gave; what
+    changed is that nothing stands against it: not a brand default, not a
+    saved lock, not a vote of the counters."""
+    reader = _reader([_inverted(1)], {1: 1200})
+    reader._entity_owner = lambda eid: ("goodwe", None)   # the table negates it
+    reader.restore_sign_state({"battery_detected": {FLEET: True},
+                               "battery_inverted": {FLEET: True},
+                               "battery_basis": "sensor", "declared_rule": "final",
+                               "battery_learned_on": {FLEET: "sensor.batt1_power"}})
+    for _ in range(6):
+        assert reader.read_power().battery_power == pytest.approx(1200.0)
+    assert reader.battery_sign_declared("sensor.batt1_power") is False
+    assert reader.battery_sign_from() == "declared"
+    # a Standard sensor is not final: its saved lock still applies
+    standard = _reader([_standard(1)], {1: 1200})
+    standard.restore_sign_state({"battery_detected": {FLEET: True},
+                                 "battery_inverted": {FLEET: True},
+                                 "battery_basis": "sensor"})
+    assert standard.read_power().battery_power == pytest.approx(-1200.0)
+    assert standard.battery_sign_declared("sensor.batt1_power") is None
+
+
 def test_only_the_lock_move_reads_the_inverted_flag():
     """A sensor marked Inverted is already in SEM's sign. No read may flip on
-    the flag again; its one reader moves a lock saved before #1194."""
+    the flag again; its one reader moves a lock saved before #1194. (#1525)
+    The declared direction is read from ``battery_declared``, through
+    ``battery_sign_declared``: one mapping, tested in test_1525."""
     found = set()
     for path in ROOT.rglob("*.py"):
         if "tests" in path.parts or "__pycache__" in path.parts:

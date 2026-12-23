@@ -380,27 +380,48 @@ def test_a_two_sensor_battery_keeps_the_one_battery_sign_waiting():
     assert after.signs()[FLEET] is True
 
 
-def test_the_one_battery_sign_waits_while_fix_battery_sign_is_on():
-    """Review: "Fix battery sign" is not bound to a sensor. It was set
-    against what the saved sign read, so a sign learned again under it is
-    turned over. The saved one is kept (as before) until the flip is off."""
+def test_a_flip_set_on_another_sensor_is_void_and_the_sign_is_learned_again(caplog):
+    """(#1520) The first review kept the saved sign on the new sensor while
+    "Fix battery sign" was on: the flip named no sensor, and a sign learned
+    again under it was turned over. So a sign learned on one sensor judged
+    another one for as long as the flip stayed on, which is how the reporter
+    read wrong on both sensors. Now the flip belongs to the sensor it was
+    set on, as the grid's does (#971): on another sensor it is not applied,
+    the old sign goes, and the new sensor is learned with nothing on top."""
     store = {"battery_detected": {FLEET: True},
              "battery_inverted": {FLEET: False},
              "battery_basis": "sensor", "battery_counters": "own",
              "battery_learned_on": {FLEET: "sensor.x_power"}}
     flip = {"battery_sign_user_flip": True}
+    caplog.set_level(logging.WARNING)
     after = _Home(["a"], store=store, config=flip)
+    after.cycle()
+    assert after.signs() == {}, "the sign learned on x is gone"
+    assert after.reader.legacy_flip_cleared is True, "the option is turned off"
+    assert any("sensor.x_power" in r.getMessage() and "#1520" in r.getMessage()
+               for r in caplog.records)
     p = after.cycle(8)
-    assert after.signs() == {FLEET: False}
+    assert after.signs() == {FLEET: True}
+    assert p.battery_power == -1500.0, "a's discharge reads as one"
+    saved = after.reader.export_sign_state()
+    assert saved["battery_learned_on"] == {FLEET: "sensor.a_power"}
+    # a restart before the option write landed does not apply the flip again
+    again = _Home(["a"], store=saved, config=flip)
+    assert again.cycle().battery_power == -1500.0
+
+
+def test_a_flip_stays_on_the_sensor_it_was_set_on():
+    """The flip and the sign it was set against are about the same sensor:
+    nothing changes, and nothing is learned under the user's hand."""
+    store = {"battery_detected": {FLEET: True},
+             "battery_inverted": {FLEET: False},
+             "battery_basis": "sensor", "battery_counters": "own",
+             "battery_learned_on": {FLEET: "sensor.a_power"}}
+    home = _Home(["a"], store=store, config={"battery_sign_user_flip": True})
+    p = home.cycle(8)
+    assert home.signs() == {FLEET: False}
     assert p.battery_power == -1500.0
-    assert after.reader.export_sign_state()["battery_learned_on"] == {
-        FLEET: "sensor.x_power"}
-    off = _Home(["a"], store=after.reader.export_sign_state())
-    p = off.cycle()
-    assert off.signs() == {}, "with the flip off it is learned again"
-    off.cycle(8)
-    assert off.signs() == {FLEET: True}
-    assert off.cycle().battery_power == -1500.0
+    assert home.reader.export_sign_state()["battery_flip_sensor"] == "sensor.a_power"
 
 
 def test_a_battery_sign_on_a_sensor_gone_waits_while_fix_battery_sign_is_on():

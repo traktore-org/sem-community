@@ -257,6 +257,7 @@ _ENTITY_ID_RE = re.compile(
     r"water_heater|light|cover)\.[a-z0-9_]+")
 
 _GOING_AWAY_ANCHOR = "sem-tells-you-before-it-removes-something-you-use"
+_SIGN_DIRECTION_ANCHOR = "the-direction-of-a-power-sensor-is-in-doubt"
 
 #: docs-side repair key → TROUBLESHOOTING.md anchor. Pinned by
 #: tests/test_831_repair_next_step.py — every anchor must resolve to a real
@@ -362,6 +363,11 @@ _DOCS_ANCHORS = {
         "the-batterys-charge-limit-was-not-put-back",
     "battery_charge_limit_not_put_back_unread":
         "the-batterys-charge-limit-was-not-put-back",
+    # (#1525) the direction of a grid or battery power sensor is in doubt
+    "sign_declared_disagrees": _SIGN_DIRECTION_ANCHOR,
+    "sign_counters_win": _SIGN_DIRECTION_ANCHOR,
+    "sign_declared_turned": _SIGN_DIRECTION_ANCHOR,
+    "sign_learned_unsure": _SIGN_DIRECTION_ANCHOR,
 }
 
 
@@ -575,6 +581,86 @@ def clear_unseen_power_row(hass: HomeAssistant, kind: str) -> None:
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete (unseen_power_row_%s) failed: %s",
                       kind, e)
+
+
+#: (#1525) The four stories one sign Repair can tell.
+SIGN_DECLARED_DISAGREES = "sign_declared_disagrees"
+SIGN_DECLARED_TURNED = "sign_declared_turned"
+SIGN_LEARNED_UNSURE = "sign_learned_unsure"
+SIGN_COUNTERS_WIN = "sign_counters_win"
+_SIGN_ISSUE_PREFIX = "sign_direction_"
+
+
+def _sign_issue_id(unit: str) -> str:
+    """``unit``: ``grid``, ``battery`` (the one battery) or ``battery_b<N>``."""
+    return f"{_SIGN_ISSUE_PREFIX}{unit}"
+
+
+def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
+                         sensor, counter=None) -> None:
+    """(#1525) The direction of a grid or battery power sensor is in doubt.
+    One Repair per unit; ``story`` picks its text:
+
+    * the Energy settings fix the direction and the kWh counters show the
+      opposite (SEM follows the settings);
+    * the same on a home that ran before SEM followed the settings: SEM had
+      learned the opposite, the counters confirm it, and SEM keeps reading by
+      them until the settings are corrected;
+    * the Energy settings fix it and the user turned it in SEM as well (SEM
+      follows the turn);
+    * SEM learned it from the counters, learned it again, and they disagree
+      once more (#1520: SEM does not turn it a second time).
+
+    Said, never fixed by SEM. Not persistent: the reader proves it again
+    after a start."""
+    if story == SIGN_DECLARED_DISAGREES:
+        _key = "sign_declared_disagrees"
+    elif story == SIGN_COUNTERS_WIN:
+        _key = "sign_counters_win"
+    elif story == SIGN_DECLARED_TURNED:
+        _key = "sign_declared_turned"
+    else:
+        _key = "sign_learned_unsure"
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id=_sign_issue_id(unit),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=_key,
+            learn_more_url=next_step_url("docs", _key, **_versions(hass)),
+            translation_placeholders={
+                "sensor": str(sensor or "—"),
+                "counter": str(counter or "—"),
+            },
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create (sign_direction_%s) failed: %s",
+                      unit, e)
+
+
+def clear_sign_direction(hass: HomeAssistant, unit: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _sign_issue_id(unit))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete (sign_direction_%s) failed: %s",
+                      unit, e)
+
+
+def clear_other_sign_directions(hass: HomeAssistant, keep) -> None:
+    """(#1525, class 84) Clear every sign Repair but those of the units in
+    ``keep``: a reader's first look drops what the one before it left."""
+    keep_ids = {_sign_issue_id(u) for u in keep}
+    try:
+        gone = [issue_id for (domain, issue_id) in list(ir.async_get(hass).issues)
+                if domain == DOMAIN and issue_id.startswith(_SIGN_ISSUE_PREFIX)
+                and issue_id not in keep_ids]
+        for issue_id in gone:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("sign Repair sweep failed: %s", e)
 
 
 def clear_split_grid_guessed(hass: HomeAssistant) -> None:

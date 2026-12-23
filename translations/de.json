@@ -2000,6 +2000,22 @@
       "title": "SEM sieht nicht deine ganze Solar- oder Batterieleistung",
       "description": "Das Energie-Dashboard zählt **{energy_entity}** in kWh, und sein Zähler steigt weiter. Die Leistung, die SEM liest (**{power_entity}**), enthält ihn aber nicht, daher zeigt SEM zu wenig Solar- oder Batterieleistung. SEM nimmt keinen zweiten Leistungssensor von einem Gerät, das es schon liest, weil es dieselbe Leistung doppelt zählen könnte. Füge zur Behebung einen Leistungssensor für diesen Eintrag im Energie-Dashboard hinzu."
     },
+    "sign_declared_disagrees": {
+      "title": "Die Richtung von {sensor} passt nicht zu den kWh-Zählern",
+      "description": "Die Energie-Einstellungen von Home Assistant legen fest, in welche Richtung **{sensor}** zählt, und SEM folgt ihnen. Aber **{counter}** ist der kWh-Zähler, der steigt, und nach dieser Richtung sagt der Sensor das Gegenteil.\n\nSEM ändert von sich aus nichts. Zeigt SEM diese Leistung verkehrt herum, ändere die Richtung in den **Energie-Einstellungen von Home Assistant** (Eintrag bearbeiten, Standard oder Invertiert wählen). Zeigt SEM sie richtig, sind dort die beiden kWh-Zähler vertauscht.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
+    },
+    "sign_counters_win": {
+      "title": "Die Energie-Einstellungen haben die falsche Richtung für {sensor}",
+      "description": "Die Richtung von **{sensor}** in den Energie-Einstellungen von Home Assistant passt nicht zu den kWh-Zählern. SEM liest den Sensor wie bisher nach seinen Zählern, die Werte in SEM stimmen also.\n\nSo behebst du es: bearbeite diesen Eintrag in den **Energie-Einstellungen von Home Assistant** und wähle Standard statt Invertiert. Ist er pro Richtung eingerichtet, sind dort die Sensoren vertauscht.\n\nDiese Meldung verschwindet, sobald die Richtung korrigiert ist."
+    },
+    "sign_declared_turned": {
+      "title": "Die Richtung von {sensor} ist an zwei Stellen gesetzt",
+      "description": "Die Energie-Einstellungen von Home Assistant legen fest, in welche Richtung **{sensor}** zählt. Du hast sie zusätzlich in SEM mit **Vorzeichen umkehren** gedreht. SEM folgt deiner Drehung und liest also das Gegenteil der Energie-Einstellungen.\n\nFür nur eine Einstellung: setze die Richtung in den **Energie-Einstellungen von Home Assistant** und tippe dann unter System › Was SEM liest erneut auf **Vorzeichen umkehren**, um es auszuschalten."
+    },
+    "sign_learned_unsure": {
+      "title": "SEM kann nicht sagen, in welche Richtung {sensor} zählt",
+      "description": "SEM hat die Richtung von **{sensor}** aus den kWh-Zählern gelernt und heute noch einmal gelernt. Jetzt steigt **{counter}**, und der Sensor sagt wieder das Gegenteil. SEM dreht sie kein zweites Mal.\n\nPrüfe in den **Energie-Einstellungen von Home Assistant**, ob die beiden kWh-Zähler vertauscht sind. Zeigt SEM diese Leistung verkehrt herum, tippe unter System › Was SEM liest auf **Vorzeichen umkehren**."
+    },
     "charger_device_gone": {
       "title": "Ladegerät {name}: Gerät fehlt",
       "description": "Home Assistant kennt das Gerät hinter dem Ladegerät {name} nicht mehr. SEM kann es nicht steuern. Entferne das Ladegerät in SEM oder füge das Gerät wieder hinzu."

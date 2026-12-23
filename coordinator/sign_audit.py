@@ -28,7 +28,11 @@ to SEM-specific entity names:
 """
 from __future__ import annotations
 
+from collections import deque
 from typing import Callable, Optional
+
+#: (#1525) How many directional samples the weighted check looks back on.
+EVIDENCE_WINDOW = 20
 
 
 class CounterCorrelationAudit:
@@ -50,6 +54,36 @@ class CounterCorrelationAudit:
         self.votes: int = 0
         self.flagged: bool = False
         self.warned: bool = False
+        # (#1525) The last directional samples, each weighted by its power:
+        # + when counter and power agree, − when they disagree.
+        self.recent: deque = deque(maxlen=EVIDENCE_WINDOW)
+        # (#1525) The Repair story the reader raised on this audit's word,
+        # or None. It goes when the two agree again, or with the audit.
+        self.repair: Optional[tuple] = None
+
+    def contradiction_is_clear(self, min_samples: int, min_confidence: float) -> bool:
+        """(#1525) Is the contradiction as clear as a sign lock needs?
+
+        The flag (five in a row) is raised, and of the power seen in the
+        last samples at least ``min_confidence`` disagreed with the counters,
+        over ``min_samples`` or more. A few small samples after a long run of
+        large ones that agreed do not pass. Without a weight no sample
+        counts, so an audit that is only watched never passes.
+        """
+        if not self.flagged or len(self.recent) < min_samples:
+            return False
+        total = sum(abs(w) for w in self.recent)
+        against = sum(-w for w in self.recent if w < 0)
+        return total > 0 and against / total >= min_confidence
+
+    def agreement_is_clear(self, min_samples: int, min_confidence: float) -> bool:
+        """(#1525) The other answer, by the same measure: the counters
+        agreed with at least ``min_confidence`` of the power seen."""
+        if self.flagged or len(self.recent) < min_samples:
+            return False
+        total = sum(abs(w) for w in self.recent)
+        return total > 0 and sum(
+            w for w in self.recent if w > 0) / total >= min_confidence
 
     # ------------------------------------------------------------------
     # Core update — called once per coordinator cycle
@@ -66,6 +100,7 @@ class CounterCorrelationAudit:
             [Optional[float], Optional[float], float, float],
             Optional[tuple[float, float]],
         ],
+        weight: float = 0.0,
     ) -> Optional[str]:
         """Run one cycle of the correlation check.
 
@@ -84,6 +119,9 @@ class CounterCorrelationAudit:
         counter_deltas_fn:
             The shared ``_counter_deltas`` helper (passed in to avoid
             coupling the class to ``SensorReader``).
+        weight:
+            (#1525) ``abs(power)`` for this cycle, for the weighted check
+            (``contradiction_is_clear``); 0 leaves the sample out of it.
 
         Returns
         -------
@@ -122,8 +160,12 @@ class CounterCorrelationAudit:
         if power_says_a_rising != counter_says_a_rising:
             # Step 5 — contradiction: increment votes.
             self.votes += 1
+            if weight > 0:
+                self.recent.append(-float(weight))
         else:
             # Step 6 — agreement: reset votes; optionally clear flag.
+            if weight > 0:
+                self.recent.append(float(weight))
             self.votes = 0
             if self.flagged:
                 self.flagged = False

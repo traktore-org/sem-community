@@ -130,6 +130,12 @@ class EnergyDashboardConfig:
     #: while the one-battery read still flipped it (one flag: only that
     #: read was). See ``SensorReader._move_lock_learned_on_flip``.
     battery_power_inverted: bool = False
+    #: (#1525) What the user declared in the Energy settings for the way
+    #: each battery power sensor counts, by the sensor SEM reads (a pair:
+    #: both sensors): a ``DECLARED_*`` kind. A sensor not here has none.
+    battery_declared: Dict[str, str] = field(default_factory=dict)
+    #: (#1525) The same for each grid power sensor.
+    grid_declared: Dict[str, str] = field(default_factory=dict)
     # #553 — ALL two-sensor pairs (multi-battery installs may configure more
     # than one battery in Two-sensor mode). Each entry: (from, to). The
     # scalar fields above stay = first pair (single-battery fast path).
@@ -332,6 +338,104 @@ def left_alone_counters(ed_config: Any, kind: str) -> List[str]:
     if not isinstance(listed, (list, tuple)):
         return []
     return [c for c in dict.fromkeys(listed) if isinstance(c, str) and c]
+
+
+# ── (#1525) The direction the user declared in the Energy settings ──────
+#
+# Home Assistant's battery and grid dialogs ask which way a power sensor
+# counts (``PowerConfig`` in ``homeassistant/components/energy/data.py``).
+# SEM keeps the answer per sensor and maps it to its own convention once,
+# in ``declared_sign``.
+
+#: ``power_config.stat_rate``: Home Assistant's own direction. It is the
+#: dialog's default, so nobody may have picked it: a first guess only.
+DECLARED_STANDARD = "standard"
+#: ``power_config.stat_rate_inverted``: the user said the sensor counts the
+#: other way round.
+DECLARED_INVERTED = "inverted"
+#: ``power_config.stat_rate_from`` + ``stat_rate_to``: two positive sensors.
+DECLARED_TWO_SENSORS = "two_sensors"
+#: A battery measured per direction (``stat_rate_from_grid`` …): Home
+#: Assistant builds the combined sensor itself, in its own direction.
+DECLARED_PER_DIRECTION = "per_direction"
+#: Nothing declared: no Energy settings, a sensor they do not list, or a
+#: source saved before the dialog asked (top-level ``stat_rate`` only).
+DECLARED_NONE = "none"
+
+#: The kinds the user picked on purpose, or that Home Assistant builds
+#: itself. SEM applies them and does not learn, seed or turn against them.
+DECLARED_FINAL = frozenset(
+    {DECLARED_INVERTED, DECLARED_TWO_SENSORS, DECLARED_PER_DIRECTION})
+
+#: (#1525) kind → does SEM negate the value it reads?
+#:
+#: Home Assistant's direction: battery + while discharging, grid + while
+#: taking from the grid. SEM's: battery + while charging, grid + while
+#: exporting. So Home Assistant's direction is always SEM's, negated.
+#:
+#: ``standard``       SEM reads the user's sensor (HA's direction): negate.
+#: ``inverted``       SEM reads the user's sensor, the other way round from
+#:                    HA's, which is SEM's direction: as it is (#1194).
+#: ``two_sensors``    SEM reads charge minus discharge / export minus
+#:                    import itself: nothing to negate.
+#: ``per_direction``  SEM reads the sensor HA builds (HA's direction): negate.
+#: ``none``           no answer.
+_DECLARED_NEGATE: Dict[str, Optional[bool]] = {
+    DECLARED_STANDARD: True,
+    DECLARED_INVERTED: False,
+    DECLARED_TWO_SENSORS: False,
+    DECLARED_PER_DIRECTION: True,
+    DECLARED_NONE: None,
+}
+
+#: The battery direction power keys of ``PowerConfig`` (HA 2026.12).
+BATTERY_DIRECTION_POWER_KEYS = (
+    "stat_rate_from_grid", "stat_rate_from_solar",
+    "stat_rate_to_home", "stat_rate_to_grid")
+
+
+def declared_sign(kind: Any) -> Tuple[Optional[bool], bool]:
+    """(#1525) ``(negate, final)`` for a declared kind.
+
+    ``negate``: whether SEM turns the value it reads over to get its own
+    direction (battery + while charging, grid + while exporting); None when
+    nothing was declared. ``final``: the user picked it, so SEM applies it
+    as it is; a ``standard`` answer is only where learning starts.
+    """
+    kind = kind if isinstance(kind, str) else DECLARED_NONE
+    return _DECLARED_NEGATE.get(kind), kind in DECLARED_FINAL
+
+
+def declared_kind(power_config: Any) -> str:
+    """(#1525) The kind a ``power_config`` of the Energy settings declares."""
+    if not isinstance(power_config, dict):
+        return DECLARED_NONE
+    if power_config.get("stat_rate"):
+        return DECLARED_STANDARD
+    if power_config.get("stat_rate_inverted"):
+        return DECLARED_INVERTED
+    if power_config.get("stat_rate_from") and power_config.get("stat_rate_to"):
+        return DECLARED_TWO_SENSORS
+    if any(power_config.get(k) for k in BATTERY_DIRECTION_POWER_KEYS):
+        return DECLARED_PER_DIRECTION
+    return DECLARED_NONE
+
+
+def battery_declared_kind(ed_config: Any, entity_id: Any) -> str:
+    """(#1525) What the Energy settings declare for this battery sensor."""
+    return _declared_for(getattr(ed_config, "battery_declared", None), entity_id)
+
+
+def grid_declared_kind(ed_config: Any, entity_id: Any) -> str:
+    """(#1525) What the Energy settings declare for this grid sensor."""
+    return _declared_for(getattr(ed_config, "grid_declared", None), entity_id)
+
+
+def _declared_for(declared: Any, entity_id: Any) -> str:
+    if not isinstance(declared, dict) or not isinstance(entity_id, str):
+        return DECLARED_NONE
+    kind = declared.get(entity_id)
+    return kind if kind in _DECLARED_NEGATE else DECLARED_NONE
 
 
 def battery_units(ed_config: Any) -> List[str]:
@@ -862,7 +966,12 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
             config.grid_power_list.append(eid)
             if not config.grid_import_power:
                 config.grid_import_power = eid
+            # (#1525) the user's choice is kept; the first one stands when
+            # one sensor is listed twice
+            config.grid_declared.setdefault(eid, declared_kind(pc))
         else:
+            for eid in (pc["stat_rate_from"], pc["stat_rate_to"]):
+                config.grid_declared.setdefault(eid, DECLARED_TWO_SENSORS)
             # Two sensors: from=import, to=export. Dedicated fields ONLY —
             # grid_import_power is consumed as a COMBINED sensor by the
             # reader, and grid_power_list feeds the multi-meter sum; putting
@@ -978,6 +1087,14 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
                 config.battery_power_from = pc["stat_rate_from"]
                 config.battery_power_to = pc["stat_rate_to"]
             power = None
+            for eid in (pc["stat_rate_from"], pc["stat_rate_to"]):
+                config.battery_declared.setdefault(eid, DECLARED_TWO_SENSORS)
+        # (#1525) the user's choice, by the sensor SEM reads: their own for
+        # Standard and Inverted, the one HA builds for a battery measured
+        # per direction
+        kind = declared_kind(pc)
+        if power and kind not in (DECLARED_NONE, DECLARED_TWO_SENSORS):
+            config.battery_declared.setdefault(power, kind)
 
     # #551 — the explicit SOC entity from HA's battery dialog. Deterministic:
     # no device-registry guessing needed when the user already told HA.

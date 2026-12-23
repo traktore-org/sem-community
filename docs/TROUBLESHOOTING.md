@@ -231,6 +231,28 @@ A counter in the Energy dashboard has its history there. For one figure per day,
 1. Go to `System › What SEM reads › Grid sign`. Tap **flip sign**. SEM asks first.
 2. If the sign was learned wrong earlier, open `What SEM reads › All settings › Reset sign detection`. SEM learns the sign again.
 
+### The direction of a power sensor is in doubt
+
+SEM shows a Repair when it cannot be sure which way a grid or battery power sensor counts.
+
+**How SEM knows the direction:**
+- You picked **Inverted**, two sensors or per direction in Home Assistant's Energy settings: SEM follows that. It does not learn against it.
+- You picked **Standard**, or nothing: SEM starts from that and learns the direction from the kWh counters.
+- You tapped **flip sign** in SEM: that is the last word for that sensor.
+
+**The Repair says one of four things:**
+1. The Energy settings set the direction, and the kWh counters show the opposite. SEM follows the settings.
+2. The Energy settings set the direction, and you also turned it in SEM. SEM follows your turn.
+3. SEM learned the direction, learned it again, and the counters disagree once more. SEM does not turn it a second time.
+4. The Energy settings say one direction, SEM had already learned the other before it followed the settings, and the counters confirm what SEM learned. SEM reads by the counters until you correct the settings.
+
+**Fix:**
+1. Open **Settings → Dashboards → Energy** and edit the grid or battery entry.
+2. Check the two kWh counters are not swapped. Check the direction: Standard is + when power comes from the grid or the battery.
+3. If SEM still shows the power the wrong way round, go to `System › What SEM reads` and tap **flip sign**.
+
+The Repair goes away when the sensor and its counters agree.
+
 ### SEM guessed your grid power meters
 
 **Symptom:** A Repair names two sensors that SEM picked by name. Grid values do not match your meter.

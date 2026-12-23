@@ -12,8 +12,12 @@ Read order (first match wins for the base sign):
                  no lock applies (#1215).
 3. ``model``   — one meter whose model fixes its sign (a P1 meter): that
                  sign, over any lock (#1294).
-4. ``lock``    — the learned or restored lock, when one is set.
-5. ``none``    — no lock: the flag as it stands (False on a fresh reader).
+4. ``declared`` — one sensor whose direction the user set in Home
+                 Assistant's Energy settings ("Inverted"): that direction,
+                 over any lock; nothing learns against it (#1525).
+5. ``lock``    — the learned or restored lock, when one is set.
+6. ``none``    — no lock: the flag as it stands (False on a fresh reader;
+                 the first guess of a "Standard" sensor, #1525).
 
 Then the one-tap flip turns the base around when it is bound to the source
 read now (#971, #1192) and was not tapped against an old lock on a meter
@@ -27,12 +31,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-PRECEDENCE = ("option", "pair", "model", "lock", "none")
+PRECEDENCE = ("option", "pair", "model", "declared", "lock", "none")
 
 LOCK_WRITERS = (
     "restore (startup, a saved lock)",
     "model (every cycle, over any lock)",
-    "seed (once, while nothing is locked)",
+    "seed (once, while nothing is locked; then the first guess of a "
+    "sensor declared Standard, which locks nothing)",
     "solar (sets while unlocked; overrides a lock on a strong, sustained disagreement)",
     "counter vote (while unlocked)",
     "balance self-heal (coordinator; not with a user override, a pair or a model)",
@@ -48,6 +53,9 @@ class GridSignEvidence:
     lock_inverted: bool
     flip_bound_here: bool
     flip_on_old_lock: bool
+    #: (#1525) ``needs_negate`` by a final declaration in the Energy
+    #: settings, else None.
+    declared_fixed: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,9 @@ def lock_base(ev: GridSignEvidence) -> tuple[bool, str, str]:
         return False, "pair", "a pair sets its own sign; no lock applies"
     if ev.model_fixed is not None:
         return ev.model_fixed, "model", "the meter's model sets the sign"
+    if ev.declared_fixed is not None:
+        return (ev.declared_fixed, "declared",
+                "the direction set in Home Assistant's Energy settings")
     if ev.lock_detected:
         return ev.lock_inverted, "lock", "the learned lock"
     # The flag as it stands: False on a fresh reader. A writer that sets it
