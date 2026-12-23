@@ -590,12 +590,11 @@ async def test_the_options_dialog_opens_and_saves_unchanged(
 # target. So the value is one an install can hold, the fixture stays, and
 # the two tests stay expected failures. The test right below pins the path.
 
-_NUMBER_TARGET = ("#1523: the pickers for ev_charger_service_entity_id refuse a "
-                  "saved number entity, so the page cannot be saved unchanged")
+# (#1523) A `number` as the service target can be stored (set_option), so the
+# picker takes it: a page must be able to save what SEM holds.
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, raises=InvalidData, reason=_NUMBER_TARGET)
 async def test_reconfigure_with_a_number_entity_as_service_target_saves(
         home, no_setup, sem_config_entry):
     hass, entry = home, sem_config_entry
@@ -608,7 +607,6 @@ async def test_reconfigure_with_a_number_entity_as_service_target_saves(
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, raises=InvalidData, reason=_NUMBER_TARGET)
 async def test_the_options_dialog_with_a_number_entity_as_service_target_saves(
         sem_real_hass, sem_config_entry):
     with patch(f"{PKG}.hardware_detection."

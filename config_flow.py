@@ -1352,7 +1352,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "ev_charger_service_entity_id",
                     description={"suggested_value": _opt_entity_default("ev_charger_service_entity_id")},
                 ): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor", "switch"])
+                    selector.EntitySelectorConfig(domain=["binary_sensor", "number", "sensor", "switch"])
                 ),
 
                 # Optional readback sensors
@@ -1722,7 +1722,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "ev_charger_service_entity_id",
                     description={"suggested_value": shown("ev_charger_service_entity_id") or None},
                 ): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor", "switch"])
+                    selector.EntitySelectorConfig(domain=["binary_sensor", "number", "sensor", "switch"])
                 ),
                 vol.Optional(
                     "ev_total_energy_sensor",
@@ -2198,7 +2198,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 "ev_charger_service_entity_id",
                 description={"suggested_value": _opt("ev_charger_service_entity_id")},
             ): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["binary_sensor", "sensor", "switch"])
+                selector.EntitySelectorConfig(domain=["binary_sensor", "number", "sensor", "switch"])
             ),
             vol.Optional(
                 "ev_total_energy_sensor",
@@ -2442,7 +2442,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_charger_service_entity_id",
                     description={"suggested_value": suggestions.get("ev_charger_service_entity_id")},
                 ): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor", "switch"])
+                    selector.EntitySelectorConfig(domain=["binary_sensor", "number", "sensor", "switch"])
                 ),
                 # #627 (bug class 30): ``__init__.py`` reads all four keys
                 # below off the per-charger dict and ``hardware_detection``
@@ -2686,7 +2686,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_charger_service_entity_id",
                     description={"suggested_value": charger.get("ev_charger_service_entity_id")},
                 ): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor", "switch"])
+                    selector.EntitySelectorConfig(domain=["binary_sensor", "number", "sensor", "switch"])
                 ),
                 # #627 — see async_step_ev_charger_add for the why.
                 vol.Optional(
