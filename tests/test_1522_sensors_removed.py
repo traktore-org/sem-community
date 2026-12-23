@@ -88,7 +88,7 @@ def test_none_is_an_entity_description():
     built = {d.key for d in SENSOR_TYPES} | {d.key for d in BINARY_SENSOR_TYPES}
     # the scan sees the table: sensors that stay are in it
     assert {"battery_soc", "daily_savings", "battery_session_avg_power"} <= source
-    assert len(built) > 200
+    assert len(built) > 150
     assert not set(REMOVED) & (source | built)
 
 

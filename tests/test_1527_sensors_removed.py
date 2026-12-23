@@ -130,7 +130,8 @@ async def test_setup_removes_their_registry_rows(sem_real_hass):
         config_entry=entry, suggested_object_id=f"sem_{key}").entity_id
         for n, key in enumerate(REMOVED)]
     kept = registry.async_get_or_create(
-        "sensor", DOMAIN, "sem_yearly_grid_export_energy", config_entry=entry)
+        "sensor", DOMAIN, "sem_yearly_grid_export_energy", config_entry=entry,
+        suggested_object_id="sem_yearly_grid_export_energy")
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     try:
