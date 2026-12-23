@@ -172,15 +172,17 @@ now said from the lane and gates nothing
 
 **One second path is left: the night pass for a charger left out**
 (`ev_control._police_opted_out_charger`, #740). While the lane is open, a
-charger in Off, or in Sun with no "At least" of its own, does not go
+charger in Off, or in Sun with an "At least" of 0, does not go
 through `decide`: the pass builds an Off release or an idle and calls
 `actuate` itself, without the plan override, the stability layer, the phase
-guard or the phase sequencer. It was not folded into the loop because the
-two paths do not give the same command for a Sun charger: with the lane
-closed the same charger goes through `decide`, which charges it from the
-grid up to the house-wide "At least". The pass also reads the saved charge
-mode, not the one a schedule sets. Which of the two is right is an open
-decision (#1530).
+guard or the phase sequencer. The pass also reads the saved charge mode, not
+the one a schedule sets. For a kWh target the two paths now agree
+(#1539): `at_least_kwh` (`consts/ev_charge_modes.py`) is the one answer to a
+charger's "At least" (its own, else the house's default, else 10), read by
+the number on the screen, the gate, the target, the plan and its signature.
+They still differ for a Sun charger with a % target never set on it: the gate
+leaves it out, and with the lane closed `decide` charges it to the default
+80 %.
 
 **Two clamps run after the mode strategy, in this order (2.1):**
 

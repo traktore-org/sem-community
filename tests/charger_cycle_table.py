@@ -12,8 +12,12 @@ records what the cycle read, decided and sent:
 * the charger states and reasons a user sees.
 
 ``build_table()`` returns ``{row key: digest}``. The digests of the code
-before #1530 are in ``fixtures/1530_charger_cycle_table.json``
+before #1530 are in ``fixtures/1530_charger_cycle_table.txt``
 (``tests/test_1530_one_deciding_path.py`` compares).
+
+(#1539) The table was written again: 1,424 of the 5,928 rows moved, each with
+a charger whose "At least" was never set. Every row with all of them set gives
+the digest it gave before.
 
 Only the night clock, the price level and the night plan are set. The
 clock stands still: every row starts at the same noon and each cycle is
@@ -322,7 +326,9 @@ def state_context(step):
 
 def state_config(step):
     return {"battery_priority_soc": 30, "ev_chargers": [
-        {"id": "c1", "charge_mode": _NIGHT_MODE if step[2] else _DAY_MODE}]}
+        # (#1539) a Sun charger set to 0: one never set charges at night too
+        {"id": "c1", "charge_mode": _NIGHT_MODE if step[2] else _DAY_MODE,
+         "daily_ev_target": 0}]}
 
 
 def state_names():
