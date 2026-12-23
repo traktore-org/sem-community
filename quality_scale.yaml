@@ -15,8 +15,8 @@ rules:
   brands: done
   common-modules: done
   config-flow-test-coverage:
-    status: todo
-    comment: Setup, reconfigure and the options main path run through the flow manager. Not yet the charger edit, phase guard, Deye and PV-name pages.
+    status: done
+    comment: Every page runs through the flow manager, with each error it can raise. Two tests are expected failures - a number entity saved as a charger's service target blocks the save (only the set_option action can store one).
   config-flow: done
   dependency-transparency:
     status: exempt

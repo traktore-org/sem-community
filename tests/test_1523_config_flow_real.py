@@ -474,6 +474,64 @@ async def test_reconfigure_refuses_an_entity_that_does_not_exist(
 
 
 @pytest.mark.asyncio
+async def test_reconfigure_refuses_a_charger_sensor_that_is_not_there(
+        home, no_setup, sem_config_entry):
+    """A home that keeps its one charger in the setup data's own keys (no
+    charger list): the page shows the charger's three sensors and checks
+    them itself."""
+    hass = home
+    _seed_charger(hass)
+    card = sem_config_entry.data["ev_chargers"][0]
+    trio = {k: card[k] for k in ("ev_connected_sensor", "ev_charging_sensor",
+                                 "ev_charging_power_sensor")}
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=sem_config_entry.version,
+        minor_version=sem_config_entry.minor_version, unique_id=DOMAIN,
+        title="SEM", data={**{k: v for k, v in sem_config_entry.data.items()
+                              if k != "ev_chargers"}, **trio})
+    entry.add_to_hass(hass)
+    data_before = dict(entry.data)
+
+    result = await entry.start_reconfigure_flow(hass)
+    typed = _browser_submit(result)
+    assert typed["ev_connected_sensor"] == trio["ev_connected_sensor"]
+    typed["ev_connected_sensor"] = "binary_sensor.gone_plug"
+    result = await _next(hass, result, typed)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert list(result["errors"]) == ["ev_connected_sensor"]
+    assert dict(entry.data) == data_before
+
+    typed["ev_connected_sensor"] = trio["ev_connected_sensor"]
+    result = await _next(hass, result, typed)
+    assert result["type"] is FlowResultType.ABORT, result.get("errors")
+    assert result["reason"] == "reconfigure_successful"
+
+
+@pytest.mark.asyncio
+async def test_reconfigure_refuses_a_notify_service_that_went_away(
+        home, no_setup, sem_config_entry):
+    """The picker lists the services there are, so the page's own check is
+    for one that went between the page and the save."""
+    hass, entry = home, _own_current_entity(sem_config_entry)
+    _seed_charger(hass)
+    entry.add_to_hass(hass)
+    hass.services.async_register("notify", "phone", lambda call: None)
+    result = await entry.start_reconfigure_flow(hass)
+    hass.services.async_remove("notify", "phone")
+    typed = _browser_submit(result, {"enable_mobile_notifications": True,
+                                     "mobile_notification_service": "phone"})
+    result = await _next(hass, result, typed)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"mobile_notification_service": "service_not_found"}
+
+    result = await _next(hass, result, _browser_submit(
+        result, {"mobile_notification_service": ""}))
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+
+
+@pytest.mark.asyncio
 async def test_the_options_dialog_opens_and_saves_unchanged(
         sem_real_hass, sem_config_entry):
     """A running SEM: every page taken as shown, to the end. Nothing the
@@ -518,10 +576,19 @@ async def test_the_options_dialog_opens_and_saves_unchanged(
 #
 # SEM sets some chargers' current with an entity service (number.set_value)
 # sent to a number entity, saved as ``ev_charger_service_entity_id``. The
-# picker for that field takes binary_sensor, sensor and switch only. Home
-# Assistant sends the saved value back with the page and refuses it, so
-# neither page can be saved until the field is emptied by hand. Which
-# domains the picker should offer is a product choice (#1523 report).
+# picker for that field takes binary_sensor, sensor and switch only (it has
+# since the first release). Home Assistant sends the saved value back with
+# the page and refuses it, so neither page can be saved until the field is
+# emptied by hand. Which domains the picker should offer is a product
+# choice (#1523 report).
+#
+# Looked at again (#1523): can a real install hold a number entity there?
+# Not from a page (the picker never offers one) and not from discovery (it
+# writes the plug's binary_sensor only). But the ``set_option`` action
+# stores a charger row as it is sent, with no look at the entity's domain,
+# and the charger then runs: the device writes ``number.set_value`` to that
+# target. So the value is one an install can hold, the fixture stays, and
+# the two tests stay expected failures. The test right below pins the path.
 
 _NUMBER_TARGET = ("#1523: the pickers for ev_charger_service_entity_id refuse a "
                   "saved number entity, so the page cannot be saved unchanged")
@@ -548,3 +615,35 @@ async def test_the_options_dialog_with_a_number_entity_as_service_target_saves(
                "discover_all_ev_chargers_from_registry", return_value=[]):
         seen, result = await _walk(sem_real_hass, sem_config_entry)
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.asyncio
+async def test_the_set_option_action_stores_a_number_entity_as_service_target(
+        sem_real_hass, sem_config_entry):
+    """How an install comes to hold the value the two tests above start
+    from: the action takes the charger row as sent."""
+    from .test_services_real import _seed_sem_input_sensors
+    hass, entry = sem_real_hass, _own_current_entity(sem_config_entry)
+    _seed_sem_input_sensors(hass)
+    _seed_charger(hass)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    (card,) = entry.options["ev_chargers"]
+    assert not card.get("ev_charger_service_entity_id")
+
+    await hass.services.async_call(DOMAIN, "set_option", {"options": {
+        "ev_chargers": [{"id": card["id"],
+                         "ev_charger_service": "number.set_value",
+                         "ev_charger_service_entity_id": "number.test_charger_current"}],
+    }}, blocking=True)
+    await hass.async_block_till_done()
+
+    (card,) = entry.options["ev_chargers"]
+    assert card["ev_charger_service_entity_id"] == "number.test_charger_current"
+    assert entry.state is ConfigEntryState.LOADED
+    device = entry.runtime_data._ev_devices[card["id"]]
+    assert device.charger_service == "number.set_value"
+    assert device.charger_service_entity_id == "number.test_charger_current"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
