@@ -18,22 +18,30 @@
  *   lifetimeOf(data, states)      kWh since the counters began
  *   co2Factor(states)             the kg per kWh SEM shows today
  *
- * One fetch-and-cache helper: loadEnergy(hass, o), and the small holder a
- * card keeps, EnergyFeed. One load per screen open: the settings, the hour
- * rows of the counters, the hour means of the price. A period change is a
- * slice of the same rows, never a new fetch. A refresh asks only for the
- * hours since the last row.
+ * Fetching, light enough for a phone (loadEnergy, and EnergyFeed for a card):
+ *   first      the settings and the hours since the Monday seven days back or
+ *              earlier; the screens draw from these
+ *   then       the rest of this month, for the month's figures
+ *   on demand  the rest of this year, only while a year figure is on screen:
+ *              month rows for what a counter says alone, then hours in blocks
+ *              of four weeks for what is worked out per hour
+ * A closed day before that Monday is worked out once and kept in the browser
+ * (util/energy-days.js). The last seven days are always read again.
  *
  * "Today" is live: an hour row is written when the hour ends, so the running
  * hour is the counter's state now less the state of its last row.
  */
 import { bucketsFor, bucketIndex } from './next-history.js';
 import { zonedDate, zonedDayStart, zonedYmd } from './time-zone.js';
+import { MAX_AGE_MS, readDays, writeDays } from './energy-days.js';
 
 export const HOUR = 3600e3;
 const CACHE_MS = 5 * 60e3;
 const LIFE_CACHE_MS = 60 * 60e3;
-const YEAR_REST_MS = 30e3;
+const DAY = 24 * HOUR;
+/** Hours read before a block: the battery's store and a price that did not move are known from them. */
+const LEAD_MS = 2 * DAY;
+const BLOCK_WEEKS = 4;
 
 /** SEM's own sensors the layer reads: what only SEM knows (docs/DASHBOARD_GUIDE.md, "Where the numbers come from"). */
 export const SEM_PRICE = 'sensor.sem_tariff_current_import_rate';
@@ -50,6 +58,8 @@ export const FLOWS = ['solar_home', 'solar_ev', 'solar_battery', 'solar_grid', '
                       'grid_home', 'grid_ev', 'grid_battery'];
 const KWH = ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car'];
 const SUMMED = [...KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost'];
+/** A kept day: the sums in this order, then the hours' prices added up and how many hours had one. */
+export const DAY_SIZE = SUMMED.length + 2;
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (typeof v === 'string' && v ? v : '');
@@ -260,7 +270,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
                 hours[i][kind] = (hours[i][kind] || 0) + (money.has(kind) ? r.c : Math.max(0, r.c));
             }
             // the running hour: the state now less the last row's
-            if (!last) continue;
+            if (!last || data.closed) continue;
             let tail;
             if (money.has(kind)) {
                 const live = stateNum(states, id);
@@ -287,27 +297,29 @@ export function hourTable(data, states, nowMs, expect = {}) {
         }
         devices[d.stat][n - 1] += last ? liveTail(stateKwh(states, d.stat), last.s) : 0;
     }
-    // the price of each hour: the Energy settings' entity, SEM's own sensor, the fixed number; a gap keeps the hour before
+    // the price of each hour: the Energy settings' entity, SEM's own sensor, the fixed number; a gap keeps
+    // the price before it for up to two days, so an hour's price does not depend on how much was read
     const priceOf = (slot, semId) => {
         const out = new Array(n).fill(null);
         for (const id of [slot.entity, semId]) {
             if (!id) continue;
             const list = (data.prices || {})[id] || [];
             const f = priceFactor(states?.[id]?.attributes?.unit_of_measurement);
+            const own = new Array(n).fill(null);
             let any = false;
             for (const r of list) {
                 const i = Math.round((r.t - t0) / HOUR);
-                if (i >= 0 && i < n && Number.isFinite(r.m) && out[i] === null) { out[i] = r.m * f; any = true; }
+                if (i >= 0 && i < n && Number.isFinite(r.m)) { own[i] = r.m * f; any = true; }
             }
-            const live = stateNum(states, id);
-            if (Number.isFinite(live) && out[n - 1] === null && (any || id === semId)) { out[n - 1] = live * f; any = true; }
-            if (any) {
-                let prev = null;
-                for (let i = 0; i < n; i++) { if (out[i] === null) out[i] = prev; else prev = out[i]; }
-                return out;
+            const live = data.closed ? NaN : stateNum(states, id);
+            if (Number.isFinite(live) && own[n - 1] === null && (any || id === semId)) own[n - 1] = live * f;
+            let prev = null, age = 0;
+            for (let i = 0; i < n; i++) {
+                if (own[i] !== null) { prev = own[i]; age = 0; } else if (++age > LEAD_MS / HOUR) prev = null;
+                if (out[i] === null) out[i] = prev;
             }
         }
-        return slot.number === null ? out : out.fill(slot.number);
+        return slot.number === null ? out : out.map((v) => (v === null ? slot.number : v));
     };
     const pIn = priceOf(src.priceIn, SEM_PRICE), pOut = priceOf(src.priceOut, SEM_EXPORT_PRICE);
     const missing = missingOf(src, expect);
@@ -315,7 +327,29 @@ export function hourTable(data, states, nowMs, expect = {}) {
     const hasCost = src.costIn.length > 0, hasIncome = src.incomeOut.length > 0;
     // the battery's stored energy by where it came from: bought, or its own
     // (coordinator/battery_provenance.py; energy SEM never saw arrive counts as its own)
-    const pool = { own: 0, bought: 0 };
+    let pool = { own: 0, bought: 0 };
+    // one hour through the pool, in its proportion: what it stored, then what it gave; → the bought share of that
+    const through = (p, h) => {
+        p.own += h.solar_battery;
+        p.bought += h.grid_battery;
+        const gave = h.battery_home + h.battery_ev + h.battery_grid;
+        const held = p.own + p.bought;
+        const share = held > 0 ? p.bought / held : 0;
+        if (held > 0) { const keep = Math.max(0, 1 - gave / held); p.own *= keep; p.bought *= keep; }
+        if (src.capacity && p.own + p.bought > src.capacity) { const k = src.capacity / (p.own + p.bought); p.own *= k; p.bought *= k; }
+        return share;
+    };
+    // every Monday the pool is what the two days before it left: the figures are then the same
+    // however much of the past was read
+    const mondays = new Set();
+    if (data.tz !== undefined) {
+        const d = zonedDate(t0, data.tz);
+        for (let k = (8 - (d.dow || 7)) % 7; ; k += 7) {
+            const at = Math.ceil((zonedDayStart(d.y, d.m, d.d + k, data.tz) - HOUR / 2 - t0) / HOUR);
+            if (at >= n) break;
+            if (at > 0) mondays.add(at);
+        }
+    }
     let hasPrice = false, hasPriceOut = false;
     for (let i = 0; i < n; i++) {
         const h = hours[i];
@@ -329,15 +363,11 @@ export function hourTable(data, states, nowMs, expect = {}) {
         if (!hasBattOut && Number.isFinite(h.toGrid)) h.battOut = Math.max(h.battOut, h.toGrid);
         h.house = houseKwh(h);
         Object.assign(h, splitHour(h));
-        // the pool: what the hour stored, then what it gave, in the pool's proportion
-        pool.own += h.solar_battery;
-        pool.bought += h.grid_battery;
-        const gave = h.battery_home + h.battery_ev + h.battery_grid;
-        const held = pool.own + pool.bought;
-        const share = held > 0 ? pool.bought / held : 0;
-        h.batteryBought = (h.battery_home + h.battery_ev) * share;
-        if (held > 0) { const keep = Math.max(0, 1 - gave / held); pool.own *= keep; pool.bought *= keep; }
-        if (src.capacity && pool.own + pool.bought > src.capacity) { const k = src.capacity / (pool.own + pool.bought); pool.own *= k; pool.bought *= k; }
+        if (mondays.has(i)) {
+            pool = { own: 0, bought: 0 };
+            for (let k = Math.max(0, i - LEAD_MS / HOUR); k < i; k++) through(pool, hours[k]);
+        }
+        h.batteryBought = (h.battery_home + h.battery_ev) * through(pool, h);
         const p = pIn[i], q = pOut[i];
         h.price = p; h.priceOut = q;
         if (p !== null) hasPrice = true;
@@ -352,7 +382,44 @@ export function hourTable(data, states, nowMs, expect = {}) {
         h.battSaved = p === null ? null : (h.battery_home + h.battery_ev - h.grid_battery) * p;
         h.wouldCost = p === null ? null : (h.house + h.car) * p;
     }
-    return { t0, hours, src, missing, devices, hasCost, hasIncome, hasPrice, hasPriceOut, hasCar: car.length > 0 };
+    return { t0, hours, src, missing, devices, hasCost, hasIncome, hasPrice, hasPriceOut, hasCar: car.length > 0, solidMs: data.solidMs };
+}
+
+// ── days ──
+
+const _dayLists = new Map();
+/** The home's days that start in [fromMs, toMs): [{ ymd, start, end }]. */
+export function daysBetween(fromMs, toMs, tz) {
+    const id = [fromMs, toMs, tz].join('|');
+    let list = _dayLists.get(id);
+    if (!list) {
+        list = [];
+        const { y, m, d } = zonedDate(fromMs, tz);
+        for (let k = 0, start = zonedDayStart(y, m, d, tz); start < toMs; k++) {
+            const end = zonedDayStart(y, m, d + k + 1, tz);
+            if (start >= fromMs) list.push({ ymd: zonedYmd(start + HOUR, tz), start, end });
+            start = end;
+        }
+        if (_dayLists.size > 20) _dayLists.clear();
+        _dayLists.set(id, list);
+    }
+    return list;
+}
+
+/** One day of an hour table as the short list that is kept; null when no hour of it was read. */
+export function dayRecord(table, start, end) {
+    const out = new Array(DAY_SIZE).fill(null);
+    let seen = false, price = 0, hours = 0;
+    for (let i = Math.max(0, Math.ceil((start - HOUR / 2 - table.t0) / HOUR)); i < table.hours.length; i++) {
+        const h = table.hours[i];
+        if (h.t + HOUR / 2 >= end) break;
+        seen = true;
+        SUMMED.forEach((k, n) => { if (h[k] !== null && h[k] !== undefined) out[n] = (out[n] || 0) + h[k]; });
+        if (h.price !== null && h.price !== undefined) { price += h.price; hours += 1; }
+    }
+    out[DAY_SIZE - 2] = price;
+    out[DAY_SIZE - 1] = hours;
+    return seen ? out : null;
 }
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -387,7 +454,11 @@ export function sharesOf(t) {
  * `series[name]` holds one number per bucket (null where no hour was written),
  * `total[name]` their sum. A number whose source the Energy settings lack is
  * null: kWh of that source, and everything worked out from the balance.
- * o = { tz, lang, co2 } — `co2` the kg per kWh (co2Factor).
+ * o = { tz, lang, co2, days, empty, months } — `co2` the kg per kWh (co2Factor),
+ * `days` the kept days (Map ymd → list) for what lies before the table's own
+ * days, `empty` the days Home Assistant has nothing of, `months` the year's
+ * month rows of the counters. While a day of the period is not read yet the view
+ * is `pending`: only what the month rows say is a number then.
  */
 export function periodView(table, period, nowMs, o = {}) {
     const b = typeof period === 'string'
@@ -400,7 +471,20 @@ export function periodView(table, period, nowMs, o = {}) {
     const dev = {};
     for (const id of Object.keys(table.devices)) dev[id] = 0;
     let priceSum = 0, priceHours = 0;
-    const i0 = Math.max(0, Math.ceil((startMs - HOUR / 2 - table.t0) / HOUR));
+    let pending = false, keptPrice = false;
+    const solid = Number.isFinite(table.solidMs) ? table.solidMs : -Infinity;
+    if (startMs < solid) {
+        for (const d of daysBetween(startMs, Math.min(solid, endMs), o.tz)) {
+            const day = o.days && o.days.get(d.ymd);
+            const idx = bucketIndex(d.start, b.starts, endMs);
+            if (!day) { if (!(o.empty && o.empty.has(d.ymd))) pending = true; continue; }
+            SUMMED.forEach((k, n) => { if (day[n] !== null) series[k][idx] = (series[k][idx] || 0) + day[n]; });
+            priceSum += day[DAY_SIZE - 2];
+            priceHours += day[DAY_SIZE - 1];
+            if (day[DAY_SIZE - 1] > 0) keptPrice = true;
+        }
+    }
+    const i0 = Math.max(0, Math.ceil((Math.max(startMs, solid) - HOUR / 2 - table.t0) / HOUR));
     for (let i = i0; i < table.hours.length; i++) {
         const h = table.hours[i];
         // an hour counts where its middle is (a :30 zone's day starts inside an hour)
@@ -415,6 +499,12 @@ export function periodView(table, period, nowMs, o = {}) {
         }
         for (const id of Object.keys(dev)) dev[id] += table.devices[id][i];
         if (h.price !== null && h.price !== undefined) { priceSum += h.price; priceHours += 1; }
+    }
+    // the year before its days are read: the closed months of what a counter says alone
+    const monthRows = pending && period === 'year' && o.months ? o.months : null;
+    const nowMonth = b.highlightIndex;
+    if (monthRows && !daysBetween(b.starts[nowMonth], Math.max(solid, b.starts[nowMonth]), o.tz).some((d) => !(o.days && o.days.has(d.ymd)) && !(o.empty && o.empty.has(d.ymd)))) {
+        for (const k of [...KWH, 'cost', 'income']) if (monthRows[k]) for (let m = 0; m < nowMonth; m++) series[k][m] = monthRows[k][m];
     }
     const total = {};
     for (const k of SUMMED) {
@@ -432,22 +522,24 @@ export function periodView(table, period, nowMs, o = {}) {
     if (!table.hasCar) none('car');
     const balance = !miss.size;
     if (!balance) none('house', ...FLOWS, 'batteryBought', 'saved', 'battSaved', 'wouldCost');
-    if (!table.hasPrice) none('saved', 'battSaved', 'wouldCost');
-    if (!table.hasCost && !table.hasPrice) none('cost');
+    if (pending) none(...SUMMED.filter((k) => !monthRows || !monthRows[k]));
+    const hasPrice = table.hasPrice || keptPrice;
+    if (!hasPrice) none('saved', 'battSaved', 'wouldCost');
+    if (!table.hasCost && !hasPrice) none('cost');
     if (!table.hasIncome && !table.hasPriceOut) none('income');
     if (!src.gridIn.length) none('cost');
     if (!src.gridOut.length) none('income');
     // the battery's savings of a period never read below nothing (energy_calculator.py:5217-5219)
     if (total.battSaved !== null) total.battSaved = Math.max(0, total.battSaved);
     if (total.saved !== null) total.saved = Math.max(0, total.saved);
-    const shares = balance ? sharesOf(total) : null;
+    const shares = balance && !pending ? sharesOf(total) : null;
     const factor = Number.isFinite(o.co2) ? o.co2 : CO2_FALLBACK_KG;
     // CO2 avoided: the solar used on site × the kg per kWh (energy_calculator.py:5264-5273)
-    const co2 = balance && total.solar !== null ? shares.solarUsed * factor : null;
+    const co2 = shares && total.solar !== null ? shares.solarUsed * factor : null;
     // what a bought kWh cost against the hours' own average (energy_calculator.py:5249-5262)
     const avgPaid = total.cost !== null && total.gridIn > 0.05 ? total.cost / total.gridIn : null;
     return { buckets: b, series, total, shares, co2, devices: dev, missing: table.missing,
-             avgPaid, avgHours: priceHours ? priceSum / priceHours : null,
+             avgPaid, avgHours: priceHours && !pending ? priceSum / priceHours : null, pending,
              moneyFromHa: { cost: table.hasCost, income: table.hasIncome } };
 }
 
@@ -493,47 +585,41 @@ export function co2InUnit(kg, unit) {
     return kg === null || kg === undefined ? null : kg * (f === undefined ? 1 : f);
 }
 
-// ── the one fetch ──
+// ── fetching ──
 
-const _cache = new Map();   // types|ids → { startMs, rows, maxT, at }
-let _prefs = null;          // { at, sources } | { at, promise }
+const _recent = new Map();  // 'day' | 'full' → { key, at, hour, maxT, data }
+let _prefs = null;          // { at, sources }
 let _life = null;           // { key, at, sums }
+let _months = null;         // { key, at, rows }
+let _days = null;           // { key, made, days: Map, empty: Set, rev }
+let _queue = Promise.resolve();   // one block at a time, for every card on the page
 
-/** A test starts clean. */
-export function clearEnergyCache() { _cache.clear(); _prefs = null; _life = null; }
+/** A test starts clean (the browser's store is the test's own). */
+export function clearEnergyCache() { _recent.clear(); _prefs = null; _life = null; _months = null; _days = null; _queue = Promise.resolve(); }
 
 const rowTime = (r) => (typeof r.start === 'number' ? r.start : Date.parse(r.start));
 
-/**
- * Hour rows of `ids` from `startMs` to now, kept in memory. The first call
- * asks for the whole span; a later one only for the hours since the last row
- * it holds (a written hour does not change).
- */
-async function hourRows(hass, ids, startMs, nowMs, types) {
+/** One statistics call → { id: [{ t, c?, s?, m? }] }, each list in time order. */
+async function statRows(hass, ids, fromMs, toMs, types, period = 'hour') {
     const list = uniq(ids).sort();
-    if (!list.length) return {};
-    const key = types.join(',') + '|' + list.join(',');
-    const hit = _cache.get(key);
-    const usable = hit && hit.startMs <= startMs;
-    if (usable && nowMs - hit.at < CACHE_MS && nowMs >= hit.at) return hit.rows;
-    const from = usable && Number.isFinite(hit.maxT) ? hit.maxT : startMs - HOUR;
+    const out = {};
+    if (!list.length || !(toMs > fromMs)) return out;
     const res = await hass.callWS({
-        type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(), end_time: new Date(nowMs).toISOString(),
-        statistic_ids: list, period: 'hour', types, units: { energy: 'kWh' },
+        type: 'recorder/statistics_during_period', start_time: new Date(fromMs).toISOString(), end_time: new Date(toMs).toISOString(),
+        statistic_ids: list, period, types, units: { energy: 'kWh' },
     });
-    const rows = {};
-    let maxT = usable ? hit.maxT : NaN;
     for (const id of list) {
-        const fresh = (Array.isArray(res && res[id]) ? res[id] : [])
+        out[id] = (Array.isArray(res && res[id]) ? res[id] : [])
             .map((r) => ({ t: rowTime(r), c: num(r.change), s: num(r.state), m: num(r.mean) }))
-            .filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
-        const old = usable ? (hit.rows[id] || []).filter((r) => r.t < from) : [];
-        rows[id] = old.concat(fresh);
-        for (const r of fresh) if (!Number.isFinite(maxT) || r.t > maxT) maxT = r.t;
+            .filter((r) => Number.isFinite(r.t) && r.t < toMs).sort((a, b) => a.t - b.t);
     }
-    _cache.set(key, { startMs: usable ? hit.startMs : startMs - HOUR, rows, maxT, at: nowMs });
-    return rows;
+    return out;
 }
+
+const joinRows = (a, b, from) => Object.fromEntries(uniq([...Object.keys(a), ...Object.keys(b)])
+    .map((id) => [id, (a[id] || []).filter((r) => r.t < from).concat(b[id] || [])]));
+const lastRow = (rows) => Object.values(rows).reduce((m, l) => (l.length ? Math.max(m, l[l.length - 1].t) : m), -Infinity);
+const firstRow = (rows) => Object.values(rows).reduce((m, l) => (l.length ? Math.min(m, l[0].t) : m), Infinity);
 
 /** The Energy settings, read once per five minutes. No settings is an empty answer, not a failure. */
 async function readSources(hass, nowMs) {
@@ -552,48 +638,165 @@ async function lifeSums(hass, src, nowMs) {
     if (!src.solar.length) return null;
     const key = ids.join(',');
     if (_life && _life.key === key && nowMs - _life.at < LIFE_CACHE_MS && nowMs >= _life.at) return _life.sums;
-    const res = await hass.callWS({
-        type: 'recorder/statistics_during_period', start_time: new Date(0).toISOString(), end_time: new Date(nowMs).toISOString(),
-        statistic_ids: ids, period: 'month', types: ['change'], units: { energy: 'kWh' },
-    });
-    const sums = {};
-    for (const id of ids) sums[id] = (Array.isArray(res && res[id]) ? res[id] : []).reduce((a, r) => a + Math.max(0, num(r.change) || 0), 0);
+    const rows = await statRows(hass, ids, 0, nowMs, ['change'], 'month');
+    const sums = Object.fromEntries(ids.map((id) => [id, rows[id].reduce((a, r) => a + Math.max(0, r.c || 0), 0)]));
     _life = { key, at: nowMs, sums };
     return sums;
 }
 
-/** Where a span starts, on the home's calendar: 'day' today, 'month' the 1st, 'year' the 1st of January — never later than Monday or yesterday. */
-export function spanStart(span, nowMs, tz) {
+/** The first of the days that are always read again: the Monday seven days back, or the one before it. */
+export function recentStart(nowMs, tz) {
     const t = zonedDate(nowMs, tz);
-    if (span === 'year') return Math.min(zonedDayStart(t.y, 0, 1, tz), zonedDayStart(t.y, t.m, t.d - 7, tz));
-    if (span === 'month') return zonedDayStart(t.y, t.m, 1, tz);
-    return zonedDayStart(t.y, t.m, t.d, tz);
+    const back = zonedDate(zonedDayStart(t.y, t.m, t.d - 7, tz) + HOUR, tz);
+    return zonedDayStart(back.y, back.m, back.d - ((back.dow || 7) - 1), tz);
 }
+
+/** A new hour's row is written a moment after the hour. */
+const rowHour = (nowMs) => Math.floor((nowMs - 90e3) / HOUR);
 
 /**
  * loadEnergy(hass, { span, car, lifetime, devices, now }) → the data hourTable reads.
- * `car`: SEM's own car counters (their statistics give the car's hours).
+ * span 'day' reads yesterday's and today's hours; anything else the hours
+ * since recentStart. A later call asks only for the hours since the last row;
+ * a new day reads all of them again. `car`: SEM's own car counters.
  * Throws when Home Assistant refuses a call; the caller shows "not available".
  */
 export async function loadEnergy(hass, o = {}) {
     const nowMs = o.now || Date.now();
+    const tz = hass.config && hass.config.time_zone;
     const sources = await readSources(hass, nowMs);
-    const startMs = spanStart(o.span || 'day', nowMs, hass.config && hass.config.time_zone);
     const car = uniq(o.car || []);
-    const [rows, prices, life] = await Promise.all([
-        hourRows(hass, counterIds(sources, car, o.devices), startMs, nowMs, ['change', 'state']),
-        hourRows(hass, priceIds(sources), startMs, nowMs, ['mean']),
-        o.lifetime ? lifeSums(hass, sources, nowMs).catch(() => null) : Promise.resolve(null),
-    ]);
-    return { sources, car, rows, prices, life, startMs, at: nowMs };
+    const ids = counterIds(sources, car, o.devices), priced = priceIds(sources);
+    const t = zonedDate(nowMs, tz);
+    const today = zonedDayStart(t.y, t.m, t.d, tz), yesterday = zonedDayStart(t.y, t.m, t.d - 1, tz);
+    const key = [today, tz, ids.join(','), priced.join(',')].join('|');
+    const usable = (h) => h && h.key === key && nowMs >= h.at;
+    // a screen that shows only today takes the longer load when another screen has it
+    const kind = (o.span || 'day') === 'day' && !usable(_recent.get('full')) ? 'day' : 'full';
+    const life = o.lifetime ? lifeSums(hass, sources, nowMs).catch(() => null) : Promise.resolve(null);
+    let hit = _recent.get(kind);
+    if (!usable(hit) || nowMs - hit.at >= CACHE_MS || hit.hour !== rowHour(nowMs)) {
+        const solidMs = kind === 'full' ? recentStart(nowMs, tz) : today;
+        const fromMs = kind === 'full' ? solidMs - LEAD_MS : yesterday;
+        const again = usable(hit) && Number.isFinite(hit.maxT) ? hit : null;
+        const since = again ? again.maxT : yesterday;
+        // a counter's state is only needed for the running hour: the last row's, of yesterday or today
+        const [closed, open, prices] = await Promise.all([
+            again ? again.data.rows : statRows(hass, ids, fromMs, yesterday, ['change']),
+            statRows(hass, ids, since, nowMs, ['change', 'state']),
+            statRows(hass, priced, again ? since : fromMs, nowMs, ['mean']),
+        ]);
+        const rows = joinRows(closed, open, since);
+        const data = { sources, car, rows, prices: again ? joinRows(again.data.prices, prices, since) : prices, startMs: fromMs, solidMs, tz };
+        hit = { key, at: nowMs, hour: rowHour(nowMs), maxT: lastRow(rows), data };
+        _recent.set(kind, hit);
+        if (kind === 'full' && !again) keepClosed(hass, data, nowMs);
+    }
+    return { ...hit.data, life: await life, at: hit.at };
 }
 
+// ── the closed days ──
+
+/** Everything a kept day depends on. The devices are not in it. */
+function daysKey(hass, data) {
+    const units = priceIds(data.sources).map((id) => hass.states?.[id]?.attributes?.unit_of_measurement || '');
+    return JSON.stringify([{ ...data.sources, devices: undefined }, data.car, units, data.tz || '']);
+}
+
+function keptDays(hass, data, nowMs) {
+    const key = daysKey(hass, data);
+    if (!_days || _days.key !== key || nowMs - _days.made > MAX_AGE_MS) _days = { key, ...readDays(key, nowMs, DAY_SIZE), empty: new Set(), rev: (_days ? _days.rev : 0) + 1 };
+    return _days;
+}
+
+/** Keep the closed days of a table: closed is a day whose last hour has its statistic. */
+function keepClosed(hass, data, nowMs) {
+    const kept = keptDays(hass, data, nowMs);
+    const table = hourTable({ ...data, closed: true }, hass.states, nowMs, {});
+    const last = lastRow(data.rows), first = firstRow(data.rows);
+    for (const d of daysBetween(data.solidMs, nowMs, data.tz)) {
+        if (d.end > nowMs || last < d.end - HOUR || first >= d.end) continue;
+        const day = dayRecord(table, d.start, d.end);
+        if (day) kept.days.set(d.ymd, day);
+    }
+    kept.rev += 1;
+    writeDays(kept.key, kept.made, kept.days);
+}
+
+const missingDays = (kept, fromMs, toMs, tz) => daysBetween(fromMs, toMs, tz).filter((d) => !kept.days.has(d.ymd) && !kept.empty.has(d.ymd));
+
 /**
- * What a card keeps: one load per screen open, a refresh every five minutes
- * and on a new day, the views worked out once per change of a counter.
+ * Read the days in [fromMs, the recent days) that are not kept, the newest
+ * first, four weeks a call. Each block is kept as soon as it is there: a page
+ * that is closed goes on from there the next time.
+ */
+async function loadDays(hass, data, fromMs, nowMs) {
+    const run = async () => {
+        const kept = keptDays(hass, data, nowMs);
+        let miss = missingDays(kept, fromMs, data.solidMs, data.tz);
+        while (miss.length) {
+            const end = miss[miss.length - 1].end;
+            const e = zonedDate(end - HOUR, data.tz);
+            // the block starts on a Monday, as the battery's pool does
+            const monday = zonedDayStart(e.y, e.m, e.d - ((e.dow || 7) - 1) - 7 * (BLOCK_WEEKS - 1), data.tz);
+            const block = miss.filter((d) => d.start >= monday);
+            const b0 = zonedDate(block[0].start + HOUR, data.tz);
+            const startMs = zonedDayStart(b0.y, b0.m, b0.d - ((b0.dow || 7) - 1), data.tz) - LEAD_MS;
+            const [rows, prices] = await Promise.all([
+                statRows(hass, counterIds(data.sources, data.car), startMs, end, ['change']),
+                statRows(hass, priceIds(data.sources), startMs, end, ['mean']),
+            ]);
+            const first = firstRow(rows);
+            const table = Number.isFinite(first)
+                ? hourTable({ sources: data.sources, car: data.car, rows, prices, startMs, tz: data.tz, closed: true }, hass.states, end - 1, {}) : null;
+            for (const d of block) {
+                const day = table && first < d.end ? dayRecord(table, d.start, d.end) : null;
+                if (day) kept.days.set(d.ymd, day); else kept.empty.add(d.ymd);
+            }
+            kept.rev += 1;
+            writeDays(kept.key, kept.made, kept.days);
+            miss = miss.slice(0, miss.length - block.length);
+        }
+    };
+    const job = _queue.then(run);
+    _queue = job.catch(() => {});
+    return job;
+}
+
+/** The closed months of this year for what a counter says alone: one row a month. → { name: [per month] } */
+async function loadMonths(hass, data, nowMs) {
+    const src = data.sources, t = zonedDate(nowMs, data.tz);
+    const ids = { solar: src.solar, gridIn: src.gridIn, gridOut: src.gridOut, battOut: src.battOut, car: data.car, cost: src.costIn, income: src.incomeOut,
+                  battIn: src.battIn.length ? src.battIn : [...src.battFromGrid, ...src.battFromSolar] };
+    const all = uniq(Object.values(ids).flat());
+    const key = [t.y, t.m, all.join(',')].join('|');
+    if (_months && _months.key === key && nowMs - _months.at < LIFE_CACHE_MS && nowMs >= _months.at) return _months.rows;
+    const from = zonedDayStart(t.y, 0, 1, data.tz), to = zonedDayStart(t.y, t.m, 1, data.tz);
+    const got = await statRows(hass, all, from, to, ['change'], 'month');
+    const rows = {};
+    for (const [name, list] of Object.entries(ids)) {
+        if (!list.length) continue;
+        rows[name] = new Array(12).fill(null);
+        for (const id of list) for (const r of got[id] || []) {
+            const m = zonedDate(r.t + DAY, data.tz).m;
+            if (Number.isFinite(r.c)) rows[name][m] = (rows[name][m] || 0) + r.c;
+        }
+    }
+    _months = { key, at: nowMs, rows };
+    return rows;
+}
+
+const paint = () => new Promise((done) => { setTimeout(done, 0); });
+
+/**
+ * What a card keeps: one load per screen open, a refresh every five minutes,
+ * on a new hour and on a new day, the views worked out once per change of a counter.
  *
- *   feed.want(hass, { span, lifetime, expect })   on every hass; cheap when fresh
+ *   feed.want(hass, { span, year, lifetime, expect })  on every hass; cheap when fresh
+ *       span 'day' | 'month'; year 'sources' (what counters say alone) or 'all',
+ *       only while a figure of the year is on screen
  *   feed.view('day')                              null while loading or after a refused call
+ *   feed.loading('year')                          its days are still on the way
  *   feed.status                                   'loading' | 'ok' | 'failed'
  *   feed.ids()                                    the counters to watch for the running hour
  */
@@ -603,6 +806,7 @@ export class EnergyFeed {
         this.status = 'loading';
         this.data = null;
         this._at = 0; this._key = ''; this._busy = false; this._memo = null; this._hass = null; this._o = {};
+        this._more = false; this._done = ''; this._failAt = 0; this._months = null;
     }
 
     want(hass, o = {}) {
@@ -612,16 +816,47 @@ export class EnergyFeed {
         const now = o.now || Date.now();
         const tz = hass.config && hass.config.time_zone;
         const car = hass.states && hass.states[SEM_CAR] ? [SEM_CAR] : [];
-        // a new hour's row is written a moment after the hour: ask again then
-        const key = [o.span || 'day', zonedYmd(now, tz), Math.floor((now - 90e3) / HOUR), car.join(','), o.lifetime ? 1 : 0].join('|');
-        if (this._busy || (key === this._key && now - this._at < CACHE_MS && now >= this._at)) return;
+        const key = [o.span || 'day', zonedYmd(now, tz), rowHour(now), car.join(','), o.lifetime ? 1 : 0].join('|');
+        if (this._busy) return;
+        if (key === this._key && now - this._at < CACHE_MS && now >= this._at) { this._older(now); return; }
         this._busy = true;
         this._key = key;
         this._at = now;
         loadEnergy(hass, { span: o.span, car, lifetime: o.lifetime, now })
             .then((data) => { this.data = data; this.status = 'ok'; })
             .catch(() => { this.data = null; this.status = 'failed'; })
-            .then(() => { this._busy = false; this._memo = null; this._on(); });
+            .then(() => { this._busy = false; this._memo = null; this._on(); this._older(now); });
+    }
+
+    /** What is not needed for the first picture: the rest of the month, then the year when a figure of it shows. */
+    async _older(now) {
+        const { span, year } = this._o;
+        const data = this.data;
+        if (this._more || !data || (span || 'day') === 'day') return;
+        const kept = keptDays(this._hass, data, now);
+        const goal = [kept.key, kept.made, data.solidMs, zonedYmd(now, data.tz), year || ''].join('|');
+        if (goal === this._done || (now - this._failAt < CACHE_MS && now >= this._failAt)) return;
+        this._more = true;
+        const step = async (work) => { await work(); this._memo = null; this._on(); await paint(); };
+        try {
+            await paint();
+            const t = zonedDate(now, data.tz), hass = this._hass;
+            const month = zonedDayStart(t.y, t.m, 1, data.tz), jan = zonedDayStart(t.y, 0, 1, data.tz);
+            const lacks = (from) => missingDays(keptDays(hass, data, now), from, data.solidMs, data.tz).length > 0;
+            if (lacks(month)) await step(() => loadDays(hass, data, month, now));
+            if (year && lacks(jan)) {
+                await step(async () => { this._months = await loadMonths(hass, data, now); });
+                if (year === 'all') await step(() => loadDays(hass, data, jan, now));
+            }
+            this._done = goal;
+            this._failAt = 0;
+        } catch (_e) {
+            this._failAt = now;
+            this._on();
+        }
+        this._more = false;
+        // the screen may show something else by now
+        if (!this._failAt && this._o.year !== year) this._older(now);
     }
 
     /** Entity ids whose state moves the running hour. */
@@ -633,23 +868,29 @@ export class EnergyFeed {
     _table(now) {
         const states = (this._hass && this._hass.states) || {};
         const sig = this.data.at + '|' + Math.floor(now / HOUR) + '|' + this.ids().map((id) => states[id]?.state ?? '').join('§')
-            + '|' + JSON.stringify(this._o.expect || {});
-        // a year is up to 8,784 hours: worked out again at most every 30 s, not on every counter step
-        const rest = this._o.span === 'year' && this._memo && this._memo.at === this.data.at && now >= this._memo.made && now - this._memo.made < YEAR_REST_MS;
-        if (!this._memo || (this._memo.sig !== sig && !rest)) this._memo = { sig, at: this.data.at, made: now, table: hourTable(this.data, states, now, this._o.expect || {}), views: new Map() };
+            + '|' + JSON.stringify(this._o.expect || {}) + '|' + (_days ? _days.rev : 0);
+        if (!this._memo || this._memo.sig !== sig) this._memo = { sig, table: hourTable(this.data, states, now, this._o.expect || {}), views: new Map() };
         return this._memo;
     }
 
     /** One period's numbers, or null while loading and after a refused call. */
     view(period, now = this._o.now || Date.now()) {
         if (!this.data || !this._hass) return null;
+        const kept = keptDays(this._hass, this.data, now);
         const memo = this._table(now);
         const key = typeof period === 'string' ? period : period.start + '-' + period.end;
         if (!memo.views.has(key)) {
             memo.views.set(key, periodView(memo.table, period, now, { tz: this._hass.config && this._hass.config.time_zone,
-                lang: this._hass.language, co2: co2Factor(this._hass.states) }));
+                lang: this._hass.language, co2: co2Factor(this._hass.states), days: kept.days, empty: kept.empty, months: this._months }));
         }
         return memo.views.get(key);
+    }
+
+    /** A period's days are still on the way; false once they are there, or when Home Assistant refused them. */
+    loading(period) {
+        if (this.status !== 'ok') return this.status === 'loading';
+        const v = this.view(period);
+        return !!(v && v.pending) && !this._failAt;
     }
 
     /** kWh since the counters began, or null. */

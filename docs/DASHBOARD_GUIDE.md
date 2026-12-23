@@ -150,6 +150,8 @@ Home Assistant: the counters in **Settings → Dashboards → Energy** and their
 
 A counter that is missing in the Energy settings leaves its rows empty. The screen then
 shows **Set up in System › Setup check**; the **Energy dashboard** block there adds it.
+The first time, the year's figures take a moment. Your browser then keeps each closed day for up to 30 days.
+The last seven days are always read again.
 Flows and savings are worked out per hour, so they can differ a little from older values.
 
 ---
