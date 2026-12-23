@@ -33,7 +33,7 @@ from homeassistant.util import dt as dt_util
 from ..tariff.value_layer import export_not_worth
 
 if TYPE_CHECKING:
-    from ..tariff.tariff_provider import DynamicTariffProvider
+    from ..tariff.tariff_provider import TariffProvider
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -397,7 +397,7 @@ class BatteryChargeScheduler:
         expected_consumption_kwh: float,
         off_peak_rate: Optional[float],
         peak_rate: Optional[float],
-        tariff_provider: DynamicTariffProvider | None = None,
+        tariff_provider: TariffProvider | None = None,
         correction_factor: float = 1.0,
         forecast_available: bool = True,
         current_price: float = 0.0,

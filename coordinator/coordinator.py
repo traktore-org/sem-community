@@ -46,7 +46,6 @@ if TYPE_CHECKING:
     from .shed_signal import ShedSignal
     from ..analytics.pv_health import PvHealth
     from .charger_adapters.base import ChargerAdapter
-    from .flow_calculator import EVBudget
     from ..features.shed_ledger import OrphanRecovery
     from .demand_outcome import Draw
     from asyncio import Task
@@ -596,7 +595,7 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
             rec["until"] = max(prev, until) if isinstance(prev, datetime) else until
         # (#1469) noted this cycle: the one sweep drops a session nobody
         # notes any more (``_sweep_sessions``)
-        rec["noted"] = now
+        rec["noted"] = now  # type: ignore[index]  # rec was made above when it was not there
         # every cycle of the session, thin or strong: the window's mean is
         # what says "the sun is gone", not this cycle's reading
         if sun_w is not None:
@@ -862,7 +861,7 @@ def _wear_per_kwh(scheduler: BatteryChargeScheduler, config: Mapping[str, Any]) 
     cfg = getattr(scheduler, "_config", None)
     if isinstance(cfg, SchedulerConfig):
         return cfg.wear_per_kwh
-    return SchedulerConfig.from_config(config or {}).wear_per_kwh
+    return SchedulerConfig.from_config(cast("dict[str, Any]", config or {})).wear_per_kwh
 
 
 def plan_day_remaining_kwh(owner: Any) -> float:
@@ -967,7 +966,7 @@ def signature_for_log(sig: tuple[Any, ...] | None) -> tuple[Any, ...] | None:
     try:
         import zlib
         out = []
-        for term in sig:
+        for term in sig:  # type: ignore[union-attr]  # a None raises and is caught below
             if isinstance(term, tuple) and term and term[0] == "price":
                 pairs = tuple(term[1]) if len(term) > 1 else ()
                 keys = [p[0] for p in pairs if isinstance(p, tuple) and p]
@@ -1528,6 +1527,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     focused on orchestration; the startup battery discharge restore is
     ``actuate_battery.restore_discharge_limit_on_startup`` (#624).
     """
+
+    # set below or by the owner; named here for the type checker
+    _pinned_repair_verdict: Any
+    _temp_forecast_task: Any
 
     # #485 G5: the reload-skip snapshot is a property so arming it
     # automatically timestamps it. async_update_options only honors a
@@ -2112,7 +2115,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # is never read on a healthy path — it exists so the ordering contract
         # is explicit rather than "it will exist by then", and so a future
         # early-return between the two can't turn into an AttributeError.
-        self._cycle_ev_budget: EVBudget | None = None
+        self._cycle_ev_budget = None  # type: ignore[assignment]  # set every cycle before anybody reads it
         # Night charge plan for the (primary) charger this cycle (#246/#247)
         self._cycle_night_plan = None
         # Per-charger night plans for surfacing + the "unreachable deadline" notify
@@ -2381,7 +2384,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         """
         from ..consts.ev_charge_modes import effective_charge_mode_for
         return effective_charge_mode_for(
-            getattr(self, "hass", None),
+            cast(Any, getattr(self, "hass", None)),
             getattr(self, "config", {}) or {},
             charger_cfg,
         )
@@ -2744,7 +2747,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         try:
             # The user's mode, as ``_mode_allows_night_charging`` reads it.
             mode = effective_charge_mode_for(
-                getattr(self, "hass", None),
+                cast(Any, getattr(self, "hass", None)),
                 getattr(self, "config", {}) or {}, charger_cfg)
             return _po.charger_mode_for(
                 getattr(self, "_plan_overrides", None) or {},
@@ -3043,11 +3046,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             w = float(getattr(ad, "_max_discharge_w", 0.0) or 0.0) if ad is not None else 0.0
             return w if w > 0 else None
 
-        weights = {b: _ceiling(b) for b in undeclared}
+        weights: dict[Any, Any] = {b: _ceiling(b) for b in undeclared}
         if any(w is None for w in weights.values()):
             weights = {b: 1.0 for b in undeclared}
         share = weights.get(battery_id, 1.0) / sum(weights.values())
-        return remainder * share
+        return cast(float, remainder * share)
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -3691,7 +3694,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         ed = getattr(self, "_energy_dashboard_config", None)
         paired = (getattr(ed, "ev_power", None)
                   if counter == getattr(ed, "ev_energy", None) else None)
-        device_of = _entity_device_lookup(getattr(self, "hass", None))
+        device_of = _entity_device_lookup(cast(Any, getattr(self, "hass", None)))
         here = device_of(counter)
         found = set()
         for cid, card in cards.items():
@@ -3832,7 +3835,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             if (_num(getattr(sensors, "_last_valid_soc", None))
                     or _num(getattr(sensors, "_soc_step_candidate", None))
                     or (_num(getattr(self, "_detected_battery_capacity_kwh", None))
-                        and self._detected_battery_capacity_kwh > 0)):
+                        and self._detected_battery_capacity_kwh > 0)):  # type: ignore[operator]  # _num says it is a number
                 facts["battery"] = True
         if sensors is not None:
             config = self.config or {}
@@ -4404,7 +4407,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # ``charging_context`` reserved for a future management-layer capture.
         try:
             self._trace.begin(wall_iso=dt_util.now().isoformat())
-            trace = self._trace.current()
+            trace: Any = self._trace.current()
             self._trace_ev(trace, sem_data, power)
             self._trace_battery(trace, sem_data, power)
             self._trace_loads(trace, sem_data)
@@ -4417,7 +4420,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # mismatch streak still count (H1). commit() no-ops if no begin.
             self._trace.commit()
 
-    def _trace_perception(self, trace: CycleTrace | None) -> None:
+    def _trace_perception(self, trace: CycleTrace) -> None:
         """#589 — Perception-layer cross-checks (Layer 0): do the sign-corrected
         readings agree with the energy counters? Reads the observe-only sign
         audits (which already ran in read_power) and files one CrossCheck per
@@ -4468,7 +4471,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             pre_debounced=True,
         )
 
-    def _trace_ev(self, trace: CycleTrace | None, sem_data: SEMData, power: PowerReadings) -> None:
+    def _trace_ev(self, trace: CycleTrace, sem_data: SEMData, power: PowerReadings) -> None:
         st = trace.subsystem("ev")
         soc = round(float(getattr(power, "battery_soc", 0.0) or 0.0), 1)
         connected = bool(getattr(power, "ev_connected", False))
@@ -4476,7 +4479,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             night = bool(self.time_manager.is_night_mode())
         except Exception:
             night = None
-        mgmt = {"soc": soc, "connected": connected, "night": night}
+        mgmt: dict[str, Any] = {"soc": soc, "connected": connected, "night": night}
         # (#1080) the closed-meter grant, only once it has ever been non-zero
         absorb = getattr(self, "_absorb_last", None)
         if absorb and absorb.get("grant_w"):
@@ -4584,7 +4587,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             idata["per_charger_match"] = per_match
         st.integration = LayerRecord(i_status, detail, idata)
 
-    def _trace_battery(self, trace: CycleTrace | None, sem_data: SEMData, power: PowerReadings) -> None:
+    def _trace_battery(self, trace: CycleTrace, sem_data: SEMData, power: PowerReadings) -> None:
         st = trace.subsystem("battery")
         soc = round(float(getattr(power, "battery_soc", 0.0) or 0.0), 1)
         status = getattr(sem_data, "status", None)
@@ -4629,7 +4632,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             {"charge_w": charge_w, "discharge_w": discharge_w, "match": b_match},
         )
 
-    def _trace_loads(self, trace: CycleTrace | None, sem_data: SEMData) -> None:
+    def _trace_loads(self, trace: CycleTrace, sem_data: SEMData) -> None:
         sc = getattr(sem_data, "surplus_control", None)
         if sc is None:
             return
@@ -4714,7 +4717,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 {"observed_on": observed_on, "draw_w": draw, "match": d_match},
             )
 
-    def _trace_heat_pump(self, trace: CycleTrace | None, sem_data: SEMData) -> None:
+    def _trace_heat_pump(self, trace: CycleTrace, sem_data: SEMData) -> None:
         hp = getattr(sem_data, "heat_pump", None)
         if hp is None or not bool(getattr(hp, "heat_pump_registered", False)):
             return  # no heat pump configured — nothing to trace
@@ -5891,7 +5894,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _charger_ids = set((self._ev_devices or {}).keys())
                 _legacy_ev: Any = getattr(self, "_ev_device", None)
                 if _legacy_ev is not None:
-                    _charger_ids.add(getattr(_legacy_ev, "device_id", None))
+                    _charger_ids.add(cast(str, getattr(_legacy_ev, "device_id", None)))
                 # (#885) The sun a senior load may still claim. Capped at the
                 # real headroom so a reservation can never exceed what the
                 # roof is producing; an active load is already inside
@@ -6401,11 +6404,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # the yield: BEFORE state display + actuation so
                             # the sensor, strategy and contactor agree.
                             (_owner.SRC_STABILITY, _owner.CommandClass.SUN,
-                             lambda d, cid=cid, view=view, adapter=adapter:
+                             lambda d, cid=cid, view=view, adapter=adapter:  # type: ignore[misc]  # the defaults bind this pass's values
                              self._yield_or_stabilise(
                                  cid, d, view, adapter, _now_mono_cycle)),
                             (_owner.SRC_PHASE_GUARD, _owner.CommandClass.SAFETY,
-                             lambda decision, adapter=adapter, view=view, cid=cid,
+                             lambda decision, adapter=adapter, view=view, cid=cid,  # type: ignore[misc]  # the defaults bind this pass's values
                              charger_cfg=charger_cfg:
                              filter_charger_decision(
                                  self, decision, adapter=adapter, power=view.power,
@@ -7938,7 +7941,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                         bool(_pcfg.get("finish_by_departure")))
                                     from .day_ledger import tariff_edges
                                     _afford = affordable_start(
-                                        _night_start, _w_end,
+                                        _night_start, cast(Any, _w_end),
                                         _ev_remaining, _ev_rate_kw, _lvl,
                                         # (#1456) a change inside an hour
                                         tariff_edges(getattr(
@@ -8253,6 +8256,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         packs = getattr(power, "batteries", None) or {}
         if len(packs) > len(adapters):
             return None
+        able: list[Any]
+        unable: list[Any]
         able, unable = [], []
         # (#1346) packs whose inverter refused the charge command lately
         self._charge_refused_ids = set()
@@ -8566,7 +8571,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if raised is None:
             self._phase_values_repair_raised: set[Any]
             raised = self._phase_values_repair_raised = set()
-            self._phase_values_repair_reconciled: set[str] = set()
+            self._phase_values_repair_reconciled: set[tuple[str, str]] = set()
         key = (str(cid), str(entity))
         problem = (getattr(self, "_phase_values_problem", None) or {}).get(cid)
         fits = (getattr(self, "_phase_values_ok", None) or {}).get(cid)
@@ -8641,7 +8646,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             verdict = validate_control_entity(
                 charger_cfg.get(key),
                 lambda eid: (
-                    self.hass.states.get(eid).state
+                    self.hass.states.get(eid).state  # type: ignore[union-attr]  # asked for None on the next line
                     if self.hass.states.get(eid) is not None else None
                 ),
                 not_now=(
@@ -8671,7 +8676,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         or (cid, entity_id) not in done):
                     self._control_repair_raised.discard((cid, entity_id))
                     _ri.clear_charger_control_entity_broken(
-                        self.hass, str(cid), entity_id)
+                        self.hass, str(cid), cast(str, entity_id))
                 done.add((cid, entity_id))
                 continue
 
@@ -8686,7 +8691,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _ri.raise_charger_control_entity_broken(
                     self.hass, str(cid),
                     name=charger_display_name(self.hass, charger_cfg),  # (#1053)
-                    entity_id=entity_id,
+                    entity_id=cast(str, entity_id),
                     capability=capability,
                     reason=verdict.reason or "unavailable",
                 )
@@ -8986,7 +8991,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .battery_adapters.charge_target import ChargeTargetHold
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
-        store = None
+        store: Any = None
         if entry_id:
             try:
                 from homeassistant.helpers.storage import Store
@@ -9010,7 +9015,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .battery_adapters.charge_record import ForcedChargeRecord
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
-        store = None
+        store: Any = None
         if entry_id:
             try:
                 from homeassistant.helpers.storage import Store
@@ -9030,7 +9035,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .battery_adapters.charge_record import ForcedChargeRecord
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
-        store = None
+        store: Any = None
         if entry_id:
             try:
                 from homeassistant.helpers.storage import Store
@@ -9631,7 +9636,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # availability is the data's word, not the reader's
         _fd = available_forecast(self)
 
-        def _net(field: str, start: timedelta, end: datetime) -> float | None:
+        def _net(field: str, start: datetime, end: datetime) -> float | None:
             if _fd is None:
                 return None
             try:
@@ -10073,7 +10078,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         phases, ok = self._wpa_phases_for(cid)
         if not ok or not phases:
             return {}
-        return cast("dict[str, Any]", learner.measured(cid, phases))
+        return cast("dict[int, float]", learner.measured(cid, phases))
 
     def _ev_watts_for_amps(self, cid: str, cfg: dict[str, Any], amps: float) -> float:
         """(#846) What ``amps`` really buys on this charger: the measured
@@ -10539,7 +10544,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         return out
 
     @staticmethod
-    def _no_ask_code(kind: str, dev: Any, recorded: Any, RC: Any) -> None:
+    def _no_ask_code(kind: str, dev: Any, recorded: Any, RC: Any) -> Optional[str]:
         """(#1081) One device's reason code, or None when nothing true can
         be said. ``recorded`` is the builder's ``not_scheduled`` word."""
         if kind == "comfort":
@@ -10549,7 +10554,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return None
         if recorded:
             return RC.LOAD_NOASK_MODE if recorded == "load_mode" else None
-        if _band_engaged(dev) or getattr(dev, "daily_min_runtime_sec", 0):
+        if _band_engaged(dev) or getattr(dev, "daily_min_runtime_sec", cast(Any, 0)):
             return None     # the band leads / a runtime is set
         return cast("None", RC.LOAD_NOASK_NO_MIN_RUNTIME)
 
@@ -11978,13 +11983,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         det_708._estimate_stop_bound = latched
         if event == "stop":
             await self._notification_manager.notify_ev_estimate_stop(
-                target_soc=tgt, sensor_soc=soc_708,
+                target_soc=cast(float, tgt), sensor_soc=soc_708,
                 sensor_age_min=intel.get("vehicle_soc_age_min") or 0,
                 charger_name=charger_name, flag_key=cid,
             )
         elif event == "resume":
             await self._notification_manager.notify_ev_estimate_resume(
-                sensor_soc=soc_708, target_soc=tgt,
+                sensor_soc=soc_708, target_soc=cast(float, tgt),
                 charger_name=charger_name, flag_key=cid,
             )
         elif event == "release":
@@ -12372,14 +12377,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         Max can never fall below the guaranteed floor. (The old ev_limit_surplus
         switch was folded into Max: Max < full == limit on.)
         """
-        min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
+        min_val: Any = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
         if bound == "min":
-            return min_val
+            return cast(float, min_val)
         max_key = f"{base_key}_max"
-        max_val = cfg.get(max_key) if cfg.get(max_key) is not None else self.config.get(max_key)
+        max_val: Any = cfg.get(max_key) if cfg.get(max_key) is not None else self.config.get(max_key)
         if max_val is None:
             return full
-        return max(max_val, min_val)
+        return cast(float, max(max_val, min_val))
 
     def _maybe_warn_soc_cap(self, cid: str, charger_cfg: dict[str, Any], real_soc: float | None, charging_state: str,
                             *, mode_off: bool = False) -> None:
@@ -13800,7 +13805,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             "current_setpoint": current_setpoint,
         }
         if sd is not None:
-            payload.update({
+            payload.update(cast("dict[str, Any]", {
                 "start_time": sd.start_time,
                 "duration_minutes": sd.duration_minutes,
                 "energy_kwh": sd.energy_kwh,
@@ -13813,7 +13818,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 "avg_power_w": sd.avg_power_w,
                 "energy_source": getattr(sd, "energy_source", "sem_estimate"),
                 "meter": dict(getattr(sd, "meter", None) or {}),
-            })
+            }))
         return payload
 
     def _update_per_charger_detector_energy(
@@ -14156,7 +14161,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         a source assertion, but "a stored date actually lands as a ``date``"
         has to be exercised, not read.
         """
-        stored = self._storage.get_last_decay_date()
+        stored = self._storage.get_last_decay_date()  # type: ignore[union-attr]  # a None raises and is caught below
         if not stored:
             return
         try:
@@ -14393,7 +14398,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return
         for kind in ("hourly", "daily"):
             try:
-                resp = await self.hass.services.async_call(
+                resp: Any = await self.hass.services.async_call(
                     "weather", "get_forecasts", {"entity_id": weid, "type": kind},
                     blocking=True, return_response=True)
             except Exception:  # noqa: BLE001 — this kind is not offered
@@ -14408,7 +14413,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     start = dt_util.parse_datetime(str(r.get("datetime")))
                     hi = r.get("temperature")
                     lo = r.get("templow")
-                    t: float | None = float(hi) if lo is None or kind == "hourly" else (float(hi) + float(lo)) / 2  # type: ignore[arg-type]  # a None raises and is caught below
+                    t: float | None = float(hi) if lo is None or kind == "hourly" else (float(hi) + float(lo)) / 2
                     # (#1323) a day known by its high alone is marked: the
                     # hour lookup still uses it, the outlook does not
                     row_kind = ("daily_high" if kind == "daily" and lo is None
@@ -14863,7 +14868,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return None
         derived = getattr(ed, "derived_power", {}) or {}
 
-        def _src(kind: str, entity_id: str) -> str:
+        def _src(kind: str, entity_id: str | None) -> str:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else "none"
@@ -14901,12 +14906,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
         derived = getattr(ed, "derived_power", {}) or {}
 
-        def _pwr(kind: str, entity_id: str) -> str:
+        def _pwr(kind: str, entity_id: str | None) -> str:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else "none"
 
-        def _e(entity_id: str) -> str:
+        def _e(entity_id: str | None) -> str:
             return "ok" if entity_id else "MISSING"
 
         solar = f"solar:pwr={_pwr('solar', ed.solar_power)},energy={_e(ed.solar_energy)}"
@@ -15393,7 +15398,7 @@ def _keep_full_floor(coord: Any, adapter: BatteryControlAdapter, cfg: Mapping[st
                 "battery_keep_full_to_cheap_end", False)):
             return None
         from .battery_adapters.charge_select import select_setup
-        if not select_setup(cfg or {}):
+        if not select_setup(cast("dict[str, Any]", cfg or {})):
             return None
         entity = str((cfg or {}).get("battery_target_soc_entity") or "").strip()
         hold = getattr(getattr(adapter, "_charge_adapter", None),

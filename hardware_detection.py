@@ -388,7 +388,7 @@ def says_site_current_field(field: str) -> bool:
         re.search(SITE_CURRENT_KEY, field.strip().lower()))
 
 
-def service_sets_a_site_limit(service: str, fields: list[Any]) -> bool:
+def service_sets_a_site_limit(service: str, fields: list[Any] | None) -> bool:
     """(#1376) Does ``domain.name`` set a whole site's current, by its OWN
     fields (R6: a service is read by what it takes, never by its name)?
     An entity platform's service (``number.set_value``) is judged by its
@@ -585,7 +585,7 @@ def _own_names(entities: list[RegistryEntry]) -> Dict[str, str]:
     return out
 
 
-class _WholeIds(list):
+class _WholeIds(list[Any]):
     """(#1035) A unit whose brand rules read the WHOLE entity id, device name
     included: the rule SEM used before #1035. ``_discover_unit`` asks it one
     thing only — see there."""
@@ -837,7 +837,7 @@ def _range_twins(bound: Any, entities: list[Any],
     every language. Same device class and unit family.
     """
     ends = _RANGE_FLOOR_SEGMENTS | _RANGE_CEILING_SEGMENTS
-    sides = []
+    sides: list[Any] = []
     if set(words.get(str(bound.entity_id), ())) & ends:
         sides.append(lambda e: words.get(str(e.entity_id), []))
     if set(_key_words(bound)) & ends:
@@ -852,6 +852,7 @@ def _range_twins(bound: Any, entities: list[Any],
                and _unit_family(e) == want_unit]
     set_points: set[str] = set()
     ceilings: set[str] = set()
+    words_of: Callable[[Any], list[str]]
     for words_of in sides:
         base = [w for w in words_of(bound) if w not in ends]
         if not base:
@@ -1186,7 +1187,7 @@ def _shows_charger_shape(entities: list[Any], require_plug: bool = False) -> boo
     return "plug" in marks if require_plug else bool(marks)
 
 
-def _is_ha_numbering(names: list[Any]) -> bool:
+def _is_ha_numbering(names: Any) -> bool:
     """Do these names look like Home Assistant numbering a SECOND box?
 
     HA keeps the first box's name and appends ``_2`` — so every numbered
@@ -1197,7 +1198,7 @@ def _is_ha_numbering(names: list[Any]) -> bool:
     this fix split a three-phase wallbox into three chargers that way), and
     a set that is numbered all the way down never had a first box.
     """
-    names: list[Any] | set[Any] = set(names)
+    names = set(names)
     numbered = [n for n in names if n.split("_")[-1].isdigit()]
     if not numbered or len(numbered) == len(names):
         return False
@@ -1524,7 +1525,7 @@ def discover_all_ev_chargers_from_registry(
 
         found = {}
         for unit_key, device_entities in devices.items():
-            result = _discover_unit(discover_fn, device_entities)
+            result: Any = _discover_unit(discover_fn, device_entities)
             if result:
                 # (#886) never drive a charger through its offline fallback
                 # register; (#962) never read its advertised capability as a
@@ -1756,7 +1757,7 @@ def probe_charger_candidates(hass: Optional[HomeAssistant] = None,
     comparison window is clean. Pure over registry entries.
     """
     if registry is None:
-        registry = entity_registry.async_get(hass)
+        registry = entity_registry.async_get(cast(Any, hass))
     # SEM's own entities mirror the charger they describe — never a
     # candidate (live on the rig the prober "found" sem_charger_* sensors).
     entries = [e for e in registry.entities.values()
@@ -1903,7 +1904,7 @@ _TRANSPORT_PLATFORMS = frozenset({"mqtt", "modbus", "esphome", "tasmota",
                                   "template", "rest", "command_line"})
 
 
-def _roster() -> None:
+def _roster() -> Any:
     """(#915) The generated roster, or ``None``. Imported lazily and never
     at module scope: it is a 30 KB data module that only the census and the
     proposal path need, and a missing or broken roster must degrade to
@@ -2008,7 +2009,7 @@ def _current_field(fields: list[Any] | tuple[Any, ...]) -> Optional[str]:
     return None
 
 
-def _services_of(hass: HomeAssistant) -> Callable[[str], _ServiceNames] | None:
+def _services_of(hass: HomeAssistant | None) -> Callable[[str], _ServiceNames] | None:
     """(#956) A callback answering "which services does this domain offer
     right now", or None when that cannot be asked (no hass, not running).
     None is an UNKNOWN: the caller proposes nothing and says why, never
@@ -2103,14 +2104,14 @@ def _device_ident_of(hass: HomeAssistant | None) -> Any:
         ids = {getattr(e, "device_id", None) for e in ents or ()} - {None}
         if len(ids) != 1:
             return None
-        dev = dreg.async_get(next(iter(ids)))
+        dev = dreg.async_get(cast(str, next(iter(ids))))
         names = [v for d, v in (getattr(dev, "identifiers", None) or ())
                  if d == domain and isinstance(v, str) and v]
         return names[0] if len(names) == 1 else None
     return _of
 
 
-class _ServiceNames(set):
+class _ServiceNames(set[str]):
     """A set of service names that also knows each one's fields."""
 
     def __init__(self, fields: Optional[Dict[str, list[Any]]] = None) -> None:
@@ -2640,7 +2641,7 @@ def _is_stored_setting(entries: list[Any], eid: Optional[str]) -> bool:
     return False
 
 
-def _device_name_data(fields: list[Any], device_ident: str) -> Dict[str, Any]:
+def _device_name_data(fields: list[Any], device_ident: str | None) -> Dict[str, Any]:
     """(#1054) The service fields that name WHICH box, filled with the
     device's own identifier. Empty when there is no identifier."""
     from .consts import role_lexicon as lex
@@ -2649,7 +2650,7 @@ def _device_name_data(fields: list[Any], device_ident: str) -> Dict[str, Any]:
     return {f: device_ident for f in fields if f in lex.DEVICE_NAME_FIELDS}
 
 
-def _service_current_role(domain: str, services: Dict[str, list[Any]], *,
+def _service_current_role(domain: str, services: Any, *,
                           device_ident: str | None = None) -> Optional[Dict[str, Any]]:
     """(#956 rule, read live) a current-setting service with a current field
     is a CONTROL — a service-driven charger is never read-only."""
@@ -2662,7 +2663,7 @@ def _service_current_role(domain: str, services: Dict[str, list[Any]], *,
         if (rule and param
                 and any(re.search(p, full, re.I) for p in rule.get("any", ()))
                 and not any(re.search(p, full, re.I) for p in rule.get("not", ()))):
-            out = {"service": full, "param": param, "fields": fields}
+            out: Dict[str, Any] = {"service": full, "param": param, "fields": fields}
             named = _device_name_data([f for f in fields if f != param],
                                       device_ident)
             if named:
@@ -2671,7 +2672,7 @@ def _service_current_role(domain: str, services: Dict[str, list[Any]], *,
     return None
 
 
-def _service_field_roles(domain: str, services: Dict[str, list[Any]]) -> Dict[str, Any]:
+def _service_field_roles(domain: str, services: Any) -> Dict[str, Any]:
     """R6 — services read by their FIELDS (report data)."""
     from .consts import role_lexicon as lex
     out: Dict[str, Any] = {}
@@ -2940,6 +2941,7 @@ def charger_from_near_miss(dev_entities: list[Any], platform: str,
         # carry (start/stop buttons, a charge-mode select, a current service)
         if not roles:
             return {}
+        out: Dict[str, Any]
         out = _roles_offer(roles)
         apply_charger_discovery_guards(out, dev_entities)
         if _offer_missing(out):
@@ -2948,7 +2950,7 @@ def charger_from_near_miss(dev_entities: list[Any], platform: str,
         out["name"] = (describe_domain(platform) or {}).get("name") or platform
         return out
     if current:
-        out: Dict[str, Any] = {"ev_current_control_entity": current}
+        out = {"ev_current_control_entity": current}
     else:
         # (#956) the control may be a service — KEBA's shape, SEM's own
         # wallbox. (ruflo, 24.09) Offered ONLY as the charger factory can
@@ -3111,7 +3113,7 @@ def _power_device_ids(registry: Any) -> set[str]:
     return out
 
 
-def _live_options(state_of: Callable[[Any], State | None], eid: str) -> list[Any]:
+def _live_options(state_of: Callable[[Any], State | None] | None, eid: str) -> list[Any]:
     st = state_of(eid) if state_of else None
     raw = getattr(st, "attributes", None) or {}
     opts = raw.get("options") if hasattr(raw, "get") else None
@@ -4188,7 +4190,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
     from datetime import datetime, timezone
 
     if registry is None:
-        registry = entity_registry.async_get(hass)
+        registry = entity_registry.async_get(cast(Any, hass))
     entries = list(registry.entities.values())
 
     def _describe(e: Any) -> Dict[str, Any]:
@@ -4264,7 +4266,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                    else "number entity" if cfg.get("ev_current_control_entity")
                    else "start/stop only" if cfg.get("ev_start_stop_entity")
                    else "see mapping")
-        row: list[Any] = {
+        row: Dict[str, Any] = {
             "platform": str(cfg.get("_platform")
                             or (first.platform if first is not None else "")
                             or "configured"),
@@ -4313,7 +4315,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                 report["unattributed"].append(_describe(e))
         found = {}
         for unit_key, dev_entities in devices.items():
-            mapping = _discover_unit(discover_fn, dev_entities) or {}
+            mapping: Any = _discover_unit(discover_fn, dev_entities) or {}
             # (#886/#962) mirror the config path's guards so the
             # diagnostics report shows the entities SEM will actually use.
             apply_charger_discovery_guards(mapping, dev_entities)
@@ -4455,7 +4457,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                              for c in report["chargers"]):
                     report["near_misses"].append(near)
                 continue
-            mapped: Dict[str, Any] = {}
+            mapped = {}
             used = set()
             for key, val in mapping.items():
                 if key.startswith("_"):
@@ -5048,7 +5050,7 @@ def _discover_garo(entities: list[RegistryEntry]) -> Dict[str, str]:
     result = _discover_from_hints(entities, _BRAND_HINTS["garo"])
     if not result.get("ev_current_control_entity")             and not result.get("ev_start_stop_entity"):
         return {}
-    result["ev_min_current"] = 6
+    cast(Any, result)["ev_min_current"] = 6
     return result
 
 
@@ -5611,7 +5613,7 @@ def discover_inverter_from_registry_verbose(
 
     # Try battery sensors first (most likely to be on the same integration
     # as the discharge control), fall back to solar/grid.
-    seed_candidates = [
+    seed_candidates: list[Any] = [
         getattr(energy_dashboard_config, "battery_power", None),
         getattr(energy_dashboard_config, "battery_charge_energy", None),
         getattr(energy_dashboard_config, "battery_discharge_energy", None),
@@ -5747,7 +5749,7 @@ def discover_inverter_from_registry(
 # as the solar_power seed entity. Falls back to using individual
 # inverter totals from solar_power_list for multi-inverter setups.
 
-_PV_STRING_PATTERNS: List[re.Pattern] = [
+_PV_STRING_PATTERNS: List[re.Pattern[str]] = [
     # Huawei, GoodWe, Growatt, Kostal: sensor.*_pv1_power, sensor.*_pv2_power
     re.compile(r"pv[_\s]*(\d+)[_\s]*(?:power|watt)", re.IGNORECASE),
     # Sungrow: sensor.*_mppt1_power, sensor.*_mppt2_power
@@ -5774,12 +5776,12 @@ _PV_STRING_PATTERNS: List[re.Pattern] = [
 #   English: voltage / current
 #   German:  spannung / strom         (e.g. huawei_solar)
 #   Volt/Amp short forms also accepted
-_PV_VOLTAGE_PATTERNS: List[re.Pattern] = [
+_PV_VOLTAGE_PATTERNS: List[re.Pattern[str]] = [
     re.compile(r"pv[_\s]*(\d+)[_\s]*(?:voltage|spannung|volt)\b", re.IGNORECASE),
     re.compile(r"mppt[_\s]*(\d+)[_\s]*(?:voltage|spannung|volt)\b", re.IGNORECASE),
     re.compile(r"string[_\s]*(\d+)[_\s]*(?:voltage|spannung|volt)\b", re.IGNORECASE),
 ]
-_PV_CURRENT_PATTERNS: List[re.Pattern] = [
+_PV_CURRENT_PATTERNS: List[re.Pattern[str]] = [
     re.compile(r"pv[_\s]*(\d+)[_\s]*(?:current|strom|amp)\b", re.IGNORECASE),
     re.compile(r"mppt[_\s]*(\d+)[_\s]*(?:current|strom|amp)\b", re.IGNORECASE),
     re.compile(r"string[_\s]*(\d+)[_\s]*(?:current|strom|amp)\b", re.IGNORECASE),
@@ -5839,7 +5841,7 @@ def discover_pv_strings_from_registry(
         return result
 
     # --- Phase 1: single-inverter PV string detection from entity registry ---
-    seed_candidates = [
+    seed_candidates: list[Any] = [
         getattr(energy_dashboard_config, "solar_power", None),
         getattr(energy_dashboard_config, "solar_energy", None),
     ]
@@ -5950,7 +5952,7 @@ def discover_pv_string_vi_pairs(
     if energy_dashboard_config is None:
         return {}
 
-    seed_candidates = [
+    seed_candidates: list[Any] = [
         getattr(energy_dashboard_config, "solar_power", None),
         getattr(energy_dashboard_config, "solar_energy", None),
     ]
@@ -6034,7 +6036,7 @@ def discover_pv_string_vi_pairs(
 # voltages) from the same integration as the battery/solar seed entity.
 # Each key maps to a K-Flow config field.
 
-_BATTERY_DETAIL_PATTERNS: Dict[str, List[re.Pattern]] = {
+_BATTERY_DETAIL_PATTERNS: Dict[str, List[re.Pattern[str]]] = {
     # Inverter temperature. Brand naming varies wildly (#564) — the specific
     # shapes below are unambiguous; a guarded bare-``temperature`` fallback in
     # discover_battery_details_from_registry() covers Fronius/GoodWe/Solis/
@@ -6141,7 +6143,7 @@ def discover_battery_details_from_registry(
 
     # Use battery sensors as seed (most likely to share integration with
     # detail sensors), fall back to solar.
-    seed_candidates = [
+    seed_candidates: list[Any] = [
         getattr(energy_dashboard_config, "battery_power", None),
         getattr(energy_dashboard_config, "battery_charge_energy", None),
         getattr(energy_dashboard_config, "solar_power", None),
@@ -6339,7 +6341,7 @@ def wattpilot_force_buttons(hass: HomeAssistant, number_entity_id: str) -> Dict[
         # this fix, so a user may well have switched them off — finding none
         # would leave the box as unstoppable as before, silently.
         for e in er.async_entries_for_device(
-                reg, entry.device_id, include_disabled_entities=True):
+                reg, cast(str, entry.device_id), include_disabled_entities=True):
             eid = str(getattr(e, "entity_id", "") or "")
             uid = str(getattr(e, "unique_id", "") or "")
             if not eid.startswith("button."):

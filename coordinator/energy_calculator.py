@@ -11,7 +11,7 @@ import uuid
 from collections import deque
 from types import SimpleNamespace
 from datetime import datetime, date, timedelta
-from typing import Dict, Any, List, Optional, Set, Tuple, TYPE_CHECKING, cast
+from typing import Dict, Any, List, Optional, Set, Tuple, TYPE_CHECKING, cast, TypeGuard
 from collections.abc import Callable, Collection
 
 from homeassistant.core import HomeAssistant
@@ -281,7 +281,7 @@ _FLEET_CALENDAR_OFFSET = "00:00"
 
 
 
-def _finite(value: Any) -> bool:
+def _finite(value: Any) -> TypeGuard[float]:
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value))
 
@@ -363,7 +363,7 @@ def _valid_hhmm(value: str | None) -> bool:
     """
     if not isinstance(value, str):
         return False
-    m = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
+    m: Any = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
     return bool(m) and int(m.group(1)) < 24 and int(m.group(2)) < 60
 
 # (#628) A balance term with no counter of its own may still take part in the
@@ -589,7 +589,7 @@ def _year_from_months(
     first: Optional[int],
     own: Dict[int, float],
     live: float,
-    before: Any,
+    before: Callable[[int], Optional[float]],
     gap: Any,
 ) -> Optional[float]:
     """(#1486) A year's total from its months, January to ``month``.
@@ -605,7 +605,7 @@ def _year_from_months(
     for m in range(1, month + 1):
         mine = first is None or m >= first
         if m == month and mine:
-            value = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
+            value: float | None = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
         elif mine and m in own:
             value = own[m]
         elif mine:
@@ -774,6 +774,11 @@ def _kept_period_row(row: Any) -> bool:
 class EnergyCalculator:
     """Calculates energy totals from power readings over time."""
 
+    # set below or by the owner; named here for the type checker
+    _ev_seen_day: Any
+    _ev_rolled_at: Any
+    _device_period_since: Any
+
     def __init__(self, config: Dict[str, Any], time_manager: TimeManager) -> None:
         """Initialize energy calculator."""
         self.config = config
@@ -919,7 +924,7 @@ class EnergyCalculator:
         # (KEBA resets at midnight, ``ev_day`` rolls at the charge deadline), so
         # comparing absolute values compares different windows. A DELTA is
         # boundary-agnostic — a counter reset is just a reset.
-        self._hass: Optional[HomeAssistant] = None
+        self._hass: Any = None
         self._ev_counter_entities: List[str] = []
         self._ev_counter_enabled: bool = False
         self._ev_counter_logged: bool = False
@@ -1055,12 +1060,12 @@ class EnergyCalculator:
         # last rolled to a new one — that sensor's ``last_reset``. Both
         # persist; no moment yet (a fresh install, the upgrade's own car
         # day) leaves the sensor on midnight, as it said before.
-        self._ev_seen_day: Optional[date] = None
+        self._ev_seen_day = None
         self._ev_rolled_at: Optional[datetime] = None
         # (#1432) The first device day this code published. A device period
         # already running then says no ``last_reset``, as before. Persisted,
         # or every restart would look like the upgrade.
-        self._device_period_since: Optional[date] = None
+        self._device_period_since = None
         # (#1432) Each period's start as published: period -> [first day,
         # start]. Kept while the period runs, so a changed home location (or
         # a new astral) cannot move a start mid-period. Persisted.
@@ -1274,6 +1279,8 @@ class EnergyCalculator:
         export come from the last read with every unit live.
         """
         watts: Dict[str, float] = {}
+        held: set[str]
+        live: set[str]
         held, live = set(), set()
         units = getattr(power, "held_w", None)
         units = units if isinstance(units, dict) else {}
@@ -1352,7 +1359,7 @@ class EnergyCalculator:
         share = room / total
         return {**held, **{f: w * share for f, w in held_supply.items()}}
 
-    def _battery_flows(self, power_flows: "Optional[PowerFlows]") -> SimpleNamespace | PowerFlows | None:
+    def _battery_flows(self, power_flows: "Optional[PowerFlows]") -> Any:
         """(#1177 review) The battery's flow shares for the books.
 
         A dark battery is 0 W in the flows too. With its watts held, a
@@ -2298,11 +2305,11 @@ class EnergyCalculator:
         # what the raise leaves each total at, which the rebuild reads
         after = {c: max(saved[c] if _finite(saved[c]) else 0.0, totals[c])
                  for c in ENERGY_COUNTER_CATEGORIES}
-        home = self._lifetime_accumulators.get("lifetime_home")
+        home: Any = self._lifetime_accumulators.get("lifetime_home")
         home = float(home) if _finite(home) else 0.0
         if any(v > _OLD_STORE_BOUND_KWH for v in (*after.values(), home)):
             return True
-        return home < self._lifetime_home_balance(after) - _OLD_STORE_BOUND_KWH
+        return cast(bool, home < self._lifetime_home_balance(after) - _OLD_STORE_BOUND_KWH)
 
     def _raise_lifetime_to_counters(
         self, totals: Dict[str, float], ev_total: float, seed_set: Dict[str, List[str]],
@@ -3035,7 +3042,7 @@ class EnergyCalculator:
                         category, m, ed_kwh, imp_rate)
                 return 0.0
 
-            target = _year_from_months(
+            target: Any = _year_from_months(
                 month, first, own,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
                 _before, lambda m: 0.0)
@@ -3118,7 +3125,7 @@ class EnergyCalculator:
                     "day", {"sum", "change", "state"})
                 if stats is None:
                     return None
-                seen: Dict[str, List[set[str]]] = {}
+                seen: Dict[str, List[set[int]]] = {}
                 for entity_id, series in series_ids.items():
                     rows = stats.get(entity_id) or []
                     got = _month_changes(
@@ -3129,7 +3136,7 @@ class EnergyCalculator:
                         by_month = ed_kwh.setdefault(series, {})
                         by_month[m] = by_month.get(m, 0.0) + kwh
                 # the months every counter of a series has rows for
-                ed_full = {series: set.intersection(*sets)
+                ed_full = {series: set.intersection(*cast(Any, sets))
                            for series, sets in seen.items()
                            if series != GRID_EXPORT_BATTERY_CATEGORY}
         return {"first": first, "sem_kwh": sem_kwh, "ed_kwh": ed_kwh,
@@ -3335,7 +3342,7 @@ class EnergyCalculator:
         if result is None:
             try:
                 direct = statistics_during_period(
-                    hass, start, None, entity_ids, period, RECORDER_UNITS, types
+                    cast(Any, hass), start, None, entity_ids, cast(Any, period), RECORDER_UNITS, cast(Any, types)
                 )
                 if inspect.isawaitable(direct):
                     direct = await direct
@@ -3426,7 +3433,7 @@ class EnergyCalculator:
         try:
             from homeassistant.helpers import entity_registry as er
             entry = er.async_get(self._hass).async_get(entity_id)
-            state = self._hass.states.get(entity_id)  # type: ignore[union-attr]  # a None raises and is caught below
+            state = self._hass.states.get(entity_id)
         except Exception:  # noqa: BLE001 — no registry: no proof either
             return True
         if getattr(entry, "platform", None) in ("integration", DOMAIN):
@@ -3558,7 +3565,7 @@ class EnergyCalculator:
         counters were read. A cycle that cannot read the discharge counters
         keeps the older outputs: a bound from further back is larger, never
         too small."""
-        span = bl.get("span") if isinstance(bl.get("span"), dict) else {}
+        span: Any = bl.get("span") if isinstance(bl.get("span"), dict) else {}
         outs = outs_now
         if outs is None:
             outs = span.get("outs")
@@ -3922,7 +3929,7 @@ class EnergyCalculator:
         set with this very set, complete, all reading — only then does the
         target cover everything the row holds. Mutates ``bl`` in place.
         """
-        maps = [bl.get("base"), bl.get("last"), bl.get("owed", {}),
+        maps: list[Any] = [bl.get("base"), bl.get("last"), bl.get("owed", {}),
                 bl.get("carried", {}), bl.get("drawn_at", {})]
         if (bl.get("date") != day_str
                 or not all(isinstance(m, dict) for m in maps)
@@ -3952,7 +3959,7 @@ class EnergyCalculator:
             state = self._hass.states.get(entity_id)
             if not state or state.state in ("unknown", "unavailable", None):
                 continue
-            value = self._energy_state_kwh(state)  # #551 unit-aware
+            value: Any = self._energy_state_kwh(state)  # #551 unit-aware
             if value is not None and value >= 0:
                 value = self.ev_counter_judged_kwh(entity_id, value)  # (#1101)
                 # (#1049) A dip that comes back holds the last reading — on a
@@ -4090,8 +4097,10 @@ class EnergyCalculator:
         """
         if not isinstance(closing, dict):
             return None
+        row: Any
+        old_anchor: Any
         row, old_anchor = closing.get("row"), closing.get("anchor")
-        maps = [closing.get(k) for k in ("base", "last", "drawn_at",
+        maps: list[Any] = [closing.get(k) for k in ("base", "last", "drawn_at",
                                          "owed", "carried")]
         if not (_finite(row) and row >= 0.0 and _finite(old_anchor)
                 and _finite(anchor)
@@ -4256,12 +4265,12 @@ class EnergyCalculator:
             elif charging_w > 0.0:
                 self._ev_owners_drawing.update(boxes)
             state = self._hass.states.get(entity_id)
-            value = None
+            value: Any = None
             if state is not None and state.state not in (
                     "unknown", "unavailable", None):
                 value = self._energy_state_kwh(state)
-            seen = self._ev_counter_seen.get(entity_id)
-            room = self._ev_counter_room.get(entity_id)
+            seen: Any = self._ev_counter_seen.get(entity_id)
+            room: Any = self._ev_counter_room.get(entity_id)
             unseen = self._ev_counter_unseen_kwh.get(entity_id, 0.0)
             # As much as every box it counts could draw at once.
             reach_kw = box_kw * len(boxes)
@@ -4446,7 +4455,7 @@ class EnergyCalculator:
         be the primary's, so it cannot say the others are idle."""
         lone_owner = tuple(self._ev_counter_owner.values())
         if boxes and all(b in per_charger for b in boxes):
-            sensors: Dict[str, Any] = {}
+            sensors: Dict[Any, Any] = {}
             for c in self.config.get("ev_chargers") or []:
                 if isinstance(c, dict):
                     sensors.setdefault(c.get("id"),
@@ -5412,10 +5421,10 @@ class EnergyCalculator:
         since = getattr(self, "_ev_flow_since", None)
         if since is None or ev_day <= since:
             return None
-        return tuple(
+        return cast("tuple[float, float, float]", tuple(
             self._daily_accumulators.get(f"{category}_{ev_day}", 0.0)
             for _, category in EV_DAY_FLOW_CATEGORIES
-        )
+        ))
 
     def _note_ev_rollover(self, ev_day: date) -> None:
         """(#1176) Record the moment ``daily_ev`` moves to a new car day —
@@ -5559,7 +5568,7 @@ class EnergyCalculator:
             return float(self._grid_co2_kg)
         return GRID_CO2_KG_PER_KWH
 
-    def _co2_correction(self, period: str, key: str) -> float:
+    def _co2_correction(self, period: str, key: Any) -> float:
         """(#1088) The accumulated live-intensity correction, unrounded."""
         c = CO2_CORRECTION_CATEGORY
         if period == "daily":
@@ -5704,7 +5713,7 @@ class EnergyCalculator:
             # (#1449) its grid share, cut draw and members' grid shares
             mine = own_split.get(e.device_id)
             if e.meter:   # its time on its meter, its price over the flows
-                dev = self._meter_dev_flow.get(e.device_id)
+                dev: Any = self._meter_dev_flow.get(e.device_id)
                 if dev is None:   # SEM's load id, not a registry device_id
                     dev = self._meter_dev_flow[e.device_id] = [0.0] * 3
                 own = house_rate if e.price is None else float(e.price)
@@ -5718,9 +5727,9 @@ class EnergyCalculator:
                 self._note_members(e, interval_hours,
                                    mine[2] if mine is not None else {})
             if e.meter and e.baseline is not None:
-                last = self.device_meter_last.get(e.device_id)
+                last: Any = self.device_meter_last.get(e.device_id)
                 step = max(0.0, float(e.meter_kwh or 0.0))
-                start = self._watched_start(last, e.baseline, dev)
+                start: Any = self._watched_start(last, e.baseline, dev)
                 if step > 0.0 and start is not None:
                     spread.append((e, start, dev[1] - float(last["since_dev_gh"]),
                                    dev[2] - float(last["since_dev"]),
@@ -5804,6 +5813,8 @@ class EnergyCalculator:
                 return cid if cid in per else ""
             return "ev" if sources["ev"][0] > 0.0 else ""
 
+        placed: list[Any]
+        asked: dict[str, Any]
         placed, asked = [], {}
         for e, did, cid, w in loads:
             place = place_of(cid)
@@ -5811,6 +5822,8 @@ class EnergyCalculator:
                 sources[place] = use_sources(power, power_flows, place)
             asked[place] = asked.get(place, 0.0) + w
             placed.append((e, did, place, w))
+        uses: list[Any]
+        rows: dict[Any, Any]
         uses, rows = [], {}
         for e, did, place, w in placed:
             draw, part = sources[place]
@@ -6164,6 +6177,7 @@ class EnergyCalculator:
         self._meter_own_flow = {}
         if not isinstance(record, dict):
             return
+        seen: Any
         token, seen = record.get("token"), record.get("seen")
         flow, dev, known = record.get("flow"), record.get("dev"), record.get("known")
         # (#1450) a store from before has no own split: it starts from 0
@@ -6327,11 +6341,11 @@ class EnergyCalculator:
         if getattr(self._hass, "state", None) is not CoreState.running:
             return "wait"   # entities still loading (bug class 86)
         # the clock runs while HA runs: a restart starts it again
-        wait = record.get("wait") if isinstance(record.get("wait"), dict) else {}
+        wait: Any = record.get("wait") if isinstance(record.get("wait"), dict) else {}
         try:
             if wait.get("run") != self._run_token:
                 raise ValueError
-            waited = (now - datetime.fromisoformat(str(wait["at"]))).total_seconds()  # type: ignore[index]  # a None raises and is caught below
+            waited = (now - datetime.fromisoformat(str(wait["at"]))).total_seconds()
         except (KeyError, TypeError, ValueError):
             record["wait"] = {"at": now.isoformat(), "run": self._run_token}
             return "wait"
@@ -6438,7 +6452,7 @@ class EnergyCalculator:
                     return f"{entity_id} counts only while Home Assistant runs"
         # a meter that started again since (first read after the outage, a
         # reset, a changed set): its step is not in its row
-        bases = gap.get("base") if isinstance(gap.get("base"), dict) else {}
+        bases: Any = gap.get("base") if isinstance(gap.get("base"), dict) else {}
         for category, entities in self._meter_counter_entities.items():
             bl = self._meter_baselines.get(category)
             base = bases.get(category)
