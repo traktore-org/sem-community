@@ -207,7 +207,8 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
         currency = self.hass.config.currency or "EUR"
 
         if ev_share is not None and ev_share < 50 and daily_ev_kwh > 2:
@@ -258,7 +259,8 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
         currency = self.hass.config.currency or "EUR"
 
         if export_pct > 50 and not has_hot_water:
@@ -294,7 +296,8 @@ class EnergyAssistant:
     ) -> None:
         """Analyze self-consumption rate."""
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         # (#1321) praise needs a day with sun: 96 % of 0.6 kWh is not "well optimized"
         if self_consumption_rate > 80 and daily_solar_kwh >= 2:
@@ -328,7 +331,8 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         translated_level = _t(price_level, price_level)
 
@@ -368,7 +372,8 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         if discharge_kwh > 0 and grid_import_kwh > discharge_kwh * 2:
             self._tips.append(EnergyTip(
@@ -400,7 +405,8 @@ class EnergyAssistant:
         hour = now.hour
 
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         # Best time to run appliances
         if best_surplus_window and forecast_remaining_kwh > 3:

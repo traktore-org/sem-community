@@ -375,7 +375,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
         # each charger's daily target. Knowable today because the day
         # counters reset at midnight; no packing, no verdicts — that
         # plan honestly does not exist until it stamps.
-        asks: list[dict[str, Any]] = []
+        asks: list[dict[str, Any]]
+        asks = []
         # (#1081) the COP function of each ask, by index — kept beside the
         # asks, not in them: ``known_asks`` is published as it is
         ask_cop: dict[int, Any] = {}
@@ -570,10 +571,12 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # Allocations arrive SLOT-major — merge each ask's
                 # back-to-back windows into runs (the #638 G3c lesson:
                 # group by id first, neighbours in the list never merge).
-                _by_id: dict[str, Any] = {}
+                _by_id: dict[str, Any]
+                _by_id = {}
                 for a in _allocs2:
                     _by_id.setdefault(a.demand_id, []).append(a)
-                _blocks2: list[Any] = []
+                _blocks2: list[Any]
+                _blocks2 = []
                 for _did, _rows in _by_id.items():
                     _rows.sort(key=lambda a: a.start)
                     for a in _rows:
@@ -1393,7 +1396,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     **({"batt": True} if s.home_batt_kwh > 1e-6 else {}),
                 } for s in rows]
 
-            def _cost_keys(ledger_slots: list[Any] | None, device_cost: float, device_if_now: float | None = None,
+            def _cost_keys(ledger_slots: list[Any] | None, device_cost: float | None, device_if_now: float | None = None,
                            has_grid_blocks: bool = False) -> dict[str, dict[str, Any] | float | Any | None]:
                 # (#1325) The night's cost is the placed demands PLUS what the
                 # house buys once the battery's walk is done. Unknown stays
@@ -1414,7 +1417,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 }
 
             # (#1358) the floor the ledger used, published with the plan
-            _plan_floor: list[Any] = [None, None]
+            _plan_floor: list[Any]
+            _plan_floor = [None, None]
 
             def _quiet_answer(arb: dict[str, Any] | None = None, fsell: dict[str, Any] | None = None, ledger_rows: Collection[Any] | list[dict[str, Any]] = (), self_cons: dict[str, Any] | None = None, ledger_slots: list[Any] | None = None,
                               battery_end: dict[str, Any] | None = None) -> dict[str, list[Any] | list[str] | bool | dict[str, Any] | str | Any | None]:
@@ -1548,13 +1552,15 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                                      tariff_price_at)
             from .price_view import PriceView
             prov = self._tariff_provider
-            _price_at: Callable[[datetime], float | None] = lambda ts: tariff_price_at(prov, ts)  # noqa: E731
+            _price_at: Callable[[datetime], float | None]
+            _price_at = lambda ts: tariff_price_at(prov, ts)  # noqa: E731
             _cheap_at = PriceView(prov).cheap_at
             # (#1310) The rows' ``cheap``: the tariff's rate, asked of its
             # week. ``_cheap_at`` (the packer's) refuses a day with one rate,
             # so a whole off-peak Sunday was not cheap beside Monday 00:00.
             _rate_cheap_at = rate_cheap_fn(prov)
-            _co2_at: Callable[[datetime], float | None] = lambda ts: self._co2_at(ts)  # noqa: E731
+            _co2_at: Callable[[datetime], float | None]
+            _co2_at = lambda ts: self._co2_at(ts)  # noqa: E731
             # (Rien's shape, 08-08) slots follow the MARKET: 15-min where
             # the published curve is 15-min, hourly where there is no
             # curve to ask. An hourly slot on a 15-min market wears its
@@ -1730,7 +1736,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     cycle_cost_per_kwh=_c._wear_per_kwh(scheduler, self.config),
                     tomorrow_free_kwh=_tomorrow_free,
                 )
-                _iso: Callable[[Any], list[Any]] = lambda rows: [  # noqa: E731 — local shape adapter
+                _iso: Callable[[Any], list[Any]]
+                _iso = lambda rows: [  # noqa: E731 — local shape adapter
                     {**b, "start": b["start"].isoformat(),
                      "end": b["end"].isoformat()} for b in rows]
                 # (C7, the PROD card 16.08) The advice is computed on
@@ -1880,7 +1887,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
             kind_of = {d.id: d.kind for d in demands}
             source_of = {d.id: d.source for d in demands}
             cop_of = {d.id: d.cop_at for d in demands}       # (#1081)
-            allocs_of: dict[str, Any] = {}
+            allocs_of: dict[str, Any]
+            allocs_of = {}
             for _a in plan.allocations:
                 allocs_of.setdefault(_a.demand_id, []).append(_a)
             rows = [{
@@ -1917,7 +1925,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 **({"heat_cost": heat_cost} if heat_cost else {}),
                 "computed_at": now.isoformat(),
                 "fits": plan.fits,
-                **_cost_keys(ledger, cast(Any, plan.total_cost), plan.cost_if_now,
+                **_cost_keys(ledger, plan.total_cost, plan.cost_if_now,
                              any(d.source != "battery" for d in demands
                                  if any(a.demand_id == d.id
                                         for a in plan.allocations))),

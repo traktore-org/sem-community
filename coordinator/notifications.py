@@ -537,7 +537,8 @@ class NotificationManager:
             remaining_needed = max(0, daily_ev_target - daily_ev_energy)
 
         from ..utils.translate import get_text
-        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str]
+        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         if state == ChargingState.SOLAR_CHARGING_ACTIVE:
             messages["charger"] = _t("notif_charger_solar",

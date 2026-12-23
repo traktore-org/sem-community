@@ -72,8 +72,10 @@ class DeyeSnapshotStore:
         self.unsafe = False
         self._snapshot_key = _snapshot_store_key(self.config_entry_id, self.battery_id)
         self._unsafe_key = _unsafe_store_key(self.config_entry_id, self.battery_id)
-        self._store: Store[dict[str, Any]] = Store(self.hass, _SNAPSHOT_VERSION, self._snapshot_key)
-        self._unsafe_store: Store[dict[str, Any]] = Store(self.hass, _UNSAFE_VERSION, self._unsafe_key)
+        self._store: Store[dict[str, Any]]
+        self._store = Store(self.hass, _SNAPSHOT_VERSION, self._snapshot_key)
+        self._unsafe_store: Store[dict[str, Any]]
+        self._unsafe_store = Store(self.hass, _UNSAFE_VERSION, self._unsafe_key)
 
     # ─── snapshot payload ───────────────────────────────────────
 
@@ -191,7 +193,8 @@ class DeyeSnapshotStore:
         snapshot to the inverter.
         """
         try:
-            data: Any = await self._unsafe_store.async_load()
+            data: Any
+            data = await self._unsafe_store.async_load()
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("Deye: unsafe latch load failed — fail closed: %s", err)
             self._unsafe = True

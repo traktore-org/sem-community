@@ -308,9 +308,11 @@ class ConsumptionPredictor:
         # Find contiguous window of positive surplus
         best_start = -1
         best_end = -1
-        best_total: float = 0
+        best_total: float
+        best_total = 0
         current_start = -1
-        current_total: float = 0
+        current_total: float
+        current_total = 0
 
         for i, s in enumerate(surplus):
             if s > 0:

@@ -77,7 +77,8 @@ async def read_statistics(hass: HomeAssistant, statistic_ids: list[Any], days: i
                 value = row.get("mean")
             if value is None:
                 continue
-            ts: Any = row.get("start")
+            ts: Any
+            ts = row.get("start")
             if ts is None:
                 continue
             if isinstance(ts, (int, float)):

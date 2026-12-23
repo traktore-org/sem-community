@@ -2582,17 +2582,24 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     # for SENSOR_DARK_READ_GRACE_S while its source is unreadable, and says so
     # via ``stale_s``. Overridable clock for tests.
     _now_monotonic = staticmethod(time.monotonic)
-    _last_good_value: Any = None
-    _last_good_at: float | None = None
+    _last_good_value: Any
+    _last_good_value = None
+    _last_good_at: float | None
+    _last_good_at = None
     _stale_s = 0
     # (#1436) the period start Home Assistant has, and when it last saw a
     # state (``_start_told``); set from the restored state when added
-    _reset_told: datetime | None = None
-    _reset_floor: datetime | None = None
-    _reset_seen: datetime | None = None      # the last start seen in this run
+    _reset_told: datetime | None
+    _reset_told = None
+    _reset_floor: datetime | None
+    _reset_floor = None
+    _reset_seen: datetime | None
+    _reset_seen = None      # the last start seen in this run
     # (#1437) the value last published in its period, and that period
-    _nb_floor: Any = None
-    _nb_period: Any = None
+    _nb_floor: Any
+    _nb_floor = None
+    _nb_period: Any
+    _nb_period = None
     _attr_should_poll = False
     _platform_domain = "sensor"
 
@@ -2755,7 +2762,8 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # of one coordinator cycle. The energy balance
         # (``home_consumption_power``) stays on cycle granularity and
         # corrects itself the next tick — already self-healing.
-        self._unsub_ev_power_track: Callable[[], None] | None = None
+        self._unsub_ev_power_track: Callable[[], None] | None
+        self._unsub_ev_power_track = None
 
         # Use HA configured currency for monetary sensors (instead of hardcoded CHF)
         if description.device_class == SensorDeviceClass.MONETARY:
@@ -2948,7 +2956,8 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
 
         # Map sensor keys to coordinator data keys (only for keys that differ)
         # Most keys now match directly since the new coordinator provides them as-is
-        key_mapping: dict[str, Any] = {
+        key_mapping: dict[str, Any]
+        key_mapping = {
             # These keys are now provided directly by the coordinator with the same name
             # No mapping needed - just use the key as-is
         }

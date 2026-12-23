@@ -344,7 +344,8 @@ class ChargerAdapter(ABC):
         if enabled is True:
             return None
         if enabled is False:
-            ent: Any = getattr(dev, "start_stop_entity", None)
+            ent: Any
+            ent = getattr(dev, "start_stop_entity", None)
             return ent if self._device_reports(ent) else None
         try:
             if self.stop_reads_held() is True:
@@ -422,7 +423,8 @@ class ChargerAdapter(ABC):
           missing, ``unavailable``/``unknown``, or the stop option is not
           one the select lists (the write would be refused anyway).
         """
-        dev: Any = getattr(self, "_device", None)
+        dev: Any
+        dev = getattr(self, "_device", None)
         resolve = getattr(dev, "stop_select", None)
         if not callable(resolve):
             return None

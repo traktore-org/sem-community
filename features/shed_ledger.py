@@ -60,7 +60,8 @@ def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, s
     raw = None if state is None else str(getattr(state, "state", "")).lower()
     if raw is None or raw in _DARK:
         return WAIT, None
-    entity: Any = rec.get("entity")
+    entity: Any
+    entity = rec.get("entity")
     if rec.get("kind") == KIND_SETPOINT:
         return _resolve_setpoint(rec, entity, raw)
     if raw in _ON or raw != "off" or not rec.get("found_on"):
@@ -183,8 +184,10 @@ class OrphanRecovery:
         self.hass = hass
         self._observer = observer if callable(observer) else (lambda: bool(observer))
         self.ledger = ShedLedger(Store(hass, 1, f"{DOMAIN}_{LEDGER_KEY}"))
-        self._task: Any = None
-        self._unsub: Any = None
+        self._task: Any
+        self._task = None
+        self._unsub: Any
+        self._unsub = None
 
     async def async_start(self) -> bool:
         """True when records exist and recovery is under way."""

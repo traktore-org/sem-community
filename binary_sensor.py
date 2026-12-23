@@ -172,10 +172,14 @@ class SEMSolarBinarySensor(SEMEntity, BinarySensorEntity):
     # (#1201) The dark-read grace, as ``SEMSolarSensor`` keeps it.
     # Overridable clock for tests.
     _now_monotonic = staticmethod(time.monotonic)
-    _held_is_on: Any = None
-    _last_good_value: Any = None
-    _last_good_at: float | None = None
-    _stale_s: int = 0
+    _held_is_on: Any
+    _held_is_on = None
+    _last_good_value: Any
+    _last_good_value = None
+    _last_good_at: float | None
+    _last_good_at = None
+    _stale_s: int
+    _stale_s = 0
 
     def __init__(
         self,

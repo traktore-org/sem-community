@@ -175,8 +175,10 @@ class HotWaterController(SwitchDevice):
         self._last_legionella_time: Optional[datetime] = None
         self._legionella_cycle_active: bool = False
         # (#1369) heating that does not warm the tank
-        self._heat_check: tuple[datetime, float] | None = None
-        self._cutout_since: datetime | None = None
+        self._heat_check: tuple[datetime, float] | None
+        self._heat_check = None
+        self._cutout_since: datetime | None
+        self._cutout_since = None
         self.own_thermostat_c: Optional[float] = None
         self.heating_fault: bool = False
         self.heating_fault_temp: Optional[float] = None
@@ -356,7 +358,8 @@ class HotWaterController(SwitchDevice):
         Returns True when the fault starts, False when it clears, None when
         nothing changed."""
         now = dt_util.now()
-        temp: Any = self.get_current_temperature()
+        temp: Any
+        temp = self.get_current_temperature()
         rated = float(getattr(self, "rated_power", 0.0) or 0.0)
         watts = None
         if getattr(self, "power_entity_id", None) or getattr(self, "energy_entity_id", None):
@@ -417,7 +420,8 @@ class HotWaterController(SwitchDevice):
         self._legionella_started_at = None
         self._legionella_end_pending = self.is_active
         # (#1369) nothing of this run carries into the next one
-        self._unread_since: datetime | None = None
+        self._unread_since: datetime | None
+        self._unread_since = None
         self._hold_unread_min = 0.0
         self._hold_stopped = False
 
@@ -1219,12 +1223,14 @@ class HotWaterController(SwitchDevice):
         elif getattr(self, "_cheap_held", False) and not holds:
             # a tariff does not flicker: when the cheap hour ends the run
             # pauses at once, not after the 30 min a cloud gets
-            self._bad_since: datetime | None = now - timedelta(minutes=LEGIONELLA_EARLY_PAUSE_HOLD_MIN)
+            self._bad_since: datetime | None
+            self._bad_since = now - timedelta(minutes=LEGIONELLA_EARLY_PAUSE_HOLD_MIN)
             self._bad_forced = True
         self._cheap_held = cheap_ok
         if good_hour:
             if getattr(self, "_good_since", None) is None:
-                self._good_since: datetime | None = now
+                self._good_since: datetime | None
+                self._good_since = now
         else:
             self._good_since = None
         if holds:

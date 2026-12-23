@@ -314,7 +314,8 @@ def run_xlsx(run: dict[str, Any]) -> bytes:
     head += ["Pack at day end kWh, actual", f"Pack at day end kWh, simulated{EST}",
              f"Car kWh moved{EST}", f"Car kWh not delivered{EST}",
              "Indicative", "Note"]
-    days: list[list[Any]] = [head]
+    days: list[list[Any]]
+    days = [head]
     for row in res.get("days") or []:
         line = [_day(row.get("date")), ", ".join(row.get("tags") or []),
                 row.get("actual_cost"), row.get("simulated_cost"),
@@ -326,12 +327,14 @@ def run_xlsx(run: dict[str, Any]) -> bytes:
                  bool(row.get("indicative")),
                  "; ".join(row.get("story") or [])]
         days.append(line)
-    months: list[list[Any]] = [["Month", "Days", f"Actual cost{money}", f"Simulated cost{money}{EST}",
+    months: list[list[Any]]
+    months = [["Month", "Days", f"Actual cost{money}", f"Simulated cost{money}{EST}",
                f"Delta{money}{EST}", f"Delta incl. what the pack gained{money}{EST}"]]
     for m in res.get("months") or []:
         months.append([m.get("month"), m.get("days"), m.get("actual"),
                        m.get("simulated"), m.get("delta"), m.get("net_delta")])
-    totals: list[list[Any]] = [["Day type", "Days", f"Actual cost{money}",
+    totals: list[list[Any]]
+    totals = [["Day type", "Days", f"Actual cost{money}",
                f"Simulated cost{money}{EST}", f"Delta{money}{EST}"]]
     per_tag = res.get("per_tag") or {}
     for tag in SUMMARY_TAGS:
@@ -356,7 +359,8 @@ def run_xlsx(run: dict[str, Any]) -> bytes:
     calib = res.get("calibration") or {}
     ev = res.get("ev") or {}
     period = res.get("period") or {}
-    notes: list[list[Any]] = [["What", "Value"],
+    notes: list[list[Any]]
+    notes = [["What", "Value"],
              ["Period", f"{period.get('from', '')} – {period.get('to', '')}".strip(" –")],
              ["How the days run",
               "One chain: the battery carries its charge from day to day. A gap "

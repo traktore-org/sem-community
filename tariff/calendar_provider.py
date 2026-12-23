@@ -284,7 +284,8 @@ class CalendarTariffProvider(TariffProvider):
         """
         if not self.holiday_entity:
             return True
-        state: Any = self.hass.states.get(self.holiday_entity)
+        state: Any
+        state = self.hass.states.get(self.holiday_entity)
         return bool(state) and state.state not in ("unknown", "unavailable")
 
     def _is_holiday(self) -> bool:
@@ -708,7 +709,8 @@ class CalendarTariffProvider(TariffProvider):
 
         blocks = []
         current_tariff = None
-        block_start: Any = None
+        block_start: Any
+        block_start = None
 
         def _close(end_str: str) -> None:
             blocks.append({

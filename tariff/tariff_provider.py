@@ -1499,7 +1499,8 @@ class DynamicTariffProvider(TariffProvider):
         the flat shape is accepted only for the ``today`` / ``tomorrow``
         keys (see ``_flat_list_base``).
         """
-        state: Any = (
+        state: Any
+        state = (
             self.hass.states.get(self._price_entity)
             if self._price_entity else None
         )
@@ -1513,7 +1514,8 @@ class DynamicTariffProvider(TariffProvider):
         # (cached PricePoint.level values are classified against that
         # window). A hit skips the full parse AND keeps the diag fields
         # from the last real parse.
-        fc_state: Any = (
+        fc_state: Any
+        fc_state = (
             self.hass.states.get(self._forecast_entity)
             if self._forecast_entity else None
         )
@@ -1534,7 +1536,8 @@ class DynamicTariffProvider(TariffProvider):
         self._last_parsed_count = 0
         self._last_parsed_gap_seconds = None
 
-        prices: list[Any] = []
+        prices: list[Any]
+        prices = []
         # (#994) Attributes hanging off an UNREADABLE entity are the last
         # thing it said, not what it says now. The flap guard below exists
         # to keep a cache we already parsed while the entity blinks
@@ -2121,7 +2124,8 @@ class DynamicTariffProvider(TariffProvider):
                 return 0.0
             return sorted_values[_quantile_index(len(sorted_values), q)]
 
-        breaks: dict[str, Any] = {
+        breaks: dict[str, Any]
+        breaks = {
             "p10": _quantile(window_prices, 0.10),
             "p25": _quantile(window_prices, 0.25),
             "p75": _quantile(window_prices, 0.75),

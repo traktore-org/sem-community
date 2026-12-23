@@ -302,8 +302,10 @@ class UnifiedDeviceRegistry:
         self._surplus_controller = surplus_controller
         self._load_manager = load_manager
         self._discovery = discovery
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        self._copy_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_COPY_KEY)
+        self._store: Store[dict[str, Any]]
+        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._copy_store: Store[dict[str, Any]]
+        self._copy_store = Store(hass, STORAGE_VERSION, STORAGE_COPY_KEY)
         self._devices: List[UnifiedDevice] = []
         self._manual_mappings: Dict[str, Dict[str, Any]] = {}
         self._priority_overrides: Dict[str, int] = {}
@@ -893,7 +895,8 @@ class UnifiedDeviceRegistry:
             if is_security_entity(self.hass, spec.get("entity_id"), chosen=True):
                 self._note_security_exclusion(device_id, spec.get("name") or device_id)
                 continue
-            device: Any = surplus_device_from_spec(self.hass, device_id, spec)
+            device: Any
+            device = surplus_device_from_spec(self.hass, device_id, spec)
             # (#890) the spec is the SEED; a persisted drag outranks it.
             device.priority = self._service_device_priority(device_id, spec)
             try:
@@ -1144,7 +1147,8 @@ class UnifiedDeviceRegistry:
                 self._note_security_exclusion(device_id, name)
                 has_manual = False
             if has_manual:
-                control: dict[str, Any] | None = self._manual_mappings[energy_sensor]
+                control: dict[str, Any] | None
+                control = self._manual_mappings[energy_sensor]
             else:
                 control = self._discovery.discover_control_for_energy_device(
                     energy_sensor, power_sensor
@@ -1325,7 +1329,8 @@ class UnifiedDeviceRegistry:
                 )
                 continue
 
-            control: Any = device.control
+            control: Any
+            control = device.control
             control_type = control.get("type", "switch") if control else "switch"
 
             # (#559) id collision: the discovery row's id is service-registered
@@ -1471,8 +1476,10 @@ class UnifiedDeviceRegistry:
             # "declares a unit that is not power" — and an entity that says
             # AMPERES is a charger whatever its range. Reading the attribute
             # is the only way to tell those apart.
-            _st: Any = self.hass.states.get(entity)
-            _attrs: Any = getattr(_st, "attributes", None)
+            _st: Any
+            _st = self.hass.states.get(entity)
+            _attrs: Any
+            _attrs = getattr(_st, "attributes", None)
             _readable = isinstance(_attrs, dict) and _st.state not in (
                 "unavailable", "unknown", None, "")
             _declared = (str(_attrs.get("unit_of_measurement") or "").strip()
@@ -2743,7 +2750,8 @@ class UnifiedDeviceRegistry:
     def _goal_payload(self, device_id: str) -> Dict[str, Any]:
         """Goal config + live progress for the card payload (#559)."""
         goals = self._device_goals.get(device_id, {})
-        live: Any = self._surplus_controller.get_device(device_id)
+        live: Any
+        live = self._surplus_controller.get_device(device_id)
         runtime_min = 0.0
         targets_met = False
         if live is not None:

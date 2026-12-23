@@ -61,7 +61,8 @@ class TimeManager:
         # sliver (``next_rising`` rolls to tomorrow at sunrise, and #416's
         # correction derives today's from tomorrow's — they differ by
         # exactly that minute), but the sequence is unambiguous.
-        self._night_ended_on: date | None = None
+        self._night_ended_on: date | None
+        self._night_ended_on = None
 
     def _get_night_start_offset_min(self) -> int:
         """Minutes after sunset the night window opens (#1318).

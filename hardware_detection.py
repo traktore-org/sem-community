@@ -837,7 +837,8 @@ def _range_twins(bound: Any, entities: list[Any],
     every language. Same device class and unit family.
     """
     ends = _RANGE_FLOOR_SEGMENTS | _RANGE_CEILING_SEGMENTS
-    sides: list[Any] = []
+    sides: list[Any]
+    sides = []
     if set(words.get(str(bound.entity_id), ())) & ends:
         sides.append(lambda e: words.get(str(e.entity_id), []))
     if set(_key_words(bound)) & ends:
@@ -1475,7 +1476,7 @@ def unit_device_id(unit_key: str) -> Optional[str]:
 
 def discover_all_ev_chargers_from_registry(
     hass: HomeAssistant, *, meters_out: Optional[List[Dict[str, Any]]] = None,
-) -> List[Dict[str, str]]:
+) -> List[Dict[str, Any]]:
     """Auto-discover ALL EV chargers from known integrations via entity registry.
 
     Returns a list of charger configs, one per detected charger. Each dict
@@ -1525,7 +1526,8 @@ def discover_all_ev_chargers_from_registry(
 
         found = {}
         for unit_key, device_entities in devices.items():
-            result: Any = _discover_unit(discover_fn, device_entities)
+            result: Any
+            result = _discover_unit(discover_fn, device_entities)
             if result:
                 # (#886) never drive a charger through its offline fallback
                 # register; (#962) never read its advertised capability as a
@@ -3226,7 +3228,8 @@ def propose_energy_sources(hass: HomeAssistant | None = None, registry: Any = No
     if registry is None:
         return {}
     r = _roster()
-    vocab: dict[str, Any] = (getattr(r, "ROLE_VOCAB", {}) or {}) if r is not None else {}
+    vocab: dict[str, Any]
+    vocab = (getattr(r, "ROLE_VOCAB", {}) or {}) if r is not None else {}
 
     by_domain: Dict[str, list[Any]] = {}
     for e in registry.entities.values():
@@ -3241,7 +3244,8 @@ def propose_energy_sources(hass: HomeAssistant | None = None, registry: Any = No
     # Rung 1 — the integration's own declared key. Prefer a domain SEM
     # already knows about, then any domain the roster calls energy-shaped.
     def _domain_rank(dom: str) -> tuple[Any, ...]:
-        row: dict[str, Any] = (getattr(r, "ROSTER", {}) or {}).get(dom, {}) if r else {}
+        row: dict[str, Any]
+        row = (getattr(r, "ROSTER", {}) or {}).get(dom, {}) if r else {}
         return (0 if dom in KNOWN_INVERTER_DOMAINS else 1,
                 -int(row.get("installs") or 0), dom)
 
@@ -3872,7 +3876,8 @@ def find_outdoor_temperature_sensors(hass: Optional[HomeAssistant]) -> List[Dict
     if hass is None or not hasattr(hass, "states"):
         return []
     try:
-        ent_reg: EntityRegistry | None = entity_registry.async_get(hass)
+        ent_reg: EntityRegistry | None
+        ent_reg = entity_registry.async_get(hass)
         from homeassistant.helpers import device_registry as _dr
         dev_reg = _dr.async_get(hass)
     except Exception:  # noqa: BLE001 — no registry: names alone decide
@@ -3890,7 +3895,8 @@ def find_outdoor_temperature_sensors(hass: Optional[HomeAssistant]) -> List[Dict
         if ent_reg is not None:
             reg = ent_reg.async_get(eid)
             if reg is not None and reg.device_id and dev_reg is not None:
-                dev: Any = dev_reg.async_get(reg.device_id)
+                dev: Any
+                dev = dev_reg.async_get(reg.device_id)
                 if dev is not None:
                     dev_name = " ".join(str(x) for x in (
                         dev.name_by_user, dev.name,
@@ -4266,7 +4272,8 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                    else "number entity" if cfg.get("ev_current_control_entity")
                    else "start/stop only" if cfg.get("ev_start_stop_entity")
                    else "see mapping")
-        row: Dict[str, Any] = {
+        row: Dict[str, Any]
+        row = {
             "platform": str(cfg.get("_platform")
                             or (first.platform if first is not None else "")
                             or "configured"),
@@ -4315,7 +4322,8 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                 report["unattributed"].append(_describe(e))
         found = {}
         for unit_key, dev_entities in devices.items():
-            mapping: Any = _discover_unit(discover_fn, dev_entities) or {}
+            mapping: Any
+            mapping = _discover_unit(discover_fn, dev_entities) or {}
             # (#886/#962) mirror the config path's guards so the
             # diagnostics report shows the entities SEM will actually use.
             apply_charger_discovery_guards(mapping, dev_entities)
@@ -5613,7 +5621,8 @@ def discover_inverter_from_registry_verbose(
 
     # Try battery sensors first (most likely to be on the same integration
     # as the discharge control), fall back to solar/grid.
-    seed_candidates: list[Any] = [
+    seed_candidates: list[Any]
+    seed_candidates = [
         getattr(energy_dashboard_config, "battery_power", None),
         getattr(energy_dashboard_config, "battery_charge_energy", None),
         getattr(energy_dashboard_config, "battery_discharge_energy", None),
@@ -5841,7 +5850,8 @@ def discover_pv_strings_from_registry(
         return result
 
     # --- Phase 1: single-inverter PV string detection from entity registry ---
-    seed_candidates: list[Any] = [
+    seed_candidates: list[Any]
+    seed_candidates = [
         getattr(energy_dashboard_config, "solar_power", None),
         getattr(energy_dashboard_config, "solar_energy", None),
     ]
@@ -5952,7 +5962,8 @@ def discover_pv_string_vi_pairs(
     if energy_dashboard_config is None:
         return {}
 
-    seed_candidates: list[Any] = [
+    seed_candidates: list[Any]
+    seed_candidates = [
         getattr(energy_dashboard_config, "solar_power", None),
         getattr(energy_dashboard_config, "solar_energy", None),
     ]
@@ -6143,7 +6154,8 @@ def discover_battery_details_from_registry(
 
     # Use battery sensors as seed (most likely to share integration with
     # detail sensors), fall back to solar.
-    seed_candidates: list[Any] = [
+    seed_candidates: list[Any]
+    seed_candidates = [
         getattr(energy_dashboard_config, "battery_power", None),
         getattr(energy_dashboard_config, "battery_charge_energy", None),
         getattr(energy_dashboard_config, "solar_power", None),

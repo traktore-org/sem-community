@@ -112,7 +112,8 @@ def detected_hardware(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, 
                 for k in ("solar_power_sensor", "battery_power_sensor")}
     chargers = list(config.get("ev_chargers") or [])
     chargers = [c for c in chargers if isinstance(c, dict)] or [config]
-    charger: set[str | None] = set()
+    charger: set[str | None]
+    charger = set()
     for card in chargers:
         service = card.get("ev_charger_service")
         if isinstance(service, str) and "." in service:

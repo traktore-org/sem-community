@@ -1253,9 +1253,12 @@ def _goal_hour_holds(device: ControllableDevice, price_is_cheap: bool,
         return True
     if answer_for_level(price_tag).peak:
         return False
-    now: Any = price_now
-    started: Any = getattr(device, "_comfort_goal_price", None)
-    real: Callable[[Any], bool] = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+    now: Any
+    now = price_now
+    started: Any
+    started = getattr(device, "_comfort_goal_price", None)
+    real: Callable[[Any], bool]
+    real = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
     return cast(bool, real(now) and real(started) and now <= started + 1e-6)
 
 
@@ -1345,7 +1348,8 @@ def _heater_full_w(device: "ControllableDevice") -> "Optional[float]":
     setpoint: what its entity takes for its rating. None for a load that is
     only switched (a relay draws what it draws)."""
     own = getattr(device, "heater_full_w", None)
-    fn: Any = getattr(device, "expected_draw_w", None)
+    fn: Any
+    fn = getattr(device, "expected_draw_w", None)
     if not callable(own) and not callable(fn):
         return None
     try:
@@ -2864,7 +2868,8 @@ class SurplusController:
         """(#1321) This load's active one-off action (``skip``/``force``),
         or None. Only a Smart-mode (surplus) load acts on one; in any other
         mode the override is held but read as nothing."""
-        rec: Any = self._load_overrides.get(cast(Any, getattr(device, "device_id", None)))
+        rec: Any
+        rec = self._load_overrides.get(cast(Any, getattr(device, "device_id", None)))
         action = rec.get("action") if isinstance(rec, dict) else None
         if action not in LOAD_OVERRIDE_ACTIONS:
             return None

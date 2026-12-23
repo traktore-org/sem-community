@@ -494,7 +494,8 @@ def _grid_is_a_pair(coordinator: Any) -> bool:
     ed = _energy_config(coordinator)
     if getattr(ed, "grid_power_from", None) and getattr(ed, "grid_power_to", None):
         return True
-    reader: Any = getattr(coordinator, "_sensor_reader", None)
+    reader: Any
+    reader = getattr(coordinator, "_sensor_reader", None)
     try:
         return bool(reader.grid_read_is_pair())
     except Exception:  # noqa: BLE001 — a fake or half-started reader: its key

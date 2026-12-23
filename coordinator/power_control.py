@@ -317,7 +317,8 @@ def prepare_power_setpoint(
 
     attrs = getattr(state, "attributes", None)
     if isinstance(attrs, Mapping):
-        bounds: tuple[tuple[str, Callable[[float, float], bool]], ...] = (
+        bounds: tuple[tuple[str, Callable[[float, float], bool]], ...]
+        bounds = (
             ("min", lambda value, bound: value < bound),
             ("max", lambda value, bound: value > bound),
         )

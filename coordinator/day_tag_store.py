@@ -159,7 +159,8 @@ def car_day_notes(stats: Dict[str, Any], live: Dict[str, bool],
     notes: List[str] = []
     for eid in live:
         got = hours[eid]
-        span: tuple[Any, ...] | None = (spans or {}).get(eid)
+        span: tuple[Any, ...] | None
+        span = (spans or {}).get(eid)
         if span is None:
             if not got:
                 continue
@@ -477,7 +478,8 @@ class DayTagger:
             days = max(0, min(int(days), BACKFILL_DAYS))
         except (TypeError, ValueError):
             days = BACKFILL_DAYS
-        ids: dict[str, Any] = {role: self._entity_id(key)
+        ids: dict[str, Any]
+        ids = {role: self._entity_id(key)
                for role, (key, _stat) in BACKFILL_ROLES.items()}
         ids = {role: eid for role, eid in ids.items() if eid}
         if "solar" not in ids:

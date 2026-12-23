@@ -335,7 +335,8 @@ class BatteryControlAdapter(ABC):
             return
         # monotonic for the grace, wall-clock to compare with HA's
         # ``last_reported`` (a datetime); both taken at the same instant
-        self._pending_write: tuple[str, float, float, float] | None = (entity_id, float(watts), _time.monotonic(),
+        self._pending_write: tuple[str, float, float, float] | None
+        self._pending_write = (entity_id, float(watts), _time.monotonic(),
                                _time.time())
 
     def verify_pending_write(self) -> bool | None:
@@ -874,7 +875,8 @@ class BatteryControlAdapter(ABC):
 
     #: (#1496) Set by the coordinator before a cut: saves the cut and its
     #: put-back in the store. Awaited by ``_export_cut_leaves``.
-    _export_before_send: Any = None
+    _export_before_send: Any
+    _export_before_send = None
 
     async def _export_cut_leaves(self) -> None:
         """(#1496) A brand's cut calls this after it marks the cut as its
@@ -900,7 +902,8 @@ class BatteryControlAdapter(ABC):
     #: ONLY record of what that lifetime found, so it outranks anything this
     #: one can read back — by the time we adopt, the inverter is already
     #: showing SEM's own cut.
-    _adopted_recipe: Any = None
+    _adopted_recipe: Any
+    _adopted_recipe = None
     _last_error: Optional[str]
     _last_discharge_limit_w: float
 

@@ -146,10 +146,14 @@ def spendable_budget(
     is the strongest case this budget can make, and it comes from the ledger,
     never from a scalar.
     """
-    soc: Any = _num(soc_pct)
-    cap: Any = _num(usable_capacity_kwh)
-    need: Any = _num(overnight_need_kwh)
-    refill: Any = _num(expected_refill_kwh)
+    soc: Any
+    soc = _num(soc_pct)
+    cap: Any
+    cap = _num(usable_capacity_kwh)
+    need: Any
+    need = _num(overnight_need_kwh)
+    refill: Any
+    refill = _num(expected_refill_kwh)
     floor_pct = _num(static_floor_pct)
     if floor_pct is None:
         # Silence means "nobody said", not "spend to empty".

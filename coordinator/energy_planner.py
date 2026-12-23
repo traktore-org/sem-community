@@ -531,7 +531,8 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
     same load never sit closer than min-gap.
     """
     if not ledger:
-        results: Any = tuple(
+        results: Any
+        results = tuple(
             DemandResult(d.id, "fits" if d.energy_kwh <= 1e-9 else "yields",
                          0.0, round(max(0.0, d.energy_kwh), 3), 0.0,
                          note="no night window",
@@ -548,10 +549,12 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
     rank = {i: n + 1 for n, i in enumerate(by_price)}
     unpriced = sum(1 for s in ledger if s.price is None)
 
-    allocations: list[Any] = []
+    allocations: list[Any]
+    allocations = []
     results = []
     late_unpriced = False           # (#1321) a top-up booked an unpriced hour at 0
-    last_block_end: dict[str, Any] = {}             # demand id -> datetime of its last block
+    last_block_end: dict[str, Any]
+    last_block_end = {}             # demand id -> datetime of its last block
 
     def _price(d: Any, i: int) -> Any:
         """(#812) The slot's price for THIS demand: its own tariff's when
@@ -811,7 +814,8 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
             over = power > sun_left + _W_EPS
             return {"code": "sun_plus_grid" if over else "solar",
                     "params": {}}
-        params: dict[str, Any] = {"price": round(float(price), 4)}
+        params: dict[str, Any]
+        params = {"price": round(float(price), 4)}
         if d.deadline is not None:
             params["deadline"] = d.deadline.isoformat()
             if code == "cheapest_hours" and any(
@@ -908,8 +912,10 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
         queue += [(d, True) for d, _ in queue
                   if d.kind == "battery" and d.source != "battery"
                   and d.room_kwh is not None]
-    own_block: dict[tuple[str, int], int] = {}                  # (demand id, slot) -> allocation index
-    first: dict[str, Any] = {}                      # id -> (result index, planned, needed)
+    own_block: dict[tuple[str, int], int]
+    own_block = {}                  # (demand id, slot) -> allocation index
+    first: dict[str, Any]
+    first = {}                      # id -> (result index, planned, needed)
     for d, again in queue:
         need = max(0.0, float(d.energy_kwh))
         if again:
@@ -924,7 +930,8 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                          if _in_time(d, i)]))
         planned = 0.0
         relaxed_kwh = 0.0               # (#1081) booked in not-cheap hours
-        cost: Any = 0.0
+        cost: Any
+        cost = 0.0
         cost_known = True               # (#1102) false once an unpriced slot is used
         note = ""
         block_note = ""
@@ -954,7 +961,8 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                 _p = _price(d, i)
                 if _p is None:
                     late_unpriced = True
-                price: float | None = 0.0 if _p is None else float(_p)
+                price: float | None
+                price = 0.0 if _p is None else float(_p)
                 _book_grid(s, d, power, power / 1000.0 * run_h)
                 allocations.append(Allocation(
                     demand_id=d.id, start=begin, end=hi, power_w=power,
@@ -965,7 +973,7 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                     params={"deadline": d.deadline.isoformat()}))
                 last_block_end[d.id] = max(last_block_end.get(d.id, hi), hi)
                 planned += power / 1000.0 * run_h
-                cost += power / 1000.0 * run_h * cast(float, price)
+                cost += power / 1000.0 * run_h * price
             # The rest ends before the late window opens.
             d = replace(d, deadline=window)
         block_done = False
@@ -993,7 +1001,8 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                     planned += power / 1000.0 * run_h
                     cost += power / 1000.0 * run_h * price
                 block_done = True
-        order: Collection[Any] = (idx if d.source == "battery" else _order(d))
+        order: Collection[Any]
+        order = (idx if d.source == "battery" else _order(d))
         own_rank = ({i: n + 1 for n, i in enumerate(order)}
                     if (d.tariff is not None or d.cop_at is not None)
                     and d.source != "battery" else rank)
@@ -1083,7 +1092,8 @@ def pack_night(demands: list[Demand], ledger: list[Any], *, floor_kwh: float = 0
                           if price is not None else "unpriced (no price published, ")
                        + f"headroom left {s.headroom_w:.0f} W)")
             if d.source == "battery":
-                code: dict[str, Any] = {"code": "from_battery", "params": {}}
+                code: dict[str, Any]
+                code = {"code": "from_battery", "params": {}}
             elif price is None:
                 code = {"code": "no_price_yet", "params": {}}
             elif d.needs_cheap_level and _cheap(d, i):
@@ -1212,7 +1222,8 @@ def _cost_if_now(demands: list[Demand], allocations: list[Allocation], ledger: l
     the energy is bought.
     """
     by_id = {d.id: d for d in demands}
-    placed: dict[str, Any] = {}
+    placed: dict[str, Any]
+    placed = {}
     for a in allocations:
         d = by_id.get(a.demand_id)
         if d is None or d.source == "battery":

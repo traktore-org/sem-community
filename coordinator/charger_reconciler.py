@@ -309,7 +309,8 @@ class ChargerReconciler:
         self.charger_id = charger_id
         self._heartbeat_s = float(heartbeat_s)
         # (#1084) set by ``actuate()``; None = record nothing
-        self.decision_log: Any = None
+        self.decision_log: Any
+        self.decision_log = None
         self._idle_disable_threshold = int(idle_disable_threshold)
         self._last_write_at: float = 0.0
         self._consecutive_idle_count: int = 0

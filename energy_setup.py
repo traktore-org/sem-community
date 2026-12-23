@@ -273,7 +273,8 @@ def _helper_of(hass: HomeAssistant, sensor: Any) -> Tuple[Any, Optional[str]]:
     registry = er.async_get(hass)
     first = None
     for helper in hass.config_entries.async_entries(_HELPER_DOMAIN):
-        options: Mapping[str, Any] = helper.options or cast("dict[str, Any]", {})
+        options: Mapping[str, Any]
+        options = helper.options or cast("dict[str, Any]", {})
         if options.get("source") != sensor or options.get("unit_time") != "h":
             continue
         for ent in er.async_entries_for_config_entry(registry, helper.entry_id):
@@ -525,7 +526,7 @@ def _grid_pair(hass: HomeAssistant, known: Known,
     imp, exp = known.grid_import_power, known.grid_export_power
     if (_is_power(hass, imp) and _is_power(hass, exp) and imp != exp
             and imp not in held and exp not in held):
-        return imp, exp  # type: ignore[return-value]
+        return imp, exp  # type: ignore[return-value]  # _is_power says both are ids
     return None
 
 
@@ -550,7 +551,7 @@ def _grid_gap(hass: HomeAssistant, known: Known, held: Set[str]) -> Optional[Gap
     if exp and exp != imp:
         writes["stat_energy_to"] = exp
     if imp or any(c.field == "stat_energy_from" for c in counters):
-        anchor = imp or pair[0]  # type: ignore[index]
+        anchor = imp or pair[0]  # type: ignore[index]  # without a counter the pair is there
         if counters:
             return Gap(
                 id=f"grid:{anchor}", kind="grid", status=NEEDS_COUNTER,
@@ -791,7 +792,7 @@ def _device_gaps(hass: HomeAssistant, known: Known, held: Set[str],
                 id=f"device:{power}", kind=DEVICE_KIND, status=NEEDS_COUNTER,
                 reason=f"{reason} {FROM_PICK_COUNTED.format(sensor=power)}",
                 writes=writes,
-                counters=(Counter("stat_consumption", power,  # type: ignore[arg-type]
+                counters=(Counter("stat_consumption", power,  # type: ignore[arg-type]  # a device without a counter has its power sensor
                                   HELPER_NAME_DEVICE.format(name=device.name)),)))
     return gaps
 
@@ -1068,7 +1069,8 @@ async def async_apply_energy_setup(
                 translation_placeholders={"ids": ", ".join(blocked)})
 
         # Everything that needs no counter is checked before one is made.
-        stored: Any = manager.data or {}
+        stored: Any
+        stored = manager.data or {}
         try:
             _schema_output({name: stored.get(name) or []
                             for name in (_SOURCES, *_DEVICE_LISTS)})
@@ -1131,14 +1133,15 @@ async def async_apply_energy_setup(
                 translation_key="energy_setup_write_failed",
                 translation_placeholders=_said(helpers, err)) from err
         try:
-            await manager.async_update(update)  # type: ignore[arg-type]
+            await manager.async_update(update)  # type: ignore[arg-type]  # the same keys as Home Assistant's own preferences
         except Exception as err:  # noqa: BLE001
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="energy_setup_write_failed",
                 translation_placeholders=_said(helpers, err)) from err
 
-        data: Any = manager.data or {}
+        data: Any
+        data = manager.data or {}
         result: Dict[str, Any] = {
             "applied": list(where),
             "helpers_created": [h for h in helpers if h["created"]],
@@ -1184,7 +1187,8 @@ async def async_handle_energy_setup(hass: HomeAssistant, call: Any) -> Dict[str,
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="set_option_no_entry")
     wanted = data.get("entry_id")
-    entry: Any = entries[0]
+    entry: Any
+    entry = entries[0]
     if wanted:
         entry = next((e for e in entries if e.entry_id == wanted), None)
         if entry is None:

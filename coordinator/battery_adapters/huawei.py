@@ -321,11 +321,14 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
     #: A wait last asked about longer ago than this is an older one; a
     #: refusal ends its wait, so the next window starts its own.
     EXPORT_MODE_WAIT_S: float = 300.0
-    _export_unread_since: float | None = None
-    _export_unread_asked: float | None = None
+    _export_unread_since: float | None
+    _export_unread_since = None
+    _export_unread_asked: float | None
+    _export_unread_asked = None
     #: (#1496) The put-back a previous lifetime saved, kept after it was
     #: sent: what SEM found, for a cut made before the mode reads again.
-    _export_found_recipe: Any = None
+    _export_found_recipe: Any
+    _export_found_recipe = None
     _mono = staticmethod(time.monotonic)
 
     def _export_found_known(self) -> bool:
@@ -756,7 +759,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             # (#1165 review) The sale stands: a success, so no error from an
             # earlier write is left in ``last_error`` (the base clears it on
             # every sale it sends, de-duplicated or not).
-            self._last_error: str | None = None
+            self._last_error: str | None
+            self._last_error = None
             self._last_intent = BatteryIntent.FORCE_DISCHARGE
             self._sale_sent = True   # (#1178) the sale runs this cycle
             return

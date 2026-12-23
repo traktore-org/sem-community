@@ -580,7 +580,8 @@ def presence_of(coordinator: Any) -> dict[Module, Presence]:
     when there is neither: no coordinator, a failed verdict, or a test
     double."""
     for attr in ("setup_presence", "boot_presence"):
-        presence: Any = getattr(coordinator, attr, None)
+        presence: Any
+        presence = getattr(coordinator, attr, None)
         if _verdict(presence):
             return {**all_unknown(), **presence}
     return all_unknown()

@@ -209,10 +209,12 @@ class SEMStorage:
         self._entry_id = entry_id
 
         # Storage stores
-        self._energy_store: Store[dict[str, Any]] = Store(
+        self._energy_store: Store[dict[str, Any]]
+        self._energy_store = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_energy"
         )
-        self._daily_store: Store[dict[str, Any]] = Store(
+        self._daily_store: Store[dict[str, Any]]
+        self._daily_store = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_daily"
         )
 
@@ -934,7 +936,8 @@ class SEMStorage:
         record = self._energy_data.get("unit_ids_used")
         if not isinstance(record, dict):
             record = {}
-        before: Any = record.get(kind) if isinstance(record.get(kind), list) else []
+        before: Any
+        before = record.get(kind) if isinstance(record.get(kind), list) else []
         merged = sorted({str(i) for i in before if i} | {str(i) for i in ids or () if i})
         if merged == before:
             return False

@@ -535,7 +535,8 @@ class ForecastReader:
         coordinator re-applies the choice each cycle through here, and a
         real change drops the cached source so the next read re-detects.
         """
-        norm: str | None = (name or "").strip().lower()
+        norm: str | None
+        norm = (name or "").strip().lower()
         norm = norm if norm in FORECAST_SOURCES else None
         self._requested_raw = (name or "").strip().lower()
         if norm == self._preferred_source:

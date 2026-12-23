@@ -110,7 +110,8 @@ def _day_detail(res: Any) -> Dict[str, Any]:
         return {}
     a, s = res.actual, res.simulated
     rec_end = getattr(res, "recorded_end_kwh", None)
-    out: dict[str, Any] = {}
+    out: dict[str, Any]
+    out = {}
     for key in ("grid_import", "grid_export", "battery_charge",
                 "battery_discharge"):
         out[f"actual_{key}_kwh"] = _r(a.get(key, 0.0), 1)
@@ -166,7 +167,8 @@ def energy_totals(results: Iterable[Any], sim_cap: float,
     (#1216) Self-consumption takes only solar's export away from solar: a
     pack's sale is not solar sent out. A day with no recorded split of who
     exported counts all its export as solar's, as before."""
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]]
+    out = {}
     for side, cap in (("actual", real_cap), ("simulated", sim_cap)):
         imp = exp = sale = solar = charge = dis = cost = 0.0
         for r in results:
@@ -451,7 +453,8 @@ class SimulationJob:
     async def _walk(self, run_id: str, dates: List[str],
                     tags: Dict[str, List[str]], params: SimParams) -> None:
         from homeassistant.util import dt as dt_util
-        run: Any = self._run
+        run: Any
+        run = self._run
         progress = self.progress
         cfg = self.install_config
         tz = dt_util.get_default_time_zone()

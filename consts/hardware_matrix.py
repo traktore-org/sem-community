@@ -88,7 +88,8 @@ def charger_watchdog_refresh_map() -> dict[str, Any]:
         if r.get("domain_token") and r.get("watchdog_refresh_s")
     }
 
-INVERTERS: list[dict[str, Any]] = [
+INVERTERS: list[dict[str, Any]]
+INVERTERS = [
     {"brand": "Huawei Solar", "domains": ['huawei_solar'],
      "integration": "huawei_solar", "pattern": "A",
      "discharge_control": True, "status": "tested-live",
@@ -224,7 +225,8 @@ INVERTERS: list[dict[str, Any]] = [
                  "hold the battery through the mode select (2.3)"},
 ]
 
-CHARGERS: list[dict[str, Any]] = [
+CHARGERS: list[dict[str, Any]]
+CHARGERS = [
     {"brand": "KEBA P30/P40", "control": "service: keba.set_current",
      # Operational quirk (#855 stage 4): the P30's device-side failsafe can
      # trip under the generic 60 s write heartbeat — PROD showed it reverting
@@ -338,7 +340,8 @@ CHARGERS: list[dict[str, Any]] = [
 # SOC/range entity is what SEM charges TOWARDS (target SOC, reachability,
 # night deadline). A vehicle row says: this car's HA integration has been
 # wired into SEM as that source on a real install.
-VEHICLES: list[dict[str, Any]] = [
+VEHICLES: list[dict[str, Any]]
+VEHICLES = [
     {"brand": "Renault Zoe", "domains": ['renault'],
      "soc_source": "Renault (native HA integration)",
      "status": "tested-live",
@@ -375,7 +378,8 @@ VEHICLES: list[dict[str, Any]] = [
 # Everything else SEM reads or switches: heat pumps and hot water (the
 # SG-Ready / comfort path), metered loads, and the meter that supplies the
 # grid signal when it does not come from the inverter.
-OTHER_DEVICES: list[dict[str, Any]] = [
+OTHER_DEVICES: list[dict[str, Any]]
+OTHER_DEVICES = [
     {"brand": "NIBE heat pump", "domains": ['nibe_heatpump'],
      "role": "heat pump (SG-Ready)",
      "integration": "nibe_heatpump + SG relays", "status": "tested-live",
@@ -451,7 +455,8 @@ OTHER_DEVICES: list[dict[str, Any]] = [
                  "not; partly works"},
 ]
 
-TABLES: dict[str, list[dict[str, Any]]] = {
+TABLES: dict[str, list[dict[str, Any]]]
+TABLES = {
     "INVERTERS": INVERTERS,
     "CHARGERS": CHARGERS,
     "VEHICLES": VEHICLES,

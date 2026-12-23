@@ -122,7 +122,8 @@ def roles_of(card: dict[str, Any]) -> Dict[str, Any]:
 
 def device_of_card(card: dict[str, Any], device_of: DeviceOf) -> Optional[str]:
     """The device most of a card's role entities sit on; None if none do."""
-    votes: Counter[Any] = Counter()
+    votes: Counter[Any]
+    votes = Counter()
     for key in CHARGER_ENTITY_KEYS:
         eid = card.get(key)
         if eid:
@@ -1003,7 +1004,8 @@ def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[di
     stored = options.get(REFS_KEY)
     # (#1214) a device a saved charger's entities sit on may give the
     # crawler no answer (a user's own integration); it can be seen whole too
-    named: set[Any] = set()
+    named: set[Any]
+    named = set()
     for c in [*(stored or ()), *(options.get(LEGACY_KEY) or ())]:
         if not isinstance(c, dict):
             continue

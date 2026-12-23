@@ -854,9 +854,11 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialize the config flow."""
         self._data: dict[str, Any] = {}
-        self._errors: dict[str, Any] = {}
+        self._errors: dict[str, Any]
+        self._errors = {}
         self._energy_dashboard_config: EnergyDashboardConfig | None = None
-        self._detector: EVChargerDetector | None = None
+        self._detector: EVChargerDetector | None
+        self._detector = None
 
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
@@ -1136,7 +1138,8 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def _found_sources(self) -> dict[str, str | None]:
         """The sensor each picker starts from: what SEM reads today."""
-        cfg: Any = self._energy_dashboard_config
+        cfg: Any
+        cfg = self._energy_dashboard_config
         return {
             "solar_production_sensor": (cfg.solar_power
                                         if self._one_solar() else None),
@@ -1154,14 +1157,16 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return len(cast(Any, self._energy_dashboard_config).solar_power_list or []) <= 1
 
     def _one_combined_battery(self) -> bool:
-        cfg: Any = self._energy_dashboard_config
+        cfg: Any
+        cfg = self._energy_dashboard_config
         return (len(battery_units(cfg)) <= 1
                 and not cfg.battery_power_pairs)
 
     def _own_sensors_section(self, grid: bool = True) -> dict[str, Any]:
         """The pickers, closed: most people never open them."""
         found = self._found_sources()
-        hass: Any = getattr(self, "hass", None)
+        hass: Any
+        hass = getattr(self, "hass", None)
         # The picker rejects a value outside its list, and the form sends the
         # prefill back: a found sensor the picker cannot offer would block a
         # section the user never opened.
@@ -2060,7 +2065,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         # draft: later pages read the draft for their defaults, and a saved
         # ``None`` there is a default voluptuous rejects (#73).
         page_keys = {str(k) for k in self._ev_charger_schema(saved).schema}
-        options: Mapping[str, Any] = self.config_entry.options or cast("dict[str, Any]", {})
+        options: Mapping[str, Any]
+        options = self.config_entry.options or cast("dict[str, Any]", {})
         self._unshown = {k: options[k] for k in page_keys if k in options}
         self._data["ev_chargers"] = _draft_list(self, "ev_chargers")
         return await self.async_step_ev_charger_menu()
@@ -2168,7 +2174,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     def _ev_charger_schema(self, current_config: dict[str, Any]) -> vol.Schema:
         """The primary charger page — one builder, so ``async_step_init``
         can name the keys this page owns without a second list (#990)."""
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
 
         def _opt(key: str) -> Any | None:
             v = current_config.get(key)
@@ -2386,6 +2393,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
         # Auto-discover additional chargers
         from .hardware_detection import discover_all_ev_chargers_from_registry
+        all_discovered: list[Any]
         all_discovered = discover_all_ev_chargers_from_registry(self.hass)
         # Offer only a box the user does NOT already have — see
         # ``_charger_already_installed`` for why the fingerprint is the
@@ -2394,7 +2402,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         new_discoveries = [
             c for c in all_discovered if not _charger_already_installed(c, installed)
         ]
-        suggestions: dict[str, Any] = new_discoveries[0] if new_discoveries else {}
+        suggestions: dict[str, Any]
+        suggestions = new_discoveries[0] if new_discoveries else cast("dict[str, Any]", {})
         self._add_discovered = dict(suggestions)
         # (#804 B4c) detection may carry a threshold-model phase-switch
         # SUGGESTION (Zaptec: the installation's 3→1 current). Feed the
@@ -2964,7 +2973,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
 
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
         return self.async_show_form(
             step_id="settings",
             data_schema=vol.Schema({
@@ -3121,7 +3131,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             # (#1204) The lists and the battery order they are in, read once
             # together.
             self._battery_lists_read = True
-            saved: Any = self.config_entry.options or cast("dict[str, Any]", {})
+            saved: Any
+            saved = self.config_entry.options or cast("dict[str, Any]", {})
             self._battery_read_units = saved.get(BATTERY_SLOT_UNITS_KEY)
             for key in (list_key, end_key):
                 if key not in self._data and isinstance(saved.get(key), list):
@@ -3205,7 +3216,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return await self.async_step_settings_phase_guard_topology()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
 
         return self.async_show_form(
             step_id="settings_ev",
@@ -3582,7 +3594,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 left.setdefault(key, None)
         current_config = {**self.config_entry.data, **self.config_entry.options,
                           **left}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
         currency = self.hass.config.currency or "EUR"
 
         return self.async_show_form(
@@ -3835,7 +3848,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_heat_pump()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
 
         data_defaults = {
             "load_management_enabled": _c("load_management_enabled", DEFAULT_LOAD_MANAGEMENT_ENABLED),
@@ -4002,7 +4016,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_heat_pump_menu()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
 
         def _opt(key: str) -> Any | None:
             v = current_config.get(key)
@@ -4366,7 +4381,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return await self.async_step_pv_naming()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
 
         return self.async_show_form(
             step_id="battery_scheduler",
@@ -4605,7 +4621,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_pv_naming()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
         _platform = _c("battery_charge_platform", "generic")
 
         # Re-populate the six program slots from what was actually persisted.
@@ -4923,7 +4940,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         {**carried, **unshown, **self._data}))
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any]
+        _c = lambda key, fb: self._cfg(current_config, key, fb)
 
         suggestions = {
             "enable_charger_notifications": _c("enable_charger_notifications", True),

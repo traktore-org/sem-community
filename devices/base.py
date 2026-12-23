@@ -344,7 +344,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # TOTAL_INCREASING energy counter; live power is derived from it. A
         # power sensor always wins; the deriver is the fallback. Lazily created.
         self.energy_entity_id = energy_entity_id
-        self._energy_deriver: EnergyRateDeriver | None = None
+        self._energy_deriver: EnergyRateDeriver | None
+        self._energy_deriver = None
         self._status = DeviceStatus()
         self._enabled = True
         self._managed_externally = False
@@ -496,7 +497,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # Appliance dependencies (#122): device only activates when dependencies are met
         self.depends_on: List[str] = []  # device_ids that must be active
         self.dependency_mode: str = "must_active"  # must_active | must_inactive
-        self._controller: Any = None  # set by SurplusController after registration
+        self._controller: Any
+        self._controller = None  # set by SurplusController after registration
 
         # (arc) Ownership + observed-state reconciliation. `_sem_owned` is True
         # while SEM is the reason the load is on (it called activate()). The
@@ -1552,7 +1554,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     def to_dict(self) -> Dict[str, Any]:
         """Serialize device info for sensors/diagnostics."""
         obs = self.observed_on()
-        d: Dict[str, Any] = {
+        d: Dict[str, Any]
+        d = {
             "device_id": self.device_id,
             "name": self.name,
             "type": self.device_type.value,
@@ -1852,8 +1855,10 @@ class ComfortBandMixin(_TypedDevice):
     def _ensure_comfort_buffers(self) -> None:
         if getattr(self, "_comfort_on_samples", None) is None:
             from collections import deque
-            self._comfort_on_samples: deque[Any] = deque(maxlen=720)
-            self._comfort_off_samples: deque[Any] = deque(maxlen=720)
+            self._comfort_on_samples: deque[Any]
+            self._comfort_on_samples = deque(maxlen=720)
+            self._comfort_off_samples: deque[Any]
+            self._comfort_off_samples = deque(maxlen=720)
 
     def record_comfort_sample(self, now: datetime) -> None:
         """Feed the drift learners from the reading SEM already takes.
@@ -1887,7 +1892,8 @@ class ComfortBandMixin(_TypedDevice):
         self._drift_seen_hour = hour
         rows = list(getattr(self, "_drift_rows", None) or [])
         last = rows[-1][0] if rows else hour - ds.KEEP_HOURS
-        by_hour: dict[int, Any] = {}
+        by_hour: dict[int, Any]
+        by_hour = {}
         for key, buf in (("on", getattr(self, "_comfort_on_samples", None)),
                          ("off", getattr(self, "_comfort_off_samples", None))):
             for ts, temp in (buf or ()):
@@ -2727,7 +2733,8 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         state = self.hass.states.get(self.entity_id)
         if state is None:
             return None
-        attrs: dict[str, Any] = state.attributes or {}
+        attrs: dict[str, Any]
+        attrs = state.attributes or cast("dict[str, Any]", {})
         raw = attrs.get("temperature")
         if raw is None:
             raw = attrs.get("target_temp_high"
@@ -3543,7 +3550,8 @@ class CurrentControlDevice(ControllableDevice):
         if amps is None or len(self.phase_fields) != 3:
             return None
         domain, service = str(self.phase_service).split(".", 1)
-        data: dict[str, Any] = dict(zip(self.phase_fields, amps, strict=True))
+        data: dict[str, Any]
+        data = dict(zip(self.phase_fields, amps, strict=True))
         if self.service_device_id:
             data["device_id"] = self.service_device_id
         return domain, service, data

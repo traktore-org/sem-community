@@ -1249,7 +1249,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         left it out for 24 h. Now it is the select's rule (``_cloud_no``):
         no give-up, no 24 h refusal; every pack on the entity waits 60 s,
         doubling to 15 min, then the write goes out again."""
-        wait: Any = self._start_wait(entity)
+        wait: Any
+        wait = self._start_wait(entity)
         wait.late_by = None
         wait.failed(time.monotonic())
         wait.why = f"start failed: {why} — SEM tries again"
@@ -1468,7 +1469,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         record, target or permit of its own (review 2: a permit put back
         here stayed off under the charge that landed). The stop and the
         unload look at all of it (``owes_stop``)."""
-        wait: Any = self._start_wait(entity)
+        wait: Any
+        wait = self._start_wait(entity)
         wait.late_by = wait.taken_at = None
         wait.failed(time.monotonic())
         wait.why = f"start failed: {why} — SEM tries again"
@@ -1631,7 +1633,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             await self._release_target()
             await self._put_permit_back()              # (#1377) best effort
             await self._note_failed_start()
-            wait: Any = self._start_wait(entity)
+            wait: Any
+            wait = self._start_wait(entity)
             wait.late_by = None
             wait.failed(time.monotonic())
             wait.why = f"start failed: {_said(exc)} — SEM tries again"
@@ -1775,7 +1778,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             await self.charge_record.stopped(entity)
             # (#1516) now that the writes wait for their answer, a cloud's
             # "no" lands here: the next try waits, as a start's does
-            wait: Any = self._start_wait(entity)
+            wait: Any
+            wait = self._start_wait(entity)
             wait.late_by = None
             wait.failed(time.monotonic())
             wait.why = f"start failed: {_said(exc)} — SEM tries again"
@@ -1810,7 +1814,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         if write_out(self.hass, permit):
             return None                     # (#1516) its answer first
         state = self._permit_state(permit)
-        wait: Any = self.charge_record.start_waits.get(permit)
+        wait: Any
+        wait = self.charge_record.start_waits.get(permit)
         wait = wait if isinstance(wait, PutBackWait) else None
         if self._permit_late:
             # (#1516) this pack's "on" had no answer in time; it has now
@@ -2016,7 +2021,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 # (review 2) taken in time: an older late "on" says nothing
                 # now, for this pack or (``late_by``) another
                 self._permit_late = False
-                wait: Any = self.charge_record.start_waits.get(entity)
+                wait: Any
+                wait = self.charge_record.start_waits.get(entity)
                 if getattr(wait, "late_by", None) == self._battery():
                     wait.late_by = None
             await self.charge_record.forget_put_back(entity)

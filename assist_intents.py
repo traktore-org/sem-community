@@ -139,7 +139,8 @@ def _minutes_until_departure(coordinator: SEMCoordinator, charger_id: str) -> in
     try:
         from homeassistant.util import dt as dt_util
         from .coordinator.departure import departure_for
-        charger_cfg: dict[str, Any] = next(
+        charger_cfg: dict[str, Any]
+        charger_cfg = next(
             (c for c in (coordinator.config.get("ev_chargers") or [])
              if str(c.get("id")) == charger_id), {})
         now = dt_util.now()
@@ -712,7 +713,8 @@ class SolarSavingsIntent(intent.IntentHandler):
         sun_key, batt_key = _SAVINGS[period]
         values, unit = cast("tuple[list[float | None], str]", ([], ""))
         for key in (sun_key, batt_key):
-            state: Any = hass.states.get(f"sensor.sem_{key}")
+            state: Any
+            state = hass.states.get(f"sensor.sem_{key}")
             try:
                 values.append(finite_float(state.state))
                 unit = unit or str(state.attributes.get("unit_of_measurement") or "")

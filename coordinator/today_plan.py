@@ -131,7 +131,8 @@ def _consecutive_blocks(
     slot = _slot_duration(points)
     cur_start = None
     cur_prices: List[float] = []
-    last_t: Any = None
+    last_t: Any
+    last_t = None
     for p in points:
         if p.get("level") in levels:
             if cur_start is None:
@@ -364,7 +365,8 @@ def compose_today_plan(
         # (#742) When the joint plan covers this charger, its BLOCKS are the
         # rows — the live 08.08 regression was this strip painting the
         # reactive prediction while the Energy Plan card said WAITS·00:00.
-        parsed_blocks: list[Any] = []
+        parsed_blocks: list[Any]
+        parsed_blocks = []
         late_blocks = set()
         for b in (ev_plan_blocks or []):
             try:

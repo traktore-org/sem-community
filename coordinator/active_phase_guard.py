@@ -294,7 +294,8 @@ class ActivePhaseGuard:
         if required_phases is None or phases > len(required_phases):
             return self._disable_decision(decision, "phase_count_mismatch")
         if decision.intent is ChargerIntent.CHARGE_MAX:
-            desired_a: float = maximum_a
+            desired_a: float
+            desired_a = maximum_a
         else:
             try:
                 desired_a = float(decision.commanded_amps)

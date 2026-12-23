@@ -346,7 +346,8 @@ class LoadManagementCoordinator:
         """Initialize load management coordinator."""
         self.hass = hass
         self.config_entry = config_entry
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{STORAGE_KEY}")
+        self._store: Store[dict[str, Any]]
+        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{STORAGE_KEY}")
 
         # Load management settings — read the MERGED entry view (#692), the
         # same one the coordinator gets (__init__.py builds
@@ -404,8 +405,10 @@ class LoadManagementCoordinator:
         self._recover_noted: set[str] = set()  # observer: a held restore, said once
         # (#1419) shed rows that left the roster: put back from the ledger
         self._recover_due: set[str] = set()
-        self._init_task: Task[None] | None = None
-        self._unsub_stop: Callable[[], None] | None = None
+        self._init_task: Task[None] | None
+        self._init_task = None
+        self._unsub_stop: Callable[[], None] | None
+        self._unsub_stop = None
 
         # State tracking
         self._state = LoadManagementState.NORMAL
@@ -427,7 +430,8 @@ class LoadManagementCoordinator:
         self._monthly_peak_start: datetime = month_start(dt_util.now())
 
         # Callbacks for main coordinator
-        self._update_callbacks: list[Any] = []
+        self._update_callbacks: list[Any]
+        self._update_callbacks = []
 
         # When True, skip _discover_devices() — UnifiedDeviceRegistry owns device list
         self._unified_registry_active = False
@@ -2059,7 +2063,8 @@ class LoadManagementCoordinator:
     async def _recover_one(self, device_id: str, *, needs_device: bool) -> str:
         """One record: put the load back if it still shows the shed value.
         Returns "restored", "dropped", "wait" or "held". One write at most."""
-        rec: Any = self._ledger.records.get(device_id)
+        rec: Any
+        rec = self._ledger.records.get(device_id)
         if rec is None:
             return "dropped"
         if device_id in self._shedding_now or (

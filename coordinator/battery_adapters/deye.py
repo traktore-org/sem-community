@@ -339,7 +339,8 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         1-indexed). A slot is only complete when all three keys are present.
         Missing/partial slots come back as ``None`` entries.
         """
-        slots: list[Any] = []
+        slots: list[Any]
+        slots = []
         groups = self._config.get("deye_program_groups")
         if isinstance(groups, list) and groups:
             for g in groups:
@@ -444,7 +445,8 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return False
         err = self._validate_system_work_mode()
         if err:
-            self._last_error: str | None = err
+            self._last_error: str | None
+            self._last_error = err
             return False
         state = self._get_state(self._system_work_mode_entity)
         current = getattr(state, "state", None)
@@ -489,7 +491,8 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             # leave the inverter at zero export for good
             raise NotImplementedError(
                 f"{ent} is unreadable — nothing to restore to")
-        self._export_mode_prior: str | None = str(current)
+        self._export_mode_prior: str | None
+        self._export_mode_prior = str(current)
         # (#1496) SEM's from the moment it is sent: a write that was refused
         # or did not read back may still land, so its put-back must go out
         # when the price comes back (the release writes only when the select
@@ -543,7 +546,8 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
                     current and current in self._system_work_mode_options.values()):
                 return {"service": None, "data": None,
                         "why": f"{ent} is unreadable — nothing to restore to"}
-            option: str | None = target
+            option: str | None
+            option = target
         else:
             # the prior the real release restores — captured, else what the
             # select reads now (an observer rig has never cut)
@@ -1024,9 +1028,11 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         charging: list[str] = []
         for slot in slots:
             assert slot is not None
-            time_state: Any = self._get_state(slot["time"])
+            time_state: Any
+            time_state = self._get_state(slot["time"])
             soc_state = self._get_state(slot["soc"])
-            charge_state: Any = self._get_state(slot["charge"])
+            charge_state: Any
+            charge_state = self._get_state(slot["charge"])
             if not all(
                 self._state_is_usable(state)
                 for state in (time_state, soc_state, charge_state)
@@ -1102,7 +1108,8 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         domain = entity_id.split(".", 1)[0]
         if kind == "switch":
             service = "turn_on" if bool(value) else "turn_off"
-            data: dict[str, Any] = {"entity_id": entity_id}
+            data: dict[str, Any]
+            data = {"entity_id": entity_id}
         elif kind == "select":
             service = "select_option"
             data = {"entity_id": entity_id, "option": value}

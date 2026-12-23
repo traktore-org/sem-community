@@ -97,17 +97,21 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._strategy_off = config.get("battery_strategy_off_value", "idle")
         #: the strategy the select was last SEEN at (#978) — never what SEM
         #: last sent. A flip is cached only once the entity reads it.
-        self._last_strategy: str | None = None
+        self._last_strategy: str | None
+        self._last_strategy = None
         #: value → monotonic of the last SEND the select has not been seen to
         #: take. Per value, so an interleaved NORMAL (the select already reads
         #: ``nom``) cannot erase the evidence that ``api`` never landed — the
         #: reviewer's repro: a flap every cycle re-sent ``api`` forever and
         #: counted nothing (#978 challenge record).
-        self._strategy_sent: dict[str, Any] = {}
+        self._strategy_sent: dict[str, Any]
+        self._strategy_sent = {}
         #: (value, seen) of the last miss said aloud — say each once
-        self._strategy_miss_said: tuple[str, str] | None = None
+        self._strategy_miss_said: tuple[str, str] | None
+        self._strategy_miss_said = None
         #: a miss / a landing not yet turned into a #915 verdict
-        self._strategy_verdict: bool | None = None
+        self._strategy_verdict: bool | None
+        self._strategy_verdict = None
         #: (wanted, seen) of the miss in ``_strategy_verdict`` — (#1124) the
         #: limit's own verdict can re-point the ledger before it is reported
         self._strategy_miss = ("", "")
@@ -137,7 +141,8 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         # Lazy import for delegate
         try:
             from .force_charge import GenericChargeAdapter
-            self._charge_adapter: GenericChargeAdapter | None = GenericChargeAdapter(hass, config)
+            self._charge_adapter: GenericChargeAdapter | None
+            self._charge_adapter = GenericChargeAdapter(hass, config)
         except Exception:  # noqa: BLE001
             self._charge_adapter = None
         # (#1362) a battery held through a select (no discharge-limit number)
@@ -241,7 +246,8 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self.last_unverified_entity = self._strategy_entity
         self.last_unverified_wanted = value
         self.last_unverified_seen = seen
-        self._last_error: str | None = (
+        self._last_error: str | None
+        self._last_error = (
             f"power strategy not taken by {self._strategy_entity}: "
             f"wanted {value}, reads {seen}")
         self._strategy_verdict = False
@@ -491,7 +497,8 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if getattr(self, "_export_prior", None) is None:
             st = self._hass.states.get(ent)
             try:
-                self._export_prior: float | None = float(getattr(st, "state", None))  # type: ignore[arg-type]  # a None raises and is caught below
+                self._export_prior: float | None
+                self._export_prior = float(getattr(st, "state", None))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 raise NotImplementedError(
                     f"{ent} is unreadable — nothing to restore to") from None

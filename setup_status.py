@@ -129,8 +129,10 @@ def grid_charge_part(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — a half-started SEM has none yet
         units = []
     reg = er.async_get(hass)
-    devices: set[Any] = {getattr(reg.async_get(u), "device_id", None) for u in units} - {None}
-    found: list[Any] = []
+    devices: set[Any]
+    devices = {getattr(reg.async_get(u), "device_id", None) for u in units} - {None}
+    found: list[Any]
+    found = []
     for dev in devices:
         for e in er.async_entries_for_device(reg, dev):
             if e.domain not in ("select", "input_select") or len(found) >= _MAX_SELECTS:

@@ -425,7 +425,8 @@ def realign_battery_slots(saved: Any, units: Any,
     if record == units:
         return None
     if record is None:
-        old_slot_of: list[int | None] = list(range(len(units)))
+        old_slot_of: list[int | None]
+        old_slot_of = list(range(len(units)))
     else:
         old_slot_of = _old_slot_of(record, units)
     changes: dict[str, Any] = {BATTERY_SLOT_UNITS_KEY: list(units)}

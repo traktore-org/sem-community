@@ -269,7 +269,8 @@ def _switch_setting(host: Any, entity: Any, value_1p: str | None, value_3p: str 
         except (TypeError, ValueError):
             return str(a).strip().lower() == str(b).strip().lower()
 
-    values: list[Any] = []
+    values: list[Any]
+    values = []
     for value in (value_1p, value_3p):
         if value in (None, ""):
             values.append(None)
@@ -485,7 +486,8 @@ def _charger_meter_entity(host: Any, key: str, dev: Any = None) -> Optional[str]
     cfg = getattr(host, "config", None) or {}
     chargers = cfg.get("ev_chargers") or []
     cid = _session_charger_id(host, dev)
-    per: dict[str, Any] = next((c for c in chargers if c.get("id") == cid), {}) or {}
+    per: dict[str, Any]
+    per = next((c for c in chargers if c.get("id") == cid), {}) or {}
     is_primary = not chargers or (chargers[0].get("id") == cid)
     return per.get(key) or (cfg.get(key) if is_primary else None)
 
@@ -996,7 +998,8 @@ class EVControlMixin(_TypedHost):
         # of the departure and a day and a half: the hold-through-dear-hours
         # rule reads each part, not the hour's start. Only that rule reads
         # them, and only in a cheap-hours mode.
-        _level_edges: Sequence[Any] = ()
+        _level_edges: Sequence[Any]
+        _level_edges = ()
         if tariff_optimized:
             from .day_ledger import tariff_edges
             _horizon = now + timedelta(hours=36)
@@ -1467,7 +1470,8 @@ class EVControlMixin(_TypedHost):
         first few attempts and a re-plug starts fresh. Charger-agnostic; does
         not depend on SOC estimation.
         """
-        ev: Any = self._ev_device
+        ev: Any
+        ev = self._ev_device
         if not ev._session_active:
             return False
         # v1.6.8: per-charger power (not fleet sum). See ``docs/MULTI_CHARGER.md``.
@@ -1480,12 +1484,14 @@ class EVControlMixin(_TypedHost):
             if getattr(self, "_ev_charge_refused", False):
                 return False
             if self._ev_stalled_since is None:
-                self._ev_stalled_since: float | None = dt_util.now().timestamp()
+                self._ev_stalled_since: float | None
+                self._ev_stalled_since = dt_util.now().timestamp()
                 return False
             if dt_util.now().timestamp() - self._ev_stalled_since > 30:
                 self._ev_stalled_since = None
                 max_attempts = int(self.config.get("ev_max_reenable_attempts", 3))
-                self._ev_reenable_attempts: int = getattr(self, "_ev_reenable_attempts", 0) + 1
+                self._ev_reenable_attempts: int
+                self._ev_reenable_attempts = getattr(self, "_ev_reenable_attempts", 0) + 1
                 if self._ev_reenable_attempts > max_attempts:
                     # (#983) Car keeps declining. Why is the car's to say —
                     # report the offer and the draw. Stop re-enabling.
@@ -1649,7 +1655,8 @@ class EVControlMixin(_TypedHost):
         switch turns into runs behind the same observer seam as every
         actuation: observer mode logs the WOULD and touches nothing.
         """
-        entity: Any = charger_cfg.get("ev_phase_switch_entity")
+        entity: Any
+        entity = charger_cfg.get("ev_phase_switch_entity")
         # (#1015) No entity to name, but the charger takes one current per
         # phase through a service: the same verb, written by the device.
         # Asked only once the switch below is on — off means untouched.
@@ -1726,10 +1733,14 @@ class EVControlMixin(_TypedHost):
         _capable[cid] = bool(ready)
 
         if getattr(self, "_phase_sequencers", None) is None:
-            self._phase_sequencers: dict[str, Any] = {}
-            self._phase_planners: dict[str, Any] = {}
-            self._phase_believed: dict[str, Any] = {}
-            self._phase_conn_memo: dict[str, Any] = {}
+            self._phase_sequencers: dict[str, Any]
+            self._phase_sequencers = {}
+            self._phase_planners: dict[str, Any]
+            self._phase_planners = {}
+            self._phase_believed: dict[str, Any]
+            self._phase_believed = {}
+            self._phase_conn_memo: dict[str, Any]
+            self._phase_conn_memo = {}
             self._phase_switch_states = {}
         set_by_sem = _phase_state(self, "_phase_set_by_sem")
         grid_phases = _phase_state(self, "_phase_grid_phases")
@@ -1767,7 +1778,8 @@ class EVControlMixin(_TypedHost):
         # floor turned the flag off on the dark 0 W); a live power reading
         # keeps deciding as before. ``at_rest`` is a reading that says
         # nothing flows; a draw seen wins over ``blind``.
-        draws: bool | None = False
+        draws: bool | None
+        draws = False
         if adapter is not None:
             from .charger_reconciler import charger_draws
             draws = charger_draws(
@@ -1852,7 +1864,8 @@ class EVControlMixin(_TypedHost):
                 set_by_sem[cid] = r.believed_phases
                 belief_read.pop(cid, None)
                 if getattr(self, "_phase_contradictions", None) is None:
-                    self._phase_contradictions: dict[str, Any] = {}
+                    self._phase_contradictions: dict[str, Any]
+                    self._phase_contradictions = {}
                 held = self._phase_contradictions.setdefault(
                     cid, {"target": None, "count": 0, "last_asserted": None})
                 held["last_asserted"] = r.believed_phases
@@ -2076,7 +2089,8 @@ class EVControlMixin(_TypedHost):
             set_by_sem.pop(cid, None)
             own_one_phase = False
         if mode_val in ("1", "3"):
-            desired: int | None = int(mode_val)
+            desired: int | None
+            desired = int(mode_val)
             if contra["target"] != desired:
                 contra["target"], contra["count"] = desired, 0
             if contra["count"] >= PHASE_NOT_TAKING_AFTER:
@@ -2275,7 +2289,8 @@ class EVControlMixin(_TypedHost):
                 cid, "switching" if sent else "WOULD switch (withheld)",
                 r.issue_switch, device.phase_service)
         elif r.issue_switch is not None:
-            value: Any = v1 if r.issue_switch == 1 else v3
+            value: Any
+            value = v1 if r.issue_switch == 1 else v3
             cmd = phase_switch_command(entity, value, self.hass)
             if cmd is not None:
                 domain, service, data = cmd
@@ -2555,8 +2570,10 @@ class EVControlMixin(_TypedHost):
         from .ev_availability import confirm_connection
 
         if not hasattr(self, "_ev_conn_confirmed"):
-            self._ev_conn_confirmed: dict[str, Any] = {}
-            self._ev_conn_streak: dict[str, Any] = {}
+            self._ev_conn_confirmed: dict[str, Any]
+            self._ev_conn_confirmed = {}
+            self._ev_conn_streak: dict[str, Any]
+            self._ev_conn_streak = {}
         import time as _time
         _boot = getattr(self, "_boot_monotonic", None)
         in_warmup = (_boot is not None and _time.monotonic() - _boot < 120.0)

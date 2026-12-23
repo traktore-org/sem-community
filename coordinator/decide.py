@@ -1458,7 +1458,8 @@ def _thin_sun_top_up(view: "ChargerView",
     if _allowed is not None:
         room_w = max(0.0, float(_allowed) - float(f.grid_import_w or 0.0)
                      - float(getattr(f, "peak_committed_w", 0.0) or 0.0))
-    t: Any = getattr(view, "thin_sun", None)
+    t: Any
+    t = getattr(view, "thin_sun", None)
     # Drawing now, in a session THIS rule started (the coordinator times
     # it): the "keep running" thresholds and the minimum block apply.
     drawing = bool(view.power.charging and view.power.power_w > 100.0)

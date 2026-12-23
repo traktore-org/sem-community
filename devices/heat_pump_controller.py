@@ -741,7 +741,8 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             return ("homeassistant", "turn_on" if on else "turn_off",
                     {"entity_id": entity_id})
         on_value, off_value = self._contact_values.get(idx, (None, None))
-        value: float | str | None = on_value if on else off_value
+        value: float | str | None
+        value = on_value if on else off_value
         if value is None:
             _LOGGER.error(
                 "SG-Ready contact %d (%s) is a %s entity but its %s value is "

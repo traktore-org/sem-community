@@ -627,7 +627,8 @@ async def _dispatch_battery(
     # hold, the limit's damping, the capped charge's dwell — on its own
     # would-history, and withholds only the write. Its row is the command
     # live would send. A live cycle drops the would-history.
-    h: Any = adapter
+    h: Any
+    h = adapter
     if observer:
         h = _would_view(adapter)
         _set(adapter, "_limit_rise", None)   # (#1173) live's wait is for real cycles

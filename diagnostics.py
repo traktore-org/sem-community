@@ -449,7 +449,8 @@ async def async_get_config_entry_diagnostics(
             if isinstance(p, (list, tuple))]
         unit_counters = getattr(ed_config, "battery_unit_counters", None)
         derived_units = getattr(ed_config, "derived_units", None)
-        per_source_lists: dict[str, Any] = {
+        per_source_lists: dict[str, Any]
+        per_source_lists = {
             "solar_power_list": list(getattr(ed_config, "solar_power_list", []) or []),
             "battery_power_list": list(getattr(ed_config, "battery_power_list", []) or []),
             "battery_power_pairs": battery_pairs,

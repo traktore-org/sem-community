@@ -751,7 +751,8 @@ class ChargeStability:
         # deficit bridge below already follows: the night planner owns
         # start/stop, honour whatever it decided.
         if view.fleet.inputs_degraded and charging and not night:
-            held: float | None = self._last_amps.get(cid)
+            held: float | None
+            held = self._last_amps.get(cid)
             if held is not None:
                 held = max(min_amps, min(max_amps, int(held)))
                 # (#905) never above a limit's cap — a blind cycle may keep

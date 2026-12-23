@@ -275,11 +275,15 @@ class AnalyticsCycleMixin(_TypedHost):
             # draw of the same two minutes; none on a dark meter. A charger
             # leaves a running load above it its sun (#885).
             if not hasattr(self, "_loads_import_window"):
-                self._loads_import_window: dict[str, Any] = {}
-                self._loads_car_start: dict[str, Any] = {}
-                self._loads_car_window: dict[str, Any] = {}
+                self._loads_import_window: dict[str, Any]
+                self._loads_import_window = {}
+                self._loads_car_start: dict[str, Any]
+                self._loads_car_start = {}
+                self._loads_car_window: dict[str, Any]
+                self._loads_car_window = {}
             if not hasattr(self, "_loads_discharge_window"):
-                self._loads_discharge_window: dict[str, Any] = {}
+                self._loads_discharge_window: dict[str, Any]
+                self._loads_discharge_window = {}
             # FLEET-READ: every charger's grid draw is its own, not the loads'
             ev_live_w = float(getattr(power, "ev_power", 0.0) or 0.0)
             # a car plugged in or out, SEM's offer moving, or the car's draw
@@ -792,7 +796,8 @@ class AnalyticsCycleMixin(_TypedHost):
         # the registered controller (if any) into a sensor dataclass
         # so the Diagnose modal + future UI surfaces show concrete
         # decision branches instead of black-box state.
-        hw_controller: Any = None
+        hw_controller: Any
+        hw_controller = None
         hw_entity_cfg = self.config.get("hot_water_entity") or None
         if hasattr(self, "_surplus_controller"):
             hw_controller = self._surplus_controller._devices.get("hot_water")
@@ -963,7 +968,8 @@ class AnalyticsCycleMixin(_TypedHost):
             from . import repair_issues as _ri
             _now_mono = _ri_time.monotonic()
             if not hasattr(self, "_heat_pump_relay_unavailable_since"):
-                self._heat_pump_relay_unavailable_since: dict[str, Any] = {}
+                self._heat_pump_relay_unavailable_since: dict[str, Any]
+                self._heat_pump_relay_unavailable_since = {}
             tracked = self._heat_pump_relay_unavailable_since
             # v1.7.2-beta.5 (2026-06-08): one-time orphan sweep per
             # coordinator instance. Cleans repairs left behind from a
@@ -1070,7 +1076,8 @@ class AnalyticsCycleMixin(_TypedHost):
             from . import repair_issues as _ri
             _now_mono = _ri_time.monotonic()
             if not hasattr(self, "_hot_water_unavailable_since"):
-                self._hot_water_unavailable_since: dict[str, Any] = {}
+                self._hot_water_unavailable_since: dict[str, Any]
+                self._hot_water_unavailable_since = {}
             tracked_hw = self._hot_water_unavailable_since
             # One-time orphan sweep per coordinator instance (catches
             # stale repairs from a prior config).
@@ -1345,7 +1352,8 @@ class AnalyticsCycleMixin(_TypedHost):
             )
             cap = None
 
-        nameplate: Any = self.config.get("battery_capacity_kwh")
+        nameplate: Any
+        nameplate = self.config.get("battery_capacity_kwh")
         drift = None if cap is None else cap.drift_vs(nameplate)
 
         # (#778 phases 3-4) Assemble the budget from measured inputs. Every

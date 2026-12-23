@@ -363,7 +363,8 @@ def _valid_hhmm(value: str | None) -> bool:
     """
     if not isinstance(value, str):
         return False
-    m: Any = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
+    m: Any
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
     return bool(m) and int(m.group(1)) < 24 and int(m.group(2)) < 60
 
 # (#628) A balance term with no counter of its own may still take part in the
@@ -605,7 +606,8 @@ def _year_from_months(
     for m in range(1, month + 1):
         mine = first is None or m >= first
         if m == month and mine:
-            value: float | None = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
+            value: float | None
+            value = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
         elif mine and m in own:
             value = own[m]
         elif mine:
@@ -2305,7 +2307,8 @@ class EnergyCalculator:
         # what the raise leaves each total at, which the rebuild reads
         after = {c: max(saved[c] if _finite(saved[c]) else 0.0, totals[c])
                  for c in ENERGY_COUNTER_CATEGORIES}
-        home: Any = self._lifetime_accumulators.get("lifetime_home")
+        home: Any
+        home = self._lifetime_accumulators.get("lifetime_home")
         home = float(home) if _finite(home) else 0.0
         if any(v > _OLD_STORE_BOUND_KWH for v in (*after.values(), home)):
             return True
@@ -3042,7 +3045,8 @@ class EnergyCalculator:
                         category, m, ed_kwh, imp_rate)
                 return 0.0
 
-            target: Any = _year_from_months(
+            target: Any
+            target = _year_from_months(
                 month, first, own,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
                 _before, lambda m: 0.0)
@@ -3329,7 +3333,8 @@ class EnergyCalculator:
         result = None
         try:
             from homeassistant.components.recorder import get_instance
-            job: Any = get_instance(hass).async_add_executor_job(
+            job: Any
+            job = get_instance(hass).async_add_executor_job(
                 statistics_during_period,
                 hass, start, None, entity_ids, period, RECORDER_UNITS, types,
             )
@@ -3385,7 +3390,8 @@ class EnergyCalculator:
         """(#1187) The next sunrise or sunset, whichever comes first, as
         ``sun.sun`` says now. None when the sun entity does not say."""
         state = self._hass.states.get("sun.sun") if self._hass else None
-        attrs: Any = getattr(state, "attributes", None)
+        attrs: Any
+        attrs = getattr(state, "attributes", None)
         if not hasattr(attrs, "get"):
             return None
         found = [when for when in (_aware(attrs.get("next_rising")),
@@ -3438,7 +3444,8 @@ class EnergyCalculator:
             return True
         if getattr(entry, "platform", None) in ("integration", DOMAIN):
             return True
-        attrs: Any = getattr(state, "attributes", None)
+        attrs: Any
+        attrs = getattr(state, "attributes", None)
         return hasattr(attrs, "get") and any(
             attrs.get(key) for key in ("source", "source_entity"))
 
@@ -3565,7 +3572,8 @@ class EnergyCalculator:
         counters were read. A cycle that cannot read the discharge counters
         keeps the older outputs: a bound from further back is larger, never
         too small."""
-        span: Any = bl.get("span") if isinstance(bl.get("span"), dict) else {}
+        span: Any
+        span = bl.get("span") if isinstance(bl.get("span"), dict) else {}
         outs = outs_now
         if outs is None:
             outs = span.get("outs")
@@ -3929,7 +3937,8 @@ class EnergyCalculator:
         set with this very set, complete, all reading — only then does the
         target cover everything the row holds. Mutates ``bl`` in place.
         """
-        maps: list[Any] = [bl.get("base"), bl.get("last"), bl.get("owed", {}),
+        maps: list[Any]
+        maps = [bl.get("base"), bl.get("last"), bl.get("owed", {}),
                 bl.get("carried", {}), bl.get("drawn_at", {})]
         if (bl.get("date") != day_str
                 or not all(isinstance(m, dict) for m in maps)
@@ -3959,7 +3968,8 @@ class EnergyCalculator:
             state = self._hass.states.get(entity_id)
             if not state or state.state in ("unknown", "unavailable", None):
                 continue
-            value: Any = self._energy_state_kwh(state)  # #551 unit-aware
+            value: Any
+            value = self._energy_state_kwh(state)  # #551 unit-aware
             if value is not None and value >= 0:
                 value = self.ev_counter_judged_kwh(entity_id, value)  # (#1101)
                 # (#1049) A dip that comes back holds the last reading — on a
@@ -4100,7 +4110,8 @@ class EnergyCalculator:
         row: Any
         old_anchor: Any
         row, old_anchor = closing.get("row"), closing.get("anchor")
-        maps: list[Any] = [closing.get(k) for k in ("base", "last", "drawn_at",
+        maps: list[Any]
+        maps = [closing.get(k) for k in ("base", "last", "drawn_at",
                                          "owed", "carried")]
         if not (_finite(row) and row >= 0.0 and _finite(old_anchor)
                 and _finite(anchor)
@@ -4114,7 +4125,8 @@ class EnergyCalculator:
             return None
         shown: Dict[str, float] = {}
         for entity_id, start in base.items():
-            now: Any = last.get(entity_id, start)
+            now: Any
+            now = last.get(entity_id, start)
             value = readings.get(entity_id)
             if value is not None and value >= now:
                 # Its move since the closing day's last cycle, less what no
@@ -4229,7 +4241,8 @@ class EnergyCalculator:
         if not self._ev_counter_enabled or not self._hass:
             return
         now = now or dt_util.now()
-        unseen_h: Any = self._ev_unwatched_hours(now, interval_hours)
+        unseen_h: Any
+        unseen_h = self._ev_unwatched_hours(now, interval_hours)
         self._ev_watched_at = now
         if unseen_h is None:
             # No record of the last cycle: nothing is known about the time
@@ -4265,12 +4278,15 @@ class EnergyCalculator:
             elif charging_w > 0.0:
                 self._ev_owners_drawing.update(boxes)
             state = self._hass.states.get(entity_id)
-            value: Any = None
+            value: Any
+            value = None
             if state is not None and state.state not in (
                     "unknown", "unavailable", None):
                 value = self._energy_state_kwh(state)
-            seen: Any = self._ev_counter_seen.get(entity_id)
-            room: Any = self._ev_counter_room.get(entity_id)
+            seen: Any
+            seen = self._ev_counter_seen.get(entity_id)
+            room: Any
+            room = self._ev_counter_room.get(entity_id)
             unseen = self._ev_counter_unseen_kwh.get(entity_id, 0.0)
             # As much as every box it counts could draw at once.
             reach_kw = box_kw * len(boxes)
@@ -5713,7 +5729,8 @@ class EnergyCalculator:
             # (#1449) its grid share, cut draw and members' grid shares
             mine = own_split.get(e.device_id)
             if e.meter:   # its time on its meter, its price over the flows
-                dev: Any = self._meter_dev_flow.get(e.device_id)
+                dev: Any
+                dev = self._meter_dev_flow.get(e.device_id)
                 if dev is None:   # SEM's load id, not a registry device_id
                     dev = self._meter_dev_flow[e.device_id] = [0.0] * 3
                 own = house_rate if e.price is None else float(e.price)
@@ -5727,9 +5744,11 @@ class EnergyCalculator:
                 self._note_members(e, interval_hours,
                                    mine[2] if mine is not None else {})
             if e.meter and e.baseline is not None:
-                last: Any = self.device_meter_last.get(e.device_id)
+                last: Any
+                last = self.device_meter_last.get(e.device_id)
                 step = max(0.0, float(e.meter_kwh or 0.0))
-                start: Any = self._watched_start(last, e.baseline, dev)
+                start: Any
+                start = self._watched_start(last, e.baseline, dev)
                 if step > 0.0 and start is not None:
                     spread.append((e, start, dev[1] - float(last["since_dev_gh"]),
                                    dev[2] - float(last["since_dev"]),
@@ -6291,7 +6310,8 @@ class EnergyCalculator:
         says; the same text at both ends of a span = no sunrise inside."""
         if not self._sun_is_down():
             return None
-        attrs: Any = getattr(self._hass.states.get("sun.sun"), "attributes", None)
+        attrs: Any
+        attrs = getattr(self._hass.states.get("sun.sun"), "attributes", None)
         rise = attrs.get("next_rising") if hasattr(attrs, "get") else None
         return str(rise) if rise else None
 
@@ -6341,7 +6361,8 @@ class EnergyCalculator:
         if getattr(self._hass, "state", None) is not CoreState.running:
             return "wait"   # entities still loading (bug class 86)
         # the clock runs while HA runs: a restart starts it again
-        wait: Any = record.get("wait") if isinstance(record.get("wait"), dict) else {}
+        wait: Any
+        wait = record.get("wait") if isinstance(record.get("wait"), dict) else {}
         try:
             if wait.get("run") != self._run_token:
                 raise ValueError
@@ -6452,7 +6473,8 @@ class EnergyCalculator:
                     return f"{entity_id} counts only while Home Assistant runs"
         # a meter that started again since (first read after the outage, a
         # reset, a changed set): its step is not in its row
-        bases: Any = gap.get("base") if isinstance(gap.get("base"), dict) else {}
+        bases: Any
+        bases = gap.get("base") if isinstance(gap.get("base"), dict) else {}
         for category, entities in self._meter_counter_entities.items():
             bl = self._meter_baselines.get(category)
             base = bases.get(category)

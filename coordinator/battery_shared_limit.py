@@ -356,7 +356,8 @@ async def actuate_batteries(
         return {}
     rows = packs_judged_together(rows)
     ads = {bid: ad for bid, ad, _ in rows}
-    wishes: dict[str, Any] = {bid: wish_of(d, ad, inputs_degraded=inputs_degraded)
+    wishes: dict[str, Any]
+    wishes = {bid: wish_of(d, ad, inputs_degraded=inputs_degraded)
               for bid, ad, d in rows}
     groups = [(m, r) for m, r in shared_groups(
         (bid, limit_entity(ad), wishes[bid]) for bid, ad, _ in rows) if r]

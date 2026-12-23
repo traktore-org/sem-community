@@ -179,7 +179,8 @@ async def read_hourly_statistics(
             statistics_during_period,
         )
 
-        result: Any = await get_instance(hass).async_add_executor_job(
+        result: Any
+        result = await get_instance(hass).async_add_executor_job(
             statistics_during_period,
             hass, start, end, set(entity_ids), "hour", RECORDER_UNITS, set(types),
         )

@@ -67,7 +67,8 @@ def setpoint_is_running(hass: HomeAssistant, entity_id: str) -> Optional[bool]:
     from ..coordinator.power_control import native_power_scale
     if native_power_scale(hass, entity_id, require_explicit_unit=True) is None:
         return None
-    state: Any = hass.states.get(entity_id)
+    state: Any
+    state = hass.states.get(entity_id)
     try:
         value = finite_float(state.state)
     except (TypeError, ValueError, AttributeError):
@@ -909,7 +910,8 @@ class LoadDeviceDiscovery:
         """
         # Handle None power_entity
         if power_entity:
-            power_state: Any = self.hass.states.get(power_entity)
+            power_state: Any
+            power_state = self.hass.states.get(power_entity)
             power_available = power_state and power_state.state not in ("unknown", "unavailable")
         else:
             power_available = True  # No power sensor, assume available
@@ -918,7 +920,8 @@ class LoadDeviceDiscovery:
         if switch_entity is None:
             return power_available
 
-        switch_state: Any = self.hass.states.get(switch_entity)
+        switch_state: Any
+        switch_state = self.hass.states.get(switch_entity)
         switch_available = switch_state and switch_state.state not in ("unknown", "unavailable")
 
         # If no power entity, only check switch

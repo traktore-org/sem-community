@@ -1087,7 +1087,8 @@ class EVTaperDetector:
         # Detect sessions: power > 0.5 kW sustained > 5 minutes
         sessions = []
         in_session = False
-        session_start: Any = None
+        session_start: Any
+        session_start = None
         peak_kw = 0.0
         energy_kwh = 0.0
         prev_time = None

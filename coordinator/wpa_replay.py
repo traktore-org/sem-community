@@ -185,7 +185,8 @@ async def run_replay(hass: HomeAssistant, learner: WattsPerAmpLearner, chargers:
         cid = str(cfg.get("id") or "")
         if not cid:
             continue
-        row: dict[str, Any] = {"days": int(days), "rows": 0, "samples": 0, "accepted": 0,
+        row: dict[str, Any]
+        row = {"days": int(days), "rows": 0, "samples": 0, "accepted": 0,
                "refused": 0, "reason": None}
         report[cid] = row
         if cfg.get("ev_phase_switching_enabled"):

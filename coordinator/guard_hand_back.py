@@ -199,7 +199,8 @@ def _given_back_a(restores: Iterable[Mapping[str, Any]] | None) -> float:
 
 
 def _number_target_a(restores: Iterable[Mapping[str, Any]] | None) -> float:
-    vals: list[Any] = [_f(r.get("target")) for r in restores or ()
+    vals: list[Any]
+    vals = [_f(r.get("target")) for r in restores or ()
             if r.get("domain") in _NUMBER_DOMAINS]
     vals = [v for v in vals if v is not None]
     return max(vals) if vals else 0.0
@@ -668,7 +669,8 @@ def _drawing_phases(coord: Any, cid: str, adapter: Any, dev: Any,
 def holds(coord: Any, cid: str) -> bool:
     """Is SEM holding this charger off after its guard stop? (#1420) A
     charger the guard only lowered still charges: not held off."""
-    rec: Any = _stops(coord).get(cid)
+    rec: Any
+    rec = _stops(coord).get(cid)
     return (bool(rec) and not float(rec.get("handed_back_at") or 0.0)
             and not rec.get("lowered"))
 
@@ -754,7 +756,8 @@ async def run_step(coord: Any, *, now: float) -> bool:
             book.pop(cid, None)
             continue
         for res in [*(rec.get("restores") or ()), *(rec.get("done") or ())]:
-            ent: Any = res.get("entity_id") if isinstance(res, dict) else None
+            ent: Any
+            ent = res.get("entity_id") if isinstance(res, dict) else None
             try:
                 st = hass.states.get(ent) if (hass is not None and ent) else None
             except Exception:  # noqa: BLE001
