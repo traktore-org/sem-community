@@ -36,7 +36,10 @@ def _find_function(tree: ast.AST, name: str) -> ast.FunctionDef:
     raise AssertionError(f"Could not find function {name!r} in source")
 
 
-def _load_fn() -> ast.FunctionDef:
+def _load_fn() -> ast.Module:
+    """``_calculate_remaining_need`` and ``_soc_need``, the % branch it
+    calls (#1509): the budget's detector access moved there, so both are
+    walked — the lint must not go blind when code moves to a helper."""
     source = (
         pathlib.Path(__file__).parent.parent
         / "coordinator"
@@ -44,7 +47,18 @@ def _load_fn() -> ast.FunctionDef:
     )
     assert source.exists(), f"coordinator.py not at expected path: {source}"
     tree = ast.parse(source.read_text())
-    return _find_function(tree, "_calculate_remaining_need")
+    return ast.Module(body=[_find_function(tree, "_calculate_remaining_need"),
+                            _find_function(tree, "_soc_need")],
+                      type_ignores=[])
+
+
+def test_the_detector_is_still_reached_where_the_lint_looks():
+    """(#1509) A walk over code that no longer touches the detector passes
+    vacuously: pin that ``energy_accounted_soc`` is still called there."""
+    fn = _load_fn()
+    assert any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+               and n.func.attr == "energy_accounted_soc"
+               for n in ast.walk(fn))
 
 
 def test_calculate_remaining_need_never_reads_estimated_soc():

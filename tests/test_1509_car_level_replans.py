@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 import textwrap
 import time
 from datetime import datetime
@@ -42,6 +43,7 @@ from custom_components.solar_energy_management.coordinator import (
 from custom_components.solar_energy_management.coordinator.coordinator import (
     FORECAST_PLAN_WAIT_S,
     SEMCoordinator,
+    demand_signature_changed,
 )
 from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
     EnergyPlanAssemblyMixin,
@@ -268,6 +270,112 @@ class TestWhatTheNeedIsMadeOf:
                     and t[0] == "ev_need"]
 
 
+class TestARestart:
+    """The plan is saved with its signature and restored after a restart;
+    the detector's reading of this plug-in is not, so a car asleep after
+    the restart has no level until it wakes."""
+
+    @staticmethod
+    def _restarted(before):
+        after = _coord()
+        state = json.loads(json.dumps(before._storage.state, default=str))
+        SEMCoordinator._restore_energy_plan(after, state)
+        assert after._shadow_plan_date is not None, "the plan was restored"
+        return after
+
+    def test_a_car_asleep_after_a_restart_keeps_the_plan(self, evening):
+        """Made again, the plan would pack the battery and the loads around
+        a 79 kWh car until it wakes — all night, if it sleeps on."""
+        before = _coord()
+        _read(before, "58")
+        _tick(before)
+        assert before.built == [("initial", 1.58)]
+        after = self._restarted(before)
+        assert ev_night_targets.build_night_target_map(after, None) == {
+            "ev_charger": 79.0}, "the car's own need is the whole pack"
+        for _ in range(3):
+            _tick(after)
+        assert after.built == []
+        _read(after, "58")
+        _tick(after)
+        assert after.built == []
+
+    def test_a_plan_for_the_whole_pack_is_made_again_when_the_car_wakes(
+            self, evening):
+        before = _coord()
+        _tick(before)
+        assert before.built == [("initial", 79.0)]
+        after = self._restarted(before)
+        _tick(after)
+        assert after.built == []
+        _read(after, "58")
+        _tick(after)
+        assert after.built == [("ask changed", 1.58)]
+
+
+class TestTheNeedsOwnTest:
+    """The term's "level read" bit is the need's own whole-pack test (no
+    reading and no measured ceiling), not "the sensor reads a number"."""
+
+    def test_a_blink_after_a_taper_keeps_the_bit(self):
+        c = _coord()
+        _read(c, "58")
+        read = _need_term(c)
+        det = c._ev_taper_detectors["ev_charger"]
+        det.set_anchor("taper", None)      # the car slowed at its own limit
+        _read(c, "unavailable")
+        assert SEMCoordinator._resolve_charger_soc(
+            c, "ev_charger", c.config["ev_chargers"][0]) is None
+        assert _need_term(c) == read
+        assert ev_night_targets.build_night_target_map(c, None)[
+            "ev_charger"] < 79.0, "the need is not the whole pack"
+
+    def test_a_blink_after_a_refuted_anchor_keeps_the_bit(self):
+        c = _coord()
+        _read(c, "58")
+        read = _need_term(c)
+        c._ev_taper_detectors["ev_charger"]._soc_anchored = False   # #774
+        _read(c, "unknown")
+        assert _need_term(c) == read
+
+    def test_the_bit_follows_the_whole_pack_case(self):
+        c = _coord()
+        assert _need_term(c)[-1] is False
+        assert ev_night_targets.build_night_target_map(c, None) == {
+            "ev_charger": 79.0}
+        _read(c, "58")
+        assert _need_term(c)[-1] is True
+
+
+class TestTheCompare:
+    SOC = ("ev_need", "ev_charger", "soc", 60.0, 79.0)
+
+    def _sig(self, *need):
+        return (("conn", (("ev_charger", True),)), need)
+
+    def test_a_level_arriving_is_a_change(self):
+        assert demand_signature_changed(self._sig(*self.SOC, False),
+                                        self._sig(*self.SOC, True))
+
+    def test_a_level_going_dark_is_not(self):
+        assert not demand_signature_changed(self._sig(*self.SOC, True),
+                                            self._sig(*self.SOC, False))
+
+    def test_a_setting_change_with_the_level_going_dark_is(self):
+        moved = ("ev_need", "ev_charger", "soc", 80.0, 79.0)
+        assert demand_signature_changed(self._sig(*self.SOC, True),
+                                        self._sig(*moved, False))
+
+    def test_a_kwh_target_change_is(self):
+        assert demand_signature_changed(
+            self._sig("ev_need", "ev_charger", "kwh", 8.0),
+            self._sig("ev_need", "ev_charger", "kwh", 12.0))
+
+    def test_a_term_appearing_is(self):
+        assert demand_signature_changed(
+            (("conn", ()),), (("conn", ()), (*self.SOC, False)))
+
+
 class TestTheSizesTheCarIsPackedWith:
     """(#1509 sweep) The other inputs the collector packs a car with."""
 
@@ -301,13 +409,13 @@ class TestOneReader:
     def test_the_term_asks_the_night_maps_readers(self):
         term = ev_night_targets.night_need_term
         for reader in ("charger_target_type", "_resolve_charger_soc",
-                       "_soc_need_settings", "night_kwh_target"):
+                       "_soc_need", "night_kwh_target"):
             assert calls(term, reader), reader
         assert calls(ev_night_targets.build_night_target_map, "night_kwh_target")
 
     def test_the_need_reads_the_same_settings_helper(self):
         need = SEMCoordinator._calculate_remaining_need
-        assert calls(need, "_soc_need_settings")
+        assert calls(need, "_soc_need")
         assert not _gets(need) & {"ev_battery_capacity_kwh", "ev_target_soc"}
 
     def test_the_signature_holds_the_term(self):

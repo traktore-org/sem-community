@@ -911,8 +911,9 @@ def keep_decision_take_trajectory(prev: dict[str, Any], fresh: dict[str, Any], n
 def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     """(#765) Did the night's ASK really change between two signatures?
 
-    Every term compares strictly except ``price``, which gets the one rule
-    the sliding window needs: a price differing at a SHARED absolute
+    Every term compares strictly except a running load's shrinking
+    deficit, a car's level going dark (#1509, see below) and ``price``,
+    which gets the one rule the sliding window needs: a price differing at a SHARED absolute
     timestamp is a change, NEW timestamps (tomorrow's curve landing) are a
     change, and a PAST slot expiring off the front of the window is
     silence — time passing is not the night changing. An unrecognizable
@@ -922,21 +923,41 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     if old == new:
         return False
     try:
-        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]]]:
-            rest, price, loads = [], (), {}
+        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]]]:
+            rest, price, loads, needs = [], (), {}, {}
             for term in sig:
                 if isinstance(term, tuple) and term and term[0] == "price":
                     price = term[1] if len(term) > 1 else ()
                 elif (isinstance(term, tuple) and len(term) >= 3
                         and term[0] == "load"):
                     loads[term[1]] = term[2:]
+                elif (isinstance(term, tuple) and len(term) >= 3
+                        and term[0] == "ev_need"):
+                    needs[term[1]] = term[2:]
                 else:
                     rest.append(term)
-            return tuple(rest), price, loads
+            return tuple(rest), price, loads, needs
 
-        old_rest, old_price, old_loads = _split(old)
-        new_rest, new_price, new_loads = _split(new)
+        old_rest, old_price, old_loads, old_needs = _split(old)
+        new_rest, new_price, new_loads, new_needs = _split(new)
         if old_rest != new_rest:
+            return True
+
+        # (#1509) A car's level arriving is news: the plan made for the
+        # whole pack must be made again for what the car says. A level that
+        # goes DARK is not: the need falls back to the whole pack only for
+        # want of a reading (a restart, a car asleep), and the plan made on
+        # the real level is the better picture of the night. Made again, it
+        # packed the battery and the loads around a 79 kWh car all night.
+        if set(old_needs) != set(new_needs):
+            return True
+        for cid, new_need in new_needs.items():
+            old_need = old_needs[cid]
+            if old_need == new_need:
+                continue
+            if (old_need[:-1] == new_need[:-1]
+                    and old_need[-1] is True and new_need[-1] is False):
+                continue                         # the level went dark
             return True
 
         # (#765, second sighting) A RUNNING load's deficit shrinks through
@@ -12571,20 +12592,40 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return cast("float | None", det.get_virtual_soc(None))
         return None
 
-    def _soc_need_settings(self, cfg: dict[str, Any] | None,
-                           bound: str = "min") -> tuple[Any, float]:
-        """(#1509) The two settings a % need is made of: the car's pack size
-        (this charger's, else the main settings, else 40 kWh) and the %
-        target ``bound`` names. ``_calculate_remaining_need`` and the
-        plan's ask signature (``ev_night_targets.night_need_term``) both
-        read them here, so a change to either makes the plan again."""
+    def _soc_need(self, cfg: dict[str, Any] | None, vehicle_soc: float | None,
+                  bound: str = "min") -> tuple[Any, Any, float]:
+        """(#1509) A % target's need: ``(SocRemaining, pack size, % target)``.
+
+        ``need.effective_kwh is None`` is the whole-pack case: no reading
+        and no measured ceiling. ``_calculate_remaining_need`` then charges
+        to taper; the plan's ask signature (``night_need_term``) reads the
+        same test, so its "level read" bit moves exactly when the need
+        leaves or enters that case. The pack size (this charger's, else the
+        main settings', else 40 kWh) and the % target ``bound`` names are
+        read here too, so a change to either makes the plan again.
+        """
         cfg = cfg or {}
-        capacity: Any = (
+        ev_capacity: Any = (
             cfg.get("ev_battery_capacity_kwh")
             if cfg.get("ev_battery_capacity_kwh") is not None
             else self.config.get("ev_battery_capacity_kwh", 40)
         )
-        return capacity, self._resolve_target(cfg, "ev_target_soc", bound, 80, 100)
+        soc_target = self._resolve_target(cfg, "ev_target_soc", bound, 80, 100)
+        ceiling_soc = None
+        detectors = getattr(self, "_ev_taper_detectors", None)
+        det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
+        if det is None and detectors:
+            det = self._ev_taper_detector  # primary (single-charger installs)
+        if det is not None:
+            ceiling_soc = det.energy_accounted_soc()
+        # (#708) ONE source for the effective-SOC remaining — same helper
+        # the estimate-stop announcement uses, so the message can never
+        # claim a stop the decision did not make. The measured ceiling
+        # only ever caps (pulls the stop earlier); the speculative
+        # estimate is not an input (#446).
+        need = soc_remaining_need(
+            soc_target, vehicle_soc, ceiling_soc, ev_capacity)
+        return need, ev_capacity, soc_target
 
     def _calculate_remaining_need(
         self, energy: EnergyTotals, vehicle_soc: float | None = None, charger_cfg: dict[str, Any] | None = None,
@@ -12644,23 +12685,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # positive again and charging auto-resumes — the resumes are
             # spaced by the sensor's own update interval, and each round
             # shrinks, so the floor promise is kept without flapping.
-            # (#1509) the pack size and the % target, read by the one helper
-            # the plan's ask signature reads too
-            ev_capacity, soc_target = self._soc_need_settings(cfg, bound)
-            ceiling_soc = None
-            detectors = getattr(self, "_ev_taper_detectors", None)
-            det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
-            if det is None and detectors:
-                det = self._ev_taper_detector  # primary (single-charger installs)
-            if det is not None:
-                ceiling_soc = det.energy_accounted_soc()
-            # (#708) ONE source for the effective-SOC remaining — same helper
-            # the estimate-stop announcement uses, so the message can never
-            # claim a stop the decision did not make. The measured ceiling
-            # only ever caps (pulls the stop earlier); the speculative
-            # estimate is not an input (#446).
-            need = soc_remaining_need(
-                soc_target, vehicle_soc, ceiling_soc, ev_capacity)
+            # (#1509) the need, read by the one helper the plan's ask
+            # signature reads too (``_soc_need``)
+            need, ev_capacity, _target = self._soc_need(cfg, vehicle_soc, bound)
             if need.effective_kwh is None:
                 # No sensor, no anchor: pre-#708 fallback — charge to taper.
                 return float(ev_capacity)
