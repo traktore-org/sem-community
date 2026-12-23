@@ -23,6 +23,21 @@ else:
     _TypedHost = object
 
 
+def plan_ev_size(host: Any, cid: str, cfg: dict[str, Any]) -> tuple[int, float, float]:
+    """(#1509) The sizes the plan packs a car with: its priority (the
+    canonical one-list slot, #576 — a drag wins at once; the saved
+    ``priority`` if that cannot be read) and its max and min current.
+    The demand collector and the ask signature both read them here, so a
+    change to one makes the plan again."""
+    try:
+        prio = int(host._ev_priority_for(cid))
+    except Exception:  # noqa: BLE001
+        prio = int(cfg.get("priority") or 0)
+    return (prio,
+            float(cfg.get("ev_max_current") or _c.DEFAULT_MAX_CHARGING_CURRENT),
+            float(cfg.get("ev_min_current") or 6))
+
+
 class EnergyPlanAssemblyMixin(_TypedHost):
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
@@ -55,6 +70,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
         #    Unevaluable gates fail VISIBLE (include the term) — the same
         #    direction the collector takes, for the same reason.
         from ..devices.base import DeviceControlMode as _DCM_SIG
+        from .ev_night_targets import night_need_term
         _cfgs = {str(c.get("id") or ""): c
                  for c in (self.config.get("ev_chargers") or [])}
 
@@ -125,6 +141,23 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     _c._ev_mode_now(cast(Any, getattr(self, "hass", None)), self.config, cfg),
                     _full,
                 ))
+            except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
+                continue
+            # (#1509) What the night need is made of — the % target, the
+            # pack size, whether the car's level is read — behind the
+            # collector's own gates (mode, then a plug that says no). The
+            # term above holds only the kWh target, so a plan made while
+            # the car's level was dark (the whole pack) stood after the car
+            # said 1.6 kWh, and the car charged on at the dear rate.
+            try:
+                if (_night_ok(cid)
+                        and self._plan_ev_connected(cid, cfg, power) is not False):
+                    sig.append(night_need_term(self, cid, cfg))
+                    # (#1509 sweep) the sizes the collector packs the car
+                    # with: a lower max current left blocks sized for the
+                    # old one, and a wait counted on power the car no
+                    # longer gets
+                    sig.append(("ev_size", cid, *plan_ev_size(self, cid, cfg)))
             except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
                 continue
         # 3. Each load's remaining runtime deficit — the loads' equivalent of
@@ -948,12 +981,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 deadline = _c.departure_for(
                     cfg, now, self.config,
                     calendar_next=_c._calendar_next_for(self, cid))
-                try:
-                    # The canonical one-list slot (#576): a drag override wins
-                    # immediately — the same accessor decide() uses.
-                    ev_prio = int(self._ev_priority_for(cid))
-                except Exception:  # noqa: BLE001
-                    ev_prio = int(cfg.get("priority") or 0)
+                # (#1509) priority and the current range, read by the one
+                # helper the ask signature reads too
+                ev_prio, ev_max_a, ev_min_a = plan_ev_size(self, cid, cfg)
                 labels[f"ev:{cid}"] = _c.charger_own_name(cfg)  # (#1053)
                 # (#1381 D23, #1469) one predicate: the thin-sun booking and
                 # the no-cheaper-hour day gate both ask it, once
@@ -962,11 +992,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     id=f"ev:{cid}", kind="ev", energy_kwh=float(kwh),
                     # (#846) sized from the measured table per setpoint —
                     # on the PROD Zoe the 8 A floor is 3.3 kW, not 8 × W/A
-                    max_power_w=self._ev_watts_for_amps(
-                        cid, cfg, float(cfg.get("ev_max_current")
-                                        or _c.DEFAULT_MAX_CHARGING_CURRENT)),
-                    min_power_w=self._ev_watts_for_amps(
-                        cid, cfg, float(cfg.get("ev_min_current") or 6)),
+                    max_power_w=self._ev_watts_for_amps(cid, cfg, ev_max_a),
+                    min_power_w=self._ev_watts_for_amps(cid, cfg, ev_min_a),
                     deadline=night_charge_end(deadline, night_end, None),
                     # The one list counts 1 = HIGHEST (get_devices_sorted)
                     # and the packer packs LOWEST first — the directions
