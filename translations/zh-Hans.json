@@ -899,14 +899,8 @@
       "daily_co2_avoided": {
         "name": "今日减排 CO2"
       },
-      "daily_costs": {
-        "name": "今日电费支出"
-      },
       "daily_ev_energy": {
         "name": "今日电动汽车充电量"
-      },
-      "daily_export_revenue": {
-        "name": "今日上网收益"
       },
       "daily_grid_export_energy": {
         "name": "今日电网供电/上网量"
@@ -1055,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "蓄电池至电网功率"
       },
-      "flow_battery_to_home_energy": {
-        "name": "蓄电池至家庭电量"
-      },
       "flow_battery_to_home_power": {
         "name": "蓄电池至家庭功率"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "电网至蓄电池电量"
       },
       "flow_grid_to_battery_power": {
         "name": "电网至蓄电池功率"
@@ -1073,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "电网至电动汽车功率"
       },
-      "flow_grid_to_home_energy": {
-        "name": "电网至家庭电量（购电）"
-      },
       "flow_grid_to_home_power": {
         "name": "电网至家庭功率"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "太阳能至蓄电池电量"
       },
       "flow_solar_to_battery_power": {
         "name": "太阳能至蓄电池功率"
@@ -1091,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "太阳能至电动汽车功率"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "太阳能至电网电量（上网）"
-      },
       "flow_solar_to_grid_power": {
         "name": "太阳能至电网功率"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "太阳能至家庭电量"
       },
       "flow_solar_to_home_power": {
         "name": "太阳能至家庭功率"
@@ -1193,9 +1169,6 @@
       "inverter_temperature": {
         "name": "逆变器温度"
       },
-      "lifetime_co2_avoided": {
-        "name": "累计减排 CO2"
-      },
       "lifetime_ev_battery_share": {
         "name": "累计车充电池占比"
       },
@@ -1223,9 +1196,6 @@
       "lifetime_total_savings": {
         "name": "累计总节省电费"
       },
-      "lifetime_trees_equivalent": {
-        "name": "累计等效植树"
-      },
       "load_management_recommendation": {
         "name": "负荷控制建议"
       },
@@ -1235,41 +1205,17 @@
       "loads_currently_shed": {
         "name": "当前已减载负荷数"
       },
-      "monthly_battery_charge_energy": {
-        "name": "本月蓄电池充电量"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "本月蓄电池放电量"
-      },
       "monthly_battery_savings": {
         "name": "本月蓄电池节省电费"
       },
       "monthly_consecutive_peak": {
         "name": "本月峰值功率"
       },
-      "monthly_costs": {
-        "name": "本月电费支出"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "本月电动汽车充电量"
-      },
-      "monthly_export_revenue": {
-        "name": "本月上网收益"
-      },
       "monthly_grid_export_energy": {
         "name": "本月电网供电/上网量"
       },
-      "monthly_grid_import_energy": {
-        "name": "本月电网购电量"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "本月家庭用电量"
-      },
       "monthly_savings": {
         "name": "本月节省电费"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "本月太阳能发电量"
       },
       "night_charging_status": {
         "name": "夜间谷电充电"
@@ -1379,44 +1325,14 @@
       "vehicle_soc": {
         "name": "车辆电量 (SOC)"
       },
-      "yearly_battery_charge_energy": {
-        "name": "今年蓄电池充电量"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "今年蓄电池放电量"
-      },
       "yearly_battery_savings": {
         "name": "今年蓄电池节省电费"
-      },
-      "yearly_co2_avoided": {
-        "name": "今年减排 CO2"
-      },
-      "yearly_costs": {
-        "name": "今年电费支出"
-      },
-      "yearly_ev_energy": {
-        "name": "今年电动汽车充电量"
-      },
-      "yearly_export_revenue": {
-        "name": "今年上网收益"
       },
       "yearly_grid_export_energy": {
         "name": "今年电网供电/上网量"
       },
-      "yearly_grid_import_energy": {
-        "name": "今年电网购电量"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "今年家庭用电量"
-      },
       "yearly_savings": {
         "name": "今年节省电费"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "今年太阳能发电量"
-      },
-      "yearly_trees_equivalent": {
-        "name": "今年等效植树"
       },
       "house_meter_power": {
         "name": "房屋电表"

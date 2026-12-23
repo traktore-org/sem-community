@@ -227,8 +227,6 @@ _BASELOAD_HISTORY_DAYS = 14
 _YEARLY_COST_FLOOR_TOLERANCE = 0.01
 
 _MONTHLY_COST_STAT_KEYS = {
-    "cost_import": "monthly_costs",
-    "cost_export": "monthly_export_revenue",
     "cost_savings": "monthly_savings",
     "cost_batt_savings": "monthly_battery_savings",
 }
@@ -237,24 +235,13 @@ _MONTHLY_COST_STAT_KEYS = {
 # measured in each month of its year, kept by the recorder after the month
 # rows are pruned. Resolved through the registry like the cost sensors.
 _MONTHLY_ENERGY_STAT_KEYS = {
-    "solar": "monthly_solar_yield_energy",
-    "grid_import": "monthly_grid_import_energy",
     "grid_export": "monthly_grid_export_energy",
-    "battery_charge": "monthly_battery_charge_energy",
-    "battery_discharge": "monthly_battery_discharge_energy",
-    "home": "monthly_home_consumption_energy",
-    "ev": "monthly_ev_consumption_energy",
 }
 
 # (#1486) SEM's own year energy sensors. Only WHEN their record starts is
 # read: the first month of the year they hold is the first month of SEM's
 # year rows. The months before it are not in SEM's year.
-_YEARLY_ENERGY_STAT_KEYS = (
-    "yearly_solar_yield_energy", "yearly_grid_import_energy",
-    "yearly_grid_export_energy", "yearly_battery_charge_energy",
-    "yearly_battery_discharge_energy", "yearly_home_consumption_energy",
-    "yearly_ev_energy",
-)
+_YEARLY_ENERGY_STAT_KEYS = ("yearly_grid_export_energy",)
 
 # (#1486) Slack when the year's kWh is compared with its months: the month
 # records are rounded, and live booking runs a little ahead of them.
@@ -268,8 +255,6 @@ _BLINK_MIN_KWH = 5.0
 # (#1486) SEM's own day money sensors, by row: a month counts its days when
 # they hold more than its month record (a month record that was cut short).
 _DAILY_COST_STAT_KEYS = {
-    "cost_import": "daily_costs",
-    "cost_export": "daily_export_revenue",
     "cost_savings": "daily_savings",
     "cost_batt_savings": "daily_battery_savings",
 }
@@ -745,10 +730,6 @@ CO2_KG_PER_TREE_PER_YEAR = 22  # EPA estimate
 
 
 
-#: (#1321) Cost-row categories for the hours' average price: the hours a
-#: price was known, and that price × those hours. Pruned with the cost rows.
-PRICE_HOURS = "price_hours"
-PRICE_X_HOURS = "price_x_hours"
 #: (#1508) Cost-row category: the hours SEM booked in the period — the time
 #: its kWh rows cover. A month's kWh over these hours is its average power;
 #: over the days since the 1st it reads low on a month SEM began late.
@@ -1557,20 +1538,7 @@ class EnergyCalculator:
         energy.daily_ev = self._get_daily(EV_CATEGORY, ev_day)
         self._daily_ev_day = ev_day  # (#1046) the key ev_day_flows reads
         self._note_ev_rollover(ev_day)
-        energy.monthly_ev = self._get_monthly(EV_CATEGORY, month_key)
-        energy.yearly_ev = self._get_yearly(EV_CATEGORY, year_key)
 
-        # (#1321) the hours' own price, time-weighted: what a kWh cost on
-        # average this period, bought or not — Insights compares it with
-        # what SEM paid per bought kWh (cost ÷ kWh). Not a cost.
-        try:
-            _rate = float(self._import_rate)
-        except (TypeError, ValueError):
-            _rate = None
-        if _rate is not None and interval_hours > 0:
-            self._accumulate_cost(PRICE_HOURS, today, month_key, year_key, interval_hours)
-            self._accumulate_cost(PRICE_X_HOURS, today, month_key, year_key,
-                                  _rate * interval_hours)
         # Grid import
         if held_w["grid_import_power"] >= MIN_POWER_THRESHOLD:
             import_increment = (held_w["grid_import_power"] * interval_hours) / 1000
@@ -1595,7 +1563,6 @@ class EnergyCalculator:
             cost_key="cost_import", rate=self._import_rate,
         )
         energy.daily_grid_import = self._get_daily("grid_import", today)
-        energy.monthly_grid_import = self._get_monthly("grid_import", month_key)
         energy.yearly_grid_import = self._get_yearly("grid_import", year_key)
 
         # (#1191) The battery's part of this cycle's export, booked beside it.
@@ -1662,8 +1629,6 @@ class EnergyCalculator:
         self._reconcile_provenance_to_soc(power)
         self._reconcile_metered_energy("battery_charge", today, month_key, year_key)
         energy.daily_battery_charge = self._get_daily("battery_charge", today)
-        energy.monthly_battery_charge = self._get_monthly("battery_charge", month_key)
-        energy.yearly_battery_charge = self._get_yearly("battery_charge", year_key)
 
         # Battery discharge
         if held_w["battery_discharge_power"] >= MIN_POWER_THRESHOLD:
@@ -1691,8 +1656,6 @@ class EnergyCalculator:
             rate=self._battery_provenance.implied_savings_rate(self._import_rate),
         )
         energy.daily_battery_discharge = self._get_daily("battery_discharge", today)
-        energy.monthly_battery_discharge = self._get_monthly("battery_discharge", month_key)
-        energy.yearly_battery_discharge = self._get_yearly("battery_discharge", year_key)
 
         # (#770) The provenance row: the charge, told apart by origin.
         _split = self.get_battery_charge_split(today)
@@ -1751,7 +1714,6 @@ class EnergyCalculator:
         energy.daily_home = self._get_daily("home", today)
         energy.monthly_home = self._get_monthly("home", month_key)
         energy.monthly_hours = self._get_monthly_cost(SEEN_HOURS, month_key)   # (#1508)
-        energy.yearly_home = self._get_yearly("home", year_key)
         # (#825) The HA-comparable twin travels WITH home, on every
         # path that publishes it — a row assembled in two places is a
         # row that goes stale in one of them.
@@ -1821,7 +1783,6 @@ class EnergyCalculator:
         energy.daily_home = self._get_daily("home", today)
         energy.monthly_home = self._get_monthly("home", month_key)
         energy.monthly_hours = self._get_monthly_cost(SEEN_HOURS, month_key)   # (#1508)
-        energy.yearly_home = self._get_yearly("home", year_key)
         # (#825) The HA-comparable twin travels WITH home, on every
         # path that publishes it — a row assembled in two places is a
         # row that goes stale in one of them.
@@ -1829,10 +1790,7 @@ class EnergyCalculator:
         energy.daily_ev = self._get_daily(EV_CATEGORY, ev_day)
         self._daily_ev_day = ev_day  # (#1046) the key ev_day_flows reads
         self._note_ev_rollover(ev_day)
-        energy.monthly_ev = self._get_monthly(EV_CATEGORY, month_key)
-        energy.yearly_ev = self._get_yearly(EV_CATEGORY, year_key)
         energy.daily_grid_import = self._get_daily("grid_import", today)
-        energy.monthly_grid_import = self._get_monthly("grid_import", month_key)
         energy.yearly_grid_import = self._get_yearly("grid_import", year_key)
         energy.daily_grid_export = self._get_daily("grid_export", today)
         energy.monthly_grid_export = self._get_monthly("grid_export", month_key)
@@ -1841,11 +1799,7 @@ class EnergyCalculator:
         energy.monthly_grid_export_battery = self._get_monthly(GRID_EXPORT_BATTERY_CATEGORY, month_key)
         energy.yearly_grid_export_battery = self._get_yearly(GRID_EXPORT_BATTERY_CATEGORY, year_key)
         energy.daily_battery_charge = self._get_daily("battery_charge", today)
-        energy.monthly_battery_charge = self._get_monthly("battery_charge", month_key)
-        energy.yearly_battery_charge = self._get_yearly("battery_charge", year_key)
         energy.daily_battery_discharge = self._get_daily("battery_discharge", today)
-        energy.monthly_battery_discharge = self._get_monthly("battery_discharge", month_key)
-        energy.yearly_battery_discharge = self._get_yearly("battery_discharge", year_key)
         # (#770) The provenance row is read back like every other row here. A
         # skipped cycle means "no new energy was integrated", not "the battery
         # is empty and cost nothing" — leaving these at their defaults would
@@ -5225,8 +5179,6 @@ class EnergyCalculator:
         )
 
         # Monthly calculations
-        costs.monthly_costs = self._get_monthly_cost("cost_import", month_key)
-        costs.monthly_export_revenue = self._get_monthly_cost("cost_export", month_key)
         costs.monthly_savings = max(0, self._get_monthly_cost("cost_savings", month_key))
         costs.monthly_battery_savings = max(0, self._get_monthly_cost("cost_batt_savings", month_key))
         costs.monthly_total_savings = round(
@@ -5234,33 +5186,11 @@ class EnergyCalculator:
         )
 
         # Yearly calculations
-        costs.yearly_costs = self._get_yearly_cost("cost_import", year_key)
-        costs.yearly_export_revenue = self._get_yearly_cost("cost_export", year_key)
         costs.yearly_savings = max(0, self._get_yearly_cost("cost_savings", year_key))
         costs.yearly_battery_savings = max(0, self._get_yearly_cost("cost_batt_savings", year_key))
         costs.yearly_total_savings = round(
             costs.yearly_savings + costs.yearly_battery_savings, 2,
         )
-
-        # (#1321) average price paid per bought kWh against the hours'
-        # average price — only where the price moves (a dynamic tariff);
-        # on one fixed rate the two are the same number and say nothing.
-        dynamic = str((self.config or {}).get("tariff_mode") or "") == "dynamic"
-        costs.price_comparison = dynamic
-        for period, key, get, kwh in (
-                ("daily", today, self._daily_cost_accumulators, energy.daily_grid_import),
-                ("monthly", month_key, self._monthly_cost_accumulators, energy.monthly_grid_import),
-                ("yearly", year_key, self._yearly_cost_accumulators, energy.yearly_grid_import)):
-            paid = hours = None
-            if dynamic:
-                cost = get.get(f"cost_import_{key}", 0.0)
-                if kwh and kwh > 0.05:
-                    paid = round(cost / kwh, 4)
-                h = get.get(f"{PRICE_HOURS}_{key}", 0.0)
-                if h > 0:
-                    hours = round(get.get(f"{PRICE_X_HOURS}_{key}", 0.0) / h, 4)
-            setattr(costs, f"{period}_avg_price_paid", paid)
-            setattr(costs, f"{period}_avg_price_hours", hours)
 
         # Environmental impact (CO2 avoided by self-consuming solar).
         # (#1191) Only solar's part of the export was ever in the solar total;
@@ -5291,11 +5221,6 @@ class EnergyCalculator:
             + self._co2_correction("yearly", year_key)), 1)
         costs.yearly_trees_equivalent = round(
             costs.yearly_co2_avoided_kg / CO2_KG_PER_TREE_PER_YEAR, 1
-        )
-        costs.lifetime_co2_avoided_kg = round(max(0.0, lifetime_self_consumed * GRID_CO2_KG_PER_KWH
-            + self._co2_correction("lifetime", None)), 1)
-        costs.lifetime_trees_equivalent = round(
-            costs.lifetime_co2_avoided_kg / CO2_KG_PER_TREE_PER_YEAR, 1
         )
 
         # ROI calculation — hybrid: accumulated (accurate) + estimated past (avg rate)

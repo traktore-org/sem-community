@@ -31,6 +31,9 @@ import './sem-simulation-card.js';
 // Home Assistant's counters and what is worked out from them per hour.
 const TOTALS = { solar: 'solar', grid_in: 'gridIn', grid_out: 'gridOut', battery: 'battOut', batt_in: 'battIn', house: 'house',
                  cost: 'cost', saved: 'saved', batt_saved: 'battSaved', export_rev: 'income' };
+// The ids the optional sankey chart knows today's totals by.
+const SANKEY_IDS = { solar: 'daily_solar_energy', grid_in: 'daily_grid_import_energy', battery: 'daily_battery_discharge_energy',
+                     house: 'daily_home_energy', batt_in: 'daily_battery_charge_energy', grid_out: 'daily_grid_export_energy' };
 const PERIOD_KEYS = [['day', 'next_period_day'], ['yesterday', 'next_period_yesterday'], ['week', 'next_period_week'],
                      ['month', 'next_period_month'], ['year', 'next_period_year']];
 const TABS = [['energy', 'next_tab_energy'], ['power', 'next_tab_power'], ['battery', 'next_tab_battery'], ['car', 'next_tab_car'],
@@ -353,7 +356,28 @@ class SEMNextInsightsCard extends SEMNextBase {
         if (!this._showSankey) return html`<div style="margin-top:8px">${this._link(this._t('next_show_sankey'), () => { this._showSankey = true; })}</div>`;
         return html`<div style="margin-top:10px"><sankey-chart></sankey-chart></div>`;
     }
-    _sankeyConfig() {
+    /**
+     * (#1527) The chart draws from entities. The day's totals and flows are
+     * worked out here from Home Assistant's counters, so it gets them as
+     * states of this page only; the car's own are SEM's sensors.
+     */
+    _sankeyStates() {
+        const states = { ...this._hass?.states };
+        const put = (id, v, name) => {
+            if (v === null) { delete states[id]; return; }
+            states[id] = { entity_id: id, state: String(Math.round(v * 100) / 100),
+                attributes: { unit_of_measurement: 'kWh', device_class: 'energy', friendly_name: name } };
+        };
+        const names = { solar: 'next_src_solar', grid_in: 'next_src_grid', battery: 'next_src_battery', house: 'next_src_house', batt_in: 'next_battery_in', grid_out: 'next_export' };
+        for (const [k, id] of Object.entries(SANKEY_IDS)) put(S + id, this._et(TOTALS[k], 'day'), this._t(names[k]));
+        for (const [sink, , key, srcs] of SINKS) {
+            if (sink === 'ev') continue;
+            for (const src of srcs) put(flowId(src, sink), this._et(src + '_' + sink, 'day'), `${this._t(SRC_KEY[src])} · ${this._t(key)}`);
+        }
+        return states;
+    }
+    _sankeyConfig(states = this._sankeyStates()) {
+        const has = (id) => !!states[id];
         const sec1 = [['daily_solar_energy', C.solar, this._t('next_src_solar'), ['home', 'ev', 'battery', 'grid'].map((k) => flowId('solar', k))],
                       ['daily_grid_import_energy', C.grid, this._t('next_src_grid'), ['home', 'ev', 'battery'].map((k) => flowId('grid', k))],
                       ['daily_battery_discharge_energy', C.battery_out, this._t('next_src_battery'), ['home', 'ev', 'grid'].map((k) => flowId('battery', k))]];
@@ -361,13 +385,13 @@ class SEMNextInsightsCard extends SEMNextBase {
         const sec2 = [];
         for (const [src, c] of [['solar', C.solar], ['grid', C.grid], ['battery', C.battery_out]]) {
             for (const [k, s] of Object.entries(sink)) {
-                if (src === k || !this._has(flowId(src, k))) continue;
+                if (src === k || !has(flowId(src, k))) continue;
                 sec2.push({ entity_id: flowId(src, k), color: c, children: [S + sink[k]] });
             }
         }
-        const sec3 = Object.entries(sink).filter(([, s]) => this._has(S + s)).map(([, s]) => ({ entity_id: S + s }));
+        const sec3 = Object.entries(sink).filter(([, s]) => has(S + s)).map(([, s]) => ({ entity_id: S + s }));
         return { type: 'custom:sankey-chart', show_names: true, show_icons: true, show_states: true, wide: true, height: 220, unit_prefix: 'k', round: 2,
-            sections: [{ entities: sec1.filter(([s]) => this._has(S + s)).map(([s, color, name, children]) => ({ entity_id: S + s, color, name, children: children.filter((id) => this._has(id)) })) },
+            sections: [{ entities: sec1.filter(([s]) => has(S + s)).map(([s, color, name, children]) => ({ entity_id: S + s, color, name, children: children.filter((id) => has(id)) })) },
                        { entities: sec2 }, { entities: sec3 }] };
     }
 
@@ -690,11 +714,13 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         const sk = this.renderRoot?.querySelector('sankey-chart');
         if (sk) {
-            if (!sk._semNextConfigured) {
+            const states = this._sankeyStates();
+            // wait for the day's numbers: a config without its flows would stay empty
+            if (!sk._semNextConfigured && this._ev('day')) {
                 sk._semNextConfigured = true;
-                try { sk.setConfig(this._sankeyConfig()); } catch (_e) { /* the HACS card refused the config; the bars stay */ }
+                try { sk.setConfig(this._sankeyConfig(states)); } catch (_e) { /* the HACS card refused the config; the bars stay */ }
             }
-            sk.hass = this._hass;
+            if (sk._semNextConfigured) sk.hass = { ...this._hass, states };
         }
     }
 

@@ -109,8 +109,22 @@ test('no screen names a counted sensor that Home Assistant\'s data replaces', ()
     for (const sub of ['cards/', 'util/', 'base/']) {
         for (const f of fs.readdirSync(new URL(sub, dir))) {
             const src = fs.readFileSync(new URL(sub + f, dir), 'utf8');
-            if (f === 'sem-shared.js') continue;   // the currency of older installs, read from a cost sensor's unit
             assert.doesNotMatch(src, gone, f);
         }
     }
+});
+
+test('the optional sankey chart gets the day from Home Assistant\'s numbers, the car from SEM', () => {
+    const flows = { ...DAY.total };
+    const el = giveEnergy(mount('sem-next-insights-card', { ...STATES, 'sensor.sem_flow_solar_to_ev_energy': S(1.2) }), { ...VIEWS, day: { ...DAY, total: flows } });
+    const states = el._sankeyStates();
+    assert.equal(states['sensor.sem_flow_solar_to_home_energy'].state, '2.6');
+    assert.equal(states['sensor.sem_daily_solar_energy'].state, '8.4');      // not the 77.1 of the sensor
+    const cfg = el._sankeyConfig(states);
+    const ids = cfg.sections.flatMap((x) => x.entities.map((e) => e.entity_id));
+    assert.ok(ids.includes('sensor.sem_flow_battery_to_home_energy') && ids.includes('sensor.sem_flow_solar_to_ev_energy'));
+    for (const id of ids) assert.ok(states[id], id);                          // no node without a state
+    // a source the settings lack has no node
+    const none = giveEnergy(mount('sem-next-insights-card', STATES), { day: { total: { solar: null } } });
+    assert.equal(none._sankeyStates()['sensor.sem_daily_solar_energy'], undefined);
 });

@@ -46,28 +46,19 @@ NEVER_BACK_KEYS: frozenset[str] = frozenset({
     "daily_true_baseload_energy",
     # the day's flows
     "flow_battery_to_ev_energy", "flow_battery_to_grid_energy",
-    "flow_battery_to_home_energy", "flow_grid_to_battery_energy",
-    "flow_grid_to_ev_energy", "flow_grid_to_home_energy",
-    "flow_solar_to_battery_energy", "flow_solar_to_ev_energy",
-    "flow_solar_to_grid_energy", "flow_solar_to_home_energy",
+    "flow_grid_to_ev_energy",
+    "flow_solar_to_ev_energy",
     # month and year
-    "monthly_battery_charge_energy", "monthly_battery_discharge_energy",
-    "monthly_ev_consumption_energy", "monthly_grid_export_energy",
-    "monthly_grid_import_energy", "monthly_home_consumption_energy",
-    "monthly_solar_yield_energy",
-    "yearly_battery_charge_energy", "yearly_battery_discharge_energy",
-    "yearly_co2_avoided", "yearly_ev_energy", "yearly_grid_export_energy",
-    "yearly_grid_import_energy", "yearly_home_consumption_energy",
-    "yearly_solar_yield_energy", "yearly_trees_equivalent",
+    "monthly_grid_export_energy",
+    "yearly_grid_export_energy",
     # device periods and sessions (their own last_reset)
     "heat_pump_energy_today", "heat_pump_energy_month",
     "heat_pump_energy_year", "heat_pump_energy_total",
     "heat_pump_energy_shifted_today",
     "session_energy",
     # lifetime
-    "lifetime_co2_avoided", "lifetime_ev_energy", "lifetime_ev_sessions",
+    "lifetime_ev_energy", "lifetime_ev_sessions",
     "lifetime_ev_solar", "lifetime_solar_yield_energy",
-    "lifetime_trees_equivalent",
 })
 
 _MONEY = ("money: a refund, an export credit or a negative price can lower "
@@ -80,11 +71,11 @@ MAY_FALL: dict[str, str] = {
     "forecast_remaining_today_kwh": "what is left of today's forecast falls as the day runs",
     "battery_cycles_estimated": "an estimate SEM recomputes from the battery's own counters",
     **{k: _MONEY for k in (
-        "daily_battery_savings", "daily_costs",
-        "daily_export_revenue", "daily_savings",
-        "monthly_battery_savings", "monthly_costs", "monthly_export_revenue",
+        "daily_battery_savings",
+        "daily_savings",
+        "monthly_battery_savings",
         "monthly_savings",
-        "yearly_battery_savings", "yearly_costs", "yearly_export_revenue",
+        "yearly_battery_savings",
         "yearly_savings",
         "lifetime_ev_cost", "lifetime_total_savings",
         "power_charge_cost", "session_cost",

@@ -83,10 +83,6 @@ export const SEM_GLOW_MAX_EV = 11000;
 /* ── Currency helper (#119) ── */
 export function semGetCurrency(hass) {
     if (!hass) return 'EUR';
-    const costEntity = hass.states?.['sensor.sem_daily_costs'];
-    if (costEntity?.attributes?.unit_of_measurement) {
-        return costEntity.attributes.unit_of_measurement;
-    }
     return hass.config?.currency || 'EUR';
 }
 

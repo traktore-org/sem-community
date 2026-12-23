@@ -86,8 +86,7 @@ DEVICE_DAY_SENSOR_STARTS = {
 #: checks each one does (test_1432), so a new sensor cannot read None unseen.
 NO_RESET_TOTAL_KEYS = frozenset({
     "lifetime_solar_yield_energy", "lifetime_total_savings",
-    "lifetime_co2_avoided",
-    "lifetime_trees_equivalent", "lifetime_ev_cost",
+    "lifetime_ev_cost",
     "battery_cycles_estimated",
 })
 
@@ -969,46 +968,7 @@ SENSOR_TYPES = [
     # ============================================================================
 
     SensorEntityDescription(
-        key="monthly_solar_yield_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="monthly_grid_import_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
         key="monthly_grid_export_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="monthly_battery_charge_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="monthly_battery_discharge_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="monthly_home_consumption_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    # #666 — the last of its label-registry siblings to get an entity. The
-    # monthly EV accumulator was always written and ``consts/labels.py``
-    # always declared ``monthly_ev_consumption``; only this was missing.
-    SensorEntityDescription(
-        key="monthly_ev_consumption_energy",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -1019,13 +979,6 @@ SENSOR_TYPES = [
     # ============================================================================
     # YEARLY ENERGY TOTALS (reset on Jan 1)
     # ============================================================================
-    SensorEntityDescription(
-        key="yearly_solar_yield_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=1,
-    ),
     SensorEntityDescription(
         # #573 — lifetime solar production; seeded from and reconciled against
         # the inverter's own energy counter, so it matches TotalActiveProduction
@@ -1040,42 +993,7 @@ SENSOR_TYPES = [
         suggested_display_precision=1,
     ),
     SensorEntityDescription(
-        key="yearly_grid_import_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
         key="yearly_grid_export_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="yearly_battery_charge_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="yearly_battery_discharge_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="yearly_home_consumption_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="yearly_ev_energy",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -1086,13 +1004,6 @@ SENSOR_TYPES = [
     # YEARLY COSTS
     # ============================================================================
     SensorEntityDescription(
-        key="yearly_costs",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
         key="yearly_savings",
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
@@ -1101,13 +1012,6 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="yearly_battery_savings",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-        suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="yearly_export_revenue",
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
@@ -1172,31 +1076,6 @@ SENSOR_TYPES = [
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="kg",
         suggested_display_precision=2,
-    ),
-    SensorEntityDescription(
-        key="yearly_co2_avoided",
-        device_class=SensorDeviceClass.WEIGHT,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="kg",
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="yearly_trees_equivalent",
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="trees",
-        suggested_display_precision=1,
-    ),
-    SensorEntityDescription(
-        key="lifetime_co2_avoided",
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="kg",
-        suggested_display_precision=0,
-    ),
-    SensorEntityDescription(
-        key="lifetime_trees_equivalent",
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="trees",
-        suggested_display_precision=1,
     ),
 
     # ============================================================================
@@ -1292,49 +1171,13 @@ SENSOR_TYPES = [
     # ============================================================================
 
     SensorEntityDescription(
-        key="flow_solar_to_home_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
         key="flow_solar_to_ev_energy",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
     ),
     SensorEntityDescription(
-        key="flow_solar_to_battery_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="flow_solar_to_grid_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="flow_grid_to_home_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
         key="flow_grid_to_ev_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="flow_grid_to_battery_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    ),
-    SensorEntityDescription(
-        key="flow_battery_to_home_energy",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -1398,18 +1241,6 @@ SENSOR_TYPES = [
         native_unit_of_measurement="CHF",
     ),
     SensorEntityDescription(
-        key="daily_costs",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-    ),
-    SensorEntityDescription(
-        key="daily_export_revenue",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-    ),
-    SensorEntityDescription(
         key="monthly_savings",
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
@@ -1417,18 +1248,6 @@ SENSOR_TYPES = [
     ),
     SensorEntityDescription(
         key="monthly_battery_savings",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-    ),
-    SensorEntityDescription(
-        key="monthly_costs",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
-        native_unit_of_measurement="CHF",
-    ),
-    SensorEntityDescription(
-        key="monthly_export_revenue",
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement="CHF",
@@ -2956,7 +2775,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
             self._update_from_coordinator()
 
         # Set dynamic currency for cost sensors
-        if description.key in ["daily_savings", "monthly_savings", "daily_costs", "monthly_costs",
+        if description.key in ["daily_savings", "monthly_savings",
                                "monthly_power_cost", "load_balancing_savings_potential",
                                "daily_battery_savings", "monthly_battery_savings",
                                "battery_discharge_value"]:
@@ -3888,16 +3707,6 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                 "cop_hint": ("set_cop_curve"
                              if d.get("heat_pump_cop_source") == "flat" else None),
             })
-        elif self.entity_description.key in ("daily_costs", "monthly_costs", "yearly_costs"):
-            # (#1321) what SEM paid per bought kWh against the hours'
-            # average price — only on a dynamic tariff (else no keys)
-            d = self.coordinator.data
-            period = self.entity_description.key.split("_")[0]
-            if d.get("price_comparison"):
-                attrs.update({
-                    "avg_price_paid": d.get(f"{period}_avg_price_paid"),
-                    "avg_price_hours": d.get(f"{period}_avg_price_hours"),
-                })
         elif self.entity_description.key == "forecast_correction_factor":
             d = self.coordinator.data
             attrs.update({
