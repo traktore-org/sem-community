@@ -24,7 +24,7 @@ import time
 from .charger_adapters.base import ChargerAdapter
 from . import reason_codes as RC
 from .charger_types import ChargerDecision, ChargerPower, commanded_power_w, rewrite
-from .decision_log import log_of
+from .decision_log import KIND_CHARGER, log_of, note_command
 from ..utils.log_gate import log_on_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,20 +50,22 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
         voltage=float(getattr(adapter, "voltage", 230.0) or 230.0),
         max_current_a=float(getattr(adapter, "max_current_a", 32.0) or 32.0),
     )
-    if controller is not None:
-        try:
-            controller.publish_observer_decision(
-                key=f"ev:{decision.charger_id}",
-                name=str(decision.charger_id),
-                action=decision.intent.value,
-                power_w=watts,
-                source=decision.mode,
-                reason=decision.reason,
-                kind="charger",
-                amps=int(decision.commanded_amps or 0),
-            )
-        except Exception:  # noqa: BLE001 — the surface must never break the seam
-            pass
+    # (#1530) the one record: here the watch-only row only. The log's row
+    # is written where the write leaves (the reconciler's apply loop), from
+    # the same decision.
+    note_command(
+        controller, kind=KIND_CHARGER, device_id=str(decision.charger_id),
+        verb=decision.intent.value, text=decision.reason, observer=True,
+        sends=False,
+        would=dict(
+            key=f"ev:{decision.charger_id}",
+            name=str(decision.charger_id),
+            action=decision.intent.value,
+            power_w=watts,
+            source=decision.mode,
+            kind="charger",
+            amps=int(decision.commanded_amps or 0),
+        ))
     # (#762) transition-gated: a WOULD that has not changed is not news.
     log_on_change(
         _LOGGER, f"observer:ev:{decision.charger_id}", logging.INFO,

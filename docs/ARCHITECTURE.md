@@ -804,6 +804,28 @@ See *Compute intent → reconcile (load side)*.
 | `coordinator/distance_units.py` | Distance units for vehicle range |
 | `features/dashboard_generator.py` | Builds the dashboard |
 
+### Why a command changed — one record (#1530)
+
+A command and its reason reach every surface through one call,
+`decision_log.note_command(device, command, reason code, text)`:
+
+| Surface | Fed by | Read by |
+|---|---|---|
+| Decision log row (on change, 200 rows, text cut at 120) | `note_command` | `last_decision` attributes, diagnostics, the AI tools, the websocket list, the logbook event |
+| Watch-only roster `would_decisions` (every cycle, full text) | `note_command` | the watch-only switch, simulations |
+
+No other code calls the log's `record` or the roster's
+`publish_observer_decision` (a test reads the syntax tree). The charger and
+the battery call it twice for one command, from the same decision object:
+the charger's log row is written where the write leaves (the reconciler).
+
+Four other records look alike and answer other questions, so they stay
+apart: the cycle trace and `_last_battery_decisions` say what was DECIDED
+each cycle (a command may be held back); `withheld_commands` and
+`yielded_commands` name the service call a device did not send; the
+reconciler's `last_actions` name its steps; the night record
+(`demand_outcome.py`) counts kWh asked against kWh delivered.
+
 ### What still lives in `coordinator.py`
 
 `coordinator/coordinator.py` has 15,381 lines and 323 methods (03.12.2026,

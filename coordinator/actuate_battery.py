@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 
 from . import reason_codes as RC
 from .charger_types import BatteryIntent, rewrite
-from .decision_log import NO_LIMIT_VERB, log_of, record_battery
+from .decision_log import (
+    KIND_BATTERY, NO_LIMIT_VERB, log_of, note_command, record_battery)
 from .power_control import entity_max_watts, prepare_power_setpoint
 from ..utils.log_gate import log_on_change
 
@@ -44,20 +45,21 @@ def _observe(decision: "BatteryDecision", controller=None,
         BatteryIntent.LIMIT_DISCHARGE: decision.discharge_limit_w,
     }.get(decision.intent, 0.0)
     action = action or decision.intent.value
-    if controller is not None:
-        try:
-            controller.publish_observer_decision(
-                key=f"battery:{decision.battery_id}",
-                name=str(decision.battery_id),
-                action=action,
-                power_w=float(watts or 0.0),
-                reason=decision.reason,
-                kind="battery",
-                # (#1427) the row's own reason; the card reads it first
-                reason_code=getattr(decision, "reason_code", "") or None,
-            )
-        except Exception:  # noqa: BLE001 — the surface must never break the seam
-            pass
+    # (#1530) the roster's row through the one record. The log's row of the
+    # same ``decision`` is written by ``record_battery`` just before (see
+    # ``_would``): the standing row re-published here has none.
+    note_command(
+        controller, kind=KIND_BATTERY, device_id=str(decision.battery_id),
+        verb=action, text=decision.reason, observer=True, sends=False,
+        would=dict(
+            key=f"battery:{decision.battery_id}",
+            name=str(decision.battery_id),
+            action=action,
+            power_w=float(watts or 0.0),
+            kind="battery",
+            # (#1427) the row's own reason; the card reads it first
+            reason_code=getattr(decision, "reason_code", "") or None,
+        ))
     log_on_change(   # (#762) transition-gated
         _LOGGER, f"observer:battery:{decision.battery_id}", logging.INFO,
         "OBSERVER · WOULD %s %s @ %.0fW — %s",

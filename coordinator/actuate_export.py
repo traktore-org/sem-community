@@ -28,7 +28,8 @@ import time
 from typing import TYPE_CHECKING, Optional
 
 from .charger_types import ExportIntent, ExportNotNow
-from .decision_log import log_of, record_export
+from .decision_log import (
+    EXPORT_DEVICE_ID, KIND_EXPORT, log_of, note_command, record_export)
 from ..utils.log_gate import log_on_change
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -203,20 +204,17 @@ async def actuate_export(decision: "ExportDecision",
     if observer:
         # (#764) the decision still ran for real; this seam only records the
         # command it WOULD send, under its own key.
-        if controller is not None:
-            try:
-                controller.publish_observer_decision(
-                    key=OBSERVER_KEY, name="grid export",
-                    action=decision.intent.value, power_w=watts,
-                    reason=decision.reason, kind="battery")
-            except Exception:  # noqa: BLE001 — the surface never breaks the seam
-                pass
+        _would = dict(key=OBSERVER_KEY, name="grid export",
+                      action=decision.intent.value, power_w=watts,
+                      kind="battery")
         if withheld is not None:
             row = _dry_run(adapter, decision.intent, watts)
             row["standing"] = False          # the command itself, this cycle
             withheld.append(row)
-        # (#1174) the decision log's export row, flagged as observed
-        record_export(log_of(controller), decision, observer=True)
+        # (#1174) the decision log's export row, flagged as observed, and
+        # (#1530) the watch-only row beside it: one call, one reason
+        record_export(log_of(controller), decision, observer=True,
+                      controller=controller, would=_would)
         log_on_change(   # (#762) transition-gated
             _LOGGER, OBSERVER_KEY, logging.INFO,
             "OBSERVER · WOULD %s at %.0f W — %s",
@@ -366,12 +364,12 @@ def _publish_standing(controller, standing: str) -> None:
         "refused": "export cut refused — the adapter declined the write, "
                    "the meter is NOT held",
     }.get(standing, f"export cut {standing}")
-    try:
-        controller.publish_observer_decision(
-            key=OBSERVER_KEY, name="grid export", action=action, power_w=0.0,
-            reason=said, kind="battery")
-    except Exception:  # noqa: BLE001 — the surface never breaks the seam
-        pass
+    # (#1530) through the one record; nothing is sent, so no log row
+    note_command(
+        controller, kind=KIND_EXPORT, device_id=EXPORT_DEVICE_ID, verb=action,
+        text=said, observer=True, sends=False,
+        would=dict(key=OBSERVER_KEY, name="grid export", action=action,
+                   power_w=0.0, kind="battery"))
 
 
 def _dry_run(adapter, intent, watts: float) -> dict:

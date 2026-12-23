@@ -1986,28 +1986,26 @@ def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
     # (#764) Record the would-decision on the controller's standard surface
     # BEFORE the log lines — the surface can never drift from what the log
     # says. Optional: bare callers keep the pure behavior.
+    # (#1084) The decision log's load seam under observer: the same command
+    # the WOULD line below names, flagged as observed. A hold sends nothing.
+    # (#1530) It rides the same call as the roster's row: one reason.
+    _command = None
+    if intent.on and (not active or intent.source not in (None, OWN_RUN_SOURCE)):
+        _command = {"on": True, "watts": intent.power_w,
+                    "reason_code": intent.code or intent.source or RC.LOAD_START}
+    elif not intent.on and active:
+        _command = {"on": False, "reason_code": intent.code or RC.LOAD_STOP}
     if controller is not None:
         try:
-            controller.record_observer_decision(device, intent, active=active)
+            controller.record_observer_decision(device, intent, active=active,
+                                                command=_command)
         except Exception:  # noqa: BLE001 — the surface must never break the seam
             pass
     # Deliberately NOTHING is mutated here — not even the surplus debounce timer
     # (the H2 reset in the actuating path). Observer is a pure shadow: each cycle
     # independently says "given reality now, I would do X". (Belief-sync via
     # reconcile_all at update()'s top is separate and permitted — see there.)
-    # (#1084) The decision log's load seam under observer: the same command
-    # the WOULD line below names, flagged as observed. A hold sends nothing.
     _log = getattr(controller, "decision_log", None)
-    if intent.on and (not active or intent.source not in (None, OWN_RUN_SOURCE)):
-        from .decision_log import record_load
-        record_load(_log, device, on=True, watts=intent.power_w,
-                    reason_code=intent.code or intent.source or RC.LOAD_START,
-                    text=intent.reason, observer=True)
-    elif not intent.on and active:
-        from .decision_log import record_load
-        record_load(_log, device, on=False,
-                    reason_code=intent.code or RC.LOAD_STOP,
-                    text=intent.reason, observer=True)
     # (#1323) the step-down SEM would send, or take back — the same two
     # commands layer 3 sends for real, flagged as observed
     stepped = getattr(device, "is_stepped_down", False) is True
@@ -2490,11 +2488,14 @@ class SurplusController:
             self._observer_decision_keys.pop(key, None)
 
     def record_observer_decision(self, device, intent: "LoadIntent",
-                                 *, active: bool) -> None:
+                                 *, active: bool,
+                                 command: Optional[dict] = None) -> None:
         """(#764) A load's WOULD decision, mapped onto the shared surface.
 
         ``hold`` means no command would be sent — the device is already
-        where SEM wants it.
+        where SEM wants it. (#1530) ``command``: the on / off this intent
+        would send (``on``, ``watts``, ``reason_code``); its decision-log
+        row is written in the same call, with the same text.
         """
         if intent.on and not active:
             action = "activate"
@@ -2510,17 +2511,21 @@ class SurplusController:
         else:
             action = "hold"
         did = str(getattr(device, "device_id", "") or "")
-        self.publish_observer_decision(
-            key=did,
-            name=str(getattr(device, "name", "") or did),
-            action=action,
-            power_w=float(intent.power_w or 0.0),
-            source=intent.source,
-            reason=intent.reason,
-            kind="load",
-            # (#1102) the rung, as a stable code — not only its source
-            reason_code=str(getattr(intent, "code", "") or "") or None,
-        )
+        from .decision_log import record_load
+        record_load(
+            getattr(self, "decision_log", None), device, observer=True,
+            text=intent.reason, controller=self, sends=command is not None,
+            **(command or {"on": bool(intent.on)}),
+            would=dict(
+                key=did,
+                name=str(getattr(device, "name", "") or did),
+                action=action,
+                power_w=float(intent.power_w or 0.0),
+                source=intent.source,
+                kind="load",
+                # (#1102) the rung, as a stable code — not only its source
+                reason_code=str(getattr(intent, "code", "") or "") or None,
+            ))
 
     def __init__(
         self,
