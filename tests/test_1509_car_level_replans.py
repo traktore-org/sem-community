@@ -375,6 +375,28 @@ class TestTheCompare:
         assert demand_signature_changed(
             (("conn", ()),), (("conn", ()), (*self.SOC, False)))
 
+    def test_a_term_vanishing_is(self):
+        assert demand_signature_changed(
+            (("conn", ()), (*self.SOC, True)), (("conn", ()),))
+
+    def test_a_switch_from_percent_to_kwh_is(self):
+        assert demand_signature_changed(
+            self._sig(*self.SOC, True),
+            self._sig("ev_need", "ev_charger", "kwh", 0.0))
+
+    def test_two_chargers_one_going_dark_is_not(self):
+        other = ("ev_need", "box_2", "soc", 80.0, 60.0)
+        assert not demand_signature_changed(
+            (("conn", ()), (*self.SOC, True), (*other, True)),
+            (("conn", ()), (*self.SOC, False), (*other, True)))
+
+    def test_two_chargers_one_going_dark_one_moving_is(self):
+        other = ("ev_need", "box_2", "soc", 80.0, 60.0)
+        moved = ("ev_need", "box_2", "soc", 90.0, 60.0)
+        assert demand_signature_changed(
+            (("conn", ()), (*self.SOC, True), (*other, True)),
+            (("conn", ()), (*self.SOC, False), (*moved, True)))
+
 
 class TestTheSizesTheCarIsPackedWith:
     """(#1509 sweep) The other inputs the collector packs a car with."""
