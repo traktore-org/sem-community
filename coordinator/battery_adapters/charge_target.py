@@ -91,7 +91,7 @@ class _Target:
     late: Optional[float] = None
 
 
-def _as_number(raw) -> Optional[float]:
+def _as_number(raw: Any) -> Optional[float]:
     if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
         return None
     try:
@@ -101,7 +101,7 @@ def _as_number(raw) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def _wire(value: float):
+def _wire(value: float) -> float:
     """Whole numbers go out as int, as the charge target always did."""
     return int(value) if float(value).is_integer() else float(value)
 
@@ -546,7 +546,7 @@ class ChargeTargetHold:
         return max(0.5, step) if step is not None and step > 0 else 0.5
 
     @staticmethod
-    def _say(entity_id: str, level: int, fmt: str, *args) -> None:
+    def _say(entity_id: str, level: int, fmt: str, *args: str | float | Exception | None) -> None:
         log_on_change(_LOGGER, f"charge_target:{entity_id}", level, fmt, *args)
 
     async def _adopt(self) -> None:

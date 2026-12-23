@@ -29,6 +29,9 @@ from . import reason_codes as RC
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from .charger_types import ExportDecision, ChargerDecision
+    from .surplus_controller import SurplusController
+    from ..devices.base import ControllableDevice
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -215,7 +218,7 @@ class DecisionLog:
                 continue
         self._car_day_need = need
 
-    def _car_day_params(self, device_id: str, verb: str, old, now: datetime) -> Dict[str, Any]:
+    def _car_day_params(self, device_id: str, verb: str, old: tuple[str, float | None, bool, str] | None, now: datetime) -> Dict[str, Any]:
         """(#1472) ``new_car_day`` (+ ``need_kwh``) for a charger START soon
         after the rollover; empty for a step, a stop, or no known rollover."""
         rolled = self._car_day_at
@@ -454,13 +457,13 @@ def current_by_kind(kind: str, coordinator: Any) -> Dict[str, Dict[str, Any]]:
 # may be held back), ``withheld_commands`` names the service call a device
 # refused to send, and the night record counts kWh asked against delivered.
 
-def log_of(controller) -> Optional[DecisionLog]:
+def log_of(controller: Any) -> Optional[DecisionLog]:
     """The log the ``SurplusController`` owns, or ``None`` for bare callers."""
     log = getattr(controller, "decision_log", None)
     return log if isinstance(log, DecisionLog) else None
 
 
-def note_command(controller=None, *, kind: str, device_id: str, verb: str,
+def note_command(controller: Any = None, *, kind: str, device_id: str, verb: str,
                  value: Optional[float] = None, reason_code: str = "",
                  text: str = "", observer: bool = False, name: str = "",
                  params: Optional[Mapping[str, Any]] = None,
@@ -505,12 +508,12 @@ def note_command(controller=None, *, kind: str, device_id: str, verb: str,
 # and hand both to :func:`note_command`.
 
 
-def _params_of(decision) -> Optional[Mapping[str, Any]]:
+def _params_of(decision: Any) -> Optional[Mapping[str, Any]]:
     params = getattr(decision, "reason_params", None)
     return params if isinstance(params, Mapping) else None
 
 
-def record_charger(log: Optional[DecisionLog], decision, *, verb: str,
+def record_charger(log: Optional[DecisionLog], decision: ChargerDecision, *, verb: str,
                    value: Optional[float] = None,
                    observer: bool = False, name: str = "") -> Optional[DecisionRecord]:
     """A charger write at the reconciler's apply loop. ``verb`` / ``value``
@@ -536,7 +539,7 @@ def record_charger(log: Optional[DecisionLog], decision, *, verb: str,
         name=name, params=_params_of(decision))
 
 
-def record_battery(log: Optional[DecisionLog], decision, *,
+def record_battery(log: Optional[DecisionLog], decision: Any, *,
                    value_w: Optional[float] = None,
                    observer: bool = False,
                    verb: Optional[str] = None) -> Optional[DecisionRecord]:
@@ -576,9 +579,9 @@ def record_shed(log: Optional[DecisionLog], device_id: str, *, name: str = "",
         quiet_first_rest=False)
 
 
-def record_export(log: Optional[DecisionLog], decision, *,
+def record_export(log: Optional[DecisionLog], decision: ExportDecision, *,
                   observer: bool = False,
-                  controller=None,
+                  controller: Any = None,
                   would: Optional[Mapping[str, Any]] = None
                   ) -> Optional[DecisionRecord]:
     """(#1174) The export limit at the one point it leaves for the inverter
@@ -603,17 +606,17 @@ def record_export(log: Optional[DecisionLog], decision, *,
         sends=intent in ("limit_export", "release_export"), would=would)
 
 
-def _own_inputs(device) -> Optional[Mapping[str, Any]]:
+def _own_inputs(device: ControllableDevice) -> Optional[Mapping[str, Any]]:
     """(#812) The inputs a device's own tariff stamped, if any."""
     own = getattr(device, "tariff_inputs", None)
     return own if isinstance(own, dict) else None
 
 
-def record_load(log: Optional[DecisionLog], device, *, on: bool,
+def record_load(log: Optional[DecisionLog], device: ControllableDevice, *, on: bool,
                 watts: Optional[float] = None, reason_code: str = "",
                 text: str = "", observer: bool = False,
                 verb: Optional[str] = None,
-                controller=None,
+                controller: SurplusController | None = None,
                 would: Optional[Mapping[str, Any]] = None,
                 sends: bool = True) -> Optional[DecisionRecord]:
     """A surplus load's on / off / setpoint at the load choke points.

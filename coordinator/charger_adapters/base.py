@@ -20,7 +20,7 @@ import math
 from datetime import datetime
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Any
 
 from ...utils.select_option import listed_option
 from ...utils.switch_sense import reads_running, switch_service
@@ -29,6 +29,7 @@ _LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
     from ..charger_types import ChargerPower
+    from ..watts_per_amp import WattsPerAmpLearner
 
 
 class ChargerAdapter(ABC):
@@ -218,7 +219,7 @@ class ChargerAdapter(ABC):
     # is a ``switch.``/``input_boolean.`` entity; brands without a readable
     # enable switch (KEBA service control, button start) return N/A.
 
-    def enable_state(self):
+    def enable_state(self) -> tuple[Any, ...]:
         """Return ``(enabled, controllable)`` for the start/stop switch.
 
         - ``(None, True)``  — no readable enable switch (N/A): KEBA,
@@ -362,7 +363,7 @@ class ChargerAdapter(ABC):
             return None
         return ent if math.isfinite(amps) and amps <= 0 else None
 
-    def _stop_spell(self, entity_id: str):
+    def _stop_spell(self, entity_id: str) -> tuple[str, datetime, Any | None, Any | None] | None:
         """(#1515) Which "stopped" spell this is: the stop control and the
         status sensor, each with the time its state last changed. A new
         stop, a restart of the charge or a status that changes is a new
@@ -554,7 +555,7 @@ class ChargerAdapter(ABC):
         return left
 
     @staticmethod
-    async def _forget_park(dev) -> None:
+    async def _forget_park(dev: Any) -> None:
         remember = getattr(dev, "_remember_parked", None)
         if not callable(remember):
             return
@@ -673,7 +674,7 @@ class ChargerAdapter(ABC):
     # back to nameplate otherwise — so the surplus→amps math, the night
     # planner's block sizing, the peak guard and the phase guard all improve
     # from a single change rather than each growing its own opinion (#46).
-    def _wpa_context(self):
+    def _wpa_context(self) -> tuple[WattsPerAmpLearner, str, int] | None:
         """(learner, charger_id, phases) — or None when nothing can be
         measured. ``phases`` is the BELIEF where the coordinator has one,
         nameplate otherwise: the belief anchors this, never the reverse."""

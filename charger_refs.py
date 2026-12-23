@@ -64,6 +64,8 @@ from .hardware_detection import (
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.helpers.entity_registry import EntityRegistry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -955,7 +957,7 @@ def own_save_ids(hass: HomeAssistant) -> Optional[set[str]]:
         return None
 
 
-def async_reconcile(hass: HomeAssistant, entry) -> Optional[List[dict[str, Any]]]:
+def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[dict[str, Any]]]:
     """Setup step: refs ← (first start) the old stores, or (a writer changed
     the legacy list) that change. Writes the refs, the resolved legacy copy
     and its fingerprint; drops ``entry.data``'s list. Raises/clears the
@@ -1045,7 +1047,7 @@ def async_reconcile(hass: HomeAssistant, entry) -> Optional[List[dict[str, Any]]
     return resolved
 
 
-def _entity_usable(ereg, hass: HomeAssistant, entity_id: str) -> bool:
+def _entity_usable(ereg: EntityRegistry, hass: HomeAssistant, entity_id: str) -> bool:
     """In the registry and not disabled — or, for an entity with no registry
     entry (a template, a YAML sensor), it has a state."""
     ent = ereg.async_get(entity_id)

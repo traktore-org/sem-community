@@ -532,11 +532,11 @@ def says(words: str, marker: str) -> bool:
     return marker in words
 
 
-def says_any(words: str, markers) -> bool:
+def says_any(words: str, markers: tuple[Any, ...]) -> bool:
     return any(says(words, m) for m in markers)
 
 
-def count_said(words: str, markers) -> int:
+def count_said(words: str, markers: Any) -> int:
     return sum(1 for m in markers if says(words, m))
 
 #: A battery role needs a BATTERY in the vocabulary. Midea's air conditioners
@@ -941,7 +941,7 @@ def _modeish(tokens: list[Any]) -> bool:
     return bool(tokens) and len(tokens) <= 5 and set(tokens) <= _WORDS
 
 
-def _charge_options(options) -> tuple[Any, ...]:
+def _charge_options(options: list[str]) -> tuple[Any, ...]:
     """``(grid option, has a solar-only option)`` of a charge-source select."""
     grid, solar_only = None, False
     for opt in options:
@@ -973,7 +973,7 @@ def _battery_mode(tokens: list[Any]) -> bool:
             and not (gi and gi[0] < hit[0]))
 
 
-def _hold_option(options) -> str | None:
+def _hold_option(options: list[str]) -> str | None:
     """The grid-first option of a select that also has a battery mode."""
     if not any(_battery_mode(option_tokens(o)) for o in options):
         return None
@@ -981,7 +981,7 @@ def _hold_option(options) -> str | None:
                  and not _battery_mode(option_tokens(o))), None)
 
 
-def hold_charge_source(options, state: str, charge_option: str) -> tuple[Any, ...]:
+def hold_charge_source(options: Any, state: str, charge_option: str) -> tuple[Any, ...]:
     """(#1362) What a charge-source select should show while SEM holds the
     battery through a mode select. The hold mode runs the house from the
     grid, and many inverters then also charge the battery from the grid when
@@ -1010,7 +1010,7 @@ def hold_charge_source(options, state: str, charge_option: str) -> tuple[Any, ..
     return ("none", None)
 
 
-def option_roles(options, name: str = "") -> Dict[str, str]:
+def option_roles(options: list[Any], name: str = "") -> Dict[str, str]:
     """(#1362) The option roles a select plays, ``{role: option SEM would
     write}``. Empty for a select that is not one of them. A select that fits
     both is split by its name (``charg``), else it is ambiguous: empty."""

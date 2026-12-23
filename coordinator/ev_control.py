@@ -16,7 +16,7 @@ from ..utils.device_names import charger_display_name  # (#1053)
 import logging
 import math
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 from homeassistant.util import dt as dt_util
 
@@ -36,6 +36,11 @@ from .departure import departure_for, departure_hhmm
 from .ev_tariff_planner import NightChargePlan, plan_night_charge
 from .price_view import PriceView  # (#1372)
 from .units import power_state_to_watts
+
+if TYPE_CHECKING:
+    from .coordinator import SEMCoordinator
+    from .charger_types import ChargerPower
+    from .charger_adapters.base import ChargerAdapter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,7 +126,7 @@ PHASE_NOT_TAKING_AFTER = 2
 PHASE_SWITCH_RETRY_S = (600.0, 1200.0, 2400.0)
 
 
-def _raise_phase_switch_repair(host, cid: str, target: int, tries: int) -> None:
+def _raise_phase_switch_repair(host: Any, cid: str, target: int, tries: int) -> None:
     """(#1381 D29) One Repair when a phase switch was refused every time."""
     hass = getattr(host, "hass", None)
     if hass is None:
@@ -142,7 +147,7 @@ def _raise_phase_switch_repair(host, cid: str, target: int, tries: int) -> None:
         _LOGGER.debug("issue_registry.create (phase_switch_refused): %s", e)
 
 
-def _clear_phase_switch_repair(host, cid: str) -> None:
+def _clear_phase_switch_repair(host: Any, cid: str) -> None:
     hass = getattr(host, "hass", None)
     if hass is None:
         return
@@ -154,7 +159,7 @@ def _clear_phase_switch_repair(host, cid: str) -> None:
         pass
 
 
-def _phase_state(host, name: str) -> dict[str, Any]:
+def _phase_state(host: Any, name: str) -> dict[str, Any]:
     """One of the tick's per-charger dicts on ``host``, made on first use."""
     state = getattr(host, name, None)
     if state is None:
@@ -163,7 +168,7 @@ def _phase_state(host, name: str) -> dict[str, Any]:
     return state
 
 
-def _phases_now(host, charger_cfg: dict[str, Any], default: int) -> int:
+def _phases_now(host: SEMCoordinator, charger_cfg: dict[str, Any], default: int) -> int:
     """(#1412) The phases a charger's GRID charge will run on, for the
     night's arithmetic (the plan's watts per amp, what the night can
     deliver, the packer's block size). ``default`` — the configured count,
@@ -192,7 +197,7 @@ def _phases_now(host, charger_cfg: dict[str, Any], default: int) -> int:
     return int(active_phases(cfg, believed, capable) or default)
 
 
-def _grid_pays(decision, source_code=None) -> bool:
+def _grid_pays(decision: Any, source_code: str | None = None) -> bool:
     """(#1412) True for a charge the grid pays for: SEM commands amps, and
     the decision came from the night top-up or the deadline floor.
 
@@ -214,7 +219,7 @@ def _grid_pays(decision, source_code=None) -> bool:
     return code in (RC.CHARGER_TOP_UP, RC.CHARGER_DEADLINE)
 
 
-def _plug_reading_known(host, charger_cfg: dict[str, Any]) -> bool:
+def _plug_reading_known(host: Any, charger_cfg: dict[str, Any]) -> bool:
     """(#1412) True when this charger's plug sensor gives an answer right
     now. A sensor that is unavailable or unknown says nothing about the
     car, and a charger without one is asked through ``plug_known``. Where
@@ -235,7 +240,7 @@ def _plug_reading_known(host, charger_cfg: dict[str, Any]) -> bool:
         "", "unavailable", "unknown", "none")
 
 
-def _switch_setting(host, entity, value_1p, value_3p) -> Optional[int]:
+def _switch_setting(host: Any, entity: Any, value_1p: str | None, value_3p: str | None) -> Optional[int]:
     """(#1412, #1475) The phases the charger is SET to, by its phase switch
     entity's own state: 1 or 3, whoever set it. None when the switch cannot
     be read, or reads neither value (a charger's own "auto" option).
@@ -255,7 +260,7 @@ def _switch_setting(host, entity, value_1p, value_3p) -> Optional[int]:
         return None
     is_select = str(entity).split(".", 1)[0] in ("select", "input_select")
 
-    def _same(a, b) -> bool:
+    def _same(a: str, b: str) -> bool:
         try:
             return float(a) == float(b)
         except (TypeError, ValueError):
@@ -279,7 +284,7 @@ def _switch_setting(host, entity, value_1p, value_3p) -> Optional[int]:
     return None
 
 
-def _one_phase_is_sems(mode_val, cfg_phases, believed, sem_set, set_to,
+def _one_phase_is_sems(mode_val: str, cfg_phases: int, believed: Any, sem_set: Any, set_to: int | None,
                        car_one_phase: bool = False) -> bool:
     """(#1412, #1475) True when a charger on one phase is on SEM's one
     phase — one SEM moves back to the configured three when the night needs
@@ -296,7 +301,7 @@ def _one_phase_is_sems(mode_val, cfg_phases, believed, sem_set, set_to,
             and (sem_set == 1 or set_to == 1))
 
 
-def _set_to_for_return(contra: dict[str, Any], cfg_phases: int, set_to):
+def _set_to_for_return(contra: dict[str, Any], cfg_phases: int, set_to: int | None) -> int | None:
     """(#1475) The charger's own one-phase reading, as far as it may bring
     SEM's return to the configured count: not once a switch to that count
     failed this plug-in (the draw, or the box's report, said it did not
@@ -309,7 +314,7 @@ def _set_to_for_return(contra: dict[str, Any], cfg_phases: int, set_to):
     return set_to
 
 
-def _grid_energy_owed(host, cid: str) -> bool:
+def _grid_energy_owed(host: Any, cid: str) -> bool:
     """(#1412) True when tonight owes this charger grid energy: the night
     plan the loop made this cycle has more than 0.1 kWh to deliver. The loop
     makes a plan only for a charger whose mode charges at night and whose
@@ -325,7 +330,7 @@ def _grid_energy_owed(host, cid: str) -> bool:
         return False
 
 
-def _forget_phases(host, cid: str) -> None:
+def _forget_phases(host: Any, cid: str) -> None:
     """(#1412) Drop what SEM believes about this charger's phases: the
     count, whether SEM set it, and the night's count. The configured count
     is the answer again, as before any measurement."""
@@ -335,7 +340,7 @@ def _forget_phases(host, cid: str) -> None:
         (getattr(host, name, None) or {}).pop(cid, None)
 
 
-def _one_phase_falls_short(host, cid: str, charger_cfg: dict[str, Any],
+def _one_phase_falls_short(host: Any, cid: str, charger_cfg: dict[str, Any],
                            voltage: float) -> bool:
     """(#1412) True when a running grid charge must leave SEM's own one
     phase: it cannot reach its need by the deadline there, even at the
@@ -363,7 +368,7 @@ def _one_phase_falls_short(host, cid: str, charger_cfg: dict[str, Any],
         return True
     config = getattr(host, "config", None) or {}
 
-    def _get(key: str, default=None):
+    def _get(key: str, default: Any = None) -> Any:
         for src in (charger_cfg, config):
             val = (src or {}).get(key)
             if val is not None:
@@ -374,8 +379,8 @@ def _one_phase_falls_short(host, cid: str, charger_cfg: dict[str, Any],
     return need_kwh > one_phase_kwh * 0.95
 
 
-def _power_on_offer_w(decision, charger_cfg: dict[str, Any], config: dict[str, Any],
-                      voltage: float, peak_allowed_w=None) -> float:
+def _power_on_offer_w(decision: Any, charger_cfg: dict[str, Any], config: dict[str, Any],
+                      voltage: float, peak_allowed_w: float | None = None) -> float:
     """(#1008) Watts this charger may draw — what the phase planner asks.
 
     ``budget_w`` answers a narrower question: how much SOLAR ``decide``
@@ -407,7 +412,7 @@ def _power_on_offer_w(decision, charger_cfg: dict[str, Any], config: dict[str, A
     if decision.intent is not ChargerIntent.CHARGE_MAX:
         return float(decision.budget_w or 0.0)
 
-    def _get(key: str, default=None):
+    def _get(key: str, default: Any = None) -> Any:
         for src in (charger_cfg, config):
             val = (src or {}).get(key)
             if val is not None:
@@ -482,12 +487,12 @@ def _charger_meter_entity(host: Any, key: str, dev: Any = None) -> Optional[str]
     return per.get(key) or (cfg.get(key) if is_primary else None)
 
 
-def _charger_meter_readings(host: Any, dev: Any = None):
+def _charger_meter_readings(host: Any, dev: Any = None) -> tuple[float | None, float | None]:
     """(#1024) THIS charger's own meters, in kWh, or None when unknown or
     unreadable this cycle: (session counter, lifetime counter)."""
     from .units import energy_state_to_kwh
 
-    def _read(key: str):
+    def _read(key: str) -> float | None:
         entity = _charger_meter_entity(host, key, dev)
         if not entity:
             return None
@@ -532,7 +537,7 @@ def _finished_session_record(host: Any, session: Any = None, dev: Any = None) ->
     }
 
 
-def _phase_by_current_ready(host, cid: str, device, now: float) -> bool:
+def _phase_by_current_ready(host: Any, cid: str, device: Any, now: float) -> bool:
     """(#1015) Can this charger's phases be set by one current per phase?
 
     The builder wires it when the service is there at start-up; an
@@ -564,7 +569,7 @@ def _phase_by_current_ready(host, cid: str, device, now: float) -> bool:
 PHASE_STATE_SHARED_CIRCUIT = "shared_circuit"
 
 
-def _phase_circuit_shared(host, cid: str, device, now: float) -> bool:
+def _phase_circuit_shared(host: Any, cid: str, device: Any, now: float) -> bool:
     """(#1015) Is this charger's per-phase limit shared with another SEM
     charger? Then it does not switch phases by current, and its status says
     so (``shared_circuit``). Asked once a minute; the answer is kept."""
@@ -598,7 +603,7 @@ def _phase_circuit_shared(host, cid: str, device, now: float) -> bool:
 
 def _track_session(host: Any, power: PowerReadings, power_flows: PowerFlows,
                    plug_known: bool, *, dev: Any, session: Any,
-                   last_connected: bool, connected: bool):
+                   last_connected: bool, connected: bool) -> tuple[Any, bool]:
     """Track per-session energy, cost, and source attribution for ONE charger.
 
     Runs every cycle. Detects session start (this charger's power > 50 W),
@@ -793,7 +798,7 @@ class EVControlMixin:
         """
         return self._charger_config_for(getattr(self, '_ev_device', None))
 
-    def _charger_config_for(self, ev_device) -> dict[str, Any]:
+    def _charger_config_for(self, ev_device: Any) -> dict[str, Any]:
         """(#1462) The ev_chargers[] row of THIS device, else ``{}``.
 
         Keyed on the device it is given, never on the host's active
@@ -885,7 +890,7 @@ class EVControlMixin:
         """
         cfg = charger_cfg or {}
 
-        def _pc(key: str, default):
+        def _pc(key: str, default: int) -> Any:
             v = cfg.get(key)
             return v if v is not None else self.config.get(key, default)
 
@@ -1505,7 +1510,7 @@ class EVControlMixin:
         return False
 
     async def _police_opted_out_charger(
-        self, cid: str, ev_dev, charger_cfg: dict[str, Any], power,
+        self, cid: str, ev_dev: Any, charger_cfg: dict[str, Any], power: PowerReadings,
     ) -> None:
         """Police a charger the #193 night gate is about to skip (#740).
 
@@ -1619,14 +1624,14 @@ class EVControlMixin:
         )
 
     async def _phase_switch_tick(self, cid: str, charger_cfg: dict[str, Any],
-                                 decision, cp, now: float,
+                                 decision: Any, cp: ChargerPower, now: float,
                                  setpoint_a: int = 0,
-                                 peak_allowed_w=None,
-                                 device=None,
+                                 peak_allowed_w: Any = None,
+                                 device: Any = None,
                                  is_night: bool = False,
-                                 source_code=None,
-                                 leg_phases=None,
-                                 adapter=None):
+                                 source_code: str | None = None,
+                                 leg_phases: int | None = None,
+                                 adapter: ChargerAdapter | None = None) -> Any:
         """(#804 Phase B/C) One cycle of the phase model for this charger.
 
         ``adapter`` (#1423): this charger's adapter, asked whether it draws
@@ -2441,7 +2446,7 @@ class EVControlMixin:
                 reason_code=RC.CHARGER_PHASE_SWITCH, reason_params={})
         return decision
 
-    def _this_charger_power(self, ev, power) -> float:
+    def _this_charger_power(self, ev: Any, power: PowerReadings) -> float:
         """Return the per-charger power reading in watts (#315 multi-charger fix).
 
         ``power.ev_power`` is the global SUM across all chargers in
@@ -2501,7 +2506,7 @@ class EVControlMixin:
         # sibling's draw, never this charger's. Its own reading, else 0.
         return self._own_power_or_zero(ev, power)
 
-    def _own_power_or_zero(self, ev, power) -> float:
+    def _own_power_or_zero(self, ev: Any, power: PowerReadings) -> float:
         """(#1462) A fleet member's draw without a row sensor: the reader's
         per-charger value for its id, else its device's own power entity,
         else 0 W — logged once per charger, never the fleet sum."""
@@ -2577,7 +2582,7 @@ class EVControlMixin:
     def _update_session_tracking(self, power: PowerReadings, power_flows: PowerFlows,
                                  plug_known: bool = True, *, dev: Any = None,
                                  session: Any = None, last_connected: Any = None,
-                                 connected: Any = None):
+                                 connected: Any = None) -> tuple[Any, Any]:
         """Track one charger's session: see ``_track_session``.
 
         (#1462) The per-charger loop passes THIS charger's device, session,

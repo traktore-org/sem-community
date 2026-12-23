@@ -8,7 +8,7 @@ it may ask for, and the recorder query itself.
 from __future__ import annotations
 
 import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .units import RECORDER_UNITS
 
@@ -28,7 +28,7 @@ MIN_LOOKBACK_DAYS: int = 14
 MAX_LOOKBACK_DAYS: int = 730
 
 
-def clamp_lookback_days(days) -> int:
+def clamp_lookback_days(days: int) -> int:
     """The requested lookback, held inside the declared range.
 
     Clamped rather than rejected: someone asking for "all of it" means the
@@ -44,7 +44,7 @@ def clamp_lookback_days(days) -> int:
     return max(MIN_LOOKBACK_DAYS, min(MAX_LOOKBACK_DAYS, value))
 
 
-async def read_statistics(hass: HomeAssistant, statistic_ids, days: int):
+async def read_statistics(hass: HomeAssistant, statistic_ids: list[Any], days: int) -> dict[str, dict[datetime.datetime, float]]:
     """``{statistic_id: {datetime: value}}`` from long-term hourly statistics.
 
     The seam. Statistics survive the recorder's own purge and SEM's status

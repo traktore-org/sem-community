@@ -23,7 +23,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -59,6 +59,11 @@ from ..const import DOMAIN
 from ..const import LOAD_PRIORITY_BASE as _LOAD_PRIORITY_BASE
 from ..consts.devices import load_phase
 from ..coordinator.units import finite_float
+
+if TYPE_CHECKING:
+    from ..coordinator.surplus_controller import SurplusController
+    from ..devices.base import ControllableDevice
+    from ..devices.tank_goal import TankGoal
 
 #: (#880) Domains whose control is a watt SETPOINT rather than a contact.
 #: The reporter configured "Control type: Number entity" and got a
@@ -246,8 +251,8 @@ def _freeze_known_control_modes(
     return frozen
 
 
-def _control_record_ids(data: Dict[str, Any], shed_ids=(), *,
-                        is_security=lambda control: False) -> List[str]:
+def _control_record_ids(data: Dict[str, Any], shed_ids: tuple[()] | list[str] = (), *,
+                        is_security: Callable[[Any], bool] = lambda control: False) -> List[str]:
     """(#1443) The devices this install has actually CONTROLLED before — the
     only ones the #805 upgrade pin may keep at ``peak_only``.
 
@@ -288,8 +293,8 @@ class UnifiedDeviceRegistry:
     def __init__(
         self,
         hass: HomeAssistant,
-        surplus_controller,
-        load_manager,
+        surplus_controller: SurplusController,
+        load_manager: Any,
         discovery: LoadDeviceDiscovery,
     ) -> None:
         self.hass = hass
@@ -727,7 +732,7 @@ class UnifiedDeviceRegistry:
         goals = getattr(self, "_device_goals", None) or {}
         return load_phase((goals.get(device_id) or {}).get("phase"))
 
-    def _apply_goals(self, device) -> None:
+    def _apply_goals(self, device: ControllableDevice | PowerSetpointDevice | BandedCurrentLoad) -> None:
         """Apply the persisted goal config onto a live device object.
 
         Only the surviving grounded-core keys are read; any extra keys from
@@ -1412,7 +1417,7 @@ class UnifiedDeviceRegistry:
                 continue
             clear_load_current_control_wrong_unit(self.hass, device.device_id)
 
-    def _register_current_control(self, device, control) -> None:
+    def _register_current_control(self, device: UnifiedDevice, control: dict[str, Any] | None) -> None:
         """Register a current-controlled load — unless its entity is watts.
 
         (#882) ``CurrentControlDevice`` is the EV-charger class: amperes,
@@ -1561,7 +1566,7 @@ class UnifiedDeviceRegistry:
         self._apply_goals(surplus_device)     # (#1344) as on every other path
         self._surplus_controller.register_device(surplus_device)
 
-    def _apply_saved_load_choices(self, live) -> None:
+    def _apply_saved_load_choices(self, live: PowerSetpointDevice | BandedCurrentLoad) -> None:
         """(#1344) The user's Mode and "Requires" link, put back on a load
         this path rebuilds — as the switch path has done since #49 / #122.
 
@@ -1629,7 +1634,7 @@ class UnifiedDeviceRegistry:
             return "peak_only"
         return mode
 
-    def _critical_for(self, device_id: str, name: str, *entities) -> tuple[Any, ...]:
+    def _critical_for(self, device_id: str, name: str, *entities: str | None) -> tuple[Any, ...]:
         """(#896) ``(is_critical, host_guard)``: the user's flag when they
         set one (either way), else the host/network guard's default."""
         ents = [e for e in entities if e]
@@ -2184,7 +2189,7 @@ class UnifiedDeviceRegistry:
             BATTERY_SURPLUS_DEVICE_ID, seed=DEFAULT_BATTERY_SURPLUS_PRIORITY)
 
     def _battery_device_row(self) -> Dict[str, Any]:
-        def _num(entity: str):
+        def _num(entity: str) -> float | None:
             st = self.hass.states.get(entity)
             if st and st.state not in ("unknown", "unavailable"):
                 try:
@@ -2448,7 +2453,7 @@ class UnifiedDeviceRegistry:
         "service_entity",
     )
 
-    def _is_charger_duplicate(self, device, charger_entities: set[str]) -> bool:
+    def _is_charger_duplicate(self, device: UnifiedDevice, charger_entities: set[str]) -> bool:
         """(#700/#748) Is this discovered row the same physical thing as a
         configured charger?
 
@@ -2632,7 +2637,7 @@ class UnifiedDeviceRegistry:
             return set()
         return out
 
-    def _is_direct_twin(self, device, direct_entities: set[str],
+    def _is_direct_twin(self, device: UnifiedDevice, direct_entities: set[str],
                         appliance_devices: set[str]) -> bool:
         """(#615/#1409) Is this ED row the same appliance as a directly
         registered heat pump / hot water / climate device?
@@ -2828,7 +2833,7 @@ class UnifiedDeviceRegistry:
     _THERMO_RESCAN_S = 300
 
     def _thermometer_proposal_payload(self, device_id: str, goals: Dict[str, Any],
-                                      live) -> Dict[str, Any]:
+                                      live: ControllableDevice | None) -> Dict[str, Any]:
         """(#1353) ``{"thermometer_proposal": {entity_id, name, why}}`` for a
         heater that has no thermometer yet, else ``{}``. The card shows it
         and the user confirms; nothing is bound here."""
@@ -2874,7 +2879,7 @@ class UnifiedDeviceRegistry:
         return {"intent": rec} if isinstance(rec, dict) and rec else {}
 
     @staticmethod
-    def _comfort_payload(live) -> Dict[str, Any]:
+    def _comfort_payload(live: ControllableDevice | None) -> Dict[str, Any]:
         """(#705) The live band verdict, published beside the goals.
 
         The card must never re-derive the band from the goals — a frontend
@@ -2888,7 +2893,7 @@ class UnifiedDeviceRegistry:
         if live is None or not hasattr(live, "comfort_state"):
             return {}
 
-        def _is_away(dev) -> bool:
+        def _is_away(dev: ControllableDevice) -> bool:
             rule = getattr(dev, "away_pauses", None)
             return callable(rule) and rule() is True
 
@@ -2920,7 +2925,7 @@ class UnifiedDeviceRegistry:
         return {"comfort": out} | UnifiedDeviceRegistry._goal_shadow(live)
 
     @staticmethod
-    def _tank_goal(live):
+    def _tank_goal(live: ControllableDevice) -> TankGoal | None:
         """(#1369, step 2) A hot water tank's goal object, or None for any
         other device (or a goal that cannot be built): the block then keeps
         its own derivation."""
@@ -2935,7 +2940,7 @@ class UnifiedDeviceRegistry:
         return goal if isinstance(goal, TankGoal) else None
 
     @staticmethod
-    def _goal_shadow(live) -> Dict[str, Any]:
+    def _goal_shadow(live: ControllableDevice) -> Dict[str, Any]:
         """(#1369, step 1) Where a tank's goal object differed from today's
         decision — diagnostics only, and absent while there is nothing to say."""
         diffs = getattr(live, "tank_goal_diffs", None)
@@ -2947,7 +2952,7 @@ class UnifiedDeviceRegistry:
         return {"goal_shadow": {"diffs": dict(diffs), "errors": errors}}
 
     @staticmethod
-    def _band_lines(live) -> Dict[str, Any]:
+    def _band_lines(live: ControllableDevice) -> Dict[str, Any]:
         """(#1321) The band's lines in °C, as the engine holds them: Keep at,
         the line a planned run starts under, how far the sun may go and the
         too-cold limit. From the device, never re-derived by the card. Empty
@@ -3042,7 +3047,7 @@ class UnifiedDeviceRegistry:
         }
 
     @staticmethod
-    def _pause_until(live):
+    def _pause_until(live: ControllableDevice) -> str | None:
         """(#1369) "HH:MM" the minimum pause ends, or None when no pause
         holds the next start."""
         try:
@@ -3063,7 +3068,7 @@ class UnifiedDeviceRegistry:
             return None
 
     @staticmethod
-    def _may_buy(live) -> bool:
+    def _may_buy(live: ControllableDevice) -> bool:
         ask = getattr(live, "comfort_goal_may_buy", None)
         try:
             return ask() is True if callable(ask) else False
@@ -3071,7 +3076,7 @@ class UnifiedDeviceRegistry:
             return False
 
     @staticmethod
-    def _preheat_ok(live) -> bool:
+    def _preheat_ok(live: ControllableDevice) -> bool:
         ask = getattr(live, "comfort_preheat_supported", None)
         try:
             return ask() is True if callable(ask) else False
@@ -3079,7 +3084,7 @@ class UnifiedDeviceRegistry:
             return False
 
     @staticmethod
-    def _anchored(live) -> bool:
+    def _anchored(live: ControllableDevice) -> bool:
         ask = getattr(live, "_comfort_anchor_c", None)
         try:
             return callable(ask) and ask() is not None
@@ -3087,7 +3092,7 @@ class UnifiedDeviceRegistry:
             return False
 
     @staticmethod
-    def _may_use_battery(live) -> bool:
+    def _may_use_battery(live: ControllableDevice) -> bool:
         ask = getattr(live, "comfort_goal_may_use_battery", None)
         try:
             return ask() is True if callable(ask) else False
@@ -3330,7 +3335,7 @@ class UnifiedDeviceRegistry:
 
         await self._save_storage()
 
-    def sync_cycle_priorities(self, has_battery_reading, charger_rows):
+    def sync_cycle_priorities(self, has_battery_reading: Any, charger_rows: Any) -> int | None:
         """(#625, extracted from the coordinator cycle) Per-cycle priority-list
         upkeep: latch the battery row once a real reading was seen (#576 — a
         transient SOC dropout must not flicker the row out), hand the
@@ -3348,7 +3353,7 @@ class UnifiedDeviceRegistry:
         except Exception:  # pragma: no cover - never break the cycle
             return None
 
-    async def async_set_dependency(self, device_id: str, depends_on) -> None:
+    async def async_set_dependency(self, device_id: str, depends_on: Any) -> None:
         """Set (or clear) a device's "Requires" link and persist it (#122/#576).
 
         Stored in the registry (``_dependency_overrides``) so it survives every
@@ -3480,7 +3485,7 @@ class UnifiedDeviceRegistry:
         cleaned_svc: Dict[str, list[Any]] = {}
         dropped: list[Any] = []
 
-        def _edges(store, tag):
+        def _edges(store: dict[str, Any], tag: str) -> Any:
             for node in sorted(store):
                 raw = store.get(node)
                 if not isinstance(raw, (list, tuple)):
@@ -3587,7 +3592,7 @@ class UnifiedDeviceRegistry:
         return 0.0
 
     @staticmethod
-    def _coarse_w(value) -> int:
+    def _coarse_w(value: float) -> int:
         """(#829) A live power for the device map, in 100 W steps.
 
         The map rides the attributes of ``sensor.sem_controllable_devices_count``
@@ -3715,7 +3720,7 @@ class UnifiedDeviceRegistry:
                 dev._daily_runtime_accumulated_sec = accrued
                 dev._daily_runtime_meter_day = meter_day
 
-    def _rated_devices(self):
+    def _rated_devices(self) -> Any:
         """(#576) The live devices whose rating is learned from a power
         sensor: not a charger, with a sensor and a ``rated_power``."""
         for did, dev in list(getattr(self._surplus_controller, "_devices", {}).items()):

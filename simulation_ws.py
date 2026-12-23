@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 from typing import Any, Optional, TYPE_CHECKING
+from datetime import date
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -37,7 +38,7 @@ WS_XLSX = f"{WS_PREFIX}/xlsx"
 ERR_BUSY = "busy"
 ERR_INVALID = "invalid"
 
-def _number(value):
+def _number(value: Any) -> Any:
     """A JSON number; a boolean is not one (True would be 1 kWh)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise vol.Invalid("expected a number")
@@ -58,7 +59,7 @@ SIM_PV_FACTOR = Range(0, 5, step=0.05, unit="x")
 EST = " (est.)"
 
 
-def _job(hass: HomeAssistant, entry_id: Optional[str]):
+def _job(hass: HomeAssistant, entry_id: Optional[str]) -> Any | None:
     entries = hass.config_entries.async_entries(DOMAIN)
     if entry_id:
         entries = [e for e in entries if e.entry_id == entry_id]
@@ -67,11 +68,11 @@ def _job(hass: HomeAssistant, entry_id: Optional[str]):
     return getattr(coordinator, "_simulation_job", None)
 
 
-def _no_job(connection: ActiveConnection, msg) -> None:
+def _no_job(connection: ActiveConnection, msg: dict[str, Any]) -> None:
     connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no SEM entry")
 
 
-def _params(job, raw: dict[str, Any]) -> SimParams:
+def _params(job: Any, raw: dict[str, Any]) -> SimParams:
     """The form's values on top of the install's config."""
     cap = float(raw["capacity_kwh"])
     reserve = float(raw["reserve_pct"])
@@ -278,7 +279,7 @@ def ws_result(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, 
     connection.send_result(msg["id"], result_payload(run))
 
 
-def _day(value: str):
+def _day(value: str) -> date | str:
     try:
         return dt.date.fromisoformat(value)
     except (TypeError, ValueError):

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-def export_recipe_well_formed(recipe) -> bool:
+def export_recipe_well_formed(recipe: dict[str, Any]) -> bool:
     """(#1498) A saved export put-back that can be sent as it is:
     ``{"domain": str, "service": str, "data": dict}``."""
     return (isinstance(recipe, dict)
@@ -42,7 +42,7 @@ def export_recipe_well_formed(recipe) -> bool:
             and isinstance(recipe.get("data", {}), dict))
 
 
-def another_holds_export_cut(adapters, battery_id: str) -> bool:
+def another_holds_export_cut(adapters: dict[str, Any] | None, battery_id: str) -> bool:
     """(#1498) Does an adapter other than ``battery_id``'s hold SEM's cut?
 
     One cut is made through one adapter. A saved put-back offered while
@@ -60,7 +60,7 @@ def another_holds_export_cut(adapters, battery_id: str) -> bool:
     return False
 
 
-def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
+def unload_release_reason(adapter: Any, was_observer: bool) -> Optional[str]:
     """(#936) Why THIS adapter must be commanded once more on unload — or
     ``None``: leave the battery exactly as found.
 
@@ -172,10 +172,10 @@ class _OwnCeiling:
     smaller one refused the bigger value and was never returned to normal.
     Reads the entity each time; no entity or no ``max`` keeps the setting."""
 
-    def __set_name__(self, owner, name) -> None:
+    def __set_name__(self, owner: Any, name: str) -> None:
         self._raw = f"{name}_raw"
 
-    def __get__(self, obj, objtype=None):
+    def __get__(self, obj: Any, objtype: Any = None) -> Any:
         if obj is None:
             return self
         raw = getattr(obj, self._raw, 0.0)
@@ -184,7 +184,7 @@ class _OwnCeiling:
                                percent_of_w=getattr(obj, "_percent_base_w", None))
         return raw if own is None else min(raw, own)
 
-    def __set__(self, obj, value) -> None:
+    def __set__(self, obj: Any, value: Any) -> None:
         setattr(obj, self._raw, value)
 
 
@@ -338,7 +338,7 @@ class BatteryControlAdapter(ABC):
         self._pending_write = (entity_id, float(watts), _time.monotonic(),
                                _time.time())
 
-    def verify_pending_write(self):
+    def verify_pending_write(self) -> bool | None:
         import time as _time
         pending = getattr(self, "_pending_write", None)
         if not pending:
@@ -902,7 +902,7 @@ class BatteryControlAdapter(ABC):
     #: showing SEM's own cut.
     _adopted_recipe = None
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         """(#955) A previous lifetime engaged the cut; take over its prior so
         ``command_release_export`` restores what SEM originally found.
 
@@ -917,7 +917,7 @@ class BatteryControlAdapter(ABC):
         if isinstance(recipe, dict) and recipe.get("service"):
             self._adopted_recipe = dict(recipe)
 
-    def replays_export_prior(self, recipe) -> bool:
+    def replays_export_prior(self, recipe: dict[str, Any]) -> bool:
         """(#1498) Would this adapter's release send exactly ``recipe``?
 
         A saved put-back belongs to an adapter only if so. Asked on a copy,
@@ -961,7 +961,7 @@ class BatteryControlAdapter(ABC):
         """
         return self._last_export_intent is ExportIntent.LIMIT
 
-    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) What the export verb WOULD send this cycle, without sending.
 
         The export axis's half of #855: an observer rig is judged on what
@@ -1057,7 +1057,7 @@ class BatteryControlAdapter(ABC):
             _LOGGER.debug("forced charge not adopted", exc_info=True)
 
     @staticmethod
-    async def _adopted_kind(charge) -> bool:
+    async def _adopted_kind(charge: Any) -> bool:
         """(#1465) The kind of a charge adopted after a restart, as the
         record saved it. The keep-full hold may take over only its own
         charge or one that reached its target: the select path writes no

@@ -29,6 +29,7 @@ from .utils.xlsx import write_workbook
 
 if TYPE_CHECKING:
     from homeassistant.components.websocket_api import ActiveConnection
+    from homeassistant.config_entries import ConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ CSV_COLUMNS = (
 )
 
 
-def _value(row: dict[str, Any], key: str, names: Optional[Mapping[str, Any]]):
+def _value(row: dict[str, Any], key: str, names: Optional[Mapping[str, Any]]) -> Any | None:
     """One cell's value. The charger column is the charger's name now; a
     charger no longer set up keeps its id, a record with no id stays
     empty."""
@@ -103,7 +104,7 @@ def select_sessions(
     return rows
 
 
-def _cell(value):
+def _cell(value: Any) -> Any:
     """A text cell that a spreadsheet would run as a formula gets a leading
     quote; numbers pass as they are."""
     if value is None:
@@ -127,7 +128,7 @@ def sessions_csv(rows: Iterable[dict[str, Any]], names: Optional[Mapping[str, An
 _DATE_KEYS = ("timestamp", "end")
 
 
-def _xlsx_value(key: str, value):
+def _xlsx_value(key: str, value: Any) -> Any:
     """A start or end becomes a datetime (wall clock as stored); the rest
     keeps its type, so numbers stay numbers."""
     if key in _DATE_KEYS and isinstance(value, str) and value:
@@ -147,7 +148,7 @@ def sessions_xlsx(rows: Iterable[dict[str, Any]], names: Optional[Mapping[str, A
     return write_workbook([("Sessions", table)])
 
 
-def _entry_for(hass: HomeAssistant, entry_id: Optional[str]):
+def _entry_for(hass: HomeAssistant, entry_id: Optional[str]) -> ConfigEntry | None:
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         return None
@@ -250,7 +251,7 @@ def ws_session_history_xlsx(hass: HomeAssistant, connection: ActiveConnection, m
     })
 
 
-def _name_slug(name) -> str:
+def _name_slug(name: Any) -> str:
     """A name as a file-name part, at most 60 characters; "" when slugify
     finds nothing it can write (it then gives "unknown")."""
     text = str(name or "").strip()

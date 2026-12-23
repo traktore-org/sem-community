@@ -27,7 +27,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
+from collections.abc import Callable
+
+if TYPE_CHECKING:
+    from asyncio import Task
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -122,7 +126,7 @@ async def async_settle_writes(hass: Any, timeout_s: float) -> None:
 
 
 def _late_answer(label: str, key: Optional[str], started: float, out: dict[str, Any],
-                 answers: Optional[dict[str, Any]] = None):
+                 answers: Optional[dict[str, Any]] = None) -> Callable[[Task[Any]], None]:
     """What a write that outlived its wait does when it ends: it leaves the
     record of writes out, says how it ended, and (#1516) keeps how it ended
     for ``late_answer``."""

@@ -202,7 +202,7 @@ class _TolerantLoader:
     _cls = None
 
     @classmethod
-    def get(cls):
+    def get(cls) -> Any:
         if cls._cls is None:
             import yaml
 

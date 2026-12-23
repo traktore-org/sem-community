@@ -169,7 +169,7 @@ class PeakSlotTracker:
         return closed
 
 
-def tracker_from_state(state, now: datetime) -> PeakSlotTracker:
+def tracker_from_state(state: Any, now: datetime) -> PeakSlotTracker:
     """(#1069) A tracker resumed from its saved state — same slot only.
 
     A restart set the slot's import back to zero, and the guard then granted

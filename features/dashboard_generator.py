@@ -18,7 +18,7 @@ NEXT_DASHBOARD_PATH = "sem-next"
 NEXT_DASHBOARD_TITLE = "SEM-dashboard"
 
 
-def _holds_next(dashboard) -> bool:
+def _holds_next(dashboard: Any) -> bool:
     """Does this live dashboard serve the SEM dashboard (its loaded views are ours)?"""
     data = getattr(dashboard, "_data", None)
     config = data.get("config") if isinstance(data, dict) else None
@@ -140,7 +140,7 @@ class DashboardGenerator:
         ]
         jinja_split_re = re.compile(r'(\{\{.*?\}\}|\{%.*?%\})', re.DOTALL)
 
-        def _walk(obj) -> None:
+        def _walk(obj: dict[str, Any]) -> None:
             if isinstance(obj, dict):
                 for field in translatable_fields:
                     if field in obj and isinstance(obj[field], str):
@@ -178,7 +178,7 @@ class DashboardGenerator:
         template_path = path or self._template_path
         try:
             if os.path.exists(template_path):
-                def _read():
+                def _read() -> Any:
                     with open(template_path, "r", encoding="utf-8") as f:
                         content = f.read()
                     # Strip beta section for stable releases

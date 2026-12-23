@@ -107,7 +107,7 @@ PHASE_LEG_FLOW_W = 50.0
 
 
 def phases_from_leg_currents(
-    currents, power_w=None,
+    currents: Any, power_w: float | None = None,
 ) -> Tuple[Optional[float], Optional[int]]:
     """(#1407) (amps, phases) from the charger's own current on each phase.
 
@@ -156,7 +156,7 @@ _SWITCH_VALUE_DEFAULTS = {
 }
 
 
-def resolve_switch_values(entity_id: str, cfg: dict[str, Any]):
+def resolve_switch_values(entity_id: str, cfg: dict[str, Any]) -> tuple[Any | str | None, Any | str | None, bool]:
     """The (value_1p, value_3p, ready) triple for the named entity.
 
     Explicit ``ev_phase_switch_value_1p``/``_3p`` config wins (go-e's
@@ -198,7 +198,7 @@ PHASE_BELIEF_UNPLUG_S = 30.0
 PHASE_BELIEF_ABSENCE_S = 3600.0
 
 
-def active_phases(charger_cfg, believed, capable: bool = True) -> Optional[int]:
+def active_phases(charger_cfg: dict[str, Any], believed: Any, capable: bool = True) -> Optional[int]:
     """(#1412) The phase count a charger runs on NOW, or None.
 
     A charger that changes phases has no fixed count: what SEM set, or
@@ -218,7 +218,7 @@ def active_phases(charger_cfg, believed, capable: bool = True) -> Optional[int]:
     return int(believed) if believed in (1, 3) else None
 
 
-def _own_charger_cfg(coord: Any, cid: str, cfg=None) -> dict[str, Any]:
+def _own_charger_cfg(coord: Any, cid: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """This charger's config row: the one given, else its row in
     ``ev_chargers``, else {} (an older single-charger install)."""
     if isinstance(cfg, dict):
@@ -237,7 +237,7 @@ def _own_charger_cfg(coord: Any, cid: str, cfg=None) -> dict[str, Any]:
     return {}
 
 
-def active_phases_of(coord: Any, cid: str, cfg=None) -> Optional[int]:
+def active_phases_of(coord: Any, cid: str, cfg: dict[str, Any] | None = None) -> Optional[int]:
     """(#1412) ``active_phases`` for one charger of a coordinator: the
     tick's belief and its word that the switch is there. A module function
     so trace stubs that bind single coordinator methods can call it."""
@@ -247,7 +247,7 @@ def active_phases_of(coord: Any, cid: str, cfg=None) -> Optional[int]:
     return active_phases(cfg, believed, capable)
 
 
-def running_phases(coord: Any, cid: str, cfg=None) -> int:
+def running_phases(coord: Any, cid: str, cfg: dict[str, Any] | None = None) -> int:
     """(#1476) The phase count this charger's amps run on now: what SEM set
     or measured for a charger that changes phases, else its configured
     count (its own row, then the flat key, then 3).
@@ -268,7 +268,7 @@ def running_phases(coord: Any, cid: str, cfg=None) -> int:
     return count if count > 0 else 3
 
 
-def changed_switch_values_problem(states_get, before, after):
+def changed_switch_values_problem(states_get: Callable[..., Any], before: dict[str, Any], after: dict[str, Any]) -> str | None:
     """(#1412) Why a 1-phase or 3-phase value that is being SAVED does not
     fit its number entity, or None. The one check for every place the two
     values are written: the add and edit forms and ``set_option`` (the
@@ -300,7 +300,7 @@ def changed_switch_values_problem(states_get, before, after):
         typed["ev_phase_switch_value_3p"], entity_bounds(state))
 
 
-def switch_values_problem(entity_id: str, value_1p, value_3p, bounds):
+def switch_values_problem(entity_id: str, value_1p: Any, value_3p: Any, bounds: tuple[float, float] | None) -> str | None:
     """(#1412) Why the entity cannot take these values, or None.
 
     A number takes values inside its own range only. An install had 1000
@@ -332,7 +332,7 @@ def switch_values_problem(entity_id: str, value_1p, value_3p, bounds):
     return None
 
 
-def entity_bounds(state):
+def entity_bounds(state: Any) -> tuple[float, float] | None:
     """(#1412) ``(min, max)`` of a number entity's state, or None.
 
     None unless the entity reports a REAL range: two finite numbers with
@@ -354,7 +354,7 @@ def entity_bounds(state):
     return low, high
 
 
-def phase_switch_command(entity_id: str, value: str, hass: HomeAssistant):
+def phase_switch_command(entity_id: str, value: str, hass: HomeAssistant) -> tuple[Any, ...] | None:
     """The one service call a phase switch turns into, or None.
 
     (domain, service, service_data) — the caller owns the actual call,
@@ -418,7 +418,7 @@ def phase_currents(amps: float, phases: int) -> Optional[Tuple[int, int, int]]:
     return (a, a, a) if phases == 3 else (a, 0, 0)
 
 
-def phases_from_readback(attributes, endings=("p1", "p2", "p3")) -> Optional[int]:
+def phases_from_readback(attributes: Any, endings: tuple[Any, ...] = ("p1", "p2", "p3")) -> Optional[int]:
     """Phases the box says it took, from a per-phase read-back's attributes.
 
     1 or 3 when it can be read; None when it cannot (no attributes, a value

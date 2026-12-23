@@ -42,6 +42,7 @@ from .units import finite_float
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from .watts_per_amp import WattsPerAmpLearner
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ def samples_from_history(setpoints: Series, powers: Series) -> List[Sample]:
     return out
 
 
-def feed_learner(learner, charger_id: str, phases: int, voltage: float,
+def feed_learner(learner: WattsPerAmpLearner, charger_id: str, phases: int, voltage: float,
                  samples: Sequence[Sample]) -> Dict[str, int]:
     """Offer every sample, in time order, under one phase count. The
     learner's own band refuses what history cannot explain."""
@@ -172,7 +173,7 @@ def resolve_entity(hass: HomeAssistant, charger_id: str, key: str) -> str:
     return f"sensor.{unique}"
 
 
-async def run_replay(hass: HomeAssistant, learner, chargers: Sequence[dict[str, Any]], *, days: int,
+async def run_replay(hass: HomeAssistant, learner: WattsPerAmpLearner, chargers: Sequence[dict[str, Any]], *, days: int,
                      read: Callable[..., Any] = read_series,
                      resolve: Callable[..., Any] = resolve_entity,
                      default_voltage: float = 230.0) -> Dict[str, dict[str, Any]]:

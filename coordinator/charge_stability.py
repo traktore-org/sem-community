@@ -242,7 +242,7 @@ def _meanwhile(decision: ChargerDecision) -> str:
     return f"; SEM is withholding the {rounded}W it had sized for this car"
 
 
-def _dark_inputs_phrase(view) -> str:
+def _dark_inputs_phrase(view: ChargerView) -> str:
     """Name the reads that actually went dark this cycle (#992, class 99).
 
     ``inputs_degraded`` is raised by three different gates: an entity that

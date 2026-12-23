@@ -66,7 +66,7 @@ def _no(reason: str) -> ArbitrageAdvice:
                            est_profit=0.0, reason=reason)
 
 
-def arbitrage_advice(slots, *, soc_kwh: float, capacity_kwh: float,
+def arbitrage_advice(slots: list[Any], *, soc_kwh: float, capacity_kwh: float,
                      max_charge_w: float, max_discharge_w: float,
                      round_trip_efficiency: float,
                      cycle_cost_per_kwh: float,
@@ -155,7 +155,7 @@ def arbitrage_advice(slots, *, soc_kwh: float, capacity_kwh: float,
             f"best spread does not pay: η×sell − buy − wear = "
             f"{best_net:+.3f}/kWh")
 
-    def _rows(alloc):
+    def _rows(alloc: dict[str, Any]) -> list[dict[str, Any]]:
         return [{"start": s.start, "end": s.end,
                  "kwh": round(kwh, 3), "price": s.price}
                 for s, kwh in sorted(alloc.values(),

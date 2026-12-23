@@ -191,7 +191,7 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _row_time(row) -> Optional[datetime]:
+def _row_time(row: Any) -> Optional[datetime]:
     """A statistics row's start in UTC (a UNIX timestamp on current Home
     Assistant, a datetime or ISO text on older ones)."""
     start = (row or {}).get("start")
@@ -207,7 +207,7 @@ def _row_time(row) -> Optional[datetime]:
     return _utc(start)
 
 
-def simulation_tab_on(owner) -> bool:
+def simulation_tab_on(owner: Any) -> bool:
     """Is the Simulation tab switch on? ``owner`` is a config entry, the
     coordinator, or a plain config mapping.
 
@@ -226,14 +226,14 @@ def simulation_tab_on(owner) -> bool:
     return bool((cfg or {}).get(CONF_SIMULATION_TAB, False))
 
 
-def day_tags_on(owner) -> bool:
+def day_tags_on(owner: Any) -> bool:
     """Tag days? The soak flag (#1083, set with set_option) OR the
     Simulation tab switch — the tab needs the tags."""
     return bool((getattr(owner, "config", None) or {}).get(
         CONF_DAY_TAGS, DEFAULT_DAY_TAGS)) or simulation_tab_on(owner)
 
 
-def _float(v) -> Optional[float]:
+def _float(v: str | None) -> Optional[float]:
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -287,7 +287,7 @@ def daylight(series: Sequence[Tuple[float, Optional[float]]]) -> Tuple[float, fl
 class DayTagger:
     """Reads one finished day and stores its tags."""
 
-    def __init__(self, hass: HomeAssistant, coordinator: Any, storage=None,
+    def __init__(self, hass: HomeAssistant, coordinator: Any, storage: Any = None,
                  read_states: Optional[Callable[..., Any]] = None,
                  read_stats: Optional[Callable[..., Any]] = None,
                  raw_days: Optional[Callable[..., Any]] = None) -> None:
@@ -310,7 +310,7 @@ class DayTagger:
         self._task: Optional[asyncio.Task] = None
 
     @property
-    def storage(self):
+    def storage(self) -> Any:
         """The coordinator's storage, read when the job runs — it is
         created on the first refresh, after this tagger."""
         return self._fixed_storage or getattr(self.coordinator, "_storage", None)
@@ -544,7 +544,7 @@ class DayTagger:
         _LOGGER.info("day tags: backfill %s — %d days tagged", why, stored)
         return stored
 
-    async def _read_day_stats(self, day: _date, ids: Dict[str, str]):
+    async def _read_day_stats(self, day: _date, ids: Dict[str, str]) -> object:
         """``{role: {hour: value}}`` for ``day`` from hourly statistics;
         ``{}`` when SEM was not recording that day, ``_COULD_NOT_ASK`` when
         the recorder could not answer."""
@@ -601,7 +601,7 @@ class DayTagger:
         """00:15 local, every night: tag yesterday. Returns the unsubscribe."""
         from homeassistant.helpers.event import async_track_time_change
 
-        async def _run(_now) -> None:
+        async def _run(_now: datetime) -> None:
             # (#645) one calendar-day authority: the coordinator's own day
             # clock, never a second dt_util.now().date() here
             today = getattr(self.coordinator, "_tracker_date", None)
@@ -615,7 +615,7 @@ class DayTagger:
         return async_track_time_change(self.hass, _run, hour=0, minute=15, second=0)
 
 
-def _hourly(rows, stat: str, day_start: datetime,
+def _hourly(rows: list[Any] | None, stat: str, day_start: datetime,
             add: bool = False) -> Dict[int, float]:
     """``{hour of day: value}`` from statistics rows. A row's ``start`` is a
     UNIX timestamp on current Home Assistant, a datetime on older ones.

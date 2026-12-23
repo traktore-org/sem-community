@@ -93,7 +93,7 @@ class PriceChecks:
             if dashboard_known:
                 self._differs(hass, provider, ed_config, side, currency)
 
-    def _not_read(self, hass: HomeAssistant, provider, side, now_mono) -> None:
+    def _not_read(self, hass: HomeAssistant, provider: Any, side: str, now_mono: float) -> None:
         key = f"not_read_{side}"
         read = getattr(provider, "current_rate_is_read", None)
         dark = callable(read) and read(side) is False
@@ -117,7 +117,7 @@ class PriceChecks:
         self._raised.add(key)
         self._last[key] = entity
 
-    def _differs(self, hass: HomeAssistant, provider, ed_config, side, currency) -> None:
+    def _differs(self, hass: HomeAssistant, provider: Any, ed_config: Any, side: str, currency: str) -> None:
         key = f"differs_{side}"
         prices = getattr(ed_config, "grid_prices", None)
         entries = prices.get(side) if isinstance(prices, dict) else None

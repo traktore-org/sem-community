@@ -20,6 +20,7 @@ import logging
 import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
+from collections.abc import Callable
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, valid_entity_id
@@ -131,7 +132,7 @@ def _age_s(hass: HomeAssistant, sensors: List[str]) -> Optional[int]:
     return max(0, round(max(ages))) if ages else None
 
 
-def _reading(hass: HomeAssistant, watts: Any, sensors: List[str], says) -> Dict[str, Any]:
+def _reading(hass: HomeAssistant, watts: Any, sensors: List[str], says: Callable[[float], str]) -> Dict[str, Any]:
     number = _num(watts)
     out: Dict[str, Any] = {
         "watts": None if number is None else round(number),
@@ -407,7 +408,7 @@ def _in_use(coordinator: Any, part: Part) -> Optional[Dict[str, Any]]:
 
 # ───────────────────────── candidates ─────────────────────────
 
-def unknown_part(name: Any, parts=None) -> Dict[str, Any]:
+def unknown_part(name: Any, parts: tuple[str, ...] | None = None) -> Dict[str, Any]:
     return {"error": f"SEM knows no part '{name}'.",
             "parts": list(parts if parts is not None else PARTS)}
 

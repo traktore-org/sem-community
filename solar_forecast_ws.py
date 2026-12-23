@@ -38,7 +38,7 @@ def merge_wh_hours(answers: List[Dict[str, Any]]) -> Dict[str, float]:
     return dict(sorted(out.items()))
 
 
-def _chosen_platform(hass: HomeAssistant):
+def _chosen_platform(hass: HomeAssistant) -> str | None:
     """The forecast integration SEM itself reads, if any (first SEM entry)."""
     from .const import DOMAIN
     for entry in hass.config_entries.async_entries(DOMAIN):

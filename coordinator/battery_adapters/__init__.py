@@ -181,7 +181,7 @@ def _own_deye_battery(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         from homeassistant.helpers import entity_registry as er
         reg = er.async_get(hass)
 
-        def _platforms(ids) -> set[str]:
+        def _platforms(ids: tuple[Any, ...]) -> set[str]:
             return {
                 str(getattr(reg.async_get(eid), "platform", "") or "")
                 for eid in ids if isinstance(eid, str) and eid

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
+from collections.abc import Callable
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
@@ -70,13 +71,13 @@ _LOG_MAX_LINES = 80           # return up to 80 matching lines
 _LOG_NEEDLE = "solar_energy_management"
 
 
-def _dict_or_none(value):
+def _dict_or_none(value: Any) -> dict[str, Any] | None:
     """(#967) A plain dict, or None — a MagicMock, a stale object, anything
     else reads as "not there" rather than as a serialisation error."""
     return dict(value) if isinstance(value, dict) else None
 
 
-def _call_dict_or_none(fn):
+def _call_dict_or_none(fn: Any) -> dict[str, Any] | None:
     """(#967) ``fn()`` when it is callable and answers a dict; else None."""
     if not callable(fn):
         return None
@@ -162,14 +163,14 @@ def _decision_log_records(coordinator: Any, stand_ins: dict[str, Any] | None = N
         return []
     from .hardware_detection import redact_box_names
 
-    def _to_device_name(r):
+    def _to_device_name(r: dict[str, Any]) -> dict[str, Any]:
         if isinstance(r, dict) and "name" in r:
             out = {k: v for k, v in r.items() if k != "name"}
             out["device_name"] = r["name"]
             return out
         return r
 
-    def _back_to_name(r):
+    def _back_to_name(r: Any) -> Any:
         if isinstance(r, dict) and "device_name" in r:
             out = {k: v for k, v in r.items() if k != "device_name"}
             out["name"] = r["device_name"]
@@ -347,7 +348,7 @@ REDACT_GRID_SIGN_KEYS = {
 }
 
 
-def _safe(fn):
+def _safe(fn: Callable[[], dict[str, dict[str, int]]] | Callable[[], list[dict[str, Any]]]) -> Any:
     """Evaluate a diagnostics accessor; a broken internal must never take
     the whole download down (the download IS the debugging tool)."""
     try:
@@ -434,7 +435,7 @@ async def async_get_config_entry_diagnostics(
         #   (b) one of the entities is unavailable / returns non-numeric.
         # Capturing the lists + each entity's current state makes the
         # triage one-shot from the diagnostics dump alone.
-        def _read_state(eid: str):
+        def _read_state(eid: str) -> dict[str, Any] | None:
             if not eid:
                 return None
             s = hass.states.get(eid)
@@ -1044,7 +1045,7 @@ async def async_get_config_entry_diagnostics(
                         for line in payload[key]]
     return scrub_payload(payload)
 
-def pv_strings_diagnostics(reader) -> dict[str, Any]:
+def pv_strings_diagnostics(reader: Any) -> dict[str, Any]:
     """(#379) The discovered PV string sources, split by kind.
 
     ``SensorReader._pv_strings`` holds both kinds in one dict: a direct power

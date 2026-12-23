@@ -482,7 +482,7 @@ async def async_remove_dashboards(hass: HomeAssistant) -> list[Any]:
     return removed
 
 
-def running_dashboards_collection(hass: HomeAssistant):
+def running_dashboards_collection(hass: HomeAssistant) -> Any | None:
     """HA's own dashboards collection, when Lovelace is loaded, else None.
 
     Lovelace keeps the collection to itself; the only public handle is the

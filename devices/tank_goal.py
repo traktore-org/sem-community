@@ -237,7 +237,7 @@ def _needs_heat(i: TankInputs, reading: Optional[float], may_start: bool,
     return may_start and not must_stop and _too_cold(i)
 
 
-def _reason(i, reading, may_start, must_stop) -> str:
+def _reason(i: TankInputs, reading: float | None, may_start: bool, must_stop: bool) -> str:
     if i.legionella_active:
         return "legionella_run"
     if reading is None and i.sensor_expected:
@@ -278,7 +278,7 @@ COMPARED = ("top", "keep_at", "too_cold_below", "band_state", "must_stop",
             "legionella_blocked")
 
 
-def _same(a, b) -> bool:
+def _same(a: Any, b: Any) -> bool:
     if isinstance(a, float) or isinstance(b, float):
         return a is not None and b is not None and abs(float(a) - float(b)) < 1e-6
     return a == b

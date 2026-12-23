@@ -37,6 +37,8 @@ import logging
 from abc import ABC, abstractmethod
 from dataclasses import replace
 from typing import Dict, Optional, Any
+from collections.abc import Mapping
+from datetime import datetime
 
 from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
@@ -64,7 +66,7 @@ from .price_view import (  # (#1372) one place judges a price level
 _LOGGER = logging.getLogger(__name__)
 
 
-def _cw(watts) -> int:
+def _cw(watts: float) -> int:
     """(#829) A live watt figure for a REASON string, in 100 W steps.
 
     Reasons explain a decision; they ride the attributes of
@@ -123,7 +125,7 @@ SOLAR_STATE_BY_INTENT: Dict[ChargerIntent, str] = {
 }
 
 
-def solar_state_from_decision(intent, *, soc_ceiling_reached: bool) -> str:
+def solar_state_from_decision(intent: Any, *, soc_ceiling_reached: bool) -> str:
     """The charger's day state, said from what the decision does.
 
     (#1403) The state names only what the intent carries. ``CHARGE_MAX``
@@ -140,7 +142,7 @@ def solar_state_from_decision(intent, *, soc_ceiling_reached: bool) -> str:
     return SOLAR_STATE_BY_INTENT.get(intent, _CS.SOLAR_IDLE)
 
 
-def solar_charge_display_override(intent, drawing: bool,
+def solar_charge_display_override(intent: Any, drawing: bool,
                                   no_draw_elapsed_s: float,
                                   grace_s: float = 90.0) -> Optional[str]:
     """Cosmetic per-charger display state for solar charging.
@@ -472,7 +474,7 @@ def _relabel(decision: ChargerDecision, mode: str, prefix: str) -> ChargerDecisi
 _LADDER_TOP = 80
 
 
-def amps_from_watts(watts: float, phases: int, voltage: int, table=None) -> int:
+def amps_from_watts(watts: float, phases: int, voltage: int, table: Mapping[int, float] | None = None) -> int:
     """Watts → whole amps (round down). The actuator (Step 4)
     clamps to ``[min_current_a, max_current_a]``.
 
@@ -627,7 +629,7 @@ def _idle_bridgeable(view: ChargerView) -> tuple[bool, str]:
     return True, ""
 
 
-def _assist_blocked_why(f) -> str:
+def _assist_blocked_why(f: FleetContext) -> str:
     """(#983) Why the home battery may not assist the EV this cycle — the
     disjunct that actually fired, or ``""`` when it may.
 
@@ -1408,7 +1410,7 @@ THIN_SUN_NOT_ASKED = frozenset({
 })
 
 
-def _thin_sun_held(solar: "ChargerDecision", t, why: str,
+def _thin_sun_held(solar: "ChargerDecision", t: Any, why: str,
                    in_session: bool) -> "Optional[ChargerDecision]":
     """(#1440) The sun-only IDLE, saying why the thin-sun rule held back —
     or None, and the sun-only reason stands. The decision is unchanged:
@@ -1524,7 +1526,7 @@ def _thin_sun_top_up(view: "ChargerView",
     )
 
 
-def _no_cheaper_priced(t, why: str) -> str:
+def _no_cheaper_priced(t: datetime, why: str) -> str:
     """(#1469) The reason's tail: the two prices compared, or that the
     charge is held for its minimum block."""
     if why == "held":
@@ -1658,7 +1660,7 @@ MODE_STRATEGIES: Dict[str, ModeStrategy] = {
 
 
 
-def clamp_to_peak_slot(result, view):
+def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     """(#864) Tighten a charging offer so the 15-minute slot lands on target.
 
     FLEET-WIDE. The allowance is one budget for the whole house, so a second

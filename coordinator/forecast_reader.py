@@ -1297,7 +1297,7 @@ class ForecastReader:
                 pass
         return default
 
-    def _read_power_w(self, entity_id: Optional[str], default):
+    def _read_power_w(self, entity_id: Optional[str], default: float | None) -> float | None:
         """Read a forecast power sensor and normalize it to Watts.
 
         Solcast (``UnitOfPower.WATT``) and Forecast.Solar both publish their
@@ -1357,7 +1357,7 @@ class ForecastReader:
             remaining = sunset_hour - current_hour
             return remaining / total_hours
 
-    def _todays_daylight(self, now):
+    def _todays_daylight(self, now: datetime) -> tuple[datetime, datetime] | None:
         """``(sunrise, sunset + 10 min)`` of ``now``'s day from Home
         Assistant's own sun maths (the place SEM is set up at), or ``None``.
         The ten minutes are the plan's (``get_sunset_plus_10_time``)."""

@@ -25,7 +25,7 @@ from .entity_sweep import report_built_keys
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
 
-def coarse_cycles(n) -> int:
+def coarse_cycles(n: Any) -> int:
     """(#829) Exact for the first five cycles (the diagnosis window #589 pins),
     then rounded DOWN to one significant figure: 5, 10, 20 … 3000. A standing
     mismatch stops writing a state row per cycle while staying legible."""

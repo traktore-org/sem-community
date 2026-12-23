@@ -49,6 +49,7 @@ from __future__ import annotations
 import math
 import statistics
 from typing import Dict, Optional, Tuple, Any
+from collections.abc import Mapping
 
 #: Samples a bucket needs before it is trusted.
 MIN_SAMPLES: int = 5
@@ -124,7 +125,7 @@ def _top_plateau(implied: Dict[int, float]) -> Optional[list[Any]]:
 # ── the pure conversions ─────────────────────────────────────────────────
 # Shared by the learner and by the PURE decide layer (which receives the
 # table on the ChargerView and must not import the learner).
-def predict_watts(table, amps: float, nominal_wpa: float) -> float:
+def predict_watts(table: Mapping[int, float], amps: float, nominal_wpa: float) -> float:
     """What ``amps`` will really buy given a measured ``{amps: W/A}`` table:
     the bucket where one exists; bridged linearly in watts between the
     nearest measured setpoints; nameplate outside the measured range.
@@ -146,7 +147,7 @@ def predict_watts(table, amps: float, nominal_wpa: float) -> float:
     return min(cap, w1 + (w2 - w1) * (a - a1) / (a2 - a1))
 
 
-def amps_that_fit(table, watts: float, nominal_wpa: float, max_amps: int) -> int:
+def amps_that_fit(table: Mapping[int, float], watts: float, nominal_wpa: float, max_amps: int) -> int:
     """The largest setpoint (≤ ``max_amps``) whose predicted draw fits within
     ``watts``. Walks the ladder DOWN and rounds DOWN: handing out an amp the
     car then exceeds is the one direction that can breach a limit. 0 when
@@ -383,7 +384,7 @@ class WattsPerAmpLearner:
                         for (c, p), n in self._nominal.items() if n > 0},
         }
 
-    def restore(self, state) -> None:
+    def restore(self, state: dict[str, Any]) -> None:
         """Per-entry repair (the #563 rule): a corrupt entry is dropped
         alone, the rest restore. Nothing is a no-op."""
         if not isinstance(state, dict):
@@ -481,7 +482,7 @@ class WattsPerAmpLearner:
                 r["phase_verdict"] = self.phase_verdict(cid, int(ph))
         return out
 
-    def as_dict_with_nominal(self, nominal_for) -> dict[str, Any]:
+    def as_dict_with_nominal(self, nominal_for: Any) -> dict[str, Any]:
         """``as_dict`` with each bucket's ratio to nameplate filled in."""
         d = self.as_dict()
         for cid, per in d.items():

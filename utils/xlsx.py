@@ -68,7 +68,7 @@ def _serial(value: dt.date) -> float:
     return float((value - _EPOCH.date()).days)
 
 
-def _cell(ref: str, value) -> str:
+def _cell(ref: str, value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -89,7 +89,7 @@ def _cell(ref: str, value) -> str:
     return f'<c r="{ref}" t="inlineStr"><is><t{space}>{text}</t></is></c>'
 
 
-def _width(value) -> int:
+def _width(value: Any) -> int:
     if value is None:
         return 0
     if isinstance(value, dt.datetime):

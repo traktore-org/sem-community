@@ -21,13 +21,13 @@ from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Any, Dict, Optional
 
-    from .types import EVIntelligenceData, PowerReadings
+    from .types import EVIntelligenceData, PowerReadings, PowerFlows, EnergyTotals
 
 
 class ChargerCycleMixin:
     """The charger half of the cycle; mixed into ``SEMCoordinator``."""
 
-    def _track_charger_sessions(self, power, book_flows) -> None:
+    def _track_charger_sessions(self, power: PowerReadings, book_flows: PowerFlows) -> None:
         """Step 4.5: each charger's session — energy, cost, source and its
         record (#112, #1024). (#1462) One charger at a time, with THAT
         charger's device, session and plug state passed in; nothing on the
@@ -405,7 +405,7 @@ class ChargerCycleMixin:
         # the charger (#255), so a 16 A charger's Now cap read 32 A.
         _vc = _primary_view.config
 
-        def _num(key: str, default):
+        def _num(key: str, default: int) -> float:
             try:
                 val = float(_vc.get(key) or 0)
             except (TypeError, ValueError):
@@ -511,7 +511,7 @@ class ChargerCycleMixin:
         )
 
     def _update_ev_intelligence(
-        self, power: PowerReadings, energy,
+        self, power: PowerReadings, energy: EnergyTotals,
     ) -> "EVIntelligenceData":
         """Update EV taper detection, virtual SOC, and charge skip logic (#106).
 

@@ -278,14 +278,14 @@ class PlanTariff:
         self.provider = provider
         self.rate = rate
 
-    def price_at(self, when) -> Optional[float]:
+    def price_at(self, when: datetime) -> Optional[float]:
         from .day_ledger import tariff_price_at
         price = tariff_price_at(self.provider, when)
         if price is not None:
             return price
         return self.rate or None
 
-    def cheap_at(self, when) -> bool:
+    def cheap_at(self, when: datetime) -> bool:
         # (#1372) the live rule asked about a later hour, as it always was
         return PriceView(self.provider).cheap_seen_from_now(when)
 
@@ -302,7 +302,7 @@ class DeviceTariffs:
 
     # ── price and level ───────────────────────────────────────────────
 
-    def provider_for(self, device: Any):
+    def provider_for(self, device: Any) -> Any | None:
         """The tariff provider over a device's own tariff, or None."""
         tariff = tariff_of(device)
         did = str(getattr(device, "device_id", "") or "")

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Callable
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
@@ -42,6 +42,10 @@ from .phase_shed import (
 )
 from ..coordinator.units import finite_float
 from ..utils.log_gate import log_on_change
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.core import Event
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -228,7 +232,7 @@ def charger_owned_targets(device: Any) -> frozenset[str]:
     return frozenset(out)
 
 
-def charger_wiring_targets(read) -> frozenset[str]:
+def charger_wiring_targets(read: Callable[..., Any] | None) -> frozenset[str]:
     """(#1460) The entities and services a charger's own settings name
     (``CHARGER_WIRING_KEYS``: its phase switch, start/stop services, …),
     read through setup's per-charger reader. Some of them live only in the
@@ -258,8 +262,8 @@ def charger_config_targets(config: Any) -> frozenset[str]:
     return frozenset(out)
 
 
-def publish_charger_owned(hass: Any, entry_id: str, devices,
-                          extra=()) -> frozenset[str]:
+def publish_charger_owned(hass: Any, entry_id: str, devices: Any,
+                          extra: tuple[()] | frozenset[str] | set[str] = ()) -> frozenset[str]:
     """(#1460) THE charger-owned set for one SEM entry, built where setup
     builds its chargers (``__init__.py``), with load management on or off:
     every target each charger device carries plus ``extra`` (what the
@@ -337,7 +341,7 @@ def load_write_refusal(hass: Any, domain: str, service: str, data: Any,
 class LoadManagementCoordinator:
     """Coordinate load management based on target peak limits."""
 
-    def __init__(self, hass: HomeAssistant, config_entry) -> None:
+    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
         """Initialize load management coordinator."""
         self.hass = hass
         self.config_entry = config_entry
@@ -714,7 +718,7 @@ class LoadManagementCoordinator:
         status_entity: str = None,
         start_stop_service: str = None,
         charge_mode_entity: str = None,
-    ):
+    ) -> bool:
         """Register EV charger as a load management device.
 
         EV charger is special because it uses current control (number entity or service)
@@ -900,11 +904,11 @@ class LoadManagementCoordinator:
             _LOGGER.error("Failed to register EV charger: %s", e, exc_info=True)
             return False
 
-    def add_update_callback(self, callback) -> None:
+    def add_update_callback(self, callback: Callable[..., None]) -> None:
         """Add callback for updates."""
         self._update_callbacks.append(callback)
 
-    def remove_update_callback(self, callback) -> None:
+    def remove_update_callback(self, callback: Callable[..., None]) -> None:
         """Remove update callback."""
         if callback in self._update_callbacks:
             self._update_callbacks.remove(callback)
@@ -2035,7 +2039,7 @@ class LoadManagementCoordinator:
         return SL.make_service_record(
             parts[0], parts[1], {param: control.get("restore_value", 16)})
 
-    def _probe_entity(self, kind: str, entity: str, domain: Optional[str] = None):
+    def _probe_entity(self, kind: str, entity: str, domain: Optional[str] = None) -> dict[str, Any] | None:
         state = self.hass.states.get(entity)
         if state is None:
             return None
@@ -2186,7 +2190,7 @@ class LoadManagementCoordinator:
                 _LOGGER.warning("Could not restore %s on shutdown", device_id, exc_info=True)
         return done
 
-    async def _async_on_ha_stop(self, _event=None) -> None:
+    async def _async_on_ha_stop(self, _event: Event | None = None) -> None:
         self._unsub_stop = None
         await self.async_restore_all_shed()
 

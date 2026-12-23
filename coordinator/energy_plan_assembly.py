@@ -9,15 +9,20 @@ stay the same.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TYPE_CHECKING
+from datetime import datetime
 
 from . import coordinator as _c
+
+if TYPE_CHECKING:
+    from .types import PowerReadings, EnergyTotals
+    from .battery_charge_scheduler import BatteryChargeScheduler
 
 
 class EnergyPlanAssemblyMixin:
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
-    def _energy_plan_demand_signature(self, power, energy=None) -> tuple[Any, ...]:
+    def _energy_plan_demand_signature(self, power: PowerReadings, energy: EnergyTotals | None = None) -> tuple[Any, ...]:
         """(#638) What the night is being ASKED for, as a comparable value.
 
         The stamp is once per night; this is how it learns the night changed
@@ -57,7 +62,7 @@ class EnergyPlanAssemblyMixin:
             except Exception:  # noqa: BLE001
                 return True
 
-        def _sem_may_switch(dev) -> bool:
+        def _sem_may_switch(dev: Any) -> bool:
             """The load/comfort collectors' first gate: SURPLUS only."""
             try:
                 return getattr(dev, "control_mode",
@@ -65,7 +70,7 @@ class EnergyPlanAssemblyMixin:
             except Exception:  # noqa: BLE001
                 return True
 
-        def _night_may_serve(dev) -> bool:
+        def _night_may_serve(dev: Any) -> bool:
             """The load collector's ``day_only`` gate."""
             try:
                 return bool(getattr(dev, "battery_eligible_overnight", False)
@@ -297,7 +302,7 @@ class EnergyPlanAssemblyMixin:
         sig.append(("keep_dear", _c._dear_hold_of(self).night_fits))
         return tuple(sig)
 
-    def _compose_tomorrow_preview(self, power=None):
+    def _compose_tomorrow_preview(self, power: PowerReadings | None = None) -> dict[str, Any] | None:
         """(#638 consolidation / #722) The next energy day's books,
         previewed for the card's Tomorrow view — or None when the frame
         is unknowable. Anchored to TOMORROW's date throughout (the #722
@@ -324,7 +329,7 @@ class EnergyPlanAssemblyMixin:
                 return None
             _day = stamps_at
 
-            def _at(hhmm):
+            def _at(hhmm: str) -> datetime:
                 h, m = (int(x) for x in hhmm.split(":"))
                 return _day.replace(
                     hour=h, minute=m, second=0, microsecond=0)
@@ -593,7 +598,7 @@ class EnergyPlanAssemblyMixin:
             preview["provisional"] = None
         return preview
 
-    def _energy_plan_tick(self, power, energy) -> None:
+    def _energy_plan_tick(self, power: PowerReadings, energy: EnergyTotals) -> None:
         """(#638) The once-per-night stamp + demand-shape replan trigger.
 
         (#638 G3) Runs in BOTH modes — the plan is itself an observer
@@ -818,8 +823,8 @@ class EnergyPlanAssemblyMixin:
         except Exception:  # noqa: BLE001 — shadow must never break the cycle
             _c._LOGGER.debug("shadow energy plan trigger skipped", exc_info=True)
 
-    def _shadow_energy_plan(self, scheduler, energy, power=None,
-                               replan_cause="initial") -> bool:
+    def _shadow_energy_plan(self, scheduler: BatteryChargeScheduler, energy: Any, power: PowerReadings | None = None,
+                               replan_cause: str = "initial") -> bool:
         """#638 G3 — compute the joint energy plan in shadow mode.
 
         Demands are built from the REAL models — ``build_night_target_map``
@@ -1012,7 +1017,7 @@ class EnergyPlanAssemblyMixin:
             # demand.
             _t_now_c: list[Any] = []
 
-            def _plan_cop_at(dev):
+            def _plan_cop_at(dev: Any) -> Any:
                 return _c._plan_cop_fn(self, dev, _t_now_c)
             loads_seen = 0
             loads_eligible = 0
@@ -1029,7 +1034,7 @@ class EnergyPlanAssemblyMixin:
             except Exception:  # noqa: BLE001 — no sun frame: the wait is off too
                 _sun = None
 
-            def _load_sun_wait(dev, tier2):
+            def _load_sun_wait(dev: Any, tier2: bool) -> Any | None:
                 if plan_day_end is None or tier2 or _sun is None:
                     return None            # no day hours, or no wait to copy
                 waits = grid_top_up_waits_until(
@@ -1045,7 +1050,7 @@ class EnergyPlanAssemblyMixin:
             # name never got one and the card fell back to the id slug:
             # PROD read `energy_dashboard_shellyplus1pm_441793d5470c`
             # where its roster says "Bad / Dusche / Gäste".
-            def _left_out(dev, why) -> None:
+            def _left_out(dev: Any, why: str) -> None:
                 left_out_loads.append({
                     "id": f"load:{dev.device_id}", "why": why,
                     "label": str(getattr(dev, "name", "") or "").strip() or None,
@@ -1342,7 +1347,7 @@ class EnergyPlanAssemblyMixin:
                     "(0 devices, empty target map) — retrying next cycle", tag)
                 return False
 
-            def _slot_rows(rows):
+            def _slot_rows(rows: list[Any]) -> list[dict[str, Any]]:
                 """The card's hour axis and battery trajectory.
 
                 ONE shape, two callers (quiet night and packed night): a
@@ -1384,8 +1389,8 @@ class EnergyPlanAssemblyMixin:
                     **({"batt": True} if s.home_batt_kwh > 1e-6 else {}),
                 } for s in rows]
 
-            def _cost_keys(ledger_slots, device_cost, device_if_now=None,
-                           has_grid_blocks=False):
+            def _cost_keys(ledger_slots: list[Any] | None, device_cost: float, device_if_now: float | None = None,
+                           has_grid_blocks: bool = False) -> dict[str, dict[str, Any] | float | Any | None]:
                 # (#1325) The night's cost is the placed demands PLUS what the
                 # house buys once the battery's walk is done. Unknown stays
                 # None with its reason, never 0.
@@ -1407,8 +1412,8 @@ class EnergyPlanAssemblyMixin:
             # (#1358) the floor the ledger used, published with the plan
             _plan_floor = [None, None]
 
-            def _quiet_answer(arb=None, fsell=None, ledger_rows=(), self_cons=None, ledger_slots=None,
-                              battery_end=None):
+            def _quiet_answer(arb: dict[str, Any] | None = None, fsell: dict[str, Any] | None = None, ledger_rows: tuple[()] | list[dict[str, Any]] = (), self_cons: dict[str, Any] | None = None, ledger_slots: list[Any] | None = None,
+                              battery_end: dict[str, Any] | None = None) -> dict[str, list[Any] | list[str] | bool | dict[str, Any] | str | Any | None]:
                 # "Nothing needs the night" IS a valid 22:00 answer — say it,
                 # WITH the why (a silent shadow is indistinguishable from a
                 # broken one; burned three placement bugs learning that).

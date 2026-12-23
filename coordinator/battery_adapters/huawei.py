@@ -28,11 +28,13 @@ from ...utils.device_fields import device_only_field
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.device_registry import DeviceRegistry
+    from .force_charge import ChargeStatus
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def _huawei_identifiers(dev) -> list[Any]:
+def _huawei_identifiers(dev: Any) -> list[Any]:
     """Every ``huawei_solar`` identifier on ``dev``, sorted.
 
     Sorted because the registry holds identifiers in a SET: picking "the
@@ -50,7 +52,7 @@ def _huawei_identifiers(dev) -> list[Any]:
     return sorted(out)
 
 
-def _huawei_solar_devices(hass: HomeAssistant, reg) -> list[Any]:
+def _huawei_solar_devices(hass: HomeAssistant, reg: DeviceRegistry) -> list[Any]:
     """Every ``huawei_solar`` device, asked the way Home Assistant supports.
 
     (#1026) The two resolvers below used to read ``reg.devices``. In HA 2026.8
@@ -120,7 +122,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
     #: States that are the absence of an answer, not an answer.
     _UNREAD = ("", "unavailable", "unknown", "none")
 
-    def _export_mode_read(self):
+    def _export_mode_read(self) -> str | None:
         """The inverter's active-power mode, or ``None`` for UNREAD.
 
         Three states, never two: a missing entity and an ``unavailable`` one
@@ -135,7 +137,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         mode = str(getattr(st, "state", "") or "").strip()
         return None if mode.lower() in self._UNREAD else mode
 
-    def _external_scheduling(self):
+    def _external_scheduling(self) -> bool:
         """Is the inverter under an operator's digital-input / remote schedule?
 
         ``True`` / ``False`` / ``None`` — a zero-export write REPLACES this
@@ -299,7 +301,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             mode = ""
         self._export_prior_mode = (mode, nums) if mode else None
 
-    def _echoes_own_cut(self, mode: str, nums) -> bool:
+    def _echoes_own_cut(self, mode: str, nums: Any) -> bool:
         """(#1496) Is ``mode`` what a cut SEM sent in this lifetime shows?"""
         sent = getattr(self, "_export_cut_sent_w", None)
         if sent is None:
@@ -366,7 +368,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
     _EXPORT_MEMORY_KEY = "solar_energy_management_huawei_export_found"
     _export_recalled = False
 
-    def _export_memory(self):
+    def _export_memory(self) -> Any | None:
         data = getattr(self._hass, "data", None)
         device_id = self._export_device_id()
         if not isinstance(data, dict) or not device_id:
@@ -410,13 +412,13 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         except Exception:  # noqa: BLE001 — a memory never costs the cut
             _LOGGER.debug("Huawei: export memory not written", exc_info=True)
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         """(#1496) The cut a previous lifetime made is what the read may
         still show for minutes: it is SEM's own, never the mode SEM found."""
         super().adopt_export_prior(recipe)
         self._export_cut_sent_w = 0.0
 
-    def _export_own_recipe(self, recipe) -> bool:
+    def _export_own_recipe(self, recipe: dict[str, Any] | None) -> bool:
         """(#1496) Is ``recipe`` a mode of THIS inverter, in its own words?"""
         if not isinstance(recipe, dict) or recipe.get("domain") != "huawei_solar":
             return False
@@ -425,7 +427,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         return bool(device_id) and isinstance(data, dict) \
             and data.get("device_id") == device_id
 
-    def _read_export_prior(self):
+    def _read_export_prior(self) -> tuple[Any, ...]:
         """The inverter's mode as ``(mode, {watt, percent})`` — a pure read,
         shared by the capture (which stores it) and the dry-run (which never
         does). UNREAD is recorded as UNREAD — never as the literal word
@@ -440,7 +442,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 {"watt": attrs.get("maximum_power_watt"),
                  "percent": attrs.get("maximum_power_percent")})
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> dict[str, Any] | None:
         """How to put the inverter back exactly as SEM found it."""
         adopted = getattr(self, "_adopted_recipe", None)
         if adopted:
@@ -458,7 +460,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return None
         return self._recipe_for_prior(device_id, mode, nums)
 
-    def _recipe_for_prior(self, device_id: str, mode, nums) -> dict[str, Any]:
+    def _recipe_for_prior(self, device_id: str, mode: str, nums: Any) -> dict[str, Any]:
         """The service that puts the inverter back into ``mode``."""
         key = str(mode).strip().lower()
         if key in self._RESTORE:
@@ -546,7 +548,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) The verb's answer without the write — see the base class.
 
         Walks the SAME checks as ``command_limit_export`` in the same order
@@ -598,7 +600,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 "data": dict(recipe["data"]), "why": None}
 
     @classmethod
-    def expected_operating_modes(cls):
+    def expected_operating_modes(cls) -> set[str]:
         """(#845) SEM's whole model assumes the LUNA sits in
         maximise_self_consumption — the mode where ``forcible_charge`` /
         ``forcible_discharge_soc`` are proven to override cleanly. The other
@@ -857,7 +859,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             self._stop_withheld = True
         return ok
 
-    async def _stop_forced_charge(self):
+    async def _stop_forced_charge(self) -> ChargeStatus:
         """The forced charge's stop, through the charge adapter. (#1178) It
         sends one only with a device id in its own config; then the shared
         discharge limit is not written right after it."""

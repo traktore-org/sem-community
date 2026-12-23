@@ -95,7 +95,7 @@ def _said(exc: BaseException) -> str:
     return str(exc) or type(exc).__name__
 
 
-def _say_nothing_to_stop(adapter, why: str) -> ChargeStatus:
+def _say_nothing_to_stop(adapter: HuaweiChargeAdapter | GoodWeChargeAdapter | GenericChargeAdapter, why: str) -> ChargeStatus:
     """:func:`_nothing_to_stop`, said once per adapter.
 
     ``ChargeStatus.message`` is only ever surfaced on the FAILED branch, so

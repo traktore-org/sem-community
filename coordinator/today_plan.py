@@ -175,7 +175,7 @@ def _merge_touching(
 
 
 def ev_preview_inputs(*, night_need_kwh: float, peak_managed_amps: int,
-                      watts_per_amp: float, gate_covered: bool):
+                      watts_per_amp: float, gate_covered: bool) -> tuple[float, float, str]:
     """(#967) What the strip's EV preview is allowed to be drawn from.
 
     ``(kwh, rate_kw, detail)`` for the daytime preview — the hours before the

@@ -27,7 +27,10 @@ were both found by users rather than by us.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Any
+from typing import Optional, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.selector import NumberSelector
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,7 @@ class Range:
     ceiling can never be lower than the ceiling it sits under (#826)."""
     at_least: Optional[str] = None
 
-    def selector_kwargs(self, mode="box") -> dict[str, Any]:
+    def selector_kwargs(self, mode: str = "box") -> dict[str, Any]:
         """Kwargs for ``selector.NumberSelectorConfig``.
 
         ``mode`` stays with the CALL SITE on purpose. The table owns the
@@ -139,7 +142,7 @@ BOUNDS: dict[str, Range] = {
 }
 
 
-def bounds_selector(key: str, mode="box"):
+def bounds_selector(key: str, mode: str = "box") -> NumberSelector:
     """Build the options-flow number selector for ``key`` from the table.
 
     Used instead of a literal ``NumberSelectorConfig(min=…, max=…)`` so a

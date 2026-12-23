@@ -37,7 +37,7 @@ from .units import finite_float
 _LOGGER = logging.getLogger(__name__)
 
 
-def _sem_said_no_taper(records, start, end) -> bool:
+def _sem_said_no_taper(records: list[dict[str, Any]] | None, start: Any, end: Any) -> bool:
     """(#1470) SEM's own session record for a plug-in that covers this charge
     says the live detector saw NO taper (``taper_detected: false``) — so the
     stop was not the car being full (often SEM's own "target reached"). The

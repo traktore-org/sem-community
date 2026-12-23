@@ -334,7 +334,7 @@ class SetupChecklistTool(_SetupTool):
         "check SemReadings with the user. Read-only. Needs an admin."
     )
 
-    async def _answer(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         checklist = await build_setup_checklist(hass, coordinator)
         watch_only = bool(checklist["watch_only"])
         return {
@@ -364,7 +364,7 @@ class ReadingsTool(_SetupTool):
         "fixed. Read-only. Needs an admin."
     )
 
-    async def _answer(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .setup_assist import build_readings
         out = build_readings(hass, coordinator)
         out["watch_only"] = bool(getattr(coordinator, "_observer_mode", False))
@@ -387,7 +387,7 @@ class SensorCandidatesTool(_SetupTool):
         vol.Required("part", description="One of the parts in the description."): cv.string,
     })
 
-    async def _answer(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .setup_assist import (
             PARTS, WATCH_ONLY_FIRST, sensor_candidates, unknown_part,
         )
@@ -418,7 +418,7 @@ class EnergySetupCheckTool(_SetupTool):
         "Read-only. Needs an admin."
     )
 
-    async def _answer(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .energy_setup import async_energy_setup_gaps
         entry = _entry_for(hass, coordinator)
         if entry is None:
@@ -446,7 +446,7 @@ class _ChangeTool(_SetupTool):
 
     annotations = _CHANGES
 
-    async def _answer(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         closed = await _closed_gate(hass, coordinator, llm_context)
         if closed is not None:
             return {"error": closed}
@@ -490,7 +490,7 @@ class EnergySetupApplyTool(_ChangeTool):
             vol.All(cv.ensure_list, [cv.string]),
     })
 
-    async def _change(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _change(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from homeassistant.exceptions import HomeAssistantError
         from .energy_setup import async_apply_energy_setup
         wanted = args.get("gaps")
@@ -540,7 +540,7 @@ class SetSensorTool(_ChangeTool):
         vol.Required("entity_id", description="The sensor's entity id."): cv.string,
     })
 
-    async def _change(self, hass: HomeAssistant, coordinator: Any, args, llm_context: LLMContext) -> dict[str, Any]:
+    async def _change(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .setup_assist import async_set_sensor
         # it answers for itself: saved and running, or the old pick put back
         return await async_set_sensor(

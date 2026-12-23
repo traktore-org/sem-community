@@ -14,6 +14,7 @@ Includes mandatory Legionella prevention cycle:
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
+from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -764,7 +765,7 @@ class HotWaterController(SwitchDevice):
             self._hold_stopped = hold
         return met
 
-    def _goal_reading(self, *, peek: bool):
+    def _goal_reading(self, *, peek: bool) -> float | None:
         """(#1369, C1) ONE thermometer for the start and the stop: the band's
         sensor when a usable band is set, else the tank's. A switched tank's
         stop read the tank sensor while its start read the band's."""
@@ -792,7 +793,7 @@ class HotWaterController(SwitchDevice):
         limit_c = float(self._comfort_thresholds_c()[2])
         return max(base, limit_c + self.comfort_goal_start_gap_c())
 
-    def _stop_condition(self, hold_stopped, *, read, band_state, target, read_goal=None):
+    def _stop_condition(self, hold_stopped: bool, *, read: Callable[[], float | None] | Callable[[], Any], band_state: Callable[[], str], target: Callable[[], float], read_goal: Callable[[], float | None] | None = None) -> tuple[Any, ...]:
         """(#1369) The stop rule, PURE: ``(met, new_hold_stopped)`` — the new
         hold flag is None when the rule leaves it alone. It writes nothing;
         what it reads comes in as callables (called lazily, in the order the
@@ -827,7 +828,7 @@ class HotWaterController(SwitchDevice):
 
     # ─── The tank's goal, in the shadow (#1369, step 1) ──────────────
 
-    def _peek_tank_reading(self):
+    def _peek_tank_reading(self) -> tuple[float | None, bool]:
         """(#1369) ``get_current_temperature`` without its writes: the tank's
         own reading in °C and whether a missing one is fine (no source is set
         up, the device's own thermostat rules). It leaves
@@ -836,7 +837,7 @@ class HotWaterController(SwitchDevice):
         r = temperature_reading(self.hass, self)
         return r.value, r.path == PATH_NONE
 
-    def _goal_band_fields(self):
+    def _goal_band_fields(self) -> tuple[Any, ...]:
         """(keep, extra, limit) in °C for a set heating band, else Nones.
         ``_comfort_thresholds_c`` only reads."""
         t, lim = getattr(self, "comfort_target", None), getattr(self, "comfort_limit", None)
@@ -889,7 +890,7 @@ class HotWaterController(SwitchDevice):
         """(#1369) The tank's goal this cycle. Nothing decides by it yet."""
         return build_tank_goal(self.tank_goal_inputs())
 
-    def _goal_seen(self, engine_stop=RECOMPUTE) -> Dict[str, Any]:
+    def _goal_seen(self, engine_stop: object = RECOMPUTE) -> Dict[str, Any]:
         """What today's code decided, per compared field. The top is the
         cutoff the engine uses (active target, the user's stop below it).
         PURE (#1369): every read is a peek; ``engine_stop`` is the engine's
@@ -915,7 +916,7 @@ class HotWaterController(SwitchDevice):
             seen["must_stop"] = bool(engine_stop)
         return seen
 
-    def compare_tank_goal(self, engine_stop=RECOMPUTE) -> None:
+    def compare_tank_goal(self, engine_stop: object = RECOMPUTE) -> None:
         """(#1369) Once per cycle, after the engine decided for this tank:
         count where the goal differs from today's decision. Never raises.
         It writes NOTHING but its own counters — it runs after every
@@ -940,7 +941,7 @@ class HotWaterController(SwitchDevice):
     # vacation surplus dump keeps its own cap (``_active_target_temp``).
     away_needs_band = False
 
-    def _comfort_fallback_reading(self):
+    def _comfort_fallback_reading(self) -> float | None:
         """(#1062) The band's thermometer when none is picked: the tank's own
         reading in °C, from the one owner (#1380). The Control tab says
         "device's own thermometer"."""

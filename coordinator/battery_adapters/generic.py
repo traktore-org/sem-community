@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from typing import Optional, Any, TYPE_CHECKING
+from collections.abc import Collection
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import (
@@ -26,6 +27,7 @@ from ...utils.select_option import listed_option
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from .force_charge import ChargeStatus
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,21 +39,21 @@ class _StrategyOption:
     for ``api``) would otherwise never be read as landed, and the user's own
     mode would be captured as the "prior" to restore."""
 
-    def __set_name__(self, owner, name) -> None:
+    def __set_name__(self, owner: Any, name: str) -> None:
         self._raw = f"{name}_raw"
 
-    def __get__(self, obj, objtype=None):
+    def __get__(self, obj: GenericBatteryAdapter, objtype: type[GenericBatteryAdapter] | None = None) -> Any:
         if obj is None:
             return self
         return listed_option(getattr(obj, "_hass", None),
                              getattr(obj, "_strategy_entity", ""),
                              getattr(obj, self._raw, None))
 
-    def __set__(self, obj, value) -> None:
+    def __set__(self, obj: GenericBatteryAdapter, value: Any) -> None:
         setattr(obj, self._raw, value)
 
 
-def _charge_message(what: str, status) -> str:
+def _charge_message(what: str, status: ChargeStatus) -> str:
     """(#1377) The charge path's last answer, for the diagnostics."""
     try:
         return f"{what}: {status.status.value} — {status.message}"
@@ -379,7 +381,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 self._strategy_entity, seen, self._strategy_active, what,
             )
 
-    def verify_pending_write(self):
+    def verify_pending_write(self) -> bool | None:
         """(#915) The setpoint's verdict — and, when nothing is pending
         there, the strategy select's (#978): a miss and a landing each speak
         once through the same channel, so the same Repair covers both."""
@@ -510,7 +512,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         ent = str(self._config.get("export_limit_entity", "") or "")
         return ent.startswith("number.")
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> dict[str, Collection[str]] | None:
         ent = str(self._config.get("export_limit_entity", "") or "")
         prior = getattr(self, "_export_prior", None)
         if not ent or prior is None:
@@ -518,7 +520,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         return {"domain": "number", "service": "set_value",
                 "data": {"entity_id": ent, "value": float(prior)}}
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         try:
             self._export_prior = float((recipe or {}).get("data", {}).get("value"))
         except (TypeError, ValueError):
@@ -539,7 +541,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) The number write that WOULD happen — see the base class."""
         ent = str(self._config.get("export_limit_entity", "") or "")
         if not ent:

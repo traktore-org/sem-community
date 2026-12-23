@@ -34,6 +34,7 @@ import logging
 import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional, Any
+from collections.abc import Callable
 
 from . import reason_codes as RC
 from .charger_types import BatteryDecision, BatteryIntent, assist_gate_open, rewrite
@@ -45,7 +46,9 @@ from .sink_verdicts import (
 from ..consts.battery_modes import arbitrage_allowed_for_mode, reserve_soc_of
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .charger_types import BatteryView
+    from .charger_types import BatteryView, FleetContext, BatteryRuntime
+    from .battery_adapters.base import BatteryControlAdapter
+    from .types import PowerReadings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,12 +58,12 @@ _LOGGER = logging.getLogger(__name__)
 _SCHEDULER_STOP_STATES = ("target_reached", "not_needed", "idle", "not_profitable")
 
 
-def _flag(value):
+def _flag(value: Any) -> None:
     """A tri-state flag as SEM wrote it: True / False, else unknown (None)."""
     return value if isinstance(value, bool) else None
 
 
-def forced_ops(adapter) -> 'tuple[Any, ...]':
+def forced_ops(adapter: BatteryControlAdapter | None) -> 'tuple[Any, ...]':
     """(#1066) ``(charge, discharge)`` — what SEM knows about a forced op on
     this battery: ``None`` unknown, ``True`` started and not stopped,
     ``False`` stopped.
@@ -89,7 +92,7 @@ def forced_ops(adapter) -> 'tuple[Any, ...]':
     return charge, discharge
 
 
-def stop_misses(adapter) -> int:
+def stop_misses(adapter: BatteryControlAdapter) -> int:
     """(#1066) Cycles in a row a stop has not landed (``actuate_battery``)."""
     v = getattr(adapter, "_sem_stop_misses", 0) if adapter is not None else 0
     return v if isinstance(v, int) and not isinstance(v, bool) else 0
@@ -101,7 +104,7 @@ def stop_misses(adapter) -> int:
 STOP_FIRST_TRIES = 3
 
 
-def _stop_what_sem_started(view, decision: BatteryDecision) -> BatteryDecision:
+def _stop_what_sem_started(view: BatteryView, decision: BatteryDecision) -> BatteryDecision:
     """(#1066) A forced op SEM started and has not seen stop is stopped
     before NORMAL or LIMIT_DISCHARGE — whichever branch asked for them.
 
@@ -208,7 +211,7 @@ def may_take_the_sale(pbc: dict[str, Any], shared: dict[str, Any], spend: bool) 
         str(pbc.get("battery_mode", "auto") or "auto"), flag, perms)
 
 
-def sale_surface_count(units: 'list[tuple[Any, ...]]', may_sell=None) -> int:
+def sale_surface_count(units: 'list[tuple[Any, ...]]', may_sell: Callable[[Any], bool] | None = None) -> int:
     """(#1182) The divisor for the fleet sale split: the planned sale is
     shared out per thing a sale lands on, not per discharge limit entity.
 
@@ -249,7 +252,7 @@ def sale_surface_count(units: 'list[tuple[Any, ...]]', may_sell=None) -> int:
     return max(1, len(surfaces) + unknown)
 
 
-def house_load_is_measured(fleet) -> bool:
+def house_load_is_measured(fleet: FleetContext) -> bool:
     """Is this cycle's ``home_consumption_w`` a measurement? (#1003)
 
     It is the energy balance's RESIDUAL, not a sensor, so it stops being one
@@ -295,7 +298,7 @@ def meter_wants_the_rise_now(view: "BatteryView") -> bool:
     return max(0.0, house_w - solar_w) + cars_w > float(allowed_w)
 
 
-def reserve_stops_peak_cover(view: "BatteryView"):
+def reserve_stops_peak_cover(view: "BatteryView") -> str | None:
     """(#1069) Why this pack may not cover a peak breach, or ``None``.
 
     The cover RAISES a discharge limit so the pack pays for what the meter
@@ -344,7 +347,7 @@ MANUAL_CHARGE_END_MARGIN = 2.0
 MANUAL_CHARGE_END_MIN_SOC = 50.0
 
 
-def charge_stall_soc(end_soc) -> float:
+def charge_stall_soc(end_soc: Any) -> float:
     """(#1166) The level from which a pack that takes no more is full.
 
     ``end_soc`` is the pack's own end-of-charge level, read from the entity
@@ -375,7 +378,7 @@ MANUAL_SALE_STALL_IMPORT_W = 100.0
 MANUAL_SALE_STALL_SUN_W = 100.0
 
 
-def manual_mode_done(mode, soc, *, soc_read: bool, reserve: float,
+def manual_mode_done(mode: str, soc: Any, *, soc_read: bool, reserve: float,
                      charge_stalled: bool = False,
                      sale_stalled: bool = False) -> bool:
     """(#1131) Has a manual charge or sale finished its job?
@@ -405,8 +408,8 @@ def manual_mode_done(mode, soc, *, soc_read: bool, reserve: float,
     return False
 
 
-def charge_stall_read(soc, power_w, *, soc_read: bool, power_read: bool,
-                      asked_w, sem_charging,
+def charge_stall_read(soc: Any, power_w: Any, *, soc_read: bool, power_read: bool,
+                      asked_w: float, sem_charging: Any,
                       stall_soc: float = MANUAL_CHARGE_STALL_SOC) -> bool:
     """(#1164) Does this cycle show a pack that takes no more charge?
 
@@ -426,7 +429,7 @@ def charge_stall_read(soc, power_w, *, soc_read: bool, power_read: bool,
             and abs(float(power_w)) <= MANUAL_CHARGE_STALL_W)
 
 
-def charge_stall_step(prev, now_s: float, soc, stall_read: bool):
+def charge_stall_step(prev: Any, now_s: float, soc: Any, stall_read: bool) -> tuple[Any, ...]:
     """(#1164) Carry one battery's stall window one cycle.
 
     ``prev`` is ``None`` or ``(since_s, soc_at_start, last_s)``. Returns the
@@ -437,8 +440,8 @@ def charge_stall_step(prev, now_s: float, soc, stall_read: bool):
     return _stall_step(prev, now_s, soc, stall_read, moves=1.0)
 
 
-def sale_stall_read(soc, power_w, *, soc_read: bool, power_read: bool,
-                    asked_w, sem_selling, site, limit_w=None) -> bool:
+def sale_stall_read(soc: Any, power_w: Any, *, soc_read: bool, power_read: bool,
+                    asked_w: float, sem_selling: Any, site: tuple[float, float] | None, limit_w: float | None = None) -> bool:
     """(#1165) Does this cycle show a pack that sends no more of a sale?
 
     All of: the level and the pack's own power are readings; SEM's sale
@@ -471,7 +474,7 @@ def sale_stall_read(soc, power_w, *, soc_read: bool, power_read: bool,
             and abs(float(power_w)) <= MANUAL_CHARGE_STALL_W)
 
 
-def sale_stall_site(fleet, *, sun_down: bool = False):
+def sale_stall_site(fleet: PowerReadings, *, sun_down: bool = False) -> tuple[float, float] | None:
     """(#1165) This cycle's ``(grid import W, sun W)`` for
     :func:`sale_stall_read`, or ``None`` when it is no measurement.
 
@@ -532,13 +535,13 @@ def pack_reading(view: "BatteryView") -> tuple[Any, ...]:
     return float(rt.last_known_soc), False
 
 
-def sale_stall_step(prev, now_s: float, soc, stall_read: bool):
+def sale_stall_step(prev: Any, now_s: float, soc: Any, stall_read: bool) -> tuple[Any, ...]:
     """(#1165) :func:`charge_stall_step` for a sale: a level BELOW the one
     the window started at starts it again — the pack still sells, slowly."""
     return _stall_step(prev, now_s, soc, stall_read, moves=-1.0)
 
 
-def _stall_step(prev, now_s: float, soc, stall_read: bool, *, moves: float):
+def _stall_step(prev: Any, now_s: float, soc: float, stall_read: bool, *, moves: float) -> tuple[Any, ...]:
     """The window of :func:`charge_stall_step` and :func:`sale_stall_step`.
     ``moves`` is the way the job moves the level: +1 a charge, -1 a sale."""
     if not stall_read:
@@ -608,7 +611,7 @@ FORCED_CHARGE_STEP_W = 250.0
 KEEP_FULL_STEP = 5.0
 
 
-def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
+def _keep_full_by_charge(view: BatteryView, rt: BatteryRuntime, reserve: float) -> Optional[BatteryDecision]:
     """(#1439) Keep the battery full until the cheap hours end, on a pack SEM
     cannot cap: its grid charge's own settings stay on (a backup
     reserve at the level the pack holds), so the house buys from the grid.
@@ -686,7 +689,7 @@ def _keep_full_by_charge(view, rt, reserve) -> Optional[BatteryDecision]:
 
 
 
-def forced_charge_room_w(view: "BatteryView"):
+def forced_charge_room_w(view: "BatteryView") -> float | None:
     """(#1069) The watts this battery may charge without the meter going over
     the limit, or ``None`` when no limit is configured.
 
@@ -716,7 +719,7 @@ def forced_charge_room_w(view: "BatteryView"):
     return max(0.0, room_w) / n
 
 
-def _cap_forced_charge(view, decision: BatteryDecision) -> BatteryDecision:
+def _cap_forced_charge(view: BatteryView, decision: BatteryDecision) -> BatteryDecision:
     """(#1069) Every FORCE_CHARGE answers to the limit — the peak guard sits
     above every mode of every device, a manual force charge included."""
     if decision.intent is not BatteryIntent.FORCE_CHARGE:

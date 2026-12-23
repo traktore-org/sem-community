@@ -100,7 +100,7 @@ class DeyeSnapshotStore:
         except (KeyError, TypeError, ValueError):
             return None
 
-    async def async_adopt_sibling_snapshot(self, entity_mapping) -> bool:
+    async def async_adopt_sibling_snapshot(self, entity_mapping: Any) -> bool:
         """(#1257) Bring home the snapshot that was saved for this battery
         under another number.
 

@@ -89,7 +89,7 @@ class FleetEvPower(float):
         return f"FleetEvPower({float(self):.1f})"
 
 
-def balance_terms(power) -> tuple[Any, ...]:
+def balance_terms(power: PowerReadings) -> tuple[Any, ...]:
     """(arch audit) THE two sides of the house energy balance:
     ``(solar + import + discharge, ev + export + charge)``. The derive step,
     the #690 sign heal and the health check all read them here, so the
@@ -1147,7 +1147,7 @@ SHOWN_FIELDS = {
 }
 
 
-def shown_w(power, name: str):
+def shown_w(power: PowerReadings, name: str) -> float:
     """(#1186) A power field as SEM shows and books it: the reading plus
     what its held units add (``PowerReadings.held_w``). The halves are cut
     from the shown net, as ``calculate_derived`` cuts them from the read
@@ -1166,7 +1166,7 @@ def shown_w(power, name: str):
     return max(0.0, -net)
 
 
-def _w(value):
+def _w(value: float | FleetEvPower) -> int | None:
     """(#829) Whole watts at the publish seam — a watt is a watt.
 
     ``to_dict`` is the PRESENTATION boundary: control decisions read the
@@ -1271,7 +1271,7 @@ class SEMData:
         _batt_dark = getattr(self.power, "battery_power_all_unavailable", False)
         # (#1186) A dark unit of a total is shown at its last live read for
         # the grace (``shown_w``), as its own entity shows it.
-        def _shown(name):
+        def _shown(name: str) -> int | None:
             return _w(shown_w(self.power, name))
 
         data = {

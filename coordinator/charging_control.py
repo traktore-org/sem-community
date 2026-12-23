@@ -31,7 +31,7 @@ from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 _LOGGER = logging.getLogger(__name__)
 
 
-def _cw(watts) -> int:
+def _cw(watts: float) -> int:
     """(#829) A live watt figure for a REASON string, in 100 W steps.
 
     Reasons explain a decision; they ride the attributes of

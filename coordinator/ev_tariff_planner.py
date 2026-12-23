@@ -25,6 +25,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
+from collections.abc import Callable
 from .price_view import LEVEL_RANK, answer_for_level  # (#1372)
 
 
@@ -163,7 +164,7 @@ def window_charge_end(departure: Optional[datetime],
                             window_start + timedelta(days=1), finish_by_departure)
 
 
-def _measured_amps(wpa_table, watts: float, watts_per_amp: float,
+def _measured_amps(wpa_table: dict[str, Any], watts: float, watts_per_amp: float,
                    max_amps: int) -> int:
     """(#1415) The smallest setpoint whose measured draw reaches ``watts``;
     ``max_amps`` when none does. Above the measured range the nameplate
@@ -190,7 +191,7 @@ def _hours_between(start: datetime, end: datetime) -> float:
     return (end - start).total_seconds() / 3600.0
 
 
-def _is_expensive(level) -> bool:
+def _is_expensive(level: Any) -> bool:
     """``PriceLevel`` or its string value → is this an hour to hold through?
 
     (#994) One vocabulary: ``price_signal`` owns which words are dear, so
@@ -209,7 +210,7 @@ _LEVEL_RANK = LEVEL_RANK      # (#1372) the price view's order of the words
 UNPRICED_RANK = 10 ** 6
 
 
-def _rank(level) -> int:
+def _rank(level: Any) -> int:
     name = str(getattr(level, "value", level) or "").lower()
     if not name:
         return UNPRICED_RANK
@@ -217,7 +218,7 @@ def _rank(level) -> int:
 
 
 def affordable_start(now: datetime, deadline: datetime, need_kwh: float,
-                     rate_kw: float, level_at, edges=()) -> Optional[datetime]:
+                     rate_kw: float, level_at: Callable[[datetime], Any], edges: tuple[()] | list[Any] = ()) -> Optional[datetime]:
     """(#967) When a cheap-hours charge that is not yet planned should start.
 
     Walks the hours between ``now`` and ``deadline`` and keeps the ones that
@@ -290,13 +291,13 @@ def plan_night_charge(
     night_end: Optional[str] = None,
     tariff_optimized: bool = False,
     peak_managed_amps: Optional[int] = None,
-    level_at=None,
+    level_at: Callable[[datetime], Any] | None = None,
     deadline_at: Optional[datetime] = None,
     night_start: Optional[str] = None,
     finish_by_departure: bool = False,
     night_over: bool = False,
-    wpa_table=None,
-    level_edges=(),
+    wpa_table: dict[str, Any] | None = None,
+    level_edges: tuple[()] = (),
 ) -> NightChargePlan:
     """Decide this cycle's night-charging action for one charger.
 

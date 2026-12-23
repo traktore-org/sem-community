@@ -354,7 +354,7 @@ class NotificationManager:
         except Exception as e:
             _LOGGER.warning("Failed to send charger notification: %s", e)
 
-    def _charger_notifications_on(self):
+    def _charger_notifications_on(self) -> Any:
         """(#1528) THE read of the charger-notification switch. One name;
         an old saved name is moved to it by the 18.3 entry migration."""
         return self.config.get("enable_charger_notifications", True)
@@ -503,7 +503,7 @@ class NotificationManager:
             _LOGGER.debug("Failed to send notification: %s", e)
 
     @staticmethod
-    def _without_soc(_t, key: str, default: str) -> str:
+    def _without_soc(_t: Callable[..., Any], key: str, default: str) -> str:
         """The text with no percent: an unread level is not 0 % (#1288)."""
         template = _t(key, default)
         return template.replace(" {soc}%", "").replace("{soc}%", "").strip()

@@ -11,7 +11,8 @@ AST-linted), which ``decide()`` counts like measured solar.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 def absorb_grant_w(*, closed: bool, ev_connected: bool, wants_solar: bool,
                    solar_w: float, home_w: float, battery_charge_w: float,
-                   floor_w: float, export_value, import_price) -> float:
+                   floor_w: float, export_value: Any, import_price: Any) -> float:
     """(#1080) Watts to add to the car's surplus while the meter is closed.
 
     The grid sink is CLOSED (export value below the threshold), so every
@@ -54,7 +55,7 @@ def absorb_grant_w(*, closed: bool, ev_connected: bool, wants_solar: bool,
     return gap if gap * price < sun * loss else 0.0
 
 
-def solar_mode_floor(hass: HomeAssistant, config, phases_for=None) -> "tuple[bool, float]":
+def solar_mode_floor(hass: HomeAssistant, config: dict[str, Any], phases_for: Callable[[Any, Any], int] | None = None) -> "tuple[bool, float]":
     """(#1080) Does any charger charge from the sun, and what is the
     smallest start power of that charger? The closed-meter grant reads it.
 

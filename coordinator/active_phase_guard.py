@@ -336,7 +336,7 @@ class ActivePhaseGuard:
 
     def _step_down_yielded(self, decision: ChargerDecision, adapter: Any,
                            power: Any, believed_phases: Any,
-                           live_setpoint_a: Any):
+                           live_setpoint_a: Any) -> Any:
         """(#1420) The lower current for a yielded charger near or over a
         phase limit, or None (room, or even the minimum is too much — the
         stop below applies). Only ever DOWN from what the box is set to now,
@@ -401,7 +401,7 @@ class ActivePhaseGuard:
 
     @staticmethod
     def _actuation_context(adapter: Any, power: Any,
-                           believed_phases: Any = None):
+                           believed_phases: Any = None) -> tuple[int, float, int, int, float] | None:
         try:
             # (#804 B4d, #843) A 3→1 switch lands the whole load on ONE
             # conductor — same watts, 3x the per-phase amps — and nameplate
@@ -436,7 +436,7 @@ class ActivePhaseGuard:
             return None
         return phases, voltage, minimum_a, maximum_a, current_a
 
-    def _minimum_required_margin(self):
+    def _minimum_required_margin(self) -> float | None:
         guard = self._guard_snapshot
         topology = str(guard.get("topology", DEFAULT_PHASE_GUARD_TOPOLOGY))
         lane_names = ("grid",) if topology == "grid_only" else ("grid", "inverter")
@@ -501,7 +501,7 @@ class ActivePhaseGuard:
         return True
 
     @staticmethod
-    def _required_phase_keys(guard: Dict[str, Any]):
+    def _required_phase_keys(guard: Dict[str, Any]) -> tuple[str, ...] | None:
         """Return monitored phase keys; legacy snapshots default to three phases."""
         raw_phase_count = guard.get("phase_count", 3)
         try:

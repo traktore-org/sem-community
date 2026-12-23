@@ -355,7 +355,7 @@ class PerChargerContext:
 
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
         """Persist the effective state and unbind the context pointer.
 
         Always runs (including on exceptions raised by

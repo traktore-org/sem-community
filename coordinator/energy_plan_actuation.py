@@ -31,9 +31,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional, Tuple, Any
+from typing import Optional, Tuple, Any, TYPE_CHECKING
 
 from .energy_planner import FIT_EPS
+
+if TYPE_CHECKING:
+    from .ev_tariff_planner import NightChargePlan
+    from .plan_verdict import PlanVerdict
 
 # A stamped plan can never legitimately be older than one ENERGY DAY
 # (night-end to night-end): since the horizon-spanning change a 07:30
@@ -94,7 +98,7 @@ class PlanGate:
 UNCOVERED = PlanGate()
 
 
-def _parse_dt(value) -> Optional[datetime]:
+def _parse_dt(value: Any) -> Optional[datetime]:
     if not value:
         return None
     try:
@@ -103,7 +107,7 @@ def _parse_dt(value) -> Optional[datetime]:
         return None
 
 
-def plan_blocks(allocations) -> list[Any]:
+def plan_blocks(allocations: tuple[Any, ...]) -> list[Any]:
     """The stamped ``blocks`` rows, in the ONE shape ``plan_gate`` reads.
 
     ``power_w`` keeps its precision: the gate rebuilds deliverable kWh from
@@ -270,12 +274,12 @@ def ev_overlay(
     watts_per_amp: float,
     min_amps: int,
     max_amps: int,
-    wpa_table=None,
-    nominal_wpa=None,
+    wpa_table: dict[str, Any] | None = None,
+    nominal_wpa: float | None = None,
     departure_floor: bool = False,
     charge_end: Optional[datetime] = None,
     departure_max_amps: Optional[int] = None,
-    departure_wpa_table=None,
+    departure_wpa_table: Any = None,
     departure_wpa: Optional[float] = None,
     departure_capped: bool = True,
 ) -> Tuple[bool, int]:
@@ -362,7 +366,7 @@ DEPARTURE_WAIT_MARGIN = 0.8
 
 def departure_wait_is_safe(gate: PlanGate, need_kwh: float,
                            charge_end: Optional[datetime], *,
-                           wpa_table, nominal_wpa: float,
+                           wpa_table: Any, nominal_wpa: float,
                            max_amps: int) -> bool:
     """(#1415) May the car wait for its next block before the departure?
 
@@ -424,9 +428,9 @@ def departure_wait_is_safe(gate: PlanGate, need_kwh: float,
             <= top_w / 1000.0 * hours * DEPARTURE_WAIT_MARGIN)
 
 
-def apply_ev_overlay(plan, gate: PlanGate, *, remaining_kwh: float,
+def apply_ev_overlay(plan: NightChargePlan, gate: PlanGate, *, remaining_kwh: float,
                      watts_per_amp: float, min_amps: int, max_amps: int,
-                     wpa_table=None, nominal_wpa=None,
+                     wpa_table: dict[str, Any] | None = None, nominal_wpa: float | None = None,
                      rate_capped: bool = True) -> Tuple[bool, int]:
     """(#638 G4) The overlay, written onto this charger's night plan.
 
@@ -476,7 +480,7 @@ def apply_ev_overlay(plan, gate: PlanGate, *, remaining_kwh: float,
 
 
 def load_verdict(gate: PlanGate, *, deficit_kwh: float,
-                 deficit_h: Optional[float] = None):
+                 deficit_h: Optional[float] = None) -> PlanVerdict:
     """(#638 Stage 3) The load-side verdict, in the same PlanVerdict shape
     the EV decision consumes — loads graduate from a bare window bool to a
     hold that carries its reason and its ``until``.
@@ -510,7 +514,7 @@ def load_verdict(gate: PlanGate, *, deficit_kwh: float,
 
 def merge_load_gates(load_gate: PlanGate, comfort_gate: PlanGate,
                      *, deficit_kwh: float,
-                     deficit_h: Optional[float] = None):
+                     deficit_h: Optional[float] = None) -> PlanVerdict | None:
     """(#638 C5) One device, two demands — the merged verdict.
 
     A device carries its runtime deficit (``load:``) and its comfort
@@ -569,7 +573,7 @@ def _now_in_plan_span(plan: dict[str, Any], computed: datetime, now: datetime) -
     return min(start, computed) <= now < end
 
 
-def arbitrage_sell_gate(plan, now: datetime) -> Tuple[bool, float]:
+def arbitrage_sell_gate(plan: Any, now: datetime) -> Tuple[bool, float]:
     """(#638 C6) The plan's WHEN for the arbitrage SELL.
 
     Reads the stamped plan's ``arbitrage.discharge_blocks`` under the same
@@ -612,7 +616,7 @@ def arbitrage_sell_gate(plan, now: datetime) -> Tuple[bool, float]:
         return closed
 
 
-def forecast_sell_gate(plan, now: datetime) -> Tuple[bool, float]:
+def forecast_sell_gate(plan: Any, now: datetime) -> Tuple[bool, float]:
     """(#778) The plan's WHEN for the forecast-led SPEND.
 
     ``arbitrage_sell_gate``'s twin over ``plan["forecast_sell"].blocks`` —

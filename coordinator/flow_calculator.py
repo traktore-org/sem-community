@@ -339,7 +339,7 @@ def battery_redirect_w(
         return 0
 
 
-def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc) -> float:
+def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc: float) -> float:
     """(#878) The deeper of the two floors, fail-closed.
 
     ``dynamic_floor_soc`` is the level tonight's own measured need says the
@@ -369,7 +369,7 @@ def battery_assist_potential_w(
     battery_buffer_soc: float,
     battery_auto_start_soc: float,
     battery_assist_max_power_w: float,
-    dynamic_floor_soc=None,
+    dynamic_floor_soc: float | None = None,
 ) -> float:
     """SOC-based POTENTIAL battery-assist power for the EV (#501).
 
@@ -918,7 +918,7 @@ class FlowCalculator:
         battery_auto_start_soc: float = 90.0,
         battery_buffer_soc: float = 70.0,
         #: (#878) None = no budget computed -> buffer alone. Never 0.0.
-        dynamic_floor_pct=None,
+        dynamic_floor_pct: float | None = None,
         battery_assist_max_power_w: float = 4500.0,
         battery_assist_min_surplus_w: float = 1200.0,
         min_power_floor_w: float = 0.0,
@@ -1144,7 +1144,7 @@ class FlowCalculator:
         battery_auto_start_soc: float,
         battery_buffer_soc: float,
         battery_assist_max_power_w: float,
-        dynamic_floor_pct=None,
+        dynamic_floor_pct: float | None = None,
     ) -> float:
         """How much battery power to attribute to EV in battery_assist mode.
 

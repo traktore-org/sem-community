@@ -894,7 +894,7 @@ class SEMStorage:
         so a unit removed before the note existed counts too. A new unit
         must not get one of them (``unit_ids.next_unit_id``). Each part is
         read on its own: a bad one adds nothing and hides no other."""
-        def _dict(store, key: str):
+        def _dict(store: dict[str, Any], key: str) -> dict[str, Any]:
             value = store.get(key) if isinstance(store, dict) else None
             return value if isinstance(value, dict) else {}
 
@@ -928,7 +928,7 @@ class SEMStorage:
             out |= {str(k) for k in keys if re.fullmatch(r"heat_pump_\d+", str(k))}
         return out
 
-    def note_unit_ids(self, kind: str, ids) -> bool:
+    def note_unit_ids(self, kind: str, ids: Any) -> bool:
         """(#1421) Add ``ids`` to the ids ``kind`` had. True when new; the
         next energy save writes it."""
         record = self._energy_data.get("unit_ids_used")

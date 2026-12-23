@@ -54,6 +54,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, time
 from typing import Any, Optional, TYPE_CHECKING
 from uuid import uuid4
+from collections.abc import Collection
 
 from homeassistant.util import dt as dt_util
 
@@ -66,7 +67,7 @@ from .deye_schedule import (
 )
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -271,7 +272,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return value.strip() if isinstance(value, str) else ""
 
     @staticmethod
-    def _finite_gt0(value):
+    def _finite_gt0(value: float | None) -> float | None:
         """Return ``float(value)`` if it is finite and > 0, else None."""
         try:
             v = float(value)
@@ -280,7 +281,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return v if math.isfinite(v) and v > 0 else None
 
     @staticmethod
-    def _finite_geq0(value, default):
+    def _finite_geq0(value: Any, default: float) -> float:
         """Return ``float(value)`` if finite and >= 0, else ``default``."""
         try:
             v = float(value)
@@ -288,7 +289,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return default
         return v if math.isfinite(v) and v >= 0 else default
 
-    def _get_state(self, entity_id: str):
+    def _get_state(self, entity_id: str) -> State | None:
         """Return the HA state for ``entity_id`` or None (fail-closed)."""
         if not entity_id:
             return None
@@ -307,7 +308,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return None
         return str(state.state)
 
-    def _state_age_s(self, state, now: datetime) -> Optional[float]:
+    def _state_age_s(self, state: State, now: datetime) -> Optional[float]:
         """Age of a state in seconds (None if no timestamp -> treat as stale)."""
         ts = getattr(state, "last_updated", None) or getattr(
             state, "last_changed", None
@@ -321,7 +322,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return age if age >= 0 else None
 
     @staticmethod
-    def _state_is_usable(state) -> bool:
+    def _state_is_usable(state: State | None) -> bool:
         """Reject Home Assistant sentinel states everywhere, fail-closed."""
         raw = getattr(state, "state", None)
         return not (
@@ -331,7 +332,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             })
         )
 
-    def _program_slots(self):
+    def _program_slots(self) -> list[dict[str, str] | None]:
         """Return the 6 program slots as a list of ``{time, soc, charge}``.
 
         Resolves from the documented list shape (``deye_program_groups``)
@@ -433,7 +434,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
                 "SEM selects the mode, the inverter chooses the power")
 
     async def command_force_discharge(self, watts: float,
-                                      floor_soc=None) -> bool:
+                                      floor_soc: float | None = None) -> bool:
         """(#827) The brand's FIRST discharge surface: flip the export
         policy to Selling First. ``watts`` is advisory here — see
         discharge_rate_caveat — and the prior mode is captured for the
@@ -500,7 +501,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> dict[str, Collection[str]] | None:
         ent = self._system_work_mode_entity
         prior = getattr(self, "_export_mode_prior", None)
         if not ent or not prior:
@@ -508,7 +509,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return {"domain": "select", "service": "select_option",
                 "data": {"entity_id": ent, "option": prior}}
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         self._export_mode_prior = (recipe or {}).get("data", {}).get("option") or None
         self._last_export_limit_w = 0.0
         # (#1495) the cut is SEM's, as on the base and generic adapters: the
@@ -527,7 +528,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) The work-mode select that WOULD be written — see the base class."""
         if not self._system_work_mode_control:
             return {"service": None, "data": None,
@@ -742,7 +743,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         )
 
     @staticmethod
-    def _parse_number(raw):
+    def _parse_number(raw: Any) -> float | None:
         try:
             return float(raw)
         except (TypeError, ValueError):
@@ -872,7 +873,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return False
         return None
 
-    async def _store_call(self, method: str, *args):
+    async def _store_call(self, method: str, *args: dict[str, Any]) -> Any:
         if self._snapshot_store is None:
             raise RuntimeError("Deye snapshot store is not configured")
         fn = getattr(self._snapshot_store, method, None)

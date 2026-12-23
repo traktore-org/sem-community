@@ -20,11 +20,12 @@ from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Deque, Dict, List, Optional
+from collections.abc import Callable
 
 
 def battery_list_role(
     *,
-    battery_priority,
+    battery_priority: Any,
     battery_commanded: bool,
     soc: float,
     priority_soc: float,
@@ -52,8 +53,8 @@ def battery_list_role(
     return f"sink at list position {battery_priority}"
 
 
-def ev_layer_match(commanded_amps, observed_w, phases, voltage, connected,
-                   threshold: float = 0.3):
+def ev_layer_match(commanded_amps: int, observed_w: float, phases: int, voltage: int, connected: bool,
+                   threshold: float = 0.3) -> Any | None:
     """Did the car actually draw what we commanded? The flap linchpin.
 
     ``None`` (nothing to verify) when we're not commanding a charge or the car
@@ -64,7 +65,7 @@ def ev_layer_match(commanded_amps, observed_w, phases, voltage, connected,
     return observed_w > commanded_amps * phases * voltage * threshold
 
 
-def commanded_per_charger(devices) -> dict[str, Any]:
+def commanded_per_charger(devices: Any) -> dict[str, Any]:
     """(#961) What SEM actually asked each charger for, in amps.
 
     Reads each device's own ``_current_setpoint`` — the same authoritative
@@ -87,9 +88,9 @@ def commanded_per_charger(devices) -> dict[str, Any]:
     return out
 
 
-def ev_match_per_charger(devices, per_charger_w, connected,
+def ev_match_per_charger(devices: Any, per_charger_w: Any, connected: bool,
                          default_phases: int = 3, default_voltage: int = 230,
-                         phases_for=None) -> dict[str, Any]:
+                         phases_for: Callable[[Any], int | None] | None = None) -> dict[str, Any]:
     """(#961) Per-charger "is it actually drawing?", each against its OWN
     phases, voltage and measured draw.
 
@@ -132,7 +133,7 @@ def ev_match_per_charger(devices, per_charger_w, connected,
     return out
 
 
-def battery_layer_match(intent, charge_w: float, discharge_w: float):
+def battery_layer_match(intent: str, charge_w: float, discharge_w: float) -> None:
     """Is an explicit battery COMMAND actually happening? ``None`` in normal /
     idle (nothing commanded). force_charge → must be charging; force_discharge
     → must be discharging.
@@ -149,7 +150,7 @@ def battery_layer_match(intent, charge_w: float, discharge_w: float):
     return None
 
 
-def heat_pump_layer_match(boost: bool, sg_ready_state: int):
+def heat_pump_layer_match(boost: bool, sg_ready_state: int) -> bool | None:
     """Did the SG-Ready relay follow a commanded boost? ``None`` when not
     boosting; else True iff the relay reached BOOST (3) or FORCE_ON (4)."""
     if not boost:
@@ -157,7 +158,7 @@ def heat_pump_layer_match(boost: bool, sg_ready_state: int):
     return sg_ready_state >= 3
 
 
-def device_layer_match(desired_on: bool, observed_on):
+def device_layer_match(desired_on: bool, observed_on: Any) -> bool | None:
     """Did a surplus device SEM turned on actually turn on? Uses the RELAY /
     mode reality (``observed_on``), NOT power — a thermostat-satisfied heater
     is legitimately on at 0 W and must not read as a fault.

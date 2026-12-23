@@ -8,6 +8,9 @@ Device Types:
 - CurrentControlDevice: variable current (EV chargers)
 - SetpointDevice: numerical target (heat pump temp, battery)
 """
+
+from __future__ import annotations
+
 import asyncio
 from functools import partial
 import logging
@@ -16,12 +19,18 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from collections.abc import Callable, Coroutine
 
 from ..consts.devices import DEFAULT_LOAD_PHASE, names_a_reboot
 from ..utils.log_gate import log_on_change
 from ..utils.select_option import listed_option
 from ..utils.switch_sense import reads_running, switch_service
+
+if TYPE_CHECKING:
+    from ..coordinator.comfort_drift import DriftEstimate
+    from homeassistant.helpers.entity_registry import EntityRegistry
+    from homeassistant.core import State
 
 # #392: KEBA's failsafe watchdog (and similar device-side timers on other
 # chargers) requires periodic *writes* to refresh — reads alone don't
@@ -124,7 +133,7 @@ from homeassistant.core import HomeAssistant, callback
 _LOGGER = logging.getLogger(__name__)
 
 
-def resolve_max_current(cfg_get) -> float:
+def resolve_max_current(cfg_get: Callable[..., Any] | None) -> float:
     """The one place a charger's configured ceiling is resolved (#746).
 
     Three call sites build a :class:`CurrentControlDevice`'s ``max_current``:
@@ -1487,7 +1496,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         if cooldown_until is not None:
             self._external_off_until = cooldown_until
 
-    def observed_on(self):
+    def observed_on(self) -> bool | None:
         """(arc) The device's observed on/off state from HA, or None when it
         can't be read (no control entity, or unavailable/unknown).
 
@@ -1662,7 +1671,7 @@ class ComfortBandMixin:
             unit = ""
         return unit in ("°F", "F", "fahrenheit", "Fahrenheit")
 
-    def _attribute_temp_c(self, raw):
+    def _attribute_temp_c(self, raw: Any) -> float | None:
         """An entity ATTRIBUTE temperature (``current_temperature``,
         ``temperature``) in °C, or None. Attributes carry no unit — they are
         in the install's display unit. (#1062) One copy for every device
@@ -1675,7 +1684,7 @@ class ComfortBandMixin:
             return (value - 32.0) * 5.0 / 9.0
         return value
 
-    def _comfort_thresholds_c(self):
+    def _comfort_thresholds_c(self) -> tuple[float, float, float]:
         """(target, offset, limit) in °C.
 
         The user TYPES the thresholds in the install's display unit —
@@ -1705,7 +1714,7 @@ class ComfortBandMixin:
             t = anchor
         return (t, o, l)
 
-    def _comfort_reading(self):
+    def _comfort_reading(self) -> float | None:
         """The room temperature in °C, or None.
 
         An explicit ``comfort_entity`` reads that sensor's state (its own
@@ -1790,7 +1799,7 @@ class ComfortBandMixin:
             )
         return state
 
-    def _comfort_band_peek(self):
+    def _comfort_band_peek(self) -> tuple[str, bool]:
         """(#1369) ``(state, misconfigured)`` — the band state with NO write
         and no log: the shadow goal comparison reads it, the one-time warning
         stays in ``_comfort_band_state``."""
@@ -1836,7 +1845,7 @@ class ComfortBandMixin:
             self._comfort_on_samples = deque(maxlen=720)
             self._comfort_off_samples = deque(maxlen=720)
 
-    def record_comfort_sample(self, now) -> None:
+    def record_comfort_sample(self, now: datetime) -> None:
         """Feed the drift learners from the reading SEM already takes.
 
         No engaged band or no reading → no sample: an unavailable
@@ -1856,7 +1865,7 @@ class ComfortBandMixin:
             while b and b[0][0] < cutoff:
                 b.popleft()
 
-    def drift_fold(self, now, outdoor_fn=None) -> None:
+    def drift_fold(self, now: datetime, outdoor_fn: Callable[..., Any] | None = None) -> None:
         """(#1081) Once per clock hour: every finished hour in which this
         device never ran becomes one stored row (slope, mean, outdoor). RECORD
         ONLY: nothing in the plan reads these rows (see ``drift_store``)."""
@@ -1889,7 +1898,7 @@ class ComfortBandMixin:
                 outdoor, len(off)))
         self._drift_rows = ds.prune(rows, hour)
 
-    def drift_restore(self, stored, now) -> None:
+    def drift_restore(self, stored: Any, now: datetime) -> None:
         """(#1081) Load the stored rows once per device; a damaged store is
         a fresh start."""
         from ..coordinator import drift_store as ds
@@ -1900,12 +1909,12 @@ class ComfortBandMixin:
         merged.update({r[0]: r for r in mine})
         self._drift_rows = [merged[h] for h in sorted(merged)]
 
-    def drift_memo(self):
+    def drift_memo(self) -> dict[str, list[list[Any]]] | None:
         """(#1081) The rows for the store; None when there are none."""
         rows = getattr(self, "_drift_rows", None)
         return {"hours": [list(r) for r in rows]} if rows else None
 
-    def drift_summary(self):
+    def drift_summary(self) -> dict[str, Any] | None:
         """(#1081) The Diagnose summary of the stored rows, or None."""
         from ..coordinator import drift_store as ds
         return ds.summarize(getattr(self, "_drift_rows", None) or [])
@@ -1976,7 +1985,7 @@ class ComfortBandMixin:
         return (self.preheat is True and self.comfort_preheat_supported()
                 and self.comfort_goal_may_buy())
 
-    def comfort_preheat_top_c(self):
+    def comfort_preheat_top_c(self) -> Any:
         """(#1081) The top a pre-heat run heats to, in °C: Keep at + Extra, or
         the device's own top (a tank's, capped at its Legionella target)."""
         own = getattr(self, "band_top_c", None)
@@ -2006,7 +2015,7 @@ class ComfortBandMixin:
             return float(temp) >= target_c + gap
         return float(temp) <= target_c - gap
 
-    def comfort_plan_demand(self, now, goal: bool = False):
+    def comfort_plan_demand(self, now: datetime, goal: bool = False) -> dict[str, Any] | None:
         """The band's plannable ask: ``{"energy_kwh", "deadline"}`` or None.
 
         (#1102) ``goal=True`` (the heater ladder leads): Keep at is a goal.
@@ -2060,8 +2069,8 @@ class ComfortBandMixin:
         return {"energy_kwh": kwh, "deadline": deadline}
 
 
-    def _comfort_goal_demand(self, banking_energy_kwh, learn_drift, now=None,
-                             time_to_limit=None):
+    def _comfort_goal_demand(self, banking_energy_kwh: Callable[..., Any] | None, learn_drift: Callable[[list[tuple[datetime, float]]], DriftEstimate | None], now: datetime | None = None,
+                             time_to_limit: Callable[..., Any] | None = None) -> dict[str, float | Any | None] | None:
         """(#1102) Energy to reach Keep at, or None when already there.
         (#1081) With the pre-heat tick in effect and a learned heating rate,
         the ask reaches the top (Keep at + Extra) instead."""
@@ -2119,8 +2128,8 @@ class ComfortBandMixin:
                 banking_energy_kwh, on, temp, keep_c, direction, rated, kwh)
         return ask
 
-    def _preheat_extra_kwh(self, banking_energy_kwh, on, temp, keep_c,
-                           direction, rated, total_kwh) -> float:
+    def _preheat_extra_kwh(self, banking_energy_kwh: Callable[..., Any] | None, on: DriftEstimate | None, temp: float, keep_c: float,
+                           direction: str, rated: float, total_kwh: float) -> float:
         """(#1081) The kWh of a pre-heat ask above Keep at: the whole ask less
         what Keep at alone would take (nothing, once at or past Keep at)."""
         below = temp > keep_c if direction == "cool" else temp < keep_c
@@ -2552,7 +2561,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return base
 
     @min_off_seconds.setter
-    def min_off_seconds(self, value) -> None:
+    def min_off_seconds(self, value: Any) -> None:
         self._min_off_configured = int(value)
 
     # ── (#1323) heat or cool by the outdoor outlook ────────────────────
@@ -2579,7 +2588,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return self._hvac_setting
 
     @hvac_mode.setter
-    def hvac_mode(self, value) -> None:
+    def hvac_mode(self, value: Any) -> None:
         self._hvac_setting = str(value or "cool")
 
     @property
@@ -2647,7 +2656,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
                 "since": self._season_since.isoformat()
                 if self._season_since is not None else None}
 
-    def restore_season(self, memo) -> bool:
+    def restore_season(self, memo: Any) -> bool:
         """(#1323) Take up the stored season after a restart or a rebuild,
         so the dead band and the day's dwell go on where they were. Only
         while no season is in force; a bad memo is no memo."""
@@ -2677,7 +2686,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return raw
 
     @comfort_limit.setter
-    def comfort_limit(self, value) -> None:
+    def comfort_limit(self, value: Any) -> None:
         self._comfort_limit_set = float(value or 0.0)
 
     def comfort_preheat_supported(self) -> bool:
@@ -2694,7 +2703,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
             return "cool" if self._season_mode == "cool" else "heat"
         return "cool" if self.hvac_mode == "cool" else "heat"
 
-    def _comfort_anchor_c(self):
+    def _comfort_anchor_c(self) -> float | None:
         """(#705, Azlinon) The thermostat's live setpoint in °C, or None.
 
         ``temperature`` for single-setpoint units; range units expose
@@ -2717,10 +2726,10 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return self._attribute_temp_c(raw)
 
     @property
-    def own_temperature_entity_id(self):
+    def own_temperature_entity_id(self) -> str | None:
         return self.entity_id or None
 
-    def _comfort_fallback_reading(self):
+    def _comfort_fallback_reading(self) -> float | None:
         """Zero-config thermometer: the climate entity's own reading, via the
         one device-temperature owner (#1380)."""
         from .temperature import read_device_temperature
@@ -2758,7 +2767,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         )
         return True
 
-    def observed_on(self):
+    def observed_on(self) -> bool | None:
         """(arc) A climate unit counts as "on" for reconciliation only when it's
         in the mode SEM drives it in. A user switching it to a *different* active
         mode (SEM=cool → user picks heat/fan) reads as OFF from SEM's view, so
@@ -3454,7 +3463,7 @@ class CurrentControlDevice(ControllableDevice):
         if not isinstance(attrs, dict):
             return current, False
 
-        def _as_float(value):
+        def _as_float(value: Any) -> float | None:
             # Real numerics/strings only — duck-typed mocks support
             # __float__ and would fabricate bounds.
             if isinstance(value, bool):
@@ -3512,7 +3521,7 @@ class CurrentControlDevice(ControllableDevice):
         return (bool(self.phase_service) and self.phase_target in (1, 3)
                 and self._phase_written != self.phase_target)
 
-    def _phase_command(self, current: float):
+    def _phase_command(self, current: float) -> tuple[str, str, dict[str, int]] | None:
         """(domain, service, data) for ``current`` on the chosen phases, or
         None when this charger does not set phases by current, no choice was
         made yet, or ``current`` is a stop (a stop is never three zeros —
@@ -3593,7 +3602,7 @@ class CurrentControlDevice(ControllableDevice):
     PHASE_LEGS_FOUND_S = 600.0
     PHASE_LEGS_MISSING_S = 60.0
 
-    def _own_device_ids(self, reg) -> List[str]:
+    def _own_device_ids(self, reg: EntityRegistry) -> List[str]:
         """(#1407) The registry devices of this charger's own entities: the
         devices of its control, start/stop, status, power and offer
         entities, then the box's service device last (on some brands that
@@ -3638,7 +3647,7 @@ class CurrentControlDevice(ControllableDevice):
             self.PHASE_LEGS_FOUND_S if found else self.PHASE_LEGS_MISSING_S)
         return found
 
-    def phase_leg_currents(self, others=()) -> Optional[List[float]]:
+    def phase_leg_currents(self, others: tuple[()] = ()) -> Optional[List[float]]:
         """(#1407) The current the charger measures on each phase, in A —
         whoever runs the charge, SEM or another system. None when the box
         has no such sensors or one of them gives no number: a missing phase
@@ -4142,7 +4151,7 @@ class CurrentControlDevice(ControllableDevice):
             now = time.monotonic()
         self._drain_enable_episode(now)
 
-    def _session_energy_sensor_id(self):
+    def _session_energy_sensor_id(self) -> Any | None:
         """Entity id of the box's OWN session-energy register sensor
         (KEBA: ``sensor.*_session_energy``) — same discovery strategy and
         the same no-negative-caching rule as ``_energy_target_sensor_id``."""
@@ -4186,7 +4195,7 @@ class CurrentControlDevice(ControllableDevice):
             self._session_energy_sensor_cache = found
         return found
 
-    def _standing_quota_kwh(self, session_kwh):
+    def _standing_quota_kwh(self, session_kwh: float) -> float | None:
         """(#829) The box's UNMET energy quota from a previous stop, or None.
 
         None means "no standing quota — write one": no target register to
@@ -4208,7 +4217,7 @@ class CurrentControlDevice(ControllableDevice):
             return target
         return None
 
-    def _box_session_kwh(self):
+    def _box_session_kwh(self) -> float | None:
         """The box's session counter in kWh, or None. The quota math
         needs the BOX's number (it persists across enable/disable —
         live-verified), not SEM's own session bookkeeping."""
@@ -4328,7 +4337,7 @@ class CurrentControlDevice(ControllableDevice):
             _LOGGER.debug("%s: failsafe read-back not scheduled: %s",
                           self.name, e)
 
-    def _failsafe_readback_state(self):
+    def _failsafe_readback_state(self) -> State | None:
         """The box's failsafe entity, or None when there is nothing to read.
 
         Brand-blind: any binary_sensor carrying ``fallback_current`` and
@@ -4353,7 +4362,7 @@ class CurrentControlDevice(ControllableDevice):
         return None
 
     @callback
-    def _failsafe_readback(self, _now=None, *, gen: int = 0,
+    def _failsafe_readback(self, _now: datetime | None = None, *, gen: int = 0,
                            attempt: int = DEADMAN_MAX_TRIES) -> None:
         """(#1009) Say what the box did with the dead-man's OFF, once."""
         if gen and gen != getattr(self, "_deadman_gen", 0):
@@ -4717,7 +4726,7 @@ class CurrentControlDevice(ControllableDevice):
             _LOGGER.debug("%s: could not record the park state", self.name,
                           exc_info=True)
 
-    def adopt_park_state(self, parked_ids) -> None:
+    def adopt_park_state(self, parked_ids: Any) -> None:
         """Take over a park this install left behind in a previous lifetime.
 
         (#1027) Not while SEM is only watching. Taking over a park is taking
@@ -4778,7 +4787,7 @@ class CurrentControlDevice(ControllableDevice):
         # ``async_remove_entry``, which HA awaits while holding the entry's
         # setup lock. The removal would simply never finish. A hand-back is
         # best-effort by nature; nothing here is worth blocking a removal.
-        async def _bounded(coro):
+        async def _bounded(coro: Coroutine[Any, Any, bool] | Coroutine[Any, Any, None]) -> Any:
             # (#1362) the WAIT is bounded, not the write: a wait cut short
             # cancelled a slow cloud's hand-back, and the park record
             # below was still cleared as paid

@@ -29,10 +29,14 @@ from __future__ import annotations
 import math
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TYPE_CHECKING
+from collections.abc import Callable
 
 from .energy_planner import LedgerSlot
 from .price_view import PriceView
+
+if TYPE_CHECKING:
+    from ..tariff.tariff_provider import DynamicTariffProvider
 
 # Below this computed surplus a "free window" is forecast noise, not a
 # plannable window — mirrors the delta-guard instinct on the EV side.
@@ -105,15 +109,15 @@ def day_total_for_rest(left_kwh: float, now: datetime, *,
 
 def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                     sunrise: datetime, sunset: datetime,
-                    home_w_at, price_at, level_cheap_at,
-                    rate_cheap_at=None,
+                    home_w_at: Callable[[datetime], float | None], price_at: Callable[[Any], float | None], level_cheap_at: Callable[[datetime | None], bool],
+                    rate_cheap_at: Callable[[Any], bool] | None = None,
                     surplus_margin_w: float = DEFAULT_SURPLUS_MARGIN_W,
-                    export_rate=0.0,
-                    co2_at=None,
+                    export_rate: float = 0.0,
+                    co2_at: Callable[[Any], Any] | None = None,
                     step_s: int = 3600,
                     export_known: bool = False,
-                    level_peak_at=None,
-                    edges=()) -> list[Any]:
+                    level_peak_at: Callable[[Any], bool] | None = None,
+                    edges: tuple[()] | list[Any] = ()) -> list[Any]:
     """Tile ``[start, end)`` into day-shaped ``LedgerSlot``s.
 
     ``home_w_at(t)`` — expected home draw (the predictor's hourly profile
@@ -159,7 +163,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     """
     rate_at = export_rate_fn(export_rate)
 
-    def _peak(ts) -> bool:
+    def _peak(ts: datetime) -> bool:
         if level_peak_at is None:
             return False
         try:
@@ -249,7 +253,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     return slots
 
 
-def _merge_windows(slots) -> list[Any]:
+def _merge_windows(slots: list[Any]) -> list[Any]:
     """Adjacent qualifying slots become one window — the card draws bands,
     not slivers."""
     out = []
@@ -262,9 +266,9 @@ def _merge_windows(slots) -> list[Any]:
     return out
 
 
-def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
-                     home_w_at, price_at, level_cheap_at, stamps_at,
-                     export_rate=0.0, rate_cheap_at=None, edges=()) -> dict[str, Any]:
+def tomorrow_preview(*, day_start: datetime, day_end: datetime, day_kwh: float, sunrise: datetime, sunset: datetime,
+                     home_w_at: Callable[[datetime], float | None], price_at: Callable[[Any], float | None], level_cheap_at: Callable[[datetime | None], bool], stamps_at: datetime,
+                     export_rate: float = 0.0, rate_cheap_at: Callable[[Any], bool] | None = None, edges: tuple[()] | list[Any] = ()) -> dict[str, Any]:
     """(#638 consolidation / #722) The NEXT energy day's books, previewed.
 
     tintinz's Today|Tomorrow idea (#722), adopted onto the one data path:
@@ -311,7 +315,7 @@ def tomorrow_preview(*, day_start, day_end, day_kwh, sunrise, sunset,
     }
 
 
-def tariff_price_at(prov, ts):
+def tariff_price_at(prov: DynamicTariffProvider | None, ts: datetime) -> float | None:
     """The ONE price accessor every planner surface reads (#638) — night
     slots, day slots, the tomorrow preview. None = honestly unpriced.
     Pure duck-typing over the provider so fakes and all three provider
@@ -330,7 +334,7 @@ def tariff_price_at(prov, ts):
 RATE_RUN_STEP = timedelta(minutes=15)
 
 
-def rate_runs(prov, start, end, step=RATE_RUN_STEP) -> list[Any]:
+def rate_runs(prov: DynamicTariffProvider, start: datetime, end: datetime, step: timedelta = RATE_RUN_STEP) -> list[Any]:
     """(#1390) The tariff's own prices from ``start`` to ``end``, as runs
     ``[{"start", "end", "price"}]`` in the shape of the plan's slots.
 
@@ -362,7 +366,7 @@ def rate_runs(prov, start, end, step=RATE_RUN_STEP) -> list[Any]:
              "price": r["price"]} for r in runs]
 
 
-def tariff_export_rate_at(prov, ts, fallback: float) -> float:
+def tariff_export_rate_at(prov: Any, ts: datetime, fallback: float) -> float:
     """The ONE feed-in price accessor every planner surface reads (#1162) —
     what a kWh exported at ``ts`` earns, from the same provider the live
     export rate comes from. ``fallback`` (the configured rate) answers for a
@@ -377,11 +381,11 @@ def tariff_export_rate_at(prov, ts, fallback: float) -> float:
     return float(fallback or 0.0)
 
 
-def export_rate_fn(rate):
+def export_rate_fn(rate: float) -> Any:
     """(#1162) A builder's ``export_rate`` as a function of the slot start:
     a callable passes through, a number is that rate all day."""
     if callable(rate):
-        def _at(ts):
+        def _at(ts: datetime) -> float:
             try:
                 return float(rate(ts) or 0.0)
             except Exception:  # noqa: BLE001 — an unread rate earns nothing
@@ -393,14 +397,14 @@ def export_rate_fn(rate):
     return lambda ts: flat
 
 
-def tariff_cheap_at(prov, ts):
+def tariff_cheap_at(prov: Any, ts: datetime) -> bool:
     """The ONE cheap-level accessor (#638) — the same gate execution's
     cheap-hours loads fire on. (#1372) A thin wrapper: ``PriceView`` with
     the plan rule (the raw level; an unknown level is never cheap, #994)."""
     return PriceView(prov).cheap_at(ts)
 
 
-def tariff_rate_cheap_at(prov, ts):
+def tariff_rate_cheap_at(prov: Any, ts: datetime) -> bool:
     """(#1310) Is this hour at the tariff's cheap rate? What the plan card's
     band, the tomorrow preview and Assist show. Execution's gates read
     ``tariff_cheap_at``, which also refuses a day that holds one rate
@@ -409,7 +413,7 @@ def tariff_rate_cheap_at(prov, ts):
     return PriceView(prov).rate_cheap_at(ts)
 
 
-def rate_cheap_fn(prov):
+def rate_cheap_fn(prov: Any) -> Callable[[Any], bool] | None:
     """(#1310) A builder's ``rate_cheap_at`` for ``prov``, or ``None`` when
     the tariff's rate word is its price level (a dynamic tariff): the slot
     then reuses the gate's answer instead of asking the same level twice,
@@ -420,7 +424,7 @@ def rate_cheap_fn(prov):
     return lambda ts: tariff_rate_cheap_at(prov, ts)
 
 
-def provisional_soc_curve(ledger, *, capacity_kwh: float,
+def provisional_soc_curve(ledger: list[Any], *, capacity_kwh: float,
                           max_charge_w: float) -> list[Any]:
     """(08-08: "we can also predict the battery level") — the
     battery's likely path through a walked day ledger.
@@ -454,7 +458,7 @@ def provisional_soc_curve(ledger, *, capacity_kwh: float,
     return pts
 
 
-def market_step_s(prov, default_s: int = 3600) -> int:
+def market_step_s(prov: Any, default_s: int = 3600) -> int:
     """The tariff's own market granularity, from its published curve.
 
     (Rien's shape, 08-08) A 15-minute market planned with hourly slots
@@ -479,7 +483,7 @@ def market_step_s(prov, default_s: int = 3600) -> int:
     return default_s
 
 
-def align_to_step(t, step_s: int):
+def align_to_step(t: timedelta, step_s: int) -> Any:
     """Floor ``t`` onto the market grid (anchored at the hour)."""
     into = t.minute * 60 + t.second
     floored = (into // step_s) * step_s if step_s < 3600 else 0
@@ -487,7 +491,7 @@ def align_to_step(t, step_s: int):
         seconds=floored)
 
 
-def tariff_edges(providers, start, end) -> list[Any]:
+def tariff_edges(providers: list[Any] | DynamicTariffProvider | None, start: datetime, end: datetime | None) -> list[Any]:
     """(#1456) Where a price changes inside ``(start, end)``, sorted.
 
     The slot grid is the market step from the hour (``market_step_s``).
@@ -522,7 +526,7 @@ def tariff_edges(providers, start, end) -> list[Any]:
     return sorted(out)
 
 
-def next_slot_end(t, end, step_s: int, edges=()):
+def next_slot_end(t: datetime, end: datetime, step_s: int, edges: tuple[()] | list[Any] = ()) -> Any:
     """(#1456) The ONE rule for where a slot that starts at ``t`` ends.
 
     The next market boundary (``align_to_step``; an odd ``t`` gives a

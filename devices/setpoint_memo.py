@@ -52,7 +52,7 @@ def _now() -> float:
     return time.time()
 
 
-def _num(value) -> Optional[float]:
+def _num(value: float | None) -> Optional[float]:
     try:
         out = float(value)
     except (TypeError, ValueError):
@@ -185,7 +185,7 @@ class SetpointMemoMixin:
         return dict(seen) if isinstance(seen, dict) else {}
 
     async def sp_send_capped(self, domain: str, entity_id: str,
-                             temperature: float, why: str = ""):
+                             temperature: float, why: str = "") -> Any:
         """(#1396) ``set_temperature`` of any value, capped at the unit's
         range. Sends directly: a refusal raises as before, and the caller's
         own retry stands."""
@@ -322,7 +322,7 @@ class SetpointMemoMixin:
         memo = self._sp_memo
         return dict(memo) if memo and self._sp_fresh(memo) else None
 
-    def sp_adopt_memo(self, memo) -> bool:
+    def sp_adopt_memo(self, memo: Any) -> bool:
         """Re-own a stored memo. Not believed on its own: the restore reads
         the unit first and drops it unless the unit still shows SEM's value."""
         self._sp_seeded = True

@@ -27,11 +27,14 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from homeassistant.helpers import entity_registry as er
 
 from ..ha_energy_reader import battery_units
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_registry import RegistryEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,7 +116,7 @@ def discover_battery_control_slugs(coordinator: Any) -> tuple[str, ...]:
     entry_id = getattr(getattr(coordinator, "config_entry", None), "entry_id", None)
     from ..const import DOMAIN
 
-    def _slug(ent) -> str | None:
+    def _slug(ent: RegistryEntry) -> str | None:
         m = _BATTERY_SLUG_RE.match(ent.entity_id)
         if m:
             return m.group(1)

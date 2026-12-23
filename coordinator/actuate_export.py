@@ -26,6 +26,7 @@ import asyncio
 import logging
 import time
 from typing import TYPE_CHECKING, Optional, Any
+from collections.abc import Coroutine
 
 from .charger_types import ExportIntent, ExportNotNow
 from .decision_log import (
@@ -68,8 +69,8 @@ def export_write_running(coord: Any) -> bool:
     return False
 
 
-def _said_late(started: float, late: dict[str, Any]):
-    def _done(task) -> None:
+def _said_late(started: float, late: dict[str, Any]) -> Any:
+    def _done(task: Any) -> None:
         if task.cancelled():
             _LOGGER.warning("export guard: the export write was cancelled "
                             "before its answer came")
@@ -86,7 +87,7 @@ def _said_late(started: float, late: dict[str, Any]):
     return _done
 
 
-async def run_export_write(coord: Any, coro) -> None:
+async def run_export_write(coord: Any, coro: Coroutine[Any, Any, None]) -> None:
     """(#1496) Run ``coro`` (the write and its answer handling) for at most
     ``EXPORT_INLINE_WAIT_S`` inside the cycle; a write still out then goes
     on as its own task. Not cancelled: a wait cut short cancels a slow
@@ -164,7 +165,7 @@ _STANDING = ("engaged", "releasing", "refused")
 async def actuate_export(decision: "ExportDecision",
                          adapter: "Optional[BatteryControlAdapter]", *,
                          observer: bool = False,
-                         controller=None,
+                         controller: Any = None,
                          standing: Optional[str] = None,
                          withheld: Optional[list[Any]] = None,
                          yielded: bool = False) -> Optional[str]:
@@ -289,12 +290,12 @@ class SavedCutRelease:
     or while SEM yields ``actuate_export`` calls no verb of it; the observer
     row shows the saved put-back."""
 
-    def __init__(self, hass: HomeAssistant, pending: dict[str, Any], adapter) -> None:
+    def __init__(self, hass: HomeAssistant, pending: dict[str, Any], adapter: Any) -> None:
         self._hass = hass
         self._pending = pending
         self._adapter = adapter
 
-    def _holder(self):
+    def _holder(self) -> Any | None:
         try:
             if self._adapter is not None and self._adapter.holds_export_cut():
                 return self._adapter
@@ -324,7 +325,7 @@ class SavedCutRelease:
         if failed:
             raise RuntimeError("saved export limit not put back: " + "; ".join(failed))
 
-    def export_dry_run(self, intent, watts: float) -> dict[str, Any]:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """The saved put-back the release WOULD send (observer row)."""
         if intent is ExportIntent.RELEASE:
             for rec in (self._pending or {}).values():
@@ -336,7 +337,7 @@ class SavedCutRelease:
         return self._adapter.export_dry_run(intent, watts)
 
 
-def _publish_standing(controller, standing: str) -> None:
+def _publish_standing(controller: Any, standing: str) -> None:
     """(#764) Keep the cut on the observer ROSTER while it is being held.
 
     ``observer_decisions`` is swept every cycle by
@@ -373,7 +374,7 @@ def _publish_standing(controller, standing: str) -> None:
                    power_w=0.0, kind="battery"))
 
 
-def _dry_run(adapter, intent, watts: float) -> dict[str, Any]:
+def _dry_run(adapter: BatteryControlAdapter | None, intent: Any, watts: float) -> dict[str, Any]:
     """The adapter's dry-run row, or a row that says why there is none. Never
     raises: the surface never breaks the seam."""
     if adapter is None:

@@ -66,7 +66,7 @@ DEFAULT_PERCENTILE = 0.8
 CEILING_EPS = 0.02
 
 
-def teaches_the_ask(record) -> bool:
+def teaches_the_ask(record: dict[str, Any]) -> bool:
     """May this night lower the ask?
 
     Only if it is trainable (the recorder's estimate guard), was offered
@@ -89,7 +89,7 @@ def teaches_the_ask(record) -> bool:
     return actual < asked * (1.0 - CEILING_EPS)
 
 
-def hit_the_ask(record) -> bool:
+def hit_the_ask(record: dict[str, Any]) -> bool:
     """Did this night run the ask dry?
 
     The other informative shape. It cannot lower anything, but a run of them

@@ -74,7 +74,7 @@ def purgeable_entities(
 
 
 def retention_is_due(
-    retention_days, last_run_day: Optional[str], today: str,
+    retention_days: int, last_run_day: Optional[str], today: str,
 ) -> bool:
     """Whether a purge should run now — at most once per calendar day.
 
@@ -98,7 +98,7 @@ def describe(entities: Sequence[str], retention_days: int) -> str:
     )
 
 
-async def run_purge(hass: HomeAssistant, retention_days) -> list[str]:
+async def run_purge(hass: HomeAssistant, retention_days: int) -> list[str]:
     """Purge SEM's statistics-less entities, keeping ``retention_days`` days.
 
     Shared by the "clean up now" service and the daily job so both can only

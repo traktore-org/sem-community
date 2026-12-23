@@ -63,7 +63,7 @@ SG_READY_RELAY_MAP = {
 }
 
 
-def _norm_value(v) -> Optional[str]:
+def _norm_value(v: str | None) -> Optional[str]:
     """A configured contact value, or None when the field was left empty.
 
     ``0`` is a legitimate OFF value for a ``number`` contact, so emptiness
@@ -93,7 +93,7 @@ STEP_DOWN_BLOCK = "block"
 STEP_DOWN_ACTIONS = (STEP_DOWN_OFF, STEP_DOWN_SETPOINT, STEP_DOWN_BLOCK)
 
 
-def step_down_action(value) -> str:
+def step_down_action(value: str | None) -> str:
     """The stored option as one of ``STEP_DOWN_ACTIONS``; anything else is off."""
     v = str(value or "").strip().lower()
     return v if v in STEP_DOWN_ACTIONS else STEP_DOWN_OFF
@@ -642,7 +642,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
                 "restore": self._step_restore_setpoint,
                 "target": self._step_down_target}
 
-    def restore_step_down(self, memo) -> bool:
+    def restore_step_down(self, memo: Any) -> bool:
         """(#1323) Re-own a step-down SEM left across a reload or a restart.
 
         HA leaves the pump as SEM had it (#656), so a stepped-down pump
@@ -726,7 +726,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
 
     # ─── SG-Ready contacts (#801) ────────────────────────────
 
-    def _contact_service(self, idx: int, entity_id: str, on: bool):
+    def _contact_service(self, idx: int, entity_id: str, on: bool) -> tuple[Any, ...] | None:
         """The service call that drives contact ``idx`` to ``on``.
 
         Returns ``(domain, service, payload)``, or None when the contact is
@@ -947,7 +947,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
                     self.sg_ready_service)
                 self._last_relay_path = "service_invalid"
                 return False
-            def _render(v):
+            def _render(v: Any) -> Any:
                 if isinstance(v, str):
                     return (v.replace("{state}", str(int(state)))
                              .replace("{relay1}", str(relay1_on).lower())

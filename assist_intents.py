@@ -44,7 +44,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Any
+from typing import Optional, Any, TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -57,6 +57,10 @@ from .coordinator.units import finite_float
 from .coordinator.decision_log import (
     KIND_BATTERY, KIND_CHARGER, DecisionLog, current)
 from .plain_reasons import DATA_KEY as PLAIN_REASONS_DATA_KEY, plain_sentence
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.helpers.intent import IntentResponse
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,7 +122,7 @@ def _first_charger_id(coordinator: SEMCoordinator, name: Optional[str],
     return chargers[0].get("id")
 
 
-def _entry_for(hass: HomeAssistant, coordinator: SEMCoordinator):
+def _entry_for(hass: HomeAssistant, coordinator: SEMCoordinator) -> ConfigEntry | None:
     """The config entry THIS coordinator's own runtime_data points at —
     needed by any write, since ``persist_per_charger_option`` takes the
     entry, not the coordinator alone."""
@@ -499,7 +503,7 @@ _PERIOD_WORDS = {
 }
 
 
-def _charge_mode_select(hass: HomeAssistant, charger_id: str):
+def _charge_mode_select(hass: HomeAssistant, charger_id: str) -> Any | None:
     """(#1431) The charger's charge-mode select ENTITY. A voice change goes
     through its own ``async_select_option`` — the one write path that holds
     the old-name aliases, the same-mode idempotency, the battery switch and
@@ -555,7 +559,7 @@ def _wall_exists(at: datetime) -> bool:
     return back.timetuple()[:5] == at.timetuple()[:5]
 
 
-def _which_charger_or_say(response, coordinator: Any, name) -> Optional[str]:
+def _which_charger_or_say(response: IntentResponse, coordinator: Any, name: str) -> Optional[str]:
     charger_id = _first_charger_id(coordinator, name, write=True)
     if charger_id is None:
         response.async_set_speech(

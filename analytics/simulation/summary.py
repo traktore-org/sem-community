@@ -7,6 +7,7 @@ Pure. Every number here is modelled; the result says so at the top
 from __future__ import annotations
 
 from typing import Iterable, List, Any
+from datetime import date
 
 #: the day types the Simulation tab totals
 SUMMARY_TAGS = ("sunny", "mixed", "grey", "car", "cheap")
@@ -18,7 +19,7 @@ def _blank() -> dict[str, Any]:
             "net_delta": 0.0}
 
 
-def _add(total: dict[str, Any], day) -> None:
+def _add(total: dict[str, Any], day: date) -> None:
     total["days"] += 1
     total["actual_cost"] += float(day.actual_cost)
     total["simulated_cost"] += float(day.simulated_cost)

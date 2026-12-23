@@ -25,7 +25,7 @@ def format_battery_sign_diag(inverted: dict[str, Any], detected: dict[str, Any])
     if not inverted:
         return "learning"
 
-    def _fmt(bid: str):
+    def _fmt(bid: str) -> str:
         return ("negated" if inverted.get(bid) else "normal") + (
             "" if detected.get(bid) else " (learning)"
         )

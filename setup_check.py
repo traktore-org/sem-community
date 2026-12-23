@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
+from collections.abc import Generator
 
 from .coordinator.units import power_state_to_watts
 from .coordinator.units import finite_float
@@ -75,7 +76,7 @@ def _watts(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
     return power_state_to_watts(hass.states.get(entity_id))
 
 
-def _sum(values) -> Optional[float]:
+def _sum(values: Generator[float | None, None, None] | list[float | None]) -> Optional[float]:
     vals = [v for v in values if v is not None]
     return sum(vals) if vals else None
 

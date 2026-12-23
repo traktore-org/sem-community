@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 import json
 import logging
 import math
@@ -17,7 +17,7 @@ from .utils.attr_budget import fit_state_attributes
 from .utils.never_back import (
     NEVER_BACK_MAX, RESET_SHARE, is_never_back, never_back,
 )
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from homeassistant.components.sensor import (
     RestoreSensor,
@@ -60,6 +60,9 @@ from .features.device_axes import (
     may_actuate as _may_actuate,
     user_hands_off as _user_hands_off,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import Event
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
@@ -112,7 +115,7 @@ MODULE_PERIOD_SENSOR_STARTS = {
 }
 
 
-def _local_zone():
+def _local_zone() -> tzinfo:
     """The home's time zone: a start saved with no offset is local time."""
     from homeassistant.util import dt as dt_util
     return dt_util.get_default_time_zone()
@@ -1984,7 +1987,7 @@ def _ensure_labels_registered(hass: HomeAssistant) -> None:
             return
 
 
-async def _apply_labels_to_sensors(hass: HomeAssistant, sensors) -> None:
+async def _apply_labels_to_sensors(hass: HomeAssistant, sensors: list[SEMSolarSensor]) -> None:
     """Apply labels to SEM sensors for dynamic dashboard support."""
     # Must come first: applying an id that does not exist in the label
     # registry is accepted without complaint and resolves to nothing (#670).
@@ -2538,7 +2541,7 @@ def _decision_attributes(coordinator: Any, key: str) -> Dict[str, Any]:
 _HELD_TEXT_KEY = re.compile(r"battery(_b\d+)?_status|grid_status")
 
 
-async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit) -> bool:
+async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit: str | None) -> bool:
     """(#1487) The price sensors had no unit; their stored history holds the
     same numbers. Name the new unit on that history once, so HA keeps its
     statistics instead of pausing them until someone clicks a repair (the
@@ -2894,7 +2897,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         )
 
     @callback
-    def _handle_ev_power_change(self, event) -> None:
+    def _handle_ev_power_change(self, event: Event) -> None:
         """Re-sum upstream EV power on any tracked entity change."""
         total = 0.0
         any_valid = False

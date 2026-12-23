@@ -43,7 +43,7 @@ def _looks_like_current(entity_id: str) -> bool:
     return "current" in name or "ampere" in name or name.endswith("_amps")
 
 
-def _percent_base(percent_of_w) -> float | None:
+def _percent_base(percent_of_w: float | None) -> float | None:
     """The watts that 100 % stands for, or ``None`` when not known."""
     try:
         base = float(percent_of_w)
@@ -160,7 +160,7 @@ def native_power_scale(
 
 
 def clamp_to_entity_range(
-    attrs,
+    attrs: dict[str, Any] | None,
     watts: float,
     scale: float,
     *,

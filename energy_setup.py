@@ -44,7 +44,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.data_entry_flow import FlowResultType
@@ -57,6 +57,9 @@ from homeassistant.helpers import entity_registry as er
 
 from .consts.core import DEFAULT_BATTERY_CAPACITY_KWH, DOMAIN
 from .coordinator.units import is_power_unit
+
+if TYPE_CHECKING:
+    from homeassistant.components.energy.data import EnergyManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -826,7 +829,7 @@ def compute_gaps(hass: HomeAssistant, prefs: Optional[Dict[str, Any]],
     return list(kept.values())
 
 
-async def _async_manager(hass: HomeAssistant):
+async def _async_manager(hass: HomeAssistant) -> EnergyManager:
     from homeassistant.components.energy.data import async_get_manager
     return await async_get_manager(hass)
 

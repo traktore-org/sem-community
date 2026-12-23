@@ -32,7 +32,7 @@ Rules, in priority order:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any
 
 
 #: The static reserve assumed when an install has never set one.
@@ -78,7 +78,7 @@ class SpendableBudget:
     """The binding constraint, in words a user can check against reality."""
 
 
-def _num(value) -> Optional[float]:
+def _num(value: float | None) -> Optional[float]:
     """A float, or None for anything that is not a usable number."""
     if value is None or isinstance(value, bool):
         return None
@@ -114,11 +114,11 @@ def _floor_pct(reserve_kwh: float, capacity_kwh: float) -> float:
 
 
 def spendable_budget(
-    soc_pct,
-    usable_capacity_kwh,
-    overnight_need_kwh,
-    expected_refill_kwh,
-    static_floor_pct=DEFAULT_STATIC_FLOOR_PCT,
+    soc_pct: Any,
+    usable_capacity_kwh: float | None,
+    overnight_need_kwh: float | None,
+    expected_refill_kwh: float | None,
+    static_floor_pct: float = DEFAULT_STATIC_FLOOR_PCT,
     pessimism: float = DEFAULT_PESSIMISM,
     discharge_efficiency: float = DEFAULT_DISCHARGE_EFFICIENCY,
     refill_trusted: bool = False,

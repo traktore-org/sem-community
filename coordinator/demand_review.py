@@ -184,7 +184,7 @@ CODE_BATT_NIGHT = "batt_night"        # plain: what the night drained
 BATT_CLIP_NOISE_H = 0.5
 
 
-def review_battery_night(record) -> Optional[Dict[str, Any]]:
+def review_battery_night(record: dict[str, Any]) -> Optional[Dict[str, Any]]:
     """(#800) One row about the battery's night, or silence.
 
     Same restraint rules as the demand rows: an untrainable night says
@@ -222,7 +222,7 @@ def review_battery_night(record) -> Optional[Dict[str, Any]]:
 
 
 def review_night(records: List[Any], summaries: Optional[Sequence[Any]] = None,
-                 **kwargs) -> Dict[str, Any]:
+                 **kwargs: Any) -> Dict[str, Any]:
     """The whole review: one row per demand, plus the night's solar share.
 
     Takes the recorder's flat history and does the grouping itself, so the

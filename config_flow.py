@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from typing import Any, Dict
+from collections.abc import Mapping, Callable
+from typing import Any, Dict, TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant.helpers import selector
@@ -20,8 +20,13 @@ from .utils.device_names import (  # (#1053)
     HEAT_PUMP_DEFAULT, charger_display_name, device_display_name,
 )
 
+if TYPE_CHECKING:
+    from homeassistant.core import State
+    from .setup_check import SetupCheck
+    from homeassistant.helpers.selector import NumberSelector
 
-def _flow_text(flow, key: str, default, **kwargs):
+
+def _flow_text(flow: SolarEnergyManagementConfigFlow | OptionsFlowHandler, key: str, default: str, **kwargs: int | str) -> str:
     """(#1053) A flow label in Home Assistant's language, from the shared
     translation file; English when the language or key is unknown."""
     from .utils.translate import get_text
@@ -149,7 +154,7 @@ def _clearable_keys(schema: Any) -> set[str]:
     }
 
 
-def _parse_service_data(raw) -> dict[str, Any] | None:
+def _parse_service_data(raw: str | None) -> dict[str, Any] | None:
     """#801: service data is stored as a JSON string in the flow.
 
     Returns the dict, {} for empty, None for invalid — the caller turns
@@ -181,7 +186,7 @@ def _heat_pump_hits_security(hass: HomeAssistant, user_input: dict[str, Any] | N
         for key in ("heat_pump_relay1_entity", "heat_pump_relay2_entity")
     )) or is_security_service(user_input.get("heat_pump_sg_ready_service"))
 
-def _contact_values_missing(get) -> bool:
+def _contact_values_missing(get: Callable[..., Any]) -> bool:
     """#801: a contact pointing at a VALUE entity (text/number/select) needs
     BOTH an ON and an OFF value.
 
@@ -265,7 +270,7 @@ def _first_charger_id(flow: Any) -> str:
     return _new_unit_id(flow, CHARGERS, [])
 
 
-def _suggest_discovered(saved: dict[str, Any], discovered: dict[str, Any], key: str):
+def _suggest_discovered(saved: dict[str, Any], discovered: dict[str, Any], key: str) -> Any | None:
     """Offer a detected entity only where the user never answered (#990).
 
     ``saved.get(k) or discovered.get(k)`` is ``_draft_list``'s bug on a
@@ -554,7 +559,7 @@ def _spec_exact_only(spec: str, platform: str) -> tuple[Any, ...]:
         return ()
 
 
-def _spec_matches(entry, spec: str, platform: str):
+def _spec_matches(entry: Any, spec: str, platform: str) -> str | None:
     """Does this registry entry carry one of ``spec``'s keys? The single
     matcher in ``hardware_detection``, with the roster's exact_only set —
     including for keys that were hand-written before the roster existed."""
@@ -618,7 +623,7 @@ def _suggest_select_from_roster(hass: HomeAssistant, platform: str,
     return _suggest_select_with_options(hass, list(labels))
 
 
-def _spec_from_registry(hass: HomeAssistant, registry=None) -> Dict[str, str]:
+def _spec_from_registry(hass: HomeAssistant, registry: Any = None) -> Dict[str, str]:
     """(#848) entity_id per spec, found by translation_key / unique_id
     suffix in the entity registry — the language-proof half of the ladder.
     Returns only the entity ids; the caller reads and converts values."""
@@ -665,7 +670,7 @@ _DISCHARGE_RANGE = (500, 25000)
 _ASSIST_RANGE = (1000, 25000)
 
 
-def _discharge_rating_w(state) -> float | None:
+def _discharge_rating_w(state: State) -> float | None:
     """The battery's discharge RATING in W, or None.
 
     (#1354) A ``number`` entity is a writable LIMIT: its state is whatever
@@ -690,7 +695,7 @@ def _place_discharge_rating(detected: Dict[str, float], val: float) -> None:
     detected["battery_assist_max_power"] = float(round(min(max(val, lo), hi), 0))
 
 
-def _detect_hardware_specs(hass: HomeAssistant, registry=None) -> Dict[str, float]:
+def _detect_hardware_specs(hass: HomeAssistant, registry: Any = None) -> Dict[str, float]:
     """Auto-detect battery capacity, system size, and max discharge from hardware.
 
     (#848) Registry-first: stable ``translation_key``/``unique_id`` matches
@@ -1113,7 +1118,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "why": p["why"]},
         )
 
-    def _build_setup_check(self):
+    def _build_setup_check(self) -> SetupCheck:
         try:
             from .hardware_detection import propose_energy_sources
             proposals = propose_energy_sources(self.hass)
@@ -1123,7 +1128,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self.hass, self._energy_dashboard_config, proposals)
         return self._setup_check
 
-    def _check(self):
+    def _check(self) -> Any:
         """The check this flow showed; built now if a submit came first."""
         return getattr(self, "_setup_check", None) or self._build_setup_check()
 
@@ -1193,7 +1198,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return out
 
     @staticmethod
-    def _why(words, check) -> str:
+    def _why(words: dict[str, str], check: Any) -> str:
         # (#1213 review) "Use the other meter" can appear even when the
         # grid reading itself was not guessed — the hint must not be
         # gated on ASK_GUESSED, or the option names nothing to pick.
@@ -1303,7 +1308,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # an empty string is neither a valid entity_id nor None. Use suggested_value
         # via the field description so the prefill is shown without becoming a
         # hard default.
-        def _opt_entity_default(key: str):
+        def _opt_entity_default(key: str) -> str | None:
             v = suggestions.get(key)
             return v if v is not None else None
 
@@ -1971,7 +1976,7 @@ def _suggest_battery_mode_entity(hass: HomeAssistant) -> str | None:
     return None
 
 
-def _suggest_select_with_options(hass: HomeAssistant, labels) -> str | None:
+def _suggest_select_with_options(hass: HomeAssistant, labels: tuple[Any, Any, Any] | list[Any]) -> str | None:
     """(#827, 2.1 audit) The select entity whose options contain ALL the
     given labels — the Deye System Work Mode selector identifies itself by
     its vocabulary, whatever the integration named the entity. Detection,
@@ -1989,7 +1994,7 @@ def _suggest_select_with_options(hass: HomeAssistant, labels) -> str | None:
         return None
     return None
 
-def _value_number(key: str, unit: str):
+def _value_number(key: str, unit: str) -> NumberSelector:
     """(#1077) A value field's box, its range from ``consts/bounds.py`` and
     its unit from the house currency. HA's selector refuses a step below
     0.001, and a Dutch tax of 0.0916 needs four places: "any" takes it."""
@@ -2163,7 +2168,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         can name the keys this page owns without a second list (#990)."""
         _c = lambda key, fb: self._cfg(current_config, key, fb)
 
-        def _opt(key: str):
+        def _opt(key: str) -> Any | None:
             v = current_config.get(key)
             return v if v is not None else None
 
@@ -3127,7 +3132,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             # ``battery_charge_end_soc_entity`` — the keys
             # ``_per_battery_config`` hands it — so they go into the list
             # slots, never the shared keys. Absent from the reply = emptied.
-            def _slot(lk, field):
+            def _slot(lk: str, field: str) -> list[Any]:
                 slots = _draft_list(self, lk)
                 while len(slots) <= idx:
                     slots.append(None)
@@ -3915,7 +3920,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             errors=errors
         )
 
-    def _heat_pump_tariff_fields(self, current) -> dict[str, Any]:
+    def _heat_pump_tariff_fields(self, current: Callable[[str], Any | None] | Callable[[str, bool | str | float | None], Any | None]) -> dict[str, Any]:
         """(#812) The pump's own tariff: a fixed rate or a price entity, and
         its own meter. All empty = the house tariff. ``current(key)`` reads the
         saved value (the primary pump's flat key, or one row of ``heat_pumps``).
@@ -3997,7 +4002,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         current_config = {**self.config_entry.data, **self.config_entry.options}
         _c = lambda key, fb: self._cfg(current_config, key, fb)
 
-        def _opt(key: str):
+        def _opt(key: str) -> Any | None:
             v = current_config.get(key)
             return v if v is not None else None
 
@@ -4216,7 +4221,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 self._edit_hp_index = None
                 return await self.async_step_heat_pump_menu()
 
-        def _row(key: str, fb=None):
+        def _row(key: str, fb: bool | str | float | None = None) -> Any | None:
             v = row.get(key)
             return v if v not in (None, "") else fb
 
@@ -4609,7 +4614,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         # resolution order. Reading only the flat keys left every slot blank.
         _groups = current_config.get("deye_program_groups")
 
-        def _prog(n: int, kind: str):
+        def _prog(n: int, kind: str) -> Any:
             if isinstance(_groups, list) and len(_groups) >= n:
                 group = _groups[n - 1]
                 if isinstance(group, dict):

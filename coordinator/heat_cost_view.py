@@ -24,7 +24,7 @@ def _num(value: Any, digits: int) -> Optional[float]:
     return round(float(value), digits) if value == value else None
 
 
-def _cop_of(cop_at: Optional[Callable[..., Any]], start) -> Optional[float]:
+def _cop_of(cop_at: Optional[Callable[..., Any]], start: Any) -> Optional[float]:
     if cop_at is None:
         return None
     try:

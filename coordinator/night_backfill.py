@@ -57,7 +57,7 @@ NIGHT_START_HOUR = 21
 NIGHT_END_HOUR = 6
 
 
-def _window(day: datetime.date, start_h: int, end_h: int):
+def _window(day: datetime.date, start_h: int, end_h: int) -> tuple[datetime.datetime, datetime.datetime]:
     """The night that STARTS on ``day``.
 
     The live recorder keys a night by the date it opened
@@ -72,7 +72,7 @@ def _window(day: datetime.date, start_h: int, end_h: int):
 
 
 def _nearest(series: Mapping[datetime.datetime, float],
-             target: datetime.datetime, tolerance_h: int):
+             target: datetime.datetime, tolerance_h: int) -> tuple[float, datetime.datetime] | None:
     """The reading closest to ``target`` within tolerance, or ``None``."""
     best = None
     for hours in range(tolerance_h + 1):
@@ -96,7 +96,7 @@ def _decreased_within(series: Mapping[datetime.datetime, float],
 
 
 def _window_delta(series: Optional[Mapping[datetime.datetime, float]],
-                  start: datetime.datetime, end: datetime.datetime):
+                  start: datetime.datetime, end: datetime.datetime) -> Any | None:
     """(#877) A cumulative counter's rise across the night, or ``None``.
 
     ``None`` means "cannot say", never "zero" — the two are different answers
@@ -118,7 +118,7 @@ def _window_delta(series: Optional[Mapping[datetime.datetime, float]],
     return delta if delta >= 0 else None
 
 
-def _house_need_kwh(counters, drain: float, start, end, *, has_ev: bool):
+def _house_need_kwh(counters: Mapping[str, Mapping[str, Any]] | None, drain: float, start: datetime.datetime, end: datetime.datetime, *, has_ev: bool) -> float | None:
     """(#877) The house's overnight need, from the night's energy balance.
 
     There is no solar at night, so over the window
@@ -248,7 +248,7 @@ def merge_nights(existing: Optional[Iterable[Dict[str, Any]]],
     return merged[-int(max_nights):] if max_nights else merged
 
 
-async def run_backfill(hass: HomeAssistant, tracker, config, *, days: int = 365) -> dict[str, Any]:
+async def run_backfill(hass: HomeAssistant, tracker: Any, config: dict[str, Any], *, days: int = 365) -> dict[str, Any]:
     """Fill ``tracker``'s sealed nights from this install's own history.
 
     The seam: everything that needs a database or a config lives here, so the

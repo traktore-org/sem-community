@@ -6,7 +6,10 @@ CurrentControlDevice.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .types import PowerReadings
 
 
 def operational_ev_connected(devices: Mapping[str, Any] | None, sensor_connected: bool) -> bool:
@@ -46,7 +49,7 @@ def operational_night_target(devices: Mapping[str, Any] | None, target_kwh: floa
     return float(target_kwh) if devices else 0.0
 
 
-def plan_connectivity(cid: str, charger_cfg, full_config, power):
+def plan_connectivity(cid: str, charger_cfg: dict[str, Any], full_config: dict[str, Any], power: PowerReadings) -> bool | None:
     """Three-state connectivity for the night demand collector (#638 night 3).
 
     ``True``/``False`` when a CONFIGURED plug sensor answers; ``None`` when
@@ -71,7 +74,7 @@ def plan_connectivity(cid: str, charger_cfg, full_config, power):
     return None
 
 
-def plug_sensor_entity(charger_cfg, full_config):
+def plug_sensor_entity(charger_cfg: Mapping[str, Any] | dict[str, Any], full_config: Mapping[str, Any] | dict[str, Any]) -> Any | None:
     """The entity that says whether a car is plugged in at THIS charger, or
     None (#1153, #1412).
 
@@ -92,7 +95,7 @@ def plug_sensor_entity(charger_cfg, full_config):
             or (full_config or {}).get("ev_plug_sensor") or None)
 
 
-def has_plug_sensor(charger_cfg, full_config) -> bool:
+def has_plug_sensor(charger_cfg: Mapping[str, Any] | dict[str, Any], full_config: Mapping[str, Any] | dict[str, Any]) -> bool:
     """Can SEM ask this charger whether a car is plugged in? (#1153)
 
     Without a plug sensor (``plug_sensor_entity``) the car shows only
@@ -105,7 +108,7 @@ def has_plug_sensor(charger_cfg, full_config) -> bool:
     return bool(plug_sensor_entity(charger_cfg, full_config))
 
 
-def fleet_flag_is_own(full_config) -> bool:
+def fleet_flag_is_own(full_config: Mapping[str, Any] | dict[str, Any]) -> bool:
     """Is the fleet ``ev_connected`` / ``ev_charging`` this charger's? (#1150)
 
     Only with one charger. With more, the fleet flag is true when ANY
@@ -115,7 +118,7 @@ def fleet_flag_is_own(full_config) -> bool:
     return len((full_config or {}).get("ev_chargers") or []) <= 1
 
 
-def charger_state(cid: str, power, full_config, field: str) -> bool:
+def charger_state(cid: str, power: PowerReadings, full_config: Mapping[str, Any] | dict[str, Any], field: str) -> bool:
     """One charger's ``connected`` or ``charging`` (#584, #1150).
 
     Its own entry in the reader's per-charger map first. Without one, the
@@ -139,7 +142,7 @@ def charger_state(cid: str, power, full_config, field: str) -> bool:
         return False
 
 
-def charger_power_known(cid: str, power) -> bool:
+def charger_power_known(cid: str, power: PowerReadings) -> bool:
     """(#1422) Did THIS charger's power read give a number this cycle?
 
     The same choice as the watts it goes with (``build_charger_view``):
@@ -152,7 +155,7 @@ def charger_power_known(cid: str, power) -> bool:
     return getattr(power, "ev_power_fleet_read", True) is not False
 
 
-def charger_power_raw_w(cid: str, power):
+def charger_power_raw_w(cid: str, power: PowerReadings) -> float | None:
     """(#1425) THIS charger's raw power read this cycle, in watts, before
     the median — the same choice of sensor as :func:`charger_power_known`.
     None when the read was dark or nothing raw was recorded: unsaid is no
@@ -168,7 +171,7 @@ def charger_power_raw_w(cid: str, power):
         return None
 
 
-def plan_car_fullness(detector, drawing_w=None, handshake_w=500.0):
+def plan_car_fullness(detector: Any, drawing_w: float | None = None, handshake_w: float = 500.0) -> bool | None:
     """Tri-state fullness for the night demand collector (#756).
 
     ``True`` when THIS charger's taper detector says the car is still

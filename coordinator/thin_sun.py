@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional, Any
+from datetime import datetime
 
 #: A blend this close to the bar is not "below" it: a rounding tie must not
 #: start a grid charge (and a re-plan must not flip on it).
@@ -386,16 +387,16 @@ class ThinSunRefs:
     #: and the live rule does not act on a forecast it cannot ask.
     forecast_known: bool = False
 
-    def cheapest_after(self, now) -> Optional[float]:
+    def cheapest_after(self, now: datetime) -> Optional[float]:
         """The cheapest dark hour that has not ended yet; None = none left."""
         ps = [float(p) for end, p in self.dark if end > now]
         return min(ps) if ps else None
 
-    def prices_known_after(self, now) -> bool:
+    def prices_known_after(self, now: datetime) -> bool:
         """(#1469) Has every dark hour still to come a published price?"""
         return not any(end > now for end in self.dark_unpriced)
 
-    def strong_kwh_after(self, now) -> float:
+    def strong_kwh_after(self, now: datetime) -> float:
         """Strong-sun energy still to come; a running hour counts for the
         part of it that is left."""
         total = 0.0
@@ -409,7 +410,7 @@ class ThinSunRefs:
         return total
 
 
-def refs_from_ledger(ledger, *, deadline, min_w: float,
+def refs_from_ledger(ledger: list[Any], *, deadline: datetime | None, min_w: float,
                      max_w: float) -> ThinSunRefs:
     """Read the two reference lists off the plan's ledger for a demand with
     this deadline and these power bounds — the hours the packer itself

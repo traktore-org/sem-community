@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Optional, Tuple
+from typing import Optional, Tuple, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 
@@ -36,6 +36,9 @@ from ..coordinator.power_control import control_state_readable, native_power_sca
 from ..consts.core import DEFAULT_DEVICE_RATED_POWER
 from .base import ComfortBandMixin, ControllableDevice, DeviceState, DeviceType
 from ..coordinator.units import finite_float
+
+if TYPE_CHECKING:
+    from .base import SwitchDevice
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,7 +59,7 @@ def setpoint_domain(entity_id: Optional[str]) -> str:
     return domain if domain in SETPOINT_DOMAINS else "number"
 
 
-def device_class_for_control(entity_id: Optional[str]):
+def device_class_for_control(entity_id: Optional[str]) -> type[PowerSetpointDevice] | type[SwitchDevice]:
     """Which device class drives this control entity (#880).
 
     THE producer. It lives here, beside the class it may return, because

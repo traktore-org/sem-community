@@ -76,7 +76,7 @@ class TimeManager:
             offset = DEFAULT_NIGHT_START_OFFSET_MIN
         return max(0, min(400, offset))
 
-    def _sunset_datetime(self):
+    def _sunset_datetime(self) -> datetime | None:
         """The next sunset as a local datetime, or None when the sun
         integration does not answer. After today's sunset this is
         tomorrow's; the callers only read its clock time, which is the
@@ -388,7 +388,7 @@ class TimeManager:
         rising = self._astral_sunrise(day)
         return rising if rising is not None else dt_util.start_of_local_day(day)
 
-    def _astral_sunrise(self, day: date):
+    def _astral_sunrise(self, day: date) -> datetime | None:
         """(#1432) The sunrise on ``day`` from the home's location, local
         time — the same sum the sun integration makes. None when that date
         has no sunrise or there is no location to read.
@@ -410,7 +410,7 @@ class TimeManager:
             return None
         return None
 
-    def _astral_next_rising(self):
+    def _astral_next_rising(self) -> datetime | None:
         """(#1432) The next sunrise from the home's location, UTC — what
         ``sun.sun`` publishes as ``next_rising``. None without a location."""
         try:

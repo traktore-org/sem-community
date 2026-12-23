@@ -25,7 +25,8 @@ starts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any
+from collections.abc import Mapping
 
 #: Applied when no measured trust exists for the horizon yet. Deliberately
 #: pessimistic: an over-promising forecast on an untested install is how a
@@ -47,7 +48,7 @@ class RefillEstimate:
     reason: str
 
 
-def _f(value) -> Optional[float]:
+def _f(value: float | None) -> Optional[float]:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -62,7 +63,7 @@ def _f(value) -> Optional[float]:
 _MIN_CLAIM_KWH = 0.05
 
 
-def committed_ev_demand_kwh(config) -> float:
+def committed_ev_demand_kwh(config: Mapping[str, Any]) -> float:
     """How much of tomorrow's sun the CARS have already claimed.
 
     (#778) ``estimate_refill`` must count the refill AFTER tomorrow's claims
@@ -107,8 +108,8 @@ def committed_ev_demand_kwh(config) -> float:
     return round(total, 3)
 
 
-def dawn_headroom_kwh(usable_capacity_kwh, soc_pct,
-                      overnight_need_kwh=None) -> Optional[float]:
+def dawn_headroom_kwh(usable_capacity_kwh: float | None, soc_pct: Any,
+                      overnight_need_kwh: float | None = None) -> Optional[float]:
     """How much tomorrow's sun the pack can actually absorb.
 
     The refill question is "will tomorrow put back what I spend tonight",
@@ -159,10 +160,10 @@ def dawn_headroom_kwh(usable_capacity_kwh, soc_pct,
 
 
 def estimate_refill(
-    forecast_tomorrow_kwh,
-    house_tomorrow_kwh,
-    committed_demand_kwh=0.0,
-    pack_headroom_kwh=None,
+    forecast_tomorrow_kwh: Any,
+    house_tomorrow_kwh: float | None,
+    committed_demand_kwh: float = 0.0,
+    pack_headroom_kwh: float | None = None,
     trust: Optional[float] = None,
 ) -> RefillEstimate:
     """How much of tomorrow's sun actually reaches the pack.

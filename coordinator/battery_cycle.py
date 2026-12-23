@@ -21,15 +21,16 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Dict
 
     from .battery_adapters.base import BatteryControlAdapter
-    from .types import PowerReadings
+    from .types import PowerReadings, EnergyTotals
+    from .charger_types import BatteryRuntime
 
 
 class BatteryCycleMixin:
     """The battery half of the cycle; mixed into ``SEMCoordinator``."""
 
     def _finish_manual_battery_modes(
-        self, battery_items, soc_read: dict[str, Any], count: int,
-        power_read: 'dict[str, Any] | None' = None, site=None,
+        self, battery_items: list[tuple[str, BatteryRuntime]], soc_read: dict[str, Any], count: int,
+        power_read: 'dict[str, Any] | None' = None, site: tuple[float, float] | None = None,
     ) -> None:
         """(#1131) Put a battery back on Auto when its manual job is done.
 
@@ -112,14 +113,14 @@ class BatteryCycleMixin:
         stalled_ids: set[str] = set()
         done: list[Any] = []
 
-        def _asked(adapter, attr):
+        def _asked(adapter: Any, attr: str) -> float:
             # What actuate_battery last SENT this battery (0 when it sent a
             # stop, held one, or sent anything else).
             w = getattr(adapter, attr, 0.0)
             return (0.0 if isinstance(w, bool) or not isinstance(w, (int, float))
                     else w)
 
-        def _own_limit(adapter):
+        def _own_limit(adapter: Any) -> float:
             # (#1165 review) The discharge limit SEM last wrote (-1: none).
             # A value that is no number may be a limit: read it as 0 W.
             # One entity for both the limit and the sale power the adapter
@@ -239,7 +240,7 @@ class BatteryCycleMixin:
                 self._manual_charge_stalls.pop(battery_items[i][0], None)
                 self._manual_sale_stalls.pop(battery_items[i][0], None)
 
-    async def _run_battery_pipeline(self, power, energy, charging_state) -> None:
+    async def _run_battery_pipeline(self, power: PowerReadings, energy: EnergyTotals, charging_state: str) -> None:
         """Per-cycle battery control via decide_battery + actuate_battery.
 
         Replaces the legacy 7.5c + 7.5d hooks
@@ -1000,7 +1001,7 @@ class BatteryCycleMixin:
         # (#1178) One writer per shared discharge limit entity.
         _degraded = bool(getattr(power, "inputs_degraded", False))
 
-        async def _send(decision, adapter) -> None:
+        async def _send(decision: Any, adapter: Any) -> None:
             await actuate_battery(
                 decision, adapter,
                 observer=self._observer_mode,

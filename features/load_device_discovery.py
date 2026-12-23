@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, Final, List, Optional, Any
+from typing import Dict, Final, List, Optional, Any, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
@@ -14,6 +14,9 @@ from ..ha_energy_reader import (
 )
 from ..coordinator.units import finite_float
 from .host_guard import looks_like_host
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_registry import RegistryEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -120,12 +123,12 @@ LOCK_DOMAIN: Final = "lock"
 _SETTING_LOCK_WORDS: Final = ("child_lock", "childlock")
 
 
-def _category(entry) -> str:
+def _category(entry: RegistryEntry) -> str:
     cat = getattr(entry, "entity_category", None)
     return str(getattr(cat, "value", cat) or "").lower()
 
 
-def _is_setting_lock(entry) -> bool:
+def _is_setting_lock(entry: RegistryEntry) -> bool:
     """A lock entity that HA's own metadata marks as an appliance setting."""
     if _category(entry) in ("config", "diagnostic"):
         return True
@@ -133,7 +136,7 @@ def _is_setting_lock(entry) -> bool:
     return any(w in declared for w in _SETTING_LOCK_WORDS)
 
 
-def security_role(entries) -> str:
+def security_role(entries: list[RegistryEntry]) -> str:
     """(#1419) ``"security"``, ``"lock"`` or ``""`` for a device's entries.
 
     ``security``: a camera, alarm panel or siren — never a load, whoever asks.

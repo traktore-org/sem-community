@@ -14,14 +14,17 @@ package to that rule.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 from ..consts.devices import names_a_charge_pause, names_another_pause
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_registry import EntityRegistry
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def _registry(hass: Any):
+def _registry(hass: Any) -> EntityRegistry:
     from homeassistant.helpers import entity_registry as er
     return er.async_get(hass)
 

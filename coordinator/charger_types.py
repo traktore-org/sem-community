@@ -1378,8 +1378,8 @@ class FleetView:
         )
 
 
-def rewrite(decision, *, reason_code: str,
-            reason_params: Optional[Mapping[str, Any]] = None, **changes):
+def rewrite(decision: Any, *, reason_code: str,
+            reason_params: Optional[Mapping[str, Any]] = None, **changes: Any) -> Any:
     """(#1174) The one way to change what a decision does — its intent, its
     current or power, its mode — after it was made. The caller names WHY in
     the same breath (``reason_code``), so a rewritten decision never keeps
@@ -1407,7 +1407,7 @@ def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
 ASSIST_MIN_SURPLUS_DEFAULT_W = 1200.0
 
 
-def assist_min_surplus_w(config, *, role: str) -> float:
+def assist_min_surplus_w(config: dict[str, Any] | Mapping[str, Any], *, role: str) -> float:
     """(arch audit) THE read of ``battery_assist_min_surplus``. Four places
     read it by hand; a saved null crashed ``float()``.
 

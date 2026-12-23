@@ -26,7 +26,7 @@ NO_READING_YET = frozenset(
 
 
 def _read_number(
-    states,
+    states: Any,
     entity_id: Optional[str],
     *,
     max_age_s: float,
@@ -116,7 +116,7 @@ def _phase_result(
     }
 
 
-def evaluate_dual_phase_guard(states, config: Dict[str, Any]) -> Dict[str, Any]:
+def evaluate_dual_phase_guard(states: Any, config: Dict[str, Any]) -> Dict[str, Any]:
     """Evaluate independent one- or three-phase guards without actuating.
 
     Grid current is ``abs(power_w / voltage_v)`` so export is protected too.

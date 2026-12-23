@@ -26,6 +26,7 @@ import json
 import os
 from datetime import datetime, timezone
 from typing import Any
+from collections.abc import Mapping
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRANSLATIONS = os.path.join(HERE, "..", "translations.json")
@@ -130,7 +131,7 @@ def generate(translations_path: str = TRANSLATIONS, out_dir: str = HERE) -> list
     stamp = datetime.now(timezone.utc).isoformat()
     written = []
 
-    def dump(table):
+    def dump(table: Mapping[int, float]) -> str:
         return json.dumps(table, ensure_ascii=False, sort_keys=True,
                           separators=(",", ":"))
 

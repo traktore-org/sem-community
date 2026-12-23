@@ -34,7 +34,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import date as _date, timedelta
+from datetime import date as _date, timedelta, tzinfo, datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, TYPE_CHECKING
 
 from ..analytics.simulation.battery_sim import (
@@ -102,7 +102,7 @@ def _kwp(cfg: Dict[str, Any]) -> Optional[float]:
     return val if val > 0 else None
 
 
-def _day_detail(res) -> Dict[str, Any]:
+def _day_detail(res: Any) -> Dict[str, Any]:
     """What a person needs to see why a day differs: grid in and out,
     battery in and out, the pack's level at the day's end — actual and
     simulated — and the day's own short story."""
@@ -222,7 +222,7 @@ class _Tally:
         self.simulated = 0.0
         self.moved = 0.0
 
-    def add(self, own) -> None:
+    def add(self, own: Any) -> None:
         a = own.actual
         self.days += 1
         self.actual += float(own.actual_cost)
@@ -246,7 +246,7 @@ class Calibration(_Tally):
         self.left_out = 0
         self.car = _Tally()
 
-    def add(self, own) -> None:
+    def add(self, own: Any) -> None:
         super().add(own)
         if float(own.actual.get("ev", 0.0)) >= CAR_DAY_KWH:
             self.car.add(own)
@@ -274,7 +274,7 @@ class Calibration(_Tally):
 class SimulationJob:
     """Runs one Simulation at a time for one coordinator."""
 
-    def __init__(self, hass: HomeAssistant, coordinator: Any, storage=None,
+    def __init__(self, hass: HomeAssistant, coordinator: Any, storage: Any = None,
                  read_stats: Optional[Callable[..., Any]] = None) -> None:
         self.hass = hass
         self.coordinator = coordinator
@@ -292,7 +292,7 @@ class SimulationJob:
     # ── what the form shows ───────────────────────────────────────────
 
     @property
-    def storage(self):
+    def storage(self) -> Any:
         return self._fixed_storage or getattr(self.coordinator, "_storage", None)
 
     @property
@@ -494,7 +494,7 @@ class SimulationJob:
         self._finish(run, progress, "done")
         await self._save()
 
-    async def _car_spans(self, run, live: Dict[str, bool]):
+    async def _car_spans(self, run: dict[str, Any] | None, live: Dict[str, bool]) -> Any | None:
         """(#1176) Each charger's first and last hour with a row over the
         run's period — read once per run. None when it cannot be read: the
         day's own rows decide then."""
@@ -539,8 +539,8 @@ class SimulationJob:
         except Exception:  # noqa: BLE001 — no registry, no read
             return None
 
-    async def _one_day(self, run, d: str, tags: List[str], params: SimParams,
-                       cfg, ids: Dict[str, str], tz) -> Optional[str]:
+    async def _one_day(self, run: dict[str, Any] | None, d: str, tags: List[str], params: SimParams,
+                       cfg: dict[str, Any], ids: Dict[str, str], tz: tzinfo) -> Optional[str]:
         """Simulate one day into ``run``; a reason when it was skipped."""
         from homeassistant.util import dt as dt_util
         absent = [r for r in CORE_ROLES if r not in ids]
@@ -579,7 +579,7 @@ class SimulationJob:
         run["results"].append(result)
         return None
 
-    def _finish(self, run, progress, status: str) -> None:
+    def _finish(self, run: dict[str, Any] | None, progress: dict[str, Any], status: str) -> None:
         """Turn what ran into the stored record. Sync: a stop calls it.
         A second call for the same run does nothing."""
         if run is None or run.get("status") != "running":
@@ -603,7 +603,7 @@ class SimulationJob:
             run["results"] = []
             progress.update({"running": False, "status": status})
 
-    def _store(self, run, status: str) -> None:
+    def _store(self, run: dict[str, Any], status: str) -> None:
         from homeassistant.util import dt as dt_util
         run["finished_at"] = dt_util.now().isoformat()
         record = {
@@ -618,7 +618,7 @@ class SimulationJob:
             storage.put_simulation_run(record)
             self._unsaved = True
 
-    def _result(self, run) -> Dict[str, Any]:
+    def _result(self, run: dict[str, Any]) -> Dict[str, Any]:
         results = run["results"]
         summary = summarise(results)
         extra = {r.date: r for r in results}
@@ -642,7 +642,7 @@ class SimulationJob:
                 **_day_detail(res),
             })
 
-        def _short(t):
+        def _short(t: datetime) -> dict[str, Any]:
             return {"days": t["days"], "actual": t["actual_cost"],
                     "simulated": t["simulated_cost"], "delta": t["delta"],
                     "net_delta": t.get("net_delta", t["delta"])}

@@ -22,7 +22,7 @@ or rewrite the old config is saved to ``.storage/solar_energy_management.classic
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -32,6 +32,9 @@ from .const import DOMAIN
 from .features.dashboard_generator import (
     NEXT_DASHBOARD_ICON, NEXT_DASHBOARD_PATH, NEXT_DASHBOARD_TITLE, DashboardGenerator,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -185,7 +188,7 @@ def _raise_repair(hass: HomeAssistant, path: str) -> None:
     )
 
 
-async def async_retire_classic(hass: HomeAssistant, entry) -> str:
+async def async_retire_classic(hass: HomeAssistant, entry: ConfigEntry) -> str:
     """Run the one-time migration. Returns what it did: ``done`` (ran
     before), ``none``, ``next``, ``removed``, ``rewritten`` or ``kept``."""
     if entry.options.get(RETIRED_FLAG):

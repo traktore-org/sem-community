@@ -77,7 +77,7 @@ class MeasuredCapacity:
     samples: int
     reason: str
 
-    def drift_vs(self, nameplate_kwh) -> Optional[float]:
+    def drift_vs(self, nameplate_kwh: float) -> Optional[float]:
         """Fractional difference from the configured capacity.
 
         Negative means the pack delivers less than its nameplate — the case
@@ -92,7 +92,7 @@ class MeasuredCapacity:
         return (self.usable_kwh - nameplate) / nameplate
 
 
-def _f(value) -> Optional[float]:
+def _f(value: Any) -> Optional[float]:
     if value is None or isinstance(value, bool):
         return None
     try:

@@ -8,6 +8,9 @@ Supports:
 Used by EnergyCalculator for accurate cost calculations and by
 SurplusController for price-responsive device control.
 """
+
+from __future__ import annotations
+
 import logging
 import math
 from abc import ABC, abstractmethod
@@ -15,13 +18,16 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .value_layer import NO_VALUE, ValueSettings
 from ..coordinator.units import finite_float
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +56,7 @@ def _as_local(timestamp: datetime) -> datetime:
     return dt_util.as_local(timestamp)
 
 
-def _local_date(timestamp: datetime):
+def _local_date(timestamp: datetime) -> date:
     """Return the calendar date of ``timestamp`` in HA's local tz.
 
     #359: providers vary on what tz they emit — Tibber uses local,
@@ -92,7 +98,7 @@ ENTSOE_PLATFORM = "entsoe"
 SLOT_PRICE_KEYS: Tuple[str, ...] = ("all_in", "total", "price", "value")
 
 
-def _slot_price(item: Dict[str, Any], keys: Tuple[str, ...] = SLOT_PRICE_KEYS):
+def _slot_price(item: Dict[str, Any], keys: Tuple[str, ...] = SLOT_PRICE_KEYS) -> Any | None:
     """The first price key present in a slot dict, else ``None``."""
     for k in keys:
         if item.get(k) is not None:
@@ -140,7 +146,7 @@ def _flat_list_interval(n: int) -> timedelta:
     return timedelta(minutes=15)
 
 
-def _parse_day_keyed(attrs) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
+def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
     """``(timestamp, price)`` pairs from the day-keyed arrays in ``attrs``,
     and the first key that yielded any.
 
@@ -200,7 +206,7 @@ def _parse_day_keyed(attrs) -> Tuple[List[Tuple[datetime, float]], Optional[str]
     return out, first_key
 
 
-def _parse_forecast_list(attrs) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
+def _parse_forecast_list(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
     """``(timestamp, price)`` pairs from a ``forecasts`` / ``rates`` array
     (Amber Electric, Octopus Energy, any array of price dicts), and the key.
 
@@ -586,7 +592,7 @@ class TariffProvider(ABC):
     #: quarter hour: a calendar's windows start on the quarter hour.
     RATE_STEP = timedelta(minutes=15)
 
-    def _next_steps(self, now: datetime, hours: float):
+    def _next_steps(self, now: datetime, hours: float) -> Any:
         """(#1362) Local moments, one per ``RATE_STEP``, from the first step
         after ``now`` for ``hours``. Stepped in UTC, so a clock change
         neither skips nor repeats an hour."""
@@ -1426,7 +1432,7 @@ class DynamicTariffProvider(TariffProvider):
         return None
 
     @staticmethod
-    def _curve_memo_key(state, fc_state, interval_s: float, *extra) -> tuple[Any, ...]:
+    def _curve_memo_key(state: State | None, fc_state: State | None, interval_s: float, *extra: datetime | None) -> tuple[Any, ...]:
         """When a parsed price curve may be reused — ONE rule for the import
         and the feed-in curve (#1162).
 

@@ -18,6 +18,7 @@ has vanished, an adapter that raises).
 from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
+from collections.abc import Callable
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -45,13 +46,13 @@ def battery_actuation_diag(hass: HomeAssistant, coordinator: Any) -> dict[str, A
     out: dict[str, Any] = {}
     adapters = getattr(coordinator, "_battery_adapters", None) or {}
 
-    def _state(eid: str):
+    def _state(eid: str) -> str | None:
         if not eid:
             return None
         st = hass.states.get(eid)
         return st.state if st is not None else "<missing>"
 
-    def _g(obj, name, default=None):
+    def _g(obj: Any, name: str, default: str | int | None = None) -> Any:
         return getattr(obj, name, default)
 
     if not adapters:
@@ -122,7 +123,7 @@ def battery_actuation_diag(hass: HomeAssistant, coordinator: Any) -> dict[str, A
     return out
 
 
-def _charge_path(ad, read) -> dict[str, Any]:
+def _charge_path(ad: Any, read: Callable[[str], str | None]) -> dict[str, Any]:
     """(#1377) How a grid charge reaches the battery: the select and its
     option, the switch, the charge target — each with what it reads now —
     and what SEM last did with them. A battery report showed "commanded
@@ -134,7 +135,7 @@ def _charge_path(ad, read) -> dict[str, Any]:
         return {"error": str(exc)}
 
 
-def _charge_path_of(ad, read) -> dict[str, Any]:
+def _charge_path_of(ad: Any, read: Callable[[str], str | None]) -> dict[str, Any]:
     cfg = getattr(ad, "_config", None) or {}
     if not isinstance(cfg, dict):
         cfg = {}

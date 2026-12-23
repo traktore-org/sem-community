@@ -124,7 +124,7 @@ def evaluate_forecast_sell(
     STOP_FORCE_DISCHARGE (never the night scheduler's stop), plus
     ``from_forecast_spend=True`` so ``decide_battery`` checks the SPEND
     gate and the SPEND switch instead of arbitrage's."""
-    def _v(**kw) -> SchedulerDecision:
+    def _v(**kw: SchedulerState | str | float) -> SchedulerDecision:
         return SchedulerDecision(
             from_arbitrage=True, from_forecast_spend=True,
             evaluated_at=now, **kw)

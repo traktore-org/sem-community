@@ -64,9 +64,12 @@ may feed the house from one pack while the other rests.
 """
 from __future__ import annotations
 
-from typing import Awaitable, Callable, Iterable, Optional, Any
+from typing import Awaitable, Callable, Iterable, Optional, Any, TYPE_CHECKING
 
 from .charger_types import BatteryIntent
+
+if TYPE_CHECKING:
+    from .actuate_battery import _WouldView
 
 _LIMIT = BatteryIntent.LIMIT_DISCHARGE
 _SALE = BatteryIntent.FORCE_DISCHARGE
@@ -81,12 +84,12 @@ _RANK = {
 }
 
 
-def limit_entity(adapter) -> str:
+def limit_entity(adapter: Any) -> str:
     """The discharge limit entity this adapter writes, or ``""``."""
     return str(getattr(adapter, "_discharge_control_entity", "") or "")
 
 
-def wish_of(decision, adapter=None, *,
+def wish_of(decision: Any, adapter: _WouldView | None = None, *,
             inputs_degraded: bool = False) -> Optional[tuple[Any, ...]]:
     """What this battery's command does to its limit this cycle, as
     ``(rank, intent, limit_w)`` — ``None`` when it writes none."""
@@ -105,7 +108,7 @@ def wish_of(decision, adapter=None, *,
     return _RANK[intent], intent, (limit_w if intent is _LIMIT else 0.0)
 
 
-def setpoint_entity(adapter) -> str:
+def setpoint_entity(adapter: Any) -> str:
     """(#1182) The sale power entity this adapter's commands write, or
     ``""``."""
     fn = getattr(adapter, "sale_setpoint_entity", None)
@@ -117,7 +120,7 @@ def setpoint_entity(adapter) -> str:
         return ""
 
 
-def setpoint_wish_of(decision, adapter, *,
+def setpoint_wish_of(decision: Any, adapter: Any, *,
                      inputs_degraded: bool = False) -> Optional[tuple[Any, ...]]:
     """(#1182) What this battery's command writes to its sale power entity
     this cycle, as ``(rank, intent, tie)`` — ``None`` when it writes none."""
@@ -165,7 +168,7 @@ def shared_groups(rows: Iterable[tuple[Any, ...]]) -> list[Any]:
     return out
 
 
-def _set(adapter, attr: str, value) -> None:
+def _set(adapter: Any, attr: str, value: bool | None) -> None:
     try:
         setattr(adapter, attr, value)
     except Exception:  # noqa: BLE001 — a read-only stub is not a failure
@@ -203,7 +206,7 @@ def packs_judged_together(rows: list[Any]) -> list[Any]:
     return out
 
 
-def follow_writer(adapter, writer) -> None:
+def follow_writer(adapter: Any, writer: Any) -> None:
     """After the cycle: ``adapter`` did not write its shared limit, so it
     takes ``writer``'s record of it.
 
@@ -232,7 +235,7 @@ def follow_writer(adapter, writer) -> None:
         _set(adapter, "_pending_write", None)
 
 
-def _drop_unsent_hold(adapter) -> None:
+def _drop_unsent_hold(adapter: Any) -> None:
     """A LIMIT_DISCHARGE whose write was held back this cycle, with another
     value in the entity, is no limit in force. Left in place, the next cycle
     reads the entity's value as the hold's and waits out the lowering dwell
@@ -245,7 +248,7 @@ def _drop_unsent_hold(adapter) -> None:
         _set(adapter, "_last_intent", None)
 
 
-async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record) -> str:
+async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) -> str:
     """(#1182) After the commands: the battery whose write the shared sale
     power entity holds. A writer whose command did not leave its value
     there (it wrote nothing, or the write was refused) gives the entity to
@@ -277,8 +280,8 @@ async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record) -> st
     return writer
 
 
-async def _would_batteries(rows: list[Any], send, *, inputs_degraded: bool,
-                           controller=None) -> None:
+async def _would_batteries(rows: list[Any], send: Callable[..., Awaitable[None]], *, inputs_degraded: bool,
+                           controller: Any = None) -> None:
     """(arch audit 3A) Watch-only's twin of :func:`actuate_batteries`: the
     same election — one writer per shared limit, the best wish first — on
     each battery's would-history, so two batteries on one limit entity show
@@ -329,7 +332,7 @@ async def actuate_batteries(
     observer: bool = False,
     inputs_degraded: bool = False,
     sale_writers: Optional[dict[str, Any]] = None,
-    controller=None,
+    controller: Any = None,
 ) -> dict[str, Any]:
     """Send every battery's decision, one writer per shared limit and per
     shared sale power entity (#1182).

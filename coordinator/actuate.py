@@ -20,6 +20,7 @@ from __future__ import annotations
 from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import time
+from typing import Any, TYPE_CHECKING
 
 from .charger_adapters.base import ChargerAdapter
 from . import reason_codes as RC
@@ -27,11 +28,15 @@ from .charger_types import ChargerDecision, ChargerPower, commanded_power_w, rew
 from .decision_log import KIND_CHARGER, log_of, note_command
 from ..utils.log_gate import log_on_change
 
+if TYPE_CHECKING:
+    from .charger_reconciler import ChargerReconciler
+    from .surplus_controller import SurplusController
+
 _LOGGER = logging.getLogger(__name__)
 
 
 def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
-             controller=None) -> None:
+             controller: SurplusController | None = None) -> None:
     """OBSERVER mode = the layer-3 intercept for chargers, in one place.
 
     Exactly the cut loads already had in
@@ -75,7 +80,7 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
     )
 
 
-def _owed_ids(dev) -> set[str]:
+def _owed_ids(dev: Any) -> set[str]:
     """(#1420) The ledger entries the guard's stop left owed, by identity
     (read only: ``take_owed`` is the hand-back's)."""
     book = getattr(dev, "command_ledger", None)
@@ -88,10 +93,10 @@ async def actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
     power: ChargerPower,
-    reconciler,
+    reconciler: ChargerReconciler,
     *,
     observer: bool = False,
-    controller=None,
+    controller: SurplusController | None = None,
     yielded: bool = False,
     phase_override: str = "",
 ) -> None:
@@ -116,10 +121,10 @@ async def _actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
     power: ChargerPower,
-    reconciler,
+    reconciler: ChargerReconciler,
     *,
     observer: bool = False,
-    controller=None,
+    controller: SurplusController | None = None,
     yielded: bool = False,
     phase_override: str = "",
 ) -> None:

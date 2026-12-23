@@ -10,13 +10,14 @@ stay the same.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from datetime import datetime
 
 from . import coordinator as _c
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Any, Optional
 
-    from .types import PowerReadings
+    from .types import PowerReadings, ForecastSensorData
 
 
 class AnalyticsCycleMixin:
@@ -1148,7 +1149,7 @@ class AnalyticsCycleMixin:
             hot_water_data,
         )
 
-    def _warn_empty_forecast(self, forecast_data, today_s) -> None:
+    def _warn_empty_forecast(self, forecast_data: ForecastSensorData, today_s: str) -> None:
         """(#1502, class 86) Say once a day that the day's forecast could
         not be recorded — not while the forecast is still loading.
 
@@ -1196,7 +1197,7 @@ class AnalyticsCycleMixin:
             today_s, _ri.UNAVAILABLE_REPAIR_THRESHOLD_S // 60, *values)
 
     def _record_forecast_horizons(
-        self, forecast_data, energy, now_time, power=None,
+        self, forecast_data: ForecastSensorData, energy: Any, now_time: datetime, power: PowerReadings | None = None,
     ) -> None:
         """(#778) Keep the per-horizon forecast ledger up to date.
 
@@ -1301,7 +1302,7 @@ class AnalyticsCycleMixin:
         # quantities honestly computable today; the spendable budget itself
         # waits for the day ledger's refill term (phase 3), because publishing
         # it from a raw forecast would systematically over-promise.
-        def _round_or_none(value, digits):
+        def _round_or_none(value: float | None, digits: int) -> Any:
             """Round for publication, preserving an honest None."""
             return None if value is None else round(float(value), digits)
 

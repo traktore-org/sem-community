@@ -19,6 +19,8 @@ from typing import Any, Dict, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from .charging_control import ChargingContext
+    from .ev_tariff_planner import NightChargePlan
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +77,7 @@ class NightModeVote:
         return self._cached
 
 
-def any_mode_charges_at_night(config, hass: HomeAssistant) -> bool:
+def any_mode_charges_at_night(config: dict[str, Any], hass: HomeAssistant) -> bool:
     """The raw answer for ``NightModeVote``: True when any charger's
     ``charge_mode`` charges at night (``solar_plus_cheap`` /
     ``min_plus_solar`` / ``always_max``).
@@ -142,8 +144,8 @@ class NightLane:
                     and not self.target_reached)
 
 
-def read_night_lane(*, night: bool, context, vote: NightModeVote,
-                    config, hass: HomeAssistant) -> NightLane:
+def read_night_lane(*, night: bool, context: ChargingContext, vote: NightModeVote,
+                    config: dict[str, Any], hass: HomeAssistant) -> NightLane:
     """This cycle's ``NightLane``, from the night clock and the charging
     context. The vote is asked only at night with a car connected, as the
     state machine asked it (#290): each ask counts toward its two cycles.
@@ -161,7 +163,7 @@ def read_night_lane(*, night: bool, context, vote: NightModeVote,
     )
 
 
-def charger_target_type(config, cfg) -> str:
+def charger_target_type(config: dict[str, Any], cfg: dict[str, Any]) -> str:
     """Which need ``build_night_target_map`` builds for this charger:
     ``soc`` or ``kwh`` (per-charger key, the legacy ``ev_target_mode``,
     then the integration default).
@@ -176,7 +178,7 @@ def charger_target_type(config, cfg) -> str:
             or (config or {}).get("ev_target_type", "kwh"))
 
 
-def build_night_target_map(coord: Any, energy) -> Dict[str, float]:
+def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
     """Per-charger remaining night-charge need, in kWh (#193/#245/#464).
 
     - ``soc`` target type: kWh to reach the PER-CHARGER SOC floor (#245
@@ -214,9 +216,9 @@ def build_night_target_map(coord: Any, energy) -> Dict[str, float]:
     return out
 
 
-def resolve_night_effective_state(base_state, charging_state, pc_target, plan,
-                                  night_active_state, tariff_wait_state,
-                                  target_reached_state):
+def resolve_night_effective_state(base_state: str, charging_state: str, pc_target: float, plan: NightChargePlan | None,
+                                  night_active_state: str, tariff_wait_state: str,
+                                  target_reached_state: str) -> str:
     """(#629 slice 3) The per-charger NIGHT effective-state tri-state, pure.
 
     Given the off-override-adjusted ``base_state``: outside the two night
@@ -233,7 +235,7 @@ def resolve_night_effective_state(base_state, charging_state, pc_target, plan,
     return night_active_state
 
 
-def night_state_after_decision(state, *, mode, charging, skipped):
+def night_state_after_decision(state: str, *, mode: str, charging: bool, skipped: bool) -> str:
     """(#1402) The night state, said again from what the decision does.
 
     ``resolve_night_effective_state`` picks the night state from the saved
@@ -267,7 +269,7 @@ def night_state_after_decision(state, *, mode, charging, skipped):
     return state
 
 
-def resolve_per_charger_mode(coord: Any, cid: str, charger_cfg):
+def resolve_per_charger_mode(coord: Any, cid: str, charger_cfg: dict[str, Any]) -> Any:
     """(#629 slice 4) Per-charger effective mode + the mismatch diagnostic.
 
     ``_effective_charge_mode_for`` corrects the primary-only mode for THIS
