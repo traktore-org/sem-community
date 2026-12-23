@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "Il verso di {sensor} non corrisponde ai suoi contatori kWh",
-      "description": "Le impostazioni Energia di Home Assistant dicono in che verso conta **{sensor}**, e SEM le segue. Ma **{counter}** è il contatore kWh che sale, e secondo quel verso il sensore dice il contrario.\n\nSEM non cambia nulla da solo. Se SEM mostra questa potenza al contrario, cambia il verso in **Impostazioni → Plance → Energia** (modifica la voce e scegli Standard o Invertito). Se SEM la mostra giusta, lì i due contatori kWh sono scambiati.\n\nQuesto messaggio sparisce quando sensore e contatori concordano."
+      "description": "Le impostazioni Energia di Home Assistant dicono in che verso conta **{sensor}**, e SEM le segue. Ma **{counter}** è il contatore kWh che sale, e secondo quel verso il sensore dice il contrario.\n\nSEM non cambia nulla da solo. Se SEM mostra questa potenza al contrario, cambia il verso nelle **impostazioni Energia di Home Assistant** (modifica la voce e scegli Standard o Invertito). Se SEM la mostra giusta, lì i due contatori kWh sono scambiati.\n\nQuesto messaggio sparisce quando sensore e contatori concordano."
     },
     "sign_declared_turned": {
       "title": "Il verso di {sensor} è impostato in due posti",
-      "description": "Le impostazioni Energia di Home Assistant dicono in che verso conta **{sensor}**. L'hai anche girato in SEM con **inverti segno**. SEM segue la tua scelta, quindi legge il contrario delle impostazioni Energia.\n\nPer tenere una sola impostazione: imposta il verso in **Impostazioni → Plance → Energia**, poi tocca di nuovo **inverti segno** in Sistema › Cosa legge SEM per spegnerlo."
+      "description": "Le impostazioni Energia di Home Assistant dicono in che verso conta **{sensor}**. L'hai anche girato in SEM con **inverti segno**. SEM segue la tua scelta, quindi legge il contrario delle impostazioni Energia.\n\nPer tenere una sola impostazione: imposta il verso nelle **impostazioni Energia di Home Assistant**, poi tocca di nuovo **inverti segno** in Sistema › Cosa legge SEM per spegnerlo."
     },
     "sign_learned_unsure": {
       "title": "SEM non sa in che verso conta {sensor}",
-      "description": "SEM ha imparato il verso di **{sensor}** dai suoi contatori kWh, e oggi l'ha imparato di nuovo. Ora **{counter}** è il contatore che sale, e il sensore dice ancora il contrario. SEM non lo gira una seconda volta.\n\nControlla in **Impostazioni → Plance → Energia** che i due contatori kWh non siano scambiati. Se SEM mostra questa potenza al contrario, tocca **inverti segno** in Sistema › Cosa legge SEM."
+      "description": "SEM ha imparato il verso di **{sensor}** dai suoi contatori kWh, e oggi l'ha imparato di nuovo. Ora **{counter}** è il contatore che sale, e il sensore dice ancora il contrario. SEM non lo gira una seconda volta.\n\nControlla nelle **impostazioni Energia di Home Assistant** che i due contatori kWh non siano scambiati. Se SEM mostra questa potenza al contrario, tocca **inverti segno** in Sistema › Cosa legge SEM."
     },
     "charger_device_gone": {
       "title": "Caricatore {name}: dispositivo mancante",

@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "Anturin {sensor} suunta ei vastaa sen kWh-laskureita",
-      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee, ja SEM noudattaa niitä. Mutta **{counter}** on se kWh-laskuri, joka kasvaa, ja sen suunnan mukaan anturi sanoo päinvastaista.\n\nSEM ei muuta mitään itse. Jos SEM näyttää tämän tehon väärin päin, vaihda suunta kohdassa **Asetukset → Kojelaudat → Energia** (muokkaa kohdetta ja valitse Vakio tai Käänteinen). Jos SEM näyttää sen oikein, kaksi kWh-laskuria on siellä vaihtanut paikkaa.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee, ja SEM noudattaa niitä. Mutta **{counter}** on se kWh-laskuri, joka kasvaa, ja sen suunnan mukaan anturi sanoo päinvastaista.\n\nSEM ei muuta mitään itse. Jos SEM näyttää tämän tehon väärin päin, vaihda suunta **Home Assistantin Energia-asetuksissa** (muokkaa kohdetta ja valitse Vakio tai Käänteinen). Jos SEM näyttää sen oikein, kaksi kWh-laskuria on siellä vaihtanut paikkaa.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
     },
     "sign_declared_turned": {
       "title": "Anturin {sensor} suunta on asetettu kahdessa paikassa",
-      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee. Käänsit sen myös SEMissä valinnalla **käännä etumerkki**. SEM noudattaa valintaasi ja lukee siis päinvastoin kuin Energia-asetukset.\n\nJotta asetuksia on vain yksi: aseta suunta kohdassa **Asetukset → Kojelaudat → Energia** ja napauta sitten uudelleen **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee, niin se menee pois päältä."
+      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee. Käänsit sen myös SEMissä valinnalla **käännä etumerkki**. SEM noudattaa valintaasi ja lukee siis päinvastoin kuin Energia-asetukset.\n\nJotta asetuksia on vain yksi: aseta suunta **Home Assistantin Energia-asetuksissa** ja napauta sitten uudelleen **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee, niin se menee pois päältä."
     },
     "sign_learned_unsure": {
       "title": "SEM ei pysty päättelemään, mihin suuntaan {sensor} laskee",
-      "description": "SEM oppi anturin **{sensor}** suunnan sen kWh-laskureista ja oppi sen tänään uudelleen. Nyt **{counter}** on laskuri, joka kasvaa, ja anturi sanoo taas päinvastaista. SEM ei käännä sitä toista kertaa.\n\nTarkista kohdasta **Asetukset → Kojelaudat → Energia**, etteivät kaksi kWh-laskuria ole vaihtaneet paikkaa. Jos SEM näyttää tämän tehon väärin päin, napauta **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee."
+      "description": "SEM oppi anturin **{sensor}** suunnan sen kWh-laskureista ja oppi sen tänään uudelleen. Nyt **{counter}** on laskuri, joka kasvaa, ja anturi sanoo taas päinvastaista. SEM ei käännä sitä toista kertaa.\n\nTarkista **Home Assistantin Energia-asetuksista**, etteivät kaksi kWh-laskuria ole vaihtaneet paikkaa. Jos SEM näyttää tämän tehon väärin päin, napauta **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee."
     },
     "charger_device_gone": {
       "title": "Laturi {name}: laite puuttuu",

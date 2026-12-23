@@ -116,7 +116,9 @@ def test_a_second_battery_drops_the_one_battery_flag():
     _cycles(home, 1)
     assert FLEET not in r._battery_sign_audits
     assert r._battery_sign_contradiction is False
-    assert r._battery_sign_detected[FLEET] is True, "the lock itself is kept"
+    # (#1520) the audit dropped the contradicted lock to learn it again;
+    # its sign is kept as the start value
+    assert r._battery_sign_inverted[FLEET] is True, "the sign itself is kept"
 
 
 def test_back_to_one_battery_drops_the_per_battery_flag():
@@ -134,7 +136,7 @@ def test_back_to_one_battery_drops_the_per_battery_flag():
     _cycles(home, 1)
     assert r._battery_sign_audits.keys() <= {FLEET}
     assert r._battery_sign_contradiction is False
-    assert r._battery_sign_detected["b1"] is True, "the lock itself is kept"
+    assert r._battery_sign_inverted["b1"] is True, "the sign itself is kept"
 
 
 def test_a_one_battery_pair_is_not_judged_by_an_old_lock(monkeypatch):

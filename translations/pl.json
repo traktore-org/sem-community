@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "Kierunek {sensor} nie zgadza się z licznikami kWh",
-      "description": "Ustawienia Energii w Home Assistant mówią, w którą stronę liczy **{sensor}**, a SEM się do nich stosuje. Ale **{counter}** to licznik kWh, który rośnie, i według tego kierunku czujnik mówi coś przeciwnego.\n\nSEM sam niczego nie zmienia. Jeśli SEM pokazuje tę moc odwrotnie, zmień kierunek w **Ustawienia → Dashboardy → Energia** (edytuj wpis i wybierz Standardowy lub Odwrócony). Jeśli SEM pokazuje ją dobrze, dwa liczniki kWh są tam zamienione.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
+      "description": "Ustawienia Energii w Home Assistant mówią, w którą stronę liczy **{sensor}**, a SEM się do nich stosuje. Ale **{counter}** to licznik kWh, który rośnie, i według tego kierunku czujnik mówi coś przeciwnego.\n\nSEM sam niczego nie zmienia. Jeśli SEM pokazuje tę moc odwrotnie, zmień kierunek w **ustawieniach Energii w Home Assistant** (edytuj wpis i wybierz Standardowy lub Odwrócony). Jeśli SEM pokazuje ją dobrze, dwa liczniki kWh są tam zamienione.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
     },
     "sign_declared_turned": {
       "title": "Kierunek {sensor} jest ustawiony w dwóch miejscach",
-      "description": "Ustawienia Energii w Home Assistant mówią, w którą stronę liczy **{sensor}**. Odwróciłeś go też w SEM opcją **odwróć znak**. SEM stosuje się do twojego wyboru, więc czyta odwrotnie niż ustawienia Energii.\n\nAby zostało jedno ustawienie: ustaw kierunek w **Ustawienia → Dashboardy → Energia**, a potem ponownie dotknij **odwróć znak** w System › Co czyta SEM, aby to wyłączyć."
+      "description": "Ustawienia Energii w Home Assistant mówią, w którą stronę liczy **{sensor}**. Odwróciłeś go też w SEM opcją **odwróć znak**. SEM stosuje się do twojego wyboru, więc czyta odwrotnie niż ustawienia Energii.\n\nAby zostało jedno ustawienie: ustaw kierunek w **ustawieniach Energii w Home Assistant**, a potem ponownie dotknij **odwróć znak** w System › Co czyta SEM, aby to wyłączyć."
     },
     "sign_learned_unsure": {
       "title": "SEM nie potrafi ustalić, w którą stronę liczy {sensor}",
-      "description": "SEM nauczył się kierunku **{sensor}** z jego liczników kWh i dziś nauczył się go ponownie. Teraz rośnie **{counter}**, a czujnik znów mówi coś przeciwnego. SEM nie odwraca go drugi raz.\n\nSprawdź w **Ustawienia → Dashboardy → Energia**, czy dwa liczniki kWh nie są zamienione. Jeśli SEM pokazuje tę moc odwrotnie, dotknij **odwróć znak** w System › Co czyta SEM."
+      "description": "SEM nauczył się kierunku **{sensor}** z jego liczników kWh i dziś nauczył się go ponownie. Teraz rośnie **{counter}**, a czujnik znów mówi coś przeciwnego. SEM nie odwraca go drugi raz.\n\nSprawdź w **ustawieniach Energii w Home Assistant**, czy dwa liczniki kWh nie są zamienione. Jeśli SEM pokazuje tę moc odwrotnie, dotknij **odwróć znak** w System › Co czyta SEM."
     },
     "charger_device_gone": {
       "title": "Ładowarka {name}: brak urządzenia",

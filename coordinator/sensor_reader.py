@@ -1371,7 +1371,8 @@ class SensorReader:
             # (#1525) …and a direction set in the Energy settings: the
             # counters are asked the same way, and a clear "no" is a Repair.
             if ((self._grid_sign_detected
-                 or self.grid_sign_declared() is not None)
+                 or self.grid_sign_declared() is not None
+                 or self._grid_sign_audit.flagged)
                     and not _manual_ent
                     and _ed_for_audit is not None):
                 self._audit_autodetect_grid_sign(
@@ -2249,6 +2250,10 @@ class SensorReader:
                 spent := getattr(self, "_battery_flips_spent", None)) else {}),
             **({"grid_flip_spent": grid_spent} if (
                 grid_spent := getattr(self, "_grid_flip_spent", None)) else {}),
+            # (#1520) …and that it is no longer applied, until the option
+            # is off (a restart before that write must not apply it again)
+            **({"battery_flip_void": True}
+               if getattr(self, "_battery_flip_void", False) else {}),
             # (#1520) the sensor the one-battery flip was set on
             **({"battery_flip_sensor": flip_on}
                if (flip_on := getattr(self, "_battery_flip_sensor", None))
@@ -2369,6 +2374,7 @@ class SensorReader:
         flip_on = state.get("battery_flip_sensor")
         self._battery_flip_sensor = (
             flip_on if isinstance(flip_on, str) and flip_on else None)
+        self._battery_flip_void = state.get("battery_flip_void") is True
         relearned = state.get("sign_relearned_at")
         self._sign_relearned_at = {
             k: float(v) for k, v in relearned.items()
@@ -2687,6 +2693,8 @@ class SensorReader:
         self._battery_lock_sensors = {}         # (#1205) learned again
         self._battery_sign_guessed = set()
         self._flips_predate_declared = False    # (#1525) nothing to check
+        self._battery_flip_sensor = None
+        self._battery_flip_void = False
         self._battery_flips_spent = set()
         self._grid_flip_spent = None
         self._sign_relearned_at = {}            # (#1520) the user's own reset
@@ -5375,10 +5383,9 @@ class SensorReader:
             self._grid_audit_repair = None      # (#1525) the two agree again
         elif audit.contradiction_is_clear(
                 self._GRID_SIGN_MIN_SAMPLES, self._GRID_SIGN_MIN_CONFIDENCE):
-            if self._act_on_grid_contradiction(
-                    (import_entities if grid_power > 0 else export_entities)[0],
-                    flipped):
-                return                          # the lock was dropped
+            self._act_on_grid_contradiction(
+                (import_entities if grid_power > 0 else export_entities)[0],
+                flipped)
         if signal == "clear":
             _LOGGER.info(
                 "Auto-detected grid sign now agrees with the Energy Dashboard "
@@ -5470,9 +5477,13 @@ class SensorReader:
         if not per_battery:
             alone_from = getattr(self, "_battery_alone_from", None)
             # (#1525) a direction set in the Energy settings is checked too
+            # (#1520) …and a sign under doubt (its flag raised, its lock
+            # dropped to be learned again): agreement must be able to clear it
             if not run or not (
                     self._battery_sign_detected.get(self._FLEET_BID)
-                    or self.battery_sign_declared(alone_from) is not None):
+                    or self.battery_sign_declared(alone_from) is not None
+                    or getattr(self._battery_sign_audits.get(self._FLEET_BID),
+                               "flagged", False)):
                 return
             own = self._one_battery_own_counters(ed)       # (#1193)
             if own is not None:
@@ -5498,7 +5509,9 @@ class SensorReader:
         for idx, entity in enumerate(getattr(ed, "battery_power_list", None) or []):
             bid = f"b{idx + 1}"
             if not (self._battery_sign_detected.get(bid)
-                    or self.battery_sign_declared(entity) is not None):
+                    or self.battery_sign_declared(entity) is not None
+                    or getattr(self._battery_sign_audits.get(bid),
+                               "flagged", False)):
                 continue
             bp = readings.batteries.get(bid)
             if bp is None:
@@ -5552,8 +5565,6 @@ class SensorReader:
                 bid, audit, sensor,
                 (discharge_entities if power_w > 0 else charge_entities)[0],
                 flipped)
-            if bid not in self._battery_sign_audits:
-                return                  # the lock was dropped, the audit with it
         if signal == "clear":
             _LOGGER.info(
                 "Battery sign%s now agrees with the Energy Dashboard "
@@ -5613,11 +5624,14 @@ class SensorReader:
             "Grid sign: the kWh counters clearly contradict the learned sign "
             "of %s (%s is the one going up). SEM drops the learned sign and "
             "learns it again, once. (#1520)", sensor, counter)
-        kept = self._grid_sign_inverted
+        kept, audit = self._grid_sign_inverted, self._grid_sign_audit
         self._forget_grid_lock()
         self._grid_sign_inverted = kept
         self._brand_seed_done = True
         self._grid_guess_done = True
+        # the flag stays raised until the sign learned again agrees
+        audit.recent.clear()
+        self._grid_sign_audit = audit
         return True
 
     def _relearned_lately(self, key: Optional[str]) -> bool:
@@ -5672,6 +5686,10 @@ class SensorReader:
             "and learns it again from the counters, once. (#1520)",
             sensor or bid, counter)
         self._judge_battery_sign_again(bid)
+        # The flag stays raised until the sign learned again agrees with the
+        # counters: the doubt is not over yet. Its evidence starts again.
+        audit.recent.clear()
+        self._battery_sign_audits[bid] = audit
 
     def _sync_sign_repairs(self, ed, readings=None) -> None:
         """(#1525) Raise and clear the sign Repairs: one per sensor whose

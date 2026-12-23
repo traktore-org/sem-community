@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "Retningen for {sensor} stemmer ikke med kWh-tellerne",
-      "description": "Energi-innstillingene i Home Assistant sier hvilken vei **{sensor}** teller, og SEM følger dem. Men **{counter}** er kWh-telleren som øker, og etter den retningen sier sensoren det motsatte.\n\nSEM endrer ingenting selv. Viser SEM denne effekten feil vei, endre retningen under **Innstillinger → Dashbord → Energi** (rediger oppføringen og velg Standard eller Invertert). Viser SEM den riktig, er de to kWh-tellerne byttet om der.\n\nDenne meldingen forsvinner når sensoren og tellerne stemmer overens."
+      "description": "Energi-innstillingene i Home Assistant sier hvilken vei **{sensor}** teller, og SEM følger dem. Men **{counter}** er kWh-telleren som øker, og etter den retningen sier sensoren det motsatte.\n\nSEM endrer ingenting selv. Viser SEM denne effekten feil vei, endre retningen i **Energi-innstillingene i Home Assistant** (rediger oppføringen og velg Standard eller Invertert). Viser SEM den riktig, er de to kWh-tellerne byttet om der.\n\nDenne meldingen forsvinner når sensoren og tellerne stemmer overens."
     },
     "sign_declared_turned": {
       "title": "Retningen for {sensor} er satt to steder",
-      "description": "Energi-innstillingene i Home Assistant sier hvilken vei **{sensor}** teller. Du har også snudd den i SEM med **snu fortegn**. SEM følger valget ditt og leser derfor det motsatte av Energi-innstillingene.\n\nFor bare én innstilling: sett retningen under **Innstillinger → Dashbord → Energi**, og trykk så på **snu fortegn** igjen under System › Hva SEM leser for å slå det av."
+      "description": "Energi-innstillingene i Home Assistant sier hvilken vei **{sensor}** teller. Du har også snudd den i SEM med **snu fortegn**. SEM følger valget ditt og leser derfor det motsatte av Energi-innstillingene.\n\nFor bare én innstilling: sett retningen i **Energi-innstillingene i Home Assistant**, og trykk så på **snu fortegn** igjen under System › Hva SEM leser for å slå det av."
     },
     "sign_learned_unsure": {
       "title": "SEM kan ikke avgjøre hvilken vei {sensor} teller",
-      "description": "SEM lærte retningen for **{sensor}** fra kWh-tellerne og lærte den på nytt i dag. Nå er **{counter}** telleren som øker, og sensoren sier igjen det motsatte. SEM snur den ikke en gang til.\n\nSjekk under **Innstillinger → Dashbord → Energi** at de to kWh-tellerne ikke er byttet om. Viser SEM denne effekten feil vei, trykk på **snu fortegn** under System › Hva SEM leser."
+      "description": "SEM lærte retningen for **{sensor}** fra kWh-tellerne og lærte den på nytt i dag. Nå er **{counter}** telleren som øker, og sensoren sier igjen det motsatte. SEM snur den ikke en gang til.\n\nSjekk i **Energi-innstillingene i Home Assistant** at de to kWh-tellerne ikke er byttet om. Viser SEM denne effekten feil vei, trykk på **snu fortegn** under System › Hva SEM leser."
     },
     "charger_device_gone": {
       "title": "Lader {name}: enheten mangler",

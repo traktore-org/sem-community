@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "Směr {sensor} neodpovídá jeho počítadlům kWh",
-      "description": "Nastavení Energie v Home Assistant říká, kterým směrem **{sensor}** počítá, a SEM se jím řídí. Ale **{counter}** je počítadlo kWh, které roste, a podle toho směru senzor říká opak.\n\nSEM sám nic nemění. Pokud SEM ukazuje tento výkon obráceně, změňte směr v **Nastavení → Dashboardy → Energie** (upravte položku a zvolte Standardní nebo Obrácený). Pokud jej SEM ukazuje správně, jsou tam dvě počítadla kWh prohozená.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
+      "description": "Nastavení Energie v Home Assistant říká, kterým směrem **{sensor}** počítá, a SEM se jím řídí. Ale **{counter}** je počítadlo kWh, které roste, a podle toho směru senzor říká opak.\n\nSEM sám nic nemění. Pokud SEM ukazuje tento výkon obráceně, změňte směr v **nastavení Energie v Home Assistant** (upravte položku a zvolte Standardní nebo Obrácený). Pokud jej SEM ukazuje správně, jsou tam dvě počítadla kWh prohozená.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
     },
     "sign_declared_turned": {
       "title": "Směr {sensor} je nastaven na dvou místech",
-      "description": "Nastavení Energie v Home Assistant říká, kterým směrem **{sensor}** počítá. Otočili jste jej také v SEM volbou **obrátit znaménko**. SEM se řídí vaší volbou, takže čte opak nastavení Energie.\n\nAby zůstalo jedno nastavení: nastavte směr v **Nastavení → Dashboardy → Energie** a pak znovu klepněte na **obrátit znaménko** v Systém › Co SEM čte, tím se vypne."
+      "description": "Nastavení Energie v Home Assistant říká, kterým směrem **{sensor}** počítá. Otočili jste jej také v SEM volbou **obrátit znaménko**. SEM se řídí vaší volbou, takže čte opak nastavení Energie.\n\nAby zůstalo jedno nastavení: nastavte směr v **nastavení Energie v Home Assistant** a pak znovu klepněte na **obrátit znaménko** v Systém › Co SEM čte, tím se vypne."
     },
     "sign_learned_unsure": {
       "title": "SEM nedokáže určit, kterým směrem {sensor} počítá",
-      "description": "SEM se naučil směr **{sensor}** z jeho počítadel kWh a dnes se jej naučil znovu. Teď roste **{counter}** a senzor opět říká opak. SEM jej podruhé neotočí.\n\nZkontrolujte v **Nastavení → Dashboardy → Energie**, zda nejsou dvě počítadla kWh prohozená. Pokud SEM ukazuje tento výkon obráceně, klepněte na **obrátit znaménko** v Systém › Co SEM čte."
+      "description": "SEM se naučil směr **{sensor}** z jeho počítadel kWh a dnes se jej naučil znovu. Teď roste **{counter}** a senzor opět říká opak. SEM jej podruhé neotočí.\n\nZkontrolujte v **nastavení Energie v Home Assistant**, zda nejsou dvě počítadla kWh prohozená. Pokud SEM ukazuje tento výkon obráceně, klepněte na **obrátit znaménko** v Systém › Co SEM čte."
     },
     "charger_device_gone": {
       "title": "Nabíječka {name}: chybí zařízení",

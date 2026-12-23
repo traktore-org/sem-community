@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "De richting van {sensor} past niet bij de kWh-tellers",
-      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt, en SEM volgt ze. Maar **{counter}** is de kWh-teller die oploopt, en volgens die richting zegt de sensor het tegenovergestelde.\n\nSEM verandert zelf niets. Toont SEM dit vermogen verkeerd om, wijzig dan de richting onder **Instellingen → Dashboards → Energie** (bewerk de invoer en kies Standaard of Omgekeerd). Toont SEM het goed, dan zijn daar de twee kWh-tellers verwisseld.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt, en SEM volgt ze. Maar **{counter}** is de kWh-teller die oploopt, en volgens die richting zegt de sensor het tegenovergestelde.\n\nSEM verandert zelf niets. Toont SEM dit vermogen verkeerd om, wijzig dan de richting in de **Energie-instellingen van Home Assistant** (bewerk de invoer en kies Standaard of Omgekeerd). Toont SEM het goed, dan zijn daar de twee kWh-tellers verwisseld.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
     },
     "sign_declared_turned": {
       "title": "De richting van {sensor} is op twee plaatsen ingesteld",
-      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt. Je hebt hem ook in SEM omgedraaid met **teken omkeren**. SEM volgt jouw keuze en leest dus het tegenovergestelde van de Energie-instellingen.\n\nVoor één instelling: stel de richting in onder **Instellingen → Dashboards → Energie** en tik daarna onder Systeem › Wat SEM leest opnieuw op **teken omkeren** om het uit te zetten."
+      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt. Je hebt hem ook in SEM omgedraaid met **teken omkeren**. SEM volgt jouw keuze en leest dus het tegenovergestelde van de Energie-instellingen.\n\nVoor één instelling: stel de richting in in de **Energie-instellingen van Home Assistant** en tik daarna onder Systeem › Wat SEM leest opnieuw op **teken omkeren** om het uit te zetten."
     },
     "sign_learned_unsure": {
       "title": "SEM kan niet bepalen in welke richting {sensor} telt",
-      "description": "SEM leerde de richting van **{sensor}** uit de kWh-tellers en leerde die vandaag opnieuw. Nu loopt **{counter}** op, en de sensor zegt weer het tegenovergestelde. SEM draait hem geen tweede keer om.\n\nControleer onder **Instellingen → Dashboards → Energie** of de twee kWh-tellers niet verwisseld zijn. Toont SEM dit vermogen verkeerd om, tik dan onder Systeem › Wat SEM leest op **teken omkeren**."
+      "description": "SEM leerde de richting van **{sensor}** uit de kWh-tellers en leerde die vandaag opnieuw. Nu loopt **{counter}** op, en de sensor zegt weer het tegenovergestelde. SEM draait hem geen tweede keer om.\n\nControleer in de **Energie-instellingen van Home Assistant** of de twee kWh-tellers niet verwisseld zijn. Toont SEM dit vermogen verkeerd om, tik dan onder Systeem › Wat SEM leest op **teken omkeren**."
     },
     "charger_device_gone": {
       "title": "Lader {name}: apparaat ontbreekt",

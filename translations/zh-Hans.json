@@ -2086,15 +2086,15 @@
     },
     "sign_declared_disagrees": {
       "title": "{sensor} 的方向与其 kWh 计数器不符",
-      "description": "Home Assistant 的能源设置规定了 **{sensor}** 的计数方向，SEM 按它读取。但正在增加的 kWh 计数器是 **{counter}**，按这个方向，传感器说的正好相反。\n\nSEM 不会自行更改。如果 SEM 把这个功率显示反了，请在 **设置 → 仪表盘 → 能源** 中更改方向（编辑该条目，选择标准或反向）。如果 SEM 显示正确，那么那里的两个 kWh 计数器填反了。\n\n传感器与计数器一致后，此消息会消失。"
+      "description": "Home Assistant 的能源设置规定了 **{sensor}** 的计数方向，SEM 按它读取。但正在增加的 kWh 计数器是 **{counter}**，按这个方向，传感器说的正好相反。\n\nSEM 不会自行更改。如果 SEM 把这个功率显示反了，请在 **Home Assistant 的能源设置** 中更改方向（编辑该条目，选择标准或反向）。如果 SEM 显示正确，那么那里的两个 kWh 计数器填反了。\n\n传感器与计数器一致后，此消息会消失。"
     },
     "sign_declared_turned": {
       "title": "{sensor} 的方向在两处设置",
-      "description": "Home Assistant 的能源设置规定了 **{sensor}** 的计数方向。你还在 SEM 中用 **翻转符号** 把它反了过来。SEM 按你的操作读取，因此与能源设置相反。\n\n只保留一处设置：在 **设置 → 仪表盘 → 能源** 中设置方向，然后在 系统 › SEM 读取的内容 下再点一次 **翻转符号** 将其关闭。"
+      "description": "Home Assistant 的能源设置规定了 **{sensor}** 的计数方向。你还在 SEM 中用 **翻转符号** 把它反了过来。SEM 按你的操作读取，因此与能源设置相反。\n\n只保留一处设置：在 **Home Assistant 的能源设置** 中设置方向，然后在 系统 › SEM 读取的内容 下再点一次 **翻转符号** 将其关闭。"
     },
     "sign_learned_unsure": {
       "title": "SEM 无法判断 {sensor} 的计数方向",
-      "description": "SEM 从 kWh 计数器学到了 **{sensor}** 的方向，今天又重新学了一次。现在增加的是 **{counter}**，传感器又说相反。SEM 不会再翻转第二次。\n\n请在 **设置 → 仪表盘 → 能源** 中检查两个 kWh 计数器是否填反。如果 SEM 把这个功率显示反了，请在 系统 › SEM 读取的内容 下点 **翻转符号**。"
+      "description": "SEM 从 kWh 计数器学到了 **{sensor}** 的方向，今天又重新学了一次。现在增加的是 **{counter}**，传感器又说相反。SEM 不会再翻转第二次。\n\n请在 **Home Assistant 的能源设置** 中检查两个 kWh 计数器是否填反。如果 SEM 把这个功率显示反了，请在 系统 › SEM 读取的内容 下点 **翻转符号**。"
     },
     "charger_device_gone": {
       "title": "充电桩 {name}：设备已不存在",

@@ -188,8 +188,10 @@ def test_a_flip_changed_in_the_older_build_is_moved(flip_before, lock):
     if flip_now:
         shown = -shown
     reader = _back_again(older, record, raw, flip=flip_now)
-    if lock is None and not flip_now:
-        # no lock and no flip: nothing to keep, it reads right from the start
+    if (lock is None or lock is False) and not flip_now:
+        # no lock and no flip: nothing to keep, it reads right from the start.
+        # (#1525) …and a lock that agreed with the old flip no longer stands
+        # against "Inverted": the sensor reads as the user declared it.
         assert reader.read_power().battery_power == pytest.approx(float(raw))
         return
     assert reader.read_power().battery_power == pytest.approx(float(shown))
@@ -202,14 +204,21 @@ def test_a_brand_default_is_not_a_lock_in_the_record():
     would look changed, and the flip would be locked against."""
     this_build = _reader(flip=True, brand="goodwe")   # the table negates goodwe
     shown = this_build.read_power().battery_power
-    assert this_build._battery_sign_inverted[FLEET] is True
+    # (#1525) an Inverted sensor takes no brand default any more: the
+    # declared direction is applied, so there is no sign to save at all
+    assert not this_build._battery_sign_inverted.get(FLEET)
     assert not this_build._battery_sign_detected.get(FLEET)
     state, record = this_build.export_sign_state(), this_build.export_battery_basis()
     assert record["fleet_inverted"] is False
 
     reader = _reader(flip=True, brand="goodwe")
     reader.restore_sign_state(_older_build_writes(state), basis=record)
-    assert reader.read_power().battery_power == pytest.approx(shown)
+    # (#1525, left open) The older build drops the mark that says this flip
+    # was set against the declared direction. Back here it is read as a flip
+    # from before #1525 that only undid the brand default, and is not
+    # applied: the battery reads the declared direction until tapped again.
+    assert shown == pytest.approx(-1200.0)
+    assert reader.read_power().battery_power == pytest.approx(1200.0)
     assert not reader._battery_sign_detected.get(FLEET)
 
 
