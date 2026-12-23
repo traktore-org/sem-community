@@ -3085,6 +3085,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # no sign to heal either; the read would put it straight back.
             if self._sensor_reader.grid_sign_fixed() is not None:
                 return False
+            # Guard 5 (#1525): a direction the user set in the Energy
+            # settings is not SEM's to turn; the read applies it anyway.
+            # (a bool only: a stand-in reader answers anything to any call)
+            _declared = getattr(self._sensor_reader, "grid_sign_declared", None)
+            if callable(_declared) and isinstance(_declared(), bool):
+                return False
             self._positive_balance_count = 0
             self._negative_balance_count = getattr(self, '_negative_balance_count', 0) + 1
             if self._negative_balance_count >= 18:  # ~3 min sustained negative
