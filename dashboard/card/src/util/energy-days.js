@@ -6,14 +6,14 @@
  * never the hours. A convenience only: a store that is full, blocked, wrong or
  * gone means the day is fetched again.
  *
- * `key` holds everything the figures depend on (the Energy settings, the
- * units, the time zone) and VERSION the formulas: when either changes, the
+ * `key` holds everything the figures depend on (which home, the Energy
+ * settings, the units, the time zone) and VERSION the formulas: when either changes, the
  * kept days are dropped. All of them are dropped after 30 days, so a value
  * corrected late in Home Assistant is not shown wrong for ever.
  */
 export const STORE_ID = 'sem-energy-days';
 /** Raise it with every change to a formula in util/ha-energy.js. */
-export const VERSION = 4;
+export const VERSION = 5;
 export const MAX_AGE_MS = 30 * 24 * 3600e3;
 
 const store = () => { try { return globalThis.localStorage || null; } catch (_e) { return null; } };

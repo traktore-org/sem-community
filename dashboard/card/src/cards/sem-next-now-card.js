@@ -629,12 +629,12 @@ class SEMNextNowCard extends SEMNextBase {
         const pick = (v) => { this._view = ioView(v); writeLocal(VIEW_KEY, this._view); };
         const toggle = html`<div class="iov">${this._seg([{ key: 'list', label: this._t('next_view_list') },
             { key: 'flow', label: this._t('next_view_flow') }], this._view, pick, { small: true })}</div>`;
-        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>${this._energyHint('month')}`;
+        if (this._view === 'flow') return html`<div class="io">${toggle}${this._flowView()}</div>${this._energyHint('month', { cost: true })}`;
         return html`<div class="io">
             ${toggle}
             <div class="rows">${head(this._t('next_in_title'))}${ins}</div>
             <div class="rows">${head(this._t('next_out_title'))}${outs}</div>
-        </div>${this._energyHint('month')}`;
+        </div>${this._energyHint('month', { cost: true })}`;
     }
 
     _todayTiles() {
