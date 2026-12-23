@@ -200,7 +200,7 @@ class House:
 
 
 def _asked(charger):
-    return [charger["charge_mode"], "kwh", None, charger["daily_ev_target"],
+    return [charger["charge_mode"], "kwh", charger["daily_ev_target"],
             None, None, None]
 
 
@@ -295,25 +295,15 @@ class TestTheReportedMorning:
 
 
 class TestTheWaitEnds:
-    @pytest.mark.parametrize("active", [True, False])
-    async def test_sensors_that_never_come(self, freezer, active):
+    async def test_sensors_that_never_come(self, freezer):
         """Held to ten minutes of uptime, not longer: then as always."""
-        h = _start(freezer, active=active)
+        h = _start(freezer)
         await h.cycle(int(FORECAST_PLAN_WAIT_S / 10) - 1)
         assert "disable" not in h.services()
-        assert set(h.currents()) == ({8} if active else set())
+        assert set(h.currents()) == {8}
         await h.cycle(6)
         assert "disable" in h.services()
         assert h.boxes["keba"].watts == 0
-
-    async def test_a_charge_sem_did_not_start_stops_with_the_wait(self, freezer):
-        """No stop delay for it: that delay is for SEM's own sessions."""
-        h = _start(freezer, active=False, mode="solar_only")
-        await h.cycle(5)
-        assert h.rig.calls == []
-        h.reads()                             # a first level waits for a second
-        await h.cycle(8)
-        assert "disable" in h.services()
 
     async def test_no_record_no_wait(self, freezer):
         """A first install: no session before the start is known."""
@@ -500,7 +490,7 @@ class TestTheOtherModes:
         assert h.boxes["keba"].watts == 0
 
     async def test_night_gap_with_the_plan_late(self, freezer):
-        h = _start(freezer, at=NIGHT, night=True, active=False)
+        h = _start(freezer, at=NIGHT, night=True)
         h.reads()
         h.c._energy_plan_actuation = True
         await h.cycle(4)
@@ -713,23 +703,16 @@ class TestTheCurrentThatIsKept:
         sent = [d["value"] for _, s, d in h.rig.calls if s == "set_value"]
         assert set(sent) == {kept}
 
-    async def test_a_charge_from_the_box_s_own_app(self, freezer):
-        h = _start(freezer, active=False)
-        await h.cycle(20)
-        assert h.rig.calls == []
-        assert "SEM did not start it" in h.c._strategy_per_charger["keba"]
-        assert not h.c._ev_devices["keba"]._session_active
-
-    async def test_a_peak_emergency_stops_that_one_too(self, freezer, monkeypatch):
-        h = _start(freezer, active=False)
-        await h.cycle(3)
-        from dataclasses import replace
-        orig = h.c._build_fleet_cycle_state
-        monkeypatch.setattr(h.c, "_build_fleet_cycle_state",
-                            lambda *a, **k: replace(orig(*a, **k),
-                                                    peak_state="emergency"))
-        await h.cycle(4)
-        assert "disable" in h.services()
+    async def test_a_charge_sem_did_not_start_is_not_held(self, freezer):
+        """Decided as before this change: the same commands as with no saved
+        session at all."""
+        sent = []
+        for saved in ({"keba": _saved(active=False)}, {}):
+            h = House(freezer, DAY, [_charger()], amps={"keba": 8}, saved=saved)
+            await h.cycle(12)
+            sent.append([(s, d) for _, s, d in h.rig.calls])
+        assert sent[0] == sent[1]
+        assert "disable" in [s for s, _ in sent[0]]
 
 
 class TestThePlansHoursSurvive:

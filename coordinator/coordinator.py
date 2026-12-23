@@ -4960,8 +4960,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         line and its amps would describe acts that never happen. Observer
         mode is not a yield (``_refresh_external_control``): it runs the
         charger's normal decision."""
-        from .restart_hold import hands_off, holding
-        if holding(self, cid, now_mono) or hands_off(self, cid, now_mono):
+        from .restart_hold import holding
+        if holding(self, cid, now_mono):
             return decision     # (#1538) left as it is: nothing to smooth
         if self._yields_charger(cid):
             # (#1479) Only a yield SEM knows of forgets the charger's start
@@ -6446,9 +6446,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # does not drive.
                             if _yielded:
                                 return decision
-                            from .restart_hold import hands_off, holding
-                            if (holding(self, cid, _now_mono_cycle)
-                                    or hands_off(self, cid, _now_mono_cycle)):
+                            from .restart_hold import holding
+                            if holding(self, cid, _now_mono_cycle):
                                 return decision     # (#1538) no switch: it stops the car
                             return await self._phase_switch_tick(
                                 cid, charger_cfg, decision, view.power,
@@ -6677,12 +6676,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         # (#1420) the guard asks THIS charger: one that
                         # draws nothing gets no stop
                         _ylds = self.external_yielding(f"charger:{cid}")
-                        from .restart_hold import hands_off as _hands_off
-                        if (_hands_off(self, cid, _now_mono_cycle)
-                                and not self._observer_mode):
-                            # (#1538) not SEM's charge, and SEM cannot decide
-                            # yet: nothing is sent, its draw is what counts
-                            _ylds = _yielded = True
                         _pg_reason = yield_override_reason(
                             self, decision, adapter=adapter, power=view.power,
                             yielded=_ylds)

@@ -1,5 +1,5 @@
-"""(#1538) After a start, a car that already charges is left as it is until SEM
-can decide.
+"""(#1538) After a start, a car SEM was already charging is left as it is until
+SEM can decide.
 
 What happened (production, 23.12): a car charged at 8 A by day in Sun +
 tariff. Home Assistant restarted. SEM's first cycle read the sun as 0 W, the
@@ -9,7 +9,7 @@ for minutes.
 
 The rule: while an input the charger's decision reads is missing, SEM's own
 session keeps its current (the keep-alive writes go on, so the box's failsafe
-never decides), and a charge SEM did not start gets no command at all.
+never decides). A charge SEM did not start is decided as without this wait.
 
 One clock: the wall time of the first cycle that looked, saved with the
 session, ``FORECAST_PLAN_WAIT_S`` long. A reload does not begin it again;
@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, cast
 
+from ..consts.ev_charge_modes import at_least_kwh, charger_target_type
 from . import reason_codes as RC
 from .charge_stability import LATCH_HOLD_S, SURPLUS_DAY_MODES
 from .charger_types import ChargerDecision, ChargerIntent, rewrite
@@ -35,15 +36,13 @@ _CHARGE = (ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX)
 #: A draw at or above this share of what SEM's last current buys is that
 #: current; below it the box fell back to a lower one.
 _SAME_DRAW = 0.75
-_TARGET_KEYS = ("ev_target_type", "ev_target_mode", "daily_ev_target",
-                "daily_ev_target_max", "ev_target_soc", "ev_target_soc_max")
+_TARGET_KEYS = ("daily_ev_target_max", "ev_target_soc", "ev_target_soc_max")
 
 
 @dataclass
 class _Hold:
     """One charger's wait."""
 
-    owned: bool                 # SEM ran this session before the start
     saved_a: int                # the last current SEM set, 0 = none
     asked: list[Any]            # the mode and the target it charges for
     since: float | None         # wall time the wait began, None = free
@@ -51,7 +50,6 @@ class _Hold:
     amps: int = 0               # 0: not seen drawing yet
     last_draw: float = 0.0
     held_at: float | None = None      # the cycle the current was kept last
-    silent_at: float | None = None    # the cycle SEM sent nothing last
 
 
 def _book(host: Any) -> dict[str, _Hold]:
@@ -88,7 +86,7 @@ def saved_fields(host: Any, cid: str) -> dict[str, Any]:
     out: dict[str, Any] = {"wait": {"since": rec.since, "asked": rec.asked}}
     if not rec.done:
         # the device knows nothing yet: a second restart still has to
-        out.update(session_active=rec.owned, current_setpoint=rec.saved_a)
+        out.update(session_active=True, current_setpoint=rec.saved_a)
     return out
 
 
@@ -96,12 +94,6 @@ def holding(host: Any, cid: str, now: float) -> bool:
     """Did the wait keep this charger's current THIS cycle?"""
     rec = _book(host).get(cid)
     return bool(rec is not None and rec.held_at == now)
-
-
-def hands_off(host: Any, cid: str, now: float) -> bool:
-    """Is this a charge SEM did not start, in the wait, THIS cycle?"""
-    rec = _book(host).get(cid)
-    return bool(rec is not None and rec.silent_at == now)
 
 
 def kept_going(host: Any) -> set[str]:
@@ -211,16 +203,20 @@ def step(host: Any, cid: str, decision: ChargerDecision, view: Any,
     from .ev_control import _plug_reading_known
     wall = time.time()
     house = getattr(host, "config", None) or {}
-    asked = [view.mode, *(charger_cfg.get(k, house.get(k)) for k in _TARGET_KEYS)]
+    asked = [view.mode, charger_target_type(house, charger_cfg),
+             at_least_kwh(house, charger_cfg),
+             *(charger_cfg.get(k, house.get(k)) for k in _TARGET_KEYS)]
     rec = _book(host).get(cid)
     if rec is None:
         row = _saved_row(host, cid)
         saved = row.get("wait")
-        known = isinstance(saved, dict) and "since" in saved
+        owned = row.get("session_active") is True
+        # no fields: an older SEM's row; not SEM's session: nothing to keep
+        known = owned and isinstance(saved, dict) and "since" in saved
         wait: dict[str, Any] = saved if isinstance(saved, dict) else {}
         since = wait.get("since")
         rec = _book(host)[cid] = _Hold(
-            owned=row.get("session_active") is True, saved_a=_saved_amps(row),
+            saved_a=_saved_amps(row),
             asked=(wait.get("asked") or []) if known else asked,
             since=wall if known and since is None else since, done=not known)
         if known and since is None:
@@ -272,7 +268,7 @@ def step(host: Any, cid: str, decision: ChargerDecision, view: Any,
     if view.power.car_absent:
         return decision         # nothing of it reads yet, and nothing is sent
     if not missing:
-        if rec.owned and rec.amps:
+        if rec.amps:
             # SEM's own session goes on: its stop delay applies again
             host._charge_stability.adopt(cid, rec.amps, now)
         return _end("sensors and plan are there")
@@ -281,26 +277,22 @@ def step(host: Any, cid: str, decision: ChargerDecision, view: Any,
     if draws:
         rec.last_draw = now
         if not rec.amps:
-            rec.amps = _amps_now(adapter, view, rec.saved_a if rec.owned else 0)
+            rec.amps = _amps_now(adapter, view, rec.saved_a)
             _LOGGER.info(
                 "restart: %s already charges at %d A — left as it is until %s "
                 "can be read", cid, rec.amps, missing)
-    amps = rec.amps or (_amps_now(adapter, view, rec.saved_a) if rec.owned else 0)
+    amps = rec.amps or _amps_now(adapter, view, rec.saved_a)
     kept = cast(ChargerDecision, rewrite(
         decision, intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=amps,
         budget_w=0.0, redirect_w=0.0, assist_w=0.0, bridgeable=True,
         capped_by_limit=False, peak_paused=False, safety_stop=False,
-        reason=(f"restart: {missing} not read yet — the car charges on"
-                + (f" at {amps}A" if rec.owned else ", SEM did not start it")
-                + f" — {decision.reason}"),
+        reason=(f"restart: {missing} not read yet — the car charges on at "
+                f"{amps}A — {decision.reason}"),
         reason_code=RC.CHARGER_INPUTS_MISSING, reason_params={}))
     # the peak limits judged the decision this replaces: ask them again
     kept = peak_limits(kept, view)
     if kept.intent not in _CHARGE:
         return kept             # the peak limit stops it, as always
-    if not rec.owned:
-        rec.silent_at = now
-        return kept
     rec.held_at = now
     if not getattr(host, "_observer_mode", False):
         # it runs already: no start sequence (some cars get a stop in it),

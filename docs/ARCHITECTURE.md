@@ -367,11 +367,11 @@ Two phase switches are at least 120 s apart, automatic ones 1800 s, after 300 s 
 
 **The keep-alive (#392, #1530).** A charger's own timeout ends a command that is not said again. So the same current is written again every `watchdog_refresh_interval_s`. One function decides when: `charger_reconciler.refresh_due`. A write sent as the keep-alive (`Action.refresh`) is never skipped by `_set_current`. A current load with no reconciler uses the same function.
 
-**After a start (#1538, `restart_hold.py`).** A car that already charges is left as it is until SEM can decide.
+**After a start (#1538, `restart_hold.py`).** A car SEM was already charging is left as it is until SEM can decide.
 
 - It waits for what the decision reads: by day the power sensors and the battery level, in Sun + tariff also the plan and the price; at night the plan.
 - The wait is `FORECAST_PLAN_WAIT_S` (600 s) on the wall clock. It is saved with the charger's session, so a second restart does not begin it again. It is free again once SEM, with everything read, decides to charge.
-- SEM's own session: its current is written on (the box's own reading, never above SEM's last). A charge SEM did not start: SEM sends nothing.
+- SEM's own session: its current is written on (the box's own reading, never above SEM's last). A charge SEM did not start is not held.
 - It ends at once on Off, a skip, another mode or target, full power, a reached target, no car, or a battery that feeds the car. A peak limit, the phase guard and a yield act as always.
 - A saved session without the wait's fields (an older SEM) is not held.
 
