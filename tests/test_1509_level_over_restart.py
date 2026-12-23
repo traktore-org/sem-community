@@ -14,6 +14,7 @@ clock is ``freezegun``'s.
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 
 import freezegun
@@ -117,6 +118,8 @@ class _World:
         self.sun, self.follow = 0, False
         self.dark = set()              # entities that do not answer
         self.disk = disk = {}
+        self.writes, self.full = [], False
+        world = self
 
         class _Store:
             def __init__(self, hass, version, key, *a, **k):
@@ -127,6 +130,10 @@ class _World:
                 return json.loads(raw) if raw else None
 
             async def async_save(self, data):
+                if self.key.endswith("_energy"):
+                    world.writes.append(time.monotonic())
+                    if world.full:
+                        raise OSError("disk full")
                 disk[self.key] = json.dumps(data, default=str)
 
             def async_delay_save(self, *a, **k):
@@ -196,6 +203,14 @@ class _World:
             meanwhile()
         self.gone(minutes / 2)
         self.states._seen.clear()      # HA starts: every state is new
+        self.boot()
+
+    def crash(self, minutes=2, meanwhile=None):
+        """No last save: the new start reads what is on the disk."""
+        if meanwhile:
+            meanwhile()
+        self.gone(minutes)
+        self.states._seen.clear()
         self.boot()
 
     async def reload(self, minutes=0):
@@ -490,6 +505,101 @@ async def test_unplugged_after_the_level_was_taken_up(world):
     w.boxes[A].replug()
     await w.tick()
     assert w.need() == PACK
+
+
+# ── a crash: only what is on the disk ───────────────────────────────
+
+def _saved(w, cid=A):
+    return _intel(w)[1]["ev_intelligence"]["chargers"][cid]["plugin_level"]
+
+
+async def test_an_unplug_seen_before_a_crash(world):
+    """No counter helps: nothing was charged. The dead level must not
+    come back when the next car is in."""
+    w = world(_charger(A, counters="none"))
+    await w.tick(6, seconds=10)
+    await w.tick(60)
+    w.boxes[A].car = "unavailable"
+    await w.tick(6)
+    assert _saved(w)["level"] == 58.0
+    w.boxes[A].plug = "off"
+    await w.tick(5, seconds=10)
+    assert _saved(w) is None
+    w.crash(meanwhile=w.boxes[A].replug)
+    await w.tick(3)
+    assert w.need() == PACK
+
+
+async def test_another_car_plugged_in_before_a_crash(world, monkeypatch):
+    w = world(_charger(A, counters="none"))
+    await w.tick(70)
+    monkeypatch.setattr(storage_mod, "ENERGY_SAVE_INTERVAL", 1e9)
+    w.boxes[A].plug, w.boxes[A].car = "off", "unavailable"
+    await w.tick(4)
+    w.boxes[A].replug()
+    w.boxes[A].car = "31"
+    await w.tick(2)
+    assert _saved(w)["level"] == 31.0
+    w.boxes[A].car = "unavailable"
+    w.crash()
+    await w.tick(2)
+    assert w.need() == _owed(31)
+
+
+async def test_a_refused_level_does_not_come_back_with_a_crash(world, monkeypatch):
+    w = world()
+    await w.tick(3)
+    w.boxes[A].car = "unavailable"
+    await w.restart()
+    w.dark = {f"binary_sensor.{A}_plug"}
+    await w.tick(2)                     # still waiting, and saved so
+    monkeypatch.setattr(storage_mod, "ENERGY_SAVE_INTERVAL", 1e9)
+    w.dark, w.boxes[A].plug = set(), "off"
+    await w.tick(3)
+    assert w.need() == PACK
+    assert _saved(w) is None
+
+
+async def test_one_write_per_event_and_none_per_cycle(world):
+    w = world()
+    await w.tick(70)
+    assert w.det().level_write_due is False
+    del w.writes[:]
+    w.boxes[A].plug = "off"
+    await w.tick(20, seconds=10)
+    assert w.det().level_write_due is False
+    # the event, and the regular save of these 200 s
+    assert 1 <= len(w.writes) <= 2
+
+
+async def test_a_flapping_plug_writes_at_most_once_a_minute(world, monkeypatch):
+    w = world()
+    await w.tick(20)
+    # the regular save is not this rule's
+    monkeypatch.setattr(storage_mod, "ENERGY_SAVE_INTERVAL", 1e9)
+    del w.writes[:]
+    for n in range(30):                     # 20 minutes; each state is held
+        w.boxes[A].plug = "off" if n % 2 == 0 else "on"
+        await w.tick(4, seconds=10)
+    assert 10 <= len(w.writes) <= 21
+    gaps = [b - a for a, b in zip(w.writes, w.writes[1:], strict=False)]
+    assert min(gaps) >= 60
+
+
+async def test_a_disk_that_refuses_is_asked_every_five_minutes(world, monkeypatch):
+    w = world()
+    await w.tick(20)
+    monkeypatch.setattr(storage_mod, "ENERGY_SAVE_INTERVAL", 1e9)
+    del w.writes[:]
+    w.full = True
+    w.boxes[A].plug, w.boxes[A].car = "off", "unavailable"
+    await w.tick(90, seconds=10)
+    assert 2 <= len(w.writes) <= 3
+    assert w.need() == PACK, "the cycle goes on"
+    w.full = False
+    await w.tick(31, seconds=10)
+    assert _saved(w) is None
+    assert w.det().level_write_due is False
 
 
 # ── a reload ────────────────────────────────────────────────────────

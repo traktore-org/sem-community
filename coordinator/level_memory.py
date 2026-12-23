@@ -21,6 +21,14 @@ session in between), more was counted than the box can deliver, or the car,
 or a sensor these come from, was exchanged in the settings. Any doubt: no
 remembered level, as before.
 
+Accepted: a car swapped or driven within those 15 minutes, while Home
+Assistant is down and nothing was charging, looks like the same plug-in. The
+next reading corrects it.
+
+The record on disk must not outlive its plug-in either: a crash would bring
+it back. So an unplug, a plug-in and a record that was refused are written at
+once (``SEMCoordinator._write_level_events``), not with the next regular save.
+
 Pure: no Home Assistant. Only measured quantities; the virtual estimate is
 no input (#440/#446).
 """

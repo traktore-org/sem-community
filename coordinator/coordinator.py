@@ -1492,6 +1492,8 @@ def _plan_heat_cost(controller: Any, demands: list[Demand], allocations: tuple[A
 #: (#1375) seconds between two tries of the immediate store save that
 #: moves an old battery flip (a disk that refuses is not asked every cycle)
 _FLIP_STORE_RETRY_S = 300.0
+#: (#1509) the shortest time between two writes for a plug-in or an unplug
+LEVEL_WRITE_GAP_S = 60.0
 
 
 def comfort_deadline(ask: dict[str, Any], night_end: datetime) -> Any:
@@ -7224,6 +7226,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             self._storage.set_legionella_run_hours(float(_run_h))
                     except (AttributeError, TypeError, ValueError):
                         pass
+                await self._write_level_events()             # (#1509)
                 # (#1252) a real write, at most every 5 min: the delayed
                 # one re-arms each cycle and only lands at a clean stop.
                 await self._storage.async_save_energy_throttled()
@@ -12598,6 +12601,31 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 and getattr(det, "anchor_kind", None) == "sensor"):
             return cast("float | None", det.get_virtual_soc(None))
         return None
+
+    async def _write_level_events(self) -> None:
+        """(#1509) A plug-in began or ended, or a saved level was refused:
+        write the energy store now, once for all chargers. Up to five minutes
+        may pass until the regular save, and a crash in them brought the old
+        plug-in's level back.
+
+        Events within a minute of the last write share the next one (a
+        flapping plug). A disk that refuses is asked again at most every
+        five minutes, as in ``_save_cleared_battery_flip``; until then the
+        regular save goes on as before."""
+        due = [d for d in (getattr(self, "_ev_taper_detectors", None) or {}).values()
+               if getattr(d, "level_write_due", False) is True]
+        storage = self._storage
+        if not due or storage is None:
+            return
+        now = time.monotonic()
+        if now < vars(self).get("_level_write_not_before", float("-inf")):
+            return
+        written = await storage.async_save_energy_now() is True
+        self._level_write_not_before = now + (
+            LEVEL_WRITE_GAP_S if written else _FLIP_STORE_RETRY_S)
+        if written:
+            for det in due:
+                det.level_write_due = False
 
     def _note_plug_facts(self, power: PowerReadings) -> None:
         """(#1509) Give each charger's detector what ITS OWN sensors say about

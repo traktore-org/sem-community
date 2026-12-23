@@ -257,6 +257,10 @@ class EVTaperDetector:
         self._level_remembered: bool = False
         # (#1509) this cycle's facts on the plug-in, saved with the level
         self._plug_facts: Optional[PlugFacts] = None
+        # (#1509) The plug's last real answer, and whether the store on disk
+        # tells of a plug-in that is over (``level_write_due``).
+        self._plug_answer: Optional[bool] = None
+        self.level_write_due: bool = False
         # #708 — session latch: the estimate (not the sensor) ended a charge.
         # Read by the notification layer; cleared on resume or disconnect.
         # (#939) It holds WHICH bound ("min"/"max") the estimate stopped at,
@@ -795,17 +799,23 @@ class EVTaperDetector:
         this charger's own sensors say about the plug-in. Kept for the next
         save, and the answer to whether a saved level is this plug-in's."""
         self._plug_facts = facts
+        if facts.connected is not None:
+            if self._plug_answer not in (None, facts.connected):
+                self.level_write_due = True       # an unplug or a plug-in
+            self._plug_answer = facts.connected
         saved = self._saved_level
         if saved is None:
             return
         if level_now is not None and level_now != saved.level:
             self._saved_level = None          # a new reading wins at once
+            self.level_write_due = True
             return
         verdict = judge(saved, facts, now, self._max_kw())
         if verdict.same is None:
             return
         self._saved_level = None
         if not verdict.same:
+            self.level_write_due = True           # it must not come back
             _LOGGER.info("The car's level from before the restart is not used: %s",
                          verdict.why)
             return
