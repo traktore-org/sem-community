@@ -41,7 +41,10 @@ values out. No clock, no I/O, no Home Assistant.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any, Dict, List, Optional
+
+from .measured_capacity import MIN_SAMPLES, capacity_progress
 
 # A sampling hole longer than this is a gap: nothing is integrated
 # across it and the night is refused. Mirrors demand_outcome's guard.
@@ -61,6 +64,18 @@ CLIP_EXPORT_W = 50.0
 RESERVE_EPS = 1.0
 
 DEFAULT_MAX_NIGHTS = 60
+
+#: (#1540) How old a night may be and still count for the battery's size once
+#: it is past ``DEFAULT_MAX_NIGHTS``: long enough for one winter, in which no
+#: night may use enough of the battery to measure it.
+MAX_CAPACITY_NIGHT_AGE_DAYS = 180
+
+
+def _day(record: Dict[str, Any]) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(record.get("date")))
+    except ValueError:
+        return None
 
 # (#800) Fastest discharge a bridge will believe, as a fraction of the pack per
 # hour. A 1C pack empties in an hour; anything faster across a hole is a sensor
@@ -125,6 +140,8 @@ class BatteryNightTracker:
         self.capacity_kwh = (None if capacity_kwh is None
                              else float(capacity_kwh))
         self._sealed: List[Dict[str, Any]] = []
+        #: (#1540) nights past ``max_nights`` that measured the battery's size
+        self._capacity_nights: List[Dict[str, Any]] = []
         self._reset()
 
     def _reset(self) -> None:
@@ -272,7 +289,7 @@ class BatteryNightTracker:
         # ── day phase ──
         if in_night:
             self._sealed.append(self._record())
-            del self._sealed[:-self.max_nights]
+            self._prune()
             self._reset()
             return
         if dt > 0:
@@ -434,6 +451,32 @@ class BatteryNightTracker:
     def sealed(self) -> List[Dict[str, Any]]:
         return list(self._sealed)
 
+    def _prune(self) -> None:
+        """Keep ``max_nights`` records. (#1540) The newest ones that measured
+        the battery's size are set aside for ``capacity_records``."""
+        aged = self._sealed[:-self.max_nights]
+        self._sealed = self._sealed[-self.max_nights:]
+        if aged:
+            self._capacity_nights = (
+                self._capacity_nights
+                + [r for r in aged if capacity_progress([r])])[-MIN_SAMPLES:]
+
+    def capacity_records(self) -> List[Dict[str, Any]]:
+        """(#1540) The records the battery's size is measured from: the kept
+        nights, and older ones only while those are too few. In winter hardly
+        a night uses enough of the battery, and SEM forgot what it had
+        measured. No other reader gets the older nights."""
+        missing = MIN_SAMPLES - capacity_progress(self._sealed)
+        if missing <= 0:
+            return self.sealed()
+        have = {r.get("date") for r in self._sealed}
+        newest = max((d for r in self._sealed if (d := _day(r))), default=None)
+        old = [r for r in self._capacity_nights
+               if r.get("date") not in have and newest is not None
+               and (day := _day(r)) is not None
+               and (newest - day).days <= MAX_CAPACITY_NIGHT_AGE_DAYS]
+        return old[-missing:] + self.sealed()
+
     def replace_sealed(self, records: Any) -> None:
         """(#815) Swap the sealed history wholesale — the backfill's write.
 
@@ -443,7 +486,7 @@ class BatteryNightTracker:
         measurement in progress.
         """
         self._sealed = [r for r in (records or []) if isinstance(r, dict)]
-        del self._sealed[:-self.max_nights]
+        self._prune()
 
     # ── persistence (restart mid-night must not halve the record) ──
 
@@ -477,6 +520,7 @@ class BatteryNightTracker:
             "bridged_s": self._bridged_s,
             "bridge_failed": self._bridge_failed,
             "sealed": list(self._sealed),
+            "capacity_nights": list(self._capacity_nights),
         }
 
     def from_dict(self, d: Optional[Dict[str, Any]]) -> None:
@@ -529,7 +573,11 @@ class BatteryNightTracker:
         if self._phase == "day" and self._night_gap_s is None:
             self._night_gap_s = self._gap_s
             self._night_held_s = self._held_s
+        older = d.get("capacity_nights")
+        if isinstance(older, list):
+            self._capacity_nights = [
+                r for r in older if isinstance(r, dict)][-MIN_SAMPLES:]
         sealed = d.get("sealed")
         if isinstance(sealed, list):
             self._sealed = [r for r in sealed if isinstance(r, dict)]
-            del self._sealed[:-self.max_nights]
+            self._prune()
