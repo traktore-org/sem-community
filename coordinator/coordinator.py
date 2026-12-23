@@ -8028,12 +8028,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # the natural ETA for an active session. Falls
                             # back to Min if Max isn't set so something is
                             # still surfaced.
-                            _ev_target = (
-                                _pcfg.get("daily_ev_target_max")
-                                or _pcfg.get("daily_ev_target")
-                                or self.config.get("daily_ev_target_max")
-                                or self.config.get("daily_ev_target", 10)
+                            # (#1539) A charger's own "At least" of 0 is a
+                            # value: it no longer reads as the default.
+                            from ..consts.ev_charge_modes import (
+                                at_least_is_set,
+                                at_least_kwh,
                             )
+                            _ev_target = _pcfg.get("daily_ev_target_max") or (
+                                None if at_least_is_set(_pcfg)
+                                else self.config.get("daily_ev_target_max"))
+                            if not _ev_target:
+                                _ev_target = at_least_kwh(self.config, _pcfg)
                             _ev_daily = (
                                 self._charger_daily_kwh(_cid, energy)
                                 if _cid else (getattr(energy, "daily_ev", 0.0) or 0.0)
@@ -14336,6 +14341,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         temp_factor = EVTaperDetector.temperature_correction_factor(
             self._read_outdoor_temperature()
         )
+        from ..consts.ev_charge_modes import at_least_kwh
         for cid, det in targets:
             if cid is not None:
                 _LOGGER.debug("Day rollover: decaying virtual SOC for %s", cid)
@@ -14345,7 +14351,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     now_time, cid)
             )
             # (#1127) each car falls back to its own daily target
-            fallback = det.car_setting("daily_ev_target", 10)
+            # (#1539: from the one reader of "At least")
+            # An entry without an id is known by its place (#1127).
+            own = next((c for i, c in enumerate(configured) if isinstance(c, dict)
+                        and cid in (None, c.get("id") or f"ev_charger_{i}")), None)
+            fallback = at_least_kwh(getattr(self, "config", None), own)
             det.apply_daily_decay(predicted, fallback, temp_factor)
 
     def _read_outdoor_temperature(self) -> float:

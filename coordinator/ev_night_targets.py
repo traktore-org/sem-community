@@ -17,7 +17,11 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, TYPE_CHECKING
 
-from ..consts.ev_charge_modes import at_least_kwh, charger_target_type
+from ..consts.ev_charge_modes import (
+    at_least_is_set,
+    at_least_kwh,
+    charger_target_type,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -190,7 +194,7 @@ def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
             )
         else:
             target = at_least_kwh(coord.config, cfg)
-            if cfg.get("daily_ev_target") is None:
+            if not at_least_is_set(cfg):
                 if cid not in coord._night_global_fallback_logged:
                     _LOGGER.info(
                         "Charger %s has no per-charger night target; "

@@ -338,6 +338,12 @@ def charger_target_type(full_config: Mapping[str, Any] | None,
                 or (full_config or {}).get("ev_target_type") or "kwh")
 
 
+def at_least_is_set(charger_cfg: Any) -> bool:
+    """(#1539) Did this charger get an "At least" in kWh of its own? 0 is one."""
+    return (isinstance(charger_cfg, dict)
+            and charger_cfg.get("daily_ev_target") is not None)
+
+
 def at_least_kwh(full_config: Mapping[str, Any] | None, charger_cfg: Any) -> float:
     """(#1539) A charger's "At least" in kWh: the ONE answer.
 

@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import ast
 import asyncio
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import freezegun
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.solar_energy_management.consts.ev_charge_modes import (
     at_least_kwh,
@@ -26,6 +29,12 @@ from custom_components.solar_energy_management.coordinator import actuate as act
 from custom_components.solar_energy_management.coordinator.ev_night_targets import (
     build_night_target_map,
     night_need_term,
+)
+from custom_components.solar_energy_management.tariff.tariff_provider import (
+    PriceLevel,
+    PricePoint,
+    TariffData,
+    TariffProvider,
 )
 
 from .cycle_rig import CycleRig
@@ -42,6 +51,7 @@ def _box(n, at_least=UNSET, mode=SUN, **more):
          "ev_current_control_entity": f"number.{cid}_current",
          "ev_connected_sensor": f"binary_sensor.{cid}_connected",
          "ev_power_sensor": f"sensor.{cid}_power",
+         "ev_charging_power_sensor": f"sensor.{cid}_power",
          "charge_mode": mode}
     if at_least is not UNSET:
         c["daily_ev_target"] = at_least
@@ -49,7 +59,7 @@ def _box(n, at_least=UNSET, mode=SUN, **more):
     return c
 
 
-def _rig(*boxes, away=(), house=10):
+def _rig(*boxes, away=(), house=10, night=True, **more):
     states = {"sensor.solar": 0, "sensor.batt": 0, "sensor.soc": 50,
               "sensor.grid": -500}
     for c in boxes:
@@ -64,8 +74,11 @@ def _rig(*boxes, away=(), house=10):
               "battery_capacity_kwh": 15.0, "battery_reserve_soc": 20}
     if house is not None:
         config["daily_ev_target"] = house
+    config.update(more)
+    config = {k: v for k, v in config.items() if v is not None}
     rig = CycleRig(config=config, chargers=boxes, states=states)
-    rig.coord.time_manager.is_night_mode = lambda: True
+    if night is not None:      # None: the real night clock
+        rig.coord.time_manager.is_night_mode = lambda: night
     rig.coord._sensor_reader._last_valid_soc = 50.0
     return rig
 
@@ -210,20 +223,34 @@ def test_the_signature_sees_the_unset_charger():
     assert not [t for t in sig if t[:2] == ("ev_need", "c2")]
 
 
+def _names_the_setting(tree):
+    """Every place code names ``daily_ev_target``, whatever the shape: a
+    ``get``, an ``or`` chain, a subscript, ``car_setting(...)``, a key tuple.
+    A docstring is one long string, so it does not count."""
+    return [n.lineno for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and n.value == "daily_ev_target"]
+
+
 def test_only_one_place_reads_the_setting():
-    """No decision code reads ``daily_ev_target`` past ``at_least_kwh``:
-    the lookups left are the "Up to" estimate, a log line and the car's
-    own daily use."""
+    """Decision code asks ``at_least_kwh`` and never names the key. Left:
+    the two readers in ``ev_charge_modes`` with its key, the range of the
+    slider, and the name handed to ``_resolve_target``, which asks too."""
     left = {}
-    for path in sorted((ROOT / "coordinator").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "get" and node.args
-                    and isinstance(node.args[0], ast.Constant)
-                    and node.args[0].value == "daily_ev_target"):
-                left[path.name] = left.get(path.name, 0) + 1
-    assert left == {"coordinator.py": 2, "ev_night_targets.py": 1,
-                    "refill_estimate.py": 1}
+    for folder in ("coordinator", "consts", "devices", "features", "analytics",
+                   "tariff", "utils"):
+        for path in sorted((ROOT / folder).rglob("*.py")):
+            if found := _names_the_setting(ast.parse(path.read_text())):
+                left[path.name] = len(found)
+    assert left == {"coordinator.py": 2, "ev_charge_modes.py": 3, "bounds.py": 1}
+
+
+@pytest.mark.parametrize("code", [
+    'x = cfg.get("daily_ev_target") or conf.get("daily_ev_target_max")',
+    'x = det.car_setting("daily_ev_target", 10)',
+    'x = conf["daily_ev_target"]',
+    'for k in ("daily_ev_target", "b"):\n    x = conf[k]'])
+def test_the_check_sees_every_shape(code):
+    assert _names_the_setting(ast.parse(code))
 
 
 @pytest.mark.parametrize("mode, own, booked", [
@@ -274,3 +301,162 @@ def test_by_day_the_screen_shows_tonights_charge():
     unset = _rows(UNSET)
     assert unset and unset == _rows(10)
     assert _rows(0) != unset
+
+
+# ── the plan steers: whole nights through the real cycle ──────────────
+
+
+class _Prices(TariffProvider):
+    """Hourly prices: cheap from 01:00 to 05:00 and at noon."""
+
+    is_flat_import = False
+
+    def __init__(self, cheap=(1, 2, 3, 4, 12)):
+        self.cheap = cheap
+
+    def get_price_at(self, when):
+        return 0.10 if dt_util.as_local(when).hour in self.cheap else 0.30
+
+    def get_price_level_at(self, when):
+        return (PriceLevel.CHEAP if self.get_price_at(when) < 0.2
+                else PriceLevel.EXPENSIVE)
+
+    get_rate_level_at = get_price_level_at
+
+    def get_price_level(self):
+        return self.get_price_level_at(dt_util.now())
+
+    def get_current_import_rate(self):
+        return self.get_price_at(dt_util.now())
+
+    def get_current_export_rate(self):
+        return 0.05
+
+    def get_tariff_data(self):
+        start = dt_util.now().replace(minute=0, second=0, microsecond=0)
+        points = [PricePoint(timestamp=t, price=self.get_price_at(t),
+                             level=self.get_price_level_at(t))
+                  for t in (start + timedelta(hours=h) for h in range(36))]
+        return TariffData(current_import_rate=self.get_current_import_rate(),
+                          current_export_rate=0.05,
+                          price_level=self.get_price_level(),
+                          upcoming_prices=points)
+
+
+def _run_hours(*boxes, start, hours, plan_on=True, car_a=16, prices=None,
+               solar=0, step_s=60):
+    """Minute by minute: each car draws what its charger allows (at most
+    ``car_a``) and the meter counts it. Returns ``{cid: {hour: kWh}}``."""
+    tz = dt_util.DEFAULT_TIME_ZONE
+    got = {c["id"]: {} for c in boxes}
+    states_seen = {c["id"]: set() for c in boxes}
+    with freezegun.freeze_time(datetime(2026, 6, 15, start, tzinfo=tz)) as clock:
+        rig = _rig(*boxes, night=None, target_peak_limit=11.0,
+                   update_interval=step_s,     # what a car's counter counts by
+                   battery_power_sensor=None, battery_soc_sensor=None,
+                   battery_capacity_kwh=None, battery_reserve_soc=None)
+        coord, st = rig.coord, rig.hass.states
+        coord._tariff_provider = prices or _Prices()
+        coord._energy_plan_actuation = plan_on
+        coord._boot_monotonic = -1e6      # no wait for a forecast (#1503)
+        coord._runtimes_restored = True   # no saved runtimes to wait for
+
+        async def _go():
+            seen = 0
+            for _ in range(int(hours * 3600 / step_s)):
+                total = 0
+                for c in boxes:
+                    amps = min(float(st.get(f"number.{c['id']}_current").state), car_a)
+                    w = amps * 690 if amps >= 6 else 0
+                    st.set(f"sensor.{c['id']}_power", w)
+                    total += w
+                    hour = dt_util.now().hour
+                    got[c["id"]][hour] = got[c["id"]].get(hour, 0) + w * step_s / 3.6e6
+                st.set("sensor.solar", solar)
+                st.set("sensor.grid", solar - 500 - total)
+                res = await rig.tick()
+                for c in boxes:
+                    states_seen[c["id"]].add(str(res.get(f"charger_{c['id']}_charging_state")))
+                for _d, service, data in rig.calls[seen:]:
+                    if service == "set_value":
+                        st.set(data["entity_id"], data["value"])
+                seen = len(rig.calls)
+                clock.tick(step_s)
+
+        asyncio.run(_go())
+    return ({cid: {h: round(k, 2) for h, k in by.items() if k > 0}
+             for cid, by in got.items()}, states_seen, rig)
+
+
+DEAR = {23, 0, 5, 6}
+
+
+@pytest.mark.parametrize("mode", [SUN, "solar_plus_cheap"])
+def test_the_plan_holds_an_unset_charger_to_the_cheap_hours(mode):
+    """One charger, never set, the plan steers: booked for the cheap hours,
+    it waits for them and has its 10 kWh well before 07:00."""
+    got, seen, _r = _run_hours(_box(1, mode=mode), start=23, hours=7)
+    assert not DEAR & set(got["c1"]), got
+    assert 10.0 <= sum(got["c1"].values()) < 11.5
+    assert "tariff_waiting_for_cheap" in seen["c1"]
+
+
+def test_a_car_that_draws_less_still_gets_its_amount():
+    got, _s, _r = _run_hours(_box(1), start=23, hours=7, car_a=6)
+    assert not DEAR & set(got["c1"]), got
+    assert 10.0 <= sum(got["c1"].values()) < 11.0
+
+
+def test_without_the_plan_steering_it_charges_from_the_start_of_the_night():
+    got, _s, _r = _run_hours(_box(1), start=23, hours=3, plan_on=False)
+    assert got["c1"].get(23, 0) > 4
+    assert 10.0 <= sum(got["c1"].values()) < 11.5
+
+
+def test_a_second_unset_charger_waits_too_and_gets_its_own_ten():
+    got, seen, _r = _run_hours(_box(1, 20), _box(2), start=23, hours=7)
+    assert not {23, 0} & (set(got["c1"]) | set(got["c2"])), got
+    assert 20.0 <= sum(got["c1"].values()) < 21.5
+    assert 10.0 <= sum(got["c2"].values()) < 11.5
+    assert "tariff_waiting_for_cheap" in seen["c2"]
+
+
+@pytest.mark.parametrize("first", [0, 20])
+def test_a_cheap_hour_by_day_tops_up_sun_and_tariff_only(first):
+    """Noon is cheap. In Sun + tariff the unset charger buys then, whatever
+    the first charger is set to; in Sun nothing is bought by day."""
+    got, _s, _r = _run_hours(
+        _box(1, first, "off"), _box(2, mode="solar_plus_cheap"),
+        _box(3, mode=SUN), start=11, hours=2)
+    assert got["c1"] == {} and got["c3"] == {}
+    assert set(got["c2"]) == {12} and got["c2"][12] > 3
+
+
+@pytest.mark.parametrize("own, rows", [(0, 0), (UNSET, 1), (12, 1)])
+def test_the_time_a_target_is_reached_counts_to_the_real_target(own, rows):
+    """Sun charges the car, no "Up to" is set. An own 0 used to read as the
+    default here, and the plan strip showed a time for 10 kWh."""
+    _g, _s, rig = _run_hours(_box(1, own), start=11, hours=0.25, solar=9000)
+    result = rig.results[-1]
+    assert result["charger_c1_power"] > 4000
+    reached = [r for r in result["charger_c1_today_plan"]
+               if "target_reached" in str(r)]
+    assert len(reached) == rows, reached
+
+
+def test_a_car_away_drops_by_its_own_amount():
+    """The day's estimate for a car that was away falls back on its "At
+    least"; an entry with no id is known by its place."""
+    rig = _rig(_box(1, 0), _box(2, 7), _box(3))
+    coord, dropped = rig.coord, {}
+    coord.config["ev_chargers"][1].pop("id")
+
+    def _car(cid):
+        return MagicMock(last_full_timestamp="x", apply_daily_decay=(
+            lambda predicted, fallback, factor: dropped.update({cid: fallback})))
+
+    ids = ("c1", "ev_charger_1", "c3")
+    coord._ev_taper_detectors = {cid: _car(cid) for cid in ids}
+    coord._last_ev_connected_per_charger = {}
+    coord._apply_daily_taper_decay(dt_util.now(), MagicMock(ev_connected=False))
+    assert dropped == {"c1": 0.0, "ev_charger_1": 7.0, "c3": 10.0}

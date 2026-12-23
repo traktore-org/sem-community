@@ -15,9 +15,34 @@ records what the cycle read, decided and sent:
 before #1530 are in ``fixtures/1530_charger_cycle_table.txt``
 (``tests/test_1530_one_deciding_path.py`` compares).
 
-(#1539) The table was written again: 1,424 of the 5,928 rows moved, each with
-a charger whose "At least" was never set. Every row with all of them set gives
-the digest it gave before.
+(#1539) The table was written again. 1,424 of the 5,928 rows moved; each has
+a charger whose "At least" was never set, and no row with every "At least" set
+moved. Every moved row is in one class (first match counts):
+
+* 128, night, two chargers: the unset charger in Sun was left out while the
+  other one opened the night. It now charges. The reported fault.
+* 120, night, two chargers: the first is set to 0. The unset second one (60
+  in Sun, 60 in the other modes) had that 0 copied and stood idle; it now
+  charges to the 10 its card shows.
+* 44, night, one unset charger in Sun: the night is open for it, so it has a
+  night target, a plan and the "charging" state (it read "disabled" while it
+  charged). In 38 the calls are the same, in 6 (the mode is changed to Sun in
+  the night) it keeps the plan's current and does not drop to the lowest.
+* 56, night, decision without a call: the unset charger in Sun has a plan, so
+  "deadline floor 10 A" stands for "top-up at 6 A". The start steps are the
+  same in the three cycles a row has.
+* 2, day, cheap hour, first charger at 0: an unset second one in Sun + tariff
+  now tops up from the grid; it had the first one's 0. No call: the start
+  delay is longer than a row.
+* 92, night: only a state or a reason code on the screen, as the night is
+  open now.
+* 982 (574 day, 408 night): the unset second charger's target reads 10, not
+  the first one's 20 or 0. Same decision, only the kWh in it. 198 of them
+  have the second charger in Off.
+
+A charger in Off: no command and no change of what is asked of it in any row.
+With the night open its release comes from the night pass (#740), with that
+pass's reason text.
 
 Only the night clock, the price level and the night plan are set. The
 clock stands still: every row starts at the same noon and each cycle is
