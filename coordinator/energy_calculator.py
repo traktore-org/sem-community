@@ -11,7 +11,7 @@ import uuid
 from collections import deque
 from types import SimpleNamespace
 from datetime import datetime, date, timedelta
-from typing import Dict, Any, List, Optional, Set, Tuple, TYPE_CHECKING
+from typing import Dict, Any, List, Optional, Set, Tuple, TYPE_CHECKING, cast
 from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
@@ -2966,7 +2966,7 @@ class EnergyCalculator:
                 before = _home
             elif category in ed:
                 def before(m: int, row: Any = ed[category]) -> float:
-                    return row.get(m, 0.0)
+                    return cast(float, row.get(m, 0.0))
             else:
                 continue
             own = sem.get(category) or {}
@@ -3322,7 +3322,7 @@ class EnergyCalculator:
         result = None
         try:
             from homeassistant.components.recorder import get_instance
-            job = get_instance(hass).async_add_executor_job(
+            job: Any = get_instance(hass).async_add_executor_job(
                 statistics_during_period,
                 hass, start, None, entity_ids, period, RECORDER_UNITS, types,
             )
@@ -5049,10 +5049,10 @@ class EnergyCalculator:
         """
         if category in ("battery_charge", "battery_discharge"):
             # 3 full cycles/day is generous limit
-            return self.config.get("battery_capacity_kwh", 15) * 3
+            return cast(float, self.config.get("battery_capacity_kwh", 15) * 3)
         if category == "solar":
             # 16 peak sun hours is extreme max
-            return self.config.get("system_size_kwp", 10) * 16
+            return cast(float, self.config.get("system_size_kwp", 10) * 16)
         return MAX_PLAUSIBLE_DAILY_KWH
 
     def _max_daily_ev_kwh(self) -> float:
@@ -6983,7 +6983,7 @@ class EnergyCalculator:
     def _get_avg_import_rate(self) -> float:
         """7-day average import rate, falling back to current rate."""
         if not self._rate_history:
-            return self._import_rate
+            return cast(float, self._import_rate)
         recent = list(self._rate_history)[-7:]
         total = sum(r["import_rate"] for r in recent)
         return total / len(recent)
@@ -6991,7 +6991,7 @@ class EnergyCalculator:
     def _get_avg_export_rate(self) -> float:
         """7-day average export rate, falling back to current rate."""
         if not self._rate_history:
-            return self._export_rate
+            return cast(float, self._export_rate)
         recent = list(self._rate_history)[-7:]
         total = sum(r["export_rate"] for r in recent)
         return total / len(recent)
@@ -7327,7 +7327,7 @@ class EnergyCalculator:
         }
 
     @staticmethod
-    def _migrate_ev_keys(accumulators: Dict[str, float]) -> Dict[str, float]:
+    def _migrate_ev_keys(accumulators: Any) -> Dict[str, float]:
         """Rename stored ``ev_daily_sun_*`` accumulator keys to ``ev_*`` (#666).
 
         Runs on every restore rather than behind a version flag: it is a pure

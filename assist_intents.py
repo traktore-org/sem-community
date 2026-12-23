@@ -44,7 +44,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Any, TYPE_CHECKING
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -92,7 +92,7 @@ def _coordinator_for(hass: HomeAssistant) -> Optional[SEMCoordinator]:
     for entry in hass.config_entries.async_entries(DOMAIN):
         coordinator = getattr(entry, "runtime_data", None)
         if coordinator is not None:
-            return coordinator
+            return cast("Optional[SEMCoordinator]", coordinator)
     return None
 
 
@@ -119,7 +119,7 @@ def _first_charger_id(coordinator: SEMCoordinator, name: Optional[str],
         hits = [c for c in chargers
                if needle in str(c.get("name") or c.get("id") or "").lower()]
         return hits[0].get("id") if len(hits) == 1 else None
-    return chargers[0].get("id")
+    return cast("Optional[str]", chargers[0].get("id"))
 
 
 def _entry_for(hass: HomeAssistant, coordinator: SEMCoordinator) -> ConfigEntry | None:
@@ -139,7 +139,7 @@ def _minutes_until_departure(coordinator: SEMCoordinator, charger_id: str) -> in
     try:
         from homeassistant.util import dt as dt_util
         from .coordinator.departure import departure_for
-        charger_cfg = next(
+        charger_cfg: dict[str, Any] = next(
             (c for c in (coordinator.config.get("ev_chargers") or [])
              if str(c.get("id")) == charger_id), {})
         now = dt_util.now()

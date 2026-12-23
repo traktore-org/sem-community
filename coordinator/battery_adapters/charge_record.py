@@ -50,7 +50,7 @@ from __future__ import annotations
 import asyncio
 import time
 import logging
-from typing import Any
+from typing import Any, cast
 
 from ...utils.log_gate import log_on_change
 
@@ -195,7 +195,7 @@ class ForcedChargeRecord:
                 row = self._wrote[entity_id] = [day, 0]
             row[1] += 1
             await self._save()
-            return row[1]
+            return cast(int, row[1])
 
     async def writes_on(self, entity_id: str, day: str) -> int:
         """(#1362) Writes SEM made to this select on ``day``."""

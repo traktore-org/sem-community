@@ -19,7 +19,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
 from collections.abc import Callable, Coroutine
 
 from ..consts.devices import DEFAULT_LOAD_PHASE, names_a_reboot
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from ..coordinator.comfort_drift import DriftEstimate
     from homeassistant.helpers.entity_registry import EntityRegistry
     from homeassistant.core import State
+    from ..coordinator.energy_rate_deriver import EnergyRateDeriver
 
 # #392: KEBA's failsafe watchdog (and similar device-side timers on other
 # chargers) requires periodic *writes* to refresh — reads alone don't
@@ -297,7 +298,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     @property
     def stored_control_mode(self) -> DeviceControlMode:
         """The mode the user chose, whatever a schedule says now."""
-        return self.__dict__.get("_control_mode", DeviceControlMode.PEAK_ONLY)
+        return cast("DeviceControlMode", self.__dict__.get("_control_mode", DeviceControlMode.PEAK_ONLY))
 
     def scheduled_control_mode(self) -> Optional[DeviceControlMode]:
         """(#1020) The schedule's mode while its helper is ON, else None.
@@ -340,7 +341,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # TOTAL_INCREASING energy counter; live power is derived from it. A
         # power sensor always wins; the deriver is the fallback. Lazily created.
         self.energy_entity_id = energy_entity_id
-        self._energy_deriver = None
+        self._energy_deriver: EnergyRateDeriver | None = None
         self._status = DeviceStatus()
         self._enabled = True
         self._managed_externally = False
@@ -571,9 +572,9 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         KEBA's failsafe needs a faster refresh than the generic default.
         (A per-device override was read here that no config ever set; a
         ruflo review, 03.12.2026, removed it.)"""
-        return _BRAND_WATCHDOG_REFRESH_S.get(
+        return cast(float, _BRAND_WATCHDOG_REFRESH_S.get(
             self._brand_key(), DEFAULT_WRITE_HEARTBEAT_INTERVAL_S,
-        )
+        ))
 
     @property
     def is_enabled(self) -> bool:
@@ -949,7 +950,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
                 self._energy_deriver = EnergyRateDeriver()
             rated = getattr(self, "rated_power", None)
             cap = rated * 2 if rated else None
-            return self._energy_deriver.update(energy, time.monotonic(), max_power_w=cap)
+            return cast("Optional[float]", self._energy_deriver.update(energy, time.monotonic(), max_power_w=cap))
         return None
 
     def calibrate_rated_power(self, now: Optional[float] = None) -> None:
@@ -1842,8 +1843,8 @@ class ComfortBandMixin:
     def _ensure_comfort_buffers(self) -> None:
         if getattr(self, "_comfort_on_samples", None) is None:
             from collections import deque
-            self._comfort_on_samples = deque(maxlen=720)
-            self._comfort_off_samples = deque(maxlen=720)
+            self._comfort_on_samples: deque[Any] = deque(maxlen=720)
+            self._comfort_off_samples: deque[Any] = deque(maxlen=720)
 
     def record_comfort_sample(self, now: datetime) -> None:
         """Feed the drift learners from the reading SEM already takes.
@@ -1877,7 +1878,7 @@ class ComfortBandMixin:
         self._drift_seen_hour = hour
         rows = list(getattr(self, "_drift_rows", None) or [])
         last = rows[-1][0] if rows else hour - ds.KEEP_HOURS
-        by_hour = {}
+        by_hour: dict[str, Any] = {}
         for key, buf in (("on", getattr(self, "_comfort_on_samples", None)),
                          ("off", getattr(self, "_comfort_off_samples", None))):
             for ts, temp in (buf or ()):
@@ -2198,7 +2199,7 @@ class ComfortBandMixin:
         about now."""
         if self.comfort_state == "forced":
             return False
-        return super().daily_targets_met
+        return cast(bool, super().daily_targets_met)
 
 
 class SwitchDevice(ComfortBandMixin, ControllableDevice):
@@ -2717,7 +2718,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         state = self.hass.states.get(self.entity_id)
         if state is None:
             return None
-        attrs = state.attributes or {}
+        attrs: dict[str, Any] = state.attributes or {}
         raw = attrs.get("temperature")
         if raw is None:
             raw = attrs.get("target_temp_high"
@@ -4195,7 +4196,7 @@ class CurrentControlDevice(ControllableDevice):
             self._session_energy_sensor_cache = found
         return found
 
-    def _standing_quota_kwh(self, session_kwh: float) -> float | None:
+    def _standing_quota_kwh(self, session_kwh: float | None) -> float | None:
         """(#829) The box's UNMET energy quota from a previous stop, or None.
 
         None means "no standing quota — write one": no target register to
@@ -4412,7 +4413,7 @@ class CurrentControlDevice(ControllableDevice):
         discovery. None when undiscoverable (non-KEBA, no registry entry)."""
         cached = getattr(self, "_energy_target_sensor_cache", None)
         if cached:
-            return cached
+            return cast("Optional[str]", cached)
         # NO negative caching (PROD 2026-07-18): the first lookup can run
         # before the entity registry is ready at boot — caching that None
         # permanently killed the guard backstop for the process lifetime

@@ -80,7 +80,7 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
     )
 
 
-def _owed_ids(dev: Any) -> set[str]:
+def _owed_ids(dev: Any) -> set[int]:
     """(#1420) The ledger entries the guard's stop left owed, by identity
     (read only: ``take_owed`` is the hand-back's)."""
     book = getattr(dev, "command_ledger", None)

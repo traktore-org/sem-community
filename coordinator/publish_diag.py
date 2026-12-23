@@ -69,7 +69,7 @@ def build_diagnostics(coord: Any) -> Dict[str, Any]:
             "declared": "split-declared",
             "same-device": "split",
             "declared-elsewhere": "split-declared-unverified",
-        }.get(_conf, "split-lowconf")
+        }.get(_conf, "split-lowconf")  # type: ignore[arg-type]  # a None key gives the default
     else:
         out["diag_grid_mode"] = "combined"
     # (#1215) what the learned lock does to this read: none on a pair

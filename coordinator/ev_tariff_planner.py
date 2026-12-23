@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Any
+from typing import Optional, Any, cast
 from collections.abc import Callable
 from .price_view import LEVEL_RANK, answer_for_level  # (#1372)
 
@@ -79,7 +79,7 @@ class NightChargePlan:
     # measured, or measured on another phase count) and the nameplate W/A.
     # The departure wait proves itself with this same model, because the
     # floor is what charges when a wait fails.
-    wpa_table: Optional[dict[str, Any]] = None
+    wpa_table: Optional[dict[int, float]] = None
     watts_per_amp: float = 0.0
     hours_to_deadline: Optional[float] = None
     remaining_kwh: float = 0.0
@@ -164,7 +164,7 @@ def window_charge_end(departure: Optional[datetime],
                             window_start + timedelta(days=1), finish_by_departure)
 
 
-def _measured_amps(wpa_table: dict[str, Any], watts: float, watts_per_amp: float,
+def _measured_amps(wpa_table: dict[int, float], watts: float, watts_per_amp: float,
                    max_amps: int) -> int:
     """(#1415) The smallest setpoint whose measured draw reaches ``watts``;
     ``max_amps`` when none does. Above the measured range the nameplate
@@ -275,7 +275,7 @@ def affordable_start(now: datetime, deadline: datetime, need_kwh: float,
         span_h = (s_end - s_start).total_seconds() / 3600.0
         if span_h >= remaining_h:
             latest = s_end - timedelta(hours=remaining_h)
-            return latest.replace(second=0, microsecond=0)
+            return cast("Optional[datetime]", latest.replace(second=0, microsecond=0))
         remaining_h -= span_h
     return None
 
@@ -296,7 +296,7 @@ def plan_night_charge(
     night_start: Optional[str] = None,
     finish_by_departure: bool = False,
     night_over: bool = False,
-    wpa_table: dict[str, Any] | None = None,
+    wpa_table: dict[int, float] | None = None,
     level_edges: tuple[()] = (),
 ) -> NightChargePlan:
     """Decide this cycle's night-charging action for one charger.

@@ -15,7 +15,7 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.core import HomeAssistant
 
@@ -869,7 +869,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
     def charge_actuator(self) -> str:
         chosen = select_setup(self.config)
         if chosen:                                        # (#1346)
-            return chosen[0]
+            return cast(str, chosen[0])
         return str(self.config.get("battery_force_charge_switch", "") or "")
 
     def _charging_state(self, state: str) -> bool:
@@ -1109,7 +1109,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 and 0.0 <= now - since < self.PUT_BACK_SETTLE_S):
             if state != shown:
                 await self.charge_record.put_back_shows(entity, state, now)
-            return back
+            return cast("str | None", back)
         await self.charge_record.forget_put_back(entity)
         return state
 

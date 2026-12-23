@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import TYPE_CHECKING, Optional, Any
+from typing import TYPE_CHECKING, Optional, Any, cast
 from collections.abc import Coroutine
 
 from .charger_types import ExportIntent, ExportNotNow
@@ -334,7 +334,7 @@ class SavedCutRelease:
         if self._adapter is None:
             return {"service": None, "data": None,
                     "why": "no adapter can write the export limit on this install"}
-        return self._adapter.export_dry_run(intent, watts)
+        return cast("dict[str, Any]", self._adapter.export_dry_run(intent, watts))
 
 
 def _publish_standing(controller: Any, standing: str) -> None:

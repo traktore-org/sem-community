@@ -335,7 +335,7 @@ class BatteryControlAdapter(ABC):
             return
         # monotonic for the grace, wall-clock to compare with HA's
         # ``last_reported`` (a datetime); both taken at the same instant
-        self._pending_write = (entity_id, float(watts), _time.monotonic(),
+        self._pending_write: tuple[str, float, float, float] | None = (entity_id, float(watts), _time.monotonic(),
                                _time.time())
 
     def verify_pending_write(self) -> bool | None:

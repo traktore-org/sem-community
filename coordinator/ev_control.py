@@ -16,7 +16,7 @@ from ..utils.device_names import charger_display_name  # (#1053)
 import logging
 import math
 from datetime import datetime, timedelta
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING, cast
 
 from homeassistant.util import dt as dt_util
 
@@ -38,9 +38,11 @@ from .price_view import PriceView  # (#1372)
 from .units import power_state_to_watts
 
 if TYPE_CHECKING:
-    from .coordinator import SEMCoordinator
     from .charger_types import ChargerPower
     from .charger_adapters.base import ChargerAdapter
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -168,7 +170,7 @@ def _phase_state(host: Any, name: str) -> dict[str, Any]:
     return state
 
 
-def _phases_now(host: SEMCoordinator, charger_cfg: dict[str, Any], default: int) -> int:
+def _phases_now(host: Any, charger_cfg: dict[str, Any], default: int) -> int:
     """(#1412) The phases a charger's GRID charge will run on, for the
     night's arithmetic (the plan's watts per amp, what the night can
     deliver, the packer's block size). ``default`` — the configured count,
@@ -266,7 +268,7 @@ def _switch_setting(host: Any, entity: Any, value_1p: str | None, value_3p: str 
         except (TypeError, ValueError):
             return str(a).strip().lower() == str(b).strip().lower()
 
-    values = []
+    values: list[Any] = []
     for value in (value_1p, value_3p):
         if value in (None, ""):
             values.append(None)
@@ -440,7 +442,7 @@ def _session_charger_id(host: Any, dev: Any = None) -> Optional[str]:
     """
     for cid, candidate in (getattr(host, "_ev_devices", None) or {}).items():
         if candidate is dev:
-            return cid
+            return cast("Optional[str]", cid)
     return getattr(dev, "device_id", None)
 
 
@@ -482,7 +484,7 @@ def _charger_meter_entity(host: Any, key: str, dev: Any = None) -> Optional[str]
     cfg = getattr(host, "config", None) or {}
     chargers = cfg.get("ev_chargers") or []
     cid = _session_charger_id(host, dev)
-    per = next((c for c in chargers if c.get("id") == cid), {}) or {}
+    per: dict[str, Any] = next((c for c in chargers if c.get("id") == cid), {}) or {}
     is_primary = not chargers or (chargers[0].get("id") == cid)
     return per.get(key) or (cfg.get(key) if is_primary else None)
 
@@ -779,7 +781,7 @@ def _track_session(host: Any, power: PowerReadings, power_flows: PowerFlows,
     return session, last_connected
 
 
-class EVControlMixin:
+class EVControlMixin(_TypedHost):
     """EV control methods for SEMCoordinator.
 
     Expects the coordinator to have these attributes:
@@ -811,7 +813,7 @@ class EVControlMixin:
         ev_chargers = self.config.get("ev_chargers", [])
         for cfg in ev_chargers:
             if cfg.get("id") == device_id:
-                return cfg
+                return cast("dict[str, Any]", cfg)
         return {}
 
     def _tariff_optimized_for(self, charger_cfg: dict[str, Any]) -> bool:
@@ -1481,8 +1483,8 @@ class EVControlMixin:
                 return False
             if dt_util.now().timestamp() - self._ev_stalled_since > 30:
                 self._ev_stalled_since = None
-                max_attempts = int(self.config.get("ev_max_reenable_attempts", 3))
-                self._ev_reenable_attempts = getattr(self, "_ev_reenable_attempts", 0) + 1
+                max_attempts: float | None = int(self.config.get("ev_max_reenable_attempts", 3))
+                self._ev_reenable_attempts: float | None = getattr(self, "_ev_reenable_attempts", 0) + 1
                 if self._ev_reenable_attempts > max_attempts:
                     # (#983) Car keeps declining. Why is the car's to say —
                     # report the offer and the draw. Stop re-enabling.
@@ -1723,10 +1725,10 @@ class EVControlMixin:
         _capable[cid] = bool(ready)
 
         if getattr(self, "_phase_sequencers", None) is None:
-            self._phase_sequencers = {}
-            self._phase_planners = {}
-            self._phase_believed = {}
-            self._phase_conn_memo = {}
+            self._phase_sequencers: dict[str, Any] = {}
+            self._phase_planners: dict[str, Any] = {}
+            self._phase_believed: dict[str, Any] = {}
+            self._phase_conn_memo: dict[str, Any] = {}
             self._phase_switch_states = {}
         set_by_sem = _phase_state(self, "_phase_set_by_sem")
         grid_phases = _phase_state(self, "_phase_grid_phases")
@@ -1849,7 +1851,7 @@ class EVControlMixin:
                 set_by_sem[cid] = r.believed_phases
                 belief_read.pop(cid, None)
                 if getattr(self, "_phase_contradictions", None) is None:
-                    self._phase_contradictions = {}
+                    self._phase_contradictions: dict[str, Any] = {}
                 held = self._phase_contradictions.setdefault(
                     cid, {"target": None, "count": 0, "last_asserted": None})
                 held["last_asserted"] = r.believed_phases
@@ -2478,7 +2480,7 @@ class EVControlMixin:
         pcc = getattr(self, "_current_pcc", None)
         if (pcc is not None and pcc.ev_dev is ev
                 and pcc.this_power_w is not None):
-            return pcc.this_power_w
+            return cast(float, pcc.this_power_w)
         try:
             # (#1462) THIS device's row, not the host's active pointer: the
             # session loop runs outside a PerChargerContext and passes each
@@ -2552,8 +2554,8 @@ class EVControlMixin:
         from .ev_availability import confirm_connection
 
         if not hasattr(self, "_ev_conn_confirmed"):
-            self._ev_conn_confirmed = {}
-            self._ev_conn_streak = {}
+            self._ev_conn_confirmed: dict[str, Any] = {}
+            self._ev_conn_streak: dict[str, Any] = {}
         import time as _time
         _boot = getattr(self, "_boot_monotonic", None)
         in_warmup = (_boot is not None and _time.monotonic() - _boot < 120.0)

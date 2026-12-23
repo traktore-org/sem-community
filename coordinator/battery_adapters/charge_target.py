@@ -183,7 +183,7 @@ class ChargeTargetHold:
                 sent = list(t.sent) if t is not None else []
                 if any(abs(read - v) < tol for v in sent):
                     # SEM's own value, not yet read back (class 95)
-                    prior = t.prior
+                    prior = t.prior  # type: ignore[union-attr]  # sent is empty when t is None
                 elif t is not None and t.prior is not None and abs(read - t.prior) < tol:
                     prior = t.prior
                 else:

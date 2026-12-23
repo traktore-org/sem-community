@@ -18,9 +18,12 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Any, Optional
 
     from .types import PowerReadings, ForecastSensorData
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class AnalyticsCycleMixin:
+class AnalyticsCycleMixin(_TypedHost):
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
     async def _update_analytics_phases(
@@ -271,11 +274,11 @@ class AnalyticsCycleMixin:
             # draw of the same two minutes; none on a dark meter. A charger
             # leaves a running load above it its sun (#885).
             if not hasattr(self, "_loads_import_window"):
-                self._loads_import_window = {}
-                self._loads_car_start = {}
-                self._loads_car_window = {}
+                self._loads_import_window: dict[str, Any] = {}
+                self._loads_car_start: dict[str, Any] = {}
+                self._loads_car_window: dict[str, Any] = {}
             if not hasattr(self, "_loads_discharge_window"):
-                self._loads_discharge_window = {}
+                self._loads_discharge_window: dict[str, Any] = {}
             # FLEET-READ: every charger's grid draw is its own, not the loads'
             ev_live_w = float(getattr(power, "ev_power", 0.0) or 0.0)
             # a car plugged in or out, SEM's offer moving, or the car's draw
@@ -959,7 +962,7 @@ class AnalyticsCycleMixin:
             from . import repair_issues as _ri
             _now_mono = _ri_time.monotonic()
             if not hasattr(self, "_heat_pump_relay_unavailable_since"):
-                self._heat_pump_relay_unavailable_since = {}
+                self._heat_pump_relay_unavailable_since: dict[str, Any] = {}
             tracked = self._heat_pump_relay_unavailable_since
             # v1.7.2-beta.5 (2026-06-08): one-time orphan sweep per
             # coordinator instance. Cleans repairs left behind from a
@@ -1066,7 +1069,7 @@ class AnalyticsCycleMixin:
             from . import repair_issues as _ri
             _now_mono = _ri_time.monotonic()
             if not hasattr(self, "_hot_water_unavailable_since"):
-                self._hot_water_unavailable_since = {}
+                self._hot_water_unavailable_since: dict[str, Any] = {}
             tracked_hw = self._hot_water_unavailable_since
             # One-time orphan sweep per coordinator instance (catches
             # stale repairs from a prior config).
@@ -1181,7 +1184,7 @@ class AnalyticsCycleMixin:
                 since = self._forecast_empty_since = (today_s, now)
             waited = now - since[1]
         else:
-            self._forecast_empty_since = None   # not started: wait again
+            self._forecast_empty_since: tuple[str, float] | None = None   # not started: wait again
         if waited is None or waited < _ri.UNAVAILABLE_REPAIR_THRESHOLD_S:
             _c.log_on_change(
                 _c._LOGGER, f"forecast_ledger_wait:{today_s}", _c.logging.DEBUG,

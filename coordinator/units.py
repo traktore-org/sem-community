@@ -72,7 +72,7 @@ def state_number(raw: Any) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def finite_float(raw: str | None) -> float:
+def finite_float(raw: Any) -> float:
     """(#1262) ``float()`` that refuses "nan" and "inf" like it refuses text.
 
     For a call site that already catches ``ValueError`` from ``float(state)``:

@@ -72,7 +72,7 @@ def _value(row: dict[str, Any], key: str, names: Optional[Mapping[str, Any]]) ->
 
 
 def select_sessions(
-    history: Iterable[dict[str, Any]],
+    history: Iterable[Any],
     charger_id: Optional[str] = None,
     month: Optional[str] = None,
     since: Optional[str] = None,

@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.const import STATE_UNKNOWN, STATE_UNAVAILABLE
@@ -391,7 +391,7 @@ class ForecastReader:
         """
         cached = self._registry_cache.get(platform)
         if cached is not None and (self._mono_time() - cached[0]) < 60:
-            return cached[1]
+            return cast("Dict[str, list[Any]]", cached[1])
         try:
             from homeassistant.helpers import entity_registry as er
             registry = er.async_get(self.hass)
@@ -535,7 +535,7 @@ class ForecastReader:
         coordinator re-applies the choice each cycle through here, and a
         real change drops the cached source so the next read re-detects.
         """
-        norm = (name or "").strip().lower()
+        norm: str | None = (name or "").strip().lower()
         norm = norm if norm in FORECAST_SOURCES else None
         self._requested_raw = (name or "").strip().lower()
         if norm == self._preferred_source:

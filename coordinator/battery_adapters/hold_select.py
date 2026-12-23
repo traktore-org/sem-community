@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from homeassistant.util import dt as dt_util
 
@@ -474,7 +474,7 @@ class SelectHold:
             _LOGGER.debug("old hold option not sent again", exc_info=True)
 
     async def _give_up(self, entity: str, why: str) -> str:
-        self._spent = why
+        self._spent: str | None = why
         self.active = False
         await self._send_prior_once(entity)         # (#1377)
         await self.record.left(entity, self._battery())
@@ -500,7 +500,7 @@ class SelectHold:
             # counts for the day, which bounds the tries. The record keeps
             # SEM's name, so a write that lands late is still put back.
             self._hold_fails += 1
-            self._hold_failed_at = time.monotonic()
+            self._hold_failed_at: float | None = time.monotonic()
             # (#1362) a late answer: the write goes on and may land, so the
             # hold may be in force (the unload hands it back)
             self._hold_late = isinstance(exc, AnswerLate)
@@ -587,7 +587,7 @@ class SelectHold:
         for entity, _prior, option in await self.record.select_records(
                 self._battery()):
             if entity == src:
-                return option
+                return cast("Optional[str]", option)
         return None
 
     async def _unguard(self, for_charge: bool = False) -> None:

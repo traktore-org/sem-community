@@ -17,9 +17,12 @@ from . import coordinator as _c
 if TYPE_CHECKING:
     from .types import PowerReadings, EnergyTotals
     from .battery_charge_scheduler import BatteryChargeScheduler
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class EnergyPlanAssemblyMixin:
+class EnergyPlanAssemblyMixin(_TypedHost):
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
     def _energy_plan_demand_signature(self, power: PowerReadings, energy: EnergyTotals | None = None) -> tuple[Any, ...]:
@@ -505,7 +508,7 @@ class EnergyPlanAssemblyMixin:
                 for i, ask in enumerate(asks):
                     did = ask.get("id") or f"{ask['kind']}:{i}"
                     labels2[did] = ask["label"]
-                    power = float(ask.get("power_w") or 0.0)
+                    power: PowerReadings | float | None = float(ask.get("power_w") or 0.0)
                     if ask["kind"] == "ev" and power <= 0:
                         # the min-amps floor rate — the honest EV pace
                         power = 4140.0
@@ -566,10 +569,10 @@ class EnergyPlanAssemblyMixin:
                 # Allocations arrive SLOT-major — merge each ask's
                 # back-to-back windows into runs (the #638 G3c lesson:
                 # group by id first, neighbours in the list never merge).
-                _by_id = {}
+                _by_id: dict[str, Any] = {}
                 for a in _allocs2:
                     _by_id.setdefault(a.demand_id, []).append(a)
-                _blocks2 = []
+                _blocks2: list[Any] = []
                 for _did, _rows in _by_id.items():
                     _rows.sort(key=lambda a: a.start)
                     for a in _rows:
@@ -1876,7 +1879,7 @@ class EnergyPlanAssemblyMixin:
             kind_of = {d.id: d.kind for d in demands}
             source_of = {d.id: d.source for d in demands}
             cop_of = {d.id: d.cop_at for d in demands}       # (#1081)
-            allocs_of = {}
+            allocs_of: dict[str, Any] = {}
             for _a in plan.allocations:
                 allocs_of.setdefault(_a.demand_id, []).append(_a)
             rows = [{

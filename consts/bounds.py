@@ -151,5 +151,5 @@ def bounds_selector(key: str, mode: str = "box") -> NumberSelector:
     from homeassistant.helpers import selector  # local: keep this module pure
 
     return selector.NumberSelector(
-        selector.NumberSelectorConfig(**BOUNDS[key].selector_kwargs(mode))
+        selector.NumberSelectorConfig(**BOUNDS[key].selector_kwargs(mode))  # type: ignore[typeddict-item]  # the keys are built from BOUNDS
     )

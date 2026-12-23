@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Dict, Any, List, Optional
+from typing import TYPE_CHECKING, Dict, Any, List, Optional, cast
 from enum import Enum
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
@@ -378,7 +378,7 @@ class PowerReadings:
         """The balance before the clamp: home is ``max(0, residual)``; a
         negative residual means the inputs do not add up."""
         energy_in, energy_out = balance_terms(self)
-        return energy_in - energy_out
+        return cast(float, energy_in - energy_out)
 
     # ─── arch/multi-inverter-battery-primary @property views ───
     #
@@ -1166,7 +1166,7 @@ def shown_w(power: PowerReadings, name: str) -> float:
     return max(0.0, -net)
 
 
-def _w(value: float | FleetEvPower) -> int | None:
+def _w(value: float | FleetEvPower | None) -> int | None:
     """(#829) Whole watts at the publish seam — a watt is a watt.
 
     ``to_dict`` is the PRESENTATION boundary: control decisions read the

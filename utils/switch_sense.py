@@ -14,7 +14,7 @@ package to that rule.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING, cast
 
 from ..consts.devices import names_a_charge_pause, names_another_pause
 
@@ -76,7 +76,7 @@ def reads_running(hass: Any, entity_id: Any, state: Any) -> Optional[bool]:
     or no state at all is not an answer either way (#945)."""
     if state not in ("on", "off"):
         return None
-    return (state == "on") != on_means_paused(hass, entity_id)
+    return cast("Optional[bool]", (state == "on") != on_means_paused(hass, entity_id))
 
 
 def charge_pause_twin(hass: Any, entity_id: Any) -> Optional[str]:

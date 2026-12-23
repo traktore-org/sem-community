@@ -9,7 +9,7 @@ domain) — never by brand.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, cast
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
@@ -124,14 +124,14 @@ def candidates(hass: Any, row: Mapping[str, Any], *, taken: Iterable[str] = ()) 
     if role in _CLASS_OF_ROLE or role == "cycles":
         domain = "sensor"
     skip = set(taken) | {row.get("entity")}
-    live, down = [], []
+    live, down = cast("tuple[list[str], list[str]]", ([], []))
     for state in hass.states.async_all(domain):
         if state.entity_id in skip or is_sem_entity(hass, state.entity_id):
             continue
         attrs = state.attributes
         if role in _CLASS_OF_ROLE and attrs.get("device_class") != _CLASS_OF_ROLE[role]:
             continue
-        units = _UNITS_OF_ROLE.get(role)
+        units = _UNITS_OF_ROLE.get(role)  # type: ignore[arg-type]  # a None key gives no units
         if units and attrs.get("unit_of_measurement") not in units:
             continue
         (down if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) else live

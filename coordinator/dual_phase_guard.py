@@ -79,7 +79,7 @@ def _read_number(
         value = power_state_to_watts(state, default=None)
     else:
         try:
-            value = float(raw)
+            value = float(raw)  # type: ignore[arg-type]  # a None raises and is answered below
         except (TypeError, ValueError):
             return None, "non_numeric"
     if value is None:

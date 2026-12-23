@@ -36,7 +36,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, Optional, cast
 
 from ..tariff.tariff_provider import (
     DynamicTariffProvider, PriceLevel, StaticTariffProvider,
@@ -353,7 +353,7 @@ class DeviceTariffs:
             if self._entity_price(tariff.entity) is None:
                 return tariff.rate or None
             try:
-                return float(self.provider_for(device).get_current_import_rate())
+                return float(self.provider_for(device).get_current_import_rate())  # type: ignore[union-attr]  # any failure is caught below
             except Exception:  # noqa: BLE001 — a provider that cannot answer
                 return tariff.rate or None
         return tariff.rate
@@ -376,7 +376,7 @@ class DeviceTariffs:
         # behind it. A fixed rate is one flat price, so this is None for it.
         lvl = PriceView(provider).compared_level()  # (#1372)
         if lvl is not None:
-            return lvl.value
+            return cast("Optional[str]", lvl.value)
         if not tariff_of(device).entity:
             return LEVEL_FIXED
         return absence_word(provider)

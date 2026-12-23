@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, cast
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
@@ -416,7 +416,7 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
     def _charger_cfg(self) -> dict[str, Any]:
         for c in self.coordinator.config.get("ev_chargers", []):
             if c.get("id") == self._charger_id:
-                return c
+                return cast("dict[str, Any]", c)
         return {}
 
     def _valid_value_set(self) -> set[str]:

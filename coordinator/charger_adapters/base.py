@@ -20,7 +20,7 @@ import math
 from datetime import datetime
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Optional, Any
+from typing import TYPE_CHECKING, Optional, Any, cast
 
 from ...utils.select_option import listed_option
 from ...utils.switch_sense import reads_running, switch_service
@@ -347,7 +347,7 @@ class ChargerAdapter(ABC):
             if self.stop_reads_held() is True:
                 chosen = dev.stop_select()
                 if chosen and self._device_reports(chosen[0]):
-                    return chosen[0]
+                    return cast("Optional[str]", chosen[0])
                 return None
         except Exception:  # noqa: BLE001 — a reading, never fatal
             pass
@@ -445,7 +445,7 @@ class ChargerAdapter(ABC):
         wanted = listed_option(dev.hass, entity, option)
         if wanted not in options or raw not in options:
             return None
-        return raw == wanted
+        return cast("Optional[bool]", raw == wanted)
 
     def resume_pressable(self) -> bool:
         """(#1399) True when the start surface is a ``button.`` HA would

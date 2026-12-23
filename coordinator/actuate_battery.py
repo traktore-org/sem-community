@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import reason_codes as RC
 from .charger_types import BatteryIntent, rewrite
@@ -99,8 +99,8 @@ def unsent_why(decision: "BatteryDecision", adapter: BatteryControlAdapter,
 def _no_limit(decision: "BatteryDecision", gap: str) -> "BatteryDecision":
     """(#1427) The decision as the row that says SEM cannot cap: its own
     reason code, the adapter's text, none of the limit's numbers."""
-    return rewrite(decision, reason_code=RC.BATTERY_NO_LIMIT,
-                   reason_params={}, reason=gap)
+    return cast("BatteryDecision", rewrite(decision, reason_code=RC.BATTERY_NO_LIMIT,
+                   reason_params={}, reason=gap))
 
 
 # (#818) The two intents that are decided from POWER numbers — the EV
@@ -627,7 +627,7 @@ async def _dispatch_battery(
     # hold, the limit's damping, the capped charge's dwell — on its own
     # would-history, and withholds only the write. Its row is the command
     # live would send. A live cycle drops the would-history.
-    h = adapter
+    h: BatteryControlAdapter | _WouldView = adapter
     if observer:
         h = _would_view(adapter)
         _set(adapter, "_limit_rise", None)   # (#1173) live's wait is for real cycles

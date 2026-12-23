@@ -39,7 +39,7 @@ def dashboard_fixed_price(entries: Optional[List[Dict[str, Any]]]) -> Optional[f
         if entry.get("stat") or entry.get("entity"):
             return None
         try:
-            number = float(entry.get("number"))
+            number = float(entry.get("number"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
         numbers.add(round(number, 6))
@@ -129,7 +129,7 @@ class PriceChecks:
             return
         self._last[key] = shown
         if apart:
-            raise_dashboard_price_differs(hass, side, dashboard=theirs, sem=ours,
+            raise_dashboard_price_differs(hass, side, dashboard=theirs, sem=ours,  # type: ignore[arg-type]  # apart means both prices are known
                                           currency=currency)
             self._raised.add(key)
         else:

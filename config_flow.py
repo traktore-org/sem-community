@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Callable
-from typing import Any, Dict, TYPE_CHECKING
+from typing import Any, Dict, TYPE_CHECKING, cast
 
 import voluptuous as vol
 from homeassistant.helpers import selector
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from homeassistant.core import State
     from .setup_check import SetupCheck
     from homeassistant.helpers.selector import NumberSelector
+    from .hardware_detection import EVChargerDetector
 
 
 def _flow_text(flow: SolarEnergyManagementConfigFlow | OptionsFlowHandler, key: str, default: str, **kwargs: int | str) -> str:
@@ -154,7 +155,7 @@ def _clearable_keys(schema: Any) -> set[str]:
     }
 
 
-def _parse_service_data(raw: str | None) -> dict[str, Any] | None:
+def _parse_service_data(raw: Any) -> dict[str, Any] | None:
     """#801: service data is stored as a JSON string in the flow.
 
     Returns the dict, {} for empty, None for invalid — the caller turns
@@ -331,7 +332,7 @@ def _stale_service_wiring(before: dict[str, Any], submitted: dict[str, Any]) -> 
         return ()
     if (submitted.get("ev_charger_service") or "") == (before.get("ev_charger_service") or ""):
         return ()
-    return _HIDDEN_CHARGER_WIRING[0][1]
+    return cast("tuple[Any, ...]", _HIDDEN_CHARGER_WIRING[0][1])
 
 
 def _drop_stale_service_wiring(before: dict[str, Any], submitted: dict[str, Any], target: dict[str, Any]) -> None:
@@ -715,7 +716,7 @@ def _detect_hardware_specs(hass: HomeAssistant, registry: Any = None) -> Dict[st
                 _place_discharge_rating(detected, rating)
             continue
         try:
-            val = finite_float(state.state)
+            val: float | None = finite_float(state.state)
         except (TypeError, ValueError):
             continue
         if val <= 0:
@@ -851,10 +852,10 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize the config flow."""
-        self._data = {}
-        self._errors = {}
+        self._data: dict[str, Any] = {}
+        self._errors: dict[str, Any] = {}
         self._energy_dashboard_config: EnergyDashboardConfig | None = None
-        self._detector = None
+        self._detector: EVChargerDetector | None = None
 
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
@@ -2058,7 +2059,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         # draft: later pages read the draft for their defaults, and a saved
         # ``None`` there is a default voluptuous rejects (#73).
         page_keys = {str(k) for k in self._ev_charger_schema(saved).schema}
-        options = self.config_entry.options or {}
+        options: dict[str, Any] = self.config_entry.options or cast("dict[str, Any]", {})
         self._unshown = {k: options[k] for k in page_keys if k in options}
         self._data["ev_chargers"] = _draft_list(self, "ev_chargers")
         return await self.async_step_ev_charger_menu()
@@ -2883,7 +2884,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return
         self.hass.config_entries.async_update_entry(
             self.config_entry,
-            data={**(self.config_entry.data or {}), "ev_chargers": pruned})
+            data={**(self.config_entry.data or cast("dict[str, Any]", {})), "ev_chargers": pruned})
 
     def _without_flat_wiring_of_removed_first(self, new_options: dict[str, Any]) -> dict[str, Any]:
         """(#1154) A first charger removed in this dialog takes its flat keys
@@ -2893,7 +2894,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         ``entry.data`` too: the options merge would show its copy."""
         if getattr(self, "hass", None) is None:
             return new_options
-        saved = {**(self.config_entry.data or {}), **(self.config_entry.options or {})}
+        saved = {**(self.config_entry.data or cast("dict[str, Any]", {})), **(self.config_entry.options or cast("dict[str, Any]", {}))}
         from .charger_refs import first_card
         was = first_card(saved.get("ev_chargers"))
         now = first_card(new_options.get("ev_chargers"))
@@ -2909,7 +2910,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if flat["data"] != dict(self.config_entry.data or {}):
             self.hass.config_entries.async_update_entry(
                 self.config_entry, data=flat["data"])
-        return flat["options"]
+        return cast("dict[str, Any]", flat["options"])
 
     async def async_step_ev_charger_remove(
         self, user_input: dict[str, Any] | None = None
@@ -3087,7 +3088,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         read = self._battery_read_units
         if (isinstance(read, list) and idx < len(read)
                 and isinstance(read[idx], str) and read[idx]):
-            return read[idx]
+            return cast(str, read[idx])
         coordinator = _running_coordinator(self.config_entry)
         reader = getattr(coordinator, "_sensor_reader", None)
         ed = getattr(reader, "_energy_dashboard_config", None)
@@ -3119,7 +3120,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             # (#1204) The lists and the battery order they are in, read once
             # together.
             self._battery_lists_read = True
-            saved = self.config_entry.options or {}
+            saved: dict[str, Any] = self.config_entry.options or cast("dict[str, Any]", {})
             self._battery_read_units = saved.get(BATTERY_SLOT_UNITS_KEY)
             for key in (list_key, end_key):
                 if key not in self._data and isinstance(saved.get(key), list):

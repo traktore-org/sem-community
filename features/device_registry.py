@@ -23,7 +23,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -301,8 +301,8 @@ class UnifiedDeviceRegistry:
         self._surplus_controller = surplus_controller
         self._load_manager = load_manager
         self._discovery = discovery
-        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        self._copy_store = Store(hass, STORAGE_VERSION, STORAGE_COPY_KEY)
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._copy_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_COPY_KEY)
         self._devices: List[UnifiedDevice] = []
         self._manual_mappings: Dict[str, Dict[str, Any]] = {}
         self._priority_overrides: Dict[str, int] = {}
@@ -724,7 +724,7 @@ class UnifiedDeviceRegistry:
 
     def automatic_name(self, device_id: str) -> str:
         """(#1341) The name the load has without the user's own."""
-        return (self.__dict__.get("_auto_names") or {}).get(device_id, "")
+        return cast(str, (self.__dict__.get("_auto_names") or {}).get(device_id, ""))
 
     def phase_for(self, device_id: str) -> str:
         """(#1048) The phase the user put this load on, ``unknown`` until
@@ -1143,7 +1143,7 @@ class UnifiedDeviceRegistry:
                 self._note_security_exclusion(device_id, name)
                 has_manual = False
             if has_manual:
-                control = self._manual_mappings[energy_sensor]
+                control: dict[str, Any] | None = self._manual_mappings[energy_sensor]
             else:
                 control = self._discovery.discover_control_for_energy_device(
                     energy_sensor, power_sensor
@@ -1632,7 +1632,7 @@ class UnifiedDeviceRegistry:
         # it); lifting the guard gives the user's choice back.
         if mode == "surplus" and device_id in getattr(self, "_host_guarded", ()):
             return "peak_only"
-        return mode
+        return cast(str, mode)
 
     def _critical_for(self, device_id: str, name: str, *entities: str | None) -> tuple[Any, ...]:
         """(#896) ``(is_critical, host_guard)``: the user's flag when they

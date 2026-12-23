@@ -99,6 +99,6 @@ def summarize(rows: Iterable[list[Any]]) -> Optional[Dict[str, Any]]:
         rate, ref = fit[0] + fit[1] * REFERENCE_OUTDOOR_C, REFERENCE_OUTDOOR_C
     else:
         rate = sum(r[1] for r in rows) / len(rows)
-        ref = (round(sum(x for x, _ in pts) / len(pts), 1) if pts else None)
+        ref: float | None = (round(sum(x for x, _ in pts) / len(pts), 1) if pts else None)
     out.update(state=LEARNED, rate_c_per_h=round(rate, 3), ref_outdoor_c=ref)
     return out

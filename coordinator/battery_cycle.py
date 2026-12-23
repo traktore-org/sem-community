@@ -23,9 +23,12 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from .battery_adapters.base import BatteryControlAdapter
     from .types import PowerReadings, EnergyTotals
     from .charger_types import BatteryRuntime
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class BatteryCycleMixin:
+class BatteryCycleMixin(_TypedHost):
     """The battery half of the cycle; mixed into ``SEMCoordinator``."""
 
     def _finish_manual_battery_modes(
@@ -79,8 +82,8 @@ class BatteryCycleMixin:
         )
         from ..consts.core import BATTERY_SOC_STEP_CONFIRM_READS
         if self.config_entry is None or not battery_items:
-            self._manual_charge_stalls = {}
-            self._manual_sale_stalls = {}
+            self._manual_charge_stalls: dict[str, Any] = {}
+            self._manual_sale_stalls: dict[str, Any] = {}
             return          # too early to persist anything
         streaks = getattr(self, "_manual_done_streaks", None)
         if not isinstance(streaks, dict):
@@ -278,7 +281,7 @@ class BatteryCycleMixin:
         # "limit discharge 0 W, SoC unknown", seen live on .175 with the
         # battery removed. PRESENT and UNKNOWN run exactly as before.
         if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
-            self._last_battery_decisions = {}
+            self._last_battery_decisions: dict[str, Any] = {}
             # (#1498) A cut saved before the battery went away is still put
             # back; before, the release was never sent and the store stayed
             # "engaged". No NEW cut: an adapter cached while the answer was
@@ -581,7 +584,7 @@ class BatteryCycleMixin:
                           .get("forecast_sell") or {}).get("blocks") or []
             if _sell_status is None and _fs_blocks:
                 _sell_status = "scheduled"
-            self._forecast_sell_status = {
+            self._forecast_sell_status: dict[str, str | Any | float | None] | None = {
                 "state": _sell_status,
                 "until": (_fs_blocks[0].get("end") if _fs_blocks else None),
                 "rate_w": round(_fsell[1], 0) if _fsell_in else None,
@@ -801,7 +804,7 @@ class BatteryCycleMixin:
                 # stop_forcible_charge per device on restart (#532).
                 if hasattr(adapter, "_orphan_guard"):
                     if not hasattr(self, "_battery_orphan_guard"):
-                        self._battery_orphan_guard = {}
+                        self._battery_orphan_guard: dict[str, Any] = {}
                     adapter._orphan_guard = self._battery_orphan_guard
                 self._battery_adapters[battery_id] = adapter
                 self._adopt_pending_export_prior(battery_id, adapter)

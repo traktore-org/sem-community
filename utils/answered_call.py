@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING, cast
 from collections.abc import Callable
 
 if TYPE_CHECKING:
@@ -79,7 +79,7 @@ def _key(data: dict[str, Any]) -> Optional[str]:
 def _per_hass(hass: Any, key: str) -> dict[str, Any]:
     data = getattr(hass, "data", None)
     if isinstance(data, dict):
-        return data.setdefault(key, {})
+        return cast("dict[str, Any]", data.setdefault(key, {}))
     attr = f"_{key}"
     out = getattr(hass, attr, None)
     if not isinstance(out, dict):
@@ -130,7 +130,7 @@ def _late_answer(label: str, key: Optional[str], started: float, out: dict[str, 
     """What a write that outlived its wait does when it ends: it leaves the
     record of writes out, says how it ended, and (#1516) keeps how it ended
     for ``late_answer``."""
-    def _done(task: asyncio.Task) -> None:
+    def _done(task: asyncio.Task[Any]) -> None:
         if key is not None and out.get(key) is task:
             out.pop(key, None)
         took = time.monotonic() - started

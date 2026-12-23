@@ -23,7 +23,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
-from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple, TYPE_CHECKING, cast
 
 from . import reason_codes as RC
 
@@ -395,9 +395,9 @@ def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
         return True
     verb = str(rec.get("new") or "").split(" ")[0]
     if live["verb"] is not None:
-        return _INTENT_OF_VERB.get(verb, verb) == live["verb"]
+        return cast(bool, _INTENT_OF_VERB.get(verb, verb) == live["verb"])
     if live["active"] is not None:
-        return (verb not in RESTING_VERBS) == live["active"]
+        return cast(bool, (verb not in RESTING_VERBS) == live["active"])
     return True
 
 

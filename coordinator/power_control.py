@@ -10,7 +10,7 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, cast
 
 from ..utils.log_gate import log_on_change
 from .units import (
@@ -434,4 +434,4 @@ async def async_write_power_setpoint(
     ok, _wrote = await async_write_power_setpoint_verbose(
         hass, entity_id, watts, context=context, force=force,
         percent_of_w=percent_of_w)
-    return ok
+    return cast(bool, ok)

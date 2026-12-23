@@ -46,7 +46,7 @@ def decide_export(fleet: "FleetContext | Any") -> ExportDecision:
         # while SEM held a cut, the guard releases it, and dropping that
         # release here left the export limit at SEM's cut for good.
         return ExportDecision(reason="export guard off")
-    intent = _BY_COMMAND.get(getattr(cmd, "intent", None), ExportIntent.NONE)
+    intent = _BY_COMMAND.get(getattr(cmd, "intent", None), ExportIntent.NONE)  # type: ignore[arg-type]  # a None key gives the default
     if intent is ExportIntent.NONE:
         return ExportDecision(reason=str(getattr(cmd, "reason", "") or "no export command"))
     return ExportDecision(

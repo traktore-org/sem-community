@@ -274,7 +274,7 @@ def ev_overlay(
     watts_per_amp: float,
     min_amps: int,
     max_amps: int,
-    wpa_table: dict[str, Any] | None = None,
+    wpa_table: dict[int, float] | None = None,
     nominal_wpa: float | None = None,
     departure_floor: bool = False,
     charge_end: Optional[datetime] = None,
@@ -430,7 +430,7 @@ def departure_wait_is_safe(gate: PlanGate, need_kwh: float,
 
 def apply_ev_overlay(plan: NightChargePlan, gate: PlanGate, *, remaining_kwh: float,
                      watts_per_amp: float, min_amps: int, max_amps: int,
-                     wpa_table: dict[str, Any] | None = None, nominal_wpa: float | None = None,
+                     wpa_table: dict[int, float] | None = None, nominal_wpa: float | None = None,
                      rate_capped: bool = True) -> Tuple[bool, int]:
     """(#638 G4) The overlay, written onto this charger's night plan.
 

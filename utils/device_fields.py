@@ -21,7 +21,7 @@ from typing import Any
 try:  # Home Assistant before child devices has no such class
     from homeassistant.helpers.device_registry import ChildDeviceEntry as _CHILD
 except ImportError:
-    _CHILD = None
+    _CHILD = None  # type: ignore[assignment,misc]  # an older Home Assistant has no such class
 
 
 def device_only_field(device: Any, name: str) -> Any:

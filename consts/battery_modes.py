@@ -157,7 +157,7 @@ def battery_floor_of(cfg: dict[str, Any], discharge_end: float | None = None, pe
 
 
 def arbitrage_allowed_for_mode(
-    mode: str, global_enabled: bool, permissions: dict[str, Any] = None,
+    mode: str, global_enabled: bool, permissions: dict[str, Any] | None = None,
 ) -> bool:
     """Whether a battery in ``mode`` may act on a DISCHARGING_ARBITRAGE
     verdict this cycle.

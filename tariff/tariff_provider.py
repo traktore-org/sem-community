@@ -18,7 +18,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -1534,7 +1534,7 @@ class DynamicTariffProvider(TariffProvider):
         self._last_parsed_count: int = 0
         self._last_parsed_gap_seconds: Optional[float] = None
 
-        prices = []
+        prices: list[Any] = []
         # (#994) Attributes hanging off an UNREADABLE entity are the last
         # thing it said, not what it says now. The flap guard below exists
         # to keep a cache we already parsed while the entity blinks
@@ -1906,7 +1906,7 @@ class DynamicTariffProvider(TariffProvider):
         """Map ``price`` onto its nearest tier's level."""
         levels = self._TIER_LEVELS[len(tiers)]
         idx = min(range(len(tiers)), key=lambda i: abs(tiers[i] - price))
-        return levels[idx]
+        return cast("PriceLevel", levels[idx])
 
     def _discrete_tiers(self) -> Optional[List[float]]:
         """The plan's distinct rate values, when the tariff is a fixed
@@ -2316,7 +2316,7 @@ class DynamicTariffProvider(TariffProvider):
         prior_gap = getattr(self, "_export_gap_seconds", None) or 3600.0
         key = self._curve_memo_key(state, fc_state, prior_gap)
         if key == getattr(self, "_export_memo_key", None):
-            return self._export_memo
+            return cast("List[PricePoint]", self._export_memo)
         pairs: List[Tuple[datetime, float]] = []
         for st in (state, fc_state):
             # (#994) attributes of an unreadable entity are its last word,

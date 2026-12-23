@@ -49,7 +49,7 @@ def operational_night_target(devices: Mapping[str, Any] | None, target_kwh: floa
     return float(target_kwh) if devices else 0.0
 
 
-def plan_connectivity(cid: str, charger_cfg: dict[str, Any], full_config: dict[str, Any], power: PowerReadings) -> bool | None:
+def plan_connectivity(cid: str, charger_cfg: dict[str, Any], full_config: dict[str, Any], power: PowerReadings | None) -> bool | None:
     """Three-state connectivity for the night demand collector (#638 night 3).
 
     ``True``/``False`` when a CONFIGURED plug sensor answers; ``None`` when

@@ -42,7 +42,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Callable, Iterable, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union, cast
 
 from ..tariff.tariff_provider import PriceLevel
 from .price_signal import (
@@ -174,7 +174,7 @@ class PriceView:
         if not callable(reader):
             return None
         try:
-            return reader()
+            return cast("Optional[datetime]", reader())
         except Exception:  # noqa: BLE001 — a provider that cannot say has no limit
             return None
 

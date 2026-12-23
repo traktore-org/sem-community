@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence, cast
 
 #: Once the pack is kept, the coming sun may outgrow its room by this share
 #: of the capacity before the hold lets go.
@@ -173,7 +173,7 @@ class DearHoldTracker:
         memo = self._cheap_days.get(key)
         # the provider itself is kept and compared: an id can be reused
         if memo is not None and memo[0] > now and memo[2] is view.provider:
-            return memo[1]
+            return cast(bool, memo[1])
         cheap, t = True, max(day.start, now)
         try:
             while cheap and t < day.end:
@@ -191,13 +191,13 @@ class DearHoldTracker:
         memo = self._memo
         if (memo is not None and memo[0] > now and memo[1] is view.provider
                 and (memo[2] is None or memo[2] > now)):
-            return memo[2]
+            return cast("Optional[datetime]", memo[2])
         try:
             at = view.dear_rate_from(now)
         except Exception:  # noqa: BLE001 — no answer names no hour
             at = None
         self._memo = (now + _RATE_END_MEMO, view.provider, at)
-        return at
+        return cast("Optional[datetime]", at)
 
 
 def _has_rate_word(view: Any) -> bool:

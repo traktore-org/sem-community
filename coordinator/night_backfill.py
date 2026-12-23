@@ -29,7 +29,7 @@ the service seam, so every rule here is testable without a database.
 from __future__ import annotations
 
 import datetime
-from typing import Dict, Iterable, List, Mapping, Optional, Set, Any, TYPE_CHECKING
+from typing import Dict, Iterable, List, Mapping, Optional, Set, Any, TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -151,7 +151,7 @@ def _house_need_kwh(counters: Mapping[str, Mapping[str, Any]] | None, drain: flo
             return None
     else:
         ev = 0.0
-    return grid + drain - ev - charge
+    return cast("float | None", grid + drain - ev - charge)
 
 
 def nights_from_statistics(

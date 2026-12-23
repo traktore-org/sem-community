@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -394,7 +394,7 @@ def _reserved_for_seniors(devices: tuple[()], *, below_priority: int, cap_w: flo
     if cap <= 0.0:
         return 0.0
 
-    devices = list(devices or ())
+    devices: list[Any] | tuple[()] = list(devices or ())
     reserved = 0.0
     for device in devices:
         if getattr(device, "device_id", None) in excluded:
@@ -2478,7 +2478,7 @@ class SurplusController:
         map describes history, and a simulation needs the present tense.
         """
         live = self._observer_published_this_cycle
-        self._observer_published_this_cycle = set()
+        self._observer_published_this_cycle: set[str] = set()
         # An empty pass empties the map, and that is the honest answer: SEM
         # would do nothing. A cycle that DIED never reaches the sweep (it is
         # the last step of ``_async_update_data``), so an error preserves the
@@ -2869,7 +2869,7 @@ class SurplusController:
             return None
         if getattr(device, "control_mode", None) != DeviceControlMode.SURPLUS:
             return None
-        return action
+        return cast("Optional[str]", action)
 
     def load_override_status(self, device_id: str) -> Optional[Dict[str, Any]]:
         """(#1321) ``{"action", "until"}`` for the device map, or None."""
@@ -3459,7 +3459,7 @@ class SurplusController:
         bprio = getattr(self, "_batt_priority", None)
         if (above is not None and bprio is not None
                 and int(getattr(device, "priority", 0)) < int(bprio)):
-            return above
+            return cast(float, above)
         return self._batt_assist_budget_w
 
     def _apply_price_adjustment(self, distributable: float, price_level: str) -> float:

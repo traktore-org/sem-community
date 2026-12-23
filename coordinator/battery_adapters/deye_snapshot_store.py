@@ -72,8 +72,8 @@ class DeyeSnapshotStore:
         self.unsafe = False
         self._snapshot_key = _snapshot_store_key(self.config_entry_id, self.battery_id)
         self._unsafe_key = _unsafe_store_key(self.config_entry_id, self.battery_id)
-        self._store = Store(self.hass, _SNAPSHOT_VERSION, self._snapshot_key)
-        self._unsafe_store = Store(self.hass, _UNSAFE_VERSION, self._unsafe_key)
+        self._store: Store[dict[str, Any]] = Store(self.hass, _SNAPSHOT_VERSION, self._snapshot_key)
+        self._unsafe_store: Store[dict[str, Any]] = Store(self.hass, _UNSAFE_VERSION, self._unsafe_key)
 
     # ─── snapshot payload ───────────────────────────────────────
 
@@ -135,11 +135,11 @@ class DeyeSnapshotStore:
             other = DeyeSnapshotStore(self.hass, self.config_entry_id, sid)
             found = await other.async_load()
             if (self._mapping_of(found) != mapping
-                    or str(found.get("config_entry_id")) != self.config_entry_id):
+                    or str(found.get("config_entry_id")) != self.config_entry_id):  # type: ignore[union-attr]  # a mapping that matches has a record behind it
                 continue
             my_latch = await self._unsafe_store.async_load()
             other_latch = await other._unsafe_store.async_load()
-            await self._store.async_save({**found, "battery_id": self.battery_id})
+            await self._store.async_save({**found, "battery_id": self.battery_id})  # type: ignore[dict-item]  # found is a record: its entry id matched above
             if other_latch is None:
                 await self._unsafe_store.async_remove()
             else:

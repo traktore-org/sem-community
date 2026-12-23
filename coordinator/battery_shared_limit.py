@@ -64,7 +64,7 @@ may feed the house from one pack while the other rests.
 """
 from __future__ import annotations
 
-from typing import Awaitable, Callable, Iterable, Optional, Any, TYPE_CHECKING
+from typing import Awaitable, Callable, Iterable, Optional, Any, TYPE_CHECKING, cast
 
 from .charger_types import BatteryIntent
 
@@ -277,7 +277,7 @@ async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) 
             writer = cand
             if ok:
                 break
-    return writer
+    return cast(str, writer)
 
 
 async def _would_batteries(rows: list[Any], send: Callable[..., Awaitable[None]], *, inputs_degraded: bool,

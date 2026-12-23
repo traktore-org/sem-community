@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, TYPE_CHECKING
+from typing import Any, Dict, Optional, TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -174,8 +174,8 @@ def charger_target_type(config: dict[str, Any], cfg: dict[str, Any]) -> str:
     an integration-level ``ev_target_mode``; unchanged here.)
     """
     cfg = cfg or {}
-    return (cfg.get("ev_target_type") or cfg.get("ev_target_mode")
-            or (config or {}).get("ev_target_type", "kwh"))
+    return (cast(str, cfg.get("ev_target_type") or cfg.get("ev_target_mode")
+            or (config or {}).get("ev_target_type", "kwh")))
 
 
 def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:

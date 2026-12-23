@@ -67,7 +67,7 @@ async def async_solar_forecast(hass: HomeAssistant) -> Dict[str, Any]:
     order = ([chosen] if chosen in platforms else []) + [d for d in platforms if d != chosen]
     since = dt_util.start_of_local_day()
     for domain in order:
-        answers: List[Dict[str, Any]] = []
+        answers: List[Any] = []
         for entry in hass.config_entries.async_entries(domain):
             if entry.state is not ConfigEntryState.LOADED:
                 continue

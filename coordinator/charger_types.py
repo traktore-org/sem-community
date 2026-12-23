@@ -508,7 +508,7 @@ class BatteryView:
     then holds the pack at house + this. ``None`` = no such car."""
     battery_spendable_kwh: float = 0.0
     forecast_spending_enabled: bool = False
-    dynamic_floor_pct: float = None
+    dynamic_floor_pct: "Optional[float]" = None
     ev_help_allowed: bool = True
     #: (#1469) A connected car is driven by the "no cheaper hour" step: the
     #: pack stays at the house plus what helped cars were offered

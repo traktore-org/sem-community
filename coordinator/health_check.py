@@ -706,7 +706,7 @@ class HealthCheck:
     _BASELOAD_EST_TOL_KWH = 0.5
 
     def check_baseload_drift(
-        self, history: list[Any], charger_ids: Iterable[str] = (),
+        self, history: list[Any], charger_ids: Iterable[str] | None = (),
     ) -> list[str]:
         """(#773) Does the leftover behave like a house?
 
@@ -773,7 +773,7 @@ class HealthCheck:
         # over the reference days. ``home`` is a term like any device — a
         # step that arrives through the home row means a METERED row (or
         # the balance) moved, not a device.
-        def _term_median(rows: list[Any], key_fn: Callable[[Any], float] | Callable[[Any, Any], float]) -> float:
+        def _term_median(rows: list[Any], key_fn: Callable[[Any], float]) -> float:
             vals = sorted(key_fn(r) for r in rows)
             return vals[len(vals) // 2]
 

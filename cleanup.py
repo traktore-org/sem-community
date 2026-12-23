@@ -384,7 +384,7 @@ async def async_deregister_resources(hass: HomeAssistant) -> List[str]:
     from homeassistant.helpers.storage import Store
 
     try:
-        store = Store(hass, 1, "lovelace_resources")
+        store: Store[dict[str, Any]] = Store(hass, 1, "lovelace_resources")
         data = await store.async_load() or {}
         items = list(data.get("items") or [])
         keep = [i for i in items if not _is_sem_resource(i.get("url"))]
@@ -524,7 +524,7 @@ async def async_dashboard_item(hass: HomeAssistant, url_path: str) -> dict[str, 
     collection = running_dashboards_collection(hass)
     items = list(collection.async_items()) if collection is not None else None
     if items is None:
-        data = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
+        data: dict[str, Any] = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
         items = list(data.get("items") or [])
     return next((dict(i) for i in items if i.get("url_path") == url_path), None)
 
@@ -557,7 +557,7 @@ async def async_remove_dashboard(hass: HomeAssistant, path: str = _DASHBOARD_PAT
     except Exception:  # noqa: BLE001
         _LOGGER.debug("SEM cleanup: no dashboard store to remove", exc_info=True)
     try:
-        store = Store(hass, 1, "lovelace_dashboards")
+        store: Store[dict[str, Any]] = Store(hass, 1, "lovelace_dashboards")
         data = await store.async_load() or {}
         items = list(data.get("items") or [])
         keep = [i for i in items if i.get("url_path") != path]

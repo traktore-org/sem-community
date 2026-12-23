@@ -339,7 +339,7 @@ def battery_redirect_w(
         return 0
 
 
-def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc: float) -> float:
+def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc: float | None) -> float:
     """(#878) The deeper of the two floors, fail-closed.
 
     ``dynamic_floor_soc`` is the level tonight's own measured need says the
@@ -815,7 +815,7 @@ class FlowCalculator:
             }
         return snap
 
-    def restore_flow_accumulator_state(self, state: dict[str, Any]) -> None:
+    def restore_flow_accumulator_state(self, state: Any) -> None:
         """Restore on coordinator startup so an HA restart mid-day doesn't
         reset the daily flow counters back to 0 (#282)."""
         if not isinstance(state, dict):

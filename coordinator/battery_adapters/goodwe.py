@@ -7,7 +7,7 @@ where supported.
 from __future__ import annotations
 
 import logging
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent
 from ..power_control import async_write_power_setpoint
@@ -40,7 +40,7 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
 
     @property
     def max_discharge_power_w(self) -> float:
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     @property
     def supports_forced_charge(self) -> bool:
@@ -84,7 +84,7 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
         # as charging. Mirrors the huawei/generic adapters.
         status = await self._charge_adapter.start_forced_charge(cmd)
         if getattr(status, "status", None) is ChargeCommandStatus.FAILED:
-            self._last_error = "start_forced_charge failed"
+            self._last_error: str | None = "start_forced_charge failed"
             if getattr(self._charge_adapter, "owes_stop", False) is True:
                 # (#1516) a start the integration refused may still have
                 # landed: a STOP of an earlier cycle must not latch its stop

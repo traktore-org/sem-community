@@ -28,7 +28,7 @@ the session, so a restart mid-charge loses nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple, Any
+from typing import Optional, Tuple, Any, cast
 
 #: a drop larger than this is a counter reset, not jitter
 RESET_DROP_KWH = 0.01
@@ -83,7 +83,7 @@ def _session_meter(meter: dict[str, Any], value: Optional[float]) -> Optional[fl
             meter["sm_trusted"] = True
     if not meter.get("sm_trusted") or meter.get("sm_last") is None:
         return None
-    return meter.get("sm_offset", 0.0) + meter["sm_last"]
+    return cast("Optional[float]", meter.get("sm_offset", 0.0) + meter["sm_last"])
 
 
 def _lifetime_meter(meter: dict[str, Any], value: Optional[float],
@@ -107,7 +107,7 @@ def _lifetime_meter(meter: dict[str, Any], value: Optional[float],
             meter["lt_last"] = value
     if meter.get("lt_last") is None:
         return None
-    return meter.get("lt_offset", 0.0) + meter["lt_last"] - meter["lt_first"]
+    return cast("Optional[float]", meter.get("lt_offset", 0.0) + meter["lt_last"] - meter["lt_first"])
 
 
 def step(

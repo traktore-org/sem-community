@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, cast
 
 from homeassistant.helpers import entity_registry as er
 
@@ -357,7 +357,7 @@ def _slots_stand_in(saved: Mapping[str, Any], units: list[Any], before: Any) -> 
     """The battery order the saved slots are in: the record, else (#1226)
     ``before`` where it differs from ``units``, else None (as they stand)."""
     if _has_record(saved):
-        return saved[BATTERY_SLOT_UNITS_KEY]
+        return cast("list[Any] | None", saved[BATTERY_SLOT_UNITS_KEY])
     if (isinstance(before, (list, tuple))
             and all(isinstance(u, str) and u for u in before)
             and list(before) != units):
@@ -425,7 +425,7 @@ def realign_battery_slots(saved: Any, units: Any,
     if record == units:
         return None
     if record is None:
-        old_slot_of = list(range(len(units)))
+        old_slot_of: list[int | None] = list(range(len(units)))
     else:
         old_slot_of = _old_slot_of(record, units)
     changes: dict[str, Any] = {BATTERY_SLOT_UNITS_KEY: list(units)}

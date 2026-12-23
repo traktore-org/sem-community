@@ -425,7 +425,7 @@ class EnergySetupCheckTool(_SetupTool):
             return dict(_NOT_READY)
         gaps = []
         for gap in await async_energy_setup_gaps(hass, entry):
-            row = {"id": gap.id, "kind": gap.kind,
+            row: dict[str, Any] = {"id": gap.id, "kind": gap.kind,
                    "what": plain_text(gap.reason, _REASON_LIMIT),
                    "status": gap.status, "source": gap.source}
             if gap.counters:

@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Mapping, Callable
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING
+from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING, cast
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
@@ -46,6 +46,7 @@ from ..utils.log_gate import log_on_change
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import Event
+    from asyncio import Task
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -345,7 +346,7 @@ class LoadManagementCoordinator:
         """Initialize load management coordinator."""
         self.hass = hass
         self.config_entry = config_entry
-        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{STORAGE_KEY}")
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{STORAGE_KEY}")
 
         # Load management settings — read the MERGED entry view (#692), the
         # same one the coordinator gets (__init__.py builds
@@ -403,8 +404,8 @@ class LoadManagementCoordinator:
         self._recover_noted: set[str] = set()  # observer: a held restore, said once
         # (#1419) shed rows that left the roster: put back from the ledger
         self._recover_due: set[str] = set()
-        self._init_task = None
-        self._unsub_stop = None
+        self._init_task: Task[None] | None = None
+        self._unsub_stop: Callable[[], None] | None = None
 
         # State tracking
         self._state = LoadManagementState.NORMAL
@@ -426,7 +427,7 @@ class LoadManagementCoordinator:
         self._monthly_peak_start: datetime = month_start(dt_util.now())
 
         # Callbacks for main coordinator
-        self._update_callbacks = []
+        self._update_callbacks: list[Any] = []
 
         # When True, skip _discover_devices() — UnifiedDeviceRegistry owns device list
         self._unified_registry_active = False
@@ -528,7 +529,7 @@ class LoadManagementCoordinator:
 
     def is_enabled(self) -> bool:
         """Check if load management is enabled."""
-        return self._enabled
+        return cast(bool, self._enabled)
 
     async def _load_device_configuration(self) -> None:
         """Load device configuration and peak data from storage."""
@@ -996,7 +997,7 @@ class LoadManagementCoordinator:
         if cap is None:
             return float(self._target_peak_limit)
         if self._peak_unlimited:
-            return cap
+            return cast(float, cap)
         return min(float(self._target_peak_limit), cap)
 
     async def update_target_peak_limit(
@@ -2375,7 +2376,7 @@ class LoadManagementCoordinator:
     def _is_device_currently_on(self, device_info: Dict[str, Any]) -> bool:
         """Check if device is currently turned on."""
         device_state = self._device_discovery.get_device_current_state(device_info)
-        return device_state["is_on"]
+        return cast(bool, device_state["is_on"])
 
     def _withheld(self, device_id: str, what: str, target: Any,
                   data: Optional[dict[str, Any]] = None) -> bool:

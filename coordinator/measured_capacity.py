@@ -182,7 +182,7 @@ def measured_capacity(records: Optional[Iterable[dict[str, Any]]]) -> Optional[M
     )
 
 
-def distinct_nights(records: Optional[Iterable[dict[str, Any]]]) -> list[Any]:
+def distinct_nights(records: Optional[Iterable[Any]]) -> list[Any]:
     """One record per night — the most complete one.
 
     The seal path can emit more than one record for a date: a restart

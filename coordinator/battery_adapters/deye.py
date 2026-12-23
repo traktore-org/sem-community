@@ -52,7 +52,7 @@ import logging
 import math
 from dataclasses import asdict, dataclass
 from datetime import datetime, time
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING, cast
 from uuid import uuid4
 from collections.abc import Collection
 
@@ -340,7 +340,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         1-indexed). A slot is only complete when all three keys are present.
         Missing/partial slots come back as ``None`` entries.
         """
-        slots = []
+        slots: list[Any] = []
         groups = self._config.get("deye_program_groups")
         if isinstance(groups, list) and groups:
             for g in groups:
@@ -445,7 +445,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return False
         err = self._validate_system_work_mode()
         if err:
-            self._last_error = err
+            self._last_error: str | None = err
             return False
         state = self._get_state(self._system_work_mode_entity)
         current = getattr(state, "state", None)
@@ -490,7 +490,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             # leave the inverter at zero export for good
             raise NotImplementedError(
                 f"{ent} is unreadable — nothing to restore to")
-        self._export_mode_prior = str(current)
+        self._export_mode_prior: str | None = str(current)
         # (#1496) SEM's from the moment it is sent: a write that was refused
         # or did not read back may still land, so its put-back must go out
         # when the price comes back (the release writes only when the select
@@ -544,7 +544,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
                     current and current in self._system_work_mode_options.values()):
                 return {"service": None, "data": None,
                         "why": f"{ent} is unreadable — nothing to restore to"}
-            option = target
+            option: str | None = target
         else:
             # the prior the real release restores — captured, else what the
             # select reads now (an observer rig has never cut)
@@ -1210,7 +1210,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
     @property
     def max_discharge_power_w(self) -> float:
         """Safe finite discharge config, else 0 (never a state read)."""
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     def force_charge_blocked_why(self) -> str:
         """(#992, class 99) WHICH gate is shut, or "" when none is.

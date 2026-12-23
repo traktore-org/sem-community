@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Callable, Dict, Any, Mapping, Optional
+from typing import Callable, Dict, Any, Mapping, Optional, cast
 
 from homeassistant.core import CoreState, HomeAssistant
 
@@ -393,14 +393,14 @@ class NotificationManager:
             _LOGGER.debug("charger identities unreadable", exc_info=True)
             identities = {}
         if not identities:
-            return services[0]
+            return cast("Optional[str]", services[0])
         if charger_id is None:
             # A notice about no charger: only a home with one charger can
             # say whose display it is.
             return services[0] if len(identities) == 1 else None
         for service in services:
             if display_owner(service, identities) == charger_id:
-                return service
+                return cast("Optional[str]", service)
         return None
 
     def _auto_detect_charger_notify_service(self) -> str:
@@ -506,7 +506,7 @@ class NotificationManager:
     def _without_soc(_t: Callable[..., Any], key: str, default: str) -> str:
         """The text with no percent: an unread level is not 0 % (#1288)."""
         template = _t(key, default)
-        return template.replace(" {soc}%", "").replace("{soc}%", "").strip()
+        return cast(str, template.replace(" {soc}%", "").replace("{soc}%", "").strip())
 
     def _get_notification_messages(
         self,
@@ -620,7 +620,7 @@ class NotificationManager:
         return messages
 
     async def notify_phase_guard_transition(
-        self, snapshot: Dict[str, Any], *, enabled: bool = True,
+        self, snapshot: Any, *, enabled: bool = True,
         now: Optional[float] = None,
     ) -> None:
         """Alert once on a phase-guard incident and once after safe re-arming."""

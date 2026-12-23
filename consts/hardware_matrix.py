@@ -224,7 +224,7 @@ INVERTERS = [
                  "hold the battery through the mode select (2.3)"},
 ]
 
-CHARGERS = [
+CHARGERS: list[dict[str, Any]] = [
     {"brand": "KEBA P30/P40", "control": "service: keba.set_current",
      # Operational quirk (#855 stage 4): the P30's device-side failsafe can
      # trip under the generic 60 s write heartbeat — PROD showed it reverting

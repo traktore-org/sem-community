@@ -10,7 +10,7 @@ from __future__ import annotations
 from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import math
-from typing import Any, Dict
+from typing import Any, Dict, cast
 
 from ..const import DEFAULT_PHASE_GUARD_TOPOLOGY
 from . import reason_codes as RC
@@ -269,7 +269,7 @@ class ActivePhaseGuard:
             lowered = self._step_down_yielded(
                 decision, adapter, power, believed_phases, live_setpoint_a)
             if lowered is not None:
-                return lowered
+                return cast("ChargerDecision", lowered)
         if not self.control_authorized:
             return self._disable_decision(decision, self._block_reason)
         if decision.intent is ChargerIntent.IDLE:
@@ -293,7 +293,7 @@ class ActivePhaseGuard:
         if required_phases is None or phases > len(required_phases):
             return self._disable_decision(decision, "phase_count_mismatch")
         if decision.intent is ChargerIntent.CHARGE_MAX:
-            desired_a = maximum_a
+            desired_a: float = maximum_a
         else:
             try:
                 desired_a = float(decision.commanded_amps)
@@ -320,7 +320,7 @@ class ActivePhaseGuard:
         # Preserve the original immutable decision when no clamp is needed.
         if desired_a <= max_safe_a:
             return decision
-        return rewrite(
+        return cast("ChargerDecision", rewrite(
             decision,
             intent=ChargerIntent.CHARGE_AT_AMPS,
             commanded_amps=target_a,
@@ -332,7 +332,7 @@ class ActivePhaseGuard:
             ),
             reason_code=RC.CHARGER_PHASE_SLOW, reason_params={},
             source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
-        )
+        ))
 
     def _step_down_yielded(self, decision: ChargerDecision, adapter: Any,
                            power: Any, believed_phases: Any,
@@ -388,7 +388,7 @@ class ActivePhaseGuard:
 
     @staticmethod
     def _disable_decision(decision: ChargerDecision, reason: str) -> ChargerDecision:
-        return rewrite(
+        return cast("ChargerDecision", rewrite(
             decision,
             intent=ChargerIntent.DISABLE,
             commanded_amps=0,
@@ -397,7 +397,7 @@ class ActivePhaseGuard:
             reason=f"phase guard: {reason} — immediate EV stop",
             reason_code=RC.CHARGER_PHASE_STOP, reason_params={},
             source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
-        )
+        ))
 
     @staticmethod
     def _actuation_context(adapter: Any, power: Any,

@@ -137,7 +137,7 @@ def _live_dashboards(hass: HomeAssistant) -> dict[str, Any]:
 
 
 async def _registered_paths(hass: HomeAssistant) -> set[str]:
-    data = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
+    data: dict[str, Any] = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
     return {str(i.get("url_path")) for i in data.get("items") or []} | set(_live_dashboards(hass))
 
 
@@ -171,7 +171,7 @@ async def _save_next_in_place(hass: HomeAssistant, path: str) -> None:
             return
         except Exception:  # noqa: BLE001
             _LOGGER.debug("SEM migration: the running collection refused, using the file", exc_info=True)
-    store = Store(hass, 1, "lovelace_dashboards")
+    store: Store[dict[str, Any]] = Store(hass, 1, "lovelace_dashboards")
     data = await store.async_load() or {"items": []}
     for row in data.get("items", []):
         if row.get("url_path") == path:
@@ -196,7 +196,7 @@ async def async_retire_classic(hass: HomeAssistant, entry: ConfigEntry) -> str:
     from .cleanup import async_dashboard_item
 
     row = await async_dashboard_item(hass, CLASSIC_PATH)  # found by URL; its config is stored under its id
-    stored = await Store(hass, 1, f"lovelace.{row['id']}").async_load() if row else None
+    stored: Any = await Store(hass, 1, f"lovelace.{row['id']}").async_load() if row else None
     titles = await hass.async_add_executor_job(_translated_titles) if stored else None
     verdict = classify((stored or {}).get("config"), titles) if stored else "none"
     result = "none" if verdict == "none" else verdict

@@ -36,7 +36,7 @@ the charger does cannot hold two opinions.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Any
+from typing import Optional, Any, cast
 from datetime import datetime
 
 #: A blend this close to the bar is not "below" it: a rounding tie must not
@@ -318,7 +318,7 @@ def thin_sun_verdict(t: Optional[ThinSun], *, sun_w: float, min_w: float,
             # the window's word, not this cycle's: one dark cycle in a sunny
             # window is nothing, one bright cycle in a dark one is nothing
             return (False, "sun_gone")
-        if float(t.session_s) < float(t.min_block_s):
+        if float(cast(float, t.session_s)) < float(t.min_block_s):
             return (True, "held")
     if not (t.in_block or (run and t.block_near)):
         return (False, "no_plan_block")
@@ -491,7 +491,7 @@ def no_cheaper_hour_verdict(t: Optional[ThinSun], *, need_kwh: Optional[float],
     run = bool(running and t.session_s is not None)
     if hard == "peak_limit":
         return (False, hard)
-    if run and float(t.session_s) < float(t.min_block_s):
+    if run and float(cast(float, t.session_s)) < float(t.min_block_s):
         # held for the minimum block: a pack the battery rule is still
         # clamping (``decide_battery``: help off holds it to the house for
         # every plugged-in car) does not stop and restart the car each cycle

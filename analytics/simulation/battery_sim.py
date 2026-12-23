@@ -511,7 +511,7 @@ def negative_price_decision(hour: "SimHour", soc_kwh: float,
     return decision if getattr(decision, "price_forced", False) else None
 
 
-def cap_deficit(decision: SchedulerDecision, need_kwh: float, soc_kwh: float, floor_kwh: float,
+def cap_deficit(decision: SchedulerDecision | None, need_kwh: float, soc_kwh: float, floor_kwh: float,
                 sched_cfg: SchedulerConfig, eff: float) -> SchedulerDecision:
     """The scheduler's verdict with its deficit cut to what the day needs.
 

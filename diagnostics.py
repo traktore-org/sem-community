@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from collections.abc import Callable
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -665,7 +665,7 @@ async def async_get_config_entry_diagnostics(
     # (``LIMIT_DISCHARGE — ev_charging → 1200W``).
     battery_info: dict[str, Any] = {}
     try:
-        full_cfg = {**(entry.data or {}), **(entry.options or {})}
+        full_cfg = {**(entry.data or cast("dict[str, Any]", {})), **(entry.options or cast("dict[str, Any]", {}))}
         sched = getattr(coordinator, "_battery_charge_scheduler", None)
         _adapters = getattr(coordinator, "_battery_adapters", None)
         _adapters = _adapters if isinstance(_adapters, dict) else {}
@@ -1043,7 +1043,7 @@ async def async_get_config_entry_diagnostics(
     for key in ("recent_logs", "foreign_logs"):
         payload[key] = [scrub_text(line, _maps=log_maps)
                         for line in payload[key]]
-    return scrub_payload(payload)
+    return cast("dict[str, Any]", scrub_payload(payload))
 
 def pv_strings_diagnostics(reader: Any) -> dict[str, Any]:
     """(#379) The discovered PV string sources, split by kind.

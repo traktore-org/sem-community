@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
 from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
@@ -404,7 +404,7 @@ def service_sets_a_site_limit(service: str, fields: list[Any]) -> bool:
         [f for f in fields if f not in site]) is None
 
 
-def site_limit_controls(charger: dict[str, Any], entry_of: Callable[[Any], None] | Callable[[str], RegistryEntry | None] = lambda eid: None,
+def site_limit_controls(charger: Any, entry_of: Callable[[Any], None] | Callable[[str], RegistryEntry | None] = lambda eid: None,
                         fields_of: Callable[[Any], None] | Callable[[Any], list[Any] | None] = lambda service: None) -> Tuple[str, ...]:
     """(#1144) The keys of a charger config that would write a whole site's
     current limit — the number itself, or a service that sets it (Zaptec's
@@ -443,7 +443,7 @@ def site_limit_controls(charger: dict[str, Any], entry_of: Callable[[Any], None]
     return tuple(out)
 
 
-def link_as_charging(charger: dict[str, Any], entry_of: Callable[[Any], None] | Callable[[str], RegistryEntry | None] = lambda eid: None) -> Tuple[str, ...]:
+def link_as_charging(charger: Any, entry_of: Callable[[Any], None] | Callable[[str], RegistryEntry | None] = lambda eid: None) -> Tuple[str, ...]:
     """(#1143) ``("ev_charging_sensor",)`` when a charger config reads a link
     sensor as "a car charges" — a Zaptec's "Charger", on while the box is
     online (#1142). It never says a car charges, whoever saved it: setup
@@ -619,12 +619,12 @@ def _discover_unit(discover_fn: Any, entities: list[Any]) -> Dict[str, str]:
     """
     result = discover_fn(entities)
     if not result:
-        return result
+        return cast("Dict[str, str]", result)
     roles = [r for r in _MEASURAND_ROLES if not result.get(r)]
     if not result.get("ev_current_control_entity"):
         roles.append("ev_current_control_entity")
     if not roles:
-        return result
+        return cast("Dict[str, str]", result)
     whole = discover_fn(_WholeIds(entities)) or {}
     for role in roles:
         eid = whole.get(role)
@@ -634,7 +634,7 @@ def _discover_unit(discover_fn: Any, entities: list[Any]) -> Dict[str, str]:
                 eid, entities):
             continue
         result[role] = eid
-    return result
+    return cast("Dict[str, str]", result)
 
 
 def _the_current_number(eid: str, entities: list[Any]) -> bool:
@@ -1197,7 +1197,7 @@ def _is_ha_numbering(names: list[Any]) -> bool:
     this fix split a three-phase wallbox into three chargers that way), and
     a set that is numbered all the way down never had a first box.
     """
-    names = set(names)
+    names: list[Any] | set[Any] = set(names)
     numbered = [n for n in names if n.split("_")[-1].isdigit()]
     if not numbered or len(numbered) == len(names):
         return False
@@ -1457,7 +1457,7 @@ def group_entities_by_unit(entities: list[Any], *,
                                                           for e in kv[1]))}
 
 
-def unit_label(unit_key: str) -> str:
+def unit_label(unit_key: Any) -> str:
     """A stable, readable token for a unit — the device id where there is
     one, else ``platform/entry/name``. Report data: never parsed back."""
     if isinstance(unit_key, str):
@@ -1672,7 +1672,7 @@ def charger_entity_ids(charger: Any) -> set[str]:
     return {str(v) for k, v in charger.items() if k in CHARGER_ENTITY_KEYS and v}
 
 
-def power_sensor_ids(hass: HomeAssistant) -> List[str]:
+def power_sensor_ids(hass: HomeAssistant | None) -> List[str]:
     """(#1054 follow-up) Every sensor the crawler reads as a POWER reading:
     device_class ``power``, or — when the integration set no class — a unit
     in W/kW (``_roles_dc``'s rule, the one that found go-e's ``p_all``).
@@ -1984,9 +1984,9 @@ def _entry_matches_declared(entry: Any, keys: tuple[Any, ...], exact_only: tuple
     exact = set(exact_only or ())
     for k in keys:
         if tk == k:
-            return k
+            return cast("Optional[str]", k)
         if k not in exact and (uid == k or uid.endswith("_" + k)):
-            return k
+            return cast("Optional[str]", k)
     return None
 
 
@@ -2004,7 +2004,7 @@ def _current_field(fields: list[Any] | tuple[Any, ...]) -> Optional[str]:
     # (ruflo pass 2) a lone field is the current only if it SAYS so —
     # set_energy(energy) has one field and it is not amperes.
     if len(fields) == 1 and any(w in fields[0] for w in ("current", "amp")):
-        return fields[0]
+        return cast("Optional[str]", fields[0])
     return None
 
 
@@ -2086,7 +2086,7 @@ def _described_fields(hass: HomeAssistant, domain: str, service: str) -> list[An
     return sorted(str(f) for f in fields) if isinstance(fields, dict) else []
 
 
-def _device_ident_of(hass: HomeAssistant) -> Any:
+def _device_ident_of(hass: HomeAssistant | None) -> Any:
     """(#1054) A callback answering "what does this integration call this
     device": the registry identifier ``(domain, <name>)`` of the entities'
     device. go-e's services take that name in ``charger_name``. None when it
@@ -2171,7 +2171,7 @@ def _profile_key_hit(entry: Any, keys: tuple[Any, ...], platform: str) -> Option
     for k in keys:
         tail = f"{k}_{platform}"
         if uid == tail or uid.endswith("_" + tail):
-            return k
+            return cast("Optional[str]", k)
     return None
 
 
@@ -3224,7 +3224,7 @@ def propose_energy_sources(hass: HomeAssistant | None = None, registry: Any = No
     if registry is None:
         return {}
     r = _roster()
-    vocab = (getattr(r, "ROLE_VOCAB", {}) or {}) if r is not None else {}
+    vocab: dict[str, Any] = (getattr(r, "ROLE_VOCAB", {}) or {}) if r is not None else {}
 
     by_domain: Dict[str, list[Any]] = {}
     for e in registry.entities.values():
@@ -3239,7 +3239,7 @@ def propose_energy_sources(hass: HomeAssistant | None = None, registry: Any = No
     # Rung 1 — the integration's own declared key. Prefer a domain SEM
     # already knows about, then any domain the roster calls energy-shaped.
     def _domain_rank(dom: str) -> tuple[Any, ...]:
-        row = (getattr(r, "ROSTER", {}) or {}).get(dom, {}) if r else {}
+        row: dict[str, Any] = (getattr(r, "ROSTER", {}) or {}).get(dom, {}) if r else {}
         return (0 if dom in KNOWN_INVERTER_DOMAINS else 1,
                 -int(row.get("installs") or 0), dom)
 
@@ -3870,7 +3870,7 @@ def find_outdoor_temperature_sensors(hass: Optional[HomeAssistant]) -> List[Dict
     if hass is None or not hasattr(hass, "states"):
         return []
     try:
-        ent_reg = entity_registry.async_get(hass)
+        ent_reg: EntityRegistry | None = entity_registry.async_get(hass)
         from homeassistant.helpers import device_registry as _dr
         dev_reg = _dr.async_get(hass)
     except Exception:  # noqa: BLE001 — no registry: names alone decide
@@ -3888,7 +3888,7 @@ def find_outdoor_temperature_sensors(hass: Optional[HomeAssistant]) -> List[Dict
         if ent_reg is not None:
             reg = ent_reg.async_get(eid)
             if reg is not None and reg.device_id and dev_reg is not None:
-                dev = dev_reg.async_get(reg.device_id)
+                dev: Any = dev_reg.async_get(reg.device_id)
                 if dev is not None:
                     dev_name = " ".join(str(x) for x in (
                         dev.name_by_user, dev.name,
@@ -4264,7 +4264,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                    else "number entity" if cfg.get("ev_current_control_entity")
                    else "start/stop only" if cfg.get("ev_start_stop_entity")
                    else "see mapping")
-        row = {
+        row: list[Any] = {
             "platform": str(cfg.get("_platform")
                             or (first.platform if first is not None else "")
                             or "configured"),
@@ -5788,7 +5788,7 @@ _PV_CURRENT_PATTERNS: List[re.Pattern] = [
 
 def discover_pv_strings_from_registry(
     hass: HomeAssistant,
-    energy_dashboard_config: EnergyDashboardConfig,
+    energy_dashboard_config: EnergyDashboardConfig | None,
 ) -> Dict[str, str]:
     """Auto-discover PV string power entities from the entity registry.
 
@@ -5912,7 +5912,7 @@ def discover_pv_strings_from_registry(
 
 def discover_pv_string_vi_pairs(
     hass: "HomeAssistant",
-    energy_dashboard_config: EnergyDashboardConfig,
+    energy_dashboard_config: EnergyDashboardConfig | None,
 ) -> Dict[str, Tuple[str, str]]:
     """Auto-discover per-string voltage+current sensor pairs (v1.7.0).
 

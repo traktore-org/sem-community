@@ -12,7 +12,7 @@ Supports:
 """
 import logging
 from datetime import datetime, time, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -328,11 +328,11 @@ class CalendarTariffProvider(TariffProvider):
             # Handle same-day windows (start < end)
             if start <= end:
                 if start <= current_time < end:
-                    return tariff
+                    return cast(str, tariff)
             else:
                 # Overnight window (e.g., 22:00-06:00)
                 if current_time >= start or current_time < end:
-                    return tariff
+                    return cast(str, tariff)
 
         return self.default_tariff
 
@@ -544,7 +544,7 @@ class CalendarTariffProvider(TariffProvider):
             nxt = dt_util.parse_datetime(nxt)
         return nxt if isinstance(nxt, datetime) else None
 
-    def price_changes(self, start: datetime, end: datetime) -> List[datetime]:
+    def price_changes(self, start: Any, end: datetime) -> List[datetime]:
         """(#1456) The moments in ``(start, end)`` where the price changes.
 
         A planner slot is an hour and takes the price at its start, so an

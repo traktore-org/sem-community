@@ -433,7 +433,7 @@ def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[
         return out[:_MAX_LISTED]
     try:
         from .hardware_detection import propose_energy_sources
-        hit = (propose_energy_sources(hass) or {}).get(part.proposal)
+        hit = (propose_energy_sources(hass) or {}).get(part.proposal)  # type: ignore[arg-type]  # a None key gives no answer
     except Exception:  # noqa: BLE001 — a proposal never breaks an answer
         hit = None
     if isinstance(hit, dict) and isinstance(hit.get("entity"), str):
@@ -494,7 +494,7 @@ def _grid_is_a_pair(coordinator: Any) -> bool:
     ed = _energy_config(coordinator)
     if getattr(ed, "grid_power_from", None) and getattr(ed, "grid_power_to", None):
         return True
-    reader = getattr(coordinator, "_sensor_reader", None)
+    reader: Any = getattr(coordinator, "_sensor_reader", None)
     try:
         return bool(reader.grid_read_is_pair())
     except Exception:  # noqa: BLE001 — a fake or half-started reader: its key

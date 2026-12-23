@@ -8,6 +8,7 @@ import logging
 import math
 import re
 import time
+from collections.abc import Callable
 
 from .consts.core import (
     RECORDER_ATTR_BUDGET_BYTES,
@@ -2751,7 +2752,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # of one coordinator cycle. The energy balance
         # (``home_consumption_power``) stays on cycle granularity and
         # corrects itself the next tick — already self-healing.
-        self._unsub_ev_power_track = None
+        self._unsub_ev_power_track: Callable[[], None] | None = None
 
         # Use HA configured currency for monetary sensors (instead of hardcoded CHF)
         if description.device_class == SensorDeviceClass.MONETARY:
@@ -2944,7 +2945,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
 
         # Map sensor keys to coordinator data keys (only for keys that differ)
         # Most keys now match directly since the new coordinator provides them as-is
-        key_mapping = {
+        key_mapping: dict[str, Any] = {
             # These keys are now provided directly by the coordinator with the same name
             # No mapping needed - just use the key as-is
         }
@@ -3975,7 +3976,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # (never reset) has None.
         return calendar_start(calendar_kind(sensor_key), day_now)
 
-    def _start_told(self, start: Optional[datetime]) -> Optional[datetime]:
+    def _start_told(self, start: Optional[datetime] | None) -> Optional[datetime]:
         """(#1436) The period start to publish as ``last_reset``.
 
         Home Assistant reads a new ``last_reset`` as a new period from 0, so

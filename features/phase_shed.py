@@ -35,7 +35,7 @@ EV_DRAWING_W = 100.0
 CHARGERS_FIRST_CYCLES = 2
 
 
-def _over_readings(snapshot: Mapping[str, Any]) -> Any:
+def _over_readings(snapshot: object) -> Any:
     """Yield ``(phase, current_a, limit_a)`` for each fresh reading over its
     limit, both lanes."""
     if not isinstance(snapshot, Mapping):

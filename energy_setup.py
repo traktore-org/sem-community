@@ -44,7 +44,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TYPE_CHECKING
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.data_entry_flow import FlowResultType
@@ -272,7 +272,7 @@ def _helper_of(hass: HomeAssistant, sensor: Any) -> Tuple[Any, Optional[str]]:
     registry = er.async_get(hass)
     first = None
     for helper in hass.config_entries.async_entries(_HELPER_DOMAIN):
-        options = helper.options or {}
+        options: dict[str, Any] = helper.options or cast("dict[str, Any]", {})
         if options.get("source") != sensor or options.get("unit_time") != "h":
             continue
         for ent in er.async_entries_for_config_entry(registry, helper.entry_id):
@@ -1067,7 +1067,7 @@ async def async_apply_energy_setup(
                 translation_placeholders={"ids": ", ".join(blocked)})
 
         # Everything that needs no counter is checked before one is made.
-        stored = manager.data or {}
+        stored: dict[str, Any] = manager.data or {}
         try:
             _schema_output({name: stored.get(name) or []
                             for name in (_SOURCES, *_DEVICE_LISTS)})
@@ -1137,7 +1137,7 @@ async def async_apply_energy_setup(
                 translation_key="energy_setup_write_failed",
                 translation_placeholders=_said(helpers, err)) from err
 
-        data = manager.data or {}
+        data: dict[str, Any] = manager.data or {}
         result: Dict[str, Any] = {
             "applied": list(where),
             "helpers_created": [h for h in helpers if h["created"]],

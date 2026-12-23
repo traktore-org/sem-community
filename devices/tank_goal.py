@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Tuple, Any
+from typing import Optional, Tuple, Any, cast
 
 # (#1369) The shared numbers live HERE, once: the controller imports them, so
 # today's rules and the goal cannot drift apart. No Home Assistant import.
@@ -223,7 +223,7 @@ def _may_start(i: TankInputs, reading: Optional[float], state: str,
         edge = min(lines) - START_MARGIN_K
         if i.margin_refused:
             edge -= START_MARGIN_STICKY_K
-        return reading <= edge
+        return cast(bool, reading <= edge)
     return True
 
 
@@ -281,7 +281,7 @@ COMPARED = ("top", "keep_at", "too_cold_below", "band_state", "must_stop",
 def _same(a: Any, b: Any) -> bool:
     if isinstance(a, float) or isinstance(b, float):
         return a is not None and b is not None and abs(float(a) - float(b)) < 1e-6
-    return a == b
+    return cast(bool, a == b)
 
 
 def differences(goal: TankGoal, seen: dict[str, Any]) -> dict[str, Any]:

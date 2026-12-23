@@ -12,7 +12,7 @@ the evening: below it, the battery still fills first.
 """
 from __future__ import annotations
 
-from typing import Optional, Any
+from typing import Optional, Any, cast
 
 
 def ev_reclaims_battery_charge(
@@ -219,7 +219,7 @@ def sustained_import(
         return sum(w for _, w in samples) / len(samples)
     if now - state["since"] < hold_s:
         return 0.0
-    return min(w for _, w in samples)
+    return cast("Optional[float]", min(w for _, w in samples))
 
 
 def sustained_car_draw(
@@ -248,7 +248,7 @@ def sustained_car_draw(
     samples.append((now, live))
     if not car_active:
         return live
-    return max(w for _, w in samples)
+    return cast(float, max(w for _, w in samples))
 
 
 def held_grid_import(

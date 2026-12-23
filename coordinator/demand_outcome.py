@@ -438,7 +438,7 @@ class DemandOutcomeRecorder:
             "summaries": [s.as_dict() for s in self._summaries],
         }
 
-    def restore_state(self, state: Dict[str, Any]) -> None:
+    def restore_state(self, state: Any) -> None:
         if not isinstance(state, dict):
             return
         self._night = str(state.get("night") or "")

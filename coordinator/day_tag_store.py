@@ -159,7 +159,7 @@ def car_day_notes(stats: Dict[str, Any], live: Dict[str, bool],
     notes: List[str] = []
     for eid in live:
         got = hours[eid]
-        span = (spans or {}).get(eid)
+        span: tuple[Any, ...] | None = (spans or {}).get(eid)
         if span is None:
             if not got:
                 continue

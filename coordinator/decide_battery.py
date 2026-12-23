@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import replace
-from typing import TYPE_CHECKING, Optional, Any
+from typing import TYPE_CHECKING, Optional, Any, cast
 from collections.abc import Callable
 
 from . import reason_codes as RC
@@ -741,14 +741,14 @@ def _cap_forced_charge(view: BatteryView, decision: BatteryDecision) -> BatteryD
                     "the house and the car)"),
             reason_code=RC.BATTERY_CHARGE_NO_ROOM,
         )
-    return rewrite(
+    return cast("BatteryDecision", rewrite(
         decision, charge_power_w=stepped_w, room_capped=True,
         # CAUSE: `stepped_w` is `room_w` from forced_charge_room_w, floored to
         # a step, and the branch runs only when the decision asked for more.
         reason=(f"{decision.reason} — {stepped_w:.0f} W, the room left under "
                 f"the grid limit ({allowed_w:.0f} W allowed)"),
         reason_code=RC.BATTERY_CHARGE_SLOWED,
-    )
+    ))
 
 
 def held_pack_w(view: "BatteryView") -> Optional[float]:

@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import yaml
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 from homeassistant.core import HomeAssistant
 
@@ -49,7 +49,7 @@ def sem_dashboard_path(hass: HomeAssistant) -> str | None:
             marked = {e.options.get("_next_dashboard_path") for e in hass.config_entries.async_entries("solar_energy_management")}
             for path, dash in dashboards.items():
                 if path and (path in marked or _holds_next(dash)):
-                    return path
+                    return cast("str | None", path)
     except Exception:  # noqa: BLE001
         pass
     return None
@@ -83,7 +83,7 @@ class DashboardGenerator:
         )
         try:
             with open(translations_path, "r", encoding="utf-8") as f:
-                return _json.load(f)
+                return cast("dict[str, Any]", _json.load(f))
         except (OSError, ValueError) as e:
             _LOGGER.warning("Could not load dashboard translations: %s", e)
             return {}
@@ -199,7 +199,7 @@ class DashboardGenerator:
                     return yaml.safe_load(content)
                 template = await self.hass.async_add_executor_job(_read)
                 _LOGGER.info("Loaded dashboard template from %s", template_path)
-                return template
+                return cast("Optional[Dict[str, Any]]", template)
             else:
                 _LOGGER.warning("Dashboard template not found at %s", template_path)
                 return None

@@ -57,7 +57,7 @@ async def issue_titles(hass: HomeAssistant, issues: list[ir.IssueEntry]) -> list
                   i.translation_placeholders) for i in issues]
 
 
-class _Quiet(dict):
+class _Quiet(dict[str, Any]):
     """Unknown placeholder: leave the word, drop the braces (#1321)."""
 
     def __missing__(self, key: str) -> str:
@@ -129,8 +129,8 @@ def grid_charge_part(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — a half-started SEM has none yet
         units = []
     reg = er.async_get(hass)
-    devices = {getattr(reg.async_get(u), "device_id", None) for u in units} - {None}
-    found = []
+    devices: set[Any] = {getattr(reg.async_get(u), "device_id", None) for u in units} - {None}
+    found: list[Any] = []
     for dev in devices:
         for e in er.async_entries_for_device(reg, dev):
             if e.domain not in ("select", "input_select") or len(found) >= _MAX_SELECTS:

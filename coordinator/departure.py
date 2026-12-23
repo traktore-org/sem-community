@@ -18,7 +18,7 @@ and a day left empty leaves at the default.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, cast
 
 from ..consts.core import DEFAULT_EV_TARGET_TIME
 from .ev_tariff_planner import resolve_deadline
@@ -102,12 +102,12 @@ def departure_for(charger_cfg: Optional[Mapping[str, Any]], now: datetime,
     by_day = weekday_departures(charger_cfg)
     for offset in (0, 1):
         day = now + timedelta(days=offset)
-        h, m = _hm(by_day.get(WEEKDAYS[day.weekday()], default))
+        h, m = cast("tuple[int, int]", _hm(by_day.get(WEEKDAYS[day.weekday()], default)))
         candidate = day.replace(hour=h, minute=m, second=0, microsecond=0)
         if candidate > now:
             return candidate
     # Tomorrow's departure is always after now; kept for the type checker.
-    return resolve_deadline(now, default)
+    return resolve_deadline(now, default)  # type: ignore[return-value]  # never reached: tomorrow is always after now
 
 
 #: (#1023 A3) The late charge right before departure, per charger: 0 is off,

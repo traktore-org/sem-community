@@ -71,7 +71,7 @@ def arbitrage_advice(slots: list[Any], *, soc_kwh: float, capacity_kwh: float,
                      round_trip_efficiency: float,
                      cycle_cost_per_kwh: float,
                      tomorrow_free_kwh: float = 0.0,
-                     min_margin: float = None) -> ArbitrageAdvice:
+                     min_margin: float | None = None) -> ArbitrageAdvice:
     """Greedy, deterministic, explainable — the house discipline.
 
     Pair the most valuable discharge hours with the cheapest EARLIER

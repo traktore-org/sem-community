@@ -11,6 +11,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
+from collections.abc import Collection
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import __version__ as HA_VERSION
@@ -66,7 +67,7 @@ def configured_ids(config: dict[str, Any]) -> set[str]:
     return found
 
 
-def scrub(text: Any, own_ids: set[str] = frozenset()) -> str:
+def scrub(text: Any, own_ids: Collection[str] = frozenset()) -> str:
     out = str(text or "")
     for ident in sorted(own_ids, key=len, reverse=True):
         out = out.replace(ident, "<entity>")
@@ -75,7 +76,7 @@ def scrub(text: Any, own_ids: set[str] = frozenset()) -> str:
     return out
 
 
-def recent_sem_log_lines(hass: HomeAssistant, own_ids: set[str]) -> list[str]:
+def recent_sem_log_lines(hass: HomeAssistant, own_ids: Collection[str]) -> list[str]:
     """Newest WARNING/ERROR lines of SEM's own logger from system_log."""
     handler = hass.data.get("system_log")
     try:
@@ -111,7 +112,7 @@ def detected_hardware(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, 
                 for k in ("solar_power_sensor", "battery_power_sensor")}
     chargers = list(config.get("ev_chargers") or [])
     chargers = [c for c in chargers if isinstance(c, dict)] or [config]
-    charger = set()
+    charger: set[str | None] = set()
     for card in chargers:
         service = card.get("ev_charger_service")
         if isinstance(service, str) and "." in service:

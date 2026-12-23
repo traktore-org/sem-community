@@ -53,7 +53,7 @@ class SEMLogBuffer(logging.Handler):
         self._watched_ids: frozenset[str] = frozenset()
         self.setFormatter(logging.Formatter(_FORMAT))
 
-    def watch(self, entity_ids: Iterable[str]) -> None:
+    def watch(self, entity_ids: Iterable[str] | None) -> None:
         """(#820) The entities whose name in another logger's warning makes
         that warning worth keeping."""
         self._watched = frozenset(e for e in (entity_ids or ()) if e)
@@ -92,7 +92,7 @@ class SEMLogBuffer(logging.Handler):
             if not (any(e in message for e in watched)
                     or self._logger_names_entity(record.name)):
                 return
-            line = (f"{self.formatter.formatTime(record)} FOREIGN "
+            line = (f"{self.formatter.formatTime(record)} FOREIGN "  # type: ignore[union-attr]  # the handler gets its formatter where it is made
                     f"{record.levelname} ({record.name}) {message}")
             if record.exc_info and record.exc_info[1] is not None:
                 line += f" | {type(record.exc_info[1]).__name__}: {record.exc_info[1]}"
@@ -147,7 +147,7 @@ def written_entities(config: dict[str, Any]) -> frozenset[str]:
     lists of dicts) in a domain SEM sets."""
     found: set[str] = set()
 
-    def _walk(node: dict[str, Any], key: str = "") -> None:
+    def _walk(node: object, key: str = "") -> None:
         if isinstance(node, dict):
             for k, v in node.items():
                 _walk(v, str(k))

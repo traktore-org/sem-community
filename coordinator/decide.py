@@ -36,7 +36,7 @@ from . import charger_owner as _SRC  # (#1462) precedence names live in the owne
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import replace
-from typing import Dict, Optional, Any
+from typing import Dict, Optional, Any, cast
 from collections.abc import Mapping
 from datetime import datetime
 
@@ -463,10 +463,10 @@ def _relabel(decision: ChargerDecision, mode: str, prefix: str) -> ChargerDecisi
     the configured mode and why it delegated.
     """
     # (#1174) a new label, not a new decision: the inner why stands
-    return rewrite(
+    return cast("ChargerDecision", rewrite(
         decision, mode=mode, reason=f"{prefix} — {decision.reason}",
         reason_code=decision.reason_code,
-    )
+    ))
 
 
 #: The ladder walk's ceiling before the actuator's own clamp — no charger
@@ -1873,7 +1873,7 @@ def decide(view: ChargerView) -> ChargerDecision:
     if peak in ("shedding", "emergency") and result.intent in (
             ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX):
         if peak == "emergency":
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 result, intent=ChargerIntent.IDLE, commanded_amps=0,
                 budget_w=0.0, bridgeable=False,
                 # (#940) senior to the contactor's minimum ON: the peak
@@ -1882,18 +1882,18 @@ def decide(view: ChargerView) -> ChargerDecision:
                 source=_SRC.SRC_PEAK_EMERGENCY, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
                 reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
                 reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
-            )
+            ))
         min_a = effective_min_amps(dict(view.config), 6)
         if (result.intent is ChargerIntent.CHARGE_MAX
                 or result.commanded_amps > min_a):
             wpa = (float(view.config.get("ev_phases") or 3)
                    * float(view.config.get("ev_voltage") or 230))
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 result, intent=ChargerIntent.CHARGE_AT_AMPS,
                 commanded_amps=min_a,
                 budget_w=predict_watts(view.wpa_table, min_a, wpa),
                 capped_by_limit=True,   # (#905) a shed order is not a preference
                 reason=f"{result.reason} [peak SHEDDING — clamped to {min_a}A]",
                 reason_code=RC.CHARGER_PEAK_SLOW, reason_params={},
-            )
-    return result
+            ))
+    return cast("ChargerDecision", result)

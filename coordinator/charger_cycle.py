@@ -22,9 +22,12 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Any, Dict, Optional
 
     from .types import EVIntelligenceData, PowerReadings, PowerFlows, EnergyTotals
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class ChargerCycleMixin:
+class ChargerCycleMixin(_TypedHost):
     """The charger half of the cycle; mixed into ``SEMCoordinator``."""
 
     def _track_charger_sessions(self, power: PowerReadings, book_flows: PowerFlows) -> None:
@@ -96,7 +99,7 @@ class ChargerCycleMixin:
                 # left behind if a step raises. (#1405) No car level is set
                 # here: nothing in session tracking reads one.
                 ev_chargers_cfg = self.config.get("ev_chargers", [])
-                charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
+                charger_cfg: dict[str, Any] = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
                 # (#846) the device's way back to the coordinator, so the
                 # adapter's amps↔watts conversions can consult the
                 # measured-W/A learner and the phase BELIEF.
@@ -576,7 +579,7 @@ class ChargerCycleMixin:
                 # 81.5 kWh "Vandaag" on a charger that wasn't even connected,
                 # while the correctly-resetting fleet total showed 0). Only the
                 # INCREMENT is gated on power; the date check / reset is not.
-                cfg_for_cid = (
+                cfg_for_cid: dict[str, Any] = (
                     next((c for c in (self.config.get("ev_chargers") or [])
                           if c.get("id") == cid), {})
                 ) or {}
@@ -841,7 +844,7 @@ class ChargerCycleMixin:
             # Per-charger vehicle SOC pass-through (#193): without this, every
             # detector starts at _energy_since_full=0 and reports 100% forever
             # — even when the user configured a real vehicle_soc_entity.
-            charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
+            charger_cfg: dict[str, Any] = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
             per_charger_soc_entity = charger_cfg.get("vehicle_soc_entity", "")
             per_charger_vehicle_soc: Optional[float] = None
             # Explicit per-iteration reset: the provenance memo below reads

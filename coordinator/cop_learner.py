@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from statistics import median
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 STATE_VERSION = 1
 BIN_WIDTH_C = 2.0
@@ -307,7 +307,7 @@ def observe(state: Any, *, hour_id: Any, elec_kwh: Any, heat_kwh: Any,
             hour["n_temp"] += 1
         hour["n"] += 1
         hour["n_run"] += 1 if running else 0
-        return state
+        return cast("Dict[str, Any]", state)
     if e is None or h is None:
         hour["bad"] = True
     else:
@@ -323,7 +323,7 @@ def observe(state: Any, *, hour_id: Any, elec_kwh: Any, heat_kwh: Any,
         hour["n_temp"] += 1
     hour["n"] += 1
     hour["n_run"] += 1 if running else 0
-    return state
+    return cast("Dict[str, Any]", state)
 
 
 def _looks_electric(state: Dict[str, Any], need: int) -> bool:

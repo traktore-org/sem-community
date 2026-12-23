@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import math
 import statistics
-from typing import Dict, Optional, Tuple, Any
+from typing import Dict, Optional, Tuple, Any, cast
 from collections.abc import Mapping
 
 #: Samples a bucket needs before it is trusted.
@@ -240,7 +240,7 @@ class WattsPerAmpLearner:
         buf = self._samples.get((str(charger_id), int(phases), int(round(float(amps)))))
         if not buf or len(buf) < MIN_SAMPLES:
             return None
-        return statistics.median(buf)
+        return cast("Optional[float]", statistics.median(buf))
 
     def measured(self, charger_id: str, phases: int) -> Dict[int, float]:
         """``{amps: W/A}`` for every trusted bucket of this (charger, phases)."""
@@ -384,7 +384,7 @@ class WattsPerAmpLearner:
                         for (c, p), n in self._nominal.items() if n > 0},
         }
 
-    def restore(self, state: dict[str, Any]) -> None:
+    def restore(self, state: Any) -> None:
         """Per-entry repair (the #563 rule): a corrupt entry is dropped
         alone, the rest restore. Nothing is a no-op."""
         if not isinstance(state, dict):
@@ -412,7 +412,7 @@ class WattsPerAmpLearner:
         for key, reasons in (state.get("reasons") or {}).items():
             try:
                 c, p = str(key).split("|")
-                p = int(p)
+                p: int | str = int(p)
                 r = {str(k): int(v) for k, v in dict(reasons).items()}
             except (TypeError, ValueError, AttributeError):
                 continue

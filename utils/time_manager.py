@@ -11,7 +11,7 @@ Key methods:
 """
 import logging
 from datetime import datetime, timedelta, date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.util import dt as dt_util
 
@@ -61,7 +61,7 @@ class TimeManager:
         # sliver (``next_rising`` rolls to tomorrow at sunrise, and #416's
         # correction derives today's from tomorrow's — they differ by
         # exactly that minute), but the sequence is unambiguous.
-        self._night_ended_on = None
+        self._night_ended_on: date | None = None
 
     def _get_night_start_offset_min(self) -> int:
         """Minutes after sunset the night window opens (#1318).
@@ -260,7 +260,7 @@ class TimeManager:
             Night end time in HH:MM format (e.g., "06:30" or "07:00").
         """
         _, night_end = self.get_night_window()
-        return night_end
+        return cast(str, night_end)
 
     def get_sunrise_time(self) -> str:
         """Get sunrise time from Home Assistant sun integration.

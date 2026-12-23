@@ -53,7 +53,7 @@ import hashlib
 import json
 import logging
 from collections import Counter
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TYPE_CHECKING, cast
 
 from .hardware_detection import (
     CHARGER_ENTITY_KEYS,
@@ -130,7 +130,7 @@ def device_of_card(card: dict[str, Any], device_of: DeviceOf) -> Optional[str]:
                 votes[dev] += 1
     if not votes:
         return None
-    return sorted(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+    return cast("Optional[str]", sorted(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0][0])
 
 
 def card_to_ref(card: dict[str, Any], device_id: Optional[str],
@@ -1002,7 +1002,7 @@ def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[di
     stored = options.get(REFS_KEY)
     # (#1214) a device a saved charger's entities sit on may give the
     # crawler no answer (a user's own integration); it can be seen whole too
-    named = set()
+    named: set[str] = set()
     for c in [*(stored or ()), *(options.get(LEGACY_KEY) or ())]:
         if not isinstance(c, dict):
             continue

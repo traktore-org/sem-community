@@ -26,7 +26,7 @@ own, and serialised into SEM's existing store.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional, Any
+from typing import Dict, Optional, Any, cast
 
 #: Below this many settled days a horizon reports UNKNOWN rather than a ratio.
 #: Seven is a week of weather — enough that one freak day cannot set policy.
@@ -131,8 +131,8 @@ class ForecastLedger:
 
     # ── reading ──────────────────────────────────────────────────────────
     def forecast_for(self, target_date: str, horizon_days: int) -> Optional[float]:
-        return (self._days.get(str(target_date), {}).get("f", {})
-                .get(int(horizon_days)))
+        return (cast("Optional[float]", self._days.get(str(target_date), {}).get("f", {})
+                .get(int(horizon_days))))
 
     def actual_for(self, target_date: str) -> Optional[float]:
         return self._days.get(str(target_date), {}).get("actual")

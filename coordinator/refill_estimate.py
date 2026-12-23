@@ -25,7 +25,7 @@ starts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Any
+from typing import Optional, Any, cast
 from collections.abc import Mapping
 
 #: Applied when no measured trust exists for the horizon yet. Deliberately
@@ -185,7 +185,7 @@ def estimate_refill(
     trusted = t is not None and 0.0 <= t <= 1.0
     factor = t if trusted else UNTRUSTED_FACTOR
 
-    surplus = max(0.0, fc * factor - house - committed)
+    surplus = max(0.0, fc * cast(float, factor) - house - committed)
 
     headroom = _f(pack_headroom_kwh)
     if headroom is None or headroom < 0:

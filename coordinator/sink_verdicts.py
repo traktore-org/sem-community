@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING, cast
 from collections.abc import Mapping
 from .price_view import CHEAP_WORDS, answer_for_level  # (#1372)
 from ..tariff.value_layer import DEFAULT_EXPORT_VALUE_THRESHOLD, export_not_worth
@@ -181,7 +181,7 @@ class _Verdicts(dict):
     """A plain dict with one convenience for readers and tests."""
 
     def state_of(self, sink: str) -> str:
-        return self[sink].state
+        return cast(str, self[sink].state)
 
 
 def _level(p: Any) -> str:

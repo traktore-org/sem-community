@@ -256,7 +256,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
 def _merge_windows(slots: list[Any]) -> list[Any]:
     """Adjacent qualifying slots become one window — the card draws bands,
     not slivers."""
-    out = []
+    out: list[Any] = []
     for s in sorted(slots, key=lambda s: s.start):
         if out and out[-1]["end"] == s.start.isoformat():
             out[-1]["end"] = s.end.isoformat()

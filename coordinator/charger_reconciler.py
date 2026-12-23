@@ -167,7 +167,7 @@ def desired_from_decision(decision: ChargerDecision) -> Tuple[DesiredState, int]
     if intent is ChargerIntent.CHARGE_AT_AMPS:
         return DesiredState.CHARGE, int(decision.commanded_amps)
     # Defensive: unknown intent → safest is IDLE (no draw, no spam).
-    _LOGGER.error("desired_from_decision: unknown intent %r → IDLE", intent)
+    _LOGGER.error("desired_from_decision: unknown intent %r → IDLE", intent)  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
     return DesiredState.IDLE, 0
 
 
@@ -309,7 +309,7 @@ class ChargerReconciler:
         self.charger_id = charger_id
         self._heartbeat_s = float(heartbeat_s)
         # (#1084) set by ``actuate()``; None = record nothing
-        self.decision_log = None
+        self.decision_log: Any = None
         self._idle_disable_threshold = int(idle_disable_threshold)
         self._last_write_at: float = 0.0
         self._consecutive_idle_count: int = 0

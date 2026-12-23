@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent, ExportNotNow
 from ..power_control import async_write_power_setpoint_verbose
@@ -171,7 +171,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         """
         cached = getattr(self, "_export_device_id_cache", None)
         if cached is not None:
-            return cached
+            return cast(str, cached)
         found = self._resolve_inverter_device() or ""
         self._export_device_id_cache = found
         return found
@@ -198,13 +198,13 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 batt = reg.async_get(batt_id)
                 via = device_only_field(batt, "via_device_id")
                 if via and _huawei_identifiers(reg.async_get(via)):
-                    return via
+                    return cast("str | None", via)
             for dev in _huawei_solar_devices(self._hass, reg):
                 idents = _huawei_identifiers(dev)
                 if not idents or any("/" in i for i in idents):
                     continue
                 if device_only_field(dev, "via_device_id") is None:
-                    return dev.id
+                    return cast("str | None", dev.id)
         except Exception as err:  # noqa: BLE001
             # (#1026, class 48) The old body read `reg.devices` and let the
             # caller's silence cover anything that went wrong. A host lookup
@@ -694,7 +694,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
 
     @property
     def max_discharge_power_w(self) -> float:
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     @property
     def supports_forced_charge(self) -> bool:
@@ -756,7 +756,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             # (#1165 review) The sale stands: a success, so no error from an
             # earlier write is left in ``last_error`` (the base clears it on
             # every sale it sends, de-duplicated or not).
-            self._last_error = None
+            self._last_error: str | None = None
             self._last_intent = BatteryIntent.FORCE_DISCHARGE
             self._sale_sent = True   # (#1178) the sale runs this cycle
             return
@@ -823,8 +823,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
     def _device_sale_record(self) -> dict[str, Any]:
         """(#1275) What the packs on this device share: ``epoch`` counts the
         stops sent to it, ``sellers`` holds the packs whose sale stands."""
-        return self._device_sales.setdefault(
-            self._inverter_device_id, {"epoch": 0, "sellers": set()})
+        return cast("dict[str, Any]", self._device_sales.setdefault(
+            self._inverter_device_id, {"epoch": 0, "sellers": set()}))
 
     def _sibling_sells(self) -> bool:
         """(#1275) Does another pack's sale stand on this device?"""
@@ -1182,7 +1182,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                             "Huawei battery device auto-detected: %s (%s)",
                             dev.id, value,
                         )
-                        return dev.id
+                        return cast("str | None", dev.id)
                     if "/battery" in v:
                         fallback = fallback or dev.id
             if fallback:

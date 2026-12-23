@@ -144,7 +144,7 @@ def _unsay_not_put_back(hass: HomeAssistant) -> None:
         _LOGGER.debug("retired charge cap: Repair not cleared", exc_info=True)
 
 
-def owed_from_record(record: dict[str, Any], hw_max_w: float) -> Optional[tuple[Any, ...]]:
+def owed_from_record(record: Any, hw_max_w: float) -> Optional[tuple[Any, ...]]:
     """``(entity_id, watts, value held before)`` a record still owes, or
     None."""
     if not isinstance(record, dict):

@@ -295,7 +295,7 @@ def merge_stop(existing: Optional[Mapping[str, Any]],
     return out
 
 
-def _phase_margins(snapshot: Mapping[str, Any]) -> Optional[Dict[str, float]]:
+def _phase_margins(snapshot: Any) -> Optional[Dict[str, float]]:
     """Smallest margin per monitored phase over the lanes, or None when the
     guard has no full reading."""
     if not isinstance(snapshot, Mapping):
@@ -779,7 +779,7 @@ async def run_step(coord: Any, *, now: float) -> bool:
             if verdict["hand_back"] == cid:
                 verdict["hand_back"] = None
     for cid, ent, kind in verdict.get("seen") or ():
-        rec = book.get(cid)
+        rec: dict[str, Any] | None = book.get(cid)
         for res in [*(rec or {}).get("restores", []), *(rec or {}).get("done", [])]:
             if res.get("entity_id") == ent:
                 res["seen_left" if kind == "left" else "seen_target"] = True

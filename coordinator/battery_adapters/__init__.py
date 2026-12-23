@@ -21,7 +21,7 @@ import re
 from .base import BatteryControlAdapter
 from .deye import DeyeBatteryAdapter, DeyeCapability, DeyeControlSnapshot
 from .generic import GenericBatteryAdapter
-from typing import Optional, Any, TYPE_CHECKING
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 from .goodwe import GoodWeBatteryAdapter
 from .huawei import HuaweiBatteryAdapter
@@ -214,7 +214,7 @@ def auto_brand(hass: HomeAssistant, config: dict[str, Any]) -> "Optional[str]":
     try:
         for domain in _own_brand_domains(hass, config):
             if _integration_loaded(hass, domain):
-                return domain
+                return cast("Optional[str]", domain)
     except (AttributeError, TypeError):
         pass
     return None

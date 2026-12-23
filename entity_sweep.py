@@ -51,7 +51,7 @@ def key_of(unique_id: str, entry_id: str) -> Optional[str]:
 
 
 def stale_rows(rows: Iterable[Any], entry_id: str,
-               built: Mapping[str, set[str]]) -> list[Any]:
+               built: Mapping[str | None, set[str]]) -> list[Any]:
     """This entry's rows whose key no reporting platform built this run."""
     out = []
     for r in rows:

@@ -11,7 +11,7 @@ serves NORMAL / LIMIT_DISCHARGE (the reactive protection only).
 from __future__ import annotations
 
 import logging
-from typing import Optional, Any, TYPE_CHECKING
+from typing import Optional, Any, TYPE_CHECKING, cast
 from collections.abc import Collection
 
 from ..charger_types import BatteryIntent, ExportIntent
@@ -27,7 +27,7 @@ from ...utils.select_option import listed_option
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from .force_charge import ChargeStatus
+    from .force_charge import ChargeStatus, GenericChargeAdapter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ class _StrategyOption:
     def __set_name__(self, owner: Any, name: str) -> None:
         self._raw = f"{name}_raw"
 
-    def __get__(self, obj: GenericBatteryAdapter, objtype: type[GenericBatteryAdapter] | None = None) -> Any:
+    def __get__(self, obj: GenericBatteryAdapter | None, objtype: type[GenericBatteryAdapter] | None = None) -> Any:
         if obj is None:
             return self
         return listed_option(getattr(obj, "_hass", None),
@@ -98,17 +98,17 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._strategy_off = config.get("battery_strategy_off_value", "idle")
         #: the strategy the select was last SEEN at (#978) — never what SEM
         #: last sent. A flip is cached only once the entity reads it.
-        self._last_strategy = None
+        self._last_strategy: str | None = None
         #: value → monotonic of the last SEND the select has not been seen to
         #: take. Per value, so an interleaved NORMAL (the select already reads
         #: ``nom``) cannot erase the evidence that ``api`` never landed — the
         #: reviewer's repro: a flap every cycle re-sent ``api`` forever and
         #: counted nothing (#978 challenge record).
-        self._strategy_sent = {}
+        self._strategy_sent: dict[str, Any] = {}
         #: (value, seen) of the last miss said aloud — say each once
-        self._strategy_miss_said = None
+        self._strategy_miss_said: tuple[str, str] | None = None
         #: a miss / a landing not yet turned into a #915 verdict
-        self._strategy_verdict = None
+        self._strategy_verdict: bool | None = None
         #: (wanted, seen) of the miss in ``_strategy_verdict`` — (#1124) the
         #: limit's own verdict can re-point the ledger before it is reported
         self._strategy_miss = ("", "")
@@ -138,7 +138,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         # Lazy import for delegate
         try:
             from .force_charge import GenericChargeAdapter
-            self._charge_adapter = GenericChargeAdapter(hass, config)
+            self._charge_adapter: GenericChargeAdapter | None = GenericChargeAdapter(hass, config)
         except Exception:  # noqa: BLE001
             self._charge_adapter = None
         # (#1362) a battery held through a select (no discharge-limit number)
@@ -242,7 +242,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self.last_unverified_entity = self._strategy_entity
         self.last_unverified_wanted = value
         self.last_unverified_seen = seen
-        self._last_error = (
+        self._last_error: str | None = (
             f"power strategy not taken by {self._strategy_entity}: "
             f"wanted {value}, reads {seen}")
         self._strategy_verdict = False
@@ -319,7 +319,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         gate it, or the select reads the active value."""
         if not self._strategy_entity:
             return True
-        return self._read_strategy() == self._strategy_active
+        return cast(bool, self._read_strategy() == self._strategy_active)
 
     def _setpoint_is_inert(self) -> bool:
         """(#1005) The strategy select READS a mode that ignores the setpoint.
@@ -453,7 +453,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
 
     @property
     def max_discharge_power_w(self) -> float:
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     @property
     def charge_refused(self) -> bool:
@@ -492,7 +492,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if getattr(self, "_export_prior", None) is None:
             st = self._hass.states.get(ent)
             try:
-                self._export_prior = float(getattr(st, "state", None))
+                self._export_prior: float | None = float(getattr(st, "state", None))
             except (TypeError, ValueError):
                 raise NotImplementedError(
                     f"{ent} is unreadable — nothing to restore to") from None

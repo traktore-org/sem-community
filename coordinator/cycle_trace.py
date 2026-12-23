@@ -133,7 +133,7 @@ def ev_match_per_charger(devices: Any, per_charger_w: Any, connected: bool,
     return out
 
 
-def battery_layer_match(intent: str, charge_w: float, discharge_w: float) -> None:
+def battery_layer_match(intent: str, charge_w: float, discharge_w: float) -> bool | None:
     """Is an explicit battery COMMAND actually happening? ``None`` in normal /
     idle (nothing commanded). force_charge → must be charging; force_discharge
     → must be discharging.
