@@ -190,6 +190,38 @@ and refuses at the single hardware seam, `ControllableDevice.send()`,
 recording exactly what it refused (`keba.set_current {current: 10}`). Every
 commandable device carries the flag, not only chargers.
 
+### How long a charger command waits (#1530)
+
+Three layers can hold a charger command back. Each guards its own thing,
+so they stay three:
+
+| Layer | Guards | Applies to |
+|---|---|---|
+| `charge_stability.filter` | the DECISION against sun flicker: median over 5 cycles, 2 A steps at most every 30 s, start after 60 s of surplus, stop after 180 s of deficit (45 s when the sun is gone) | the sun modes by day; a peak pause in every mode |
+| `charger_reconciler.reconcile` | the COMMAND: 4 idle cycles before a stop, a stop said again at most every 60 s, a relay 120 s closed and 300 s open | every mode; the relay times only a charger with an on/off surface |
+| `CurrentControlDevice._set_current` | the WRITE: the same value is not written twice inside the keep-alive time | every write; it never holds a new value |
+
+The total from "the decision changes" to "the write leaves", at a 10 s
+cycle (`tests/test_1530_charger_timing_pin.py` drives all three layers on
+one clock and fails when a total moves):
+
+| Case | Sun modes | Other modes | A relay adds |
+|---|---|---|---|
+| Start | 60 s, at the minimum current; at once after an idle of two cycles or more (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
+| Stop | 230 s for a passing cloud (20 s median + 180 s + 30 s); 100 s with the sun gone (20 s + 50 s + 30 s) | 30 s | not before 120 s after SEM closed it (overlaps) |
+| Stop, a demand (`DISABLE`, a safety stop) | at once | at once | nothing |
+| Step up | first 2 A after 20 s, then 2 A every 30 s | at once | nothing |
+| Step down | the same; a peak limit lowers at once | at once | nothing |
+| Phase switch | stop at once, the switch on the first cycle with no draw (given up after 180 s), charge commands held 60 s after it; then a start | the same | nothing |
+
+Two phase switches are at least 120 s apart, automatic ones 1800 s, after
+300 s (up) or 600 s (down) of steady reason.
+
+**Found while pinning, not changed:** after two or more idle cycles the
+median still reads "idle" and the filter hands a returning charge decision
+through as it is, so the 60 s start delay is skipped and the car starts at
+the decided current. The pin test names it.
+
 ### One assist formula, two floors (#501, #878)
 
 `battery_assist_potential_w` is the single SOC→power curve for the
