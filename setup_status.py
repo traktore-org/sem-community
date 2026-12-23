@@ -43,8 +43,11 @@ def plain_text(value: Any, limit: int = TEXT_LIMIT) -> str:
 
 def open_issues(hass: HomeAssistant) -> list[ir.IssueEntry]:
     reg = ir.async_get(hass)
+    # ``active``: after a restart Home Assistant keeps a Repair of the last run
+    # as an inactive entry with no text, until SEM raises it again. It is no
+    # open point: the setup list showed it as a raw code.
     return [i for i in reg.issues.values()
-            if i.domain == DOMAIN and not i.dismissed_version]
+            if i.domain == DOMAIN and i.active and not i.dismissed_version]
 
 
 async def issue_titles(hass: HomeAssistant, issues: list[ir.IssueEntry]) -> list[str]:
