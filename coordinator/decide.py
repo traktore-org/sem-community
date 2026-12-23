@@ -1781,6 +1781,61 @@ def _departure_floor(result: ChargerDecision, view: ChargerView) -> ChargerDecis
     return night_top_up_decision(view, view.mode, phase="day (to departure)")
 
 
+def peak_limits(result: ChargerDecision, view: ChargerView) -> ChargerDecision:
+    """The peak limits, last in ``decide`` and senior to every mode. Its own
+    function since (#1538): a decision that keeps a running car going after a
+    restart passes the same two limits."""
+    # (#864) The PREVENTIVE peak bound — the slot budget, applied to the
+    # OFFER before the wire. The reactive machine below (#747) triggers
+    # when the rolling average crosses the target, but by then the billed
+    # slot average IS the peak: the trigger condition equals the damage
+    # condition (live on PROD 29.08: 9.9 kW under a 6.0 kW target, state
+    # 'normal' throughout). This bound follows the bill's own arithmetic —
+    # what may the rest of the CURRENT 15-min slot import so the slot
+    # lands on target — and only ever tightens a charging offer. Floors at
+    # the effective minimum, never a proactive idle: stopping cars on a
+    # transient is the flap this project spent months killing, and the
+    # hard stop stays with #747's EMERGENCY, which runs after and wins.
+    result = clamp_to_peak_slot(result, view)
+
+    # (#747) PEAK SHED is a guarantee, senior to every mode — always_max
+    # included: its "grid backfill expected" promise ends where the house's
+    # peak defense begins. The load manager's actuation exclusion stays
+    # (#649: one writer per device); THIS clamp is the compensating control
+    # that exclusion always assumed, firing on the FIRST cycle of a shed
+    # level — before the LM's delayed progressive shed reaches anyone's
+    # freezer. Only real charging offers clamp; idle/disable have nothing
+    # to shed.
+    peak = getattr(view.fleet, "peak_state", "normal") or "normal"
+    if peak in ("shedding", "emergency") and result.intent in (
+            ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX):
+        if peak == "emergency":
+            return cast("ChargerDecision", rewrite(
+                result, intent=ChargerIntent.IDLE, commanded_amps=0,
+                budget_w=0.0, bridgeable=False,
+                # (#940) senior to the contactor's minimum ON: the peak
+                # defence is a guarantee, and it opens the relay this cycle.
+                safety_stop=True,
+                source=_SRC.SRC_PEAK_EMERGENCY, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
+                reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
+                reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
+            ))
+        min_a = effective_min_amps(dict(view.config), 6)
+        if (result.intent is ChargerIntent.CHARGE_MAX
+                or result.commanded_amps > min_a):
+            wpa = (float(view.config.get("ev_phases") or 3)
+                   * float(view.config.get("ev_voltage") or 230))
+            return cast("ChargerDecision", rewrite(
+                result, intent=ChargerIntent.CHARGE_AT_AMPS,
+                commanded_amps=min_a,
+                budget_w=predict_watts(view.wpa_table, min_a, wpa),
+                capped_by_limit=True,   # (#905) a shed order is not a preference
+                reason=f"{result.reason} [peak SHEDDING — clamped to {min_a}A]",
+                reason_code=RC.CHARGER_PEAK_SLOW, reason_params={},
+            ))
+    return cast("ChargerDecision", result)
+
+
 def decide(view: ChargerView) -> ChargerDecision:
     """Compute the per-charger per-cycle decision.
 
@@ -1848,52 +1903,4 @@ def decide(view: ChargerView) -> ChargerDecision:
                 reason_code=result.reason_code,
             )
 
-    # (#864) The PREVENTIVE peak bound — the slot budget, applied to the
-    # OFFER before the wire. The reactive machine below (#747) triggers
-    # when the rolling average crosses the target, but by then the billed
-    # slot average IS the peak: the trigger condition equals the damage
-    # condition (live on PROD 29.08: 9.9 kW under a 6.0 kW target, state
-    # 'normal' throughout). This bound follows the bill's own arithmetic —
-    # what may the rest of the CURRENT 15-min slot import so the slot
-    # lands on target — and only ever tightens a charging offer. Floors at
-    # the effective minimum, never a proactive idle: stopping cars on a
-    # transient is the flap this project spent months killing, and the
-    # hard stop stays with #747's EMERGENCY, which runs after and wins.
-    result = clamp_to_peak_slot(result, view)
-
-    # (#747) PEAK SHED is a guarantee, senior to every mode — always_max
-    # included: its "grid backfill expected" promise ends where the house's
-    # peak defense begins. The load manager's actuation exclusion stays
-    # (#649: one writer per device); THIS clamp is the compensating control
-    # that exclusion always assumed, firing on the FIRST cycle of a shed
-    # level — before the LM's delayed progressive shed reaches anyone's
-    # freezer. Only real charging offers clamp; idle/disable have nothing
-    # to shed.
-    peak = getattr(view.fleet, "peak_state", "normal") or "normal"
-    if peak in ("shedding", "emergency") and result.intent in (
-            ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX):
-        if peak == "emergency":
-            return cast("ChargerDecision", rewrite(
-                result, intent=ChargerIntent.IDLE, commanded_amps=0,
-                budget_w=0.0, bridgeable=False,
-                # (#940) senior to the contactor's minimum ON: the peak
-                # defence is a guarantee, and it opens the relay this cycle.
-                safety_stop=True,
-                source=_SRC.SRC_PEAK_EMERGENCY, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
-                reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
-                reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
-            ))
-        min_a = effective_min_amps(dict(view.config), 6)
-        if (result.intent is ChargerIntent.CHARGE_MAX
-                or result.commanded_amps > min_a):
-            wpa = (float(view.config.get("ev_phases") or 3)
-                   * float(view.config.get("ev_voltage") or 230))
-            return cast("ChargerDecision", rewrite(
-                result, intent=ChargerIntent.CHARGE_AT_AMPS,
-                commanded_amps=min_a,
-                budget_w=predict_watts(view.wpa_table, min_a, wpa),
-                capped_by_limit=True,   # (#905) a shed order is not a preference
-                reason=f"{result.reason} [peak SHEDDING — clamped to {min_a}A]",
-                reason_code=RC.CHARGER_PEAK_SLOW, reason_params={},
-            ))
-    return cast("ChargerDecision", result)
+    return peak_limits(result, view)

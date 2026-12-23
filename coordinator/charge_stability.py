@@ -521,6 +521,18 @@ class ChargeStability:
         self._deep_deficit_since.pop(cid, None)
         self._start_since.pop(cid, None)
 
+    def adopt(self, cid: str, amps: int, now: float) -> None:
+        """(#1538) Take a running session over after a restart, as if this
+        layer had held ``amps`` all along: SEM ran it before, so its stop
+        delay applies again once SEM decides."""
+        self._surplus_since.pop(cid, None)
+        self._deficit_since.pop(cid, None)
+        self._deep_deficit_since.pop(cid, None)
+        self._stopped_at.pop(cid, None)
+        self._amps_history[cid] = [amps] * DEFAULT_SMOOTH_WINDOW
+        self._latched[cid] = now
+        self._commit_amps(cid, amps, now)
+
     def stand_aside(self, cid: str) -> None:
         """Forget this charger's start offers, as a mode change does.
 

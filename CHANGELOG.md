@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ✨ **A device now says when its Mode ignores the goals you set** (#1536). With Off or Peak only, SEM does not use them.
 - 🐛 **The setup list no longer shows a solved problem after a restart** (#1535). It stood there as a code.
+- 🐛 **A restart no longer stops a car that charges** (#1538). It keeps its current until sensors and plan are ready, ten minutes at most.
 - 🐛 **Insights shows one number for the car** (#1527). "Where the energy went" could show less than the car's own total.
 - 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
 - 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.

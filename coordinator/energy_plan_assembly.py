@@ -847,10 +847,13 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                             from .battery_charge_scheduler import (
                                 serialize_battery_verdict,
                             )
+                            from .thin_sun import refs_to_store
                             _st.set_energy_plan_state({
                                 "plan": self._energy_plan_shadow,
                                 "period": _night_of.isoformat(),
                                 "sig": _demand_sig,
+                                "day_refs": refs_to_store(      # (#1538)
+                                    getattr(self, "_thin_sun_refs", None)),
                                 # (#638 C4c) the WHAT beside the WHEN — a
                                 # reboot mid-block outside the evaluation
                                 # window must still actuate.

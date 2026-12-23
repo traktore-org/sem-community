@@ -113,7 +113,7 @@ def _chain_sources(tree):
 def test_the_coordinator_keeps_the_order_it_always_had():
     tree = ast.parse((ROOT / "coordinator" / "coordinator.py").read_text())
     chains = _chain_sources(tree)
-    assert ["SRC_PLAN_SKIP", "SRC_STABILITY",
+    assert ["SRC_PLAN_SKIP", "SRC_RESTART", "SRC_STABILITY",    # (#1538)
             "SRC_PHASE_GUARD", "SRC_PHASE_SEQUENCER"] in chains
     # (#1462) one charger pipeline: the single-charger chain is gone
     assert ["SRC_STABILITY", "SRC_PHASE_GUARD"] not in chains

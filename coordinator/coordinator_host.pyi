@@ -67,6 +67,7 @@ class CoordinatorHost:
     _tariff_provider: TariffProvider
     _vacation_active: bool
     _energy_plan_shadow: Optional[Dict[str, Any]]
+    _thin_sun_refs: Optional[Dict[str, Any]]
     _shadow_partial_since: datetime | None
     _plan_ev_conn_sig: tuple[Any, ...] | None
     _session_data: SessionData

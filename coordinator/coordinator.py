@@ -2233,6 +2233,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1503) True when a path owed the energy plan a rebuild while the
         # forecast loaded: the plan tick makes it once the forecast reads.
         self._replan_after_forecast = False
+        # (#1538) per charger: the wait after a start (``restart_hold``), and
+        # what the store said about its session before the start
+        self._restart_holds: Dict[str, Any] = {}
+        self._chargers_before_start: Dict[str, Dict[str, Any]] = {}
         self._session_data_per_charger: Dict[str, SessionData] = {}
         self._last_ev_connected = False
         self._last_ev_connected_per_charger: Dict[str, bool] = {}
@@ -2289,7 +2293,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         self._energy_plan_shadow: Optional[Dict[str, Any]] = None
         # (#1411) per charger: the stamped plan's own dark and strong-sun
         # hours, the live thin-sun rule's reference (``thin_sun.ThinSunRefs``)
-        self._thin_sun_refs: Dict[str, Any] = {}
+        # (#1538) None until a plan of this run, or a restored one, set them
+        self._thin_sun_refs: Optional[Dict[str, Any]] = None
         # (#1411) per charger: when its running thin-sun session started
         self._thin_sun_sessions: Dict[str, Any] = {}
         self._shadow_partial_since: datetime | None
@@ -2623,6 +2628,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._energy_plan_shadow = plan
             self._shadow_plan_date = period
             self._plan_ev_conn_sig = _tuples(state.get("sig"))
+            # (#1538) the hours the live day rule compares against: without
+            # them a restored plan's grid block could not drive the car
+            from .thin_sun import refs_from_store
+            self._thin_sun_refs = refs_from_store(state.get("day_refs"))
             # (#638 C4c) re-seat the scheduler's SCHEDULED verdict so the
             # restored night's battery block can actuate before the next
             # evaluation window re-derives the WHAT.
@@ -4947,6 +4956,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         line and its amps would describe acts that never happen. Observer
         mode is not a yield (``_refresh_external_control``): it runs the
         charger's normal decision."""
+        from .restart_hold import holding
+        if holding(self, cid, now_mono):
+            return decision     # (#1538) left as it is: nothing to smooth
         if self._yields_charger(cid):
             # (#1479) Only a yield SEM knows of forgets the charger's start
             # offers. While its signal is not read yet, SEM does not know
@@ -6395,6 +6407,26 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                               cid, exc_info=True)
                                 return d
 
+                        def _restart_step(d: Any, cid: str = cid, view: ChargerView = view,
+                                          adapter: ChargerAdapter = adapter,
+                                          reconciler: Any = reconciler,
+                                          charger_cfg: dict[str, Any] = charger_cfg,
+                                          _yielded: bool = _yielded) -> Any:
+                            # (#1538) a car that charged through a restart
+                            # is left as it is until SEM can decide
+                            from .restart_hold import step as _hold_step
+                            try:
+                                return _hold_step(
+                                    self, cid, d, view, adapter, reconciler,
+                                    charger_cfg=charger_cfg, power=power,
+                                    now=_now_mono_cycle, yielded=_yielded,
+                                    skipped=_po.skips_charger(
+                                        self._plan_overrides, cid, _now_override))
+                            except Exception:  # noqa: BLE001 — a failed look is no wait
+                                _LOGGER.warning(
+                                    "restart wait skipped for %s", cid, exc_info=True)
+                                return d
+
                         async def _phase_step(decision: Any, cid: str = cid,
                                               charger_cfg: dict[str, Any] = charger_cfg,
                                               adapter: ChargerAdapter = adapter, view: ChargerView = view,
@@ -6410,6 +6442,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # does not drive.
                             if _yielded:
                                 return decision
+                            from .restart_hold import holding
+                            if holding(self, cid, _now_mono_cycle):
+                                return decision     # (#1538) no switch: it stops the car
                             return await self._phase_switch_tick(
                                 cid, charger_cfg, decision, view.power,
                                 _now_mono_cycle,
@@ -6447,6 +6482,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         decision, _trail = await _owner.resolve(decision, [
                             (_owner.SRC_PLAN_SKIP, _owner.CommandClass.USER,
                              _plan_override_step),
+                            (_owner.SRC_RESTART, _owner.CommandClass.PLAN,
+                             _restart_step),
                             # Hysteresis stability layer (#461 flapping) or
                             # the yield: BEFORE state display + actuation so
                             # the sensor, strategy and contactor agree.
@@ -13739,6 +13776,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         state = self._storage.get_ev_session_state()
         if not state:
             return
+        # (#1538) at a restart no charger exists yet: keep the rows
+        from .restart_hold import keep_saved_rows
+        keep_saved_rows(self, state)
 
         from .types import SessionData
 

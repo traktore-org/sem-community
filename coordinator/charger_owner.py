@@ -13,6 +13,7 @@ This module holds the three pieces that close that:
   charger decision says which class and which source made it
   (``ChargerDecision.klass`` / ``.source``).
 * ``resolve`` — the per-charger chain (decide → plan override →
+  restart wait →
   stability/yield → phase guard → phase sequencer) as ONE call with a trail
   of who changed what. Same steps, same order: behaviour does not move.
 * the ledger and hand-back — what SEM changed on a charger it does not
@@ -62,6 +63,7 @@ SRC_DECIDE = "decide"
 SRC_PEAK_EMERGENCY = "peak_emergency"
 SRC_PLAN_SKIP = "plan_skip"
 SRC_PLAN_FORCE = "plan_force"
+SRC_RESTART = "restart"
 SRC_STABILITY = "stability"
 SRC_YIELD = "yield"
 SRC_PHASE_GUARD = "phase_guard"

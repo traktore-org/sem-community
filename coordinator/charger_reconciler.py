@@ -584,6 +584,12 @@ class ChargerReconciler:
         else:
             self._contactor_opened_at = now
 
+    def adopt_running(self) -> None:
+        """(#1538) The charger draws after a start of SEM: its relay is
+        closed, and SEM did not close it now. No clock is armed."""
+        if self._contactor_closed is None:
+            self._contactor_closed = True
+
     def _note_anticycle_hold(self, kind: str, hold: float, now: float) -> None:
         if not self._anticycle_hold_kind:
             # A new episode. ``log_on_change`` dedups on the digit-stripped

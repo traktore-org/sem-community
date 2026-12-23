@@ -251,6 +251,15 @@ kept a second clock and skipped the write whenever this cycle reached it
 sooner than the last one had; twice the interval passed on the wire. A
 current load with no reconciler uses the same rule on its own clock.
 
+**After a start (#1538, `restart_hold.py`).** A charger SEM has a saved
+session row for, and that draws when SEM first reads it, keeps its current
+until the inputs its decision reads are there: by day the power sensors and
+the battery level, in Sun + tariff also the plan and the price; at night the
+plan. It is the wait of the plan itself (`FORECAST_PLAN_WAIT_S`, 600 s of
+uptime). The keep-alive writes go on. Off, a skip, a changed mode, full
+power, a reached target, no car, the peak limits, the phase guard and a yield
+are not held.
+
 **Found while pinning, not changed:** after two or more idle cycles the
 median still reads "idle" and the filter hands a returning charge decision
 through as it is, so the 60 s start delay is skipped and the car starts at
@@ -790,6 +799,7 @@ Every charger command goes through the owner and `send()`; see *Charger command 
 | `coordinator/per_charger_context.py` | `PerChargerContext`: per-charger state, no swap (#589) |
 | `coordinator/ev_control.py` | Per-charger helpers: `_this_charger_power`, `_charger_config_for(dev)`, session tracking `_track_session` |
 | `coordinator/charger_cycle.py` | `ChargerCycleMixin`: the charging context, per-charger intelligence and the per-charger session loop `_track_charger_sessions`, moved from `coordinator.py` (#1462, #1463) |
+| `coordinator/restart_hold.py` | After a start, a car that already charges is left as it is until SEM can decide (#1538) |
 | `coordinator/charge_stability.py` | Hysteresis and smoothing between decide and act (#610) |
 | `coordinator/active_phase_guard.py` | The per-phase current guard: stop, or step down first (#1420) |
 | `coordinator/dual_phase_guard.py` | Observer for the grid and inverter phase lanes |
