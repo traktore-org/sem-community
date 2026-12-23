@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ✨ **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before. A Repair says when kWh counters disagree.
 
+- 🐛 **A home without a charger no longer keeps 10 kWh of tomorrow's sun for a car** (#1539).
 - 🐛 **The hours between Legionella runs show what SEM does** (#1521). Never set, the screen showed 72 hours; SEM heats every 168.
 - 🐛 **SEM keeps the battery size it measured over the winter** (#1540). Before, it fell back to the size typed at setup.
 
@@ -42,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
 - 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
 - 🐛 **A car waits for cheap hours once it reports its charge level** (#1509). A car asleep since a restart charged at the high rate.
+
+- ⚠️ **With several chargers, each in Sun now buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
+- ⚠️ **One charger in Sun with "At least" never set now follows the night plan** (#1539). It still gets its 10 kWh, in the planned hours.
+- ⚠️ **A charger with "At least" never set no longer copies the first charger's** (#1539). It uses the number on its card, usually 10 kWh.
 
 - 📝 **SEM's device now shows as a service** (#1523). Its maker reads traktore-org, not Home Assistant. Entities and history stay as they are.
 

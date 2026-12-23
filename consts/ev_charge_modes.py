@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Mapping, cast
 
+from .core import DEFAULT_DAILY_EV_TARGET
+
 if TYPE_CHECKING:  # pragma: no cover — type-only
     from homeassistant.core import HomeAssistant
 
@@ -293,25 +295,16 @@ def mode_allows_night_charging(
     included. The safety half of that deal is ``floor 0 = never``, which is how
     the #346 "solar_only never grids at night" contract survives as the default.
 
-    The deal only holds if an *unset* floor reads as 0. It did not:
+    (#1539) An *unset* floor is the amount the screen shows: the charger's
+    own, else the house's default, else 10 kWh (``at_least_kwh``). #679 read
+    unset as 0 here, but only here: the card said "At least 10 kWh", and the
+    cycle with no night lane bought those 10. So one charger in Sun got them
+    and a second one got nothing, as soon as any other charger opened the
+    lane. The screen, the plan and the charger now read one answer. "Never
+    from the grid" is an "At least" of 0.
 
-    * ``config_flow._install_defaults()`` persists ``daily_ev_target: 10`` into
-      the entry on **every** install (``consts/core.py:DEFAULT_DAILY_EV_TARGET``).
-    * An absent ``ev_target_soc`` resolves to **80** at read time.
-
-    So the global value cannot distinguish "the user asked for an overnight
-    guarantee" from "the installer filled the box in", and floor 0 was not a
-    state a real install could be in. Every ``solar_only`` charger joined the
-    night lane by default — which made it behaviourally identical to
-    ``min_plus_solar``, i.e. not a distinct mode at all. onkelfu's install
-    (#627) is the live case: charger 1 had no per-charger floor, inherited the
-    seeded 10, and grid/battery-charged overnight under "Solar only".
-
-    The floor therefore has to carry *intent*, so for ``solar_only`` it must be
-    set **on this charger**, in the basis this charger actually targets — a
-    global default is not an opt-in. The other night modes keep the global
-    fallback: for them the overnight top-up is the point of the mode, not
-    something to opt into, and reading a defaulted floor there is correct.
+    A ``%`` target is as #679 left it: only one set **on this charger**
+    counts, never the default of 80.
 
     Kept in ``consts/`` next to the mode resolver because
     ``SEMCoordinator._mode_allows_night_charging`` and
@@ -325,28 +318,64 @@ def mode_allows_night_charging(
         return True
     if mode not in ("solar_only", "solar_plus_battery"):
         return False
-    # (#885) solar_plus_battery inherits solar_only's night contract
-    # wholesale — never grids unless THIS charger carries an explicit
-    # "At least" floor (#679: a seeded global default is not an opt-in).
-    return solar_only_night_floor(charger_cfg) > 0.1
+    # (#885) solar_plus_battery has solar_only's night contract: the grid
+    # pays only for this charger's "At least".
+    return solar_only_night_floor(full_config, charger_cfg) > 0.1
 
 
-def solar_only_night_floor(charger_cfg: Any) -> float:
-    """The explicitly-set overnight floor for a ``solar_only`` charger (#679).
+def charger_target_type(full_config: Mapping[str, Any] | None,
+                        charger_cfg: Any) -> str:
+    """Which need this charger has: ``soc`` or ``kwh`` (its own key, the
+    legacy ``ev_target_mode``, then the main settings', then ``kwh``).
 
-    Per-charger only, and in the charger's own target basis — a ``%`` target
-    stores its floor in ``ev_target_soc``, a kWh target in ``daily_ev_target``.
-    The old gate read ``daily_ev_target`` regardless of ``ev_target_type``, so
-    on an SOC-targeted charger it consulted a key the charger does not use.
-
-    Returns 0.0 for anything unset or unparseable — the never-grids default.
+    (#939) One reader for the night target map, the car-full gate and
+    (#1539) the night gate, so no two of them can take one charger for a
+    ``%`` and a kWh charger at once. (``_calculate_remaining_need``
+    additionally honours an integration-level ``ev_target_mode``.)
     """
-    if not isinstance(charger_cfg, dict):
-        return 0.0
-    target_type = str(charger_cfg.get("ev_target_type")
-                      or charger_cfg.get("ev_target_mode") or "kwh").lower()
-    key = "ev_target_soc" if target_type == "soc" else "daily_ev_target"
-    raw = charger_cfg.get(key)
+    cfg = charger_cfg if isinstance(charger_cfg, dict) else {}
+    return cast(str, cfg.get("ev_target_type") or cfg.get("ev_target_mode")
+                or (full_config or {}).get("ev_target_type") or "kwh")
+
+
+def at_least_is_set(charger_cfg: Any) -> bool:
+    """(#1539) Did this charger get an "At least" in kWh of its own? 0 is one."""
+    return (isinstance(charger_cfg, dict)
+            and charger_cfg.get("daily_ev_target") is not None)
+
+
+def at_least_kwh(full_config: Mapping[str, Any] | None, charger_cfg: Any) -> float:
+    """(#1539) A charger's "At least" in kWh: the ONE answer.
+
+    Its own value, else the main settings' (#259), else 10. The number on
+    the screen (``number.sem_charger_<id>_daily_ev_target``), the night
+    gate, the night target, the plan and its signature, the remaining need
+    and tomorrow's claims all ask here. 0 is a value: no grid power. An own
+    value that is no number reads as 0, never as the default.
+    """
+    cfg = charger_cfg if isinstance(charger_cfg, dict) else {}
+    own = cfg.get("daily_ev_target")
+    if own is not None:
+        try:
+            return float(own)
+        except (TypeError, ValueError):
+            return 0.0
+    try:
+        return float((full_config or {}).get("daily_ev_target"))  # type: ignore[arg-type]  # a None raises and is caught below
+    except (TypeError, ValueError):
+        return float(DEFAULT_DAILY_EV_TARGET)
+
+
+def solar_only_night_floor(full_config: Mapping[str, Any] | None,
+                           charger_cfg: Any) -> float:
+    """The night floor of a charger in Sun, in its own target basis.
+
+    kWh: ``at_least_kwh``, the amount the screen shows. ``%``: only a value
+    set on this charger (#679); unset or unreadable is 0.0, no night charge.
+    """
+    if charger_target_type(full_config, charger_cfg).lower() != "soc":
+        return at_least_kwh(full_config, charger_cfg)
+    raw = charger_cfg.get("ev_target_soc") if isinstance(charger_cfg, dict) else None
     if raw is None:
         return 0.0
     try:

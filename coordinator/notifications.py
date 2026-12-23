@@ -26,8 +26,8 @@ from .dual_phase_guard import NO_READING_YET
 from ..const import (
     DOMAIN,
     ChargingState,
-    DEFAULT_DAILY_EV_TARGET,
 )
+from ..consts.ev_charge_modes import at_least_kwh
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -522,7 +522,9 @@ class NotificationManager:
         available_power = data.get("available_power", 0)
         ev_session_energy = data.get("ev_session_energy", 0)
         daily_ev_energy = data.get("daily_ev_energy", 0)
-        daily_ev_target = self.config.get("daily_ev_target", DEFAULT_DAILY_EV_TARGET)
+        # (#1539) the first charger's, as before
+        daily_ev_target = at_least_kwh(
+            self.config, next(iter(self.config.get("ev_chargers") or []), None))
         # (#631) Prefer the live per-charger night-target map — the SAME value
         # the night decision consumed — over the config snapshot, which goes
         # stale the moment the user edits the target entity (live: notification

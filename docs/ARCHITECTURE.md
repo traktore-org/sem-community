@@ -230,7 +230,7 @@ Both ways to save a mode call `apply_user_mode_write`. The mode select's attribu
 
 `tests/test_1530_one_deciding_path.py` pins this.
 
-**One second path is left.** While the lane is open, a charger whose mode does not charge at night skips `decide`. `_police_opted_out_charger` (`ev_control.py`) sends it an idle or Off decision, so a box that starts by itself does not charge unseen.
+**One second path is left.** While the lane is open, a charger whose mode does not charge at night skips `decide`. `_police_opted_out_charger` (`ev_control.py`) sends it an idle or Off decision, so a box that starts by itself does not charge unseen. For a kWh target both paths ask `at_least_kwh` (`consts/ev_charge_modes.py`, #1539): the charger's own "At least", else the house's default, else 10. They still differ for a Sun charger whose % target was never set.
 
 **After the mode's answer**, `decide` applies, in order:
 
