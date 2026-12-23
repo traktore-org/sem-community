@@ -27,6 +27,7 @@ DID switch:
      combination — same property Phase A pinned, re-asserted here
      after the ``pv/auto + tariff`` derivation fix.
 """
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -47,8 +48,8 @@ from custom_components.solar_energy_management.consts.ev_charge_modes import (
     MODE_NIGHT_ALLOWED,
     MODE_USES_TARIFF,
 )
-from custom_components.solar_energy_management.coordinator.charging_control import (
-    ChargingStateMachine,
+from custom_components.solar_energy_management.coordinator.ev_night_targets import (
+    any_mode_charges_at_night,
 )
 
 
@@ -147,18 +148,17 @@ class TestModeUsesTariff:
 # ──────────────────────────────────────────────────────────────────────
 
 def _build_state_machine(chargers, *, night=None, tariff=None):
-    """Build a real ``ChargingStateMachine`` with a hass stub that
+    """Build the fleet's raw night vote with a hass stub that
     answers for the per-charger switches. Used to exercise the
     mode-driven ``_read_night_enabled_raw`` end-to-end."""
     hass = _hass_with_switches(
         night=night, tariff=tariff,
         charger_id=(chargers[0]["id"] if chargers else "ev_charger"),
     )
-    return ChargingStateMachine(
-        hass=hass,
-        config={"ev_chargers": chargers, "current_delta": 1},
-        time_manager=MagicMock(),
-    )
+    # (#1530) the raw vote left the state machine with the night gate
+    config = {"ev_chargers": chargers, "current_delta": 1}
+    return SimpleNamespace(
+        _read_night_enabled_raw=lambda: any_mode_charges_at_night(config, hass))
 
 
 class TestNightGateFromMode:
@@ -241,12 +241,8 @@ class TestNightGateFromMode:
         Phase C removed it (the switch entity is gone from
         ``switch.py`` too). Result: unambiguous False."""
         hass = MagicMock()
-        sm = ChargingStateMachine(
-            hass=hass,
-            config={"ev_chargers": [], "current_delta": 1},
-            time_manager=MagicMock(),
-        )
-        assert sm._read_night_enabled_raw() is False
+        assert any_mode_charges_at_night(
+            {"ev_chargers": [], "current_delta": 1}, hass) is False
 
 
 # ──────────────────────────────────────────────────────────────────────

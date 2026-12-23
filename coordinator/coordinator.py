@@ -4,7 +4,7 @@ This is a slim orchestrator that delegates to specialized modules:
 - SensorReader: Hardware sensor reading
 - EnergyCalculator: Energy integration from power
 - FlowCalculator: Power and energy flow calculations
-- ChargingStateMachine: Charging mode selection (solar, night, Min+PV)
+- ChargingStateMachine: The fleet charging state name for the UI
 - EVControlMixin: EV charging control (solar, night, Min+PV, session tracking)
 - EnergyPlanAssemblyMixin: plan assembly (energy_plan_assembly.py)
 - AnalyticsCycleMixin: forecast and analytics bookkeeping (analytics_cycle.py)
@@ -1500,7 +1500,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     1. Read sensors (SensorReader)
     2. Calculate energy from power (EnergyCalculator)
     3. Calculate power/energy flows (FlowCalculator)
-    4. Update charging state (ChargingStateMachine + CurrentControlDevice)
+    4. Read the night lane, decide and actuate each charger (decide → actuate)
     5. Send notifications (NotificationManager)
     6. Persist data (SEMStorage)
 
@@ -5731,7 +5731,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # was passed in and ignored) and has been removed.
             await self._ensure_export_guard()   # (#955) before anything reads it
             charging_context = self._build_charging_context(power, energy)
-            charging_state = self._state_machine.update_state(charging_context)
+            # (#1530) The night lane: is the fleet's night charge on this
+            # cycle. The loop below asks it; the state name is only said
+            # from it, for the screen, and gates nothing.
+            night_lane = self._read_night_lane(charging_context)
+            charging_state = self._state_machine.update_state(
+                charging_context, night_lane)
             # (#1084) what this cycle knew, for every command it changes
             self._stamp_decision_inputs(power, charging_context, energy)
 
@@ -5789,18 +5794,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 num_chargers = len(self._ev_devices)
 
                 # Night target: use per-charger targets if configured (#193).
-                # TARIFF_WAITING_FOR_CHEAP is also a night state (#247) — compute
-                # the per-charger targets so a waiting charger can still re-plan.
+                # The lane is open while a charger waits for a cheap hour too
+                # (#247), so a waiting charger can still re-plan.
                 self._night_target_per_charger_map = {}
                 # Per-charger night plans are rebuilt inside the loop each
                 # night cycle; clear first so day cycles (and chargers whose
                 # target was reached) don't serve yesterday's stale plan to
                 # the per-charger today_plan composer (#464).
                 self._night_plan_per_charger = {}
-                if num_chargers >= 1 and charging_state in (
-                    ChargingState.NIGHT_CHARGING_ACTIVE,
-                    ChargingState.TARIFF_WAITING_FOR_CHEAP,
-                ):
+                if num_chargers >= 1 and night_lane.open:
                     # (#629 slice 1) per-charger night-need computation
                     # extracted to ev_night_targets.build_night_target_map.
                     from .ev_night_targets import build_night_target_map
@@ -5932,10 +5934,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     # directly; post-B the named mode is authoritative —
                     # ``solar_only`` and ``off`` skip; the other three
                     # modes participate.
-                    if charging_state in (
-                        ChargingState.NIGHT_CHARGING_ACTIVE,
-                        ChargingState.TARIFF_WAITING_FOR_CHEAP,
-                    ):
+                    if night_lane.open:
                         per_cfg = _chargers_by_id.get(cid, {})
                         if self._night_gate_skips(cid, per_cfg, _now_override):
                             # #740 night sibling: skip means "no night
@@ -6043,10 +6042,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         effective_state = self._apply_per_charger_off_override(
                             charging_state, per_mode
                         )
-                        _night_state = charging_state in (
-                            ChargingState.NIGHT_CHARGING_ACTIVE,
-                            ChargingState.TARIFF_WAITING_FOR_CHEAP,
-                        )
+                        _night_state = night_lane.open
                         # (#1308) *Finish by departure*: the one plan made
                         # by day, in the gap after the night end.
                         _gap = (not _night_state

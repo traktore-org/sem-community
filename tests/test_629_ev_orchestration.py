@@ -264,20 +264,19 @@ class TestFloorDrivenNightTopUp634:
         assert "min_plus_solar night" in d.reason
 
     def test_night_lane_gate_floor_aware(self):
-        from custom_components.solar_energy_management.coordinator.charging_control import (
-            ChargingStateMachine)
-        sm = ChargingStateMachine.__new__(ChargingStateMachine)
-        sm.hass = MagicMock()
-        sm._night_enabled_cached = None      # debounce cache (first call commits)
-        sm._night_enabled_pending = None
-        sm._night_enabled_pending_cycles = 0
-        sm.config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
-                                      "daily_ev_target": 1.5}]}
-        assert sm._any_night_charging_enabled() is True     # floor > 0 → night lane
-        sm._night_enabled_cached = None      # fresh commit for the second config
-        sm.config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
-                                      "daily_ev_target": 0}]}
-        assert sm._any_night_charging_enabled() is False    # floor 0 → classic
+        # (#1530) the vote left the state machine with the night gate; a
+        # new vote's first ask commits at once
+        from custom_components.solar_energy_management.coordinator.ev_night_targets import (
+            NightModeVote, any_mode_charges_at_night)
+        hass = MagicMock()
+        config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
+                                   "daily_ev_target": 1.5}]}
+        assert NightModeVote().read(
+            any_mode_charges_at_night(config, hass)) is True    # floor > 0 → night lane
+        config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
+                                   "daily_ev_target": 0}]}
+        assert NightModeVote().read(
+            any_mode_charges_at_night(config, hass)) is False   # floor 0 → classic
 
 
 class TestPerChargerNightGate634:
