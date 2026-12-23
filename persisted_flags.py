@@ -94,7 +94,7 @@ def _restored_switch_state(hass: Any, entity_id: str) -> Optional[str]:
     try:
         from homeassistant.helpers import restore_state
 
-        stored = restore_state.async_get(hass).last_states.get(entity_id)
+        stored = restore_state.async_get(hass).async_get_stored_state(entity_id)
     except Exception as exc:  # noqa: BLE001 — a setup path must never die here
         _LOGGER.debug("Restore-store read failed for %s: %s", entity_id, exc)
         return None
