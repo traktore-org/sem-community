@@ -235,7 +235,7 @@ def night_need_term(coord: Any, cid: str, cfg: dict[str, Any]) -> tuple[Any, ...
     * ``soc`` target: the % target, the pack size, and whether the need
       comes from a level at all (``_resolve_charger_soc``). With no level
       the need is the whole pack (``_calculate_remaining_need``), so the
-      first reading changes the ask: on 23.12.2026 a Tesla asleep since a
+      first reading changes the ask: on 23.12.2026 a car asleep since a
       restart read nothing all day, the plan was made for its 79 kWh pack
       and did not cover it, and when the car woke and said 1.6 kWh at
       17:12 nothing made the plan again — it charged on at the dear rate.

@@ -50,7 +50,18 @@ from custom_components.solar_energy_management.coordinator.ev_taper_detector imp
     EVTaperDetector,
 )
 
+from .ast_contracts import calls
 from .test_1503_energy_plan_waits_for_forecast import _Reader, _Store
+
+
+def _gets(fn) -> set:
+    """Every string key ``fn`` reads with ``<x>.get("key", ...)``."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    return {n.args[0].value for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "get" and n.args
+            and isinstance(n.args[0], ast.Constant)
+            and isinstance(n.args[0].value, str)}
 
 #: 17:11, the night start on the reported evening; the night ends 06:00
 EVENING = datetime(2026, 12, 23, 17, 11,
@@ -278,31 +289,27 @@ class TestTheSizesTheCarIsPackedWith:
         assert c._energy_plan_demand_signature(_power()) != before
 
     def test_the_collector_and_the_signature_read_one_helper(self):
-        src = textwrap.dedent(inspect.getsource(
-            EnergyPlanAssemblyMixin._shadow_energy_plan))
-        assert "plan_ev_size(self, cid, cfg)" in src
-        assert "_ev_priority_for" not in src
-        assert '"ev_max_current"' not in src and '"ev_min_current"' not in src
-        sig = textwrap.dedent(inspect.getsource(
-            EnergyPlanAssemblyMixin._energy_plan_demand_signature))
-        assert "plan_ev_size(self, cid, cfg)" in sig
+        collector = EnergyPlanAssemblyMixin._shadow_energy_plan
+        assert calls(collector, "plan_ev_size")
+        assert not calls(collector, "_ev_priority_for")
+        assert not _gets(collector) & {"ev_max_current", "ev_min_current"}
+        assert calls(EnergyPlanAssemblyMixin._energy_plan_demand_signature,
+                     "plan_ev_size")
 
 
 class TestOneReader:
     def test_the_term_asks_the_night_maps_readers(self):
-        src = textwrap.dedent(inspect.getsource(ev_night_targets.night_need_term))
-        calls = {n.func.attr if isinstance(n.func, ast.Attribute) else
-                 getattr(n.func, "id", None)
-                 for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call)}
-        assert {"charger_target_type", "_resolve_charger_soc",
-                "_soc_need_settings"} <= calls
+        term = ev_night_targets.night_need_term
+        for reader in ("charger_target_type", "_resolve_charger_soc",
+                       "_soc_need_settings", "night_kwh_target"):
+            assert calls(term, reader), reader
+        assert calls(ev_night_targets.build_night_target_map, "night_kwh_target")
 
     def test_the_need_reads_the_same_settings_helper(self):
-        src = textwrap.dedent(inspect.getsource(
-            SEMCoordinator._calculate_remaining_need))
-        assert "_soc_need_settings" in src
+        need = SEMCoordinator._calculate_remaining_need
+        assert calls(need, "_soc_need_settings")
+        assert not _gets(need) & {"ev_battery_capacity_kwh", "ev_target_soc"}
 
     def test_the_signature_holds_the_term(self):
-        src = textwrap.dedent(inspect.getsource(
-            EnergyPlanAssemblyMixin._energy_plan_demand_signature))
-        assert "night_need_term" in src
+        assert calls(EnergyPlanAssemblyMixin._energy_plan_demand_signature,
+                     "night_need_term")
