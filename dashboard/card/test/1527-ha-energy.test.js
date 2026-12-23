@@ -41,8 +41,9 @@ test('the Energy settings give the counters, the money statistics, the prices an
     assert.deepEqual(s.priceOut, { entity: '', number: 0.08 });
     assert.equal(s.capacity, 10);
     assert.deepEqual(s.devices, [{ stat: 'sensor.boiler_kwh', name: 'Boiler', includedIn: '' }]);
-    assert.deepEqual(counterIds(s, [SEM_CAR]).sort(), ['sensor.batt_in', 'sensor.batt_out', 'sensor.boiler_kwh', 'sensor.grid_in',
+    assert.deepEqual(counterIds(s, [SEM_CAR], true).sort(), ['sensor.batt_in', 'sensor.batt_out', 'sensor.boiler_kwh', 'sensor.grid_in',
         'sensor.grid_in_cost', 'sensor.grid_out', 'sensor.pv', 'sensor.sold', SEM_CAR].sort());
+    assert.ok(!counterIds(s).includes('sensor.boiler_kwh'), 'a device only when asked for');
     assert.deepEqual(priceIds(s), ['sensor.spot', SEM_PRICE, SEM_EXPORT_PRICE]);
 });
 
@@ -387,4 +388,19 @@ test('a card\'s feed: one load however often hass is set, a view when it came, "
     assert.equal(empty.status, 'ok');
     assert.deepEqual(empty.missing(), ['grid', 'solar']);
     assert.equal(empty.view('day', NOW).total.house, null);
+});
+
+test('a year of hours is worked out at most every 30 seconds, a day at every counter step', async () => {
+    clearEnergyCache();
+    const hass = fakeHass();
+    const feed = new EnergyFeed();
+    const o = { span: 'year', expect: { solar: true, battery: true } };
+    feed.want(hass, { ...o, now: NOW });
+    await new Promise((r) => setTimeout(r, 5));
+    const first = feed.view('day', NOW);
+    near(first.total.gridIn, 1.5);
+    hass.states = { ...STATES, 'sensor.grid_in': st(1002.5, 'kWh') };
+    feed.want(hass, { ...o, now: NOW + 5e3 });
+    assert.equal(feed.view('day', NOW + 5e3), first);
+    near(feed.view('day', NOW + 31e3).total.gridIn, 2.5);
 });

@@ -33,6 +33,7 @@ import { zonedDate, zonedDayStart, zonedYmd } from './time-zone.js';
 export const HOUR = 3600e3;
 const CACHE_MS = 5 * 60e3;
 const LIFE_CACHE_MS = 60 * 60e3;
+const YEAR_REST_MS = 30e3;
 
 /** SEM's own sensors the layer reads: what only SEM knows (docs/DASHBOARD_GUIDE.md, "Where the numbers come from"). */
 export const SEM_PRICE = 'sensor.sem_tariff_current_import_rate';
@@ -116,11 +117,11 @@ export function sourcesOf(prefs, info) {
     return out;
 }
 
-/** Every statistic of a counter (kWh or money) the layer sums per hour. */
-export function counterIds(src, car = []) {
+/** Every statistic of a counter (kWh or money) the layer sums per hour; the devices only when asked for (no screen shows them yet). */
+export function counterIds(src, car = [], devices = false) {
     if (!src) return uniq(car);
     return uniq([...src.solar, ...src.gridIn, ...src.gridOut, ...src.battIn, ...src.battOut, ...src.battFromGrid, ...src.battFromSolar,
-                 ...src.battToGrid, ...src.costIn, ...src.incomeOut, ...src.devices.map((d) => d.stat), ...car]);
+                 ...src.battToGrid, ...src.costIn, ...src.incomeOut, ...(devices ? src.devices.map((d) => d.stat) : []), ...car]);
 }
 
 /** The statistics of the price per hour: the Energy settings' entity, SEM's own sensor behind it. */
@@ -569,7 +570,7 @@ export function spanStart(span, nowMs, tz) {
 }
 
 /**
- * loadEnergy(hass, { span, car, lifetime, now }) → the data hourTable reads.
+ * loadEnergy(hass, { span, car, lifetime, devices, now }) → the data hourTable reads.
  * `car`: SEM's own car counters (their statistics give the car's hours).
  * Throws when Home Assistant refuses a call; the caller shows "not available".
  */
@@ -579,7 +580,7 @@ export async function loadEnergy(hass, o = {}) {
     const startMs = spanStart(o.span || 'day', nowMs, hass.config && hass.config.time_zone);
     const car = uniq(o.car || []);
     const [rows, prices, life] = await Promise.all([
-        hourRows(hass, counterIds(sources, car), startMs, nowMs, ['change', 'state']),
+        hourRows(hass, counterIds(sources, car, o.devices), startMs, nowMs, ['change', 'state']),
         hourRows(hass, priceIds(sources), startMs, nowMs, ['mean']),
         o.lifetime ? lifeSums(hass, sources, nowMs).catch(() => null) : Promise.resolve(null),
     ]);
@@ -632,7 +633,9 @@ export class EnergyFeed {
         const states = (this._hass && this._hass.states) || {};
         const sig = this.data.at + '|' + Math.floor(now / HOUR) + '|' + this.ids().map((id) => states[id]?.state ?? '').join('§')
             + '|' + JSON.stringify(this._o.expect || {});
-        if (!this._memo || this._memo.sig !== sig) this._memo = { sig, table: hourTable(this.data, states, now, this._o.expect || {}), views: new Map() };
+        // a year is up to 8,784 hours: worked out again at most every 30 s, not on every counter step
+        const rest = this._o.span === 'year' && this._memo && this._memo.at === this.data.at && now >= this._memo.made && now - this._memo.made < YEAR_REST_MS;
+        if (!this._memo || (this._memo.sig !== sig && !rest)) this._memo = { sig, at: this.data.at, made: now, table: hourTable(this.data, states, now, this._o.expect || {}), views: new Map() };
         return this._memo;
     }
 
