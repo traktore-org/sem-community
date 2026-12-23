@@ -12620,9 +12620,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             Defaults to "effectively unlimited" when no Max is set.
         """
         cfg = charger_cfg or {}
-        # (#1509) the pack size and the % target, read by the one helper the
-        # plan's ask signature reads too
-        ev_capacity, soc_target = self._soc_need_settings(cfg, bound)
         # ``ev_target_mode`` was renamed to ``ev_target_type`` (#235); read
         # both for back-compat. Per-charger config wins over the
         # integration-level default.
@@ -12647,6 +12644,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # positive again and charging auto-resumes — the resumes are
             # spaced by the sensor's own update interval, and each round
             # shrinks, so the floor promise is kept without flapping.
+            # (#1509) the pack size and the % target, read by the one helper
+            # the plan's ask signature reads too
+            ev_capacity, soc_target = self._soc_need_settings(cfg, bound)
             ceiling_soc = None
             detectors = getattr(self, "_ev_taper_detectors", None)
             det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
