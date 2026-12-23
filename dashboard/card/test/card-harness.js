@@ -88,7 +88,7 @@ export const writes = (el) => el.__calls.filter((c) => c[1] !== 'get_config');
 export function giveEnergy(el, views = {}, o = {}) {
     el._feed = {
         status: o.status || 'ok', span: o.span || 'year', data: { sources: o.sources || {} },
-        want() {}, ids: () => o.ids || [], missing: () => o.missing || [], lifetime: () => o.lifetime || null,
+        want() {}, loading: (p) => (o.loading || []).includes(p), ids: () => o.ids || [], missing: () => o.missing || [], lifetime: () => o.lifetime || null,
         view: (period = 'day') => (views[period] ? { total: {}, series: {}, shares: null, co2: null, devices: {}, avgPaid: null, avgHours: null, ...views[period] } : null),
     };
     return el;

@@ -55,7 +55,14 @@ test('Insights: period totals, the house by source, both shares, the solar tiles
     for (const n of [/8\.4/, /120/, /4.?321/, /1.?000/]) assert.match(out, n);   // solar today, month, year; saved this year
     el._period = 'month';
     assert.equal(el._pt('cost'), 59.27);
-    assert.deepEqual(el._energyNeeds(), { span: 'year', lifetime: true });
+    // the year is asked for only while one of its figures shows
+    assert.deepEqual(el._energyNeeds(), { span: 'month', lifetime: true, year: 'all' });
+    el._tab = 'forecast';
+    assert.equal(el._energyNeeds().year, '');
+    el._period = 'year';
+    assert.equal(el._energyNeeds().year, 'sources');
+    el._tab = 'power';
+    assert.equal(el._energyNeeds().year, '');
 });
 
 test('Plan, Devices and the diagram read the same day', () => {
@@ -127,4 +134,15 @@ test('the optional sankey chart gets the day from Home Assistant\'s numbers, the
     // a source the settings lack has no node
     const none = giveEnergy(mount('sem-next-insights-card', STATES), { day: { total: { solar: null } } });
     assert.equal(none._sankeyStates()['sensor.sem_daily_solar_energy'], undefined);
+});
+
+test('while the year is on its way its figures say so, and today and the month stand', () => {
+    const el = giveEnergy(mount('sem-next-insights-card', STATES), { day: DAY, month: MONTH }, { loading: ['year'] });
+    const out = [el._solarCard(), el._sharesCard(), el._moneyCard()].map(text).join('\n');
+    for (const n of [/8\.4/, /120/, /kWh · …/, /… next_this_year/]) assert.match(out, n);
+    assert.match(text(el._moneyCard()), /next_saved_year[^]*…/);
+    assert.doesNotMatch(out, /NaN|undefined|null/);
+    el._period = 'year';
+    assert.match(text(el._energyTab()), /next_loading/);
+    assert.equal(el._lead(), 'next_loading');
 });
