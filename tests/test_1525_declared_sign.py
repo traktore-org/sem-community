@@ -523,9 +523,9 @@ def test_correcting_the_declaration_clears_the_repair(repairs):
         home.cycle(8)
         assert repairs == BOTH
         (home.reload if reload else home.settings)(*_declared("standard"))
-        for _ in range(8):
-            assert _watts(home.cycle()) == (1500.0, 1000.0)
-        assert repairs == {}
+        assert _watts(home.cycle()) == (1500.0, 1000.0)
+        assert repairs == {}, "gone on the first read, not once counters move"
+        assert _watts(home.cycle(8)) == (1500.0, 1000.0)
         assert home.lock() is True, "the learned sign agrees, so it stays"
 
 
@@ -633,7 +633,8 @@ def test_each_battery_of_a_fleet_is_kept_too(repairs):
 
 
 def test_a_flip_on_a_final_direction_survives_an_older_version():
-    home = Home(_battery(kind="inverted"), battery_w=1500.0)
+    # a brand default the older version starts from, against the declaration
+    home = Home(_battery(kind="inverted"), battery_w=1500.0, brand="powerwall")
     home.cycle()
     home.reload(_battery(kind="inverted"), config=FLIP)
     assert home.cycle().battery_power == -1500.0
@@ -676,3 +677,15 @@ def test_a_sum_saved_by_its_number_reads_the_same_then_the_counters_decide(flip)
         assert home.cycle().grid_power == sign * first
         # a flip is the user's word: nothing is learned under it
         assert home.cycle(20).grid_power == (sign * first if flip else later)
+
+
+def test_a_change_to_standard_drops_a_sign_that_disagrees():
+    """An Inverted home whose learned sign agreed: the sign is still saved.
+    The user picks Standard, so it goes and learning starts from that."""
+    home = Home(_battery("sensor.a", "inverted"), _grid("sensor.meter", "inverted"),
+                store=_old_store(False, "sensor.a", "combined:sensor.meter"),
+                battery_w=1500.0, grid_w=1000.0)
+    assert _watts(home.cycle(8)) == (1500.0, 1000.0) and home.lock() is False
+    home.reload(_battery("sensor.a"), _grid("sensor.meter"))
+    assert _watts(home.cycle()) == (-1500.0, -1000.0) and home.lock() is None
+    assert _watts(home.cycle(8)) == (1500.0, 1000.0), "the counters decide"
