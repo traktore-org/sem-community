@@ -297,10 +297,11 @@ def test_a_flip_on_a_sum_is_about_its_meters():
     assert home.r.grid_sign_from() != "turned"
 
 
-# ── 4b. A renamed entity is the same sensor ────────────────────────────────
+# ── 4b. Renamed entities ───────────────────────────────────────────────────
 
-IDS = {"sensor.a": ("sensor", "inv", "u1"), "sensor.meter": ("sensor", "inv", "u2"),
-       "sensor.meter2": ("sensor", "inv", "u3")}
+def _registered(home):
+    home.registry = {"sensor.a": ("sensor", "inv", "bat"),
+                     "sensor.meter": ("sensor", "inv", "grid")}
 
 
 def _rename(home, old, new):
@@ -308,70 +309,126 @@ def _rename(home, old, new):
     home.way[new] = home.way.pop(old)
 
 
-@pytest.mark.parametrize("reload", [True, False])
-@pytest.mark.parametrize("row", ["inverted wrong, learned", "standard, learned as-is"])
-def test_a_rename_keeps_the_sign_and_is_no_new_sensor(row, reload, repairs):
-    home = home_from(New, row, old_store(ReaderBefore1525, row))
-    home.registry = dict(IDS)
-    home.r._sensors_seen = None
-    assert signs(home, home.cycle(3)) == (1, 1)
-    home.mode = "stuck"
-    kind = "inverted" if "inverted" in row else "standard"
-    for a, m in (("sensor.a2", "sensor.meter9"), ("sensor.a3", "sensor.meter8")):
-        old = home.src[0]["power_config"], home.src[1]["power_config"]
-        for cfg, new in zip(old, (a, m), strict=False):
-            _rename(home, next(iter(cfg.values())), new)
-        new = bat(a, kind), grid(m, kind)
-        home.reload(*new) if reload else home.settings(*new)
-        assert signs(home, home.cycle(3)) == (1, 1)
-        assert home.r._battery_sign_detected[FLEET] and home.r._grid_sign_detected
-        saved = home.save()[0]
-        assert saved["battery_learned_on"] == {FLEET: a}
-        assert saved["grid_source"] == f"combined:{m}"
+def _renamed(home, case):
+    """The user's act in the registry; returns what they then pick."""
+    a, m = home.way["sensor.a"], home.way["sensor.meter"]
+    if case == "rename":
+        _rename(home, "sensor.a", "sensor.a2")
+        _rename(home, "sensor.meter", "sensor.meter9")
+        return "sensor.a2", "sensor.meter9"
+    if case.startswith("new sensor on the old id"):
+        _rename(home, "sensor.a", "sensor.a_old")
+        _rename(home, "sensor.meter", "sensor.meter_old")
+        home.registry.update({"sensor.a": ("sensor", "inv", "bat2"),
+                              "sensor.meter": ("sensor", "inv", "grid2")})
+        home.way.update({"sensor.a": -a, "sensor.meter": -m})
+        return (("sensor.a", "sensor.meter") if case.endswith("kept")
+                else ("sensor.a_old", "sensor.meter_old"))
+    # swap: the names a and x change places
+    home.registry.update({"sensor.a": ("sensor", "inv", "x"),
+                          "sensor.meter": ("sensor", "inv", "y"),
+                          "sensor.x": ("sensor", "inv", "bat"),
+                          "sensor.meterx": ("sensor", "inv", "grid")})
+    home.way.update({"sensor.a": -a, "sensor.meter": -m,
+                     "sensor.x": a, "sensor.meterx": m})
+    return "sensor.x", "sensor.meterx"
 
 
-def test_a_rename_takes_the_flip_along():
-    home = _new(bat(), grid())
-    home.registry = dict(IDS)
+#: how a home came to its sign: declared kind, the sensors' way, how the
+#: counters ran while it learned, the flip, a new install?
+IDENTITIES = {
+    "flipped": ("standard", SEM_WAY, "disagree", True, False),
+    "flipped, unlearned": ("standard", HA_WAY, "stuck", True, False),
+    "locked right": ("standard", HA_WAY, "agree", False, False),
+    "locked right, as-is": ("standard", SEM_WAY, "agree", False, False),
+    "wrong declaration, learned": ("inverted", HA_WAY, "agree", False, False),
+    "wrong declaration, followed": ("inverted", HA_WAY, "agree", False, True),
+    "unlearned": ("standard", SEM_WAY, "stuck", False, False),
+}
+CASES = ("rename", "new sensor on the old id, kept",
+         "new sensor on the old id, old one picked", "swap")
+
+
+def _after_a_rename(reader, identity, case, before, after):
+    """The signs at the end, honest counters from the rename on. And the
+    readings of every start, for a flip that comes back later."""
+    kind, way, learn, flip, fresh = IDENTITIES[identity]
+    home = Home(reader, bat(kind=kind), grid(kind=kind), way=way, b=1500.0,
+                g=1000.0, fresh=fresh and reader is New)
+    _registered(home)
+    home.mode = learn
+    home.cycle(12)
+    home.reload(cfg=FLIP if flip else {})
+    home.cycle(3)
+    home.mode = "agree"
+    picks = _renamed(home, case)
+
+    def restart(*src):
+        # the coordinator turned a flip off that says nothing any more
+        cfg = {**home.cfg, "battery_sign_user_flip": False
+               } if home.r.legacy_flip_cleared else None
+        home.reload(*src, cfg=cfg)
+    for _ in range(before):
+        home.cycle(12)
+        restart()
+    home.cycle(12)
+    restart(bat(picks[0], kind), grid(picks[1], kind))
+    ends = [signs(home, home.cycle(12))]
+    for _ in range(after):
+        restart()
+        ends.append(signs(home, home.cycle(12)))
+    return ends
+
+
+@pytest.mark.parametrize("before", range(4))
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("identity", IDENTITIES)
+def test_a_rename_never_reads_worse_than_the_version_before(identity, case, before):
+    """Battery and grid, on every start: right wherever it was right."""
+    old = _after_a_rename(ReaderBefore1525, identity, case, before, 3)
+    new = _after_a_rename(New, identity, case, before, 3)
+    for start, (was, now) in enumerate(zip(old, new, strict=True)):
+        for unit, o, n in zip(("battery", "grid"), was, now, strict=True):
+            assert n == 1 or o != 1, f"{unit}, start {start}: was right"
+
+
+def test_an_id_with_no_sensor_behind_it_is_not_a_new_pick():
+    """The Energy settings still name the old id: nothing is noted, locked or
+    declared for it, and the sensor that then appears is judged fresh."""
+    home = _new(bat("sensor.gone", "inverted"), grid("sensor.no_meter", "inverted"))
+    home.cycle(5)
+    assert home.r._declared == {} and home.r._battery_sign_detected.get(FLEET) is not True
+    home.way.update({"sensor.gone": 1, "sensor.no_meter": 1})
+    p = home.cycle()
+    assert (p.battery_power, p.grid_power) == (1500.0, 1000.0)
+    assert home.r.battery_sign_from() == "declared"
+
+
+def test_a_device_replaced_under_its_name_reads_as_before():
+    """The old registry entry is gone: nobody can tell, so the learned sign
+    stays, as in the version before."""
+    home = _new(bat(), grid(), way=HA_WAY)
+    _registered(home)
     home.cycle(9)
-    home.reload(cfg=home.r.user_flip_options(FLIP, True))
-    assert signs(home, home.cycle()) == (-1, -1)
-    _rename(home, "sensor.a", "sensor.a2")
-    _rename(home, "sensor.meter", "sensor.meter9")
-    for _ in range(2):
-        home.reload(bat("sensor.a2"), grid("sensor.meter9"))
-        assert signs(home, home.cycle(3)) == (-1, -1)
-        assert home.r.legacy_flip_cleared is False
+    home.registry = {"sensor.a": ("sensor", "inv", "new"),
+                     "sensor.meter": ("sensor", "inv", "new2")}
+    home.mode = "stuck"
+    home.reload()
+    assert signs(home, home.cycle()) == (1, 1)
+    assert home.r._battery_sign_detected[FLEET] and home.r._grid_sign_detected
 
 
-def test_a_rename_takes_a_named_battery_flip_and_a_sum_along():
-    home = _new(bat("sensor.a"), bat("sensor.b", n=2), grid(), grid("sensor.meter2", n="2"))
-    home.registry = {**IDS, "sensor.b": ("sensor", "inv", "u4")}
+def test_a_named_battery_flip_stays_with_its_sensor():
+    home = _new(bat("sensor.a"), bat("sensor.b", n=2))
+    home.registry = {"sensor.a": ("sensor", "inv", "1"), "sensor.b": ("sensor", "inv", "2")}
     home.cycle(9)
     home.reload(cfg={"battery_sign_user_flip_sensors": ["sensor.b"]})
-    assert signs(home, home.cycle()) == (1, -1, 1)
-    _rename(home, "sensor.b", "sensor.z")
-    _rename(home, "sensor.meter", "sensor.zmeter")
-    home.mode = "stuck"
-    home.reload(bat("sensor.a"), bat("sensor.z", n=2), grid("sensor.zmeter"),
-                grid("sensor.meter2", n="2"))
-    assert signs(home, home.cycle(2)) == (1, -1, 1)
-    assert home.r._grid_sign_detected is True
-
-
-@pytest.mark.parametrize("registry", [True, False])
-def test_another_registry_entry_is_another_sensor(registry):
-    """Also one that took over the old name's place; with no registry the
-    entity id is all there is."""
-    home = _new(bat("sensor.a", "standard"), brand=None)
-    home.registry = dict(IDS) if registry else {}
-    home.cycle(9)
-    assert home.r._battery_sign_inverted[FLEET] is False
-    if registry:
-        home.registry["sensor.b"] = ("sensor", "inv", "other")
-    home.reload(bat("sensor.b"))
-    assert home.cycle().battery_power == 1500.0
-    assert home.r._battery_sign_detected.get(FLEET) is not True
+    assert signs(home, home.cycle())[:2] == (1, -1)
+    _rename(home, "sensor.b", "sensor.b_old")
+    home.registry["sensor.b"], home.way["sensor.b"] = ("sensor", "inv", "3"), 1
+    for _ in range(4):
+        assert signs(home, home.cycle(9))[:2] == (1, 1)
+        home.reload()
 
 
 def test_the_registry_id_is_read_from_home_assistant(hass):
@@ -470,7 +527,9 @@ def test_a_repair_needs_hours_and_goes_after_hours(hours, raised, repairs):
     home.reload()
     repairs["battery_b9"] = ("left by a run before", "sensor.x")
     home.cycle()
-    assert repairs == want, "said again at once, and what is not ours is gone"
+    assert repairs == {}, "what is not ours is gone; ours waits for fresh readings"
+    home.cycle(4)
+    assert repairs == want
     home.mode = "agree"
     _hours(home, 1)
     assert repairs == want
@@ -478,17 +537,37 @@ def test_a_repair_needs_hours_and_goes_after_hours(hours, raised, repairs):
     assert repairs == {}
 
 
-def test_a_repair_comes_and_goes_with_a_restart_every_hour(repairs):
-    home = Home(New, bat(), grid(), b=1500.0, g=1000.0, store={
+def _wrong_counters():
+    return Home(New, bat(), grid(), b=1500.0, g=1000.0, store={
         **RIGHT, "battery_detected": {FLEET: True}, "battery_inverted": {FLEET: False},
         "battery_learned_on": {FLEET: "sensor.a"}})
+
+
+def test_a_repair_comes_and_goes_with_a_restart_every_hour(repairs):
+    home = _wrong_counters()
     for mode, units in (("disagree", {"battery", "grid"}), ("agree", set())):
         home.mode = mode
         for _ in range(4):
             _hours(home, 1)
             home.reload()
-        home.cycle()
+        home.cycle(5)
         assert set(repairs) == units
+
+
+@pytest.mark.parametrize("minutes", [60, 100, 118, 122, 240])
+@pytest.mark.parametrize("restart", [True, False])
+def test_no_repair_is_raised_after_its_cause_is_gone(minutes, restart, repairs):
+    home = _wrong_counters()
+    home.mode = "disagree"
+    home.cycle(minutes, dt=60.0)
+    shown = dict(repairs)
+    home.mode = "agree"
+    if restart:
+        home.reload()
+    for _ in range(300):
+        home.cycle(dt=60.0)
+        assert not repairs or (shown and not restart)
+    assert repairs == {}
 
 
 def test_a_damaged_record_of_the_evidence_is_a_fresh_one():
@@ -496,6 +575,11 @@ def test_a_damaged_record_of_the_evidence_is_a_fresh_one():
         assert LastingVerdict.load(saved).save() == LastingVerdict().save()
     good = ["agrees", "contradicts", 3, 77, 1.0, 2.0]
     assert LastingVerdict.load(good).save() == good
+    old = LastingVerdict.load(["contradicts", "contradicts", 5, 0, 0.0, 9.0])
+    assert old.said is None
+    for _ in range(3):
+        old.add(100.0, True, 5.0)
+    assert old.said == "contradicts"
 
 
 @pytest.mark.parametrize("row,story", [
@@ -603,7 +687,7 @@ def test_real_homes_learn_right_and_about_as_fast_as_before(name, scale):
         last = dict(kwh)
         if len(learned) == 2:
             break
-    for unit, before in zip(("grid", "battery"), LIVES[name][-2:], strict=False):
+    for unit, before in zip(("grid", "battery"), LIVES[name][-2:], strict=True):
         if before is not None:
             slowest = 1.85 if scale != 1.0 else 1.61
             assert learned[unit] <= max(before * slowest, before + 0.5)
