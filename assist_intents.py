@@ -710,9 +710,9 @@ class SolarSavingsIntent(intent.IntentHandler):
         word = str(slots.get("period", {}).get("value") or "today").strip().lower()
         period = _PERIOD_WORDS.get(word, "today")
         sun_key, batt_key = _SAVINGS[period]
-        values, unit = [], ""
+        values, unit = cast("tuple[list[float | None], str]", ([], ""))
         for key in (sun_key, batt_key):
-            state = hass.states.get(f"sensor.sem_{key}")
+            state: Any = hass.states.get(f"sensor.sem_{key}")
             try:
                 values.append(finite_float(state.state))
                 unit = unit or str(state.attributes.get("unit_of_measurement") or "")

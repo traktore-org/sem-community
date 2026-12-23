@@ -172,12 +172,12 @@ def _fleet_holds(cfg: Mapping[str, Any], adapters: Any, *, keep_full: bool) -> b
     return True
 
 
-def _money(v: float | None) -> str:
+def _money(v: Any) -> str:
     """(#1174) A per-kWh value as the sentence shows it: up to 3 decimals."""
     return f"{round(float(v), 3):g}"
 
 
-class _Verdicts(dict):
+class _Verdicts(dict[str, Any]):
     """A plain dict with one convenience for readers and tests."""
 
     def state_of(self, sink: str) -> str:
@@ -210,6 +210,8 @@ def next_closed_window(now: datetime, upcoming: Any,
     gaps = [b.timestamp - a.timestamp for a, b in zip(pts, pts[1:], strict=False)
             if b.timestamp > a.timestamp]
     slot = min(gaps) if gaps else timedelta(hours=1)
+    start: Any
+    end: Any
     start = end = None
     for p in pts:
         if p.timestamp + slot <= now:
@@ -362,7 +364,7 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
 
     def _value_closed_at(ts: datetime) -> bool:
         try:
-            return bool(export_not_worth(export_at(ts), export_threshold))
+            return bool(export_not_worth(export_at(ts), export_threshold))  # type: ignore[misc]  # used only when export_at is given
         except Exception:  # noqa: BLE001 — an unread slot is OPEN
             return False
     win = (next_closed_window(

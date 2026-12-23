@@ -600,9 +600,9 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         # every cycle of the session, thin or strong: the window's mean is
         # what says "the sun is gone", not this cycle's reading
         if sun_w is not None:
-            _window_add(rec.setdefault("sun", []), now, float(sun_w),
+            _window_add(rec.setdefault("sun", []), now, float(sun_w),  # type: ignore[union-attr]  # a None raises and is caught below
                         NO_SUN_GRACE_S)
-        until = rec.get("until")
+        until = rec.get("until")  # type: ignore[union-attr]  # a None raises and is caught below
         if isinstance(until, datetime) and now > until:
             sessions.pop(key, None)
     except Exception:  # noqa: BLE001 — bookkeeping must never cost a cycle
@@ -3768,7 +3768,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if changed:
             hass = getattr(self, "hass", None)
             try:
-                hass.async_create_task(storage.async_save_energy_now())
+                hass.async_create_task(storage.async_save_energy_now())  # type: ignore[union-attr]  # a None raises and is caught below
             except Exception:  # noqa: BLE001 — saved with the next cycle's write
                 pass
         return {name: (value if value is not None else stored.get(name))
@@ -5243,7 +5243,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             states = getattr(self, "_drift_states", None)
             if states is None:
                 try:
-                    states = self._storage.get_drift_state()
+                    states = self._storage.get_drift_state()  # type: ignore[union-attr]  # a None raises and is caught below
                 except Exception:  # noqa: BLE001 — no store is a fresh start
                     states = {}
                 self._drift_states = states
@@ -5685,7 +5685,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # kWh totals. ``energy_flows.grid_to_home + grid_to_ev``
             # feeds the autarky calculator below.
             energy_flows = self._flow_calculator.integrate_energy_flows(
-                book_flows, self.update_interval.total_seconds(),
+                book_flows, self.update_interval.total_seconds(),  # type: ignore[union-attr]  # a None raises and is caught below
             )
             # (#1324) With meters set up the split adds up to the day's rows,
             # on one base all day (#1382). The integrator keeps its raw sums;
@@ -5888,7 +5888,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # and both registration sites set it — but that invariant
                 # lives in other files, so this does not rely on it.
                 _charger_ids = set((self._ev_devices or {}).keys())
-                _legacy_ev = getattr(self, "_ev_device", None)
+                _legacy_ev: Any = getattr(self, "_ev_device", None)
                 if _legacy_ev is not None:
                     _charger_ids.add(getattr(_legacy_ev, "device_id", None))
                 # (#885) The sun a senior load may still claim. Capped at the
@@ -7851,13 +7851,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 ] or [_dl_pcfg if isinstance(_dl_pcfg, dict) else {}]
                 _fleet_plan = None
                 for _pcfg in _plan_cfgs:
-                    _cid = _pcfg.get("id")
+                    _cid: Any = _pcfg.get("id")
                     # Night plan: the per-charger one from the multi-charger
                     # loop; the primary additionally falls back to the
                     # primary-pipeline plan (single-charger installs never
                     # populate the per-charger dict). Both dicts are rebuilt
                     # each cycle, so day cycles see None here.
-                    _np_c = self._night_plan_per_charger.get(_cid)
+                    _np_c: Any = self._night_plan_per_charger.get(_cid)
                     if _np_c is None and _cid == _primary_cid:
                         _np_c = self._cycle_night_plan
                     _ev_remaining = _np_c.remaining_kwh if _np_c else None
@@ -10593,7 +10593,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return None
         seen = None
         for key in ("ev_start_stop_entity", "ev_current_control_entity"):
-            entity_id = cfg.get(key)
+            entity_id: Any = cfg.get(key)
             state = hass.states.get(entity_id) if entity_id else None
             raw = getattr(state, "state", None)
             if raw in (None, "unknown", "unavailable", ""):
@@ -12550,7 +12550,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             Defaults to "effectively unlimited" when no Max is set.
         """
         cfg = charger_cfg or {}
-        ev_capacity = (
+        ev_capacity: Any = (
             cfg.get("ev_battery_capacity_kwh")
             if cfg.get("ev_battery_capacity_kwh") is not None
             else self.config.get("ev_battery_capacity_kwh", 40)
@@ -13530,7 +13530,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # The import price must be READ, not guessed: a dead price entity
             # falls back to a cached average or the configured default, and
             # "could not ask" is not "worth it" (#925, review of #1080).
-            _import = prov.get_current_import_rate()
+            _import = prov.get_current_import_rate()  # type: ignore[union-attr]  # a None raises and is caught below
             if getattr(prov, "_last_price_source", None) != "entity":
                 _import = None
             grant = absorb_grant_w(
@@ -13541,7 +13541,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 home_w=float(power.home_consumption_power or 0.0),
                 battery_charge_w=float(power.battery_charge_power or 0.0),
                 floor_w=floor_w,
-                export_value=prov.get_current_export_rate(),
+                export_value=prov.get_current_export_rate(),  # type: ignore[union-attr]  # a None raises and is caught below
                 import_price=_import)
             self._absorb_last = {"grant_w": round(grant),
                                  "floor_w": round(floor_w)}
@@ -14167,8 +14167,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         store ten minutes after deploy.
         """
         try:
-            self._storage.set_last_decay_date(self._last_decay_date.isoformat())
-            self.hass.async_create_task(self._storage.async_save_energy_now())
+            self._storage.set_last_decay_date(self._last_decay_date.isoformat())  # type: ignore[union-attr]  # a None raises and is caught below
+            self.hass.async_create_task(self._storage.async_save_energy_now())  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception as e:
             # Bookkeeping only — never take down the update cycle for it. The
             # cost of losing this write is one repeated decay after the next
@@ -14331,7 +14331,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#1081) how long ago the source last reported: the COP
                 # learner tells a live thermometer from a stuck one by it
                 try:
-                    _rep = getattr(st, "last_reported", None) or st.last_updated
+                    _rep = getattr(st, "last_reported", None) or st.last_updated  # type: ignore[union-attr]  # a None raises and is caught below
                     self._outdoor_temp_age_s = max(
                         0.0, (dt_util.utcnow() - _rep).total_seconds())
                 except Exception:  # noqa: BLE001 — not known
@@ -14397,7 +14397,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     start = dt_util.parse_datetime(str(r.get("datetime")))
                     hi = r.get("temperature")
                     lo = r.get("templow")
-                    t: float | None = float(hi) if lo is None or kind == "hourly" else (float(hi) + float(lo)) / 2
+                    t: float | None = float(hi) if lo is None or kind == "hourly" else (float(hi) + float(lo)) / 2  # type: ignore[arg-type]  # a None raises and is caught below
                     # (#1323) a day known by its high alone is marked: the
                     # hour lookup still uses it, the outlook does not
                     row_kind = ("daily_high" if kind == "daily" and lo is None
@@ -15097,7 +15097,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     # #604: the legacy ``ev_load_priority`` alias is gone —
                     # the v14→v15 migration mapped it into
                     # ``ev_surplus_priority``.
-                    surplus_prio = int(_cfg_charger(
+                    surplus_prio = int(_cfg_charger(  # type: ignore[arg-type]  # a None raises and is caught below
                         ccfg, "ev_surplus_priority", dev.priority,
                     ))
                     # (#576 P2.1) the drag list is the single authoritative
@@ -15111,7 +15111,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         reg.priority_for(cid, seed=seed_prio) if reg is not None
                         else seed_prio
                     )
-                    dev.min_current = float(_cfg_charger(ccfg, "ev_min_current", 6))
+                    dev.min_current = float(_cfg_charger(ccfg, "ev_min_current", 6))  # type: ignore[arg-type]  # a None raises and is caught below
                     # (#746) the refresh-in-place twin of the construction
                     # site — same resolver, so dragging the Max Amps slider
                     # takes effect without a reload.

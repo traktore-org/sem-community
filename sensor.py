@@ -3976,7 +3976,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # (never reset) has None.
         return calendar_start(calendar_kind(sensor_key), day_now)
 
-    def _start_told(self, start: Optional[datetime] | None) -> Optional[datetime]:
+    def _start_told(self, start: Optional[datetime] | None | None) -> Optional[datetime]:
         """(#1436) The period start to publish as ``last_reset``.
 
         Home Assistant reads a new ``last_reset`` as a new period from 0, so

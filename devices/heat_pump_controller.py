@@ -498,7 +498,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             return None
         st = self.hass.states.get(self.climate_entity_id)
         try:
-            return float((getattr(st, "attributes", None) or {}).get("temperature"))
+            return float((getattr(st, "attributes", None) or {}).get("temperature"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
 
@@ -669,11 +669,11 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             self._hp_status.sg_ready_state = SGReadyState.BLOCKED
         elif action == STEP_DOWN_SETPOINT:
             try:
-                restore = float(memo.get("restore"))
+                restore = float(memo.get("restore"))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 return False
             try:
-                target = float(memo.get("target"))
+                target = float(memo.get("target"))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 target = self._step_down_setpoint(restore)   # an older memo
             live = self._live_setpoint()
@@ -694,7 +694,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         st = self.hass.states.get(self.climate_entity_id) if (
             self.hass and self.climate_entity_id) else None
         try:
-            step = float((getattr(st, "attributes", None) or {}).get("target_temp_step"))
+            step = float((getattr(st, "attributes", None) or {}).get("target_temp_step"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             step = 0.0
         return step if step > 0 else 0.5

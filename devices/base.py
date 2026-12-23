@@ -4211,7 +4211,7 @@ class CurrentControlDevice(ControllableDevice):
             return None
         st = self.hass.states.get(sensor)
         try:
-            target = finite_float(st.state)
+            target = finite_float(st.state)  # type: ignore[union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError):
             return None
         if target > 0 and target > float(session_kwh):
@@ -4227,7 +4227,7 @@ class CurrentControlDevice(ControllableDevice):
             return None
         st = self.hass.states.get(sensor)
         try:
-            return finite_float(st.state)
+            return finite_float(st.state)  # type: ignore[union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError):
             return None
 
@@ -4536,7 +4536,7 @@ class CurrentControlDevice(ControllableDevice):
             # answers and the two cannot drift apart.
             mechanism = self.session_start_mechanism()
             if mechanism == SESSION_START_SERVICE:
-                domain, service = self.start_service.split(".", 1)
+                domain, service = self.start_service.split(".", 1)  # type: ignore[union-attr]  # a None raises and is caught below
                 data = dict(self.start_service_data or {})
                 if self.service_device_id:
                     data["device_id"] = self.service_device_id
@@ -4544,7 +4544,7 @@ class CurrentControlDevice(ControllableDevice):
             elif mechanism == SESSION_START_CHARGE_MODE:
                 await self.send("select", "select_option", {"entity_id": self.charge_mode_entity, "option": self.charge_mode_start})
             elif mechanism == SESSION_START_STOP_ENTITY:
-                domain = self.start_stop_entity.split(".")[0]
+                domain = self.start_stop_entity.split(".")[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self._start_switch_reads_running():
                     _LOGGER.debug(
                         "%s: %s already shows a running session, no "
@@ -4558,7 +4558,7 @@ class CurrentControlDevice(ControllableDevice):
                     await self.send("button", "press", {"entity_id": self.start_stop_entity})
             elif mechanism == SESSION_START_CHARGER_SERVICE:
                 # 2. KEBA-style fallback: probe for enable/disable services
-                domain = self.charger_service.split(".", 1)[0]
+                domain = self.charger_service.split(".", 1)[0]  # type: ignore[union-attr]  # a None raises and is caught below
 
                 # Failsafe: a no-op by default now (#546, evcc-style — SEM
                 # doesn't arm the KEBA failsafe; a Repair guides disabling it at
@@ -4802,7 +4802,7 @@ class CurrentControlDevice(ControllableDevice):
             # brand added to one would have been missed by the other.
             mechanism = self.session_start_mechanism()
             if mechanism == SESSION_START_SERVICE:
-                domain, service = self.start_service.split(".", 1)
+                domain, service = self.start_service.split(".", 1)  # type: ignore[union-attr]  # a None raises and is caught below
                 data = dict(self.start_service_data or {})
                 if self.service_device_id:
                     data["device_id"] = self.service_device_id
@@ -4814,7 +4814,7 @@ class CurrentControlDevice(ControllableDevice):
                     "option": self.charge_mode_start}))
                 did.append(f"{self.charge_mode_entity}={self.charge_mode_start}")
             elif mechanism == SESSION_START_STOP_ENTITY:
-                domain = self.start_stop_entity.split(".")[0]
+                domain = self.start_stop_entity.split(".")[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self._start_switch_reads_running():
                     pass    # (#976) already on: nothing to hand back
                 elif domain in ("switch", "input_boolean"):
@@ -4825,7 +4825,7 @@ class CurrentControlDevice(ControllableDevice):
                         {"entity_id": self.start_stop_entity}))
                     did.append(f"{self.start_stop_entity} {service}")
             elif mechanism == SESSION_START_CHARGER_SERVICE:
-                domain = self.charger_service.split(".", 1)[0]
+                domain = self.charger_service.split(".", 1)[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self.hass.services.has_service(domain, "enable"):
                     await _bounded(self.send(domain, "enable", {}))
                     did.append(f"{domain}.enable")

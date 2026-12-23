@@ -934,7 +934,7 @@ class SEMStorage:
         record = self._energy_data.get("unit_ids_used")
         if not isinstance(record, dict):
             record = {}
-        before = record.get(kind) if isinstance(record.get(kind), list) else []
+        before: Any = record.get(kind) if isinstance(record.get(kind), list) else []
         merged = sorted({str(i) for i in before if i} | {str(i) for i in ids or () if i})
         if merged == before:
             return False

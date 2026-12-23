@@ -999,7 +999,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
             # verdict alone no longer opens the valve — the stamped plan's
             # sell block must be open (view.arbitrage_sell, fleet-split by
             # the pipeline).
-            _sell = getattr(
+            _sell: Any = getattr(
                 view, "forecast_sell" if _spend else "arbitrage_sell", None)
             _sell_open = bool(_sell and _sell[0])
             # (#778) The user's export permission binds here too. Passing it
@@ -1111,7 +1111,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
 
     # ─── arc #921: the sink verdicts (absent = every sink OPEN) ───
     _sv = getattr(view, "sink_verdicts", None) or {}
-    _house_v = _sv.get("house")
+    _house_v: Any = _sv.get("house")
 
     # (#892) A morning window before departure: the pack is SPENT into the
     # car deliberately, down to the drain floor — the EV protection clamp
@@ -1184,7 +1184,7 @@ def _decide_battery(view: "BatteryView") -> BatteryDecision:
         return _kf
     if _held:
         _f = view.fleet
-        _allowed = getattr(_f, "peak_slot_allowed_w", None)
+        _allowed: Any = getattr(_f, "peak_slot_allowed_w", None)
         _n = max(1, int(getattr(_f, "battery_count", 1) or 1))
         if _allowed is not None and not house_load_is_measured(_f):
             # A hold that cannot see cannot show the slot is safe, so it does

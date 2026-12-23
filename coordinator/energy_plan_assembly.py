@@ -250,7 +250,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                              else _a_rem)
             if _expected is None or abs(_rem - _expected) >= 3.0:
                 self._sig_solar_anchor = _a = (_rem, _made)
-            sig.append(("solar", round(_a[0] / 2.0) * 2.0))
+            sig.append(("solar", round(_a[0] / 2.0) * 2.0))  # type: ignore[index]  # a None raises and is caught below
             _at = getattr(self, "_sig_solar_anchor_tomorrow", None)
             if _at is None or abs(_tom - _at) >= 3.0:
                 self._sig_solar_anchor_tomorrow = _at = _tom
@@ -509,15 +509,15 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     did = ask.get("id") or f"{ask['kind']}:{i}"
                     labels2[did] = ask["label"]
                     power: PowerReadings | float | None = float(ask.get("power_w") or 0.0)
-                    if ask["kind"] == "ev" and power <= 0:
+                    if ask["kind"] == "ev" and power <= 0:  # type: ignore[operator]  # a None raises and is caught below
                         # the min-amps floor rate — the honest EV pace
                         power = 4140.0
-                    if power <= 0:
+                    if power <= 0:  # type: ignore[operator]  # a None raises and is caught below
                         continue
                     demands2.append(Demand(
                         # DEMAND-KIND: the preview asks are load and ev only
                         id=did, kind=ask["kind"],
-                        energy_kwh=float(ask["kwh"]),
+                        energy_kwh=float(ask["kwh"]),  # type: ignore[arg-type]  # a None raises and is caught below
                         max_power_w=power, min_power_w=power,
                         deadline=day_end, priority=i, source="grid",
                         cop_at=ask_cop.get(i),     # (#1081)

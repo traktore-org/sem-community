@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Callable
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING, cast
 
@@ -43,7 +43,7 @@ def _looks_like_current(entity_id: str) -> bool:
     return "current" in name or "ampere" in name or name.endswith("_amps")
 
 
-def _percent_base(percent_of_w: float | None) -> float | None:
+def _percent_base(percent_of_w: Any) -> float | None:
     """The watts that 100 % stands for, or ``None`` when not known."""
     try:
         base = float(percent_of_w)
@@ -201,7 +201,7 @@ def clamp_to_entity_range(
         # 1410 W and, with step 10, 1151 W — values off the step the user
         # sees. A min that sits on its own step's grid is the same grid.
         # The tiny tolerance keeps 2.4 kW / 0.1 kW at 24 steps, not 23.
-        return math.floor(value / step_w + 1e-9) * step_w
+        return math.floor(value / step_w + 1e-9) * step_w  # type: ignore[operator]  # called only when step_w is known
 
     if step_w is not None:
         watts = _floor(watts)
@@ -251,7 +251,7 @@ def entity_max_watts(hass: HomeAssistant, entity_id: str, *,
     if not isinstance(attrs, Mapping):
         return None
     try:
-        bound = float(attrs.get("max"))
+        bound = float(attrs.get("max"))  # type: ignore[arg-type]  # a None raises and is caught below
     except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(bound) or bound < 0:
@@ -317,7 +317,7 @@ def prepare_power_setpoint(
 
     attrs = getattr(state, "attributes", None)
     if isinstance(attrs, Mapping):
-        bounds = (
+        bounds: tuple[tuple[str, Callable[[float, float], bool]], ...] = (
             ("min", lambda value, bound: value < bound),
             ("max", lambda value, bound: value > bound),
         )

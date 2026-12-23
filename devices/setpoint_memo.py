@@ -54,7 +54,7 @@ def _now() -> float:
 
 def _num(value: float | None) -> Optional[float]:
     try:
-        out = float(value)
+        out = float(value)  # type: ignore[arg-type]  # a None raises and is caught below
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
@@ -210,7 +210,7 @@ class SetpointMemoMixin:
         its next try waits. ``purpose`` None: any purpose of this unit."""
         now = _mono()
         if purpose is not None:
-            w = self._sp_waits().get(self._sp_wait_key(entity_id, purpose))
+            w: Any = self._sp_waits().get(self._sp_wait_key(entity_id, purpose))
             return bool(w) and now < w[1]
         prefix = f"{entity_id}|"
         return any(k.startswith(prefix) and now < w[1]

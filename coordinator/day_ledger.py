@@ -187,7 +187,7 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
             t, slot_end, day_kwh=day_kwh, sunrise=sunrise, sunset=sunset)
             * 1000.0 / hours)
         try:
-            home_w = max(0.0, float(home_w_at(t)))
+            home_w = max(0.0, float(home_w_at(t)))  # type: ignore[arg-type]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — a broken profile is a flat 0
             home_w = 0.0
         surplus_w = solar_w - home_w
@@ -323,7 +323,7 @@ def tariff_price_at(prov: DynamicTariffProvider | None, ts: datetime) -> float |
     price path starts — add consumers, not copies."""
     if hasattr(prov, "get_price_at"):
         try:
-            p = prov.get_price_at(ts)
+            p = prov.get_price_at(ts)  # type: ignore[union-attr]  # a None raises and is caught below
             return float(p) if p is not None else None
         except Exception:  # noqa: BLE001 — unpriced, honestly
             return None
@@ -519,7 +519,7 @@ def tariff_edges(providers: list[Any] | DynamicTariffProvider | None, start: dat
             continue
         try:
             for t in fn(start, end) or ():
-                if isinstance(t, datetime) and start < t < end:
+                if isinstance(t, datetime) and start < t < end:  # type: ignore[operator]  # a None raises and is caught below
                     out.add(t.astimezone(tz) if tz is not None else t)
         except Exception:  # noqa: BLE001 — no change known, the grid only
             continue

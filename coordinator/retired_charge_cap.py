@@ -110,7 +110,7 @@ def _fit(hass: HomeAssistant, entity_id: str, watts: float) -> tuple[float, floa
     return round(fitted / scale, 6), fitted
 
 
-def full_power_w(hass: HomeAssistant, entity_id: str, configured: Any) -> float:
+def full_power_w(hass: HomeAssistant | None, entity_id: str, configured: Any) -> float:
     """The battery's full charge power in watts: the configured one; when
     none is configured, the limit's own maximum; else the default."""
     value = _as_float(configured)
@@ -249,10 +249,10 @@ class RetiredChargeCap:
         if not self._loaded:
             await self._load(hw_max_w)
             if self.done:
-                return None
-        entity = self._owed[0]
+                return None  # type: ignore[unreachable]  # the awaited load sets it
+        entity = self._owed[0]  # type: ignore[index]  # not done means a record is owed
         # asked every cycle: a limit read only now may name its own maximum
-        entity, watts, restore = owed_from_record(
+        entity, watts, restore = owed_from_record(  # type: ignore[misc]  # not done means a record is owed
             self._record, full_power_w(hass, entity, hw_max_w)) or self._owed
         prepared = _fit(hass, entity, watts)
         now = self._clock()
@@ -301,7 +301,7 @@ class RetiredChargeCap:
         """An hour after SEM could first act and the cap may still be on:
         one WARNING and one Repair. The limit's own reading is named when
         there is one, else the cap the record holds."""
-        if self._said or now - self._owed_since < REPAIR_AFTER_S:
+        if self._said or now - self._owed_since < REPAIR_AFTER_S:  # type: ignore[operator]  # set by step before it asks
             return
         self._said = True
         current = _read_watts(hass, entity)

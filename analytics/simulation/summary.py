@@ -19,7 +19,7 @@ def _blank() -> dict[str, Any]:
             "net_delta": 0.0}
 
 
-def _add(total: dict[str, Any], day: date) -> None:
+def _add(total: dict[str, Any], day: Any) -> None:
     total["days"] += 1
     total["actual_cost"] += float(day.actual_cost)
     total["simulated_cost"] += float(day.simulated_cost)

@@ -1343,7 +1343,7 @@ class AnalyticsCycleMixin(_TypedHost):
             )
             cap = None
 
-        nameplate = self.config.get("battery_capacity_kwh")
+        nameplate: Any = self.config.get("battery_capacity_kwh")
         drift = None if cap is None else cap.drift_vs(nameplate)
 
         # (#778 phases 3-4) Assemble the budget from measured inputs. Every

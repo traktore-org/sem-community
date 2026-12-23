@@ -478,8 +478,8 @@ class SimulationJob:
                     # day, caught right here; its own text says what failed.
                     reason = f"could not simulate: {err}"
                 if reason:
-                    run["skipped"].append({"date": d, "reason": reason})
-                    progress["skipped"] = len(run["skipped"])
+                    run["skipped"].append({"date": d, "reason": reason})  # type: ignore[index]  # a None raises and is caught below
+                    progress["skipped"] = len(run["skipped"])  # type: ignore[index]  # a None raises and is caught below
                 progress["done"] += 1
                 await asyncio.sleep(0)
         except asyncio.CancelledError:

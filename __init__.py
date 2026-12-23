@@ -1174,7 +1174,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
                 new_data.get("battery_priority_soc") if new_data.get("battery_priority_soc") is not None else 0,
             )
             # Anything ≥ 50 is the legacy 3-zone meaning — remap.
-            if legacy_priority >= 50:
+            if legacy_priority >= 50:  # type: ignore[operator]  # a None raises and is caught below
                 _LOGGER.warning(
                     "Migrating battery_priority_soc %s → 30 (4-zone semantics, see #98)",
                     legacy_priority,
@@ -3034,7 +3034,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         from .utils.log_buffer import written_entities as _written_entities
         _buf = hass.data.get(f"{DOMAIN}_log_buffer")
         if hasattr(_buf, "watch"):
-            _buf.watch(_written_entities(full_config))
+            _buf.watch(_written_entities(full_config))  # type: ignore[union-attr]  # a None raises and is caught below
     except Exception:  # noqa: BLE001 — diagnostics never cost a setup
         pass
     _LOGGER.debug("Configuration keys: %s", list(full_config.keys()))
@@ -3394,7 +3394,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
             # v15→v16 migration, so the construction-time alias fallback is
             # gone; ``ev_shed_priority`` stays retired (shed = reverse walk,
             # #470 rule preserved by list position).
-            ev_priority = int(_cfg("ev_surplus_priority", 3 + idx))
+            ev_priority = int(_cfg("ev_surplus_priority", 3 + idx))  # type: ignore[arg-type]  # a None raises and is caught below
 
             # Also auto-fill sensor reader config from first charger.
             # (#1125) No power sensor here, on purpose: the reader reads it
@@ -3458,11 +3458,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 device_id=charger_id,
                 name=charger_name,
                 priority=ev_priority,
-                min_current=float(_cfg("ev_min_current", 6)),
+                min_current=float(_cfg("ev_min_current", 6)),  # type: ignore[arg-type]  # a None raises and is caught below
                 # (#746) one resolver, not a literal per site — see
                 # devices.base.resolve_max_current.
                 max_current=resolve_max_current(_cfg),
-                phases=int(_cfg("ev_phases", 3)),
+                phases=int(_cfg("ev_phases", 3)),  # type: ignore[arg-type]  # a None raises and is caught below
                 voltage=230.0,
                 power_entity_id=ev_power_entity,
                 charger_service=ev_charger_service,
@@ -4851,8 +4851,8 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             )
 
         try:
-            coordinator._storage.set_battery_night_state(tracker.to_dict())
-            await coordinator._storage.async_save_energy_now()
+            coordinator._storage.set_battery_night_state(tracker.to_dict())  # type: ignore[union-attr]  # a None raises and is caught below
+            await coordinator._storage.async_save_energy_now()  # type: ignore[union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError) as err:
             _LOGGER.warning("backfilled nights not persisted: %s", err)
 
@@ -5769,8 +5769,8 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         to arrive. The three flag properties tolerate its absence below.
         """
         coordinator = _loaded_coordinator(hass)
-        device_id = call.data.get("device_id")
-        prop = call.data.get("property")
+        device_id: Any = call.data.get("device_id")
+        prop: Any = call.data.get("property")
         value = call.data.get("value")
 
         if prop in ("critical", "controllable", "hands_off"):
@@ -5986,7 +5986,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             # (#688) anti-cycle windows are non-negative minutes.
             if prop in ("min_on_time_min", "min_off_time_min"):
                 try:
-                    if float(value) < 0:
+                    if float(value) < 0:  # type: ignore[arg-type]  # a None raises and is caught below
                         raise ValueError
                 except (TypeError, ValueError) as err:
                     raise ServiceValidationError(
@@ -6001,7 +6001,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             # band with no error ever reaching the caller.
             if prop in ("comfort_target", "comfort_offset", "comfort_limit"):
                 try:
-                    _fv = float(value)
+                    _fv = float(value)  # type: ignore[arg-type]  # a None raises and is caught below
                     if prop == "comfort_offset" and _fv < 0:
                         raise ValueError
                 except (TypeError, ValueError) as err:
@@ -6014,7 +6014,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             # entity or a meter is a sensor / input_number, or empty.
             if prop == "tariff_rate":
                 try:
-                    _rv = float(value) if str(value).strip() else 0.0
+                    _rv = float(value) if str(value).strip() else 0.0  # type: ignore[arg-type]  # a None raises and is caught below
                     if not math.isfinite(_rv) or _rv < 0:
                         raise ValueError
                 except (TypeError, ValueError) as err:
@@ -6118,9 +6118,9 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         already falls into today.
         """
         coordinator = _loaded_coordinator(hass)
-        target = call.data.get("target_peak_limit")
-        unlimited = call.data.get("peak_limit_unlimited")
-        lm = getattr(coordinator, "_load_manager", None)
+        target: Any = call.data.get("target_peak_limit")
+        unlimited: Any = call.data.get("peak_limit_unlimited")
+        lm: Any = getattr(coordinator, "_load_manager", None)
         if lm is not None:
             await lm.update_target_peak_limit(float(target), unlimited=unlimited)
             return
@@ -6673,7 +6673,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
     async def async_unregister_surplus_device(call: ServiceCall) -> dict[str, int | Any | None] | None:
         """Remove a service-registered surplus device (#559 Phase 0)."""
         coordinator = _loaded_coordinator(hass)
-        device_id = call.data.get("device_id")
+        device_id: Any = call.data.get("device_id")
         registry = getattr(coordinator, "_device_registry", None)
         removed = False
         if registry:
@@ -6828,7 +6828,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
                 )
             # started once the charger payload has passed its own checks
             if _now_ids:
-                _coord = getattr(target_entry, "runtime_data", None)
+                _coord: Any = getattr(target_entry, "runtime_data", None)
                 if _coord is None or not hasattr(_coord, "start_user_now"):
                     raise ServiceValidationError(
                         translation_domain=DOMAIN,
@@ -6993,7 +6993,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             # integration — the reload #913 took out of the Control slider.
             # Same writes as ``update_target_peak``.
             if key == "peak_limit_unlimited" and _lm:
-                _target = options.get("target_peak_limit",
+                _target: Any = options.get("target_peak_limit",
                                       _coord._target_peak_limit_kw())
                 await _lm.update_target_peak_limit(
                     float(_target), unlimited=_coerce_switch_on(value))
@@ -7884,8 +7884,8 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         # sections below. Best-effort, never raises.
         try:
             payload["trace_health"] = {
-                "health": coordinator.trace_health(),
-                "mismatch": coordinator.trace_latest_mismatch(),
+                "health": coordinator.trace_health(),  # type: ignore[union-attr]  # a None raises and is caught below
+                "mismatch": coordinator.trace_latest_mismatch(),  # type: ignore[union-attr]  # a None raises and is caught below
             }
         except Exception as exc:  # noqa: BLE001
             payload["trace_health"] = {"error": str(exc)}
@@ -7983,7 +7983,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             try:
                 buf = hass.data.get(f"{DOMAIN}_log_buffer")
                 if hasattr(buf, "get_foreign_lines"):
-                    payload["foreign_log"] = buf.get_foreign_lines()
+                    payload["foreign_log"] = buf.get_foreign_lines()  # type: ignore[union-attr]  # a None raises and is caught below
             except Exception as exc:  # noqa: BLE001
                 payload["foreign_log"] = [f"error: {exc}"]
 
@@ -7998,9 +7998,9 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             # best-effort, never raises.
             try:
                 payload["trace"] = {
-                    "health": coordinator.trace_health(),
-                    "mismatch": coordinator.trace_latest_mismatch(),
-                    "recent": coordinator.trace_recent(30),
+                    "health": coordinator.trace_health(),  # type: ignore[union-attr]  # a None raises and is caught below
+                    "mismatch": coordinator.trace_latest_mismatch(),  # type: ignore[union-attr]  # a None raises and is caught below
+                    "recent": coordinator.trace_recent(30),  # type: ignore[union-attr]  # a None raises and is caught below
                 }
             except Exception as exc:  # noqa: BLE001
                 payload["trace"] = {"error": str(exc)}

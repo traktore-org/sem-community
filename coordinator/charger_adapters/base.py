@@ -341,11 +341,11 @@ class ChargerAdapter(ABC):
         if enabled is True:
             return None
         if enabled is False:
-            ent = getattr(dev, "start_stop_entity", None)
+            ent: Any = getattr(dev, "start_stop_entity", None)
             return ent if self._device_reports(ent) else None
         try:
             if self.stop_reads_held() is True:
-                chosen = dev.stop_select()
+                chosen = dev.stop_select()  # type: ignore[union-attr]  # a None raises and is caught below
                 if chosen and self._device_reports(chosen[0]):
                     return cast("Optional[str]", chosen[0])
                 return None
@@ -358,7 +358,7 @@ class ChargerAdapter(ABC):
                 and self._device_reports(ent)):
             return None
         try:
-            amps = float(getattr(dev.hass.states.get(ent), "state", None))
+            amps = float(getattr(dev.hass.states.get(ent), "state", None))  # type: ignore[arg-type,union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError):
             return None
         return ent if math.isfinite(amps) and amps <= 0 else None
@@ -370,7 +370,7 @@ class ChargerAdapter(ABC):
         spell. None when a time cannot be read: then nothing kept matches."""
         dev = getattr(self, "_device", None)
         try:
-            hass = dev.hass
+            hass = dev.hass  # type: ignore[union-attr]  # a None raises and is caught below
             changed = getattr(hass.states.get(entity_id), "last_changed", None)
         except Exception:  # noqa: BLE001 — a reading, never fatal
             return None
@@ -419,7 +419,7 @@ class ChargerAdapter(ABC):
           missing, ``unavailable``/``unknown``, or the stop option is not
           one the select lists (the write would be refused anyway).
         """
-        dev = getattr(self, "_device", None)
+        dev: Any = getattr(self, "_device", None)
         resolve = getattr(dev, "stop_select", None)
         if not callable(resolve):
             return None
@@ -431,7 +431,7 @@ class ChargerAdapter(ABC):
             return None
         entity, option = chosen
         try:
-            st = dev.hass.states.get(entity)
+            st = dev.hass.states.get(entity)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001
             return None
         raw = getattr(st, "state", None)
@@ -468,7 +468,7 @@ class ChargerAdapter(ABC):
         try:
             if callable(starts_here) and starts_here() is False:
                 return False
-            st = dev.hass.states.get(ent)
+            st = dev.hass.states.get(ent)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — a read never costs a cycle
             return False
         if st is None:

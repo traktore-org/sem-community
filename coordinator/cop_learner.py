@@ -165,7 +165,7 @@ def _close_hour(state: Dict[str, Any], hour: Dict[str, Any]) -> None:
     if None in (e0, e1, h0, h1) or not hour.get("n_temp"):
         _reject(state, "unread")
         return
-    de, dh = e1 - e0, h1 - h0
+    de, dh = e1 - e0, h1 - h0  # type: ignore[operator]  # the None check stands above
     if de < 0 or dh < 0:
         state.pop("stalled", None)
         state.pop("heat_res", None)   # a new counter: learn its step again

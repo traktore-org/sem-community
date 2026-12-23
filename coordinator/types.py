@@ -423,8 +423,8 @@ class PowerReadings:
         if total_capacity <= 0:
             # No capacity → simple arithmetic mean (better than 0)
             socs = [b.soc_pct for b in resolved]
-            return sum(socs) / len(socs)
-        weighted_sum = sum(b.soc_pct * b.capacity_kwh for b in resolved)
+            return sum(cast("list[float]", socs)) / len(socs)
+        weighted_sum = sum(b.soc_pct * b.capacity_kwh for b in resolved)  # type: ignore[misc,operator]  # resolved holds only batteries with a level
         return weighted_sum / total_capacity
 
 

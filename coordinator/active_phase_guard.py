@@ -11,6 +11,7 @@ from . import charger_owner as _SRC  # (#1462) precedence names live in the owne
 import logging
 import math
 from typing import Any, Dict, cast
+from collections.abc import Callable
 
 from ..const import DEFAULT_PHASE_GUARD_TOPOLOGY
 from . import reason_codes as RC
@@ -278,7 +279,7 @@ class ActivePhaseGuard:
             ChargerIntent.CHARGE_AT_AMPS,
             ChargerIntent.CHARGE_MAX,
         ):
-            return self._disable_decision(decision, "unsupported_charge_intent")
+            return self._disable_decision(decision, "unsupported_charge_intent")  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
 
         context = self._actuation_context(adapter, power, believed_phases)
         min_margin = self._minimum_required_margin()
@@ -345,7 +346,7 @@ class ActivePhaseGuard:
         margins = _phase_margins(self._guard_snapshot)
         if not margins:
             return None
-        phase = min(margins, key=margins.get)
+        phase = min(margins, key=cast("Callable[[str], float]", margins.get))
         need_a = DEFAULT_RECOVERY_MARGIN_A - margins[phase]
         if need_a <= 0:
             return None

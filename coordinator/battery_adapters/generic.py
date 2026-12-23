@@ -492,7 +492,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if getattr(self, "_export_prior", None) is None:
             st = self._hass.states.get(ent)
             try:
-                self._export_prior: float | None = float(getattr(st, "state", None))
+                self._export_prior: float | None = float(getattr(st, "state", None))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 raise NotImplementedError(
                     f"{ent} is unreadable — nothing to restore to") from None
@@ -552,7 +552,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         prior = getattr(self, "_export_prior", None)
         if prior is None:
             try:
-                prior = float(getattr(self._hass.states.get(ent), "state", None))
+                prior = float(getattr(self._hass.states.get(ent), "state", None))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 return {"service": None, "data": None,
                         "why": f"{ent} is unreadable — nothing to restore to"}
@@ -802,7 +802,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if not self._hold_wired():
             return False
         try:
-            why = await self._charge_adapter.start_blocked()
+            why = await self._charge_adapter.start_blocked()  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — the start reads it again itself
             _LOGGER.debug("charge start pre-check failed", exc_info=True)
             return False
@@ -847,7 +847,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 # a charge that was running loses its mode: stop it, so the
                 # charge source goes back and nothing counts a charge
                 try:
-                    await self._charge_adapter.stop_forced_charge()
+                    await self._charge_adapter.stop_forced_charge()  # type: ignore[union-attr]  # a None raises and is caught below
                 except Exception:  # noqa: BLE001 — best effort, said below
                     _LOGGER.debug("charge stop after a lost mode", exc_info=True)
                 self._last_intent = None

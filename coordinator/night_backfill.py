@@ -118,7 +118,7 @@ def _window_delta(series: Optional[Mapping[datetime.datetime, float]],
     return delta if delta >= 0 else None
 
 
-def _house_need_kwh(counters: Mapping[str, Mapping[str, Any]] | None, drain: float, start: datetime.datetime, end: datetime.datetime, *, has_ev: bool) -> float | None:
+def _house_need_kwh(counters: Mapping[str, Mapping[datetime.datetime, float] | None] | None, drain: float, start: datetime.datetime, end: datetime.datetime, *, has_ev: bool) -> float | None:
     """(#877) The house's overnight need, from the night's energy balance.
 
     There is no solar at night, so over the window

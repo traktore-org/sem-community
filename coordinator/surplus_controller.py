@@ -2863,7 +2863,7 @@ class SurplusController:
         """(#1321) This load's active one-off action (``skip``/``force``),
         or None. Only a Smart-mode (surplus) load acts on one; in any other
         mode the override is held but read as nothing."""
-        rec = self._load_overrides.get(getattr(device, "device_id", None))
+        rec: Any = self._load_overrides.get(getattr(device, "device_id", None))
         action = rec.get("action") if isinstance(rec, dict) else None
         if action not in LOAD_OVERRIDE_ACTIONS:
             return None

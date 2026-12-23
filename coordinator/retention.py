@@ -27,7 +27,7 @@ is none of SEM's business. This module only ever feeds
 """
 from __future__ import annotations
 
-from typing import Iterable, Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import Iterable, Optional, Sequence, Tuple, TYPE_CHECKING, cast, Any
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -116,7 +116,7 @@ async def run_purge(hass: HomeAssistant, retention_days: int) -> list[str]:
         return []
 
     entities = purgeable_entities(
-        (st.entity_id, (st.attributes or {}).get("state_class"))
+        (st.entity_id, (st.attributes or cast("dict[str, Any]", {})).get("state_class"))
         for st in hass.states.async_all()
     )
     if not entities:

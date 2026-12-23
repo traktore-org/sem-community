@@ -46,7 +46,7 @@ def ev_reclaims_battery_charge(
                               battery_priority=battery_priority,
                               battery_commanded=battery_commanded):
         return False
-    return ev_priority < battery_priority
+    return ev_priority < battery_priority  # type: ignore[operator]  # pack_yields_charge says no without a priority
 
 
 def pack_yields_charge(

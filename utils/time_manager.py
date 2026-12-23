@@ -31,7 +31,7 @@ class TimeManager:
     - Sunrise-based meter day calculations for daily energy tracking
     """
 
-    def __init__(self, hass: "HomeAssistant", config: dict[str, Any] = None) -> None:
+    def __init__(self, hass: "HomeAssistant", config: dict[str, Any] | None = None) -> None:
         """Initialize time manager.
 
         Args:

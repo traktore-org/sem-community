@@ -2059,7 +2059,7 @@ class LoadManagementCoordinator:
     async def _recover_one(self, device_id: str, *, needs_device: bool) -> str:
         """One record: put the load back if it still shows the shed value.
         Returns "restored", "dropped", "wait" or "held". One write at most."""
-        rec = self._ledger.records.get(device_id)
+        rec: Any = self._ledger.records.get(device_id)
         if rec is None:
             return "dropped"
         if device_id in self._shedding_now or (

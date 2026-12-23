@@ -1471,7 +1471,7 @@ class UnifiedDeviceRegistry:
             # AMPERES is a charger whatever its range. Reading the attribute
             # is the only way to tell those apart.
             _st = self.hass.states.get(entity)
-            _attrs = getattr(_st, "attributes", None)
+            _attrs: Any = getattr(_st, "attributes", None)
             _readable = isinstance(_attrs, dict) and _st.state not in (
                 "unavailable", "unknown", None, "")
             _declared = (str(_attrs.get("unit_of_measurement") or "").strip()

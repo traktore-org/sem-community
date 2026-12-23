@@ -73,7 +73,7 @@ def _session_meter(meter: dict[str, Any], value: Optional[float]) -> Optional[fl
         elif value < last - RESET_DROP_KWH:
             # A reset. Keep what the old segment counted — unless it never
             # moved, which means it was the PREVIOUS session's stale value.
-            if last > first or first < FRESH_SESSION_KWH:
+            if last > first or first < FRESH_SESSION_KWH:  # type: ignore[operator]  # first is set whenever last is
                 meter["sm_offset"] = meter.get("sm_offset", 0.0) + last
             meter["sm_first"] = meter["sm_last"] = value
         else:

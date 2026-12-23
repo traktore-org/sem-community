@@ -118,8 +118,8 @@ def arbitrage_advice(slots: list[Any], *, soc_kwh: float, capacity_kwh: float,
                    key=lambda s: (-s.price, s.start))
     buys_by_price = sorted(market, key=lambda s: (s.price, s.start))
 
-    charge: dict[str, Any] = {}
-    discharge: dict[str, Any] = {}
+    charge: dict[int, Any] = {}
+    discharge: dict[int, Any] = {}
     total_buy = 0.0
     profit = 0.0
     best_net = None

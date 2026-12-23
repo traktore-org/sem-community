@@ -275,7 +275,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
     def _finite_gt0(value: float | None) -> float | None:
         """Return ``float(value)`` if it is finite and > 0, else None."""
         try:
-            v = float(value)
+            v = float(value)  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
         return v if math.isfinite(v) and v > 0 else None

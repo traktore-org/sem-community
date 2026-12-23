@@ -67,7 +67,7 @@ def setpoint_is_running(hass: HomeAssistant, entity_id: str) -> Optional[bool]:
     from ..coordinator.power_control import native_power_scale
     if native_power_scale(hass, entity_id, require_explicit_unit=True) is None:
         return None
-    state = hass.states.get(entity_id)
+    state: Any = hass.states.get(entity_id)
     try:
         value = finite_float(state.state)
     except (TypeError, ValueError, AttributeError):

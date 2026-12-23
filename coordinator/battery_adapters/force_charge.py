@@ -2016,7 +2016,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 # (review 2) taken in time: an older late "on" says nothing
                 # now, for this pack or (``late_by``) another
                 self._permit_late = False
-                wait = self.charge_record.start_waits.get(entity)
+                wait: Any = self.charge_record.start_waits.get(entity)
                 if getattr(wait, "late_by", None) == self._battery():
                     wait.late_by = None
             await self.charge_record.forget_put_back(entity)

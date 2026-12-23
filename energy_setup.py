@@ -428,8 +428,8 @@ def collect_known(entry: Any) -> Known:
         if not isinstance(spec, dict):
             continue
         try:
-            mode = registry.control_mode_for(did)
-            name = registry.name_for(did, spec.get("name") or did)
+            mode = registry.control_mode_for(did)  # type: ignore[union-attr]  # a None raises and is caught below
+            name = registry.name_for(did, spec.get("name") or did)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — a check never breaks on a load
             mode, name = spec.get("control_mode"), spec.get("name") or did
         if mode == "off":

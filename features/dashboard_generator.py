@@ -140,7 +140,7 @@ class DashboardGenerator:
         ]
         jinja_split_re = re.compile(r'(\{\{.*?\}\}|\{%.*?%\})', re.DOTALL)
 
-        def _walk(obj: dict[str, Any]) -> None:
+        def _walk(obj: Any) -> None:
             if isinstance(obj, dict):
                 for field in translatable_fields:
                     if field in obj and isinstance(obj[field], str):

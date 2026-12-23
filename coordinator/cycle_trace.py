@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional, cast
 from collections.abc import Callable
 
 
@@ -381,7 +381,7 @@ class TraceCollector:
         }
         if not persistent:
             return {"ok": True, "subsystem": None, "cycles": 0, "mismatch": None}
-        worst = max(persistent, key=persistent.get)
+        worst = max(persistent, key=cast("Callable[[str], int]", persistent.get))
         return {
             "ok": False,
             "subsystem": worst,

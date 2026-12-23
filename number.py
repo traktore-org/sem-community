@@ -902,7 +902,7 @@ class SEMPerChargerNumber(SEMEntity, NumberEntity):
         if used is None:
             return False
         try:
-            return float(used) != float(self._factory_default)
+            return float(used) != float(self._factory_default)  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return False
 

@@ -150,7 +150,7 @@ def car_day_notes(stats: Dict[str, Any], live: Dict[str, bool],
     Each note starts with ``CAR_DOUBT``; such a day is not exact. Nothing
     when no charger has a row on the day (the fleet row is read instead)."""
     start, end = _utc(day_start), _utc(day_end)
-    hours: Dict[str, set[str]] = {}
+    hours: Dict[str, set[Any]] = {}
     for eid in live:
         hours[eid] = {t for t in (_row_time(r) for r in stats.get(eid) or [])
                       if t is not None and start <= t < end}
@@ -233,7 +233,7 @@ def day_tags_on(owner: Any) -> bool:
         CONF_DAY_TAGS, DEFAULT_DAY_TAGS)) or simulation_tab_on(owner)
 
 
-def _float(v: str | None) -> Optional[float]:
+def _float(v: Any) -> Optional[float]:
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -307,7 +307,7 @@ class DayTagger:
             raw_days = _rd
         self._raw_days = raw_days
         self._cancelled = False
-        self._task: Optional[asyncio.Task] = None
+        self._task: Optional[asyncio.Task[Any]] = None
 
     @property
     def storage(self) -> Any:

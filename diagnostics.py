@@ -490,7 +490,7 @@ async def async_get_config_entry_diagnostics(
             eid = picked or _found_soc.get(unit)
             per_source_readings["battery_soc"][unit] = {
                 "entity": eid, "picked_in_ha": bool(picked),
-                **(_read_state(eid) or {})}
+                **(_read_state(eid) or {})}  # type: ignore[arg-type]  # no entity reads as no entity
 
         ed_info = {
             "has_solar": ed_config.has_solar,
@@ -693,7 +693,7 @@ async def async_get_config_entry_diagnostics(
                 "battery_slot_units": full_cfg.get("battery_slot_units"),
                 # (#1071) which of the two stores above drives the batteries
                 "battery_control_slugs": (
-                    list(coordinator.battery_control_slugs)
+                    list(coordinator.battery_control_slugs)  # type: ignore[arg-type]  # isinstance on the next line
                     if isinstance(getattr(coordinator, "battery_control_slugs", None), tuple)
                     else None),
                 "battery_discharge_protection_enabled": full_cfg.get(

@@ -463,7 +463,7 @@ def _sale_history_spans(
     before_year = before_month = 0.0
     for row in rows:
         try:
-            value = float(row.get("sum"))
+            value = float(row.get("sum"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             continue
         bucket = _stat_bucket_year_month(row)
@@ -3378,7 +3378,7 @@ class EnergyCalculator:
         """(#1187) The next sunrise or sunset, whichever comes first, as
         ``sun.sun`` says now. None when the sun entity does not say."""
         state = self._hass.states.get("sun.sun") if self._hass else None
-        attrs = getattr(state, "attributes", None)
+        attrs: Any = getattr(state, "attributes", None)
         if not hasattr(attrs, "get"):
             return None
         found = [when for when in (_aware(attrs.get("next_rising")),
@@ -3426,12 +3426,12 @@ class EnergyCalculator:
         try:
             from homeassistant.helpers import entity_registry as er
             entry = er.async_get(self._hass).async_get(entity_id)
-            state = self._hass.states.get(entity_id)
+            state = self._hass.states.get(entity_id)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — no registry: no proof either
             return True
         if getattr(entry, "platform", None) in ("integration", DOMAIN):
             return True
-        attrs = getattr(state, "attributes", None)
+        attrs: Any = getattr(state, "attributes", None)
         return hasattr(attrs, "get") and any(
             attrs.get(key) for key in ("source", "source_entity"))
 
@@ -6277,7 +6277,7 @@ class EnergyCalculator:
         says; the same text at both ends of a span = no sunrise inside."""
         if not self._sun_is_down():
             return None
-        attrs = getattr(self._hass.states.get("sun.sun"), "attributes", None)
+        attrs: Any = getattr(self._hass.states.get("sun.sun"), "attributes", None)
         rise = attrs.get("next_rising") if hasattr(attrs, "get") else None
         return str(rise) if rise else None
 
@@ -6331,7 +6331,7 @@ class EnergyCalculator:
         try:
             if wait.get("run") != self._run_token:
                 raise ValueError
-            waited = (now - datetime.fromisoformat(str(wait["at"]))).total_seconds()
+            waited = (now - datetime.fromisoformat(str(wait["at"]))).total_seconds()  # type: ignore[index]  # a None raises and is caught below
         except (KeyError, TypeError, ValueError):
             record["wait"] = {"at": now.isoformat(), "run": self._run_token}
             return "wait"

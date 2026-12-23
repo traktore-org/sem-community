@@ -451,7 +451,7 @@ OTHER_DEVICES = [
                  "not; partly works"},
 ]
 
-TABLES = {
+TABLES: dict[str, list[dict[str, Any]]] = {
     "INVERTERS": INVERTERS,
     "CHARGERS": CHARGERS,
     "VEHICLES": VEHICLES,

@@ -754,8 +754,8 @@ def _detect_hardware_specs(hass: HomeAssistant, registry: Any = None) -> Dict[st
                         # conversion would divide a labelled 600 kWh bank twice.
                         labelled = bool(normalize_unit(state))
                         val = energy_state_to_kwh(state, default=val)
-                        if not labelled and val > 500:
-                            val = val / 1000  # unlabelled Wh → kWh
+                        if not labelled and val > 500:  # type: ignore[operator]  # a None raises and is caught below
+                            val = val / 1000  # unlabelled Wh → kWh  # type: ignore[operator]  # a None raises and is caught below
                         detected["battery_capacity_kwh"] = round(val, 1)
                         break
                 except (ValueError, TypeError):
@@ -1160,7 +1160,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def _own_sensors_section(self, grid: bool = True) -> dict[str, Any]:
         """The pickers, closed: most people never open them."""
         found = self._found_sources()
-        hass = getattr(self, "hass", None)
+        hass: Any = getattr(self, "hass", None)
         # The picker rejects a value outside its list, and the form sends the
         # prefill back: a found sensor the picker cannot offer would block a
         # section the user never opened.

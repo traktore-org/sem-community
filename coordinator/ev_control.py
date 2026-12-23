@@ -500,7 +500,7 @@ def _charger_meter_readings(host: Any, dev: Any = None) -> tuple[float | None, f
             return None
         hass = getattr(host, "hass", None)
         try:
-            return energy_state_to_kwh(hass.states.get(entity), default=None)
+            return energy_state_to_kwh(hass.states.get(entity), default=None)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — an unreadable meter is "no reading"
             return None
 
@@ -995,7 +995,7 @@ class EVControlMixin(_TypedHost):
         # of the departure and a day and a half: the hold-through-dear-hours
         # rule reads each part, not the hour's start. Only that rule reads
         # them, and only in a cheap-hours mode.
-        _level_edges = ()
+        _level_edges: list[Any] | tuple[()] = ()
         if tariff_optimized:
             from .day_ledger import tariff_edges
             _horizon = now + timedelta(hours=36)
@@ -1207,7 +1207,7 @@ class EVControlMixin(_TypedHost):
         if sig is None or not getattr(sig, "active", False):
             return None
         try:
-            cap = float(getattr(sig, "cap_kw", None))
+            cap = float(getattr(sig, "cap_kw", None))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
         return cap if cap > 0 else None
@@ -1479,7 +1479,7 @@ class EVControlMixin(_TypedHost):
             if getattr(self, "_ev_charge_refused", False):
                 return False
             if self._ev_stalled_since is None:
-                self._ev_stalled_since = dt_util.now().timestamp()
+                self._ev_stalled_since: float | None = dt_util.now().timestamp()
                 return False
             if dt_util.now().timestamp() - self._ev_stalled_since > 30:
                 self._ev_stalled_since = None
@@ -1648,7 +1648,7 @@ class EVControlMixin(_TypedHost):
         switch turns into runs behind the same observer seam as every
         actuation: observer mode logs the WOULD and touches nothing.
         """
-        entity = charger_cfg.get("ev_phase_switch_entity")
+        entity: Any = charger_cfg.get("ev_phase_switch_entity")
         # (#1015) No entity to name, but the charger takes one current per
         # phase through a service: the same verb, written by the device.
         # Asked only once the switch below is on — off means untouched.
@@ -1766,7 +1766,7 @@ class EVControlMixin(_TypedHost):
         # floor turned the flag off on the dark 0 W); a live power reading
         # keeps deciding as before. ``at_rest`` is a reading that says
         # nothing flows; a draw seen wins over ``blind``.
-        draws = False
+        draws: bool | None = False
         if adapter is not None:
             from .charger_reconciler import charger_draws
             draws = charger_draws(
@@ -2075,7 +2075,7 @@ class EVControlMixin(_TypedHost):
             set_by_sem.pop(cid, None)
             own_one_phase = False
         if mode_val in ("1", "3"):
-            desired = int(mode_val)
+            desired: int | None = int(mode_val)
             if contra["target"] != desired:
                 contra["target"], contra["count"] = desired, 0
             if contra["count"] >= PHASE_NOT_TAKING_AFTER:

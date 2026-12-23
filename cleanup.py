@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Iterable, List, Optional, Sequence, Any, TYPE_CHECKING
+from typing import Iterable, List, Optional, Sequence, Any, TYPE_CHECKING, cast
 
 from .const import DOMAIN
 
@@ -524,7 +524,7 @@ async def async_dashboard_item(hass: HomeAssistant, url_path: str) -> dict[str, 
     collection = running_dashboards_collection(hass)
     items = list(collection.async_items()) if collection is not None else None
     if items is None:
-        data: dict[str, Any] = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
+        data: dict[str, Any] = await cast("Store[dict[str, Any]]", Store(hass, 1, "lovelace_dashboards")).async_load() or {}
         items = list(data.get("items") or [])
     return next((dict(i) for i in items if i.get("url_path") == url_path), None)
 

@@ -191,7 +191,7 @@ class DeyeSnapshotStore:
         snapshot to the inverter.
         """
         try:
-            data = await self._unsafe_store.async_load()
+            data: Any = await self._unsafe_store.async_load()
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("Deye: unsafe latch load failed — fail closed: %s", err)
             self._unsafe = True
