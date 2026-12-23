@@ -6,9 +6,9 @@
  */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOUR, HOUR_MAX_KWH, SEM_CAR, SEM_PRICE, DAY_SIZE, carRows, plausibleKwh, plausibleRows, balanceKwh, splitHour, hourTable, periodView, sourcesOf, clearEnergyCache, EnergyFeed } from '../src/util/ha-energy.js';
+import { HOUR, HOUR_MAX_KWH, SEM_CAR, SEM_PRICE, DAY_SIZE, carRows, paidPrice, plausibleKwh, plausibleRows, balanceKwh, splitHour, hourTable, periodView, sourcesOf, clearEnergyCache, homeId, CALL_TIMEOUT_MS, EnergyFeed } from '../src/util/ha-energy.js';
 import { STORE_ID, VERSION, MAX_AGE_MS, goodDay, readDays, writeDays } from '../src/util/energy-days.js';
-import { zonedDate, zonedYmd } from '../src/util/time-zone.js';
+import { zonedDate, zonedDayStart, zonedYmd } from '../src/util/time-zone.js';
 
 const TZ = 'Europe/Zurich';
 const NOW = Date.parse('2026-12-22T18:30:00Z');
@@ -72,7 +72,9 @@ function home(o = {}) {
                 const parts = new Map();
                 for (const r of rows) {
                     const k = zonedYmd(r.start, TZ).slice(0, msg.period === 'month' ? 7 : 10);
-                    if (!parts.has(k)) parts.set(k, { start: r.start, end: r.end, change: 0 });
+                    // Home Assistant's day and month rows start where the day and the month do
+                    const d = zonedDate(r.start, TZ);
+                    if (!parts.has(k)) parts.set(k, { start: zonedDayStart(d.y, d.m, msg.period === 'month' ? 1 : d.d, TZ), end: r.end, change: 0 });
                     const m = parts.get(k); m.change += r.change; m.end = r.end;
                 }
                 res[id] = [...parts.values()];
@@ -81,7 +83,7 @@ function home(o = {}) {
         return res;
     };
     return {
-        stats, sent, states, language: 'en', config: { time_zone: TZ, currency: 'CHF' },
+        stats, sent, states, language: 'en', entities: { [SEM_PRICE]: { entity_id: SEM_PRICE, device_id: o.home === undefined ? 'home-1' : o.home } }, config: { time_zone: TZ, currency: 'CHF' },
         callWS: async (msg) => {
             if (msg.type === 'energy/get_prefs') return o.prefs || PREFS;
             if (msg.type === 'energy/info') return { cost_sensors: {} };
@@ -137,10 +139,10 @@ test('first picture: only the recent hours; the month comes next, then the year\
     assert.ok(m.total.solar > 500 && m.total.cost > 100);
     assert.equal(m.total.car, null, 'a counter that starts again every day needs its hours');
     assert.equal(m.total.house, null); assert.equal(m.total.saved, null); assert.equal(m.co2, null); assert.equal(m.shares, null);
-    assert.equal(feed.loading('year'), true);
+    assert.equal(feed.loading('year'), false, 'this tab has all it asked for');
     // now a figure that needs the hours
     feed.want(hass, { span: 'month', year: 'all', expect: { solar: true, battery: true }, now: NOW });
-    for (let i = 0; i < 200 && feed.loading('year'); i++) await new Promise((r) => setTimeout(r, 2));
+    for (let i = 0; i < 400 && feed.view('year', NOW).pending; i++) await new Promise((r) => setTimeout(r, 2));
     const all = feed.view('year', NOW);
     assert.equal(all.pending, false);
     assert.ok(all.total.house > 1000 && all.co2 > 0);
@@ -483,4 +485,113 @@ test('the order: the hour, its day, the nearest day of the month, the fixed pric
     near(make(0.5, [['2025-12-31', 0.2]]).hours[12 - 2].saved, 0.5);      // another month says nothing
     const none = make(null, []);
     assert.equal(none.hours[12 - 2].saved, null); assert.equal(none.hours[12 - 2].wouldCost, null); assert.equal(none.hours[12 - 2].unpriced, true);
+});
+
+// ── the review ──
+
+const day = (hass) => hass.stats.filter((c) => c.period === 'hour' && Date.parse(c.end_time) < NOW - 60 * DAY);
+test('the year of the counters alone: a jump inside a day\'s size is found by reading that day only; a real big day stays', async () => {
+    const jump = at('2026-02-11T10:00:00Z'), big = at('2026-05-05T22:00:00Z');   // 12.2. … and all of 6.5.
+    const edit = (id, row) => {
+        if (id !== 'sensor.grid_in' && id !== 'sensor.grid_cost') return;
+        if (!('change' in row)) return;
+        const kwh = id === 'sensor.grid_in' ? 1 : 0.3;
+        if (row.start === jump) row.change += 1500 * kwh;
+        if (row.start >= big && row.start < big + DAY) row.change += 10 * kwh;
+    };
+    const good = (await open(home())).feed.view('year', NOW).total;
+    kept.clear();
+    const hass = home({ edit });
+    const { feed, paints } = await open(hass, { year: 'sources' });
+    const y = feed.view('year', NOW), h = hourOf(jump).out;
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+    near(y.total.gridIn, good.gridIn - h['sensor.grid_in'] + 240);
+    near(y.total.cost, good.cost - h['sensor.grid_cost'] + 72);
+    near(y.total.solar, good.solar);
+    assert.deepEqual(y.leftOut, ['2026-02-11']);
+    assert.equal(feed.loading('year'), false);
+    // two days were read, of this counter and its cost
+    assert.deepEqual(day(hass).map((c) => (Date.parse(c.end_time) - Date.parse(c.start_time)) / HOUR), [24, 24]);
+    assert.deepEqual(day(hass)[0].statistic_ids, ['sensor.grid_cost', 'sensor.grid_in']);
+    assert.equal(paints[0].calls, 4, 'the first picture waits for none of it');
+    // the same as the views by the hour
+    kept.clear();
+    const all = (await open(home({ edit }))).feed.view('year', NOW);
+    near(all.total.gridIn, y.total.gridIn); near(all.total.cost, y.total.cost);
+    assert.deepEqual(all.leftOut, y.leftOut);
+});
+
+test('the year of the counters alone: a catch-up after days without a row counts', async () => {
+    const last = at('2026-02-10T20:00:00Z'), back = last + 40 * HOUR;
+    const opts = { skip: (id, t) => id === 'sensor.grid_in' && t > last && t < back, edit: (id, row) => { if (id === 'sensor.grid_in' && row.start === back && 'change' in row) row.change = 900; } };
+    const y = (await open(home(opts), { year: 'sources' })).feed.view('year', NOW);
+    assert.deepEqual(y.leftOut, []);
+    kept.clear();
+    const all = (await open(home(opts))).feed.view('year', NOW);
+    assert.ok(Math.abs(all.total.gridIn - y.total.gridIn) < 1e-6, `${all.total.gridIn} ${y.total.gridIn} ${all.leftOut}`);
+});
+
+test('no price before today: the week\'s cost says from which day it counts', async () => {
+    const prefs = JSON.parse(JSON.stringify(PREFS));
+    delete prefs.energy_sources[0].stat_cost;
+    const today = at('2026-12-21T23:00:00Z');
+    const { feed } = await open(home({ prefs, skip: (id, t) => id === SEM_PRICE && t < today }));
+    const w = feed.view('week', NOW);
+    assert.equal(w.costFrom, '2026-12-22');
+    assert.equal(w.avgPaid, null, 'part of the cost over all of the kWh is no price');
+    assert.equal(feed.view('day', NOW).costFrom, '');
+    assert.equal(feed.view('year', NOW).costFrom, '2026-12-22');
+    kept.clear();
+    // a cost statistic that began in March, on both ways to the year
+    const skip = (id, t) => id === 'sensor.grid_cost' && t < PRICED;
+    for (const year of ['all', 'sources']) {
+        kept.clear();
+        assert.equal((await open(home({ skip }), { year })).feed.view('year', NOW).costFrom, '2026-03-20', year);
+    }
+});
+
+test('kept days belong to one home; without its identity none are kept', async () => {
+    await open(home());
+    const mine = kept.get(STORE_ID);
+    const other = home({ home: 'home-2' });
+    await open(other);
+    assert.ok(other.stats.length > 10, 'the other home reads its own days');
+    assert.notEqual(JSON.parse(kept.get(STORE_ID)).key, JSON.parse(mine).key);
+    // no identity: nothing read, nothing written
+    kept.set(STORE_ID, mine);
+    const none = home({ home: '' });
+    assert.equal(homeId(none), '');
+    assert.equal((await open(none)).feed.view('year', NOW).pending, false);
+    assert.ok(none.stats.length > 10);
+    assert.equal(kept.get(STORE_ID), mine);
+});
+
+test('a call that never answers is given up, and asked again later', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+    const good = home();
+    let hang = true;
+    const hass = { ...good, callWS: (msg) => (hang ? new Promise(() => {}) : good.callWS(msg)) };
+    clearEnergyCache();
+    const feed = new EnergyFeed();
+    const want = { span: 'day', expect: { solar: true, battery: true } };
+    feed.want(hass, { ...want, now: NOW });
+    await flush();
+    assert.equal(feed.status, 'loading');
+    t.mock.timers.tick(CALL_TIMEOUT_MS + 1);
+    await flush();
+    assert.equal(feed.status, 'failed');
+    hang = false;
+    feed.want(hass, { ...want, now: NOW + 60e3 });
+    await flush();
+    assert.equal(feed.status, 'failed', 'not before the normal retry');
+    feed.want(hass, { ...want, now: NOW + 5 * 60e3 + 1 });
+    await flush();
+    assert.equal(feed.status, 'ok');
+});
+
+test('a price of 0 is a price: such an hour takes no neighbour\'s', () => {
+    assert.equal(paidPrice(0, 1), 0);
+    assert.equal(paidPrice(undefined, 1), null);
+    assert.equal(paidPrice(0.2, 0.04), null);
 });

@@ -78,9 +78,9 @@ const KWH = ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car'];
 /** The two figures of the self-use rate, over the hours whose balance is known. */
 const OK_KWH = ['solarOk', 'gridOutOk'];
 const SUMMED = [...KWH, ...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost'];
-/** A kept day: the sums in this order, then the hours' recorded prices added up, how many hours had one, how many hours were left out, and how many had no price at all. */
-const PRICE_AT = SUMMED.length, PRICED_AT = PRICE_AT + 1, LEFT_AT = PRICE_AT + 2, UNPRICED_AT = PRICE_AT + 3;
-export const DAY_SIZE = SUMMED.length + 4;
+/** A kept day: the sums in this order, then the hours' recorded prices added up, how many hours had one, how many hours were left out, how many had no price at all, and how many bought at an unknown cost. */
+const PRICE_AT = SUMMED.length, PRICED_AT = PRICE_AT + 1, LEFT_AT = PRICE_AT + 2, UNPRICED_AT = PRICE_AT + 3, UNPAID_AT = PRICE_AT + 4;
+export const DAY_SIZE = SUMMED.length + 5;
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (typeof v === 'string' && v ? v : '');
@@ -345,9 +345,9 @@ export function missingOf(src, expect = {}) {
     return out;
 }
 
-/** What a bought kWh cost, or null: too little bought to tell, or no cost booked. */
+/** What a bought kWh cost, or null: too little bought to tell, or no cost booked. A cost of 0 is a price of 0. */
 export function paidPrice(cost, kwh) {
-    return Number.isFinite(cost) && cost !== 0 && kwh > 0.05 ? cost / kwh : null;
+    return Number.isFinite(cost) && kwh > 0.05 ? cost / kwh : null;
 }
 
 /** The price of a day ('YYYY-MM-DD'), else of the nearest day of its month, the earlier one first; null without one. */
@@ -527,7 +527,8 @@ export function hourTable(data, states, nowMs, expect = {}) {
         if (p !== null) hasPrice = true;
         if (q !== null) hasPriceOut = true;
         // bought and earned: Home Assistant's own cost statistics, the hour's kWh at the hour's price without them
-        h.cost = hasCost ? (h.costHa || 0) : (p === null ? null : h.gridIn * p);
+        // an hour before the cost statistic began has no cost, not 0
+        h.cost = hasCost ? (h.costHa ?? null) : (p === null ? null : h.gridIn * p);
         h.income = hasIncome ? (h.incomeHa || 0) : (q === null ? null : h.gridOut * q);
         // saved by the sun: energy_calculator.py:1786-1806 (solar→home + solar→car, at the import price);
         // saved by the battery: what it gave the house and the car at the hour's price, less what its
@@ -536,6 +537,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
         h.battSaved = p === null ? null : (h.battery_home + h.battery_ev - h.grid_battery) * p;
         h.wouldCost = p === null ? null : (h.house + h.car) * p;
         h.unpriced = p === null && !h.out && h.house + h.car > 0;
+        h.unpaid = h.cost === null && !h.out && h.gridIn > 0.005;
         if (h.out) {
             // the counter that jumped has no number for this hour, nor has anything worked out from the balance
             for (const k of [...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'saved', 'battSaved', 'wouldCost']) h[k] = null;
@@ -573,7 +575,7 @@ export function daysBetween(fromMs, toMs, tz) {
 /** One day of an hour table as the short list that is kept; null when no hour of it was read. */
 export function dayRecord(table, start, end) {
     const out = new Array(DAY_SIZE).fill(null);
-    let seen = false, price = 0, hours = 0, left = 0, bare = 0;
+    let seen = false, price = 0, hours = 0, left = 0, bare = 0, unpaid = 0;
     for (let i = Math.max(0, Math.ceil((start - HOUR / 2 - table.t0) / HOUR)); i < table.hours.length; i++) {
         const h = table.hours[i];
         if (h.t + HOUR / 2 >= end) break;
@@ -582,9 +584,11 @@ export function dayRecord(table, start, end) {
         if (h.price !== null && h.price !== undefined) { price += h.price; hours += 1; }
         if (h.out) left += 1;
         if (h.unpriced) bare += 1;
+        if (h.unpaid) unpaid += 1;
     }
     out[LEFT_AT] = left;
     out[UNPRICED_AT] = bare;
+    out[UNPAID_AT] = unpaid;
     out[PRICE_AT] = price;
     out[PRICED_AT] = hours;
     return seen ? out : null;
@@ -629,7 +633,8 @@ export function sharesOf(t) {
  * the counters alone say per month (loadMonths). While a day of the period is not read yet the view
  * is `pending`: only what those rows say is a number then. `leftOut` names the
  * days ('YYYY-MM-DD') of the period with an hour that was left out. `savedFrom` is
- * the day the savings count from when the period's first days have no price.
+ * the day the savings count from when the period's first days have no price,
+ * `costFrom` the same for what was bought.
  */
 export function periodView(table, period, nowMs, o = {}) {
     const b = typeof period === 'string'
@@ -644,8 +649,13 @@ export function periodView(table, period, nowMs, o = {}) {
     let priceSum = 0, priceHours = 0;
     let pending = false, keptPrice = false;
     const leftOut = [];
-    let bareDay = '', pricedDay = '';   // the first day without a price, the first with one
-    const priced = (ymd, bare, saved) => { if (saved !== null && saved !== undefined) pricedDay = pricedDay || ymd; else if (bare) bareDay = bareDay || ymd; };
+    // from which day a sum counts: its first day with a number, when a day before it lacks one
+    const since = () => {
+        let lacks = '', has = '';
+        return { day(ymd, lacking, v) { if (v !== null && v !== undefined) has = has || ymd; else if (lacking) lacks = lacks || ymd; },
+                 get from() { return lacks && has > lacks ? has : ''; }, get open() { return !has; } };
+    };
+    const savedSince = since(), costSince = since();
     const unread = new Set();   // buckets with a day that is not read yet
     const solid = Number.isFinite(table.solidMs) ? table.solidMs : -Infinity;
     if (startMs < solid) {
@@ -658,7 +668,8 @@ export function periodView(table, period, nowMs, o = {}) {
             priceHours += day[PRICED_AT];
             const saved = day[SUMMED.indexOf('saved')];
             if (saved !== null) keptPrice = true;
-            priced(d.ymd, day[UNPRICED_AT] > 0, saved);
+            savedSince.day(d.ymd, day[UNPRICED_AT] > 0, saved);
+            costSince.day(d.ymd, day[UNPAID_AT] > 0, day[SUMMED.indexOf('cost')]);
             if (day[LEFT_AT] > 0) leftOut.push(d.ymd);
         }
     }
@@ -677,18 +688,24 @@ export function periodView(table, period, nowMs, o = {}) {
         }
         for (const id of Object.keys(dev)) dev[id] += table.devices[id][i];
         if (h.price !== null && h.price !== undefined) { priceSum += h.price; priceHours += 1; }
-        if (h.unpriced || !pricedDay) priced(zonedYmd(mid, o.tz), h.unpriced, h.saved);
+        if (savedSince.open || costSince.open) {
+            const ymd = zonedYmd(mid, o.tz);
+            savedSince.day(ymd, h.unpriced, h.saved);
+            costSince.day(ymd, h.unpaid, h.cost);
+        }
         if (h.out) { const ymd = zonedYmd(mid, o.tz); if (!leftOut.includes(ymd)) leftOut.push(ymd); }
     }
     // the year before its days are read: a month that is not read yet takes what its day rows say of a counter alone
     const known = new Set();
     if (pending && period === 'year' && o.months) {
         for (const k of [...KWH, 'cost', 'income']) {
-            const rows = o.months[k];
+            const rows = o.months.rows[k];
             if (!rows || [...unread].some((m) => rows[m] === undefined)) continue;
             for (const m of unread) series[k][m] = rows[m];
             known.add(k);
         }
+        if (known.size) for (const ymd of o.months.leftOut || []) if (unread.has(Number(ymd.slice(5, 7)) - 1) && !leftOut.includes(ymd)) leftOut.push(ymd);
+        leftOut.sort();
     }
     const total = {};
     for (const k of SUMMED) {
@@ -721,10 +738,11 @@ export function periodView(table, period, nowMs, o = {}) {
     // CO2 avoided: the solar used on site × the kg per kWh (energy_calculator.py:5264-5273)
     const co2 = shares && total.solar !== null ? shares.solarUsed * factor : null;
     // what a bought kWh cost against the hours' own average (energy_calculator.py:5249-5262)
-    const avgPaid = total.cost !== null && total.gridIn > 0.05 ? total.cost / total.gridIn : null;
+    const costFrom = total.cost === null ? '' : (pending ? (o.months && o.months.costFrom) || '' : costSince.from);
+    const avgPaid = total.cost !== null && !costFrom && total.gridIn > 0.05 ? total.cost / total.gridIn : null;
     return { buckets: b, series, total, shares, co2, devices: dev, missing: table.missing,
              avgPaid, avgHours: priceHours && !pending ? priceSum / priceHours : null, pending, leftOut,
-             savedFrom: !pending && total.saved !== null && bareDay && pricedDay > bareDay ? pricedDay : '',
+             savedFrom: !pending && total.saved !== null ? savedSince.from : '', costFrom,
              moneyFromHa: { cost: table.hasCost, income: table.hasIncome } };
 }
 
@@ -784,6 +802,14 @@ let _queue = Promise.resolve();   // one block at a time, for every card on the 
 /** A test starts clean (the browser's store is the test's own). */
 export function clearEnergyCache() { _recent.clear(); _prefs = null; _life = null; _months = null; _paid = null; _days = null; _queue = Promise.resolve(); }
 
+/** Home Assistant answers in seconds; a call that has not after this long is given up, and the normal retry asks again. */
+export const CALL_TIMEOUT_MS = 60e3;
+function ask(hass, msg) {
+    let timer;
+    const late = new Promise((_ok, no) => { timer = setTimeout(() => no(new Error('no answer: ' + msg.type)), CALL_TIMEOUT_MS); });
+    return Promise.race([hass.callWS(msg), late]).finally(() => clearTimeout(timer));
+}
+
 const rowTime = (r) => (typeof r.start === 'number' ? r.start : Date.parse(r.start));
 
 /** One statistics call → { id: [{ t, c?, s?, m? }] }, each list in time order. */
@@ -791,7 +817,7 @@ async function statRows(hass, ids, fromMs, toMs, types, period = 'hour') {
     const list = uniq(ids).sort();
     const out = {};
     if (!list.length || !(toMs > fromMs)) return out;
-    const res = await hass.callWS({
+    const res = await ask(hass, {
         type: 'recorder/statistics_during_period', start_time: new Date(fromMs).toISOString(), end_time: new Date(toMs).toISOString(),
         statistic_ids: list, period, types, units: { energy: 'kWh' },
     });
@@ -821,9 +847,9 @@ const firstRow = (rows) => Object.values(rows).reduce((m, l) => (l.length ? Math
 async function readSources(hass, nowMs) {
     if (_prefs && nowMs - _prefs.at < CACHE_MS && nowMs >= _prefs.at) return _prefs.sources;
     let prefs = null, info = null;
-    try { prefs = await hass.callWS({ type: 'energy/get_prefs' }); }
+    try { prefs = await ask(hass, { type: 'energy/get_prefs' }); }
     catch (e) { if (!(e && (e.code === 'not_found' || e.code === 'unknown_command'))) throw e; }
-    if (prefs) { try { info = await hass.callWS({ type: 'energy/info' }); } catch (_e) { info = null; } }
+    if (prefs) { try { info = await ask(hass, { type: 'energy/info' }); } catch (_e) { info = null; } }
     const sources = sourcesOf(prefs, info);
     _prefs = { at: nowMs, sources };
     return sources;
@@ -907,15 +933,32 @@ export async function loadEnergy(hass, o = {}) {
 
 // ── the closed days ──
 
+/**
+ * Which home this is: the id Home Assistant gave SEM's device when it was
+ * made, a random one that stays. The page has it for every user (hass.entities,
+ * the registry's list for display). '' when it is not there.
+ */
+export function homeId(hass) {
+    for (const id of [SEM_PRICE, SEM_CO2, SEM_CAR]) {
+        const device = hass && hass.entities && hass.entities[id] && hass.entities[id].device_id;
+        if (device) return String(device);
+    }
+    return '';
+}
+
 /** Everything a kept day depends on. The devices are not in it. */
 function daysKey(hass, data) {
     const units = priceIds(data.sources).map((id) => hass.states?.[id]?.attributes?.unit_of_measurement || '');
-    return JSON.stringify([{ ...data.sources, devices: undefined }, data.car, units, data.tz || '']);
+    return JSON.stringify([homeId(hass), { ...data.sources, devices: undefined }, data.car, units, data.tz || '']);
 }
 
 function keptDays(hass, data, nowMs) {
     const key = daysKey(hass, data);
-    if (!_days || _days.key !== key || nowMs - _days.made > MAX_AGE_MS) _days = { key, ...readDays(key, nowMs, DAY_SIZE), empty: new Set(), rev: (_days ? _days.rev : 0) + 1 };
+    if (!_days || _days.key !== key || nowMs - _days.made > MAX_AGE_MS) {
+        // without the home's identity nothing is read from the browser or kept in it: another home may share the address
+        const home = homeId(hass);
+        _days = { key, home, ...(home ? readDays(key, nowMs, DAY_SIZE) : { made: nowMs, days: new Map() }), empty: new Set(), rev: (_days ? _days.rev : 0) + 1 };
+    }
     return _days;
 }
 
@@ -957,7 +1000,7 @@ function keepClosed(hass, data, nowMs) {
         if (day) kept.days.set(d.ymd, day);
     }
     kept.rev += 1;
-    writeDays(kept.key, kept.made, kept.days);
+    if (kept.home) writeDays(kept.key, kept.made, kept.days);
 }
 
 const missingDays = (kept, fromMs, toMs, tz) => daysBetween(fromMs, toMs, tz).filter((d) => !kept.days.has(d.ymd) && !kept.empty.has(d.ymd));
@@ -965,12 +1008,12 @@ const missingDays = (kept, fromMs, toMs, tz) => daysBetween(fromMs, toMs, tz).fi
 /**
  * Read the days in [fromMs, the recent days) that are not kept, the newest
  * first, four weeks a call. Each block is kept as soon as it is there: a page
- * that is closed goes on from there the next time. `only`: these months (0–11).
+ * that is closed goes on from there the next time.
  */
-async function loadDays(hass, data, fromMs, nowMs, only = null) {
+async function loadDays(hass, data, fromMs, nowMs) {
     const run = async () => {
         const kept = keptDays(hass, data, nowMs);
-        let miss = missingDays(kept, fromMs, data.solidMs, data.tz).filter((d) => !only || only.has(Number(d.ymd.slice(5, 7)) - 1));
+        let miss = missingDays(kept, fromMs, data.solidMs, data.tz);
         while (miss.length) {
             const end = miss[miss.length - 1].end;
             const e = zonedDate(end - HOUR, data.tz);
@@ -992,7 +1035,7 @@ async function loadDays(hass, data, fromMs, nowMs, only = null) {
                 if (day) kept.days.set(d.ymd, day); else kept.empty.add(d.ymd);
             }
             kept.rev += 1;
-            writeDays(kept.key, kept.made, kept.days);
+            if (kept.home) writeDays(kept.key, kept.made, kept.days);
             miss = miss.slice(0, miss.length - block.length);
         }
     };
@@ -1002,11 +1045,12 @@ async function loadDays(hass, data, fromMs, nowMs, only = null) {
 }
 
 /**
- * This year's closed months for what a counter says alone, from day rows: a
- * jump shows in its day (24 hours at the bound), it would not in a month row.
- * A month with such a day has no number here; its hours must be read. Nor has
- * the car: its counter starts again every day (carRows).
- * → { rows: { name: [per month, undefined = not known] }, bad: Set of months }
+ * This year's closed months for what a counter says alone, from day rows. A
+ * day row hides a jump that is small beside a day, so a day above what one
+ * hour can hold is not believed: its month has no number until checkMonths has
+ * read that day's hours. The car is not here: its counter starts again every
+ * day (carRows). → { rows: { name: [per month, undefined = not known yet] },
+ * leftOut: [days], costFrom, checks: the days to read }
  */
 async function loadMonths(hass, data, nowMs) {
     const src = data.sources, t = zonedDate(nowMs, data.tz);
@@ -1017,21 +1061,72 @@ async function loadMonths(hass, data, nowMs) {
     if (_months && _months.key === key && nowMs - _months.at < LIFE_CACHE_MS && nowMs >= _months.at) return _months.got;
     const from = zonedDayStart(t.y, 0, 1, data.tz), to = zonedDayStart(t.y, t.m, 1, data.tz);
     const got = await statRows(hass, all, from, to, ['change'], 'day');
-    const rows = {}, bad = new Set();
+    const sums = {}, checks = [];
     const monthOf = (r) => zonedDate(r.t + DAY / 2, data.tz).m;
     for (const [name, list] of Object.entries(ids)) {
         if (!list.length) continue;
-        rows[name] = new Array(12).fill(null);
+        sums[name] = new Array(12).fill(null);
         const money = name === 'cost' || name === 'income';
-        for (const id of list) for (const [k, r] of plausibleRows(got[id], from, DAY).entries()) {
-            const v = money ? got[id][k].c : r.v;
-            if (v === undefined || Number.isNaN(v)) continue;
-            if (v === null) bad.add(monthOf(r)); else rows[name][monthOf(r)] = (rows[name][monthOf(r)] || 0) + v;
+        for (const id of list) {
+            let before = NaN;
+            for (const r of got[id] || []) {
+                if (!Number.isFinite(r.c)) continue;
+                const m = monthOf(r), v = money ? r.c : (r.c > HOUR_MAX_KWH ? null : plausibleKwh(r.c));
+                if (v === null) checks.push({ name, id, t: r.t, m, before }); else sums[name][m] = (sums[name][m] || 0) + v;
+                before = r.t;
+            }
         }
     }
-    for (const m of bad) for (const name of Object.keys(rows)) rows[name][m] = undefined;
-    _months = { key, at: nowMs, got: { rows, bad } };
+    const first = (list, over) => Math.min(...list.flatMap((id) => (got[id] || []).filter((r) => (over === undefined ? Number.isFinite(r.c) : r.c > over)).slice(0, 1).map((r) => r.t)));
+    const paid = first(src.costIn), bought = first(src.gridIn, 0.05);
+    _months = { key, at: nowMs, got: { rows: {}, sums, checks, leftOut: [], costFrom: Number.isFinite(paid) && paid > bought + DAY / 2 ? zonedYmd(paid + DAY / 2, data.tz) : '' } };
+    openMonths(_months.got);
     return _months.got;
+}
+
+/** The months as they may be shown: one with a day still to check has no number, nor has its money. */
+function openMonths(got) {
+    got.rows = Object.fromEntries(Object.entries(got.sums).map(([k, list]) => [k, list.slice()]));
+    const money = { gridIn: 'cost', gridOut: 'income' };
+    for (const { name, m } of got.checks) for (const k of [name, money[name]]) if (got.rows[k]) got.rows[k][m] = undefined;
+}
+
+/**
+ * Read the hours of the days loadMonths did not believe, and only those: each
+ * hour is judged as the hour views do it (plausibleRows). A real big day adds
+ * up; an hour with a jump is left out, with its money, and its day is named.
+ */
+async function checkMonths(hass, data, got) {
+    const src = data.sources, money = { gridIn: ['cost', src.costIn], gridOut: ['income', src.incomeOut] };
+    const dayEnd = (t) => { const d = zonedDate(t + DAY / 2, data.tz); return zonedDayStart(d.y, d.m, d.d + 1, data.tz); };
+    const queue = got.checks.slice().sort((a, b) => a.t - b.t);
+    while (queue.length) {
+        // days in a row are one call
+        const run = [queue.shift()];
+        while (queue.length && queue[0].t <= dayEnd(run[run.length - 1].t)) run.push(queue.shift());
+        const from = run[0].t, to = dayEnd(run[run.length - 1].t);
+        const hours = await statRows(hass, run.flatMap((c) => [c.id, ...(money[c.name] ? money[c.name][1] : [])]), from, to, ['change']);
+        for (const c of run) {
+            const end = dayEnd(c.t), of = (rows) => rows.filter((r) => r.t >= c.t && r.t < end);
+            let rows = of(plausibleRows(hours[c.id], from));
+            // the day's first row may catch up on hours of the days before: how many, their rows tell
+            if (rows.length && rows[0].v === null && Number.isFinite(c.before)) {
+                const earlier = (await statRows(hass, [c.id], c.before, c.t, ['change']))[c.id];
+                rows = of(plausibleRows([...earlier, ...hours[c.id].filter((r) => r.t >= c.t)], c.before));
+            }
+            const bad = rows.filter((r) => r.v === null);
+            const add = (name, v) => { got.sums[name][c.m] = (got.sums[name][c.m] || 0) + v; };
+            add(c.name, rows.reduce((a, r) => a + (r.v || 0), 0));
+            if (!bad.length) continue;
+            const ymd = zonedYmd(c.t + DAY / 2, data.tz);
+            if (!got.leftOut.includes(ymd)) got.leftOut.push(ymd);
+            if (money[c.name] && got.sums[money[c.name][0]]) {
+                for (const id of money[c.name][1]) for (const r of hours[id] || []) if (Number.isFinite(r.c) && bad.some((b) => b.t === r.t)) add(money[c.name][0], -r.c);
+            }
+        }
+        got.checks = got.checks.filter((c) => !run.includes(c));
+        openMonths(got);
+    }
 }
 
 const paint = () => new Promise((done) => { setTimeout(done, 0); });
@@ -1093,9 +1188,9 @@ export class EnergyFeed {
             const lacks = (from) => missingDays(keptDays(hass, data, now), from, data.solidMs, data.tz).length > 0;
             if (lacks(month)) await step(() => loadDays(hass, data, month, now));
             if (year && lacks(jan)) {
-                let bad = null;
-                await step(async () => { const got = await loadMonths(hass, data, now); this._months = got.rows; bad = got.bad; });
-                if (year === 'all' || bad.size) await step(() => loadDays(hass, data, jan, now, year === 'all' ? null : bad));
+                await step(async () => { this._months = await loadMonths(hass, data, now); });
+                if (year === 'all') await step(() => loadDays(hass, data, jan, now));
+                else if (this._months.checks.length) await step(() => checkMonths(hass, data, this._months));
             }
             this._done = goal;
             this._failAt = 0;
@@ -1139,6 +1234,8 @@ export class EnergyFeed {
     loading(period) {
         if (this.status !== 'ok') return this.status === 'loading';
         const v = this.view(period);
+        // a tab that asks for counters alone has all it asked for once the day rows are there and checked
+        if (period === 'year' && this._o.year === 'sources' && this._months && !this._months.checks.length && v && v.total.gridIn !== null) return false;
         return !!(v && v.pending) && !this._failAt;
     }
 

@@ -62,7 +62,7 @@ test('Insights: period totals, the house by source, both shares, the solar tiles
     el._period = 'year';
     assert.equal(el._energyNeeds().year, 'sources');
     el._tab = 'power';
-    assert.equal(el._energyNeeds().year, '');
+    assert.equal(el._energyNeeds().year, 'sources', 'the lead says what the year cost');
 });
 
 test('Plan, Devices and the diagram read the same day', () => {
@@ -173,4 +173,24 @@ test('savings without a price at the start say from which day they count, once',
     assert.equal(count(giveEnergy(mount('sem-next-now-card', STATES), VIEWS)._moneySec()), 0);
     const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
     for (const [lang, t] of Object.entries(words)) assert.ok(t.next_saved_from_hint?.includes('{date}'), lang);
+});
+
+test('a cost without a price at the start says from which day it counts, once on Now and on every tab of Insights', () => {
+    const late = { day: DAY, month: { ...MONTH, costFrom: '2026-12-22' }, year: YEAR };
+    const count = (part) => text(part).split('next_cost_from_hint').length - 1;
+    const now = giveEnergy(mount('sem-next-now-card', STATES), late);
+    assert.equal(count([now._ioList(), now._todayTiles(), now._moneySec(), now._signals()]), 1);
+    const ins = giveEnergy(mount('sem-next-insights-card', STATES), late);
+    assert.equal(count(ins._energyTab()), 0, 'today has its price');
+    ins._period = 'month';
+    for (const tab of ['_energyTab', '_powerTab', '_moneyTab', '_forecastTab']) assert.equal(count(ins[tab]()), 1, tab);
+    assert.equal(count(giveEnergy(mount('sem-next-devices-card', STATES), { day: { ...DAY, costFrom: '2026-12-22' } })._energyHint()), 0, 'no cost on Devices');
+    const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+    for (const [lang, t] of Object.entries(words)) assert.ok(t.next_cost_from_hint?.includes('{date}'), lang);
+});
+
+test('the year on a tab of counters alone: the lead says what was bought, not "saved 0"', () => {
+    const el = giveEnergy(mount('sem-next-insights-card', STATES), { day: DAY, month: MONTH, year: { total: { cost: 1200, solar: 4321 }, pending: true } });
+    el._period = 'year'; el._tab = 'battery';
+    assert.match(el._lead(), /1.?200[.,]00 CHF next_bought/);
 });

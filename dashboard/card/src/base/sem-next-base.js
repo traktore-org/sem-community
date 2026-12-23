@@ -483,22 +483,23 @@ export class SEMNextBase extends SEMLitBase {
     }
     /** A day ('YYYY-MM-DD') as the hints say it. */
     _dayName(ymd) { return new Date(ymd + 'T12:00:00Z').toLocaleDateString(this._hass?.language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }); }
-    /** The line under a saved figure whose first days have no price: from which day it counts. */
-    _savedHint(period) {
-        const from = this._ev(period)?.savedFrom;
-        return from ? html`<p class="help">${this._tf('next_saved_from_hint', { date: this._dayName(from) })}</p>` : nothing;
-    }
+    /** One small line per sum whose first days have no price: from which day it counts. */
+    _countsFrom(key, ymd) { return ymd ? html`<p class="help">${this._tf(key, { date: this._dayName(ymd) })}</p>` : nothing; }
+    _savedHint(period) { return this._countsFrom('next_saved_from_hint', this._ev(period)?.savedFrom); }
     /**
      * The small lines under a screen's energy figures: where to set up a counter the
-     * Energy settings lack, and the days whose jump was left out of `period`.
+     * Energy settings lack, the days whose jump was left out of `period`, and with
+     * `o.cost` from which day what was bought counts.
      */
-    _energyHint(period = 'day') {
+    _energyHint(period = 'day', o = {}) {
         if (!this._feed || this._feed.status !== 'ok') return nothing;
-        const setup = this._feed.missing().length
-            ? html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>` : nothing;
-        const days = (this._ev(period)?.leftOut || []).slice(-2);
-        if (!days.length) return setup;
-        return html`${setup}<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map((d) => this._dayName(d)).join(', ') })}</p>`;
+        const lines = [];
+        if (this._feed.missing().length) lines.push(html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>`);
+        const v = this._ev(period);
+        const days = (v?.leftOut || []).slice(-2);
+        if (days.length) lines.push(html`<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map((d) => this._dayName(d)).join(', ') })}</p>`);
+        if (o.cost && v?.costFrom) lines.push(this._countsFrom('next_cost_from_hint', v.costFrom));
+        return lines.length ? lines : nothing;
     }
 
     set hass(hass) {
