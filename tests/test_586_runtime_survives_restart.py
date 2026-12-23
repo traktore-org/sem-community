@@ -33,7 +33,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-from custom_components.solar_energy_management.const import DOMAIN
 
 _DEVICE_ID = "zwembad_warmtepomp"
 _ACCRUED_SEC = 9000.0  # 2.5 h already run toward a 5.5 h daily target
@@ -48,7 +47,7 @@ async def test_accrued_runtime_survives_reload(
     assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     registry = coordinator._device_registry
     assert registry is not None, "device registry not initialised"
 
@@ -89,7 +88,7 @@ async def test_accrued_runtime_survives_reload(
     assert await hass.config_entries.async_reload(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     device = coordinator._surplus_controller.get_device(_DEVICE_ID)
     assert device is not None, (
         "service device was not re-registered after reload"

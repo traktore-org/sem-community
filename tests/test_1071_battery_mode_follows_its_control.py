@@ -67,7 +67,6 @@ def _coordinator(hass, entry, slugs):
     coordinator._sensor_reader._energy_dashboard_config.battery_power_list = (
         [] if slugs else ["sensor.b1_power", "sensor.b2_power"])
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 

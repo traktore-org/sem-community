@@ -15,8 +15,8 @@ rules:
   brands: done
   common-modules: done
   config-flow-test-coverage:
-    status: todo
-    comment: Setup, reconfigure and the options main path run through the flow manager. Not yet the charger edit, phase guard, Deye and PV-name pages.
+    status: done
+    comment: Every page runs through the flow manager, with each error it can raise. Two tests are expected failures - a number entity saved as a charger's service target blocks the save (only the set_option action can store one).
   config-flow: done
   dependency-transparency:
     status: exempt
@@ -34,9 +34,7 @@ rules:
   entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
-  runtime-data:
-    status: todo
-    comment: A copy stays in hass.data for config_flow.py:2053, 3060, 3089, 4807 and __init__.py:4336 (unload).
+  runtime-data: done
   test-before-configure: done
   test-before-setup: done
   unique-config-entry: done
@@ -48,7 +46,7 @@ rules:
   docs-installation-parameters: done
   entity-unavailable:
     status: todo
-    comment: A lost source reads as 0, not unavailable. A design choice to revisit.
+    comment: Open on purpose. SEM's own entities go unavailable when SEM's update fails (a test pins it). But a lost source reads as 0, so the house number never reads "unknown" - a project rule.
   integration-owner: done
   log-when-unavailable: done
   parallel-updates: done
@@ -57,7 +55,7 @@ rules:
     comment: SEM has no login or token.
   test-coverage:
     status: todo
-    comment: CI prints the coverage total in the job summary. No minimum yet, since the figure was never read.
+    comment: 91.95 % on 2026-12-23; the rule asks for above 95 %. CI fails below 91 %. Least covered modules in docs/internal/COVERAGE.md.
 
   # ── Gold ──────────────────────────────────────────────────────────────
   devices: done
@@ -87,9 +85,7 @@ rules:
     comment: A diagnostic sensor starts on only when a SEM card, doc or code reads it, or SEM labels it primary.
   entity-translations: done
   exception-translations: done
-  icon-translations:
-    status: todo
-    comment: Every entity icon is in icons.json; the actions have none yet.
+  icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:

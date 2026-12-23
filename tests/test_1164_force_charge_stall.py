@@ -175,7 +175,6 @@ def _adapter(landed=True, asked_w=5000.0):
 
 
 def _coordinator(hass, entry, slugs, ids):
-    from custom_components.solar_energy_management.const import DOMAIN
     coordinator = MagicMock()
     coordinator.last_update_success = True
     coordinator.config_entry = entry
@@ -191,7 +190,6 @@ def _coordinator(hass, entry, slugs, ids):
     coordinator._per_battery_config = (
         lambda i, c=1: SEMCoordinator._per_battery_config(coordinator, i, c))
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 

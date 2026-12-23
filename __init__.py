@@ -2822,7 +2822,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         entry.version
     )
 
-    # Initialize domain data storage (kept for backward compatibility with services)
+    # SEM's shared store: the entity sweep's report and the version. The
+    # coordinator is NOT in it; it lives in ``entry.runtime_data`` (#1523).
     hass.data.setdefault(DOMAIN, {})
 
     # #656 — we're setting up, so the preceding unload was a reload (or an
@@ -3129,10 +3130,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
             translation_placeholders={"error": str(err)},
         ) from err
 
-    # Store coordinator in runtime_data (quality scale: runtime-data)
+    # (#1523) The one place the coordinator is kept.
     entry.runtime_data = coordinator
-    # Also store in hass.data for backward compatibility with platform setup
-    hass.data[DOMAIN][entry.entry_id] = coordinator
     # (#814) detection evidence report — built once here, refreshed on
     # late discovery, published every cycle.
     coordinator.refresh_detection_report()
@@ -3868,8 +3867,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
             _LOGGER.debug("Entity sweep skipped: %s", exc)
     except Exception as err:
         _note_setup_failure(entry.entry_id, "Failed to setup platforms", err)
-        # Cleanup coordinator data
-        hass.data[DOMAIN].pop(entry.entry_id, None)
         from .features.load_management import forget_charger_owned
         forget_charger_owned(hass, entry.entry_id)        # (#1460)
         await _async_end_store(coordinator, "failed setup")   # (#1209)
@@ -4528,7 +4525,8 @@ async def _async_sweep_orphan_stores(hass: HomeAssistant) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     """Unload a config entry."""
-    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    # (#1523) Home Assistant drops ``runtime_data`` itself after the unload.
+    coordinator = getattr(entry, "runtime_data", None)
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         # Clear the SurplusController's registered device list so a
         # subsequent setup doesn't see the prior cycle's EV / heat-pump
@@ -4721,7 +4719,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool
             # lifetime may write after (a removal deletes the files next).
             await _async_end_store(coordinator, "unload")
 
-        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
         from .features.load_management import forget_charger_owned
         forget_charger_owned(hass, entry.entry_id)        # (#1460)
 

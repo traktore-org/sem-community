@@ -44,7 +44,6 @@ def _coordinator(hass, entry, presence):
     coordinator.hass.config.currency = "EUR"
     coordinator.setup_presence = presence
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 

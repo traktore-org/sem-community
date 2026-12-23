@@ -200,6 +200,18 @@ def _contact_values_missing(get) -> bool:
     return False
 
 
+def _running_coordinator(entry: Any) -> Any:
+    """(#1523) The coordinator of a running SEM entry, else ``None``.
+
+    It lives in ``entry.runtime_data``. An entry that is not loaded has
+    none, and one whose setup failed late may still hold the one it gave
+    up: both read as "SEM is not running".
+    """
+    if getattr(entry, "state", None) is not config_entries.ConfigEntryState.LOADED:
+        return None
+    return getattr(entry, "runtime_data", None)
+
+
 def _draft_list(flow: Any, key: str) -> list:
     """Working copy of a list-valued option — draft first, saved second (#990).
 
@@ -2053,7 +2065,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         decide whether to offer the "Rename PV strings" shortcut. Empty when
         the coordinator/reader isn't up or fewer than 2 strings were found.
         """
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        coordinator = _running_coordinator(self.config_entry)
         reader = getattr(coordinator, "_sensor_reader", None)
         return dict(getattr(reader, "_pv_strings", {}) or {})
 
@@ -3042,7 +3054,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         from (``battery_control_slugs``, captured at setup). Empty on a
         one-battery install, and when SEM is not loaded.
         """
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        coordinator = _running_coordinator(self.config_entry)
         return captured_battery_control_slugs(coordinator) or ()
 
     def _battery_draft_follows(self) -> bool:
@@ -3071,7 +3083,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if (isinstance(read, list) and idx < len(read)
                 and isinstance(read[idx], str) and read[idx]):
             return read[idx]
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        coordinator = _running_coordinator(self.config_entry)
         reader = getattr(coordinator, "_sensor_reader", None)
         ed = getattr(reader, "_energy_dashboard_config", None)
         sources = battery_units(ed)   # (#1171) two-sensor batteries too
@@ -4789,9 +4801,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         solar-sensor list, not by compass direction).
         """
         # Reach the live coordinator's discovered slot -> source map.
-        coordinator = self.hass.data.get(DOMAIN, {}).get(
-            self.config_entry.entry_id
-        )
+        coordinator = _running_coordinator(self.config_entry)
         reader = getattr(coordinator, "_sensor_reader", None)
         pv_strings = dict(getattr(reader, "_pv_strings", {}) or {})
 

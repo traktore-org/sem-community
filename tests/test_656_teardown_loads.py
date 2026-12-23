@@ -71,7 +71,7 @@ def _hass_and_entry(sc, entry_id="entry-1", disabled_by=None):
     coord._surplus_controller = sc
 
     hass = MagicMock()
-    hass.data = {DOMAIN: {entry_id: coord}}
+    hass.data = {}
     hass.config_entries = MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     hass.services = MagicMock()
@@ -80,6 +80,7 @@ def _hass_and_entry(sc, entry_id="entry-1", disabled_by=None):
     entry = MagicMock()
     entry.entry_id = entry_id
     entry.disabled_by = disabled_by
+    entry.runtime_data = coord     # (#1523) where the coordinator lives
     return hass, entry
 
 
