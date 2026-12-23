@@ -143,6 +143,14 @@ A counter that is new has no history. Its numbers start on the day you add it.
 
 **Fix:** SEM removed its own old files. Your history and old dashboard are still there. To delete them too, run **Remove leftovers** (`Developer tools › Actions`). Otherwise ignore the Repair.
 
+### A SEM sensor is switched off
+
+On a new install, these 8 sensors start switched off. No SEM screen uses them. If your install had them, you keep them as they were.
+
+Observer Mode, Energy Tip Category, EV Taper Trend, Export guard, Grid Active Power, Predicted Surplus Window, Predictor Model Accuracy, Predictor Training Status.
+
+**Fix:** Open **Settings › Devices & services › Entities** and pick the sensor. Turn on **Enabled**.
+
 <a id="a-sensor-you-use-will-be-removed"></a>
 <a id="a-feature-you-use-will-be-removed"></a>
 <a id="an-action-you-use-will-be-removed"></a>
@@ -231,14 +239,6 @@ A counter in the Energy dashboard has its history there. For one figure per day,
 | Trees Equivalent This Year | `sensor.sem_yearly_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 | Lifetime CO2 Avoided | `sensor.sem_lifetime_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 | Lifetime Trees Equivalent | `sensor.sem_lifetime_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
-
-### A SEM sensor is switched off
-
-On a new install, these 8 sensors start switched off. No SEM screen uses them. If your install had them, you keep them as they were.
-
-Observer Mode, Energy Tip Category, EV Taper Trend, Export guard, Grid Active Power, Predicted Surplus Window, Predictor Model Accuracy, Predictor Training Status.
-
-**Fix:** Open **Settings › Devices & services › Entities** and pick the sensor. Turn on **Enabled**.
 
 ## Values look wrong
 
