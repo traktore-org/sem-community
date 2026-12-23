@@ -1,0 +1,12 @@
+{
+  "_comment": [
+    "#1523 The modules that are not strictly typed yet. It only gets shorter:",
+    "when a module passes, take it off here and in pyproject.toml.",
+    "scripts/check_strict_types.py (Lint workflow) says when."
+  ],
+  "not_strict_yet": [
+    "custom_components.solar_energy_management.coordinator.repair_issues",
+    "custom_components.solar_energy_management.coordinator.sensor_reader",
+    "custom_components.solar_energy_management.ha_energy_reader"
+  ]
+}

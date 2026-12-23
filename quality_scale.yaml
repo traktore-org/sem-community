@@ -101,4 +101,4 @@ rules:
     comment: SEM makes no HTTP requests.
   strict-typing:
     status: todo
-    comment: No type checker in CI; several hundred functions lack a return type.
+    comment: 237 of 240 modules pass mypy's strict settings and the Lint workflow keeps them so. Not yet - sensor_reader, repair_issues and ha_energy_reader (12,422 lines); the list is in pyproject.toml.
