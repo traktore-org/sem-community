@@ -867,6 +867,21 @@ each cycle (a command may be held back); `withheld_commands` and
 reconciler's `last_actions` name its steps; the night record
 (`demand_outcome.py`) counts kWh asked against kWh delivered.
 
+### Two contracts to hardware, two battery families — which to use (#1530)
+
+Not merged (too wide for one change). Until they are:
+
+1. `ChargerAdapter` (`coordinator/charger_adapters/base.py`) says WHEN to call what: start, stop, park, release, how to read "is it charging".
+2. `CurrentControlDevice` (`devices/base.py`) says HOW: which service or entity, the payload, the failsafe, the one `send`.
+3. The reconciler talks to the adapter only. Nothing above the adapter calls the device's writes.
+4. A new brand quirk about ORDER or CONDITIONS goes in an adapter; one about the CALL itself goes in the device.
+5. A stop must have exactly one owner: the adapter decides, the device opens the contact. Two layers once each left it to the other.
+6. `BatteryControlAdapter` (`battery_adapters/base.py`) is the one the battery side calls: one method per decision.
+7. `BatteryChargeAdapter` (`battery_adapters/force_charge.py`) is the older one, kept inside the first as its grid-charge part.
+8. New code calls `BatteryControlAdapter`. Only it may call a `BatteryChargeAdapter`.
+9. A new way to START or STOP a grid charge goes in `force_charge.py`; a discharge limit, an export limit or selling goes in `base.py` and its brand file.
+10. Each brand has one class in each family; change both when a brand's entities change.
+
 ### Remember the old value, put it back — the map (#1530)
 
 Twelve places keep what a device showed before SEM wrote to it. They share
