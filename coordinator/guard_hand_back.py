@@ -39,7 +39,8 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, cast
+from collections.abc import Callable
 
 from .active_phase_guard import DEFAULT_RECOVERY_MARGIN_A
 
@@ -135,7 +136,7 @@ def inverse_of(sent: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def build_record(sent: Iterable[Mapping[str, Any]], *, now: float,
+def build_record(sent: Iterable[Mapping[str, Any]] | None, *, now: float,
                  reason: str, draw_w: float, phases: int, voltage: float,
                  min_current_a: float) -> Optional[Dict[str, Any]]:
     """A hand-back record from the commands the stop let through, or None
@@ -178,7 +179,7 @@ def build_record(sent: Iterable[Mapping[str, Any]], *, now: float,
     }
 
 
-def _lowered_only(restores: Iterable[Mapping[str, Any]]) -> bool:
+def _lowered_only(restores: Iterable[Mapping[str, Any]] | None) -> bool:
     """(#1420) Every restore gives back a current (no stop to undo)."""
     rs = list(restores or ())
     return bool(rs) and all(
@@ -186,7 +187,7 @@ def _lowered_only(restores: Iterable[Mapping[str, Any]]) -> bool:
         for r in rs)
 
 
-def _given_back_a(restores: Iterable[Mapping[str, Any]]) -> float:
+def _given_back_a(restores: Iterable[Mapping[str, Any]] | None) -> float:
     """(#1420) The amps restoring the currents adds back (target − left)."""
     out = 0.0
     for r in restores or ():
@@ -197,8 +198,8 @@ def _given_back_a(restores: Iterable[Mapping[str, Any]]) -> float:
     return round(max(0.0, out), 2)
 
 
-def _number_target_a(restores: Iterable[Mapping[str, Any]]) -> float:
-    vals = [_f(r.get("target")) for r in restores or ()
+def _number_target_a(restores: Iterable[Mapping[str, Any]] | None) -> float:
+    vals: list[Any] = [_f(r.get("target")) for r in restores or ()
             if r.get("domain") in _NUMBER_DOMAINS]
     vals = [v for v in vals if v is not None]
     return max(vals) if vals else 0.0
@@ -340,7 +341,7 @@ def guard_allows(snapshot: Mapping[str, Any], need_a: float, *,
     want = float(need_a) + float(margin_a) + max(0.0, float(reserve_a))
     short = {p: m for p, m in margins.items() if m < want}
     if short:
-        worst = min(short, key=short.get)
+        worst = min(short, key=cast("Callable[[str], float]", short.get))
         return False, f"{worst}: {short[worst]:.1f} A free < {want:.1f} A"
     return True, "room"
 
@@ -667,7 +668,7 @@ def _drawing_phases(coord: Any, cid: str, adapter: Any, dev: Any,
 def holds(coord: Any, cid: str) -> bool:
     """Is SEM holding this charger off after its guard stop? (#1420) A
     charger the guard only lowered still charges: not held off."""
-    rec = _stops(coord).get(cid)
+    rec: Any = _stops(coord).get(cid)
     return (bool(rec) and not float(rec.get("handed_back_at") or 0.0)
             and not rec.get("lowered"))
 
@@ -747,12 +748,13 @@ async def run_step(coord: Any, *, now: float) -> bool:
         return False
     hass = getattr(coord, "hass", None)
     states: Dict[str, Any] = {}
+    rec: Any
     for cid, rec in list(book.items()):
         if not isinstance(rec, dict):
             book.pop(cid, None)
             continue
         for res in [*(rec.get("restores") or ()), *(rec.get("done") or ())]:
-            ent = res.get("entity_id") if isinstance(res, dict) else None
+            ent: Any = res.get("entity_id") if isinstance(res, dict) else None
             try:
                 st = hass.states.get(ent) if (hass is not None and ent) else None
             except Exception:  # noqa: BLE001
@@ -779,7 +781,7 @@ async def run_step(coord: Any, *, now: float) -> bool:
             if verdict["hand_back"] == cid:
                 verdict["hand_back"] = None
     for cid, ent, kind in verdict.get("seen") or ():
-        rec: dict[str, Any] | None = book.get(cid)
+        rec = book.get(cid)
         for res in [*(rec or {}).get("restores", []), *(rec or {}).get("done", [])]:
             if res.get("entity_id") == ent:
                 res["seen_left" if kind == "left" else "seen_target"] = True

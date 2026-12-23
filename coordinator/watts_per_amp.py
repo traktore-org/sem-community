@@ -389,6 +389,9 @@ class WattsPerAmpLearner:
         alone, the rest restore. Nothing is a no-op."""
         if not isinstance(state, dict):
             return
+        p: Any
+        a: Any
+        n: Any
         for key, buf in (state.get("samples") or {}).items():
             try:
                 c, p, a = str(key).split("|")
@@ -412,7 +415,7 @@ class WattsPerAmpLearner:
         for key, reasons in (state.get("reasons") or {}).items():
             try:
                 c, p = str(key).split("|")
-                p: int | str = int(p)
+                p = int(p)
                 r = {str(k): int(v) for k, v in dict(reasons).items()}
             except (TypeError, ValueError, AttributeError):
                 continue
@@ -475,7 +478,7 @@ class WattsPerAmpLearner:
         # Once per row, not once per ``setdefault`` (the diagnostic rides the
         # per-cycle sensor-attribute path).
         for cid, per in out.items():
-            for ph, r in per.items():
+            for ph, r in cast(Any, per).items():
                 r["implied_phases"] = {
                     str(a): round(v, 2)
                     for a, v in self._implied_per_setpoint(cid, int(ph)).items()}

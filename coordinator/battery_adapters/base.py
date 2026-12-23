@@ -21,7 +21,7 @@ from __future__ import annotations
 import copy
 import logging
 from abc import ABC, abstractmethod
-from typing import Optional, Any, TYPE_CHECKING
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import entity_max_watts
@@ -179,7 +179,7 @@ class _OwnCeiling:
         if obj is None:
             return self
         raw = getattr(obj, self._raw, 0.0)
-        own = entity_max_watts(getattr(obj, "_hass", None),
+        own = entity_max_watts(cast(Any, getattr(obj, "_hass", None)),
                                getattr(obj, "_discharge_control_entity", ""),
                                percent_of_w=getattr(obj, "_percent_base_w", None))
         return raw if own is None else min(raw, own)
@@ -587,8 +587,8 @@ class BatteryControlAdapter(ABC):
         self._hass = hass
         self._config = config
         self._last_intent: "Optional[BatteryIntent]" = None
-        self._last_error: "Optional[str]" = None
-        self._last_discharge_limit_w: float = -1.0
+        self._last_error = None
+        self._last_discharge_limit_w = -1.0
         """Last applied discharge limit — used by command_limit_discharge
         to de-dup consecutive same-value writes. Mirrors today's
         100 W hysteresis (formerly BatteryProtectionMixin)
@@ -753,16 +753,16 @@ class BatteryControlAdapter(ABC):
         target_soc: float,
         charge_power_w: float,
         duration_min: int,
-    ) -> None:
+    ) -> Any:
         """Start a forced grid → battery charge."""
 
     @abstractmethod
-    async def command_stop_force_charge(self) -> None:
+    async def command_stop_force_charge(self) -> Any:
         """Cancel an active forced charge."""
 
     async def command_force_discharge(
         self, power_w: float, floor_soc: float,
-    ) -> None:
+    ) -> Any:
         """Sell to grid: set the configured forcible-discharge power
         (#523), clamped to the brand's max discharge. Brand-agnostic —
         any battery with a discharge-power number entity can use it.
@@ -874,7 +874,7 @@ class BatteryControlAdapter(ABC):
 
     #: (#1496) Set by the coordinator before a cut: saves the cut and its
     #: put-back in the store. Awaited by ``_export_cut_leaves``.
-    _export_before_send = None
+    _export_before_send: Any = None
 
     async def _export_cut_leaves(self) -> None:
         """(#1496) A brand's cut calls this after it marks the cut as its
@@ -901,6 +901,8 @@ class BatteryControlAdapter(ABC):
     #: one can read back — by the time we adopt, the inverter is already
     #: showing SEM's own cut.
     _adopted_recipe: Any = None
+    _last_error: Optional[str]
+    _last_discharge_limit_w: float
 
     def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         """(#955) A previous lifetime engaged the cut; take over its prior so
@@ -1202,6 +1204,7 @@ class BatteryControlAdapter(ABC):
             return True
         sent = getattr(self, "_direction_sent", None)
         if sent is None:
+            self._direction_sent: dict[Any, Any]
             sent = self._direction_sent = {}
         if sent.get(ent) != want:
             try:
@@ -1343,7 +1346,7 @@ class BatteryControlAdapter(ABC):
                 "[%s, %s] — check battery_max_charge/discharge_power vs the "
                 "unit's rating",
                 _requested, watts, self._force_discharge_entity,
-                attrs.get("min"), attrs.get("max"),
+                attrs.get("min"), attrs.get("max"),  # type: ignore[union-attr]  # a clamp needs the entity's range
             )
         # (#840) The device has refused enough times to settle the question.
         # Ask again only occasionally, and silently: a firmware update or a

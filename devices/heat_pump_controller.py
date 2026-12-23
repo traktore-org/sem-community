@@ -770,7 +770,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         (#1335) Through the device seam ``send()``, like every other load:
         observer mode and a yield withhold it here, whoever the caller is
         (Mode Off, teardown). Returns False when the write was withheld."""
-        call = self._contact_service(idx, entity_id, on)
+        call = self._contact_service(idx, entity_id, on)  # type: ignore[arg-type]  # written only for a contact that is wired
         if call is None:
             raise ValueError(f"SG-Ready contact {idx} is not configured to be writable")
         domain, service, payload = call

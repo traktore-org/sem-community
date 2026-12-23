@@ -200,7 +200,7 @@ def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional
                     val = float(item)
                 except (ValueError, TypeError):
                     continue
-                out.append((flat_base + flat_interval * idx, val))
+                out.append((flat_base + flat_interval * idx, val))  # type: ignore[arg-type,operator]  # flat_ok means both are known
         if out and first_key is None:
             first_key = key
     return out, first_key
@@ -568,7 +568,7 @@ class TariffProvider(ABC):
 
     # (#1310) Marks the default: ``day_ledger.rate_cheap_fn`` then reuses the
     # gate's answer per slot. An override does not carry it.
-    get_rate_level_at.same_as_price_level = True
+    get_rate_level_at.same_as_price_level = True  # type: ignore[attr-defined]  # a mark on the function, read by day_ledger
 
     def has_cheap_rate(self) -> bool:
         """(#1385) Can this tariff call any hour cheap at all?
@@ -681,7 +681,7 @@ class StaticTariffProvider(TariffProvider):
         self.currency = currency
 
     @property
-    def is_flat_import(self) -> bool:
+    def is_flat_import(self) -> bool:  # type: ignore[override]  # a property may stand for the plain attribute
         """(#1487) Day and night rate are the same number."""
         return abs(float(self.peak_rate) - float(self.off_peak_rate)) < 1e-9
 
@@ -934,7 +934,7 @@ class DynamicTariffProvider(TariffProvider):
         # changes when the source entity updates, the service fetch
         # refreshes, or the percentile window's slot rolls over — all
         # captured in the memo key.
-        self._parse_memo: Optional[List[PricePoint]] = None
+        self._parse_memo: Any = None
         self._parse_memo_key: Optional[tuple[Any, ...]] = None
         # Parse diagnostics (also read by the memo key derivation —
         # must exist before the first parse).
@@ -1526,13 +1526,13 @@ class DynamicTariffProvider(TariffProvider):
             memo_key == getattr(self, "_parse_memo_key", None)
             and getattr(self, "_parse_memo", None) is not None
         ):
-            return self._parse_memo
+            return cast("List[PricePoint]", self._parse_memo)
 
         # v1.7.2-beta.3: clear the per-cycle diag fields so the
         # diagnose surface reflects THIS read, not the prior one.
-        self._last_parsed_attribute: Optional[str] = None
-        self._last_parsed_count: int = 0
-        self._last_parsed_gap_seconds: Optional[float] = None
+        self._last_parsed_attribute = None
+        self._last_parsed_count = 0
+        self._last_parsed_gap_seconds = None
 
         prices: list[Any] = []
         # (#994) Attributes hanging off an UNREADABLE entity are the last
@@ -2121,7 +2121,7 @@ class DynamicTariffProvider(TariffProvider):
                 return 0.0
             return sorted_values[_quantile_index(len(sorted_values), q)]
 
-        breaks = {
+        breaks: dict[str, Any] = {
             "p10": _quantile(window_prices, 0.10),
             "p25": _quantile(window_prices, 0.25),
             "p75": _quantile(window_prices, 0.75),
@@ -2316,7 +2316,7 @@ class DynamicTariffProvider(TariffProvider):
         prior_gap = getattr(self, "_export_gap_seconds", None) or 3600.0
         key = self._curve_memo_key(state, fc_state, prior_gap)
         if key == getattr(self, "_export_memo_key", None):
-            return cast("List[PricePoint]", self._export_memo)
+            return self._export_memo
         pairs: List[Tuple[datetime, float]] = []
         for st in (state, fc_state):
             # (#994) attributes of an unreadable entity are its last word,
@@ -2329,7 +2329,7 @@ class DynamicTariffProvider(TariffProvider):
             if pairs:
                 break
         curve: List[PricePoint] = []
-        seen: set[str] = set()
+        seen: set[datetime] = set()
         try:
             for dt, val in sorted(pairs, key=lambda p: p[0]):
                 if dt in seen:
@@ -2347,6 +2347,7 @@ class DynamicTariffProvider(TariffProvider):
             key = self._curve_memo_key(state, fc_state, gap)
         self._export_gap_seconds = gap
         self._export_memo_key = key
+        self._export_memo: List[PricePoint]
         self._export_memo = curve
         return curve
 

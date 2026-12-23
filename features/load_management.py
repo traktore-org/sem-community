@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping, Callable
+from collections.abc import Mapping, Callable, Collection
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING, cast
 
@@ -264,7 +264,7 @@ def charger_config_targets(config: Any) -> frozenset[str]:
 
 
 def publish_charger_owned(hass: Any, entry_id: str, devices: Any,
-                          extra: tuple[()] | frozenset[str] | set[str] = ()) -> frozenset[str]:
+                          extra: Collection[Any] = ()) -> frozenset[str]:
     """(#1460) THE charger-owned set for one SEM entry, built where setup
     builds its chargers (``__init__.py``), with load management on or off:
     every target each charger device carries plus ``extra`` (what the

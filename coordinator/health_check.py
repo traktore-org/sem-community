@@ -796,7 +796,7 @@ class HealthCheck:
             movers[did] = float(
                 (latest.get("devices") or {}).get(did, 0.0) or 0.0
             ) - _term_median(
-                same, lambda r, d=did: float(
+                same, lambda r, d=did: float(  # type: ignore[misc]  # the default binds the loop's value
                     (r.get("devices") or {}).get(d, 0.0) or 0.0)
             )
         suspect, moved = max(movers.items(), key=lambda kv: abs(kv[1]))

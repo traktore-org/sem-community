@@ -23,7 +23,7 @@ import time
 from types import SimpleNamespace
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Collection
 
 if TYPE_CHECKING:
     # Names used only in annotations. Their real imports are function-local
@@ -923,7 +923,7 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     if old == new:
         return False
     try:
-        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[()], dict[str, tuple[Any, ...]]]:
+        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]]]:
             rest, price, loads = [], (), {}
             for term in sig:
                 if isinstance(term, tuple) and term and term[0] == "price":
@@ -1007,11 +1007,11 @@ def _lifetime_ev_shares(lifetime: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _price_changed(old_price: tuple[()], new_price: tuple[()]) -> bool:
+def _price_changed(old_price: Collection[Any], new_price: Collection[Any]) -> bool:
     """(#765) Shared-timestamp price change or new slots = news; a past
     slot expiring off the window = silence. Raises on old-format terms —
     the caller's except turns that into one safe restamp."""
-    def _as_map(pairs: tuple[()]) -> dict[str, Any]:
+    def _as_map(pairs: Collection[Any]) -> dict[str, Any]:
         m: dict[str, Any] = {}
         for item in pairs:
             if not (isinstance(item, tuple) and len(item) == 2):
@@ -1042,14 +1042,14 @@ def _fleet_capacity_of(coordinator: Any, power: PowerReadings | None) -> float:
     return float(getattr(coordinator, "battery_capacity_kwh", 0.0) or 0.0)
 
 
-def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeScheduler, power: PowerReadings) -> Optional[float]:
+def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeScheduler, power: PowerReadings | None) -> Optional[float]:
     """(#1388) The room the pack has now up to the scheduler's target, in
     kWh: per pack when several report (the fleet SOC is a plain average, so
     a small full pack must not hide a big empty one), else (target - SOC)
     on the fleet capacity SEM uses. None when a reading is missing."""
     try:
         target = float(dec.target_soc)
-        soc = float(power.battery_soc)
+        soc = float(power.battery_soc)  # type: ignore[union-attr]  # a None raises and is caught below
     except (AttributeError, TypeError, ValueError):
         return None
     if target <= 0:
@@ -3335,6 +3335,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         power.home_shown_w = None
         seen = getattr(self, "_shown_home_input_seen", None)
         if seen is None:
+            self._shown_home_input_seen: dict[Any, Any]
             seen = self._shown_home_input_seen = {}
         holding = False
         # (#1186) …and while a dark unit of an input is held: home is built
@@ -8461,6 +8462,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         entity_id = str(getattr(adapter, "last_unverified_entity", "") or "")
         raised = getattr(self, "_battery_write_repair_raised", None)
         if raised is None:
+            self._battery_write_repair_raised: set[Any]
             raised = self._battery_write_repair_raised = set()
         strikes = int(getattr(adapter, "write_not_taken_strikes", 0) or 0)
         if verdict is True:
@@ -8469,6 +8471,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # before a restart or an options reload was never cleared.
             done = getattr(self, "_battery_write_reconciled", None)
             if done is None:
+                self._battery_write_reconciled: set[Any]
                 done = self._battery_write_reconciled = set()
             proved = str(getattr(adapter, "last_verified_entity", "") or "")
             # (#1124, class 83) A reflected write is evidence about the
@@ -8513,6 +8516,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # files at once.
             silent_since = getattr(self, "_battery_write_silent_since", None)
             if silent_since is None:
+                self._battery_write_silent_since: dict[Any, Any]
                 silent_since = self._battery_write_silent_since = {}
             _st = self.hass.states.get(entity_id)
             _sv = str(getattr(_st, "state", "") or "").strip().lower()
@@ -8560,6 +8564,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return
         raised = getattr(self, "_phase_values_repair_raised", None)
         if raised is None:
+            self._phase_values_repair_raised: set[Any]
             raised = self._phase_values_repair_raised = set()
             self._phase_values_repair_reconciled: set[str] = set()
         key = (str(cid), str(entity))
@@ -8660,6 +8665,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # that fixing the helper caused — was never cleared.
                 done = getattr(self, "_control_repair_reconciled", None)
                 if done is None:
+                    self._control_repair_reconciled: set[Any]
                     done = self._control_repair_reconciled = set()
                 if ((cid, entity_id) in self._control_repair_raised
                         or (cid, entity_id) not in done):
@@ -8918,6 +8924,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # ends every pack's sale on it
         sales = getattr(self, "_device_sales_obj", None)
         if not isinstance(sales, dict):
+            self._device_sales_obj: dict[Any, Any]
             sales = self._device_sales_obj = {}
         ctx["device_sales"] = sales
         # (#1183) Which brand drives this battery is asked of its own
@@ -9893,6 +9900,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             verdict = learner.phase_verdict(str(cid), int(phases))
         shown = getattr(self, "_phase_repair_shown", None)
         if shown is None:
+            self._phase_repair_shown: dict[Any, Any]
             shown = self._phase_repair_shown = {}
         if not verdict:
             if shown.pop(str(cid), None) is not None or connected:
@@ -10572,6 +10580,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         gate = self._plan_gate_now(demand_id, now)
         seen = getattr(self, "_plan_coverage_seen", None)
         if seen is None:
+            self._plan_coverage_seen: dict[Any, Any]
             seen = self._plan_coverage_seen = {}
         msg = coverage_transition(seen, demand_id, gate)
         if msg:
@@ -11121,7 +11130,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .ev_availability import plan_connectivity
         return plan_connectivity(cid, charger_cfg, self.config, power)
 
-    def _plan_car_full(self, cid: str, power: PowerReadings) -> bool | None:
+    def _plan_car_full(self, cid: str, power: PowerReadings | None) -> bool | None:
         """(#756) THE plan layer's answer to "is this car full?".
 
         Tri-state, same contract as ``_plan_ev_connected``: ``True`` (skip
@@ -12195,6 +12204,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # its answer with it.
         seen = getattr(self, "_pinned_verdicts", None)
         if seen is None or batt_idx == 0:
+            self._pinned_verdicts: dict[Any, Any]
             seen = self._pinned_verdicts = {}
         seen[battery_id] = (pinned, pending)
         if batt_idx < bat_count - 1 or len(seen) < bat_count:
@@ -14392,6 +14402,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             st = self.hass.states.get(weid)
             unit = ((getattr(st, "attributes", {}) or {}).get("temperature_unit") or "°C")
             out = []
+            r: Any
             for r in rows:
                 try:
                     start = dt_util.parse_datetime(str(r.get("datetime")))
@@ -15192,7 +15203,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         """Check if required sensors are available."""
         return self._sensor_reader.sensors_ready()
 
-    def _estimate_best_surplus_window(self, forecast: Any, power: PowerReadings, energy: Any, dampened_remaining: float = None) -> str:
+    def _estimate_best_surplus_window(self, forecast: Any, power: PowerReadings, energy: Any, dampened_remaining: float | None = None) -> str:
         """Estimate the best time window for running large appliances.
 
         Uses peak_time_today from forecast (if available) to suggest a window

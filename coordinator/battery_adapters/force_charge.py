@@ -95,7 +95,7 @@ def _said(exc: BaseException) -> str:
     return str(exc) or type(exc).__name__
 
 
-def _say_nothing_to_stop(adapter: HuaweiChargeAdapter | GoodWeChargeAdapter | GenericChargeAdapter, why: str) -> ChargeStatus:
+def _say_nothing_to_stop(adapter: Any, why: str) -> ChargeStatus:
     """:func:`_nothing_to_stop`, said once per adapter.
 
     ``ChargeStatus.message`` is only ever surfaced on the FAILED branch, so
@@ -1249,7 +1249,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         left it out for 24 h. Now it is the select's rule (``_cloud_no``):
         no give-up, no 24 h refusal; every pack on the entity waits 60 s,
         doubling to 15 min, then the write goes out again."""
-        wait = self._start_wait(entity)
+        wait: Any = self._start_wait(entity)
         wait.late_by = None
         wait.failed(time.monotonic())
         wait.why = f"start failed: {why} — SEM tries again"
@@ -1330,7 +1330,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         select cannot be read or does not list the option; a select that
         already shows it is not written again. A select that keeps its old
         option gets ONE retry, then no more writes in this attempt."""
-        entity, option = select_setup(self.config)
+        entity, option = cast("tuple[Any, ...]", select_setup(self.config))
         for part in self._start_parts():
             if part and write_out(self.hass, part):
                 # (#1362) a write of SEM's to this select has had no answer
@@ -1468,7 +1468,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         record, target or permit of its own (review 2: a permit put back
         here stayed off under the charge that landed). The stop and the
         unload look at all of it (``owes_stop``)."""
-        wait = self._start_wait(entity)
+        wait: Any = self._start_wait(entity)
         wait.late_by = wait.taken_at = None
         wait.failed(time.monotonic())
         wait.why = f"start failed: {why} — SEM tries again"
@@ -1631,7 +1631,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             await self._release_target()
             await self._put_permit_back()              # (#1377) best effort
             await self._note_failed_start()
-            wait = self._start_wait(entity)
+            wait: Any = self._start_wait(entity)
             wait.late_by = None
             wait.failed(time.monotonic())
             wait.why = f"start failed: {_said(exc)} — SEM tries again"
@@ -1775,7 +1775,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             await self.charge_record.stopped(entity)
             # (#1516) now that the writes wait for their answer, a cloud's
             # "no" lands here: the next try waits, as a start's does
-            wait = self._start_wait(entity)
+            wait: Any = self._start_wait(entity)
             wait.late_by = None
             wait.failed(time.monotonic())
             wait.why = f"start failed: {_said(exc)} — SEM tries again"
@@ -1810,7 +1810,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         if write_out(self.hass, permit):
             return None                     # (#1516) its answer first
         state = self._permit_state(permit)
-        wait = self.charge_record.start_waits.get(permit)
+        wait: Any = self.charge_record.start_waits.get(permit)
         wait = wait if isinstance(wait, PutBackWait) else None
         if self._permit_late:
             # (#1516) this pack's "on" had no answer in time; it has now
@@ -1897,7 +1897,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         only while it still shows the charge option: a choice made by hand
         since is the user's and is never written over. A select that other
         packs still charge through goes back with the last of them."""
-        entity, option = select_setup(self.config)
+        entity, option = cast("tuple[Any, ...]", select_setup(self.config))
         for part in self._start_parts():
             if part and write_out(self.hass, part):
                 # (#1362) SEM's start write has had no answer yet and may
@@ -2210,7 +2210,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         if (not permit or self._touched_this_lifetime()
                 or await self.charge_record.prior_of(permit) is None):
             return True
-        entity, option = select_setup(self.config)
+        entity, option = cast("tuple[Any, ...]", select_setup(self.config))
         state, _ = read_select(self.hass, entity)
         if state is None or observer:
             return False

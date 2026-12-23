@@ -24,6 +24,7 @@ import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, cast
+from collections.abc import Collection
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -251,7 +252,7 @@ def _freeze_known_control_modes(
     return frozen
 
 
-def _control_record_ids(data: Dict[str, Any], shed_ids: tuple[()] | list[str] = (), *,
+def _control_record_ids(data: Dict[str, Any], shed_ids: Collection[Any] = (), *,
                         is_security: Callable[[Any], bool] = lambda control: False) -> List[str]:
     """(#1443) The devices this install has actually CONTROLLED before — the
     only ones the #805 upgrade pin may keep at ``peak_only``.
@@ -450,7 +451,7 @@ class UnifiedDeviceRegistry:
             if data:
                 self._manual_mappings = data.get("mappings", {})
                 self._priority_overrides = data.get("priority_overrides", {})
-                self._control_mode_overrides: Dict[str, str] = data.get("control_modes", {})
+                self._control_mode_overrides = data.get("control_modes", {})
                 self._user_control_modes = set(data.get("control_modes_user", []) or [])
                 self._dependency_overrides = data.get("dependencies", {})
                 # (#650) tolerate legacy/hand-edited stores: coerce to bool
@@ -601,7 +602,7 @@ class UnifiedDeviceRegistry:
         Never raises — no readable ledger means no records."""
         try:
             from .shed_ledger import LEDGER_KEY
-            found = await Store(self.hass, 1, f"{DOMAIN}_{LEDGER_KEY}").async_load()
+            found = await cast("Store[dict[str, Any]]", Store(self.hass, 1, f"{DOMAIN}_{LEDGER_KEY}")).async_load()
             records = found.get("records") if isinstance(found, dict) else None
             return [str(k) for k in records] if isinstance(records, dict) else []
         except Exception:  # noqa: BLE001
@@ -732,7 +733,7 @@ class UnifiedDeviceRegistry:
         goals = getattr(self, "_device_goals", None) or {}
         return load_phase((goals.get(device_id) or {}).get("phase"))
 
-    def _apply_goals(self, device: ControllableDevice | PowerSetpointDevice | BandedCurrentLoad) -> None:
+    def _apply_goals(self, device: Any) -> None:
         """Apply the persisted goal config onto a live device object.
 
         Only the surviving grounded-core keys are read; any extra keys from
@@ -892,7 +893,7 @@ class UnifiedDeviceRegistry:
             if is_security_entity(self.hass, spec.get("entity_id"), chosen=True):
                 self._note_security_exclusion(device_id, spec.get("name") or device_id)
                 continue
-            device = surplus_device_from_spec(self.hass, device_id, spec)
+            device: Any = surplus_device_from_spec(self.hass, device_id, spec)
             # (#890) the spec is the SEED; a persisted drag outranks it.
             device.priority = self._service_device_priority(device_id, spec)
             try:
@@ -1324,7 +1325,7 @@ class UnifiedDeviceRegistry:
                 )
                 continue
 
-            control = device.control
+            control: Any = device.control
             control_type = control.get("type", "switch") if control else "switch"
 
             # (#559) id collision: the discovery row's id is service-registered
@@ -1417,7 +1418,7 @@ class UnifiedDeviceRegistry:
                 continue
             clear_load_current_control_wrong_unit(self.hass, device.device_id)
 
-    def _register_current_control(self, device: UnifiedDevice, control: dict[str, Any] | None) -> None:
+    def _register_current_control(self, device: UnifiedDevice, control: Any) -> None:
         """Register a current-controlled load — unless its entity is watts.
 
         (#882) ``CurrentControlDevice`` is the EV-charger class: amperes,
@@ -1470,7 +1471,7 @@ class UnifiedDeviceRegistry:
             # "declares a unit that is not power" — and an entity that says
             # AMPERES is a charger whatever its range. Reading the attribute
             # is the only way to tell those apart.
-            _st = self.hass.states.get(entity)
+            _st: Any = self.hass.states.get(entity)
             _attrs: Any = getattr(_st, "attributes", None)
             _readable = isinstance(_attrs, dict) and _st.state not in (
                 "unavailable", "unknown", None, "")
@@ -2503,7 +2504,7 @@ class UnifiedDeviceRegistry:
                     entities.add(ent)
         return entities
 
-    def _same_registry_device_as_charger(self, entity_id: str) -> bool:
+    def _same_registry_device_as_charger(self, entity_id: str | None) -> bool:
         """(#700) Does ``entity_id`` live on the same HA registry device as a
         configured charger's power entity? The identity test behind the ED
         duplicate-row suppression — an ED row pointing at the charger's own
@@ -2742,7 +2743,7 @@ class UnifiedDeviceRegistry:
     def _goal_payload(self, device_id: str) -> Dict[str, Any]:
         """Goal config + live progress for the card payload (#559)."""
         goals = self._device_goals.get(device_id, {})
-        live = self._surplus_controller.get_device(device_id)
+        live: Any = self._surplus_controller.get_device(device_id)
         runtime_min = 0.0
         targets_met = False
         if live is not None:
@@ -2833,7 +2834,7 @@ class UnifiedDeviceRegistry:
     _THERMO_RESCAN_S = 300
 
     def _thermometer_proposal_payload(self, device_id: str, goals: Dict[str, Any],
-                                      live: ControllableDevice | None) -> Dict[str, Any]:
+                                      live: Any) -> Dict[str, Any]:
         """(#1353) ``{"thermometer_proposal": {entity_id, name, why}}`` for a
         heater that has no thermometer yet, else ``{}``. The card shows it
         and the user confirms; nothing is bound here."""
@@ -2879,7 +2880,7 @@ class UnifiedDeviceRegistry:
         return {"intent": rec} if isinstance(rec, dict) and rec else {}
 
     @staticmethod
-    def _comfort_payload(live: ControllableDevice | None) -> Dict[str, Any]:
+    def _comfort_payload(live: Any) -> Dict[str, Any]:
         """(#705) The live band verdict, published beside the goals.
 
         The card must never re-derive the band from the goals — a frontend
@@ -2952,7 +2953,7 @@ class UnifiedDeviceRegistry:
         return {"goal_shadow": {"diffs": dict(diffs), "errors": errors}}
 
     @staticmethod
-    def _band_lines(live: ControllableDevice) -> Dict[str, Any]:
+    def _band_lines(live: Any) -> Dict[str, Any]:
         """(#1321) The band's lines in °C, as the engine holds them: Keep at,
         the line a planned run starts under, how far the sun may go and the
         too-cold limit. From the device, never re-derived by the card. Empty
@@ -3417,7 +3418,7 @@ class UnifiedDeviceRegistry:
             if isinstance(store, (list, tuple)):
                 parents.extend(str(d) for d in store)
         seen: set[str] = set()
-        return [p for p in parents if not (p in seen or seen.add(p))]
+        return [p for p in parents if not (p in seen or seen.add(p))]  # type: ignore[func-returns-value]  # add answers None, so a new parent stays
 
     def _dependency_would_cycle(self, device_id: str, new_parent: str) -> bool:
         """Would making ``device_id`` require ``new_parent`` close a cycle?

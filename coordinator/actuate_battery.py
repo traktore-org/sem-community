@@ -627,7 +627,7 @@ async def _dispatch_battery(
     # hold, the limit's damping, the capped charge's dwell — on its own
     # would-history, and withholds only the write. Its row is the command
     # live would send. A live cycle drops the would-history.
-    h: BatteryControlAdapter | _WouldView = adapter
+    h: Any = adapter
     if observer:
         h = _would_view(adapter)
         _set(adapter, "_limit_rise", None)   # (#1173) live's wait is for real cycles
@@ -925,7 +925,7 @@ async def _dispatch_battery(
         )
         return
 
-    _LOGGER.error(
+    _LOGGER.error(  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
         "actuate_battery(%s): unknown intent %r",
         decision.battery_id, decision.intent,
     )

@@ -333,7 +333,7 @@ class NotificationManager:
         if service is None:
             # Once per charger at INFO: a display that goes quiet says why.
             if charger_id not in self._display_unowned_logged:
-                self._display_unowned_logged.add(charger_id)
+                self._display_unowned_logged.add(charger_id)  # type: ignore[arg-type]  # a set of names, None among them
                 _LOGGER.info(
                     "Charger %s has no display of its own among %s; its "
                     "notices are not shown on a display (#1404)",
@@ -537,7 +537,7 @@ class NotificationManager:
             remaining_needed = max(0, daily_ev_target - daily_ev_energy)
 
         from ..utils.translate import get_text
-        _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
+        _t: Callable[..., str] = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         if state == ChargingState.SOLAR_CHARGING_ACTIVE:
             messages["charger"] = _t("notif_charger_solar",

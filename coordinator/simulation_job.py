@@ -34,7 +34,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import date as _date, timedelta, tzinfo, datetime
+from datetime import date as _date, timedelta, tzinfo
 from typing import Any, Callable, Dict, Iterable, List, Optional, TYPE_CHECKING
 
 from ..analytics.simulation.battery_sim import (
@@ -451,7 +451,7 @@ class SimulationJob:
     async def _walk(self, run_id: str, dates: List[str],
                     tags: Dict[str, List[str]], params: SimParams) -> None:
         from homeassistant.util import dt as dt_util
-        run = self._run
+        run: Any = self._run
         progress = self.progress
         cfg = self.install_config
         tz = dt_util.get_default_time_zone()
@@ -478,8 +478,8 @@ class SimulationJob:
                     # day, caught right here; its own text says what failed.
                     reason = f"could not simulate: {err}"
                 if reason:
-                    run["skipped"].append({"date": d, "reason": reason})  # type: ignore[index]  # a None raises and is caught below
-                    progress["skipped"] = len(run["skipped"])  # type: ignore[index]  # a None raises and is caught below
+                    run["skipped"].append({"date": d, "reason": reason})
+                    progress["skipped"] = len(run["skipped"])
                 progress["done"] += 1
                 await asyncio.sleep(0)
         except asyncio.CancelledError:
@@ -539,7 +539,7 @@ class SimulationJob:
         except Exception:  # noqa: BLE001 — no registry, no read
             return None
 
-    async def _one_day(self, run: dict[str, Any] | None, d: str, tags: List[str], params: SimParams,
+    async def _one_day(self, run: Any, d: str, tags: List[str], params: SimParams,
                        cfg: dict[str, Any], ids: Dict[str, str], tz: tzinfo) -> Optional[str]:
         """Simulate one day into ``run``; a reason when it was skipped."""
         from homeassistant.util import dt as dt_util

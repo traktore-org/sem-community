@@ -53,6 +53,10 @@ class PutBackWait:
         self._at: Optional[float] = None
         #: (#1362) what the last "no" said, for the cycles that wait
         self.why = ""
+        # set by the adapter that starts the wait, not here
+        self.late_by: Any
+        self.taken_at: Any
+        self.owner: Any
 
     def due(self, now: float) -> bool:
         return self._at is None or now >= self._at

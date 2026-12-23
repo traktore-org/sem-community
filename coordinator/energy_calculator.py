@@ -12,7 +12,7 @@ from collections import deque
 from types import SimpleNamespace
 from datetime import datetime, date, timedelta
 from typing import Dict, Any, List, Optional, Set, Tuple, TYPE_CHECKING, cast
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -4105,7 +4105,7 @@ class EnergyCalculator:
             return None
         shown: Dict[str, float] = {}
         for entity_id, start in base.items():
-            now = last.get(entity_id, start)
+            now: Any = last.get(entity_id, start)
             value = readings.get(entity_id)
             if value is not None and value >= now:
                 # Its move since the closing day's last cycle, less what no
@@ -5648,7 +5648,7 @@ class EnergyCalculator:
             "lifetime_kwh": self._get_lifetime(category),
         }
 
-    def set_device_tariff_cycle(self, entries: Any, known: tuple[()] = ()) -> None:
+    def set_device_tariff_cycle(self, entries: Any, known: Collection[Any] = ()) -> None:
         """(#812) The own-tariff devices of THIS cycle (``DeviceCycle``),
         staged by the coordinator before ``calculate_energy`` books it.
         (#1293) ``known``: the ids of every device registered this cycle,
@@ -7047,7 +7047,7 @@ class EnergyCalculator:
             "energy_kwh": round(daily_solar + daily_grid_import, 4),
         })
 
-    def _check_rollover(self, today: date, month_key: str, year_key: str = None) -> None:
+    def _check_rollover(self, today: date, month_key: str, year_key: str | None = None) -> None:
         """Check for day/month rollover and cleanup old accumulators.
 
         EV keys (``ev_*``) are excluded — they use the sunrise/deadline-based

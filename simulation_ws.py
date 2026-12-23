@@ -356,7 +356,7 @@ def run_xlsx(run: dict[str, Any]) -> bytes:
     calib = res.get("calibration") or {}
     ev = res.get("ev") or {}
     period = res.get("period") or {}
-    notes = [["What", "Value"],
+    notes: list[list[Any]] = [["What", "Value"],
              ["Period", f"{period.get('from', '')} – {period.get('to', '')}".strip(" –")],
              ["How the days run",
               "One chain: the battery carries its charge from day to day. A gap "

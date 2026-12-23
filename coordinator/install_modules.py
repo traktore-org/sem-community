@@ -328,14 +328,14 @@ _P = frozenset({Module.PV_SIZE})
 _I = frozenset({Module.INVESTMENT})
 
 
-def _rows(platform: str, modules: frozenset[str], keys: tuple[str, ...]) -> dict[str, Any]:
+def _rows(platform: str, modules: frozenset[Module], keys: tuple[str, ...]) -> dict[tuple[str, str], frozenset[Module]]:
     return {(platform, key): modules for key in keys}
 
 
-def _table(*groups: Mapping[tuple[str, str], frozenset[str]]) -> dict[str, Any]:
+def _table(*groups: Mapping[tuple[str, str], frozenset[Module]]) -> dict[tuple[str, str], frozenset[Module]]:
     """Merge row groups; a (platform, key) defined twice is a bug, not an
     override."""
-    table: dict[str, Any] = {}
+    table: dict[tuple[str, str], frozenset[Module]] = {}
     for group in groups:
         for row, modules in group.items():
             if row in table:

@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
 from ..utils.log_gate import log_on_change
 
@@ -67,6 +67,13 @@ class SetpointMemoMixin:
     _sp_memo: Optional[Dict[str, Any]] = None
     _sp_pending: Optional[float] = None
     _sp_seeded: bool = False
+
+    if TYPE_CHECKING:  # what ``ControllableDevice`` brings
+        device_id: str
+        name: str
+
+        async def send(self, domain: str, service: str, data: dict[str, Any],
+                       *, target: Any = ..., why: str = ...) -> Any: ...
 
     # ── reading ─────────────────────────────────────────────────────────
 

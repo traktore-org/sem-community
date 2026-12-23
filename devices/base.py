@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Collection
 
 from ..consts.devices import DEFAULT_LOAD_PHASE, names_a_reboot
 from ..utils.log_gate import log_on_change
@@ -134,7 +134,7 @@ from homeassistant.core import HomeAssistant, callback
 _LOGGER = logging.getLogger(__name__)
 
 
-def resolve_max_current(cfg_get: Callable[..., Any] | None) -> float:
+def resolve_max_current(cfg_get: Callable[..., Any]) -> float:
     """The one place a charger's configured ceiling is resolved (#746).
 
     Three call sites build a :class:`CurrentControlDevice`'s ``max_current``:
@@ -493,7 +493,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # Appliance dependencies (#122): device only activates when dependencies are met
         self.depends_on: List[str] = []  # device_ids that must be active
         self.dependency_mode: str = "must_active"  # must_active | must_inactive
-        self._controller = None  # set by SurplusController after registration
+        self._controller: Any = None  # set by SurplusController after registration
 
         # (arc) Ownership + observed-state reconciliation. `_sem_owned` is True
         # while SEM is the reason the load is on (it called activate()). The
@@ -735,7 +735,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     def _accrue_from_counter(self, elapsed_s: float) -> None:
         """The counter delta. Unit-normalized (#641/#708: a Wh counter read raw
         books 1000x)."""
-        kwh = energy_state_to_kwh(self.hass.states.get(self.energy_entity_id))
+        kwh = energy_state_to_kwh(self.hass.states.get(cast(str, self.energy_entity_id)))
         if kwh is None:
             # #755 contract 1 — a sensor that can't be read is not a device
             # drawing zero watts. Record the blindness; book nothing. The
@@ -867,7 +867,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
 
     def _accrue_from_power(self, elapsed_s: float) -> None:
         """Trapezoid the power sensor over the cycle."""
-        watts = power_state_to_watts(self.hass.states.get(self.power_entity_id))
+        watts = power_state_to_watts(self.hass.states.get(cast(str, self.power_entity_id)))
         if watts is None:
             self._daily_energy_blind_s += elapsed_s
             self._energy_last_power_w = None  # don't bridge across the gap
@@ -1598,7 +1598,13 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         return d
 
 
-class ComfortBandMixin:
+if TYPE_CHECKING:   # every class that mixes it in is a ControllableDevice
+    _TypedDevice = ControllableDevice
+else:
+    _TypedDevice = object
+
+
+class ComfortBandMixin(_TypedDevice):
     """(#705) The thermal comfort band, shared by every device class that
     can hold a room at a temperature — ClimateDevice (Phase 1) and
     SwitchDevice heaters (Phase 2).
@@ -1645,7 +1651,7 @@ class ComfortBandMixin:
     def _comfort_fallback_reading(self) -> Optional[float]:
         return None
 
-    def _comfort_anchor_c(self) -> None:
+    def _comfort_anchor_c(self) -> float | None:
         """The LIVE anchor the band rides, in °C — or None.
 
         (#705, Azlinon's review) A thermostat has its own schedule:
@@ -1878,7 +1884,7 @@ class ComfortBandMixin:
         self._drift_seen_hour = hour
         rows = list(getattr(self, "_drift_rows", None) or [])
         last = rows[-1][0] if rows else hour - ds.KEEP_HOURS
-        by_hour: dict[str, Any] = {}
+        by_hour: dict[int, Any] = {}
         for key, buf in (("on", getattr(self, "_comfort_on_samples", None)),
                          ("off", getattr(self, "_comfort_off_samples", None))):
             for ts, temp in (buf or ()):
@@ -2129,7 +2135,7 @@ class ComfortBandMixin:
                 banking_energy_kwh, on, temp, keep_c, direction, rated, kwh)
         return ask
 
-    def _preheat_extra_kwh(self, banking_energy_kwh: Callable[..., Any] | None, on: DriftEstimate | None, temp: float, keep_c: float,
+    def _preheat_extra_kwh(self, banking_energy_kwh: Callable[..., Any], on: DriftEstimate, temp: float, keep_c: float,
                            direction: str, rated: float, total_kwh: float) -> float:
         """(#1081) The kWh of a pre-heat ask above Keep at: the whole ask less
         what Keep at alone would take (nothing, once at or past Keep at)."""
@@ -2364,7 +2370,7 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
         tank's SETPOINT — overrides this predicate, never the adoption
         below: the belief, the clocks and the gated claim stay in one body.
         """
-        state = self.hass.states.get(self.entity_id)
+        state = self.hass.states.get(cast(str, self.entity_id))
         if not state or state.state in ("unavailable", "unknown", None):
             return None
         return state.state == "on"
@@ -2726,7 +2732,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
                             else "target_temp_low")
         return self._attribute_temp_c(raw)
 
-    @property
+    @property  # type: ignore[override]  # a property may stand for the plain attribute
     def own_temperature_entity_id(self) -> str | None:
         return self.entity_id or None
 
@@ -3534,7 +3540,7 @@ class CurrentControlDevice(ControllableDevice):
         if amps is None or len(self.phase_fields) != 3:
             return None
         domain, service = str(self.phase_service).split(".", 1)
-        data = dict(zip(self.phase_fields, amps, strict=True))
+        data: dict[str, Any] = dict(zip(self.phase_fields, amps, strict=True))
         if self.service_device_id:
             data["device_id"] = self.service_device_id
         return domain, service, data
@@ -3648,7 +3654,7 @@ class CurrentControlDevice(ControllableDevice):
             self.PHASE_LEGS_FOUND_S if found else self.PHASE_LEGS_MISSING_S)
         return found
 
-    def phase_leg_currents(self, others: tuple[()] = ()) -> Optional[List[float]]:
+    def phase_leg_currents(self, others: Collection[Any] = ()) -> Optional[List[float]]:
         """(#1407) The current the charger measures on each phase, in A —
         whoever runs the charge, SEM or another system. None when the box
         has no such sensors or one of them gives no number: a missing phase
@@ -3836,7 +3842,7 @@ class CurrentControlDevice(ControllableDevice):
                 # Amps exposed as a select: options are amp strings.
                 target = self.current_entity_id or self.charger_service_entity_id
                 await self.send("select", "select_option",
-                                {"entity_id": target, "option": self._select_amp_option(target, current)})
+                                {"entity_id": target, "option": self._select_amp_option(cast(str, target), current)})
             elif self._phase_command(current) is not None:
                 # (#1015) one current per phase: the phase choice and the
                 # amps are ONE write. Never for a stop — see _phase_command.
@@ -4807,7 +4813,7 @@ class CurrentControlDevice(ControllableDevice):
                 if self.service_device_id:
                     data["device_id"] = self.service_device_id
                 await _bounded(self.send(domain, service, data))
-                did.append(self.start_service)
+                did.append(cast(str, self.start_service))
             elif mechanism == SESSION_START_CHARGE_MODE:
                 await _bounded(self.send("select", "select_option", {
                     "entity_id": self.charge_mode_entity,
@@ -4877,7 +4883,7 @@ class CurrentControlDevice(ControllableDevice):
                     data["device_id"] = self.service_device_id
                 await self.send(domain, service, data)
                 stop_method = f"stop_service={self.stop_service}"
-            elif self.stop_select() is not None:
+            elif cast("tuple[Any, ...]", self.stop_select()) is not None:
                 _select, _option = self.stop_select()
                 await self.send("select", "select_option", {"entity_id": _select, "option": _option})
                 stop_method = f"charge_mode={_option}"

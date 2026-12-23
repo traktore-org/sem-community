@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any
 
 _HA_DOMAINS = frozenset({
     "sensor", "binary_sensor", "switch", "number", "select", "button",
@@ -84,14 +84,14 @@ def _private_host(match: re.Match[str]) -> str:
     text = match.group(0)
     # ``sensor.local`` is an entity id, not a machine name
     if text.split(".", 1)[0].lower() in _HA_DOMAINS:
-        return cast(str, text)
+        return text
     return "<host>"
 
 
 def _url_host(match: re.Match[str]) -> str:
     scheme, host = match.group(1), match.group(2)
     if host.startswith("<") or "." in host or host.lower() == "localhost":
-        return cast(str, match.group(0))
+        return match.group(0)
     return f"{scheme}<host>"
 
 

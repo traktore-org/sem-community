@@ -54,6 +54,7 @@ import json
 import logging
 from collections import Counter
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TYPE_CHECKING, cast
+from collections.abc import Collection, Mapping
 
 from .hardware_detection import (
     CHARGER_ENTITY_KEYS,
@@ -84,7 +85,7 @@ ROLE_KEYS = frozenset(CHARGER_ENTITY_KEYS | {
 DeviceOf = Callable[[str], Optional[str]]
 #: (#1144) a charger dict → the keys SEM must never drive, or (#1143) read
 #: as the charge
-Refuse = Callable[[Dict[str, Any]], Iterable[str]]
+Refuse = Callable[[Dict[str, Any]], Collection[str]]
 #: (#1144) the roles a charger's current is written through
 CURRENT_CONTROL_ROLES = frozenset({
     "ev_current_control_entity", "ev_charger_service",
@@ -121,7 +122,7 @@ def roles_of(card: dict[str, Any]) -> Dict[str, Any]:
 
 def device_of_card(card: dict[str, Any], device_of: DeviceOf) -> Optional[str]:
     """The device most of a card's role entities sit on; None if none do."""
-    votes = Counter()
+    votes: Counter[Any] = Counter()
     for key in CHARGER_ENTITY_KEYS:
         eid = card.get(key)
         if eid:
@@ -191,8 +192,8 @@ def _copy_of(small: dict[str, Any], big: dict[str, Any]) -> bool:
     return all(br.get(k) == v for k, v in sr.items())
 
 
-def refs_from_cards(cards: Iterable[dict[str, Any]], device_of: DeviceOf,
-                    live_by_device: Dict[str, Dict[str, Any]],
+def refs_from_cards(cards: Iterable[dict[str, Any]] | None, device_of: DeviceOf,
+                    live_by_device: Mapping[Any, Dict[str, Any]],
                     log: Callable[[str], None] = _LOGGER.info) -> List[dict[str, Any]]:
     """Stored cards → refs, one per device (the migration).
 
@@ -252,7 +253,7 @@ def refs_from_cards(cards: Iterable[dict[str, Any]], device_of: DeviceOf,
 
 def apply_legacy_edit(refs: List[dict[str, Any]], legacy: List[dict[str, Any]],
                       device_of: DeviceOf,
-                      live_by_device: Dict[str, Dict[str, Any]],
+                      live_by_device: Mapping[Any, Dict[str, Any]],
                       log: Callable[[str], None] = _LOGGER.info) -> List[dict[str, Any]]:
     """Fold a change a writer made to the legacy list into the refs.
 
@@ -269,7 +270,7 @@ def apply_legacy_edit(refs: List[dict[str, Any]], legacy: List[dict[str, Any]],
         ref = by_id.get(card["id"])
         if ref is None:
             new_cards.append((len(out), card))
-            out.append(None)  # placeholder, keeps the order
+            out.append(None)  # placeholder, keeps the order  # type: ignore[arg-type]  # filled below, before anybody reads it
             continue
         dev = ref.get("device_id")
         live = live_by_device.get(dev) if dev else None
@@ -350,7 +351,7 @@ def _connector(ref: dict[str, Any]) -> bool:
 
 def follow_device(refs: List[dict[str, Any]], device_of: DeviceOf,
                   live_by_device: Dict[str, Dict[str, Any]],
-                  sure: Iterable[str],
+                  sure: Iterable[str] | None,
                   log: Callable[[str], None] = _LOGGER.info) -> List[dict[str, Any]]:
     """(#1214) A ref names the device its card's entities sit on.
 
@@ -424,7 +425,7 @@ def refresh_found(refs: List[dict[str, Any]],
 
 
 def forget_stale(refs: List[dict[str, Any]], live_by_device: Dict[str, Dict[str, Any]],
-                 sure: Iterable[str],
+                 sure: Iterable[str] | None,
                  log: Callable[[str], None] = _LOGGER.info) -> List[dict[str, Any]]:
     """(#1147) Forget a role the crawler stopped giving — only when it saw
     the whole device.
@@ -466,7 +467,7 @@ def forget_stale(refs: List[dict[str, Any]], live_by_device: Dict[str, Dict[str,
 
 def check_saved_plugs(refs: List[dict[str, Any]], ran: Dict[str, dict[str, Any]],
                       live_by_device: Dict[str, Dict[str, Any]], *,
-                      sure: Iterable[str], own: Iterable[str], fresh: Iterable[str],
+                      sure: Iterable[str] | None, own: Iterable[str] | None, fresh: Iterable[str] | None,
                       refuse: Optional[Refuse] = None,
                       log: Callable[[str], None] = _LOGGER.info,
                       ) -> Tuple[List[dict[str, Any]], Dict[str, dict[str, Any]]]:
@@ -908,7 +909,7 @@ def live_charger_roles(hass: HomeAssistant) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def sure_devices(hass: HomeAssistant, devices: Iterable[str]) -> set[str]:
+def sure_devices(hass: HomeAssistant, devices: Iterable[str] | None) -> set[str]:
     """(#1147) The devices whose crawler answer is whole.
 
     Home Assistant has finished starting (``CoreState.running``: before
@@ -1002,7 +1003,7 @@ def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[di
     stored = options.get(REFS_KEY)
     # (#1214) a device a saved charger's entities sit on may give the
     # crawler no answer (a user's own integration); it can be seen whole too
-    named: set[str] = set()
+    named: set[Any] = set()
     for c in [*(stored or ()), *(options.get(LEGACY_KEY) or ())]:
         if not isinstance(c, dict):
             continue
@@ -1040,8 +1041,8 @@ def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[di
     if out is None:
         return None
 
-    _sync_repairs(hass, refs, problems(
-        refs, resolved,
+    _sync_repairs(hass, refs, problems(  # type: ignore[arg-type]  # known whenever out is
+        refs, resolved,  # type: ignore[arg-type]  # known whenever out is
         device_exists=lambda d: dreg.async_get(d) is not None,
         entity_exists=lambda e: _entity_usable(ereg, hass, e)))
     return resolved

@@ -432,9 +432,9 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return ("discharge rate is set by the inverter in Selling First — "
                 "SEM selects the mode, the inverter chooses the power")
 
-    async def command_force_discharge(self, watts: float,
+    async def command_force_discharge(self, watts: float,  # type: ignore[override]  # the caller passes both by position
                                       floor_soc: float | None = None) -> bool:
-        """(#827) The brand's FIRST discharge surface: flip the export  # type: ignore[x]  # x
+        """(#827) The brand's FIRST discharge surface: flip the export
         policy to Selling First. ``watts`` is advisory here — see
         discharge_rate_caveat — and the prior mode is captured for the
         stop's restore."""

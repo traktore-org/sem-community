@@ -858,7 +858,7 @@ def _find(entries: List[Dict[str, Any]], target: Dict[str, Any]) -> List[int]:
 
 
 def build_update(
-    prefs: Optional[Dict[str, Any]], gaps: Iterable[Gap],
+    prefs: Any, gaps: Iterable[Gap],
     made: Dict[Tuple[str, str], str],
 ) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, Tuple[str, int]]]:
     """The new Energy settings: the old ones plus ``gaps``. Pure.

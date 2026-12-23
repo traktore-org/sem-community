@@ -577,8 +577,8 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
         # stand for the whole night.
         current_price=max(0.0, current),
     )
-    decision = cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
-                           sched_cfg, one_way(params.roundtrip))
+    decision = cast(SchedulerDecision, cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
+                           sched_cfg, one_way(params.roundtrip)))
     end = night_end(day, cfg) if end_hour is None else int(end_hour)
     peak_w = float(params.peak_limit_kw or 0.0) * 1000.0
     slots = [LedgerSlot(start=h.start, end=h.start + timedelta(hours=1),
@@ -671,7 +671,7 @@ def car_floor_kwh(view: BatteryView, cfg: Mapping[str, Any],
 
 
 def _dispatch(decision: BatteryDecision, hour: SimHour, soc: float,
-              params: SimParams) -> tuple[_Flow, None]:
+              params: SimParams) -> tuple[_Flow, Optional[str]]:
     """Let the hour's energy follow the decision.
 
     Returns ``(flow, note)``; ``note`` names an hour the model could not

@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from .devices.hot_water_controller import HotWaterController
     from .devices.heat_pump_controller import HeatPumpController
     from homeassistant.helpers.entity_registry import EntityRegistry
-    from .features.device_registry import UnifiedDeviceRegistry
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1280,7 +1280,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
             full = {**new_data, **new_options}
             chargers = new_options.get("ev_chargers", new_data.get("ev_chargers"))
             if isinstance(chargers, list):
-                seeded: int | list[dict[str, Any] | Any] = []
+                seeded: Any = []
                 for c in chargers:
                     c = dict(c) if isinstance(c, dict) else c
                     if isinstance(c, dict):
@@ -1434,7 +1434,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
             new_options = {**accumulated_options}
             chargers = new_options.get("ev_chargers", new_data.get("ev_chargers"))
             if isinstance(chargers, list):
-                cleaned: int | list[dict[str, Any] | Any] = []
+                cleaned: Any = []
                 for c in chargers:
                     c = dict(c) if isinstance(c, dict) else c
                     if isinstance(c, dict) and "ev_charging_mode" in c:
@@ -2988,7 +2988,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     # entry from a previous version.
     try:
         from homeassistant.helpers import entity_registry as er
-        registry: EntityRegistry | UnifiedDeviceRegistry = er.async_get(hass)
+        registry: Any = er.async_get(hass)
         for ent in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
             if ent.domain == "button" and (ent.unique_id or "").endswith(
                 "_set_default_target",
@@ -3051,7 +3051,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
 
     # Create coordinator with error handling
     try:
-        coordinator = SEMCoordinator(hass, full_config)
+        coordinator: Any = SEMCoordinator(hass, full_config)
         coordinator.config_entry = entry
         _LOGGER.debug("SEMCoordinator created successfully")
     except Exception as err:
@@ -3453,7 +3453,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                         charger_id, ev_charger_service, _svc_domain, _svc_target,
                     )
 
-            ev_device = CurrentControlDevice(
+            ev_device: Any = CurrentControlDevice(
                 hass=hass,
                 device_id=charger_id,
                 name=charger_name,

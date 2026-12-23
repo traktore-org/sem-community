@@ -9,7 +9,7 @@ stay the same.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from datetime import datetime
 
 from . import coordinator as _c
@@ -791,7 +791,7 @@ class AnalyticsCycleMixin(_TypedHost):
         # the registered controller (if any) into a sensor dataclass
         # so the Diagnose modal + future UI surfaces show concrete
         # decision branches instead of black-box state.
-        hw_controller = None
+        hw_controller: Any = None
         hw_entity_cfg = self.config.get("hot_water_entity") or None
         if hasattr(self, "_surplus_controller"):
             hw_controller = self._surplus_controller._devices.get("hot_water")
@@ -987,6 +987,7 @@ class AnalyticsCycleMixin(_TypedHost):
             # unconditionally based on current state. The only thing we
             # still need to track in-memory is the *since-when*
             # threshold for the unavailable timer.
+            state: Any
             for slot, eid, state in (
                 ("relay1", hp_relay1, relay1_state),
                 ("relay2", hp_relay2, relay2_state),
@@ -1000,7 +1001,7 @@ class AnalyticsCycleMixin(_TypedHost):
                     )
                     continue
                 key = f"{slot}:{eid}"
-                is_bad = state in (None, "unavailable", "unknown", "entity_missing")
+                is_bad = cast(Any, state) in (None, "unavailable", "unknown", "entity_missing")
                 if is_bad:
                     if key not in tracked:
                         tracked[key] = _now_mono
@@ -1175,16 +1176,17 @@ class AnalyticsCycleMixin(_TypedHost):
             getattr(forecast_data, "forecast_d2_kwh", None),
         )
         waited = None
-        if ha_is_running(getattr(self, "hass", None)):
+        if ha_is_running(cast(Any, getattr(self, "hass", None))):
             now = _c.time.monotonic()
             since = getattr(self, "_forecast_empty_since", None)
             # Each day waits on its own: a source that is back a minute
             # after midnight has not failed the new day.
             if since is None or since[0] != today_s:
+                self._forecast_empty_since: tuple[str, float] | None
                 since = self._forecast_empty_since = (today_s, now)
             waited = now - since[1]
         else:
-            self._forecast_empty_since: tuple[str, float] | None = None   # not started: wait again
+            self._forecast_empty_since = None   # not started: wait again
         if waited is None or waited < _ri.UNAVAILABLE_REPAIR_THRESHOLD_S:
             _c.log_on_change(
                 _c._LOGGER, f"forecast_ledger_wait:{today_s}", _c.logging.DEBUG,
@@ -1424,11 +1426,11 @@ class AnalyticsCycleMixin(_TypedHost):
             # Pass the absence through and let spendable_budget name what
             # silence means, in one place.
             static_floor_pct=_c._fleet_reserve_or(   # (#1362) the packs' own
-                self, self.config.get("battery_reserve_soc")),
+                self, cast(Any, self.config.get("battery_reserve_soc"))),
             # Absences pass through; spendable_budget names what silence
             # means, in one place, for all three tunables.
-            pessimism=self.config.get("forecast_pessimism"),
-            discharge_efficiency=self.config.get("battery_discharge_efficiency"),
+            pessimism=cast(Any, self.config.get("forecast_pessimism")),
+            discharge_efficiency=cast(Any, self.config.get("battery_discharge_efficiency")),
             # (Build 0) measured trust on the refill relaxes the default
             # pessimism to 1.0 — the p20 measurement does that job now.
             refill_trusted=bool(getattr(refill, "trusted", False)),
@@ -1455,9 +1457,9 @@ class AnalyticsCycleMixin(_TypedHost):
                     overnight_need_kwh=_r.get("drain_kwh"),
                     expected_refill_kwh=1e9,
                     static_floor_pct=_c._fleet_reserve_or(   # (#1362)
-                        self, self.config.get("battery_reserve_soc")),
+                        self, cast(Any, self.config.get("battery_reserve_soc"))),
                     pessimism=1.0,
-                    discharge_efficiency=self.config.get(
+                    discharge_efficiency=self.config.get(  # type: ignore[arg-type]  # the budget reads None as its own default
                         "battery_discharge_efficiency"),
                     refill_trusted=True,
                 )

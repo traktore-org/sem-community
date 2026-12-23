@@ -2579,17 +2579,17 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     # for SENSOR_DARK_READ_GRACE_S while its source is unreadable, and says so
     # via ``stale_s``. Overridable clock for tests.
     _now_monotonic = staticmethod(time.monotonic)
-    _last_good_value = None
-    _last_good_at = None
+    _last_good_value: Any = None
+    _last_good_at: float | None = None
     _stale_s = 0
     # (#1436) the period start Home Assistant has, and when it last saw a
     # state (``_start_told``); set from the restored state when added
     _reset_told = None
-    _reset_floor = None
-    _reset_seen = None      # the last start seen in this run
+    _reset_floor: datetime | None = None
+    _reset_seen: datetime | None = None      # the last start seen in this run
     # (#1437) the value last published in its period, and that period
-    _nb_floor = None
-    _nb_period = None
+    _nb_floor: Any = None
+    _nb_period: Any = None
     _attr_should_poll = False
     _platform_domain = "sensor"
 
@@ -2822,9 +2822,9 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                         # Get last_changed from extra_data or use current time as fallback
                         # Note: SensorExtraStoredData doesn't store last_changed, so we restore unconditionally
                         # This is safe because daily reset in coordinator will handle stale data
-                        self._attr_native_value = float(restored_value)
+                        self._attr_native_value = float(restored_value)  # type: ignore[arg-type]  # a text or a number; anything else raises and is caught
                         self._attr_native_unit_of_measurement = last_sensor_data.native_unit_of_measurement
-                        self._restore_not_back(float(restored_value))
+                        self._restore_not_back(float(restored_value))  # type: ignore[arg-type]  # a text or a number; anything else raises and is caught
                         _LOGGER.info(
                             f"Restored {self.entity_description.key} to {restored_value} "
                             f"with unit {last_sensor_data.native_unit_of_measurement}"
@@ -2898,7 +2898,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         )
 
     @callback
-    def _handle_ev_power_change(self, event: Event) -> None:
+    def _handle_ev_power_change(self, event: Event[Any]) -> None:
         """Re-sum upstream EV power on any tracked entity change."""
         total = 0.0
         any_valid = False
@@ -3069,6 +3069,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                 self._attr_available = True
             else:
                 self._attr_available = value is not None
+            self._unavailable_reason: str | None
             self._unavailable_reason = (
                 None if self._attr_available
                 else "the source read empty past the dark-read grace"
@@ -3976,7 +3977,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # (never reset) has None.
         return calendar_start(calendar_kind(sensor_key), day_now)
 
-    def _start_told(self, start: Optional[datetime] | None | None) -> Optional[datetime]:
+    def _start_told(self, start: Optional[datetime] | None | None | None | None | None) -> Optional[datetime]:
         """(#1436) The period start to publish as ``last_reset``.
 
         Home Assistant reads a new ``last_reset`` as a new period from 0, so

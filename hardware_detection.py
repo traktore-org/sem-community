@@ -26,7 +26,7 @@ import json
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
@@ -683,7 +683,7 @@ def _rank_measurand(entity_id: str, role: str) -> tuple[Any, ...]:
 
 
 def _measured_twin(bound_eid: str, entities: list[Any], role: str, bound_entry: Any,
-                   taken: tuple[()] | set[str] = (), sum_of: Optional[str] = None) -> Optional[str]:
+                   taken: Collection[Any] = (), sum_of: Optional[str] = None) -> Optional[str]:
     """The sibling of ``bound_eid`` that measures what ``role`` asks about.
 
     Same device, same domain, same ``device_class`` AND the same unit
@@ -1012,7 +1012,7 @@ _CHARGER_ONLY_ROLES = (
 )
 
 
-def meters_beside_chargers(platform: str, units: dict[str, tuple[dict[str, str], list[Any]]], disabled: tuple[()] | list[Any] = ()) -> set[str]:
+def meters_beside_chargers(platform: str, units: dict[str, tuple[dict[str, str], list[Any]]], disabled: Collection[Any] = ()) -> set[str]:
     """(#1036) The units of ONE integration that are meters next to its
     charger — never chargers themselves.
 
@@ -2121,7 +2121,7 @@ class _ServiceNames(set):
         return self.fields.get(name, default)
 
 
-def _has_program_groups(dev_entities: Any, program_entities: tuple[()] = (),
+def _has_program_groups(dev_entities: Any, program_entities: Collection[Any] = (),
                         program_platform: bool = False) -> bool:
     """(#1158) Is this device driven through program groups?
 
@@ -2180,7 +2180,7 @@ def propose_roles_from_roster(dev_entities: list[Any], domain: str, *,
                               strategy_values: Any = None,
                               services_of: Callable[[str], _ServiceNames] | None = None,
                               device_ident: str | None = None,
-                              program_entities: tuple[()] = (),
+                              program_entities: Collection[Any] = (),
                               program_platform: bool = False) -> Dict[str, Any]:
     """(#915) Role proposals for ONE device, as an INTERSECTION.
 
@@ -3036,7 +3036,7 @@ def _role_action(role: str) -> Dict[str, Any]:
 def propose_for_installed(registry: Any, *, limit_per_domain: int = 8,
                           configured_entities: set[str] | None = None, state_of: Callable[[Any], State | None] | None = None,
                           strategy_values: dict[str, Any | None] | None = None, services_of: Callable[[str], _ServiceNames] | None = None,
-                          device_ident_of: Callable[..., Any] | None = None, program_entities: tuple[()] = (),
+                          device_ident_of: Callable[..., Any] | None = None, program_entities: Collection[Any] = (),
                           program_platform: bool = False) -> list[Any]:
     """(#915) Every INSTALLED integration the roster has vocabulary for, with
     the controls it declares matched against this box's own entities.
@@ -4164,7 +4164,7 @@ def build_detection_report(hass: Optional[HomeAssistant] = None,
                            registry: Any = None, configured_entities: set[str] | None = None,
                            strategy_values: dict[str, Any | None] | None = None,
                            configured_chargers: list[dict[str, Any]] | None = None,
-                           program_entities: tuple[()] = (),
+                           program_entities: Collection[Any] = (),
                            program_platform: bool = False) -> Dict[str, Any]:
     """(#814 Pillar B) Detection that shows its work.
 
@@ -6455,7 +6455,7 @@ def wire_current_entity(hass: HomeAssistant, device: BandedCurrentLoad | Current
             "ev_start_stop_entity (#976)", charger_id, current_entity_id)
 
 
-def refuse_site_limit_service(hass: HomeAssistant, device: CurrentControlDevice, charger_id: str) -> Optional[bool]:
+def refuse_site_limit_service(hass: HomeAssistant, device: Any, charger_id: str) -> Optional[bool]:
     """(#1376) Take a service that sets a whole site's current off a built
     charger device — asked by the device before each write through its
     service (``_settle_charger_service``) until this can tell.

@@ -201,9 +201,9 @@ def packs_judged_together(rows: list[Any]) -> list[Any]:
             bid, ad, d = rows[i]
             if not is_dataclass(d):
                 continue
-            soc = d.pack_idle_soc if (idle and not moves) else None
-            if soc != d.pack_idle_soc or moves != d.pack_moves:
-                out[i] = (bid, ad, replace(d, pack_idle_soc=soc, pack_moves=moves))
+            soc = d.pack_idle_soc if (idle and not moves) else None  # type: ignore[union-attr]  # a battery decision, the one dataclass here
+            if soc != d.pack_idle_soc or moves != d.pack_moves:  # type: ignore[union-attr]  # a battery decision, the one dataclass here
+                out[i] = (bid, ad, replace(d, pack_idle_soc=soc, pack_moves=moves))  # type: ignore[type-var]  # a battery decision, the one dataclass here
     return out
 
 

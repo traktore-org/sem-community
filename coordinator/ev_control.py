@@ -17,6 +17,7 @@ import logging
 import math
 from datetime import datetime, timedelta
 from typing import Any, Optional, TYPE_CHECKING, cast
+from collections.abc import Sequence
 
 from homeassistant.util import dt as dt_util
 
@@ -995,7 +996,7 @@ class EVControlMixin(_TypedHost):
         # of the departure and a day and a half: the hold-through-dear-hours
         # rule reads each part, not the hour's start. Only that rule reads
         # them, and only in a cheap-hours mode.
-        _level_edges: list[Any] | tuple[()] = ()
+        _level_edges: Sequence[Any] = ()
         if tariff_optimized:
             from .day_ledger import tariff_edges
             _horizon = now + timedelta(hours=36)

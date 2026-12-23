@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Callable, List, Optional, Tuple, Any, TYPE_CHECKING
+from collections.abc import Sequence
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -1022,7 +1023,7 @@ def bridge_slots(
     consumption_w: List[float],
     solar_w: List[float],
     price_at: Optional[Callable[[datetime], Optional[float]]],
-    edges: tuple[()] | list[Any] = (),
+    edges: Sequence[Any] = (),
     *,
     through_sun: bool = False,
     stop_price: Optional[float] = None,

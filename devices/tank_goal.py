@@ -95,7 +95,7 @@ def _band_set(i: TankInputs) -> bool:
 
 def _band_usable(i: TankInputs) -> bool:
     """A heating band whose limit sits below Keep at and whose sensor reads."""
-    return _band_set(i) and i.too_cold_c < i.keep_c and i.band_c is not None
+    return _band_set(i) and i.too_cold_c < i.keep_c and i.band_c is not None  # type: ignore[operator]  # _band_set says both are known
 
 
 def _reading(i: TankInputs) -> Tuple[Optional[float], Optional[str]]:
@@ -114,15 +114,15 @@ def _reading(i: TankInputs) -> Tuple[Optional[float], Optional[str]]:
 def _band_state(i: TankInputs) -> str:
     if i.vacation or not _band_usable(i):
         return "disengaged"
-    if i.band_c <= i.too_cold_c:
+    if i.band_c <= i.too_cold_c:  # type: ignore[operator]  # _band_usable says they are known
         return "forced"
-    if i.band_c >= i.keep_c + (i.extra_c or 0.0):
+    if i.band_c >= i.keep_c + (i.extra_c or 0.0):  # type: ignore[operator]  # _band_usable says they are known
         return "banked"
     return "willing"
 
 
 def _too_cold(i: TankInputs) -> bool:
-    return _band_usable(i) and i.band_c <= i.too_cold_c
+    return _band_usable(i) and i.band_c <= i.too_cold_c  # type: ignore[operator]  # _band_usable says they are known
 
 
 def _away_dump(i: TankInputs) -> bool:
@@ -134,9 +134,9 @@ def _away_heats(i: TankInputs) -> bool:
     limit, and a run it started goes on until it is past the limit + gap."""
     if not (_away_dump(i) and _band_usable(i)):
         return False
-    if i.band_c <= i.too_cold_c:
+    if i.band_c <= i.too_cold_c:  # type: ignore[operator]  # _band_usable says they are known
         return True
-    return i.away_floor_open and i.band_c < i.keep_c + (i.extra_c or 0.0)
+    return i.away_floor_open and i.band_c < i.keep_c + (i.extra_c or 0.0)  # type: ignore[operator]  # _band_usable says they are known
 
 
 def _band_top(i: TankInputs) -> Optional[float]:
@@ -144,15 +144,15 @@ def _band_top(i: TankInputs) -> Optional[float]:
     is engaged (in use and the house is home)."""
     if not _band_usable(i) or i.vacation:
         return None
-    return min(i.keep_c + max(0.0, i.extra_c or 0.0), i.legionella_target_c)
+    return min(i.keep_c + max(0.0, i.extra_c or 0.0), i.legionella_target_c)  # type: ignore[operator]  # _band_usable says they are known
 
 
 def _fields_band_top(i: TankInputs) -> Optional[float]:
     """The band's FIELDS' top (Keep at + Extra, at most the Legionella
     target, at most the user's stop): needs no reading and ignores away."""
-    if not _band_set(i) or i.too_cold_c >= i.keep_c:
+    if not _band_set(i) or i.too_cold_c >= i.keep_c:  # type: ignore[operator]  # _band_set says both are known
         return None
-    top = min(i.keep_c + max(0.0, i.extra_c or 0.0), i.legionella_target_c)
+    top = min(i.keep_c + max(0.0, i.extra_c or 0.0), i.legionella_target_c)  # type: ignore[operator]  # _band_set says both are known
     return min(top, i.user_stop_c) if i.user_stop_c is not None else top
 
 
@@ -164,7 +164,7 @@ def _ceiling(i: TankInputs) -> Tuple[float, str]:
         top = i.min_temperature_c
         if _away_heats(i):
             # (C2, #1369) too cold wins: the away dump heats back above the limit
-            top = max(top, i.too_cold_c + i.start_gap_c)
+            top = max(top, i.too_cold_c + i.start_gap_c)  # type: ignore[operator]  # _away_heats asked for a usable band
         return top, "away"
     band = _band_top(i)
     if band is not None:

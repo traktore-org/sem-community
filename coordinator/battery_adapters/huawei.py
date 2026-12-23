@@ -596,8 +596,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 mode = ""         # (#1496) SEM's own cut read back
             if mode or not self._export_found_recipe:
                 recipe = self._recipe_for_prior(device_id, mode, nums)
-        return {"service": f"{recipe['domain']}.{recipe['service']}",
-                "data": dict(recipe["data"]), "why": None}
+        return {"service": f"{recipe['domain']}.{recipe['service']}",  # type: ignore[index]  # an adapter that cut has its recipe
+                "data": dict(recipe["data"]), "why": None}  # type: ignore[index]  # an adapter that cut has its recipe
 
     @classmethod
     def expected_operating_modes(cls) -> set[str]:
