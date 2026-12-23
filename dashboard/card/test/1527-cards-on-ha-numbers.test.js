@@ -1,0 +1,116 @@
+/**
+ * (#1527) The screens show Home Assistant's numbers: kWh, money, shares and
+ * CO2 come from util/ha-energy.js, not from a counted SEM sensor. While the
+ * data loads a row shows what it showed for "no value yet"; when the Energy
+ * settings lack a counter, one line per screen says where to set it up.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { mount, S, text, giveEnergy } from './card-harness.js';
+
+const W = { unit_of_measurement: 'W' };
+const STATES = {
+    'sensor.sem_solar_power': S(1200, W), 'sensor.sem_grid_power': S(-300, W), 'sensor.sem_battery_power': S(400, W),
+    'sensor.sem_home_consumption_power': S(900, W), 'sensor.sem_battery_soc': S(60),
+    'sensor.sem_forecast_today_kwh': S(10), 'sensor.sem_daily_ev_energy': S(3.3),
+    'sensor.sem_daily_co2_avoided': S(9.9, { unit_of_measurement: 'kg', co2_kg_per_kwh_today: 0.128 }),
+    // counted SEM sensors of an older version: no screen may read them
+    'sensor.sem_daily_solar_energy': S(77.1), 'sensor.sem_daily_home_energy': S(77.2), 'sensor.sem_daily_costs': S(77.3),
+    'sensor.sem_daily_savings': S(77.4), 'sensor.sem_self_consumption_rate': S(77.5), 'sensor.sem_autarky_rate': S(77.6),
+    'sensor.sem_daily_grid_import_energy': S(77.7), 'sensor.sem_monthly_costs': S(77.8), 'sensor.sem_yearly_savings': S(77.9),
+    'sensor.sem_daily_battery_charge_energy': S(77.1), 'sensor.sem_lifetime_co2_avoided': S(7700),
+};
+const DAY = { total: { solar: 8.4, gridIn: 1.5, gridOut: 1.4, battIn: 2.1, battOut: 1.9, house: 6.2, cost: 0.41, income: 0.11, saved: 1.38, battSaved: 0.8,
+                       solar_home: 2.6, battery_home: 2.0, grid_home: 1.6, solar_battery: 2.1, grid_battery: 0, solar_grid: 1.4, battery_grid: 0 },
+              shares: { selfUse: 82.5, ownSupply: 81.5 }, co2: 0.845,
+              series: { solar_home: [2.6], battery_home: [2.0], grid_home: [1.6], cost: [0.41], saved: [1.38], battSaved: [0.8], solar: [8.4] } };
+const MONTH = { total: { solar: 120.4, cost: 59.27, saved: 14.29, battSaved: 8.43 } };
+const YEAR = { total: { solar: 4321, saved: 800, battSaved: 200 }, co2: 400 };
+const VIEWS = { day: DAY, month: MONTH, year: YEAR };
+const LIFE = { solarUsed: 10000 };
+
+test('Now: the day list, the tiles, the money and the CO2 row read Home Assistant\'s numbers', () => {
+    const el = giveEnergy(mount('sem-next-now-card', STATES), VIEWS, { span: 'month', lifetime: LIFE });
+    const out = [el._ioList(), el._todayTiles(), el._moneySec(), el._signals()].map(text).join('\n');
+    assert.doesNotMatch(out, /77[.,]\d|7700/, 'a counted SEM sensor is still read');
+    for (const n of ['8.4', '6.2', '1.5', '0.41', '0.11', '2.6', '59.27']) assert.ok(out.includes(n), n);
+    assert.match(text(el._moneySec()), /2\.18/);            // saved: 1.38 from the sun + 0.80 from the battery
+    assert.match(text(el._signals()), /0\.8 kg/);           // 0.845 kg, one decimal
+    assert.deepEqual([el._co2().life, Math.round(el._co2().trees)], [1280, 58]);   // 10 000 kWh × 0.128; 22 kg a tree
+    // the car is SEM's own
+    assert.ok(text(el._todayTiles()).includes('3.3'));
+    assert.equal(el._energyNeeds().span, 'month');
+});
+
+test('Insights: period totals, the house by source, both shares, the solar tiles and the year\'s savings', () => {
+    const el = giveEnergy(mount('sem-next-insights-card', STATES), VIEWS, { lifetime: LIFE });
+    assert.equal(el._pt('house'), 6.2);
+    assert.equal(el._pt('cost'), 0.41);
+    assert.equal(el._pt('car'), 3.3);                       // today: SEM's own car day
+    assert.equal(el._flowValue('solar', 'home'), 2.6);
+    assert.equal(el._flowValue('solar', 'ev'), null);       // the car by source is SEM's sensor, absent here
+    const out = [el._energyTab(), el._moneyTab()].map(text).join('\n');
+    assert.doesNotMatch(out, /77[.,]\d|7700/);
+    for (const n of [/8\.4/, /120/, /4.?321/, /1.?000/]) assert.match(out, n);   // solar today, month, year; saved this year
+    el._period = 'month';
+    assert.equal(el._pt('cost'), 59.27);
+    assert.deepEqual(el._energyNeeds(), { span: 'year', lifetime: true });
+});
+
+test('Plan, Devices and the diagram read the same day', () => {
+    const plan = giveEnergy(mount('sem-next-plan-card', STATES), VIEWS);
+    plan._tf = (k, p) => k + '|' + p.kwh;
+    const noon = Date.now();
+    assert.match(plan._sunChip({ now: noon, sun: { totalKwh: 9 } }, { s: noon - 1, e: noon + 1 }), /^next_kwh_today\|8\.4/);
+    const dev = giveEnergy(mount('sem-next-devices-card', STATES), VIEWS);
+    assert.deepEqual([dev._et('battIn'), dev._et('battOut')], [2.1, 1.9]);
+    const dia = new (customElements.get('sem-system-diagram-card'))();
+    dia.setConfig({ type: 'custom:sem-system-diagram-card' });
+    dia._hass = { states: STATES };
+    giveEnergy(dia, VIEWS);
+    assert.equal(dia._dayKwh('daily_home_energy'), 6.2);
+    assert.equal(dia._dayKwh('daily_grid_import_energy'), 1.5);
+});
+
+test('while the data loads, and after a refused call, a row shows no value and no hint', () => {
+    for (const status of ['loading', 'failed']) {
+        const el = giveEnergy(mount('sem-next-now-card', STATES), {}, { status });
+        const out = [el._ioList(), el._todayTiles(), el._moneySec(), el._signals()].map(text).join('\n');
+        assert.doesNotMatch(out, /NaN|undefined|null|77[.,]\d/, status);
+        assert.doesNotMatch(out, /next_energy_setup_hint/, status);
+        assert.equal(el._et('solar'), null);
+    }
+});
+
+test('a counter the Energy settings lack: the row has no number, one line says where to set it up', () => {
+    const view = { total: { gridIn: 1.5, cost: 0.41, solar: null, house: null, saved: null }, shares: null, co2: null };
+    const now = giveEnergy(mount('sem-next-now-card', STATES), { day: view, month: view }, { span: 'month', missing: ['solar'] });
+    const out = [now._ioList(), now._todayTiles(), now._moneySec()].map(text).join('\n');
+    assert.equal(out.split('next_energy_setup_hint').length - 1, 1, 'once on the screen');
+    assert.ok(out.includes('1.5'));
+    assert.doesNotMatch(out, /NaN|undefined|null/);
+    const ins = giveEnergy(mount('sem-next-insights-card', STATES), { day: view }, { missing: ['solar'] });
+    assert.equal(text(ins._energyTab()).split('next_energy_setup_hint').length - 1, 1);
+    const dev = giveEnergy(mount('sem-next-devices-card', STATES), { day: view }, { missing: ['battery'] });
+    assert.match(text(dev._energyHint()), /next_energy_setup_hint/);
+    // complete settings: no line
+    assert.equal(text(giveEnergy(mount('sem-next-now-card', STATES), VIEWS)._energyHint()), '');
+});
+
+test('the hint has a text in every language', () => {
+    const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+    for (const [lang, t] of Object.entries(words)) assert.ok(t.next_energy_setup_hint && t.next_energy_setup_hint.includes('›'), lang);
+});
+
+test('no screen names a counted sensor that Home Assistant\'s data replaces', () => {
+    const gone = /sem_(daily|monthly|yearly)_(costs|savings|battery_savings|export_revenue)|sem_(self_consumption|autarky)_rate|sem_(yearly|lifetime)_(co2_avoided|trees_equivalent)|(monthly|yearly)_[a-z_]*_energy'/;
+    const dir = new URL('../src/', import.meta.url);
+    for (const sub of ['cards/', 'util/', 'base/']) {
+        for (const f of fs.readdirSync(new URL(sub, dir))) {
+            const src = fs.readFileSync(new URL(sub + f, dir), 'utf8');
+            if (f === 'sem-shared.js') continue;   // the currency of older installs, read from a cost sensor's unit
+            assert.doesNotMatch(src, gone, f);
+        }
+    }
+});

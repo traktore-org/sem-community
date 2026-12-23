@@ -132,6 +132,26 @@ How it went.
   named it. Its id is in the last column, `charger_id`.
 - **Replay** runs the simulation. See the [User Guide](USER_GUIDE.md#replay-simulation).
 
+### Where the numbers come from
+
+Home Assistant measures, SEM decides. The screens read the energy numbers from
+Home Assistant: the counters in **Settings → Dashboards → Energy** and their statistics.
+
+| Number | Source |
+|---|---|
+| kWh of solar, grid import, grid export, battery in and out (today, month, year) | Home Assistant's counters. Today is live: the counter now less its value at midnight. |
+| Bought and earned | Home Assistant's cost and compensation, when the Energy settings have a price. Else kWh × the price of the hour. |
+| House use, energy by source, self-use, own supply, saved, CO2 | Worked out on the screen, hour by hour, from those counters. |
+| The price of an hour | The price entity of the Energy settings. Else SEM's price sensor. |
+| Car kWh, car energy by source, charging sessions | SEM. Only SEM knows why the car charged when it did. |
+| Lifetime savings, payback | SEM. The prices from before SEM ran are not in Home Assistant. |
+| kg CO2 per kWh | SEM: the fixed value, or your live sensor. |
+| Power in watts, the plan, reasons, modes | SEM. |
+
+A counter that is missing in the Energy settings leaves its rows empty. The screen then
+shows **Set up in System › Setup check**; the **Energy dashboard** block there adds it.
+Flows and savings are worked out per hour, so they can differ a little from older values.
+
 ---
 
 ## System

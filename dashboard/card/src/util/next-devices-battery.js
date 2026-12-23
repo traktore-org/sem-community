@@ -82,7 +82,8 @@ export function batteryBody(card, row) {
     const status = (card._str('sensor.sem_battery_status') || '').toLowerCase();
     const cap = capacityKwh(card);
     const stored = soc !== null && cap ? (soc / 100) * cap : null;
-    const cin = num('sensor.sem_daily_battery_charge_energy'), cout = num('sensor.sem_daily_battery_discharge_energy');
+    // (#1527) today's kWh in and out: Home Assistant's battery counters (util/ha-energy.js)
+    const cin = card._et('battIn'), cout = card._et('battOut');
     const statusWord = status === 'selling' ? t('selling_to_grid')
         : (powerW !== null && powerW > 50) || status === 'charging' ? t('charging')
         : (powerW !== null && powerW < -50) || status === 'discharging' ? t('discharging')
@@ -234,7 +235,7 @@ export function batteryBody(card, row) {
     return html`
         ${segItems.length ? card._seg(segItems, segKey, pick, { disabled: card._devOff(modeId) }) : nothing}
         ${hint ? html`<div class="modehelp">${hint}</div>` : nothing}
-        ${card._stats(stats)}
+        ${card._stats(stats)}${card._energyHint()}
         ${zones}
         ${sentence}
         ${levelRows.length ? html`<div class="rows" style="margin-top:6px">${levelRows}</div>` : nothing}

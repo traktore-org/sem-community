@@ -291,7 +291,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
         for (const id of [slot.entity, semId]) {
             if (!id) continue;
             const list = (data.prices || {})[id] || [];
-            const f = priceFactor(states && states[id] && states[id].attributes && states[id].attributes.unit_of_measurement);
+            const f = priceFactor(states?.[id]?.attributes?.unit_of_measurement);
             let any = false;
             for (const r of list) {
                 const i = Math.round((r.t - t0) / HOUR);
@@ -477,7 +477,7 @@ export function lifetimeOf(data, states) {
  * average without the sensor.
  */
 export function co2Factor(states) {
-    const a = (states && states[SEM_CO2] && states[SEM_CO2].attributes) || {};
+    const a = states?.[SEM_CO2]?.attributes || {};
     for (const k of ['co2_kg_per_kwh_today', 'co2_kg_per_kwh', 'co2_fallback_kg_per_kwh']) {
         const v = num(a[k]);
         if (Number.isFinite(v) && v > 0) return v;
@@ -630,7 +630,7 @@ export class EnergyFeed {
 
     _table(now) {
         const states = (this._hass && this._hass.states) || {};
-        const sig = this.data.at + '|' + Math.floor(now / HOUR) + '|' + this.ids().map((id) => (states[id] ? states[id].state : '')).join('§')
+        const sig = this.data.at + '|' + Math.floor(now / HOUR) + '|' + this.ids().map((id) => states[id]?.state ?? '').join('§')
             + '|' + JSON.stringify(this._o.expect || {});
         if (!this._memo || this._memo.sig !== sig) this._memo = { sig, table: hourTable(this.data, states, now, this._o.expect || {}), views: new Map() };
         return this._memo;

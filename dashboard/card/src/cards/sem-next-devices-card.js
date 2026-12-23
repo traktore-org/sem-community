@@ -58,8 +58,8 @@ const IDS = [
     'sensor.sem_battery_soc', 'sensor.sem_battery_power', 'sensor.sem_battery_status', 'sensor.sem_battery_spendable_kwh',
     'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_measured_capacity_kwh',
     'sensor.sem_battery_capacity_drift_pct', 'sensor.sem_diag_battery_capacity', 'sensor.sem_battery_health_score',
-    'sensor.sem_battery_cycles_estimated', 'sensor.sem_battery_temperature', 'sensor.sem_daily_battery_charge_energy',
-    'sensor.sem_daily_battery_discharge_energy', 'sensor.sem_forecast_source', 'sensor.sem_forecast_trust_d1',
+    'sensor.sem_battery_cycles_estimated', 'sensor.sem_battery_temperature',
+    'sensor.sem_forecast_source', 'sensor.sem_forecast_trust_d1',
     'sensor.sem_forecast_trust_d2', 'sensor.sem_tariff_current_export_rate', 'sensor.sem_vehicle_soc',
     'sensor.sem_heat_pump_sg_ready_state', 'sensor.sem_heat_pump_mode', 'binary_sensor.sem_heat_pump_solar_boost',
     'sensor.sem_heat_pump_cost_of_heat', 'sensor.sem_lifetime_ev_energy', 'sensor.sem_lifetime_ev_cost',
@@ -158,6 +158,9 @@ class SEMNextDevicesCard extends SEMNextBase {
     }
 
     // ── reactivity ──
+    /** (#1527) the battery's kWh today from Home Assistant's counters. */
+    _energyNeeds() { return { span: 'day' }; }
+
     _watchIds() {
         const ids = [...super._watchIds(), ...IDS];
         const st = this._hass?.states || {};
