@@ -110,7 +110,7 @@ SEM takes solar, grid and battery power from the Energy Dashboard first. To chan
 
 1. Open **System**. The top of the sources section shows the live values in watts.
 2. If a direction is wrong, press **Grid direction is wrong** or **Battery direction is wrong**. One tap turns it around.
-3. If a sensor is wrong, pick another under **All settings**. Pick the meter's own sensor, not one of SEM's `sensor.sem_…` entities.
+3. If a sensor is wrong, pick another under **All settings**. Pick the meter's own sensor, not one of SEM's `sensor.sem_…` entities. SEM then learns the new sensor's direction.
 
 If an override goes unavailable, SEM keeps reading it and shows a warning on that row. It does not fall back silently.
 
