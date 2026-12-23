@@ -221,6 +221,14 @@ A counter in the Energy dashboard has its history there. For one figure per day,
 | Lifetime CO2 Avoided | `sensor.sem_lifetime_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 | Lifetime Trees Equivalent | `sensor.sem_lifetime_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 
+### A SEM sensor is switched off
+
+On a new install, these 8 sensors start switched off. No SEM screen uses them. If your install had them, you keep them as they were.
+
+Observer Mode, Energy Tip Category, EV Taper Trend, Export guard, Grid Active Power, Predicted Surplus Window, Predictor Model Accuracy, Predictor Training Status.
+
+**Fix:** Open **Settings › Devices & services › Entities** and pick the sensor. Turn on **Enabled**.
+
 ## Values look wrong
 
 ### Grid import and export are swapped
