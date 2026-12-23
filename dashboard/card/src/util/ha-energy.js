@@ -276,6 +276,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
     for (const [kind, ids] of Object.entries(kinds)) add(kind, ids);
     const devices = {};
     for (const d of src.devices) {
+        if (!rows[d.stat]) continue;   // not asked for: no number, not 0
         devices[d.stat] = new Array(n).fill(0);
         const list = rows[d.stat] || [];
         let last = null;
