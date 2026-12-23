@@ -2215,6 +2215,16 @@ class SensorReader:
                             if self._lock_source() is not None
                             or self._restored_grid_source is _UNSET
                             else self._restored_grid_source),
+            # (#1525) a sign in use that is no lock (a first guess, or one
+            # being learned again): a flip tapped now is set against it, so
+            # the start after the tap must begin from the same sign
+            **({"grid_sign_kept": bool(self._grid_sign_inverted)}
+               if not self._grid_sign_detected and (
+                   self._grid_sign_inverted or self._relearned_lately("grid"))
+               else {}),
+            **({"battery_guessed": guessed} if (guessed := sorted(
+                b for b in (getattr(self, "_battery_sign_guessed", None) or ())
+                if not self._battery_sign_detected.get(b))) else {}),
             "battery_detected": dict(self._battery_sign_detected),
             "battery_inverted": dict(self._battery_sign_inverted),
             # (#1194) the battery locks judge each sensor as it reads. Left
@@ -2308,6 +2318,16 @@ class SensorReader:
                 "negating (HA convention)" if self._grid_sign_inverted
                 else "no correction (SEM convention)",
             )
+        elif isinstance(state.get("grid_sign_kept"), bool):   # (#1525)
+            self._grid_sign_inverted = state["grid_sign_kept"]
+            self._brand_seed_done = True
+            self._grid_guess_done = True
+            if "grid_source" in state:          # dropped on another meter
+                self._restored_grid_source = state["grid_source"]
+        guessed = state.get("battery_guessed")
+        self._battery_sign_guessed = {
+            b for b in (guessed if isinstance(guessed, list) else [])
+            if isinstance(b, str)}
         if state.get("legacy_flip_migrated") is True:        # (#1375)
             self._legacy_flip_migrated = True
         bd = state.get("battery_detected")
@@ -3113,6 +3133,17 @@ class SensorReader:
                 or grid_declared_kind(ed, entity_id) != DECLARED_STANDARD):
             self._grid_guess_done = True
             return
+        if not all(getattr(ed, f"grid_{side}_energy_list", None)
+                   or getattr(ed, f"grid_{side}_energy", None)
+                   for side in ("import", "export")):
+            # no two counters: nothing could correct a wrong guess soon, so
+            # the meter keeps reading as it does today
+            self._grid_guess_done = True
+            return
+        if self._flip_bound_here():
+            # the user turned what this meter read with no guess
+            self._grid_guess_done = True
+            return
         platform, negate = self._grid_brand_seed(entity_id)
         if platform is None and self._seed_still_asking("grid_guess"):
             return              # the sensor's integration is not up yet
@@ -3509,6 +3540,13 @@ class SensorReader:
             # #476 item 5: honour a restored fleet lock when the Energy
             # Dashboard disappears after the lock was learned — mirrors
             # the grid-path fix. Default False = pre-#476 behaviour.
+            # (#1520) …but not one learned on another sensor than the pick
+            # read here. It is left saved, for the sensor it is about.
+            learned_on = (getattr(self, "_battery_lock_sensors", None)
+                          or {}).get(self._FLEET_BID)
+            pick = getattr(self.config, "battery_power_sensor", None)
+            if learned_on and pick and learned_on != pick:
+                return False
             return self._battery_sign_inverted.get(self._FLEET_BID, False)
 
         # (#1525) A direction the user set in the Energy settings for the
@@ -3588,8 +3626,9 @@ class SensorReader:
         (#1520) ``flipped``: the user turned this battery by hand ("Fix
         battery sign"). The tap was set against what SEM read then, so the
         vote is held while it is on: a lock learned under it would turn the
-        reading over again. The brand default and the first guess are the
-        same after every start, so they still apply.
+        reading over again. The brand default is the same after every start,
+        so it still applies, and so does a first guess the tap was set
+        against (saved as ``battery_guessed``).
 
         Returns True if ``power`` should be negated for this ``bid``.
         """
@@ -3617,7 +3656,10 @@ class SensorReader:
         # counter only when no power entity is known.
         no_brand = self._seed_battery_sign_from_platform(
             bid, power_entity or charge_entity)
-        if no_brand and declared == DECLARED_STANDARD:
+        # Not under a flip the user set while SEM started from no guess (a
+        # store from before #1525): the guess would turn their reading over.
+        if (no_brand and declared == DECLARED_STANDARD
+                and (not flipped or bid in self._battery_sign_guessed)):
             # (#1525) Home Assistant's own direction is + while discharging:
             # negate. A guess, not a lock: the vote below still decides.
             self._battery_sign_inverted[bid] = True
