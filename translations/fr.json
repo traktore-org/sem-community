@@ -2084,6 +2084,18 @@
       "title": "SEM ne voit pas toute votre puissance solaire ou batterie",
       "description": "Le tableau de bord Énergie compte **{energy_entity}** en kWh, et son compteur continue de monter. Mais la puissance que SEM lit (**{power_entity}**) ne l'inclut pas, donc SEM affiche trop peu de puissance solaire ou batterie. SEM ne prend pas de second capteur de puissance sur un appareil qu'il lit déjà, car il pourrait compter deux fois la même puissance. Pour corriger, ajoutez un capteur de puissance pour cette entrée du tableau de bord Énergie."
     },
+    "sign_declared_disagrees": {
+      "title": "Le sens de {sensor} ne correspond pas à ses compteurs kWh",
+      "description": "Les réglages Énergie de Home Assistant indiquent dans quel sens **{sensor}** compte, et SEM les suit. Mais **{counter}** est le compteur kWh qui augmente, et d'après ce sens le capteur dit le contraire.\n\nSEM ne change rien de lui-même. Si SEM affiche cette puissance à l'envers, changez le sens dans **Paramètres → Tableaux de bord → Énergie** (modifiez l'entrée et choisissez Standard ou Inversé). Si SEM l'affiche correctement, les deux compteurs kWh y sont échangés.\n\nCe message disparaît quand le capteur et les compteurs sont d'accord."
+    },
+    "sign_declared_turned": {
+      "title": "Le sens de {sensor} est réglé à deux endroits",
+      "description": "Les réglages Énergie de Home Assistant indiquent dans quel sens **{sensor}** compte. Vous l'avez aussi inversé dans SEM avec **inverser le signe**. SEM suit votre choix et lit donc le contraire des réglages Énergie.\n\nPour garder un seul réglage : réglez le sens dans **Paramètres → Tableaux de bord → Énergie**, puis touchez de nouveau **inverser le signe** sous Système › Ce que SEM lit pour le désactiver."
+    },
+    "sign_learned_unsure": {
+      "title": "SEM ne peut pas dire dans quel sens {sensor} compte",
+      "description": "SEM a appris le sens de **{sensor}** à partir de ses compteurs kWh, et l'a appris de nouveau aujourd'hui. Maintenant **{counter}** est le compteur qui augmente, et le capteur dit encore le contraire. SEM ne l'inverse pas une seconde fois.\n\nVérifiez dans **Paramètres → Tableaux de bord → Énergie** que les deux compteurs kWh ne sont pas échangés. Si SEM affiche cette puissance à l'envers, touchez **inverser le signe** sous Système › Ce que SEM lit."
+    },
     "charger_device_gone": {
       "title": "Borne {name} : appareil introuvable",
       "description": "Home Assistant ne connaît plus l'appareil de la borne {name}. SEM ne peut pas la piloter. Supprimez la borne dans SEM ou ajoutez de nouveau l'appareil."

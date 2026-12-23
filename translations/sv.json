@@ -2084,6 +2084,18 @@
       "title": "SEM ser inte all din sol- eller batterieffekt",
       "description": "Energi-instrumentpanelen räknar **{energy_entity}** i kWh, och dess räknare stiger fortfarande. Men effekten som SEM läser (**{power_entity}**) innehåller den inte, så SEM visar för lite sol- eller batterieffekt. SEM tar ingen andra effektsensor från en enhet som den redan läser, eftersom den kunde räkna samma effekt två gånger. Åtgärda det genom att lägga till en effektsensor för denna post i Energi-instrumentpanelen."
     },
+    "sign_declared_disagrees": {
+      "title": "Riktningen för {sensor} stämmer inte med kWh-räknarna",
+      "description": "Home Assistants Energi-inställningar anger åt vilket håll **{sensor}** räknar, och SEM följer dem. Men **{counter}** är den kWh-räknare som ökar, och enligt den riktningen säger sensorn det motsatta.\n\nSEM ändrar inget själv. Visar SEM den här effekten åt fel håll, ändra riktningen under **Inställningar → Kontrollpaneler → Energi** (redigera posten och välj Standard eller Inverterad). Visar SEM den rätt är de två kWh-räknarna omkastade där.\n\nMeddelandet försvinner när sensorn och räknarna stämmer överens."
+    },
+    "sign_declared_turned": {
+      "title": "Riktningen för {sensor} är satt på två ställen",
+      "description": "Home Assistants Energi-inställningar anger åt vilket håll **{sensor}** räknar. Du har också vänt den i SEM med **vänd tecken**. SEM följer ditt val och läser därför det motsatta mot Energi-inställningarna.\n\nFör bara en inställning: ställ in riktningen under **Inställningar → Kontrollpaneler → Energi** och tryck sedan igen på **vänd tecken** under System › Vad SEM läser för att stänga av det."
+    },
+    "sign_learned_unsure": {
+      "title": "SEM kan inte avgöra åt vilket håll {sensor} räknar",
+      "description": "SEM lärde sig riktningen för **{sensor}** från kWh-räknarna och lärde sig den igen i dag. Nu är **{counter}** den räknare som ökar, och sensorn säger återigen det motsatta. SEM vänder den inte en gång till.\n\nKontrollera under **Inställningar → Kontrollpaneler → Energi** att de två kWh-räknarna inte är omkastade. Visar SEM den här effekten åt fel håll, tryck på **vänd tecken** under System › Vad SEM läser."
+    },
     "charger_device_gone": {
       "title": "Laddare {name}: enheten saknas",
       "description": "Home Assistant har inte längre enheten bakom laddaren {name}. SEM kan inte styra den. Ta bort laddaren i SEM eller lägg till enheten igen."

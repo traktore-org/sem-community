@@ -2084,6 +2084,18 @@
       "title": "SEM nu vede toată puterea solară sau a bateriei",
       "description": "Panoul Energie numără **{energy_entity}** în kWh, iar contorul lui continuă să crească. Dar puterea pe care o citește SEM (**{power_entity}**) nu îl include, deci SEM arată prea puțină putere solară sau a bateriei. SEM nu ia un al doilea senzor de putere de la un dispozitiv pe care îl citește deja, pentru că ar putea număra aceeași putere de două ori. Pentru a remedia, adăugați un senzor de putere pentru această intrare din panoul Energie."
     },
+    "sign_declared_disagrees": {
+      "title": "Sensul lui {sensor} nu se potrivește cu contoarele sale kWh",
+      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**, iar SEM le urmează. Dar **{counter}** este contorul kWh care crește, iar după acel sens senzorul spune contrariul.\n\nSEM nu schimbă nimic singur. Dacă SEM arată această putere invers, schimbă sensul în **Setări → Tablouri de bord → Energie** (editează intrarea și alege Standard sau Inversat). Dacă SEM o arată corect, cele două contoare kWh sunt inversate acolo.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
+    },
+    "sign_declared_turned": {
+      "title": "Sensul lui {sensor} este setat în două locuri",
+      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**. L-ai întors și în SEM cu **inversează semnul**. SEM urmează alegerea ta, deci citește contrariul setărilor Energie.\n\nPentru o singură setare: setează sensul în **Setări → Tablouri de bord → Energie**, apoi atinge din nou **inversează semnul** în Sistem › Ce citește SEM ca să îl oprești."
+    },
+    "sign_learned_unsure": {
+      "title": "SEM nu poate spune în ce sens numără {sensor}",
+      "description": "SEM a învățat sensul lui **{sensor}** din contoarele sale kWh și l-a învățat din nou azi. Acum **{counter}** este contorul care crește, iar senzorul spune iar contrariul. SEM nu îl întoarce a doua oară.\n\nVerifică în **Setări → Tablouri de bord → Energie** că cele două contoare kWh nu sunt inversate. Dacă SEM arată această putere invers, atinge **inversează semnul** în Sistem › Ce citește SEM."
+    },
     "charger_device_gone": {
       "title": "Încărcătorul {name}: dispozitivul lipsește",
       "description": "Home Assistant nu mai are dispozitivul încărcătorului {name}. SEM nu îl poate comanda. Șterge încărcătorul din SEM sau adaugă din nou dispozitivul."

@@ -2084,6 +2084,18 @@
       "title": "O SEM não vê toda a sua potência solar ou da bateria",
       "description": "O painel de Energia conta **{energy_entity}** em kWh, e o seu contador continua a subir. Mas a potência que o SEM lê (**{power_entity}**) não o inclui, por isso o SEM mostra pouca potência solar ou da bateria. O SEM não usa um segundo sensor de potência de um dispositivo que já lê, porque podia contar a mesma potência duas vezes. Para corrigir, adicione um sensor de potência para esta entrada no painel de Energia."
     },
+    "sign_declared_disagrees": {
+      "title": "O sentido de {sensor} não coincide com os seus contadores de kWh",
+      "description": "As definições de Energia do Home Assistant dizem em que sentido **{sensor}** conta, e o SEM segue-as. Mas **{counter}** é o contador de kWh que sobe, e por esse sentido o sensor diz o contrário.\n\nO SEM não muda nada sozinho. Se o SEM mostra esta potência ao contrário, mude o sentido em **Definições → Painéis → Energia** (edite a entrada e escolha Padrão ou Invertido). Se o SEM a mostra bem, os dois contadores de kWh estão trocados lá.\n\nEsta mensagem desaparece quando o sensor e os contadores concordam."
+    },
+    "sign_declared_turned": {
+      "title": "O sentido de {sensor} está definido em dois sítios",
+      "description": "As definições de Energia do Home Assistant dizem em que sentido **{sensor}** conta. Também o virou no SEM com **inverter sinal**. O SEM segue a sua escolha, por isso lê o contrário das definições de Energia.\n\nPara ficar com uma só definição: defina o sentido em **Definições → Painéis → Energia** e depois toque de novo em **inverter sinal** em Sistema › O que o SEM lê para o desligar."
+    },
+    "sign_learned_unsure": {
+      "title": "O SEM não consegue saber em que sentido {sensor} conta",
+      "description": "O SEM aprendeu o sentido de **{sensor}** pelos contadores de kWh, e aprendeu-o de novo hoje. Agora **{counter}** é o contador que sobe, e o sensor volta a dizer o contrário. O SEM não o vira uma segunda vez.\n\nVerifique em **Definições → Painéis → Energia** se os dois contadores de kWh não estão trocados. Se o SEM mostra esta potência ao contrário, toque em **inverter sinal** em Sistema › O que o SEM lê."
+    },
     "charger_device_gone": {
       "title": "Carregador {name}: dispositivo em falta",
       "description": "O Home Assistant já não tem o dispositivo do carregador {name}. O SEM não o pode controlar. Remova o carregador no SEM ou adicione o dispositivo de novo."
