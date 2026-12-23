@@ -155,7 +155,7 @@ SEM removes sensors, features and actions that nothing in SEM uses. One release 
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
-**These are gone.** An automation, a script or a dashboard of yours that used one of these must change.
+**Removed in 2.4.** An automation, a script or a dashboard of yours that used one of these must change.
 
 | Feature | Use instead |
 |---|---|
@@ -231,6 +231,14 @@ A counter in the Energy dashboard has its history there. For one figure per day,
 | Trees Equivalent This Year | `sensor.sem_yearly_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 | Lifetime CO2 Avoided | `sensor.sem_lifetime_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 | Lifetime Trees Equivalent | `sensor.sem_lifetime_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+
+### A SEM sensor is switched off
+
+On a new install, these 8 sensors start switched off. No SEM screen uses them. If your install had them, you keep them as they were.
+
+Observer Mode, Energy Tip Category, EV Taper Trend, Export guard, Grid Active Power, Predicted Surplus Window, Predictor Model Accuracy, Predictor Training Status.
+
+**Fix:** Open **Settings › Devices & services › Entities** and pick the sensor. Turn on **Enabled**.
 
 ## Values look wrong
 
