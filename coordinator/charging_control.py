@@ -165,7 +165,6 @@ class ChargingStateMachine:
 
         # State tracking
         self._current_state = ChargingState.IDLE
-        self._last_charging_current: float = 0.0
 
         # Session tracking for solar mode
         self._battery_initial_check_done = False
@@ -179,11 +178,6 @@ class ChargingStateMachine:
     def current_state(self) -> str:
         """Get current charging state."""
         return self._current_state
-
-    @property
-    def last_charging_current(self) -> float:
-        """Get last applied charging current."""
-        return self._last_charging_current
 
     def update_state(self, context: ChargingContext,
                      lane: Optional[NightLane] = None) -> str:

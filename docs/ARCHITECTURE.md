@@ -178,7 +178,8 @@ through `decide`: the pass builds an Off release or an idle and calls
 guard or the phase sequencer. It was not folded into the loop because the
 two paths do not give the same command for a Sun charger: with the lane
 closed the same charger goes through `decide`, which charges it from the
-grid up to the house-wide "At least". Which of the two is right is an open
+grid up to the house-wide "At least". The pass also reads the saved charge
+mode, not the one a schedule sets. Which of the two is right is an open
 decision (#1530).
 
 **Two clamps run after the mode strategy, in this order (2.1):**
