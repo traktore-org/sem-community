@@ -345,7 +345,9 @@ class SEMNextInsightsCard extends SEMNextBase {
         const rows = SINKS.map(([sink, icon, key, srcs]) => {
             const raw = srcs.map((s) => [s, this._flowValue(s, sink)]).filter(([, v]) => v !== null);
             // (#1487) the house row is the figure "House by source" shows above it: one number on the tab
-            const parts = sink === 'home' ? fitPairs(raw, this._pt('house'), 1) : raw;
+            // (#1527) the car the same: SEM's split of it can miss hours, its total does not
+            const whole = { home: 'house', ev: 'car' }[sink];
+            const parts = whole ? fitPairs(raw, this._pt(whole), 1) : raw;
             const total = parts.reduce((a, [, v]) => a + Math.max(0, v), 0);
             return parts.length ? { sink, icon, key, parts, total } : null;
         }).filter(Boolean);
