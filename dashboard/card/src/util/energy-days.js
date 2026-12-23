@@ -13,7 +13,7 @@
  */
 export const STORE_ID = 'sem-energy-days';
 /** Raise it with every change to a formula in util/ha-energy.js. */
-export const VERSION = 1;
+export const VERSION = 2;
 export const MAX_AGE_MS = 30 * 24 * 3600e3;
 
 const store = () => { try { return globalThis.localStorage || null; } catch (_e) { return null; } };

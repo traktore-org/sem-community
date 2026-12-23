@@ -146,3 +146,18 @@ test('while the year is on its way its figures say so, and today and the month s
     assert.match(text(el._energyTab()), /next_loading/);
     assert.equal(el._lead(), 'next_loading');
 });
+
+test('a jump that was left out is said once, with its date, at most two', () => {
+    const jump = (leftOut) => ({ day: DAY, month: { ...MONTH, leftOut }, year: YEAR });
+    const said = (el, part) => { const seen = []; const tf = el._tf.bind(el); el._tf = (k, p) => { if (k === 'next_energy_jump_hint') seen.push(p.dates); return tf(k, p); }; text(part(el)); return seen; };
+    const now = (days) => said(giveEnergy(mount('sem-next-now-card', STATES), jump(days)), (el) => [el._ioList(), el._todayTiles(), el._moneySec(), el._signals()]);
+    assert.deepEqual(now(['2026-03-06']), ['March 6']);
+    assert.deepEqual(now(['2026-02-26', '2026-03-06', '2026-03-09']), ['March 6, March 9']);
+    assert.deepEqual(now([]), []);
+    const ins = giveEnergy(mount('sem-next-insights-card', STATES), jump(['2026-03-06']));
+    assert.deepEqual(said(ins, (el) => el._energyTab()), [], 'not a day of the period shown');
+    ins._period = 'month';
+    for (const tab of ['_energyTab', '_moneyTab', '_batteryTab', '_forecastTab']) assert.equal(said(giveEnergy(ins, jump(['2026-03-06'])), (el) => el[tab]()).length <= 1, true, tab);
+    const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+    for (const [lang, t] of Object.entries(words)) assert.ok(t.next_energy_jump_hint?.includes('{dates}'), lang);
+});

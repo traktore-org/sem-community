@@ -335,10 +335,11 @@ test('one load: the settings, the hours and the prices; states only from yesterd
     const data = await loadEnergy(hass, { span: 'month', car: [SEM_CAR], now: NOW });
     const stats = hass.calls.filter((c) => c.type.startsWith('recorder/'));
     assert.deepEqual(hass.calls.slice(0, 2).map((c) => c.type), ['energy/get_prefs', 'energy/info']);
-    assert.deepEqual(stats.map((c) => c.types), [['change'], ['change', 'state'], ['mean']]);
+    assert.deepEqual(stats.map((c) => c.types), [['change'], ['change', 'state'], ['change', 'state'], ['mean']]);
+    assert.deepEqual(stats[1].statistic_ids, [SEM_CAR]);   // the car's hours need its reading
     assert.ok(stats.every((c) => c.period === 'hour' && c.units.energy === 'kWh'));
     const monday = Date.parse('2026-12-13T23:00:00Z'), yesterday = DAY0 - 24 * HOUR;
-    assert.deepEqual(stats.map((c) => Date.parse(c.start_time)), [monday - 48 * HOUR, yesterday, monday - 48 * HOUR]);
+    assert.deepEqual(stats.map((c) => Date.parse(c.start_time)), [monday - 48 * HOUR, monday - 48 * HOUR, yesterday, monday - 48 * HOUR]);
     assert.equal(Date.parse(stats[0].end_time), yesterday);
     assert.equal(data.rows['sensor.pv'].length, 2);
     const n = hass.calls.length;

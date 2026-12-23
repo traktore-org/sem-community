@@ -481,10 +481,18 @@ export class SEMNextBase extends SEMLitBase {
         return { day: co2InUnit(kg('day'), unit), year: co2InUnit(kg('year'), unit),
                  life: co2InUnit(lifeKg, unit), trees: lifeKg === null ? null : lifeKg / CO2_KG_PER_TREE, unit };
     }
-    /** The one line a screen shows when Home Assistant's Energy settings lack a counter it needs. */
-    _energyHint() {
-        if (!this._feed || this._feed.status !== 'ok' || !this._feed.missing().length) return nothing;
-        return html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>`;
+    /**
+     * The small lines under a screen's energy figures: where to set up a counter the
+     * Energy settings lack, and the days whose jump was left out of `period`.
+     */
+    _energyHint(period = 'day') {
+        if (!this._feed || this._feed.status !== 'ok') return nothing;
+        const setup = this._feed.missing().length
+            ? html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>` : nothing;
+        const days = (this._ev(period)?.leftOut || []).slice(-2);
+        if (!days.length) return setup;
+        const say = (ymd) => new Date(ymd + 'T12:00:00Z').toLocaleDateString(this._hass?.language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+        return html`${setup}<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map(say).join(', ') })}</p>`;
     }
 
     set hass(hass) {
