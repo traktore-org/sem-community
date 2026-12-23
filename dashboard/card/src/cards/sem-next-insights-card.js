@@ -600,7 +600,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                earned !== null ? [C.export, this._t('next_earned'), this._money(earned)] : null,
                bought !== null && earned !== null ? [null, this._t('next_net'), this._money(bought - earned)] : null].filter(Boolean);
         const main = this._sec(`${this._t('next_cost_savings')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_cost_savings')) : this._noData()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._energyHint(this._period)}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_cost_savings')) : this._noData()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._savedHint(this._period)}${this._energyHint(this._period)}`, { cls: 'span2' });
         return html`${main}${this._moneyCard()}`;
     }
     _moneyCard() {
@@ -654,7 +654,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                 [co2 !== null ? `${this._co2Text(co2, co2Unit)} CO₂` : '', trees !== null ? this._tf('next_trees', { n: Math.round(trees) }) : ''].filter(Boolean).join(' · '), { more: true }));
         }
         if (!tiles.length && !rows.length) return nothing;
-        return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles) : nothing}${rows.length ? html`<div class="rows" style="margin-top:6px">${rows}</div>` : nothing}`);
+        return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles) : nothing}${this._period === 'year' ? nothing : this._savedHint('year')}${rows.length ? html`<div class="rows" style="margin-top:6px">${rows}</div>` : nothing}`);
     }
 
     // ── Forecast ──

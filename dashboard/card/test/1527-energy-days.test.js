@@ -432,3 +432,55 @@ test('after 6 hours without a row the catch-up counts, in its hour; a counter\'s
     assert.deepEqual((await open(outage(4800))).feed.view('year', NOW).leftOut, ['2026-02-18']);
     assert.deepEqual(plausibleRows([{ t: 0, c: 50 }, { t: HOUR, c: 180 }, { t: 3 * HOUR, c: 180 }], 0).map((x) => x.v), [50, null, 180]);
 });
+
+// ── hours without a recorded price ──
+
+const PRICED = at('2026-03-20T12:00:00Z');
+test('the price sensor began in March, the cost in January: the winter is saved at what was paid', async () => {
+    const whole = (await open(home())).feed.view('year', NOW);
+    kept.clear();
+    const late = home({ skip: (id, t) => id === SEM_PRICE && t < PRICED });
+    const { feed } = await open(late);
+    const y = feed.view('year', NOW);
+    // two rates: an hour that bought has its own rate, the others the day's mean, between the two
+    for (const k of ['saved', 'wouldCost']) assert.ok(Math.abs(y.total[k] - whole.total[k]) < 0.05 * whole.total[k], `${k} ${y.total[k]} ${whole.total[k]}`);
+    assert.ok(Math.abs(y.total.battSaved - whole.total.battSaved) < 0.1 * whole.total.wouldCost);
+    assert.equal(y.savedFrom, '');
+    assert.equal(late.stats.filter((c) => c.period === 'day' && c.statistic_ids.length === 2).length, 1, 'the day prices are read once');
+    assert.ok(Math.abs(y.total.cost - whole.total.cost) < 1e-6);
+    const again = home({ skip: (id, t) => id === SEM_PRICE && t < PRICED });
+    assert.deepEqual((await open(again)).feed.view('year', NOW).total, y.total);
+    assert.equal(again.stats.length, 4);
+});
+
+test('no cost at all: the savings count from the first priced day and say so; a fixed price fills the gap', async () => {
+    const prefs = JSON.parse(JSON.stringify(PREFS));
+    delete prefs.energy_sources[0].stat_cost;
+    const skip = (id, t) => id === SEM_PRICE && t < PRICED;
+    const { feed } = await open(home({ prefs, skip }));
+    assert.equal(feed.view('year', NOW).savedFrom, '2026-03-20');
+    assert.ok(feed.view('year', NOW).total.saved > 0);
+    assert.equal(feed.view('month', NOW).savedFrom, '');
+    prefs.energy_sources[0].number_energy_price = 0.25;
+    const fixed = (await open(home({ prefs, skip }))).feed.view('year', NOW);
+    assert.equal(fixed.savedFrom, '');
+    assert.ok(fixed.total.saved > feed.view('year', NOW).total.saved);
+});
+
+test('the order: the hour, its day, the nearest day of the month, the fixed price', () => {
+    const start = at('2026-01-09T23:00:00Z'), row = (h, c) => ({ t: start + h * HOUR, c, s: NaN });
+    const make = (number, days) => hourTable({ sources: sourcesOf({ energy_sources: [
+        { type: 'grid', stat_energy_from: 'in', stat_cost: 'cost', number_energy_price: number }, { type: 'solar', stat_energy_from: 'pv' }] }, null),
+    car: [], rows: { in: [row(2, 1), row(8, 2), row(9, 0.04)], cost: [row(2, 0.19), row(8, 0.62), row(9, 0.5)], pv: [row(2, 1), row(8, 1), row(9, 1), row(12, 1)] },
+    prices: {}, startMs: start, tz: TZ, closed: true, dayPrices: days && new Map(days) }, {}, start + DAY - 1, { solar: true });
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`);
+    // the table begins with the first row, two hours into the day
+    const t = make(0.5, [['2026-01-10', 0.27], ['2026-01-09', 0.9]]);
+    assert.equal(t.wantsDays, true);
+    near(t.hours[2 - 2].saved, 0.19); near(t.hours[8 - 2].saved, 0.31);       // two rates, each hour its own
+    near(t.hours[9 - 2].saved, 0.27); near(t.hours[12 - 2].saved, 0.27);      // too little bought, nothing bought: the day
+    near(make(0.5, [['2026-01-07', 0.2], ['2026-01-14', 0.4]]).hours[12 - 2].saved, 0.2);
+    near(make(0.5, [['2025-12-31', 0.2]]).hours[12 - 2].saved, 0.5);      // another month says nothing
+    const none = make(null, []);
+    assert.equal(none.hours[12 - 2].saved, null); assert.equal(none.hours[12 - 2].wouldCost, null); assert.equal(none.hours[12 - 2].unpriced, true);
+});

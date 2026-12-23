@@ -161,3 +161,16 @@ test('a jump that was left out is said once, with its date, at most two', () => 
     const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
     for (const [lang, t] of Object.entries(words)) assert.ok(t.next_energy_jump_hint?.includes('{dates}'), lang);
 });
+
+test('savings without a price at the start say from which day they count, once', () => {
+    const late = { ...VIEWS, month: { ...MONTH, savedFrom: '2026-03-20' }, year: { ...YEAR, savedFrom: '2026-03-20' } };
+    const ins = giveEnergy(mount('sem-next-insights-card', STATES), late);
+    const count = (part) => text(part).split('next_saved_from_hint').length - 1;
+    assert.equal(count(ins._moneyTab()), 1);
+    ins._period = 'year';
+    assert.equal(count(ins._moneyTab()), 1);
+    assert.equal(count(giveEnergy(mount('sem-next-now-card', STATES), late)._moneySec()), 1);
+    assert.equal(count(giveEnergy(mount('sem-next-now-card', STATES), VIEWS)._moneySec()), 0);
+    const words = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
+    for (const [lang, t] of Object.entries(words)) assert.ok(t.next_saved_from_hint?.includes('{date}'), lang);
+});

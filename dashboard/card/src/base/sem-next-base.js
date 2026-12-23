@@ -481,6 +481,13 @@ export class SEMNextBase extends SEMLitBase {
         return { day: co2InUnit(kg('day'), unit), year: co2InUnit(kg('year'), unit),
                  life: co2InUnit(lifeKg, unit), trees: lifeKg === null ? null : lifeKg / CO2_KG_PER_TREE, unit };
     }
+    /** A day ('YYYY-MM-DD') as the hints say it. */
+    _dayName(ymd) { return new Date(ymd + 'T12:00:00Z').toLocaleDateString(this._hass?.language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }); }
+    /** The line under a saved figure whose first days have no price: from which day it counts. */
+    _savedHint(period) {
+        const from = this._ev(period)?.savedFrom;
+        return from ? html`<p class="help">${this._tf('next_saved_from_hint', { date: this._dayName(from) })}</p>` : nothing;
+    }
     /**
      * The small lines under a screen's energy figures: where to set up a counter the
      * Energy settings lack, and the days whose jump was left out of `period`.
@@ -491,8 +498,7 @@ export class SEMNextBase extends SEMLitBase {
             ? html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>` : nothing;
         const days = (this._ev(period)?.leftOut || []).slice(-2);
         if (!days.length) return setup;
-        const say = (ymd) => new Date(ymd + 'T12:00:00Z').toLocaleDateString(this._hass?.language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-        return html`${setup}<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map(say).join(', ') })}</p>`;
+        return html`${setup}<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map((d) => this._dayName(d)).join(', ') })}</p>`;
     }
 
     set hass(hass) {

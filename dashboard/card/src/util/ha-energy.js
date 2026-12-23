@@ -78,9 +78,9 @@ const KWH = ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car'];
 /** The two figures of the self-use rate, over the hours whose balance is known. */
 const OK_KWH = ['solarOk', 'gridOutOk'];
 const SUMMED = [...KWH, ...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost'];
-/** A kept day: the sums in this order, then the hours' prices added up, how many hours had one, and how many hours were left out. */
-const PRICE_AT = SUMMED.length, PRICED_AT = PRICE_AT + 1, LEFT_AT = PRICE_AT + 2;
-export const DAY_SIZE = SUMMED.length + 3;
+/** A kept day: the sums in this order, then the hours' recorded prices added up, how many hours had one, how many hours were left out, and how many had no price at all. */
+const PRICE_AT = SUMMED.length, PRICED_AT = PRICE_AT + 1, LEFT_AT = PRICE_AT + 2, UNPRICED_AT = PRICE_AT + 3;
+export const DAY_SIZE = SUMMED.length + 4;
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (typeof v === 'string' && v ? v : '');
@@ -345,6 +345,18 @@ export function missingOf(src, expect = {}) {
     return out;
 }
 
+/** What a bought kWh cost, or null: too little bought to tell, or no cost booked. */
+export function paidPrice(cost, kwh) {
+    return Number.isFinite(cost) && cost !== 0 && kwh > 0.05 ? cost / kwh : null;
+}
+
+/** The price of a day ('YYYY-MM-DD'), else of the nearest day of its month, the earlier one first; null without one. */
+export function nearestPrice(prices, ymd) {
+    const day = Number(ymd.slice(8)), name = (d) => ymd.slice(0, 8) + String(d).padStart(2, '0');
+    for (let k = 0; k < 31; k++) for (const d of [day - k, day + k]) if (prices.has(name(d))) return prices.get(name(d));
+    return null;
+}
+
 /**
  * hourTable(data, states, nowMs, expect) → { t0, hours, src, missing, hasCost, hasIncome, hasPrice }
  *
@@ -432,9 +444,23 @@ export function hourTable(data, states, nowMs, expect = {}) {
                 if (out[i] === null) out[i] = prev;
             }
         }
-        return slot.number === null ? out : out.map((v) => (v === null ? slot.number : v));
+        return out;
     };
-    const pIn = priceOf(src.priceIn, SEM_PRICE), pOut = priceOf(src.priceOut, SEM_EXPORT_PRICE);
+    const recorded = priceOf(src.priceIn, SEM_PRICE);
+    const pOut = priceOf(src.priceOut, SEM_EXPORT_PRICE).map((v) => (v === null ? src.priceOut.number : v));
+    // An hour without a recorded price (they begin when the price sensor did) takes the price Home Assistant
+    // booked: the hour's cost per bought kWh, else that of its day or of the nearest day of the month
+    // (`data.dayPrices`, dayPrices), else the fixed price of the Energy settings.
+    let wantsDays = false;
+    const pIn = recorded.map((v, i) => {
+        if (v !== null) return v;
+        const h = hours[i];
+        const own = h.out && h.out.has('gridIn') ? null : paidPrice(h.costHa, h.gridIn);
+        if (own !== null) return own;
+        wantsDays = wantsDays || src.costIn.length > 0;
+        const day = data.dayPrices ? nearestPrice(data.dayPrices, zonedYmd(h.t + HOUR / 2, data.tz)) : null;
+        return day === null ? src.priceIn.number : day;
+    });
     const missing = missingOf(src, expect);
     const hasBattIn = src.battIn.length > 0, hasBattOut = src.battOut.length > 0;
     const hasCost = src.costIn.length > 0, hasIncome = src.incomeOut.length > 0;
@@ -497,7 +523,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
         h.solarOk = h.solar;
         h.gridOutOk = h.gridOut;
         const p = pIn[i], q = pOut[i];
-        h.price = p; h.priceOut = q;
+        h.price = recorded[i] === null ? src.priceIn.number : recorded[i]; h.priceOut = q;
         if (p !== null) hasPrice = true;
         if (q !== null) hasPriceOut = true;
         // bought and earned: Home Assistant's own cost statistics, the hour's kWh at the hour's price without them
@@ -509,6 +535,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
         h.saved = p === null ? null : (h.solar_home + h.solar_ev) * p;
         h.battSaved = p === null ? null : (h.battery_home + h.battery_ev - h.grid_battery) * p;
         h.wouldCost = p === null ? null : (h.house + h.car) * p;
+        h.unpriced = p === null && !h.out && h.house + h.car > 0;
         if (h.out) {
             // the counter that jumped has no number for this hour, nor has anything worked out from the balance
             for (const k of [...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'saved', 'battSaved', 'wouldCost']) h[k] = null;
@@ -519,7 +546,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
             if (h.out.has('gridOut')) h.income = null;
         }
     }
-    return { t0, hours, src, missing, devices, hasCost, hasIncome, hasPrice, hasPriceOut, hasCar: car.length > 0, solidMs: data.solidMs };
+    return { t0, hours, src, missing, devices, hasCost, hasIncome, hasPrice, hasPriceOut, hasCar: car.length > 0, solidMs: data.solidMs, wantsDays };
 }
 
 // ── days ──
@@ -546,7 +573,7 @@ export function daysBetween(fromMs, toMs, tz) {
 /** One day of an hour table as the short list that is kept; null when no hour of it was read. */
 export function dayRecord(table, start, end) {
     const out = new Array(DAY_SIZE).fill(null);
-    let seen = false, price = 0, hours = 0, left = 0;
+    let seen = false, price = 0, hours = 0, left = 0, bare = 0;
     for (let i = Math.max(0, Math.ceil((start - HOUR / 2 - table.t0) / HOUR)); i < table.hours.length; i++) {
         const h = table.hours[i];
         if (h.t + HOUR / 2 >= end) break;
@@ -554,8 +581,10 @@ export function dayRecord(table, start, end) {
         SUMMED.forEach((k, n) => { if (h[k] !== null && h[k] !== undefined) out[n] = (out[n] || 0) + h[k]; });
         if (h.price !== null && h.price !== undefined) { price += h.price; hours += 1; }
         if (h.out) left += 1;
+        if (h.unpriced) bare += 1;
     }
     out[LEFT_AT] = left;
+    out[UNPRICED_AT] = bare;
     out[PRICE_AT] = price;
     out[PRICED_AT] = hours;
     return seen ? out : null;
@@ -599,7 +628,8 @@ export function sharesOf(t) {
  * days, `empty` the days Home Assistant has nothing of, `months` what
  * the counters alone say per month (loadMonths). While a day of the period is not read yet the view
  * is `pending`: only what those rows say is a number then. `leftOut` names the
- * days ('YYYY-MM-DD') of the period with an hour that was left out.
+ * days ('YYYY-MM-DD') of the period with an hour that was left out. `savedFrom` is
+ * the day the savings count from when the period's first days have no price.
  */
 export function periodView(table, period, nowMs, o = {}) {
     const b = typeof period === 'string'
@@ -614,6 +644,8 @@ export function periodView(table, period, nowMs, o = {}) {
     let priceSum = 0, priceHours = 0;
     let pending = false, keptPrice = false;
     const leftOut = [];
+    let bareDay = '', pricedDay = '';   // the first day without a price, the first with one
+    const priced = (ymd, bare, saved) => { if (saved !== null && saved !== undefined) pricedDay = pricedDay || ymd; else if (bare) bareDay = bareDay || ymd; };
     const unread = new Set();   // buckets with a day that is not read yet
     const solid = Number.isFinite(table.solidMs) ? table.solidMs : -Infinity;
     if (startMs < solid) {
@@ -624,7 +656,9 @@ export function periodView(table, period, nowMs, o = {}) {
             SUMMED.forEach((k, n) => { if (day[n] !== null) series[k][idx] = (series[k][idx] || 0) + day[n]; });
             priceSum += day[PRICE_AT];
             priceHours += day[PRICED_AT];
-            if (day[PRICED_AT] > 0) keptPrice = true;
+            const saved = day[SUMMED.indexOf('saved')];
+            if (saved !== null) keptPrice = true;
+            priced(d.ymd, day[UNPRICED_AT] > 0, saved);
             if (day[LEFT_AT] > 0) leftOut.push(d.ymd);
         }
     }
@@ -643,6 +677,7 @@ export function periodView(table, period, nowMs, o = {}) {
         }
         for (const id of Object.keys(dev)) dev[id] += table.devices[id][i];
         if (h.price !== null && h.price !== undefined) { priceSum += h.price; priceHours += 1; }
+        if (h.unpriced || !pricedDay) priced(zonedYmd(mid, o.tz), h.unpriced, h.saved);
         if (h.out) { const ymd = zonedYmd(mid, o.tz); if (!leftOut.includes(ymd)) leftOut.push(ymd); }
     }
     // the year before its days are read: a month that is not read yet takes what its day rows say of a counter alone
@@ -689,6 +724,7 @@ export function periodView(table, period, nowMs, o = {}) {
     const avgPaid = total.cost !== null && total.gridIn > 0.05 ? total.cost / total.gridIn : null;
     return { buckets: b, series, total, shares, co2, devices: dev, missing: table.missing,
              avgPaid, avgHours: priceHours && !pending ? priceSum / priceHours : null, pending, leftOut,
+             savedFrom: !pending && total.saved !== null && bareDay && pricedDay > bareDay ? pricedDay : '',
              moneyFromHa: { cost: table.hasCost, income: table.hasIncome } };
 }
 
@@ -741,11 +777,12 @@ const _recent = new Map();  // 'day' | 'full' → { key, at, hour, maxT, data }
 let _prefs = null;          // { at, sources }
 let _life = null;           // { key, at, sums }
 let _months = null;         // { key, at, got }
+let _paid = null;           // { key, at, prices }
 let _days = null;           // { key, made, days: Map, empty: Set, rev }
 let _queue = Promise.resolve();   // one block at a time, for every card on the page
 
 /** A test starts clean (the browser's store is the test's own). */
-export function clearEnergyCache() { _recent.clear(); _prefs = null; _life = null; _months = null; _days = null; _queue = Promise.resolve(); }
+export function clearEnergyCache() { _recent.clear(); _prefs = null; _life = null; _months = null; _paid = null; _days = null; _queue = Promise.resolve(); }
 
 const rowTime = (r) => (typeof r.start === 'number' ? r.start : Date.parse(r.start));
 
@@ -860,6 +897,7 @@ export async function loadEnergy(hass, o = {}) {
         ]);
         const rows = joinRows(closed, open, since);
         const data = { sources, car, rows, prices: again ? joinRows(again.data.prices, prices, since) : prices, startMs: fromMs, solidMs, tz };
+        await withDayPrices(hass, data, nowMs);
         hit = { key, at: nowMs, hour: rowHour(nowMs), maxT: lastRow(rows), data };
         _recent.set(kind, hit);
         if (kind === 'full' && !again) keepClosed(hass, data, nowMs);
@@ -879,6 +917,33 @@ function keptDays(hass, data, nowMs) {
     const key = daysKey(hass, data);
     if (!_days || _days.key !== key || nowMs - _days.made > MAX_AGE_MS) _days = { key, ...readDays(key, nowMs, DAY_SIZE), empty: new Set(), rev: (_days ? _days.rev : 0) + 1 };
     return _days;
+}
+
+/**
+ * What a bought kWh cost per day, from the day rows of the cost and the import
+ * since a month before this year. Asked for only when an hour has neither a
+ * recorded price nor a cost of its own. → Map 'YYYY-MM-DD' → price
+ */
+async function dayPrices(hass, data, nowMs) {
+    const { costIn, gridIn } = data.sources, y = zonedDate(nowMs, data.tz).y;
+    const key = [y, data.tz, ...costIn, ...gridIn].join('|');
+    if (_paid && _paid.key === key && nowMs - _paid.at < LIFE_CACHE_MS && nowMs >= _paid.at) return _paid.prices;
+    const from = zonedDayStart(y - 1, 11, 1, data.tz);
+    const got = await statRows(hass, [...costIn, ...gridIn], from, nowMs, ['change'], 'day');
+    const cost = new Map(), kwh = new Map(), prices = new Map();
+    const add = (map, r, v) => { const d = zonedYmd(r.t + DAY / 2, data.tz); map.set(d, (map.get(d) || 0) + v); };
+    for (const id of costIn) for (const r of got[id] || []) if (Number.isFinite(r.c)) add(cost, r, r.c);
+    // a day whose import jumped has no price
+    for (const id of gridIn) for (const r of plausibleRows(got[id], from, DAY)) if (r.v !== undefined) add(kwh, r, r.v === null ? NaN : r.v);
+    for (const [d, c] of cost) { const p = paidPrice(c, kwh.get(d)); if (p !== null) prices.set(d, p); }
+    _paid = { key, at: nowMs, prices };
+    return prices;
+}
+
+/** Give `data` the day prices when one of its hours needs them. */
+async function withDayPrices(hass, data, nowMs) {
+    if (!data.sources.costIn.length) return;
+    if (hourTable({ ...data, closed: true }, hass.states, data.endMs || nowMs, {}).wantsDays) data.dayPrices = await dayPrices(hass, data, nowMs);
 }
 
 /** Keep the closed days of a table: closed is a day whose last hour has its statistic. */
@@ -919,8 +984,9 @@ async function loadDays(hass, data, fromMs, nowMs, only = null) {
                 statRows(hass, priceIds(data.sources), startMs, end, ['mean']),
             ]);
             const first = firstRow(rows);
-            const table = Number.isFinite(first)
-                ? hourTable({ sources: data.sources, car: data.car, rows, prices, startMs, tz: data.tz, closed: true }, hass.states, end - 1, {}) : null;
+            const part = { sources: data.sources, car: data.car, rows, prices, startMs, endMs: end - 1, tz: data.tz, closed: true };
+            if (Number.isFinite(first)) await withDayPrices(hass, part, nowMs);
+            const table = Number.isFinite(first) ? hourTable(part, hass.states, end - 1, {}) : null;
             for (const d of block) {
                 const day = table && first < d.end ? dayRecord(table, d.start, d.end) : null;
                 if (day) kept.days.set(d.ymd, day); else kept.empty.add(d.ymd);

@@ -821,6 +821,7 @@ class SEMNextNowCard extends SEMNextBase {
         if (exp !== null) sum.push(html`<span>${this._t('next_export')} <b>${this._price(exp)}</b></span>`);
         return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles, { three: tiles.length === 3 }) : nothing}
             ${sum.length ? html`<div class="sumrow">${sum}</div>` : nothing}
+            ${msaved === null ? nothing : this._savedHint('month')}
             ${this._priceStrip()}`,
             { extra: this._link(this._t('next_insights_link'), () => this._go(this._screen('insights'))) });
     }

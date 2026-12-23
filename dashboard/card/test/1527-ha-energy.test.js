@@ -242,13 +242,16 @@ test('the price: the settings\' entity, SEM\'s own sensor behind it, the fixed n
     data.prices = { [SEM_PRICE]: [{ t: DAY0, m: 250 }] };
     const t2 = hourTable(data, { ...STATES, [SEM_PRICE]: st(300, 'CHF/MWh') }, NOW, {});
     near(t2.hours[4].price, 0.25); near(t2.hours[19].price, 0.30);
-    // no price anywhere: the savings are not known, Home Assistant's cost still is
+    // no recorded price: Home Assistant's cost still is there
     data.prices = {};
-    const src = sourcesOf({ energy_sources: [{ type: 'grid', stat_energy_from: 'sensor.grid_in', stat_cost: 'sensor.grid_in_cost' }] }, null);
-    const t3 = hourTable({ ...data, sources: src }, { 'sensor.grid_in': st(1001.5, 'kWh') }, NOW, {});
+    const src = (cost) => sourcesOf({ energy_sources: [{ type: 'grid', stat_energy_from: 'sensor.grid_in', stat_cost: cost }] }, null);
+    const t3 = hourTable({ ...data, sources: src('sensor.grid_in_cost') }, { 'sensor.grid_in': st(1001.5, 'kWh') }, NOW, {});
     const v3 = periodView(t3, 'day', NOW, { tz: TZ });
-    assert.equal(v3.total.saved, null); assert.equal(v3.total.income, null);
+    assert.equal(v3.total.income, null);
     near(v3.total.cost, 0.28);
+    // no cost either: nothing is known
+    const v4 = periodView(hourTable({ ...data, sources: src(null) }, {}, NOW, {}), 'day', NOW, { tz: TZ });
+    assert.deepEqual([v4.total.saved, v4.total.battSaved, v4.total.wouldCost, v4.total.cost], [null, null, null, null]);
 });
 
 test('a grid charge is bought energy: it is taken off the battery\'s savings and off the own supply', () => {
@@ -346,7 +349,10 @@ test('one load: the settings, the hours and the prices; states only from yesterd
     clearEnergyCache();
     const hass = fakeHass();
     const data = await loadEnergy(hass, { span: 'month', car: [SEM_CAR], now: NOW });
-    const stats = hass.calls.filter((c) => c.type.startsWith('recorder/'));
+    // the hours before the price sensor began ask once for what was paid per day
+    const days = hass.calls.filter((c) => c.period === 'day');
+    assert.deepEqual(days.map((c) => c.statistic_ids), [['sensor.grid_in', 'sensor.grid_in_cost']]);
+    const stats = hass.calls.filter((c) => c.period === 'hour');
     assert.deepEqual(hass.calls.slice(0, 2).map((c) => c.type), ['energy/get_prefs', 'energy/info']);
     assert.deepEqual(stats.map((c) => c.types), [['change'], ['change', 'state'], ['change', 'state'], ['mean']]);
     assert.deepEqual(stats[1].statistic_ids, [SEM_CAR]);   // the car's hours need its reading
@@ -369,7 +375,7 @@ test('one load: the settings, the hours and the prices; states only from yesterd
     clearEnergyCache();
     const small = fakeHass();
     await loadEnergy(small, { span: 'day', car: [SEM_CAR], now: NOW });
-    assert.ok(small.calls.filter((c) => c.start_time).every((c) => Date.parse(c.start_time) >= yesterday));
+    assert.ok(small.calls.filter((c) => c.period === 'hour').every((c) => Date.parse(c.start_time) >= yesterday));
 });
 
 test('a card\'s feed: one load however often hass is set, a view when it came, "failed" when Home Assistant refuses', async () => {
