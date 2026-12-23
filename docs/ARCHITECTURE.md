@@ -826,6 +826,44 @@ each cycle (a command may be held back); `withheld_commands` and
 reconciler's `last_actions` name its steps; the night record
 (`demand_outcome.py`) counts kWh asked against kWh delivered.
 
+### Remember the old value, put it back — the map (#1530)
+
+Twelve places keep what a device showed before SEM wrote to it. They share
+four rules: save before the first write; outlive a restart; put back only
+while the device still shows SEM's value; one value at a time.
+
+| Mechanism | Remembers | Kept in | Put back when | A refused put-back | SEM's own value is told by |
+|---|---|---|---|---|---|
+| `devices/setpoint_memo.py` (climate, heat pump boost, hot water: one mixin) | the unit's setpoint | memory; the coordinator's store (`step_down_state`) | the run ends; an orphan on a later idle cycle | the caller tries again next cycle; no count, no Repair | one value, within half a step; dropped after 48 h |
+| heat pump step-down (`step_down_memo`) | the setpoint before the lowering | the same store | the step-down ends | next cycle | one value; it is the boost's hint too |
+| `battery_adapters/charge_target.py` | the charge-target number | own store, saved BEFORE the write (no record, no write) | the stop; then checked by a read | 3 tries, 300 s apart, then a log line | every value sent since the save; kept 15 min after it read back |
+| `battery_adapters/charge_record.py` | the switch or select SEM turned on, the option before | own store, saved before the start (a save that raises: no start) | the stop, in any lifetime | the stop's own retries | the entity reads on / the saved option; not acted on after 2 days |
+| `battery_adapters/hold_select.py` | the mode select's option | a second `ForcedChargeRecord` file | the hold ends; 30 min minimum hold; 12 writes a day | a wait that doubles per try, up to a cap | the option string; a cloud read may lag |
+| `battery_adapters/deye_snapshot_store.py` | the whole schedule (a brand snapshot) | two stores per battery: snapshot and an "unsafe" latch | `command_normal` | latched unsafe: never replayed | a snapshot, not a value |
+| generic export limit (`_export_prior`) | the limit number | the adapter; the coordinator saves the recipe | the release | raises; the guard asks again | the first read of a cut |
+| inverter feed-in mode (`_capture_export_prior`) | mode and its numbers | the adapter; the coordinator saves the recipe | the release | the guard asks again | a read that echoes SEM's cut is not kept |
+| `actuate_export.SavedCutRelease` | a cut whose battery is gone | the coordinator's store | the release; at start | stays saved, named in the refusal | not read: the saved call is sent as saved |
+| `features/shed_ledger.py` | a load switched off for the peak | own store; a failed save does NOT stop the shed | the peak clears; at start; every 30 s for orphans | waits for a readable entity | the entity still shows the shed value; acted on after 24 h too, with a log line |
+| `guard_hand_back.py` + the device's command ledger | each write of the guard's stop | with the car session state | the phase has room again | waits 10, 20, 40 min, then a Repair | a state that moves away after the write was seen |
+| park record (`_write_park_record`) | that SEM parked the box | the park store | the car is back; removal | best effort | a flag, no value |
+
+They do not merge into one helper without a choice between two behaviours:
+
+1. **A failed save.** The charge target and the charge record refuse the
+   write. The shed ledger sheds anyway: the fuse comes first.
+2. **An old record.** Dropped after 48 h (setpoint), not acted on after
+   2 days (select), acted on with a warning after 24 h (shed), never old
+   (charge target).
+3. **A refused put-back.** Next cycle with no count; 3 tries; a rising
+   wait; a rising wait and a Repair; never again (the latch).
+4. **What "still SEM's value" means.** One number, a list of numbers, an
+   option string, a switch state, a whole schedule, or nothing to read.
+
+The first three are choices the incidents behind each file made on purpose
+(`docs/BUG_CLASSES.md`), and the fourth is the device's shape. A new
+mechanism copies the nearest row; a helper for all would have to change
+at least one of them.
+
 ### What still lives in `coordinator.py`
 
 `coordinator/coordinator.py` has 15,381 lines and 323 methods (03.12.2026,
