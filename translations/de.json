@@ -2002,19 +2002,23 @@
     },
     "sign_declared_disagrees": {
       "title": "Die Richtung von {sensor} passt nicht zu den kWh-Zählern",
-      "description": "Die Energie-Einstellungen von Home Assistant legen fest, in welche Richtung **{sensor}** zählt, und SEM folgt ihnen. Aber **{counter}** ist der kWh-Zähler, der steigt, und nach dieser Richtung sagt der Sensor das Gegenteil.\n\nSEM ändert von sich aus nichts. Zeigt SEM diese Leistung verkehrt herum, ändere die Richtung in den **Energie-Einstellungen von Home Assistant** (Eintrag bearbeiten, Standard oder Invertiert wählen). Zeigt SEM sie richtig, sind dort die beiden kWh-Zähler vertauscht.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
+      "description": "Die Energie-Einstellungen von Home Assistant legen fest, in welche Richtung **{sensor}** zählt, und SEM folgt ihnen. Aber die kWh-Zähler zeigen seit Stunden das Gegenteil.\n\nSEM ändert von sich aus nichts. Zeigt SEM diese Leistung verkehrt herum, ändere die Richtung in den **Energie-Einstellungen von Home Assistant** (Eintrag bearbeiten, Standard oder Invertiert wählen). Zeigt SEM sie richtig, sind dort die beiden kWh-Zähler vertauscht.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
     },
     "sign_counters_win": {
       "title": "Die Energie-Einstellungen haben die falsche Richtung für {sensor}",
-      "description": "Die Richtung von **{sensor}** in den Energie-Einstellungen von Home Assistant passt nicht zu den kWh-Zählern. SEM liest den Sensor wie bisher nach seinen Zählern, die Werte in SEM stimmen also.\n\nSo behebst du es: bearbeite diesen Eintrag in den **Energie-Einstellungen von Home Assistant** und wähle Standard statt Invertiert. Ist er pro Richtung eingerichtet, sind dort die Sensoren vertauscht.\n\nDiese Meldung verschwindet, sobald die Richtung korrigiert ist."
+      "description": "Die Richtung von **{sensor}** in den Energie-Einstellungen von Home Assistant passt nicht zu den kWh-Zählern. SEM liest den Sensor wie bisher nach seinen Zählern, die Werte in SEM stimmen also.\n\nSo behebst du es: bearbeite diesen Eintrag in den **Energie-Einstellungen von Home Assistant** und wähle Standard statt Invertiert.\n\nDiese Meldung verschwindet, sobald die Richtung korrigiert ist."
+    },
+    "sign_sensors_swapped": {
+      "title": "Die beiden Leistungssensoren einer Batterie sind vertauscht",
+      "description": "Diese Batterie ist in den Energie-Einstellungen von Home Assistant pro Richtung eingerichtet. Home Assistant bildet **{sensor}** aus diesen Sensoren, und er sagt seit Stunden das Gegenteil der kWh-Zähler der Batterie.\n\nDie beiden Sensoren sind vertauscht: setze in den **Energie-Einstellungen von Home Assistant** den Ladesensor an die Stelle des Entladesensors und umgekehrt. SEM ändert von sich aus nichts.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
     },
     "sign_declared_turned": {
       "title": "Die Richtung von {sensor} ist an zwei Stellen gesetzt",
-      "description": "Die Energie-Einstellungen von Home Assistant legen fest, in welche Richtung **{sensor}** zählt. Du hast sie zusätzlich in SEM mit **Vorzeichen umkehren** gedreht. SEM folgt deiner Drehung und liest also das Gegenteil der Energie-Einstellungen.\n\nFür nur eine Einstellung: setze die Richtung in den **Energie-Einstellungen von Home Assistant** und tippe dann unter System › Was SEM liest erneut auf **Vorzeichen umkehren**, um es auszuschalten."
+      "description": "Die Energie-Einstellungen von Home Assistant legen fest, in welche Richtung **{sensor}** zählt. Du hast sie zusätzlich in SEM mit **Vorzeichen umkehren** gedreht. SEM folgt deiner Drehung und liest also das Gegenteil der Energie-Einstellungen.\n\nFür nur eine Einstellung: korrigiere diesen Eintrag in den **Energie-Einstellungen von Home Assistant** und tippe dann unter System › Was SEM liest erneut auf **Vorzeichen umkehren**, um es auszuschalten."
     },
     "sign_learned_unsure": {
-      "title": "SEM kann nicht sagen, in welche Richtung {sensor} zählt",
-      "description": "SEM hat die Richtung von **{sensor}** aus den kWh-Zählern gelernt und heute noch einmal gelernt. Jetzt steigt **{counter}**, und der Sensor sagt wieder das Gegenteil. SEM dreht sie kein zweites Mal.\n\nPrüfe in den **Energie-Einstellungen von Home Assistant**, ob die beiden kWh-Zähler vertauscht sind. Zeigt SEM diese Leistung verkehrt herum, tippe unter System › Was SEM liest auf **Vorzeichen umkehren**."
+      "title": "Die kWh-Zähler widersprechen {sensor}",
+      "description": "Seit Stunden zeigen die kWh-Zähler das Gegenteil von dem, was **{sensor}** sagt. SEM ändert von sich aus nichts.\n\nPrüfe in den **Energie-Einstellungen von Home Assistant**, ob die beiden kWh-Zähler vertauscht sind. Zeigt SEM diese Leistung verkehrt herum, tippe unter System › Was SEM liest auf **Vorzeichen umkehren**.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
     },
     "charger_device_gone": {
       "title": "Ladegerät {name}: Gerät fehlt",

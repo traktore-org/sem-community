@@ -28,11 +28,79 @@ to SEM-specific entity names:
 """
 from __future__ import annotations
 
-from collections import deque
 from typing import Callable, Optional
 
-#: (#1525) How many directional samples the weighted check looks back on.
-EVIDENCE_WINDOW = 20
+
+class HeldDirection:
+    """(#1525) Did the power hold one direction while a counter moved?
+
+    A counter moves in steps, so a step may hold energy that flowed long
+    before the power read now: a night of 40 W export, then a 10 s import.
+    A step counts only when the power was strong and ran one way in every
+    cycle since that counter's last step."""
+
+    STRONG_W = 100.0
+
+    def __init__(self) -> None:
+        # per counter: None nothing seen yet, +1 / -1 one way, 0 mixed
+        self._since: list = [None, None]
+
+    def step(self, deltas, power: float) -> bool:
+        """One cycle. True when every counter that moved can be trusted.
+        ``deltas`` None: a reset or no reading, nothing is known."""
+        if deltas is None:
+            self._since = [0, 0]
+            return False
+        way = 0 if abs(power) < self.STRONG_W else (1 if power > 0 else -1)
+        ok = way != 0
+        for i, delta in enumerate(deltas):
+            if delta > 0.001:
+                ok = ok and self._since[i] in (None, way)
+                self._since[i] = way
+            elif self._since[i] is None:
+                self._since[i] = way
+            elif self._since[i] != way:
+                self._since[i] = 0
+        return ok
+
+
+class LastingVerdict:
+    """(#1525) What the counters say over hours, for a Repair.
+
+    Each half hour with evidence gives one answer: at least three quarters
+    of its power agreed, or disagreed. Four in a row the same way (two hours
+    or more) make the verdict; it changes only by four the other way, so a
+    Repair does not come and go."""
+
+    SLOT_S = 1800.0
+    SLOTS = 4
+    SHARE = 0.75
+
+    def __init__(self) -> None:
+        self.verdict: Optional[str] = None      # "agrees" / "contradicts"
+        self._slot: Optional[int] = None
+        self._sum = [0.0, 0.0]                  # agreed, disagreed
+        self._way: Optional[str] = None
+        self._run = 0
+
+    def add(self, now: float, against: bool, weight: float) -> None:
+        slot = int(now // self.SLOT_S)
+        if slot != self._slot:
+            self._close()
+            self._slot, self._sum = slot, [0.0, 0.0]
+        self._sum[1 if against else 0] += weight
+
+    def _close(self) -> None:
+        total = sum(self._sum)
+        if total <= 0:
+            return
+        share = self._sum[1] / total
+        way = ("contradicts" if share >= self.SHARE
+               else "agrees" if share <= 1 - self.SHARE else None)
+        self._run = self._run + 1 if way == self._way else 1
+        self._way = way
+        if way and self._run >= self.SLOTS:
+            self.verdict = way
 
 
 class CounterCorrelationAudit:
@@ -54,36 +122,9 @@ class CounterCorrelationAudit:
         self.votes: int = 0
         self.flagged: bool = False
         self.warned: bool = False
-        # (#1525) The last directional samples, each weighted by its power:
-        # + when counter and power agree, − when they disagree.
-        self.recent: deque = deque(maxlen=EVIDENCE_WINDOW)
-        # (#1525) The Repair story the reader raised on this audit's word,
-        # or None. It goes when the two agree again, or with the audit.
-        self.repair: Optional[tuple] = None
-
-    def contradiction_is_clear(self, min_samples: int, min_confidence: float) -> bool:
-        """(#1525) Is the contradiction as clear as a sign lock needs?
-
-        The flag (five in a row) is raised, and of the power seen in the
-        last samples at least ``min_confidence`` disagreed with the counters,
-        over ``min_samples`` or more. A few small samples after a long run of
-        large ones that agreed do not pass. Without a weight no sample
-        counts, so an audit that is only watched never passes.
-        """
-        if not self.flagged or len(self.recent) < min_samples:
-            return False
-        total = sum(abs(w) for w in self.recent)
-        against = sum(-w for w in self.recent if w < 0)
-        return total > 0 and against / total >= min_confidence
-
-    def agreement_is_clear(self, min_samples: int, min_confidence: float) -> bool:
-        """(#1525) The other answer, by the same measure: the counters
-        agreed with at least ``min_confidence`` of the power seen."""
-        if self.flagged or len(self.recent) < min_samples:
-            return False
-        total = sum(abs(w) for w in self.recent)
-        return total > 0 and sum(
-            w for w in self.recent if w > 0) / total >= min_confidence
+        # (#1525) only trusted samples, and what they say over hours
+        self.held = HeldDirection()
+        self.lasting = LastingVerdict()
 
     # ------------------------------------------------------------------
     # Core update — called once per coordinator cycle
@@ -100,7 +141,8 @@ class CounterCorrelationAudit:
             [Optional[float], Optional[float], float, float],
             Optional[tuple[float, float]],
         ],
-        weight: float = 0.0,
+        power: Optional[float] = None,
+        now: float = 0.0,
     ) -> Optional[str]:
         """Run one cycle of the correlation check.
 
@@ -119,9 +161,11 @@ class CounterCorrelationAudit:
         counter_deltas_fn:
             The shared ``_counter_deltas`` helper (passed in to avoid
             coupling the class to ``SensorReader``).
-        weight:
-            (#1525) ``abs(power)`` for this cycle, for the weighted check
-            (``contradiction_is_clear``); 0 leaves the sample out of it.
+        power, now:
+            (#1525) The watts of this cycle, weak ones too, and the wall
+            clock. With them a sample counts only when the power held its
+            direction (``HeldDirection``); weak power moves the baselines
+            and nothing else.
 
         Returns
         -------
@@ -140,7 +184,8 @@ class CounterCorrelationAudit:
         self.baseline_a = val_a
         self.baseline_b = val_b
 
-        if deltas is None:
+        trusted = power is None or self.held.step(deltas, power)
+        if deltas is None or not trusted:
             return None
 
         delta_a, delta_b = deltas
@@ -157,15 +202,14 @@ class CounterCorrelationAudit:
         power_says_a_rising = (
             power_positive if positive_power_means_a else not power_positive
         )
+        if power is not None:
+            self.lasting.add(
+                now, power_says_a_rising != counter_says_a_rising, abs(power))
         if power_says_a_rising != counter_says_a_rising:
             # Step 5 — contradiction: increment votes.
             self.votes += 1
-            if weight > 0:
-                self.recent.append(-float(weight))
         else:
             # Step 6 — agreement: reset votes; optionally clear flag.
-            if weight > 0:
-                self.recent.append(float(weight))
             self.votes = 0
             if self.flagged:
                 self.flagged = False

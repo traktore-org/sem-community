@@ -3086,7 +3086,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             if self._sensor_reader.grid_sign_fixed() is not None:
                 return False
             # Guard 5 (#1525): a direction the user set in the Energy
-            # settings is not SEM's to turn; the read applies it anyway.
+            # settings, and SEM follows, is not SEM's to turn.
             # (a bool only: a stand-in reader answers anything to any call)
             _declared = getattr(self._sensor_reader, "grid_sign_declared", None)
             if callable(_declared) and isinstance(_declared(), bool):
@@ -5356,6 +5356,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._sensor_reader.restore_sign_state(
                 self._storage.get_sign_state(),
                 basis=self._storage.get_battery_sign_basis(),   # (#1208)
+                fresh=self._storage.no_energy_file is True,     # (#1525)
             )
 
             # (#638 night 2) Restore the measured W/A — in-memory only,

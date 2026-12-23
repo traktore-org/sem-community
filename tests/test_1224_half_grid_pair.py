@@ -289,7 +289,7 @@ class TestTheReaderSetsAHalfPairAside:
         reader = _make_reader_with_states(
             MagicMock(), states, ed, extra_config={IMP_KEY: "sensor.my_imp"})
         reader.read_power()
-        assert reader._grid_source_key == "sum:sensor.meter_a+sensor.meter_b", "both meters, not one"
+        assert reader._grid_source_key == "sum:2", "both meters, not one"
 
     def test_a_whole_saved_pair_still_outranks_the_dashboard(self):
         states = dict(self.STATES)

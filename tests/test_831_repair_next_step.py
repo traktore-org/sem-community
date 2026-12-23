@@ -119,7 +119,7 @@ DOCS_SIDE = {
     # (#1525) the direction of a grid or battery power sensor is in doubt:
     # the next step is the user's own Energy settings, or the flip button
     "sign_declared_disagrees", "sign_declared_turned", "sign_learned_unsure",
-    "sign_counters_win",
+    "sign_counters_win", "sign_sensors_swapped",
 }
 REPORT_SIDE = {
     "charger_actuation_failed", "charger_stop_unenforceable",

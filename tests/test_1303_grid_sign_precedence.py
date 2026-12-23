@@ -30,16 +30,13 @@ def ev(**kw) -> GridSignEvidence:
 
 
 class TestTheOrderIsWrittenDown:
-    def test_the_list_names_the_six_steps(self):
-        # (#1525) "declared": a direction set in the Energy settings
-        assert gs.PRECEDENCE == (
-            "option", "pair", "model", "declared", "lock", "none")
+    def test_the_list_names_the_five_steps(self):
+        assert gs.PRECEDENCE == ("option", "pair", "model", "lock", "none")
 
     def test_every_source_a_decision_can_name_is_in_the_list(self):
         seen = set()
         for e in (ev(option_invert=True), ev(read_is_pair=True),
-                  ev(model_fixed=True), ev(declared_fixed=False),
-                  ev(lock_detected=True), ev()):
+                  ev(model_fixed=True), ev(lock_detected=True), ev()):
             seen.add(grid_sign_decision(e).source)
         assert seen == set(gs.PRECEDENCE)
 
@@ -57,13 +54,6 @@ TABLE = [
     # the model beats the lock (#1294: a saved lock said the opposite)
     ("model > lock", ev(model_fixed=True, lock_detected=True, lock_inverted=False), True),
     ("model > lock (other way)", ev(model_fixed=False, lock_detected=True, lock_inverted=True), False),
-    # (#1525) a direction set in the Energy settings beats the lock
-    ("declared > lock", ev(declared_fixed=False, lock_detected=True, lock_inverted=True), False),
-    ("declared > none", ev(declared_fixed=False, lock_inverted=True), False),
-    # the meter's model beats it (#1294: that meter cannot count the other way)
-    ("model > declared", ev(model_fixed=True, declared_fixed=False), True),
-    ("pair > declared", ev(read_is_pair=True, declared_fixed=True), False),
-    ("option > declared", ev(option_invert=True, declared_fixed=False), True),
     # the lock beats nothing-known
     ("lock > none", ev(lock_detected=True, lock_inverted=True), True),
     # no lock: the flag as it stands (the self-heal's put-back)
@@ -78,8 +68,7 @@ def test_which_rule_wins(name, evidence, base):
     assert d.base_negate is base, name
     assert d.source == gs.PRECEDENCE[[
         evidence.option_invert, evidence.read_is_pair,
-        evidence.model_fixed is not None, evidence.declared_fixed is not None,
-        evidence.lock_detected, True].index(True)]
+        evidence.model_fixed is not None, evidence.lock_detected, True].index(True)]
 
 
 class TestTheFlipSitsOnTop:

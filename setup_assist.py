@@ -190,16 +190,16 @@ def _grid_sign(reader: Any) -> str:
         return "unknown"
     if decision.source == "option" or decision.flip:
         return "told"
-    known = {"pair": "known", "model": "known", "lock": "learned",
-             "declared": "declared"}.get(decision.source)
-    if known:
-        return known
-    # (#1525) not learned: is there anything to learn from?
+    # (#1525) the reader says which: set in the Energy settings, or nothing
+    # to learn from
     try:
-        return ("no_counters" if reader.grid_sign_from() == "no_counters"
-                else "not_learned_yet")
+        said = reader.grid_sign_from()
     except Exception:  # noqa: BLE001 — a stand-in reader has no answer
-        return "not_learned_yet"
+        said = None
+    if said in ("declared", "no_counters"):
+        return said
+    return {"pair": "known", "model": "known", "lock": "learned"}.get(
+        decision.source, "not_learned_yet")
 
 
 def _battery_sign(config: Dict[str, Any], reader: Any) -> str:
