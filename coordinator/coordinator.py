@@ -173,7 +173,7 @@ from ..tariff.value_layer import settings_from_config as value_settings_from_con
 from ..analytics.pv_performance import PVPerformanceAnalyzer
 from ..analytics.consumption_predictor import ConsumptionPredictor
 from .ev_taper_detector import EVTaperDetector
-from .ev_soc_need import estimate_stop_step, soc_remaining_need
+from .ev_soc_need import SocRemaining, estimate_stop_step, soc_remaining_need
 from ..utils.log_gate import log_on_change
 from ..utils.helpers import battery_export_part, solar_export
 from ..analytics.energy_assistant import EnergyAssistant
@@ -12593,7 +12593,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         return None
 
     def _soc_need(self, cfg: dict[str, Any] | None, vehicle_soc: float | None,
-                  bound: str = "min") -> tuple[Any, Any, float]:
+                  bound: str = "min") -> tuple[SocRemaining, Any, float]:
         """(#1509) A % target's need: ``(SocRemaining, pack size, % target)``.
 
         ``need.effective_kwh is None`` is the whole-pack case: no reading
