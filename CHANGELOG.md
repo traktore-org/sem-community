@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.16] — 23.12.2026
+
 - ✨ **SEM's screens now read their energy numbers from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
 - ⚠️ **28 more sensors that only repeated those numbers are gone** (#1527). Troubleshooting lists each one and what to use instead.
 
