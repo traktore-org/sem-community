@@ -3,6 +3,8 @@ counters that agree, disagree, stand still or are missing."""
 from __future__ import annotations
 
 import json
+import math
+import random
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 
@@ -56,6 +58,7 @@ class Home:
             "sensor.imp2 sensor.exp2 sensor.pvk".split(), 100.0)
         self.mode, self.now, self.brand = "agree", 1_000_000.0, brand
         self.cfg, self.warm = dict(cfg or {}), warm
+        self.registry = {}              # entity id → registry id
         self.start(store, basis, fresh)
 
     def start(self, store=None, basis=None, fresh=False):
@@ -66,6 +69,9 @@ class Home:
         # an owner no brand table knows, unless a brand is given
         r._entity_owner = lambda e: (self.brand or "template", None)
         r._now_wall = lambda: self.now
+        r._registry_id = lambda e: self.registry.get(e)
+        r._entity_with_id = lambda i: next(
+            (e for e, v in self.registry.items() if v == i), None)
         if fresh:
             r.restore_sign_state({}, None, fresh=True)
         elif store is not None:
@@ -196,3 +202,56 @@ def reads(reader, row, saved, mode):
     home.mode = mode
     first = signs(home, home.cycle())
     return first, signs(home, home.cycle(49))
+
+
+#: The reviewer's real-life homes: counter step kWh, seconds between counter
+#: updates, battery kW, battery kWh, solar kW, load W, and the hours the
+#: version before needed to learn the grid and the battery.
+LIVES = {
+    "10 Wh steps": (0.01, 10, 5, 10, 10, 350, 3.32, 0.12),
+    "1 kWh steps": (1, 10, 5, 10, 8, 350, 10.32, 14.37),
+    "1 kWh steps, no battery": (1, 10, 0, 0, 8, 350, 5.11, None),
+    "0.1 kWh steps": (0.1, 10, 5, 10, 8, 350, 3.8, 0.51),
+    "every 5 min": (0.01, 300, 5, 10, 8, 350, 3.32, 0.25),
+    "every 15 min": (0.01, 900, 5, 10, 8, 350, 3.32, 0.75),
+    "every hour": (0.001, 3600, 5, 10, 8, 350, 7.0, 3.0),
+    "small battery": (0.01, 10, 0.8, 1.6, 0.8, 150, 1.2, 0.18),
+    "small battery, 0.1 kWh": (0.1, 10, 0.8, 1.6, 0.8, 150, 2.32, 1.11),
+    "small battery, 1 kWh": (1, 10, 0.8, 1.6, 0.8, 150, 13.89, 26.92),
+    "low load, 1 kWh": (1, 10, 0, 0, 0, 130, 13.87, None),
+    "winter, 1 kWh": (1, 10, 5, 10, 1.5, 350, 10.32, 17.7),
+}
+
+
+def live(name, seed=1, days=3):
+    """Yields ``(seconds, battery W, grid W, counters)`` every 10 s from six
+    in the evening: solar with clouds, a load that switches, a battery."""
+    step, every, bat_kw, bat_kwh, pv, load, *_ = LIVES[name]
+    rnd = random.Random(seed)
+    raw = dict.fromkeys(("in", "out", "imp", "exp"), 100.0)
+    shown, soc, spike, extra, clouds = {}, 0.3, 0, 0, 1.0
+    for i in range(int(days * 8640)):
+        hour = (i * 10 / 3600 + 18) % 24
+        if i % 6 == 0:
+            clouds = min(1, max(0.1, clouds + rnd.uniform(-0.2, 0.2)))
+        sun = (pv * 1000 * max(0, math.sin((hour - 7) / 11 * math.pi)) * clouds
+               if 7 < hour < 18 else 0)
+        if spike > 0:
+            spike -= 1
+        elif rnd.random() < 1 / 120:
+            spike, extra = rnd.choice([1, 6, 18]), rnd.choice([800, 1500, 2000])
+        use = (load * rnd.uniform(0.8, 1.2) * (1.6 if 17 < hour < 23 else 0.7)
+               + (extra if spike > 0 else 0))
+        bat_w = max(-bat_kw * 1000, min(bat_kw * 1000, sun - use - 30)) if bat_kw else 0
+        if spike > 0 and rnd.random() < 0.2:
+            bat_w *= 0.5
+        if (bat_w > 0 and soc >= 1) or (bat_w < 0 and soc <= 0.1):
+            bat_w = 0
+        if bat_kw:
+            soc += bat_w * 10 / 3.6e6 / bat_kwh
+        grid_w = sun - use - bat_w
+        raw["in" if bat_w > 0 else "out"] += abs(bat_w) * 10 / 3.6e6
+        raw["exp" if grid_w > 0 else "imp"] += abs(grid_w) * 10 / 3.6e6
+        if i * 10 % every == 0:
+            shown = {k: round(int(v / step + 1e-6) * step, 4) for k, v in raw.items()}
+        yield i * 10.0, bat_w, grid_w, shown
