@@ -134,12 +134,7 @@ def test_a_saved_lock_reads_the_same_after_the_update(lock, raw, caplog):
                                "battery_inverted": {FLEET: lock}})
     with caplog.at_level(logging.INFO):
         first = reader.read_power().battery_power
-    # (#1525) "Inverted" is final: the sensor reads as it is, whatever was
-    # saved. A lock the old read learned as "negate" (lock=True) read the
-    # same; one that agreed with the old flip (lock=False) read the sensor
-    # against what the user declared, and no longer does.
-    assert _old_value(raw, True) == raw
-    assert first == pytest.approx(float(raw))
+    assert first == pytest.approx(float(_old_value(raw, lock)))
     assert reader._battery_sign_inverted[FLEET] is (not lock)
     assert reader._battery_sign_detected[FLEET] is True
     assert "#1194" in caplog.text

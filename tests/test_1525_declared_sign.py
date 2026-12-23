@@ -192,6 +192,7 @@ def test_nothing_stands_against_a_final_direction():
     store = {"battery_detected": {FLEET: True}, "battery_inverted": {FLEET: True},
              "battery_basis": "sensor", "battery_counters": "own",
              "battery_learned_on": {FLEET: "sensor.a"},
+             "declared_rule": "final", "grid_declared_rule": "final",
              "grid_detected": True, "grid_inverted": True,
              "grid_source": "combined:sensor.meter"}
     home = Home(_battery(kind="inverted"), _grid(kind="inverted"), store=store,
@@ -470,3 +471,208 @@ def test_the_diagnostics_say_where_the_sign_comes_from():
                      "learned": "learned from the kWh counters",
                      "turned": "turned by you"}
     assert sr.SensorReader.SIGN_FROM_WORDS["no_counters"] == "no counters to learn from"
+
+
+# ── 8. An update never turns a working reading over ────────────────────────
+
+BOTH = {"battery": (_ri_win := sr._ri.SIGN_COUNTERS_WIN, "sensor.b", None),
+        "grid": (_ri_win, "sensor.meter2", None)}
+
+
+def _old_store(inverted, battery="sensor.b", meter="combined:sensor.meter2", **drop):
+    """What the version before this one saved with both signs learned."""
+    store = {"grid_detected": True, "grid_inverted": inverted, "grid_source": meter,
+             "battery_detected": {FLEET: True}, "battery_inverted": {FLEET: inverted},
+             "battery_basis": "sensor", "battery_counters": "own",
+             "battery_learned_on": {FLEET: battery}}
+    for key in drop.get("without", ()):
+        del store[key]
+    return store
+
+
+def _declared(kind="inverted"):
+    return _battery("sensor.b", kind), _grid("sensor.meter2", kind)
+
+
+def _watts(p):
+    return p.battery_power, p.grid_power
+
+
+@pytest.mark.parametrize("without", [(), ("battery_learned_on", "grid_source")])
+def test_a_wrong_declaration_does_not_turn_a_working_reading(without, repairs):
+    """The sensors count Home Assistant's way, the user picked Inverted, and
+    SEM had learned the truth: it reads right before and after the update."""
+    home = Home(*_declared(), store=_old_store(True, without=without),
+                battery_w=1500.0, grid_w=1000.0)
+    assert _watts(home.cycle()) == (1500.0, 1000.0), "the first read after the update"
+    assert repairs == {}, "nothing is claimed before the counters spoke"
+    assert _watts(home.cycle(6)) == (1500.0, 1000.0)
+    assert repairs == BOTH
+    # it stays that way over restarts, idle or not
+    home.battery_w = home.grid_w = 0.0
+    home.reload(*_declared())
+    home.cycle(3)
+    assert repairs == BOTH
+    home.battery_w, home.grid_w = -1500.0, -1000.0
+    assert _watts(home.cycle(20)) == (-1500.0, -1000.0)
+
+
+def test_correcting_the_declaration_clears_the_repair(repairs):
+    for reload in (True, False):
+        home = Home(*_declared(), store=_old_store(True), battery_w=1500.0, grid_w=1000.0)
+        home.cycle(8)
+        assert repairs == BOTH
+        (home.reload if reload else home.settings)(*_declared("standard"))
+        for _ in range(8):
+            assert _watts(home.cycle()) == (1500.0, 1000.0)
+        assert repairs == {}
+        assert home.lock() is True, "the learned sign agrees, so it stays"
+
+
+def test_the_counters_confirm_the_declaration(repairs):
+    """The learned sign was the wrong one. SEM reads as before until the
+    counters say so, then the declaration is final for good."""
+    store = _old_store(True, "sensor.a", "combined:sensor.meter")
+    sources = _battery(kind="inverted"), _grid(kind="inverted")
+    home = Home(*sources, store=store, battery_w=1500.0, grid_w=1000.0)
+    assert _watts(home.cycle(3)) == (-1500.0, -1000.0)
+    assert _watts(home.cycle(8)) == (1500.0, 1000.0)
+    assert home.reader._declared_held == {} and repairs == {}
+    assert home.reader.battery_sign_from() == home.reader.grid_sign_from() == "declared"
+    home.swap = True
+    home.reload(*sources)
+    assert _watts(home.cycle(20)) == (1500.0, 1000.0), "final from then on"
+
+
+def test_without_evidence_it_reads_as_before_the_update(repairs):
+    home = Home(*_declared(), store=_old_store(True), battery_w=1500.0, grid_w=1000.0)
+    for _ in range(4):
+        home.kwh = dict.fromkeys(home.kwh, 100.0)       # the counters stand still
+        assert _watts(home.cycle()) == (1500.0, 1000.0)
+        home.reload(*_declared())
+    assert repairs == {} and len(home.reader._declared_held) == 2
+
+
+def test_the_start_bursts_of_the_counters_decide_nothing(repairs):
+    store = _old_store(True, "sensor.a", "combined:sensor.meter")
+    home = Home(_battery(kind="inverted"), _grid(kind="inverted"), store=store,
+                battery_w=1500.0, grid_w=1000.0)
+    home.reader._sign_vote_warmup = 12
+    assert _watts(home.cycle(11)) == (-1500.0, -1000.0)
+
+
+def test_a_newly_picked_sensor_follows_its_declaration_at_once():
+    home = Home(*_declared(), store=_old_store(True), battery_w=1500.0, grid_w=1000.0)
+    home.cycle(8)
+    home.reload(_battery("sensor.a", "inverted"), _grid("sensor.meter", "inverted"))
+    assert _watts(home.cycle()) == (1500.0, 1000.0)
+    assert home.reader._declared_held == {}
+
+
+@pytest.mark.parametrize("reload", [True, False])
+def test_a_declaration_changed_after_the_update_wins_at_once(reload):
+    """Learned on Standard; the user picks Inverted, then
+    Standard again. Each is their act: the old sign never stands against it."""
+    home = Home(*_declared("standard"), store=_old_store(True),
+                battery_w=1500.0, grid_w=1000.0)
+    home.cycle(8)
+    go = home.reload if reload else home.settings
+    go(*_declared("inverted"))
+    assert _watts(home.cycle()) == (-1500.0, -1000.0)
+    assert home.lock() is None and home.reader._grid_sign_detected is False
+    go(*_declared("standard"))
+    assert _watts(home.cycle()) == (1500.0, 1000.0)
+
+
+@pytest.mark.parametrize("brand", ["huawei_solar", None])
+def test_a_standard_home_keeps_its_learned_sign_exactly(brand, repairs):
+    """Standard in the Energy settings, sensors that count SEM's way, "no
+    correction" learned: the declaration says the opposite and changes
+    nothing, on the first read or any later one."""
+    sources = _battery("sensor.a"), _grid("sensor.meter")
+    home = Home(*sources, store=_old_store(False, "sensor.a", "combined:sensor.meter"),
+                brand=brand, battery_w=1500.0, grid_w=1000.0)
+    for _ in range(3):
+        for _ in range(8):
+            assert _watts(home.cycle()) == (1500.0, 1000.0)
+            assert home.lock() is False
+            assert home.reader._grid_sign_detected is True
+        home.reload(*sources)
+    assert repairs == {} and home.reader._sign_relearned_at == {}
+
+
+def test_an_entry_saved_again_as_standard_is_no_change():
+    """An entry from before the dialog asked gets "Standard" written when
+    it is saved for another reason: nobody picked it."""
+    old = _battery("sensor.a", power_config=False)
+    home = Home(old, store=_old_store(False, "sensor.a"), battery_w=1500.0)
+    home.cycle(3)
+    home.reload(_battery("sensor.a"))
+    assert home.cycle().battery_power == 1500.0 and home.lock() is False
+
+
+def test_an_old_reading_under_a_flip_of_another_sensor_stays():
+    """The old version read the new sensor by the old sign and the flip."""
+    home = Home(_battery("sensor.b", "inverted"), store=_old_store(False, "sensor.x"),
+                config=FLIP, battery_w=1500.0)
+    for _ in range(12):
+        assert home.cycle().battery_power == 1500.0
+
+
+def test_each_battery_of_a_fleet_is_kept_too(repairs):
+    store = {"battery_detected": {"b1": True, "b2": True},
+             "battery_inverted": {"b1": True, "b2": False},
+             "battery_basis": "sensor", "battery_counters": "own",
+             "battery_learned_on": {"b1": "sensor.b", "b2": "sensor.a"}}
+    home = Home(_battery("sensor.b", "inverted"), _battery("sensor.a", "inverted", 2),
+                store=store, battery_w=1500.0)
+    for _ in range(8):
+        p = home.cycle()
+        assert [p.batteries[b].power_w for b in ("b1", "b2")] == [1500.0, 1500.0]
+    assert repairs == {"battery_b1": BOTH["battery"]}
+
+
+def test_a_flip_on_a_final_direction_survives_an_older_version():
+    home = Home(_battery(kind="inverted"), battery_w=1500.0)
+    home.cycle()
+    home.reload(_battery(kind="inverted"), config=FLIP)
+    assert home.cycle().battery_power == -1500.0
+    state, basis = home.reader.export_sign_state(), home.reader.export_battery_basis()
+    older = {k: state[k] for k in ("battery_detected", "battery_inverted")}
+    r = home.reader
+    home.start(_battery(kind="inverted"))
+    home.reader.restore_sign_state(older, basis=basis)
+    assert home.reader is not r and home.cycle().battery_power == -1500.0
+
+
+# ── 9. Several grid meters ─────────────────────────────────────────────────
+
+def _meters(*names):
+    return [_grid(n) for n in names]
+
+
+def test_a_sum_of_meters_is_named_by_its_meters():
+    home = Home(*_meters("sensor.meter", "sensor.meter"), grid_w=1000.0,
+                way={"sensor.meter3": 1, "sensor.meter4": -1, "sensor.meter5": -1})
+    home.settings(*_meters("sensor.meter", "sensor.meter3"))
+    assert home.cycle(8).grid_power == 2000.0
+    assert home.reader._grid_source_key == "sum:sensor.meter+sensor.meter3"
+    home.reload(*_meters("sensor.meter3", "sensor.meter"))      # another order
+    assert home.cycle().grid_power == 2000.0 and home.reader._grid_sign_detected
+    home.reload(*_meters("sensor.meter4", "sensor.meter5"))     # as many, others
+    home.cycle()
+    assert home.reader._grid_sign_detected is False
+    assert home.cycle(8).grid_power == 2000.0
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_sum_saved_by_its_number_reads_the_same_then_the_counters_decide(flip):
+    config = {"grid_sign_user_flip": True, "grid_sign_user_flip_source": "sum:2"} if flip else {}
+    for lock, first, later in ((True, 2000.0, 2000.0), (False, -2000.0, 2000.0)):
+        home = Home(*_meters("sensor.meter4", "sensor.meter5"),
+                    way={"sensor.meter4": -1, "sensor.meter5": -1},
+                    store=_old_store(lock, meter="sum:2"), config=config, grid_w=1000.0)
+        sign = -1 if flip else 1
+        assert home.cycle().grid_power == sign * first
+        # a flip is the user's word: nothing is learned under it
+        assert home.cycle(20).grid_power == (sign * first if flip else later)

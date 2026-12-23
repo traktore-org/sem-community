@@ -365,6 +365,7 @@ _DOCS_ANCHORS = {
         "the-batterys-charge-limit-was-not-put-back",
     # (#1525) the direction of a grid or battery power sensor is in doubt
     "sign_declared_disagrees": _SIGN_DIRECTION_ANCHOR,
+    "sign_counters_win": _SIGN_DIRECTION_ANCHOR,
     "sign_declared_turned": _SIGN_DIRECTION_ANCHOR,
     "sign_learned_unsure": _SIGN_DIRECTION_ANCHOR,
 }
@@ -582,10 +583,11 @@ def clear_unseen_power_row(hass: HomeAssistant, kind: str) -> None:
                       kind, e)
 
 
-#: (#1525) The three stories one sign Repair can tell.
+#: (#1525) The four stories one sign Repair can tell.
 SIGN_DECLARED_DISAGREES = "sign_declared_disagrees"
 SIGN_DECLARED_TURNED = "sign_declared_turned"
 SIGN_LEARNED_UNSURE = "sign_learned_unsure"
+SIGN_COUNTERS_WIN = "sign_counters_win"
 _SIGN_ISSUE_PREFIX = "sign_direction_"
 
 
@@ -601,6 +603,9 @@ def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
 
     * the Energy settings fix the direction and the kWh counters show the
       opposite (SEM follows the settings);
+    * the same on a home that ran before SEM followed the settings: SEM had
+      learned the opposite, the counters confirm it, and SEM keeps reading by
+      them until the settings are corrected;
     * the Energy settings fix it and the user turned it in SEM as well (SEM
       follows the turn);
     * SEM learned it from the counters, learned it again, and they disagree
@@ -610,6 +615,8 @@ def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
     after a start."""
     if story == SIGN_DECLARED_DISAGREES:
         _key = "sign_declared_disagrees"
+    elif story == SIGN_COUNTERS_WIN:
+        _key = "sign_counters_win"
     elif story == SIGN_DECLARED_TURNED:
         _key = "sign_declared_turned"
     else:

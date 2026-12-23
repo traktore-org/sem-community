@@ -645,6 +645,22 @@ class SensorReader:
         #: named batteries whose flip that check found spent.
         self._flips_predate_declared = False
         self._battery_flips_spent: set = set()
+        #: (#1525) The same store's grid sign, checked on the first grid read
+        #: (``_follow_grid_declaration``): a home may have no battery.
+        self._grid_predates_declared = False
+        #: (#1525) Sensors read by the sign SEM had learned before this
+        #: version, against a direction the Energy settings fix, until the
+        #: counters decide. Battery sensor or ``grid:<source>`` → have the
+        #: counters confirmed the learned sign? (``_declared_or_held``)
+        self._declared_held: Dict[str, bool] = {}
+        #: (#1525) What was declared for each sensor at the last read, by
+        #: the same keys: a change is the user's act and wins at once.
+        self._declared_seen: Dict[str, str] = {}
+        #: (#1525) battery sensors whose flip was set on a final direction
+        self._flips_on_declared: set = set()
+        #: (#1525) What the one battery read under a flip set on another
+        #: sensor, in a store from before the flip had a sensor.
+        self._void_flip_start: Optional[bool] = None
         #: (#1525) The grid source whose flip only undid a learned sign the
         #: declared direction replaced: not applied (``_flip_on_an_old_lock``).
         self._grid_flip_spent: Optional[str] = None
@@ -1296,6 +1312,7 @@ class SensorReader:
             if self._grid_source_key is None:
                 self._grid_source_key = last_source
         self._check_restored_grid_lock()
+        self._follow_grid_declaration()             # (#1525)
         # (#902) A value no battery can produce is a dark read, not a number.
         self._gate_battery_power(readings)
         # (#758) An unreadable battery power sensor reads as 0.0 W, which is
@@ -1568,9 +1585,55 @@ class SensorReader:
         direction of this battery power sensor (Inverted, or the sensor Home
         Assistant builds for a battery measured per direction), else None.
         A "Standard" sensor is not fixed: it is the dialog's default."""
-        negate, final = declared_sign(battery_declared_kind(
+        return self._declared_or_held(entity, battery_declared_kind(
             getattr(self, "_energy_dashboard_config", None), entity))
-        return negate if final else None
+
+    def _declared_or_held(self, key, kind: str) -> Optional[bool]:
+        """(#1525) ``needs_negate`` of a final declaration, or None.
+
+        An update never turns a working reading over by itself. A sensor
+        that read, before this version, by a learned sign the declaration
+        contradicts keeps that sign (``_declared_held``): the declaration
+        may be the wrong one, and nobody saw it until now. The counters
+        decide. If they confirm the learned sign, it stays and a Repair says
+        what to change; if they confirm the declaration, it is final."""
+        negate, final = declared_sign(kind)
+        if not final or key in (getattr(self, "_declared_held", None) or {}):
+            return None
+        return negate
+
+    def _declaration_changed(self, key: str, kind: str) -> bool:
+        """(#1525) Did the user change what they declare for this sensor
+        since the last read? "Nothing declared" is no answer either way: a
+        dialog saved again writes "Standard" with nothing picked."""
+        if kind == DECLARED_NONE:
+            return False
+        seen = self._declared_seen.get(key)
+        self._declared_seen[key] = kind
+        if seen is None or seen == kind:
+            return False
+        self._declared_held.pop(key, None)
+        return True
+
+    def _counters_judge_held(self, key: str, audit, learned: bool,
+                             kind: str, flipped: bool, samples: int,
+                             confidence: float) -> None:
+        """(#1525) The counters agree with a held sign as clearly as a lock
+        needs: remember it (the Repair), or, when the sign has since become
+        the declared one, let the declaration stand. Their "no" is read in
+        ``_act_on_battery_contradiction`` and its grid twin."""
+        if (key not in self._declared_held or flipped
+                or not audit.agreement_is_clear(samples, confidence)):
+            return
+        if learned == declared_sign(kind)[0]:
+            del self._declared_held[key]
+        elif not self._declared_held[key]:
+            self._declared_held[key] = True
+            _LOGGER.warning(
+                "The kWh counters confirm the direction SEM learned for %s, "
+                "and the Energy settings say the opposite. SEM reads it by "
+                "its counters. Correct the direction in Home Assistant's "
+                "Energy settings. (#1525)", key)
 
     def _bind_battery_flip(self, alone_from, record: dict, has_sign: bool) -> None:
         """(#1520) "Fix battery sign" on a home of one battery belongs to
@@ -1599,6 +1662,11 @@ class SensorReader:
             return
         self._battery_flip_void = True
         self.legacy_flip_cleared = True
+        if getattr(self, "_flips_predate_declared", False) and has_sign:
+            # (#1525) the old build read the new sensor by the old sign and
+            # the flip: that reading is where learning starts
+            self._void_flip_start = not self._battery_sign_inverted.get(
+                self._FLEET_BID, False)
         _LOGGER.warning(
             "Battery sign: Fix battery sign was set on %s. The battery is now "
             "read from %s, so it is turned off and the direction of the new "
@@ -2256,6 +2324,14 @@ class SensorReader:
             # on. Left out until the flips of an older store were checked.
             **({} if getattr(self, "_flips_predate_declared", False)
                else {"declared_rule": "final"}),
+            **({} if getattr(self, "_grid_predates_declared", False)
+               else {"grid_declared_rule": "final"}),
+            # (#1525) signs still read against the declaration, and what was
+            # declared at the last read
+            **({"declared_held": dict(sorted(held_signs.items()))} if (
+                held_signs := getattr(self, "_declared_held", None)) else {}),
+            **({"declared_seen": dict(sorted(seen.items()))} if (
+                seen := getattr(self, "_declared_seen", None)) else {}),
             **({"battery_flips_spent": sorted(spent)} if (
                 spent := getattr(self, "_battery_flips_spent", None)) else {}),
             **({"grid_flip_spent": grid_spent} if (
@@ -2282,7 +2358,9 @@ class SensorReader:
         older store still waits to be moved: it is not this build's yet."""
         if getattr(self, "_battery_lock_on_flipped", False):
             return None
-        return self._battery_basis_now()
+        on_final = self._flips_on_declared_now()
+        return {**self._battery_basis_now(),
+                **({"flips_on_declared": on_final} if on_final else {})}
 
     def _battery_basis_now(self) -> dict:
         fleet = self._FLEET_BID
@@ -2294,6 +2372,18 @@ class SensorReader:
             "user_flip": bool((getattr(self, "_raw_config", None) or {}).get(
                 "battery_sign_user_flip", False)),
         }
+
+    def _flips_on_declared_now(self) -> list:
+        """(#1525) The batteries turned by hand against a final direction."""
+        ed = getattr(self, "_energy_dashboard_config", None)
+        if ed is None:
+            return sorted(self._flips_on_declared)
+        alone = getattr(self, "_battery_alone_from", None)
+        turned = set(self._flipped_units(ed))
+        if alone and self._battery_flip_on(len(battery_units(ed)), ed):
+            turned.add(alone)
+        return sorted(e for e in turned
+                      if self.battery_sign_declared(e) is not None)
 
     def restore_sign_state(self, state, basis=None) -> None:
         """Re-seed locked sign state from storage (setup time).
@@ -2384,6 +2474,23 @@ class SensorReader:
         # (#1525) a store with signs saved before declared directions were
         # final; ``{}`` is no store (or a reset): nothing to check
         self._flips_predate_declared = bool(state) and "declared_rule" not in state
+        self._grid_predates_declared = (
+            bool(state) and "grid_declared_rule" not in state)
+        held_signs, seen = state.get("declared_held"), state.get("declared_seen")
+        self._declared_held = {
+            k: v for k, v in held_signs.items()
+            if isinstance(k, str) and isinstance(v, bool)
+        } if isinstance(held_signs, dict) else {}
+        self._declared_seen = {
+            k: v for k, v in seen.items()
+            if isinstance(k, str) and isinstance(v, str)
+        } if isinstance(seen, dict) else {}
+        # kept in the record an older build leaves alone (#1208): a flip set
+        # on a final direction is still that after going back and forward
+        on_final = basis.get("flips_on_declared") if isinstance(basis, dict) else None
+        self._flips_on_declared = {
+            e for e in (on_final if isinstance(on_final, list) else [])
+            if isinstance(e, str)}
         spent = state.get("battery_flips_spent")
         self._battery_flips_spent = {
             e for e in (spent if isinstance(spent, list) else [])
@@ -2563,6 +2670,20 @@ class SensorReader:
         (#1246)."""
         return self._grid_source_key
 
+    @staticmethod
+    def _same_grid_source(recorded, current) -> bool:
+        """(#1525) Is what was saved about the source read now? A sum of
+        meters was saved by its number of meters (``sum:2``) before it was
+        saved by their names. Such a record does not say which meters: with
+        as many read now it is kept (nothing turns at the update) and the
+        counters decide, as for any learned sign."""
+        if recorded == current:
+            return True
+        kind, _, count = str(recorded or "").partition(":")
+        now, _, meters = str(current or "").partition(":")
+        return (kind == now == "sum" and count.isdigit()
+                and int(count) == len(meters.split("+")))
+
     def _check_restored_grid_lock(self) -> None:
         """(#1103) A restored grid sign lock is about ONE source. If the grid
         is now read from another — the Grid power pick that the reload just
@@ -2579,7 +2700,7 @@ class SensorReader:
         self._restored_grid_source = _UNSET
         if not self.grid_read_is_pair():
             self._grid_lock_on = current
-        if recorded == self._grid_source_key:
+        if self._same_grid_source(recorded, self._grid_source_key):
             return
         if recorded is None and not self._energy_dashboard_config:
             # (#1246) a store from before the read without a dashboard named
@@ -2713,6 +2834,11 @@ class SensorReader:
         self._battery_lock_sensors = {}         # (#1205) learned again
         self._battery_sign_guessed = set()
         self._flips_predate_declared = False    # (#1525) nothing to check
+        self._grid_predates_declared = False
+        self._declared_held = {}
+        self._declared_seen = {}
+        self._flips_on_declared = set()
+        self._void_flip_start = None
         self._battery_flip_sensor = None
         self._battery_flip_void = False
         self._battery_flips_spent = set()
@@ -3111,9 +3237,9 @@ class SensorReader:
         kind, _, entity_id = (self._grid_source_key or "").partition(":")
         if kind != "combined" or not entity_id:
             return None
-        negate, final = declared_sign(grid_declared_kind(
-            getattr(self, "_energy_dashboard_config", None), entity_id))
-        return negate if final else None
+        return self._declared_or_held(
+            f"grid:{self._grid_source_key}", grid_declared_kind(
+                getattr(self, "_energy_dashboard_config", None), entity_id))
 
     def _guess_grid_sign_from_declaration(self) -> None:
         """(#1525) The first guess of a grid sensor declared "Standard".
@@ -3205,7 +3331,8 @@ class SensorReader:
             applies = (bool(self._energy_dashboard_config)
                        and kind in self._AUTO_GRID_SOURCES)
         else:
-            applies = current is not None and current == recorded
+            applies = (current is not None
+                       and self._same_grid_source(recorded, current))
         if not applies and current is not None and not self._flip_ignored_logged:
             self._flip_ignored_logged = True
             _LOGGER.warning(
@@ -3234,6 +3361,44 @@ class SensorReader:
                 or (self.grid_sign_declared() is not None
                     and getattr(self, "_grid_flip_spent", None)
                     == self._grid_source_key))
+
+    def _follow_grid_declaration(self) -> None:
+        """(#1525) The grid's twin of what ``_settle_flips_on_declared``
+        does first: a changed declaration wins at once over a learned sign,
+        and on the first read after the update a learned sign that
+        contradicts a final declaration stays in use, held."""
+        kind, _, entity_id = (self._grid_source_key or "").partition(":")
+        if self.grid_read_is_pair():
+            self._grid_predates_declared = False    # no learned sign to keep
+            return
+        if kind != "combined" or not entity_id:
+            return
+        key = f"grid:{self._grid_source_key}"
+        for other in [k for k in self._declared_held
+                      if k.startswith("grid:") and k != key]:
+            del self._declared_held[other]      # another meter's
+        declared = grid_declared_kind(self._energy_dashboard_config, entity_id)
+        if self._declaration_changed(key, declared) and (
+                bool(self._grid_sign_inverted) != declared_sign(declared)[0]):
+            self._forget_grid_lock()
+            self._sign_relearned_at.pop("grid", None)
+            _LOGGER.info(
+                "Grid sign: the direction of %s was changed in the Energy "
+                "settings; the sign SEM had learned is dropped (#1525)", entity_id)
+        if self._energy_dashboard_config is None:
+            return
+        if not self._grid_predates_declared:
+            fixed = self.grid_sign_declared()
+            if (fixed is not None and self._grid_sign_detected
+                    and bool(self._grid_sign_inverted) != fixed):
+                self._forget_grid_lock()        # overruled, as a battery's
+            return
+        self._grid_predates_declared = False
+        fixed = self.grid_sign_declared()
+        if (fixed is not None and self._grid_sign_detected
+                and bool(self._grid_sign_inverted) != fixed
+                and not self._flip_bound_here()):
+            self._declared_held[key] = False
 
     def _settle_grid_flip_on_declared(self) -> None:
         """(#1525) The grid's twin of ``_settle_flips_on_declared``. A flip
@@ -3264,7 +3429,8 @@ class SensorReader:
             # (#1294) off as read, so the tap turns it on, against this sign
             return False
         return (self.user_flip_applies()
-                or self._user_flip_source() == self._tap_source())
+                or self._same_grid_source(
+                    self._user_flip_source(), self._tap_source()))
 
     def _tap_source(self) -> str:
         """(#1192) The source a tap now is bound to."""
@@ -4044,7 +4210,9 @@ class SensorReader:
         elif len(ed.grid_power_list) > 1:
             # Multiple grid power sensors — sum all (e.g. multi-meter setups)
             readings.grid_power = self._read_sensors_sum(ed.grid_power_list, "grid")
-            self._grid_source_key = f"sum:{len(ed.grid_power_list)}"
+            # (#1525) named by its meters, not their number: one meter
+            # swapped for another is another source
+            self._grid_source_key = f"sum:{'+'.join(sorted(ed.grid_power_list))}"
         elif ed.grid_import_power:
             readings.grid_power = self._read_sensor(ed.grid_import_power, "grid")
             self._grid_source_key = f"combined:{ed.grid_import_power}"
@@ -4545,6 +4713,15 @@ class SensorReader:
         self._battery_sign_kept.add(bid)
         self._battery_sign_audits.pop(bid, None)
 
+    def _forget_battery_sign(self, bid: str, sensor: str) -> None:
+        """(#1525) Drop all SEM learned about this battery's sign."""
+        for store in (getattr(self, n, None) for n in self._BID_STATE):
+            if isinstance(store, dict):
+                store.pop(bid, None)
+            elif store is not None:
+                store.discard(bid)
+        self._sign_relearned_at.pop(sensor, None)
+
     def _settle_flips_on_declared(self, ed, alone_from, per_battery: bool) -> None:
         """(#1525) Keep a battery reading as it did before a direction set
         in the Energy settings became final, once.
@@ -4565,8 +4742,6 @@ class SensorReader:
         off by the coordinator; a named battery's is kept in
         ``_battery_flips_spent`` until the user taps it off.
         """
-        if not getattr(self, "_flips_predate_declared", False):
-            return
         if per_battery:
             units = [(f"b{i + 1}", e, e in self._flipped_units(ed))
                      for i, e in enumerate(
@@ -4575,12 +4750,53 @@ class SensorReader:
             units = [(self._FLEET_BID, alone_from, self._battery_flip_on(
                 len(battery_units(ed)), ed))]
         else:
-            return                  # a pair or no battery: asked again later
+            # a pair has no learned sign to keep; no battery: asked later
+            if self._battery_read_is_pair:
+                self._flips_predate_declared = False
+            return
+        for bid, sensor, _flipped in units:
+            kind = battery_declared_kind(ed, sensor)
+            if self._declaration_changed(sensor, kind) and (
+                    bool(self._battery_sign_inverted.get(bid))
+                    != declared_sign(kind)[0]):
+                self._forget_battery_sign(bid, sensor)
+                _LOGGER.info(
+                    "Battery sign: the direction of %s was changed in the "
+                    "Energy settings; the sign SEM had learned is dropped "
+                    "(#1525)", sensor)
+        # a sign held on a battery that is gone is about nothing
+        for key in [k for k in self._declared_held
+                    if not k.startswith("grid:")
+                    and k not in {sensor for _, sensor, _ in units}]:
+            del self._declared_held[key]
+        if not getattr(self, "_flips_predate_declared", False):
+            # a learned sign a final direction overrules is of no use, and
+            # an older version would read by it again
+            for bid, sensor, _flipped in units:
+                declared = self.battery_sign_declared(sensor)
+                if (declared is not None and self._battery_sign_detected.get(bid)
+                        and bool(self._battery_sign_inverted.get(bid)) != declared):
+                    self._forget_battery_sign(bid, sensor)
+            return
         self._flips_predate_declared = False
+        start, self._void_flip_start = self._void_flip_start, None
+        if start is not None and not per_battery:
+            self._judge_battery_sign_again(self._FLEET_BID)
+            self._battery_sign_inverted[self._FLEET_BID] = start
         for bid, sensor, flipped in units:
             declared = self.battery_sign_declared(sensor)
-            if declared is None or not flipped:
+            if declared is None:
                 continue
+            if not flipped:
+                # an update never turns a working reading over: a sign SEM
+                # had learned (or was judging again) stays in use
+                if ((self._battery_sign_detected.get(bid)
+                     or bid in self._battery_sign_kept)
+                        and bool(self._battery_sign_inverted.get(bid)) != declared):
+                    self._declared_held[sensor] = False
+                continue
+            if sensor in self._flips_on_declared:
+                continue            # set on this direction by a newer build
             base = self._battery_sign_inverted.get(bid)
             if base is None:
                 # never learned: the brand default the old read started from
@@ -5419,8 +5635,16 @@ class SensorReader:
             positive_power_means_a=False,
             power_positive=grid_power > 0,
             counter_deltas_fn=self._counter_deltas,
-            weight=abs(grid_power),
+            # (#1525) counters replay in bursts right after a start (#487):
+            # nothing is dropped or confirmed on those samples
+            weight=0.0 if self._sign_vote_warmup > 0 else abs(grid_power),
         )
+        grid_sensor = (self._grid_source_key or "").partition(":")[2]
+        self._counters_judge_held(
+            f"grid:{self._grid_source_key}", audit, bool(self._grid_sign_inverted),
+            grid_declared_kind(ed, grid_sensor),
+            flipped or bool(self._raw_config.get("grid_sign_invert")),
+            self._GRID_SIGN_MIN_SAMPLES, self._GRID_SIGN_MIN_CONFIDENCE)
         if not audit.flagged:
             self._grid_audit_repair = None      # (#1525) the two agree again
         elif audit.contradiction_is_clear(
@@ -5597,8 +5821,13 @@ class SensorReader:
             positive_power_means_a=True,
             power_positive=power_w > 0,
             counter_deltas_fn=self._counter_deltas,
-            weight=abs(power_w),
+            # (#1525) not on the counter bursts right after a start (#487)
+            weight=0.0 if self._sign_vote_warmup > 0 else abs(power_w),
         )
+        self._counters_judge_held(
+            sensor or "", audit, bool(self._battery_sign_inverted.get(bid)),
+            battery_declared_kind(self._energy_dashboard_config, sensor), flipped,
+            self._BATTERY_SIGN_MIN_SAMPLES, self._BATTERY_SIGN_MIN_CONFIDENCE)
         if not audit.flagged:
             audit.repair = None         # (#1525) the two agree again
         elif audit.contradiction_is_clear(
@@ -5636,8 +5865,7 @@ class SensorReader:
         learned lock was dropped.
 
         Nothing is done where the sign is not learned: the user's flip, a
-        meter whose model sets it (#1294), a sum of meters keeps its log
-        line only. The lock's sign stays the start value while solar and the
+        meter whose model sets it (#1294). The lock's sign stays the start value while solar and the
         counters judge it again; the brand default is not asked again (it
         is what the counters just contradicted)."""
         if flipped or getattr(self, "_grid_audit_repair", None):
@@ -5651,9 +5879,17 @@ class SensorReader:
                 "SEM follows the Energy settings and changes nothing. (#1525)",
                 sensor, counter)
             return False
-        if (kind != "combined" or not self._grid_sign_detected
+        if (kind not in ("combined", "sum") or not self._grid_sign_detected
                 or self.grid_sign_fixed() is not None):
             return False
+        sensor = sensor.replace("+", ", ")
+        if self._declared_held.pop(f"grid:{self._grid_source_key}", None) is not None:
+            _LOGGER.warning(
+                "Grid sign: the kWh counters confirm the direction the Energy "
+                "settings set for %s. SEM drops the opposite sign it had "
+                "learned and follows the settings. (#1525)", sensor)
+            self._forget_grid_lock()
+            return True
         if self._relearned_lately("grid"):
             self._grid_audit_repair = (_ri.SIGN_LEARNED_UNSURE, sensor, counter)
             _LOGGER.warning(
@@ -5713,6 +5949,13 @@ class SensorReader:
             return
         if not self._battery_sign_detected.get(bid):
             return
+        if self._declared_held.pop(sensor or "", None) is not None:
+            _LOGGER.warning(
+                "Battery sign: the kWh counters confirm the direction the "
+                "Energy settings set for %s. SEM drops the opposite sign it "
+                "had learned and follows the settings. (#1525)", sensor)
+            self._forget_battery_sign(bid, sensor)
+            return
         if self._relearned_lately(sensor):
             audit.repair = (_ri.SIGN_LEARNED_UNSURE, sensor, counter)
             _LOGGER.warning(
@@ -5760,6 +6003,8 @@ class SensorReader:
                 story = getattr(self._battery_sign_audits.get(bid), "repair", None)
                 if flipped and self.battery_sign_declared(sensor) is not None:
                     story = (_ri.SIGN_DECLARED_TURNED, sensor, None)
+                if self._declared_held.get(sensor) and not flipped:
+                    story = (_ri.SIGN_COUNTERS_WIN, sensor, None)
                 if story:
                     want[unit] = story
             story = getattr(self, "_grid_audit_repair", None)
@@ -5767,6 +6012,10 @@ class SensorReader:
             if (self.grid_sign_declared() is not None
                     and self.grid_sign_decision().flip):
                 story = (_ri.SIGN_DECLARED_TURNED, grid_sensor, None)
+            if (self._declared_held.get(f"grid:{self._grid_source_key}")
+                    and self.grid_sign_decision().source == "lock"
+                    and not self.grid_sign_decision().flip):
+                story = (_ri.SIGN_COUNTERS_WIN, grid_sensor, None)
             if story:
                 want["grid"] = story
         except Exception:  # noqa: BLE001 — a Repair never costs a power read

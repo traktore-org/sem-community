@@ -2088,6 +2088,10 @@
       "title": "Riktningen för {sensor} stämmer inte med kWh-räknarna",
       "description": "Home Assistants Energi-inställningar anger åt vilket håll **{sensor}** räknar, och SEM följer dem. Men **{counter}** är den kWh-räknare som ökar, och enligt den riktningen säger sensorn det motsatta.\n\nSEM ändrar inget själv. Visar SEM den här effekten åt fel håll, ändra riktningen i **Home Assistants Energi-inställningar** (redigera posten och välj Standard eller Inverterad). Visar SEM den rätt är de två kWh-räknarna omkastade där.\n\nMeddelandet försvinner när sensorn och räknarna stämmer överens."
     },
+    "sign_counters_win": {
+      "title": "Energi-inställningarna har fel riktning för {sensor}",
+      "description": "Riktningen för **{sensor}** i Home Assistants Energi-inställningar stämmer inte med kWh-räknarna. SEM läser sensorn efter dess räknare som förut, så värdena i SEM är rätt.\n\nRätta det genom att redigera posten i **Home Assistants Energi-inställningar**: välj Standard i stället för Inverterad. Är den inställd per riktning är sensorerna omkastade där.\n\nMeddelandet försvinner när riktningen är rättad."
+    },
     "sign_declared_turned": {
       "title": "Riktningen för {sensor} är satt på två ställen",
       "description": "Home Assistants Energi-inställningar anger åt vilket håll **{sensor}** räknar. Du har också vänt den i SEM med **vänd tecken**. SEM följer ditt val och läser därför det motsatta mot Energi-inställningarna.\n\nFör bara en inställning: ställ in riktningen i **Home Assistants Energi-inställningar** och tryck sedan igen på **vänd tecken** under System › Vad SEM läser för att stänga av det."

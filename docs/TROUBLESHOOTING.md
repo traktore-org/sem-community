@@ -205,10 +205,11 @@ SEM shows a Repair when it cannot be sure which way a grid or battery power sens
 - You picked **Standard**, or nothing: SEM starts from that and learns the direction from the kWh counters.
 - You tapped **flip sign** in SEM: that is the last word for that sensor.
 
-**The Repair says one of three things:**
+**The Repair says one of four things:**
 1. The Energy settings set the direction, and the kWh counters show the opposite. SEM follows the settings.
 2. The Energy settings set the direction, and you also turned it in SEM. SEM follows your turn.
 3. SEM learned the direction, learned it again, and the counters disagree once more. SEM does not turn it a second time.
+4. The Energy settings say one direction, SEM had already learned the other before it followed the settings, and the counters confirm what SEM learned. SEM reads by the counters until you correct the settings.
 
 **Fix:**
 1. Open **Settings → Dashboards → Energy** and edit the grid or battery entry.

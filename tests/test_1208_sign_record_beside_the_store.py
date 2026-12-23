@@ -89,6 +89,10 @@ def _run_this_build(raw=1200, flip=False, lock=None):
     if lock is not None:
         reader._battery_sign_detected[FLEET] = True
         reader._battery_sign_inverted[FLEET] = lock
+        if lock:
+            # (#1525) a learned sign against "Inverted" lives on only while
+            # it is held for the counters to decide
+            reader._declared_held["sensor.batt1_power"] = False
     reader.read_power()
     state, record = reader.export_sign_state(), reader.export_battery_basis()
     assert state["battery_basis"] == "sensor" and record is not None
@@ -188,10 +192,8 @@ def test_a_flip_changed_in_the_older_build_is_moved(flip_before, lock):
     if flip_now:
         shown = -shown
     reader = _back_again(older, record, raw, flip=flip_now)
-    if (lock is None or lock is False) and not flip_now:
-        # no lock and no flip: nothing to keep, it reads right from the start.
-        # (#1525) …and a lock that agreed with the old flip no longer stands
-        # against "Inverted": the sensor reads as the user declared it.
+    if lock is None and not flip_now:
+        # no lock and no flip: nothing to keep, it reads right from the start
         assert reader.read_power().battery_power == pytest.approx(float(raw))
         return
     assert reader.read_power().battery_power == pytest.approx(float(shown))
@@ -213,12 +215,7 @@ def test_a_brand_default_is_not_a_lock_in_the_record():
 
     reader = _reader(flip=True, brand="goodwe")
     reader.restore_sign_state(_older_build_writes(state), basis=record)
-    # (#1525, left open) The older build drops the mark that says this flip
-    # was set against the declared direction. Back here it is read as a flip
-    # from before #1525 that only undid the brand default, and is not
-    # applied: the battery reads the declared direction until tapped again.
-    assert shown == pytest.approx(-1200.0)
-    assert reader.read_power().battery_power == pytest.approx(1200.0)
+    assert reader.read_power().battery_power == pytest.approx(shown)
     assert not reader._battery_sign_detected.get(FLEET)
 
 

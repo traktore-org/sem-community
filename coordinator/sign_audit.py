@@ -76,6 +76,15 @@ class CounterCorrelationAudit:
         against = sum(-w for w in self.recent if w < 0)
         return total > 0 and against / total >= min_confidence
 
+    def agreement_is_clear(self, min_samples: int, min_confidence: float) -> bool:
+        """(#1525) The other answer, by the same measure: the counters
+        agreed with at least ``min_confidence`` of the power seen."""
+        if self.flagged or len(self.recent) < min_samples:
+            return False
+        total = sum(abs(w) for w in self.recent)
+        return total > 0 and sum(
+            w for w in self.recent if w > 0) / total >= min_confidence
+
     # ------------------------------------------------------------------
     # Core update — called once per coordinator cycle
     # ------------------------------------------------------------------

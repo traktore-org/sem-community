@@ -2088,6 +2088,10 @@
       "title": "El sentido de {sensor} no coincide con sus contadores de kWh",
       "description": "Los ajustes de Energía de Home Assistant dicen en qué sentido cuenta **{sensor}**, y SEM los sigue. Pero **{counter}** es el contador de kWh que sube, y según ese sentido el sensor dice lo contrario.\n\nSEM no cambia nada por sí solo. Si SEM muestra esta potencia al revés, cambia el sentido en los **ajustes de Energía de Home Assistant** (edita la entrada y elige Estándar o Invertido). Si SEM la muestra bien, los dos contadores de kWh están intercambiados allí.\n\nEste mensaje desaparece cuando el sensor y los contadores coinciden."
     },
+    "sign_counters_win": {
+      "title": "Los ajustes de Energía tienen el sentido equivocado para {sensor}",
+      "description": "El sentido de **{sensor}** en los ajustes de Energía de Home Assistant no coincide con sus contadores de kWh. SEM lo lee según sus contadores, como antes, así que los valores de SEM son correctos.\n\nPara arreglarlo, edita esta entrada en los **ajustes de Energía de Home Assistant**: elige Estándar en lugar de Invertido. Si está configurada por sentido, los sensores están intercambiados allí.\n\nEste mensaje desaparece cuando se corrige el sentido."
+    },
     "sign_declared_turned": {
       "title": "El sentido de {sensor} está ajustado en dos sitios",
       "description": "Los ajustes de Energía de Home Assistant dicen en qué sentido cuenta **{sensor}**. También lo giraste en SEM con **invertir signo**. SEM sigue tu giro, así que lee lo contrario de los ajustes de Energía.\n\nPara dejar un solo ajuste: pon el sentido en los **ajustes de Energía de Home Assistant** y luego toca otra vez **invertir signo** en Sistema › Lo que SEM lee para apagarlo."
