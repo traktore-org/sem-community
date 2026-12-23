@@ -173,11 +173,6 @@ class EnergyDashboardConfig:
     grid_import_energy_list: List[str] = field(default_factory=list)
     grid_export_energy_list: List[str] = field(default_factory=list)
     grid_power_list: List[str] = field(default_factory=list)
-    #: (#1486) Each grid counter → the money statistic the Energy Dashboard
-    #: keeps for it: the user's own cost sensor, or the one HA makes from a
-    #: price (``<counter>_cost`` / ``<counter>_compensation``). A counter
-    #: with neither is not here.
-    grid_money: Dict[str, str] = field(default_factory=dict)
     #: (#1487) How the Energy Dashboard prices each grid counter, by side
     #: (``import`` / ``export``): its own cost sensor (``stat``), a price
     #: sensor (``entity``) or a typed price (``number``). All three empty:
@@ -782,14 +777,12 @@ def _extract_solar_config(source: Dict[str, Any], config: EnergyDashboardConfig)
         )
 
 
-def _note_grid_money(config: EnergyDashboardConfig, counter: str,
-                     entry: Dict[str, Any], money_key: str, suffix: str,
+def _note_grid_price(config: EnergyDashboardConfig, counter: str,
+                     entry: Dict[str, Any], money_key: str,
                      price_keys: Tuple[str, str]) -> None:
-    """(#1486) Record the money statistic the Energy Dashboard keeps for one
-    grid counter: the user's own ``stat_cost`` / ``stat_compensation``, else
-    the sensor HA makes from a price. HA names that one
-    ``<counter>_<suffix>`` (``EnergyCostSensor``) and makes it only when a
-    price is set. No cost sensor and no price: nothing is recorded."""
+    """(#1487) Record how the Energy Dashboard prices one grid counter: the
+    user's own ``stat_cost`` / ``stat_compensation``, a price sensor or a
+    typed price."""
     own = entry.get(money_key)
     config.grid_prices.setdefault(
         "import" if money_key == "stat_cost" else "export", []).append({
@@ -798,10 +791,6 @@ def _note_grid_money(config: EnergyDashboardConfig, counter: str,
             "entity": entry.get(price_keys[0]) or None,
             "number": entry.get(price_keys[1]),
         })
-    if isinstance(own, str) and own:
-        config.grid_money[counter] = own
-    elif any(entry.get(k) is not None for k in price_keys):
-        config.grid_money[counter] = f"{counter}_{suffix}"
 
 
 def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) -> None:
@@ -825,14 +814,14 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
                 config.grid_import_energy_list.append(eid)
                 if not config.grid_import_energy:
                     config.grid_import_energy = eid
-                _note_grid_money(config, eid, entry, "stat_cost", "cost",
+                _note_grid_price(config, eid, entry, "stat_cost",
                                  ("entity_energy_price", "number_energy_price"))
     elif source.get("stat_energy_from"):
         eid = source.get("stat_energy_from")
         config.grid_import_energy_list.append(eid)
         if not config.grid_import_energy:
             config.grid_import_energy = eid
-        _note_grid_money(config, eid, source, "stat_cost", "cost",
+        _note_grid_price(config, eid, source, "stat_cost",
                          ("entity_energy_price", "number_energy_price"))
 
     # Grid export energy — collect ALL flow_to entries
@@ -844,15 +833,14 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
                 config.grid_export_energy_list.append(eid)
                 if not config.grid_export_energy:
                     config.grid_export_energy = eid
-                _note_grid_money(config, eid, entry, "stat_compensation",
-                                 "compensation",
+                _note_grid_price(config, eid, entry, "stat_compensation",
                                  ("entity_energy_price", "number_energy_price"))
     elif source.get("stat_energy_to"):
         eid = source.get("stat_energy_to")
         config.grid_export_energy_list.append(eid)
         if not config.grid_export_energy:
             config.grid_export_energy = eid
-        _note_grid_money(config, eid, source, "stat_compensation", "compensation",
+        _note_grid_price(config, eid, source, "stat_compensation",
                          ("entity_energy_price_export",
                           "number_energy_price_export"))
 
