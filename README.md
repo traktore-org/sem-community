@@ -32,7 +32,7 @@
 - **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** first.
 - **Leaves nothing behind.** A removed charger, battery or load loses its entities. Removing SEM clears its notifications and labels.
 - **Keeps charging sessions:** one list of the last 400 sessions for all chargers. Download it with **Download .xlsx** on **Insights**.
-- **300+ sensors and entities**: SEM creates 230+ sensors for power, energy, costs, forecasts and devices.
+- **250+ sensors and entities**: SEM creates 170+ sensors for power, energy, costs, forecasts and devices.
 - **Works with many brands.** See [Supported hardware](#supported-hardware).
 
 Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARISON.md).
@@ -43,7 +43,7 @@ Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARI
 
 - **Home Assistant 2026.12.0** or newer
 - HACS, or **Settings › Marketplace** on Home Assistant 2026.11 or newer
-- A solar sensor and a grid sensor, both in watts. The Energy Dashboard is not required.
+- A solar sensor and a grid sensor, both in watts. The Energy Dashboard is not required for control. SEM's screens read their kWh and costs from its settings, and SEM can fill those in for you.
 - Optional: a battery, an EV charger, a solar forecast, a dynamic tariff
 
 **Steps**
