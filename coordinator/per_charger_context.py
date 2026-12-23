@@ -112,10 +112,9 @@ class PerChargerContext:
                     controller=coord._surplus_controller,
                 )
 
-    The ``__enter__`` hook swaps the coordinator's primary-charger
-    attributes (``_ev_device``, ``_ev_stalled_since``, etc.) to this
-    charger's values; ``__exit__`` persists any updates back into the
-    per-charger storage dicts and restores the primary's fleet view.
+    While the context is open it is the coordinator's current one, and the
+    old names (``_ev_device``, ``_ev_stalled_since``, ...) read this
+    charger's values from it. Nothing is swapped or put back (#589).
 
     Fields populated incrementally across v1.6.7 — v1.6.14:
 

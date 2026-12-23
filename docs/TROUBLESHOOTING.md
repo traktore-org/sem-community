@@ -2,7 +2,7 @@
 
 Find what you see, then check the steps in order.
 
-Screens: **Now**, **Plan**, **Devices**, **Insights**, **System**. A setting is a row: tap it to change it. Rows that the everyday view hides are under **All settings** (top right).
+Screens: **Now**, **Plan**, **Devices**, **Insights**, **System**. A setting is a row: tap it to change it. If you do not see a row, turn on **All settings** (top right).
 
 Paths below read like `System › Battery rules`, or name the card on **Devices**.
 
@@ -95,6 +95,17 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 **Fix:** Check the integration that feeds it. The Repair clears when the sensor updates again.
 
+### A kWh or money value on the screens is empty
+
+**Cause:** SEM decides, Home Assistant measures. The screens read kWh, money and CO₂ from the counters in Home Assistant's Energy settings. A counter or a price is missing there. SEM still steers your devices.
+
+**Fix:**
+1. Open `System › Setup check`. The **Energy dashboard** block lists what is missing.
+2. Press **Add** and confirm. You need to be an admin. SEM only adds.
+3. For an item without **Add**, open `Settings › Dashboards › Energy` and add the kWh counter there.
+
+A counter that is new has no history. Its numbers start on the day you add it.
+
 ### SEM found no power sensor
 
 **Symptom:** The Repair **No power sensor for …** appears. A solar or battery energy counter has no power sensor, so SEM reads that power as 0 W.
@@ -116,11 +127,11 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 **Cause:** Two inverters or batteries, and the power sensor covers only one. SEM does not take a second power sensor from a device it already reads.
 
-**Fix:** Add a power sensor for the other entry in the Energy Dashboard.
+**Fix:** Add a power sensor for the other entry in `Settings › Dashboards › Energy`.
 
 ### No solar forecast integration found
 
-**Fix:** Install a forecast integration (Forecast.Solar, Solcast PV Solar) or a forecast sensor. Forecast features stay off until you do.
+**Fix:** Install Solcast, Forecast.Solar, Open-Meteo or Helios. Forecast features stay off until you do.
 
 ### The recorder is not available
 
@@ -144,7 +155,7 @@ SEM removes sensors, features and actions that nothing in SEM uses. One release 
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
-**Removed in 2.5.** An automation, a script or a dashboard of yours that used one of these must change.
+**These are gone.** An automation, a script or a dashboard of yours that used one of these must change.
 
 | Feature | Use instead |
 |---|---|
@@ -160,7 +171,7 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 | `sync_priorities_from_dashboard` | Drag the devices into order on the **Devices** screen, or call `update_device_priorities`. |
 | `backfill_forecast_ledger` | Nothing. SEM learns from the days it sees. |
 
-These 21 sensors are gone too. No SEM screen used them. For what the grid cost and earned, use the Energy dashboard of Home Assistant.
+These sensors are gone too. No SEM screen used them. For what the grid cost and earned, use the Energy dashboard of Home Assistant.
 
 | Sensor | Entity |
 |---|---|
@@ -186,7 +197,7 @@ These 21 sensors are gone too. No SEM screen used them. For what the grid cost a
 | Battery Session Savings | `sensor.sem_battery_session_savings` |
 | Battery Session Duration | `sensor.sem_battery_session_duration` |
 
-These 28 sensors are gone as well. SEM's screens now read these numbers from Home Assistant.
+These sensors are gone as well. SEM's screens now read these numbers from Home Assistant.
 A counter in the Energy dashboard has its history there. For one figure per day, month or year in an automation, make a
 **Utility meter** helper from that counter.
 
@@ -225,11 +236,11 @@ A counter in the Energy dashboard has its history there. For one figure per day,
 
 ### Grid import and export are swapped
 
-**Check:** The Energy Dashboard has both the grid import and the grid export counters.
+**Check:** The Energy settings have both the grid import and the grid export counters.
 
 **Fix:**
-1. Go to `System › What SEM reads › Grid sign`. Tap **flip sign**. SEM asks first.
-2. If the sign was learned wrong earlier, open `What SEM reads › All settings › Reset sign detection`. SEM learns the sign again.
+1. Go to `System › What SEM reads`. Tap **Grid sign**. SEM asks first, then swaps import and export.
+2. If SEM learned the direction wrong earlier, turn on **All settings** and tap **Reset sign detection**. SEM learns it again.
 
 ### The direction of a power sensor is in doubt
 
@@ -237,8 +248,8 @@ SEM shows a Repair when it cannot be sure which way a grid or battery power sens
 
 **How SEM knows the direction:**
 - On a new install, for a sensor you pick later, and when you change the entry: SEM follows **Inverted**, two sensors and per direction from Home Assistant's Energy settings. **Standard** is where it starts; the kWh counters confirm or change it.
-- A home that ran SEM before 2.4 keeps the direction SEM already used.
-- You tapped **flip sign** in SEM: that is the last word for that sensor.
+- An existing home keeps the direction SEM already used for its sensors.
+- You turned the direction in SEM: SEM follows that for this sensor.
 
 SEM never turns a direction it uses because the counters disagree. When they disagree for hours, it tells you.
 
@@ -252,7 +263,7 @@ SEM never turns a direction it uses because the counters disagree. When they dis
 **Fix:**
 1. Open **Settings → Dashboards → Energy** and edit the grid or battery entry.
 2. Check the two kWh counters are not swapped. Check the direction: Standard is + when power comes from the grid or the battery.
-3. If SEM still shows the power the wrong way round, go to `System › What SEM reads` and tap **flip sign**.
+3. If SEM still shows the power the wrong way round, go to `System › What SEM reads` and tap **Grid sign** or **Battery sign**.
 
 The Repair goes away when the sensor and its counters have agreed for a few hours.
 
@@ -272,9 +283,9 @@ The Repair goes away when the sensor and its counters have agreed for a few hour
 
 ### Battery charge and discharge are swapped
 
-**Check:** The Energy Dashboard has both the battery charge and the discharge counters.
+**Check:** The Energy settings have both the battery charge and the discharge counters.
 
-**Fix:** SEM sets the sign from those counters after a restart. If it is still wrong, tap `System › What SEM reads › Battery sign` and confirm **flip sign**.
+**Fix:** Go to `System › What SEM reads`, tap **Battery sign** and confirm.
 
 ### Home is lower than the Energy Dashboard's Home
 
@@ -289,15 +300,17 @@ If the total matches the Energy Dashboard, nothing is wrong.
 
 ### Daily totals do not match your meter
 
-**Check:** Solar, grid and battery counters are in `Settings › Dashboards › Energy`. Home is calculated from them.
+**Check:** Solar, grid and battery counters are in `Settings › Dashboards › Energy`. The screens read them, and work out the house use from them.
 
-**Fix:** Add the missing counter. Daily values reset at midnight, as in the Energy Dashboard.
+**Fix:** Add the missing counter. The screens also count the running hour. The Energy Dashboard shows finished hours only, so it can read a little lower.
 
 ### The year differs from the Energy Dashboard
 
-**Cause:** The two use different prices, or SEM started after January.
+**Cause:** The kWh on **Insights** are Home Assistant's own counters, so they match. House use, flows and savings are worked out hour by hour. An hour with a jump in the data is left out, and the screen names the day.
 
-**Fix:** Use SEM's price in the Energy Dashboard. See [the User Guide](USER_GUIDE.md#the-same-price-in-has-energy-dashboard). Each time HA starts, SEM raises its year for the months before it started: kWh from the Energy Dashboard's counters, money from HA's cost or an estimate. Months before the price change keep the old price.
+Money can differ when the Energy settings have no price. **Insights** then counts with SEM's price. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-come-from).
+
+**Fix:** Set a price in the Energy settings. See [the User Guide](USER_GUIDE.md#the-same-price-in-has-energy-dashboard).
 
 ### The energy flow shows no grid lines
 
@@ -358,7 +371,7 @@ If the total matches the Energy Dashboard, nothing is wrong.
 
 **Symptom:** A setting keeps changing back. A Repair says another party writes to the device.
 
-**Fix:** If the other party should win, set **Steered by another party** to **Yes, SEM yields** in `All settings` for that device. Then pick the entity that shows when the other party is in control. Leave it empty and SEM always yields. If the other party should not control it, stop its program.
+**Fix:** If the other party should win, turn on **All settings**. For a charger, set **Controlled by another system** under `System › Chargers` to **Yes, SEM yields**. For a battery, set **Steered by another party** under `System › Battery rules`. Then pick the **Steering indicator**: the entity that shows when the other party is in control. Leave it empty and SEM always yields. If the other party should not control it, stop its program.
 
 After a restart, SEM sends that device nothing until it can read the entity you picked. If the entity stays unavailable, for example after a rename, SEM keeps waiting and the log warns after 5 minutes. Pick the entity again.
 
@@ -458,7 +471,7 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 ### Deye System Work Mode setup cannot be used
 
-**Fix:** In `System › Battery rules`, check the select entity and its three option labels.
+**Fix:** In `System › Battery rules`, check the **System Work Mode select**. Its three option labels are in **Settings › Devices & services › Solar Energy Management › Configure**.
 
 ### SEM cannot rebuild your battery-night history
 
@@ -518,9 +531,9 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:**
 1. Check **Stop when** on the boiler. If it is below the Legionella target, SEM skips the run. Raise **Stop when** or lower the target.
-1. A Repair says the tank cannot reach the target: the tank accepts less than the Legionella target. SEM heats to the tank's maximum. Lower the target, or check the tank's own maximum.
-2. Check the interval under `System › Heat pump and hot water`.
-3. Check that the boiler entity is available.
+2. A Repair says the tank cannot reach the target: the tank accepts less than the Legionella target. SEM heats to the tank's maximum. Lower the target, or check the tank's own maximum.
+3. Check the interval under `System › Heat pump and hot water`.
+4. Check that the boiler entity is available.
 
 ### Heat pump SG-Ready relay unavailable
 
@@ -558,9 +571,10 @@ A new install starts in **Watch only**. Turn it off when you are ready.
 
 **Check, in order:**
 1. **Watch only** on **Now**. In Watch only, SEM saves your settings but blocks device actions.
-2. The setting's own row. Tap the row. On **System**, changes apply together with the button at the bottom.
-3. **Repairs**. A Repair may block the device.
-4. The **Logbook**. A line ending in *(observer: not sent)* means the command was not sent.
+2. The setting's own row. On **System**, changes apply only when you press **Apply** at the bottom.
+3. **Mode** of the device. With **Off** or **Peak only**, SEM does not use the goals or the step-down you set. The device says so. Choose **SEM runs it** to use them.
+4. **Repairs**. A Repair may block the device.
+5. The **Logbook**. A line ending in *(observer: not sent)* means the command was not sent.
 
 ## Settings
 
@@ -581,10 +595,11 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `no_forecast_integration` | No forecast integration. Install one. See [No solar forecast](#no-solar-forecast-integration-found). |
 | `no_recorder` | The recorder history cannot be read. Check the recorder. See [The recorder](#the-recorder-is-not-available). |
 | `power_sensor_not_found` | An energy counter has no power sensor. Add one. See [SEM found no power sensor](#sem-found-no-power-sensor). |
-| `power_sensor_not_found_unit` | One of two entries has no power sensor. Add it in the Energy Dashboard. See [SEM found no power sensor](#sem-found-no-power-sensor). |
-| `power_sensor_not_found_fixable` | An energy counter has no power sensor. Pick one under `What SEM reads`. See [SEM found no power sensor](#sem-found-no-power-sensor). |
+| `power_sensor_not_found_unit` | One of two entries has no power sensor. Add it in the Energy settings. See [SEM found no power sensor](#sem-found-no-power-sensor). |
+| `power_sensor_not_found_fixable` | A battery sensor SEM uses is gone. Open the Repair and pick its replacement. See [SEM found no power sensor](#sem-found-no-power-sensor). |
 | `unseen_power_row` | SEM does not see all solar or battery power. See [SEM does not see all your solar or battery power](#sem-does-not-see-all-your-solar-or-battery-power). |
 | `previous_install_leftovers` | Files from an older install were found. Ignore, or run **Remove leftovers**. See [Files from a previous SEM install](#files-from-a-previous-sem-install). |
+| `lovelace_yaml_mode` | Dashboards are in YAML mode. Add the card files. See [Lovelace is in YAML mode](#lovelace-is-in-yaml-mode). |
 | `classic_dashboard_kept` | The old dashboard was changed, so SEM kept it. Delete it from this Repair, or keep it. |
 | `sensors_going_away`, `sensors_going_away_more`, `features_going_away`, `actions_going_away` | A sensor, a feature or an action you use will be removed in the release the Repair names. Change each place it lists. See [SEM tells you before it removes something you use](#sem-tells-you-before-it-removes-something-you-use). |
 
@@ -596,13 +611,28 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `split_grid_rejected` | The guessed meters are not the grid. Pick yours. See [SEM could not find your grid power meters](#sem-could-not-find-your-grid-power-meters). |
 | `half_grid_pair` | Only grid import is set, so export reads 0 W. See [SEM does not see your grid export](#sem-does-not-see-your-grid-export). |
 
-**Battery**
+**Direction of a grid or battery sensor**
+
+| Repair | What it means and what to do |
+|---|---|
+| `sign_declared_disagrees` | The Energy settings say one direction, the kWh counters show the opposite. See [The direction of a power sensor is in doubt](#the-direction-of-a-power-sensor-is-in-doubt). |
+| `sign_counters_win` | SEM reads the sensor right. The Energy settings have the wrong direction. Correct it there. |
+| `sign_sensors_swapped` | The two power sensors of a battery are swapped in the Energy settings. Swap them there. |
+| `sign_declared_turned` | The direction is set in the Energy settings and also turned in SEM. Keep one of the two. |
+| `sign_learned_unsure` | The kWh counters disagree with the direction SEM learned. Check that the two counters are not swapped. |
+
+**Price**
 
 | Repair | What it means and what to do |
 |---|---|
 | `shared_meter_two_prices` | Devices on one meter have different prices. See [One meter shows two prices](#one-meter-shows-two-prices). |
-| `import_price_not_read`, `export_price_not_read` | SEM cannot read the price sensor you chose, or found none. See [SEM cannot read your price](#sem-cannot-read-your-price). |
+| `import_price_not_read`, `export_price_not_read`, `import_price_no_sensor` | SEM cannot read the price sensor you chose, or found none. See [SEM cannot read your price](#sem-cannot-read-your-price). |
 | `energy_dashboard_import_price_differs`, `energy_dashboard_export_price_differs` | SEM and the Energy Dashboard hold two different typed prices. See [The Energy Dashboard uses another price](#the-energy-dashboard-uses-another-price). |
+
+**Battery**
+
+| Repair | What it means and what to do |
+|---|---|
 | `battery_hold_would_charge` | Holding the battery would charge it from the grid. See [Holding the battery would charge it from the grid](#holding-the-battery-would-charge-it-from-the-grid). |
 | `battery_platform_pinned_generic` | The battery platform is Generic on a brand install. See [The battery platform is pinned to generic](#the-battery-platform-is-pinned-to-generic). |
 | `soc_zones_out_of_order` | The battery zones do not rise. See [Your battery SOC zones are out of order](#your-battery-soc-zones-are-out-of-order). |
@@ -627,8 +657,11 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `charger_failsafe_suspected` | The wallbox restarts after SEM stops it. Set its fallback current to 0. See [The wallbox undoes SEM's stop](#your-wallbox-undoes-sems-stop-on-a-timer). |
 | `charger_stop_war_stand_down` | SEM stepped back because the car kept charging. See [SEM stood down](#sem-stood-down-while-the-charger-kept-charging). |
 | `charger_phase_count_mismatch` | The phase count does not match the measured draw. See [The charger draws on a different number of phases](#the-charger-draws-on-a-different-number-of-phases-than-sem-believes). |
-| `keba_failsafe_active` | The KEBA failsafe is on and cuts the current. Turn it off on the KEBA. |
-| `unmanaged_charger_found` | SEM found a charger it does not manage. Add it in setup, or ignore it if it is not a car charger. |
+| `keba_failsafe_active` | The KEBA failsafe is on and cuts the current. Turn it off on the KEBA. See [KEBA failsafe](KEBA_FAILSAFE.md). |
+| `phase_switch_refused` | The charger refused to switch between 1 and 3 phases. Check the phase switch entity and its two values. |
+| `guard_left_off` | A charger stayed off after a phase was over its limit. See [A charger was left off after the phase guard](#a-charger-was-left-off-after-the-phase-guard). |
+| `old_charge_mode_names` | An automation or script uses an old charge mode name. See [An automation can no longer set the charge mode](#an-automation-can-no-longer-set-the-charge-mode). |
+| `unmanaged_charger_found` | SEM found a charger it does not manage. Add it under `System › Chargers`, or ignore it if it is not a car charger. |
 | `charger_device_gone` | The device behind a charger is gone. Remove the charger, or add the device back. |
 | `charger_role_missing` | A charger has no entity for one role. Pick it in the charger settings. |
 | `charger_role_entity_gone` | A charger's entity is gone or disabled. Pick another in the charger settings. |

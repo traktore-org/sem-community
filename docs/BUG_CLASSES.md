@@ -13,7 +13,18 @@ else does it live?" — and so each class gets closed *structurally*, not one in
 - **Closing a class?** Give it a **guard** that makes regression *unrepresentable* (an AST lint, an
   isolation oracle, a contradiction detector). Update the status here.
 - **New recurring shape?** Add a row. One class, one structural closure, one guard.
-- The `/coherence-audit` workflow cross-checks the codebase against this ledger periodically.
+
+**Names that no longer exist.** An entry names the code as it was when the fault was fixed. The rule and the sweep question still hold. These parts are gone:
+
+| An entry names | Now |
+|---|---|
+| `coordinator/charge_pacing.py`, `ChargePacingWriter`, `_run_charge_pacing`, `PACING_*`, `coordinator/soc_grace.py`, and the tests `test_934_pacing_holds_through_a_blink.py`, `test_1497_pacing_put_back_refused.py`, `test_820_headroom_holds_across_replans.py`, `test_820_refusal_belongs_to_its_write.py` | Charge pacing is removed (#1529). `coordinator/retired_charge_cap.py` puts back a limit it left. |
+| `vpp_dispatch`, `ApplianceScheduler`, hints, the curtailment probe | Removed (#1529) |
+| The classic cards: `sem-chart-card.js`, `sem-flow-card.js`, `sem-ev-status-card.js`, `sem-load-priority-card.js`, `sem-config-card.js`, `sem-battery-card.js` and the other `sem-*-card.js` that are not in `dashboard/card/src/cards/`, with their tests | The five screens `sem-next-*.js` and the helpers in `dashboard/card/src/util/` (#1321) |
+| `util/demand-name.js`, `util/plan-cover.js`, `util/solar-share.js` | Gone with the classic cards (#1321) |
+| `_use_desired_state` and the seven passes over the loads | `compute_load_intent` → `_desired_intents` → `reconcile_load` in `coordinator/surplus_controller.py` (#1335) |
+| `consts/sensors.py` | Removed. Sensor keys are in `sensor.py`, their labels in `consts/labels.py`. |
+| HA-TEST, .46, .175, PROD | The maintainers' test and live systems |
 
 Status legend: **OPEN** (recurs, no structural closure) · **GUARDED** (closure + a guard that fails CI/surfaces it) · **PARTIAL** (some paths closed, siblings remain).
 

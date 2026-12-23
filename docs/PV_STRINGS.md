@@ -18,20 +18,17 @@ sensor.sem_pv_string_pv2_daily_energy
 
 With one string, SEM creates no string sensors.
 
-Name a string under **System › All settings**. The name replaces *PV1*,
+Name a string under **System › What SEM reads**, with **All settings** on. The name replaces *PV1*,
 *PV2* on the sensors.
 
 The number of strings shows on **System › Hardware**.
 
 ## How SEM finds the strings
 
-SEM looks for strings in this order:
-
-1. Strings you list yourself.
-2. Sensors in the same integration as your solar sensor (from the HA
-   Energy Dashboard), whose names match a known pattern.
-3. Each inverter's own total, when there are several inverters and no
-   per-string sensor.
+1. Two or more solar power sensors in Home Assistant's Energy settings: SEM
+   shows each of them as one string. This is the way to choose them yourself.
+2. With one solar source: sensors of the same integration as that source, whose
+   names match a pattern below.
 
 Patterns SEM recognises:
 
@@ -44,8 +41,9 @@ Patterns SEM recognises:
 | Victron | `*_tracker_1_power`, `*_tracker_2_power` |
 | Generic | `*_string_1_power`, `*_string_2_power` |
 
-If your inverter uses another name, the strings are not found. Name them
-by hand, or open an issue with the entity IDs.
+If your inverter uses another name, the strings are not found. Add each
+one as a solar power sensor in the Energy settings, or open an issue with the
+entity IDs.
 
 ## Voltage and current instead of power
 
@@ -64,7 +62,7 @@ the power sensor.
 
 Check these in order:
 
-1. The solar sensor is set in the Energy Dashboard. SEM starts from it.
+1. The solar sensor is set in Home Assistant's Energy settings. SEM starts from it.
 2. The string sensors are in the same integration as the solar sensor.
 3. The sensor names match a pattern above. Look in **Developer tools › States**.
 4. There are at least two strings.
