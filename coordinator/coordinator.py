@@ -6550,6 +6550,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                 charging=decision.intent in (
                                     _CI.CHARGE_AT_AMPS, _CI.CHARGE_MAX),
                                 skipped=_skipped,
+                                no_car=view.power.car_absent is True,
                             )
                         else:
                             # (#1403) CHARGE_MAX reads "Charging at full

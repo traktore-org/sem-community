@@ -34,12 +34,12 @@ def _build_state_machine(switch_returns):
     The raw answer is the real resolver over a charger whose
     ``charge_mode`` is changed per cycle:
       - True  → ``min_plus_solar`` (charges at night)
-      - False → ``solar_only``     (does not)
+      - False → ``solar_only``     (does not: its "At least" is 0)
     If the sequence runs out, the last value repeats.
     """
     seq = iter(switch_returns)
     last = [switch_returns[0]]
-    charger = {"id": "ev_charger", "charge_mode": (
+    charger = {"id": "ev_charger", "daily_ev_target": 0, "charge_mode": (
         "min_plus_solar" if switch_returns[0] else "solar_only"
     )}
     config = {"ev_chargers": [charger], "current_delta": 1}

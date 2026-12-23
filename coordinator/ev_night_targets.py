@@ -261,7 +261,8 @@ def resolve_night_effective_state(base_state: str, charging_state: str, pc_targe
     return night_active_state
 
 
-def night_state_after_decision(state: str, *, mode: str, charging: bool, skipped: bool) -> str:
+def night_state_after_decision(state: str, *, mode: str, charging: bool, skipped: bool,
+                               no_car: bool = False) -> str:
     """(#1402) The night state, said again from what the decision does.
 
     ``resolve_night_effective_state`` picks the night state from the saved
@@ -277,6 +278,10 @@ def night_state_after_decision(state: str, *, mode: str, charging: bool, skipped
       holds and the charger does not charge, a state that promises a charge
       tonight reads NIGHT_DISABLED.
 
+    * (#1539) With no car plugged in nothing charges and nothing waits:
+      NIGHT_IDLE, as for a home with this charger alone. Beside a charger
+      that charges it said "Night charging active".
+
     ``mode`` is the mode ``decide()`` ran with; ``charging`` is the final
     decision's intent (after the override, the stability layer and the
     safety gate). A day state passes through: the caller derives it from
@@ -285,6 +290,8 @@ def night_state_after_decision(state: str, *, mode: str, charging: bool, skipped
 
     if state not in NIGHT_STATES:
         return state
+    if no_car and not charging:
+        return CS.NIGHT_IDLE
     if charging and mode == "always_max":
         return CS.NIGHT_CHARGING_ACTIVE
     if skipped and not charging and state in (

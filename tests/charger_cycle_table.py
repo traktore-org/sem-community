@@ -44,6 +44,10 @@ A charger in Off: no command and no change of what is asked of it in any row.
 With the night open its release comes from the night pass (#740), with that
 pass's reason text.
 
+Written once more for a word on the screen: at night a charger with no car
+reads "ready" (820 rows), also beside one that charges. No command, decision
+or reason moved.
+
 Only the night clock, the price level and the night plan are set. The
 clock stands still: every row starts at the same noon and each cycle is
 ten seconds after the one before, so no row depends on when or how fast
