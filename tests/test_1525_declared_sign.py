@@ -207,6 +207,7 @@ def test_a_sensor_picked_later_follows_its_declaration(updated, reload):
     else:
         home = _new(bat(), grid(), way=HA_WAY)
     home.way.update({"sensor.c": 1, "sensor.meter3": 1})
+    home.registry = {"sensor.c": ("sensor", "inv", "c"), "sensor.meter3": ("sensor", "inv", "m")}
     home.cycle(8)
     pick = bat("sensor.c", "inverted"), grid("sensor.meter3", "inverted")
     home.reload(*pick) if reload else home.settings(*pick)
@@ -349,7 +350,14 @@ CASES = ("rename", "new sensor on the old id, kept",
          "new sensor on the old id, old one picked", "swap")
 
 
-def _after_a_rename(reader, identity, case, before, after):
+def _delete_the_old(home):
+    """The registry entries and states of the sensors now called ``_old``."""
+    for e in ("sensor.a_old", "sensor.meter_old"):
+        home.registry.pop(e, None)
+        home.way.pop(e, None)
+
+
+def _after_a_rename(reader, identity, case, before, after, deleted=None):
     """The signs at the end, honest counters from the rename on. And the
     readings of every start, for a flip that comes back later."""
     kind, way, learn, flip, fresh = IDENTITIES[identity]
@@ -374,7 +382,10 @@ def _after_a_rename(reader, identity, case, before, after):
     home.cycle(12)
     restart(bat(picks[0], kind), grid(picks[1], kind))
     ends = [signs(home, home.cycle(12))]
-    for _ in range(after):
+    for n in range(after):
+        if n == deleted:
+            _delete_the_old(home)
+            ends.append(signs(home, home.cycle(12)))
         restart()
         ends.append(signs(home, home.cycle(12)))
     return ends
@@ -390,6 +401,60 @@ def test_a_rename_never_reads_worse_than_the_version_before(identity, case, befo
     for start, (was, now) in enumerate(zip(old, new, strict=True)):
         for unit, o, n in zip(("battery", "grid"), was, now, strict=True):
             assert n == 1 or o != 1, f"{unit}, start {start}: was right"
+
+
+@pytest.mark.parametrize("deleted", range(4))
+@pytest.mark.parametrize("identity", IDENTITIES)
+def test_nor_when_the_old_entry_is_deleted_later(identity, deleted):
+    """``deleted`` restarts after the new sensor took the name. What was told
+    then stays: the flip does not come back on the new sensor."""
+    args = identity, "new sensor on the old id, kept", 0, deleted + 3, deleted
+    old = _after_a_rename(ReaderBefore1525, *args)
+    new = _after_a_rename(New, *args)
+    for start, (was, now) in enumerate(zip(old, new, strict=True)):
+        for unit, o, n in zip(("battery", "grid"), was, now, strict=True):
+            assert n == 1 or o != 1, f"{unit}, step {start}: was right"
+
+
+def test_only_the_user_sets_a_spent_flip_again():
+    home = _new(bat("sensor.a"), bat("sensor.b", n=2), grid())
+    home.registry = {"sensor.a": ("sensor", "inv", "1"), "sensor.b": ("sensor", "inv", "2"),
+                     "sensor.meter": ("sensor", "inv", "3")}
+    home.cycle(9)
+    cfg = {"battery_sign_user_flip_sensors": ["sensor.b"], "grid_sign_user_flip": True,
+           "grid_sign_user_flip_source": "combined:sensor.meter"}
+    home.reload(cfg=cfg)
+    assert signs(home, home.cycle()) == (1, -1, -1)
+    for e, uid in (("sensor.b", "4"), ("sensor.meter", "5")):
+        _rename(home, e, f"{e}_old")
+        home.registry[e], home.way[e] = ("sensor", "inv", uid), 1
+    home.reload()
+    assert signs(home, home.cycle(9)) == (1, 1, 1)
+    for e in ("sensor.b_old", "sensor.meter_old"):
+        del home.registry[e], home.way[e]
+    home.reload()
+    assert signs(home, home.cycle(9)) == (1, 1, 1)
+    assert home.r.user_flip_on_for_tap() is False, "a tap turns it on"
+    home.r.forget_flip("battery:sensor.b")
+    home.reload(cfg={**cfg, **home.r.user_flip_options(cfg, True)})
+    for _ in range(2):
+        assert signs(home, home.cycle(3)) == (1, -1, -1)
+        home.reload()
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_a_sensor_without_a_registry_entry(fresh):
+    """Renamed or new: nobody can tell. An updated home learns it, as the
+    version before did; a new install follows what was declared for it."""
+    row = "inverted wrong, learned"
+    home = (_new(*ROWS[row][0], way=HA_WAY) if fresh
+            else home_from(New, row, old_store(ReaderBefore1525, row)))
+    home.cycle(3)
+    home.way.update({"sensor.c": -1, "sensor.meter3": -1})
+    for _ in range(3):
+        home.reload(bat("sensor.c", "inverted"), grid("sensor.meter3", "inverted"))
+        end = signs(home, home.cycle(9))
+    assert end == ((-1, -1) if fresh else (1, 1))
 
 
 def test_an_id_with_no_sensor_behind_it_is_not_a_new_pick():

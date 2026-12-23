@@ -121,9 +121,9 @@ class LastingVerdict:
     Repair does not come and go. It is never made by a sample that says the
     opposite: that is the moment the cause has gone.
 
-    What a restart brings back is old. ``said`` stays None until ``FRESH``
-    samples of this run say the same; if they say the opposite, the saved
-    evidence is dropped."""
+    What a restart brings back is old. ``said`` stays None until two of the
+    first ``FRESH`` samples of this run say the same; if two say the
+    opposite, the saved evidence is dropped."""
 
     SLOT_S = 1800.0
     SLOTS = 4
