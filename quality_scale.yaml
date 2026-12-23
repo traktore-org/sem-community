@@ -46,7 +46,7 @@ rules:
   docs-installation-parameters: done
   entity-unavailable:
     status: todo
-    comment: A lost source reads as 0, not unavailable. A design choice to revisit.
+    comment: Open on purpose. SEM's own entities go unavailable when SEM's update fails (a test pins it). But a lost source reads as 0, so the house number never reads "unknown" - a project rule.
   integration-owner: done
   log-when-unavailable: done
   parallel-updates: done
