@@ -16,6 +16,7 @@ from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
 from .charging_control import ChargingContext
 from .ev_availability import operational_night_target
+from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Any, Dict, Optional
@@ -494,6 +495,19 @@ class ChargerCycleMixin:
             night_tariff_wait=tariff_wait,
             night_deadline_reachable=deadline_reachable,
             night_departure_floor=bool(getattr(night_plan, "to_departure", False)) if night_plan else False,
+        )
+
+    def _read_night_lane(self, context: ChargingContext) -> NightLane:
+        """(#1530) This cycle's night lane, from the night clock and the
+        charging context. Read ONCE per cycle, after the context: every
+        read counts toward the two-cycle vote (#290)."""
+        vote = getattr(self, "_night_mode_vote", None)
+        if not isinstance(vote, NightModeVote):
+            vote = self._night_mode_vote = NightModeVote()
+        return read_night_lane(
+            night=bool(self.time_manager.is_night_mode()),
+            context=context, vote=vote,
+            config=self.config, hass=getattr(self, "hass", None),
         )
 
     def _update_ev_intelligence(

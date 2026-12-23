@@ -1,15 +1,15 @@
-"""Charging control module for SEM coordinator.
+"""The fleet charging state name shown in the UI.
 
-This module manages the dual state machine for EV charging mode selection:
-- Solar charging (day mode): surplus-only, battery-assist, or Min+PV
-- Night charging (night mode): NT-window-aware, latest-start planning,
-  forecast-aware target reduction, dynamic peak-aware current
+``ChargingStateMachine`` names what the fleet does for
+``sensor.sem_charging_state`` and the two status sensors: a day name from
+the charging context, a night name from the night lane. It decides
+nothing: each charger's command is ``decide(view)`` (``decide.py``), and
+the night gate the loop asks is ``ev_night_targets.NightLane`` (#1530).
+With one charger the published name is that charger's own, said from its
+decision; this name is published for a fleet of several, or of none.
 
-The state machine only decides IF and WHICH mode to charge in.
-Actual KEBA commands are sent through CurrentControlDevice (devices/base.py).
-
-ChargingContext carries all decision inputs including night-specific fields
-(nt_period_active, night_end_time, ev_max_power_w, night_target_kwh).
+``ChargingContext`` carries the cycle's fleet figures for the state name,
+the budget sensors and the decision log.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from ..const import (
 from ..utils.time_manager import TimeManager
 
 from ..utils.log_gate import log_on_change
+from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,8 +52,8 @@ def _cw(watts) -> int:
 class ChargingContext:
     """Context data for charging decisions.
 
-    Built by SEMCoordinator._build_charging_context() each cycle and passed
-    to ChargingStateMachine.update_state() for mode selection.
+    Built by SEMCoordinator._build_charging_context() each cycle; read by
+    the night lane, the state name and the published budget figures.
 
     Attributes:
         ev_connected: EV plug detected.
@@ -154,7 +155,7 @@ class ChargingContext:
 
 
 class ChargingStateMachine:
-    """Dual state machine for solar and night charging modes."""
+    """Names the fleet charging state, by day and by night. Display only."""
 
     def __init__(self, hass: HomeAssistant, config: Dict[str, Any], time_manager: TimeManager):
         """Initialize charging state machine."""
@@ -170,18 +171,9 @@ class ChargingStateMachine:
         self._battery_initial_check_done = False
         self._ev_session_allowed = False
 
-        # Night-charging-enabled debounce state (#290). The raw vote (sum-of-
-        # per-charger-switches) can transiently flip during HA-internal races
-        # right after a config entry update — observed live on PROD 2026-05-29
-        # 21:47 UTC as a one-cycle ``NIGHT_CHARGING_ACTIVE → NIGHT_DISABLED →
-        # NIGHT_CHARGING_ACTIVE`` blip immediately after a slider write. Require
-        # 2 consecutive cycles of the new value before flipping the cached
-        # state we actually return. Trades 10 s of responsiveness for race
-        # immunity — well worth it; this gate is checked once per 10 s cycle
-        # anyway, so 10 s of extra latency is one cycle.
-        self._night_enabled_cached: Optional[bool] = None  # last committed value
-        self._night_enabled_pending: Optional[bool] = None  # value awaiting confirm
-        self._night_enabled_pending_cycles: int = 0
+        # (#290) The two-cycle vote, for a machine used on its own. In the
+        # cycle the coordinator owns the vote and hands the lane in.
+        self._night_vote = NightModeVote()
 
     @property
     def current_state(self) -> str:
@@ -193,13 +185,18 @@ class ChargingStateMachine:
         """Get last applied charging current."""
         return self._last_charging_current
 
-    def update_state(self, context: ChargingContext) -> str:
-        """Update charging state based on context.
+    def update_state(self, context: ChargingContext,
+                     lane: Optional[NightLane] = None) -> str:
+        """The fleet state name for this cycle.
 
-        Routes to the appropriate state machine based on time of day.
+        ``lane`` is the cycle's night lane, read by the coordinator before
+        this call (#1530). Without one the machine reads its own.
         """
-        if self.time_manager.is_night_mode():
-            new_state = self._night_state_machine(context)
+        if lane is None:
+            lane = self._own_lane(
+                context, night=bool(self.time_manager.is_night_mode()))
+        if lane.night:
+            new_state = self._night_state_machine(context, lane)
         else:
             new_state = self._solar_state_machine(context)
 
@@ -320,125 +317,47 @@ class ChargingStateMachine:
             return ChargingState.SOLAR_CHARGING_ALLOWED
         return ChargingState.SOLAR_WAITING_BATTERY_PRIORITY
 
-    def _any_night_charging_enabled(self) -> bool:
-        """True if night charging is enabled for at least one charger (#255).
+    def _night_state_machine(self, ctx: ChargingContext,
+                             lane: Optional[NightLane] = None) -> str:
+        """The night state name, said from the night lane (#1530).
 
-        Per-charger switches are canonical. With no chargers configured
-        (legacy), fall back to the removed-elsewhere global
-        ``switch.sem_night_charging``.
-
-        Debounced (#290): the raw vote can transiently flip during
-        HA-internal races right after a config entry update — observed
-        live on PROD 2026-05-29 21:47 UTC as a one-cycle
-        ``NIGHT_CHARGING_ACTIVE → NIGHT_DISABLED → NIGHT_CHARGING_ACTIVE``
-        blip immediately after a slider write. Require 2 consecutive
-        cycles of the new value before flipping the cached state.
+        The lane is the cycle's own input (``ev_night_targets.NightLane``);
+        this only names it for the screen. Nothing reads the name back as
+        a gate.
         """
-        raw = self._read_night_enabled_raw()
-
-        # First call after init — commit immediately, no debounce needed.
-        if self._night_enabled_cached is None:
-            self._night_enabled_cached = raw
-            self._night_enabled_pending = None
-            self._night_enabled_pending_cycles = 0
-            return raw
-
-        # Vote agrees with cached — reset any pending counter and return.
-        if raw == self._night_enabled_cached:
-            self._night_enabled_pending = None
-            self._night_enabled_pending_cycles = 0
-            return self._night_enabled_cached
-
-        # Vote disagrees with cached. Start (or continue) the confirm window.
-        if raw == self._night_enabled_pending:
-            self._night_enabled_pending_cycles += 1
-        else:
-            self._night_enabled_pending = raw
-            self._night_enabled_pending_cycles = 1
-
-        # 2 consecutive cycles of disagreement → flip.
-        if self._night_enabled_pending_cycles >= 2:
-            _LOGGER.info(
-                "Night charging enabled state flipped: %s → %s (after 2-cycle debounce)",
-                self._night_enabled_cached, raw,
-            )
-            self._night_enabled_cached = raw
-            self._night_enabled_pending = None
-            self._night_enabled_pending_cycles = 0
-
-        # Until confirmed, keep returning the cached value.
-        return self._night_enabled_cached
-
-    def _read_night_enabled_raw(self) -> bool:
-        """The raw per-cycle vote: True if any per-charger ``charge_mode``
-        permits night/grid charging (``solar_plus_cheap`` / ``min_plus_solar``
-        / ``always_max``). Pre-#277 Phase B this read the per-charger
-        ``switch.sem_charger_<id>_night_charging`` directly; post-B, mode
-        authority — the switch is a deprecated read-only mirror.
-
-        Pre-EV / no-chargers installs (no ``ev_chargers`` in config) still
-        consult the legacy global ``switch.sem_night_charging`` — those
-        installs never went through the v4→v5 migration so they have no
-        ``charge_mode`` to read. Removed in Phase C when the migration
-        becomes mandatory.
-
-        Separated from ``_any_night_charging_enabled`` so the debounce
-        logic in the latter can call this without recursion, and so unit
-        tests can drive each path independently.
-        """
-        from ..consts.ev_charge_modes import mode_allows_night_charging
-
-        chargers = self.config.get("ev_chargers") or []
-        if not chargers:
-            # Pre-EV / no-chargers install: nothing to enable. The
-            # legacy global ``switch.sem_night_charging`` was removed
-            # in #277 Phase C, so there is no fallback to consult.
-            return False
-
-        # (#634) solar_only joins the night lane ONLY when its "At least" floor
-        # is set — the floor is the mode-independent guarantee (overnight source
-        # auto-derives to GRID; floor 0 = classic never-grids-at-night).
-        # (#679) This used to be a hand-copy of the coordinator's gate, with a
-        # "keep in sync" note on both. Shared now, so they cannot disagree.
-        return any(
-            mode_allows_night_charging(self.config, c, self.hass)
-            for c in chargers if isinstance(c, dict)
-        )
-
-    def _night_state_machine(self, ctx: ChargingContext) -> str:
-        """Night charging state machine.
-
-        Starts charging immediately when night mode is active (no solar production).
-        Night mode is gated by is_night_mode() in _determine_charging_strategy().
-        """
-        if not ctx.ev_connected:
+        if lane is None:
+            lane = self._own_lane(ctx, night=True)
+        if not lane.car_connected:
             return ChargingState.NIGHT_IDLE
 
-        # Check if night charging is enabled (#255: per-charger is canonical — night
-        # charging is on when ANY charger's per-charger switch is on; the per-charger
-        # control loop then skips the chargers that are off. Falls back to the global
-        # master switch only for legacy / no-charger installs.)
-        if not self._any_night_charging_enabled():
+        # (#255) Night charging is on when ANY charger's mode charges at
+        # night; the per-charger loop leaves out the chargers that do not.
+        if not lane.mode_charges:
             return ChargingState.NIGHT_DISABLED
-
-        remaining_needed = ctx.night_target_kwh
 
         log_on_change(   # (#762) per-cycle at night; the number wobbles
             _LOGGER, "night_remaining", logging.DEBUG,
             "Night charging: remaining=%.1fkWh",
-            remaining_needed,
+            lane.target_kwh,
         )
 
-        if remaining_needed <= 0.1:
+        if lane.target_reached:
             return ChargingState.NIGHT_TARGET_REACHED
 
         # Tariff-optimized (#247): idle until a cheap window. The Min floor is
         # still guaranteed before the deadline — the planner only sets this flag
         # when waiting can still meet Min in time (else it charges regardless).
-        if ctx.night_tariff_wait:
+        if lane.tariff_wait:
             return ChargingState.TARIFF_WAITING_FOR_CHEAP
 
         return ChargingState.NIGHT_CHARGING_ACTIVE
+
+    def _own_lane(self, ctx: ChargingContext, night: bool) -> NightLane:
+        """The lane read here, for a machine used on its own. The cycle
+        reads the lane itself and hands it in: one read per cycle."""
+        return read_night_lane(
+            night=night, context=ctx, vote=self._night_vote,
+            config=self.config, hass=self.hass)
 
     def reset_session(self) -> None:
         """Reset session tracking for new charging session."""

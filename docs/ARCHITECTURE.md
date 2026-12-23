@@ -157,6 +157,30 @@ build_charger_view(charger_id) ──► ChargerView (frozen, pure input)
   and the self-resume guard (#315/#346/#353) is one `adapter.is_self_charging()`
   check before applying the new intent.
 
+**What reaches `decide` at night: the night lane (#1530).** One fleet
+input, `NightLane` (`coordinator/ev_night_targets.py`), is read once per
+cycle by `_read_night_lane`, right after the charging context. It is open
+at night, with a car on any charger, while some charger's mode charges at
+night (a vote held for two cycles, #290) and the first charger still has
+"At least" to charge. While it is open the loop gives each charger its
+night target (`build_night_target_map`) and its night plan, and leaves a
+charger whose mode does not charge at night out of the loop. While it is
+closed a charger's target is its own remaining "At least" and it has no
+night plan. The loop used to ask the fleet state name for this; the name is
+now said from the lane and gates nothing
+(`tests/test_1530_one_deciding_path.py`).
+
+**One second path is left: the night pass for a charger left out**
+(`ev_control._police_opted_out_charger`, #740). While the lane is open, a
+charger in Off, or in Sun with no "At least" of its own, does not go
+through `decide`: the pass builds an Off release or an idle and calls
+`actuate` itself, without the plan override, the stability layer, the phase
+guard or the phase sequencer. It was not folded into the loop because the
+two paths do not give the same command for a Sun charger: with the lane
+closed the same charger goes through `decide`, which charges it from the
+grid up to the house-wide "At least". Which of the two is right is an open
+decision (#1530).
+
 **Two clamps run after the mode strategy, in this order (2.1):**
 
 1. **`clamp_to_peak_slot(result, view)`** (#864) — the *preventive* peak
@@ -729,7 +753,8 @@ Every charger command goes through the owner and `send()`; see *Charger command 
 | `coordinator/dual_phase_guard.py` | Observer for the grid and inverter phase lanes |
 | `coordinator/guard_hand_back.py` | Hands a charger back after a guard stop or step-down (#1381) |
 | `coordinator/ev_phase_sequencer.py` | The phase-switch sequencer and planner (#804) |
-| `coordinator/charging_control.py` | The charging state shown in the UI; display only, not control |
+| `coordinator/charging_control.py` | The fleet charging state name shown in the UI, said from the charging context and the night lane; gates nothing (#1530) |
+| `coordinator/ev_night_targets.py` | The night lane (`NightLane`, the two-cycle vote), each charger's night target, the per-charger night state names |
 | `coordinator/actuate.py` | `actuate(decision, adapter, power, reconciler, yielded=)`: hands a decision to the reconciler |
 | `coordinator/charger_reconciler.py` | Desired versus observed: the minimum commands to converge (#392) |
 | `coordinator/charger_adapters/__init__.py` | Picks the adapter for a charger brand |
@@ -825,6 +850,11 @@ keeps it that way). What still belongs in a module of its own:
   `coordinator.py`.
 - `_send_notifications` (171): a call into `notifications.py` that still
   builds its own data.
+- The per-charger loop inside `_async_update_data`: night target, night
+  plan, view, `decide`, the owner's chain, `actuate`, the state name. It
+  asks the night lane (`night_lane.open`), never the fleet state name
+  (#1530). The night pass for a charger left out of the loop is still a
+  second, shorter path (see *Decide → actuate → adapter (EV side)*).
 
 ### The cycle
 
@@ -836,8 +866,9 @@ The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-
 4. Calculates power flows (`FlowCalculator`)
 5. Updates session tracking, one charger at a time (`_track_charger_sessions`)
 6. Calculates energy flows (daily Sankey totals)
-7. Builds charging context and updates charging state machine
-8. Executes EV control (night / solar / Min+PV)
+7. Builds the charging context, reads the night lane (`_read_night_lane`)
+   and names the fleet charging state from both
+8. Controls each charger: view → `decide` → the owner's chain → `actuate`
 9. Applies battery discharge protection
 10. Runs load management
 11. Reads forecast, tariff, surplus, PV analytics, energy assistant, utility signals
@@ -1560,8 +1591,8 @@ Durable per-charger state (stall timer, enable-delay timer, etc.) lives on `PerC
 ```python
 for cid, ev_dev in sorted_chargers:
     with PerChargerContext.for_charger(coord, cid, ev_dev, power=power) as pcc:
-        if pcc.skipped_for_night:
-            continue
+        if night_lane.open and coord._night_gate_skips(cid, cfg, now):
+            continue      # after the #740 pass that keeps it stopped
         view = build_charger_view(coord, cid, ev_dev, pcc, power)
         decision = decide(view)
         await actuate(decision, adapter, view.power, ...)
@@ -1581,7 +1612,7 @@ Cycle-scoped state (e.g. `vehicle_soc`) lives on the context object and dies wit
 
 Config entry v2→v3: flat `ev_*` keys wrapped into `ev_chargers` list automatically. The `__init__.py` registration loop creates `CurrentControlDevice` per charger.
 
-Config entry v3→v4 (#255): **per-charger is the source of truth for all EV settings**; the duplicate GLOBAL EV setting entities (`daily_ev_target[_max]`, `ev_target_soc[_max]`, `ev_min_current`, `ev_night_initial_current`, `ev_kwh_per_100km`, `ev_target_type`, `ev_charging_mode`, `ev_phases`, the `night_charging` / `smart_night_charging` switches) were removed. The migration seeds each charger's per-charger value from the matching global so nothing resets. Globals remain only as **read-only summary sensors**. The night-charging gate is now "any charger enabled" (`ChargingStateMachine._any_night_charging_enabled`); a one-time reconciliation forces per-charger night switches OFF if the removed global switch was last OFF (so a globally-disabled user isn't silently re-enabled). A few global-context consumers read the primary charger's values via `SEMCoordinator._mirror_primary_charger_to_global()` (exact for single-charger). `ev_stall_cooldown` stays global (tuning constant).
+Config entry v3→v4 (#255): **per-charger is the source of truth for all EV settings**; the duplicate GLOBAL EV setting entities (`daily_ev_target[_max]`, `ev_target_soc[_max]`, `ev_min_current`, `ev_night_initial_current`, `ev_kwh_per_100km`, `ev_target_type`, `ev_charging_mode`, `ev_phases`, the `night_charging` / `smart_night_charging` switches) were removed. The migration seeds each charger's per-charger value from the matching global so nothing resets. Globals remain only as **read-only summary sensors**. The night-charging gate is now "any charger enabled" (`ev_night_targets.any_mode_charges_at_night`, held for two cycles by `NightModeVote`); a one-time reconciliation forces per-charger night switches OFF if the removed global switch was last OFF (so a globally-disabled user isn't silently re-enabled). A few global-context consumers read the primary charger's values via `SEMCoordinator._mirror_primary_charger_to_global()` (exact for single-charger). `ev_stall_cooldown` stays global (tuning constant).
 
 ### Per-Charger State
 
@@ -1590,7 +1621,7 @@ Each charger has independent:
 - Stall detection timer
 - Enable/disable delay timers
 - `EVTaperDetector` instance (taper detection, virtual SOC)
-- `ChargingStateMachine` shares mode (all chargers follow same solar/night strategy)
+- Its own mode, decision and state name. Shared: the night lane (one per fleet, built from the first charger) and the fleet state name `ChargingStateMachine` says for a fleet of several
 
 ---
 
