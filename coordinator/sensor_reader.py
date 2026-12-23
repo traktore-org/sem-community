@@ -27,7 +27,8 @@ from .grid_sign import (
     GridSignDecision, GridSignEvidence, grid_sign_decision, lock_base,
 )
 from .sign_audit import (
-    CounterCorrelationAudit, HeldDirection, SplitSensorExclusivityAudit,
+    CounterCorrelationAudit, HeldDirection, LastingVerdict,
+    SplitSensorExclusivityAudit,
 )
 from .units import (
     energy_state_to_kwh,
@@ -657,10 +658,16 @@ class SensorReader:
         self._battery_held: Dict[str, HeldDirection] = {}
         self._grid_held = HeldDirection()
         #: (#1525) What the counters said over hours, saved, by the keys of
-        #: ``_declared``: [verdict, the sign it was about].
-        self._sign_verdicts: Dict[str, list] = {}
+        #: ``_declared``: (the sign it is about, its ``LastingVerdict``).
+        self._sign_verdicts: Dict[str, tuple] = {}
         #: (#1525) the first guess of a "Standard" grid sensor was made
         self._grid_guess_done = False
+        #: (#1525) Each sensor's place in the entity registry (domain,
+        #: integration, unique id), saved: a renamed entity is the same
+        #: sensor. ``_renamed``: old entity id → the one it has now.
+        self._sensor_ids: Dict[str, tuple] = {}
+        self._renamed: Dict[str, str] = {}
+        self._sensors_seen: Optional[tuple] = None
         #: (#1525) the sign Repairs on show, by unit; and whether this reader
         #: has cleared the ones a previous run left
         self._sign_repairs: Dict[str, tuple] = {}
@@ -1287,6 +1294,7 @@ class SensorReader:
         self._grid_read_source = None
         try:
             if self._energy_dashboard_config:
+                self._follow_renames(self._energy_dashboard_config)   # (#1525)
                 readings = self._read_from_energy_dashboard()
             else:
                 readings = self._read_from_legacy_config()
@@ -1534,7 +1542,8 @@ class SensorReader:
         """
         raw = getattr(self, "_raw_config", None) or {}
         named = raw.get(self.BATTERY_FLIP_SENSORS_KEY)
-        named = list(named) if isinstance(named, (list, tuple)) else []
+        named = ([self.current_name(e) for e in named]
+                 if isinstance(named, (list, tuple)) else [])
         if ed is not None:
             own = getattr(ed, "battery_power_list", None) or []
             named = [e for e in named if e in own]
@@ -1571,6 +1580,70 @@ class SensorReader:
 
     #: The wall clock, kept on the class so a test can set it.
     _now_wall = staticmethod(time.time)
+
+    def _registry_id(self, entity_id: str) -> Optional[tuple]:
+        """(#1525) Which registry entry this entity id is now, or None."""
+        try:
+            entry = er.async_get(self.hass).async_get(entity_id)
+            found = (entity_id.partition(".")[0], entry.platform, entry.unique_id)
+        except Exception:  # noqa: BLE001 — no entry: the entity id is all
+            return None
+        return found if all(isinstance(x, str) and x for x in found) else None
+
+    def _entity_with_id(self, registry_id: tuple) -> Optional[str]:
+        try:
+            found = er.async_get(self.hass).async_get_entity_id(*registry_id)
+        except Exception:  # noqa: BLE001
+            return None
+        return found if isinstance(found, str) else None
+
+    def current_name(self, name: str) -> str:
+        """(#1525) What a saved name is called now: an entity id, or a source
+        key with entity ids in it (``combined:…``, ``sum:…+…``, ``a|b``)."""
+        renamed = getattr(self, "_renamed", None)
+        if not renamed or not isinstance(name, str):
+            return name
+        return "".join(renamed.get(part, part)
+                       for part in re.split(r"([:+|])", name))
+
+    def _follow_renames(self, ed) -> None:
+        """(#1525) A renamed entity is the same sensor: its learned sign, the
+        flip and what was declared move to its new name. Only another
+        registry entry is another sensor. Looked at when the sensors read
+        change; one with no registry entry goes by its entity id."""
+        meters = getattr(ed, "grid_power_list", None)
+        now = tuple(dict.fromkeys(e for e in (
+            *battery_units(ed),
+            *(meters if isinstance(meters, (list, tuple)) else ()),
+            self.config.battery_power_sensor, self.config.grid_power_sensor,
+        ) if isinstance(e, str) and e))
+        if now == self._sensors_seen:
+            return
+        self._sensors_seen = now
+        self._renamed = {}
+        for old, saved in self._sensor_ids.items():
+            if self._registry_id(old) != saved:
+                new = self._entity_with_id(saved)
+                if new and new != old:
+                    self._renamed[old] = new
+        for e in now:
+            found = self._registry_id(e)
+            if found:
+                self._sensor_ids[e] = found
+        if not self._renamed:
+            return
+        call = self.current_name
+        self._battery_lock_sensors = {
+            b: call(e) for b, e in self._battery_lock_sensors.items()}
+        self._declared = {call(k): v for k, v in self._declared.items()}
+        self._sign_verdicts = {call(k): v for k, v in self._sign_verdicts.items()}
+        for name in ("_battery_flip_sensor", "_grid_flip_meters",
+                     "_grid_lock_on", "_restored_grid_source"):
+            if isinstance(getattr(self, name), str):
+                value = call(getattr(self, name))
+                if value.startswith("sum:") and "+" in value:
+                    value = "sum:" + "+".join(sorted(value[4:].split("+")))
+                setattr(self, name, value)
 
     def _follows_declaration(self, key: str, kind: str,
                              learned: bool) -> Tuple[bool, bool]:
@@ -1712,7 +1785,7 @@ class SensorReader:
         if not isinstance(named, (list, tuple)):
             return frozenset()
         own = getattr(ed, "battery_power_list", None) or []
-        return frozenset(e for e in named if e in own)
+        return frozenset(e for e in map(self.current_name, named) if e in own)
 
     def _negate_total(self, readings: PowerReadings, name: str) -> None:
         """(#1186) Turn the grid or battery total over, and with it the sign
@@ -2308,7 +2381,9 @@ class SensorReader:
             # comes back from one is then read as that version left it.
             **({"sign_rules": {
                 "declared": {k: list(v) for k, v in sorted(self._declared.items())},
-                "verdicts": {k: list(v) for k, v in sorted(self._sign_verdicts.items())},
+                "verdicts": {k: [sign, *v.save()] for k, (sign, v)
+                             in sorted(self._sign_verdicts.items())},
+                "ids": {k: list(v) for k, v in sorted(self._sensor_ids.items())},
                 "flip_on": self._battery_flip_sensor,
                 "flip_meters": self._grid_flip_meters,
                 "meters": self._grid_lock_on,
@@ -2350,7 +2425,18 @@ class SensorReader:
                     and isinstance(v[0], first) and isinstance(v[1], second)
                     } if isinstance(block, dict) else {}
         self._declared = pairs("declared", str, bool)
-        self._sign_verdicts = pairs("verdicts", str, bool)
+        block = rules.get("verdicts")
+        self._sign_verdicts = {
+            k: (v[0], LastingVerdict.load(v[1:])) for k, v in block.items()
+            if isinstance(v, (list, tuple)) and v and isinstance(v[0], bool)
+        } if isinstance(block, dict) else {}
+        block = rules.get("ids")
+        self._sensor_ids = {
+            k: tuple(v) for k, v in block.items()
+            if isinstance(v, (list, tuple)) and len(v) == 3
+            and all(isinstance(x, str) for x in v)
+        } if isinstance(block, dict) else {}
+        self._sensors_seen = None
         texts = [rules.get(k) for k in ("flip_on", "flip_meters", "meters")]
         self._battery_flip_sensor, self._grid_flip_meters, self._grid_lock_on = (
             t if isinstance(t, str) and t else None for t in texts)
@@ -3188,7 +3274,8 @@ class SensorReader:
         (#971), whose store has no source key at all."""
         if "grid_sign_user_flip_source" not in self._raw_config:
             return None
-        return self._raw_config.get("grid_sign_user_flip_source") or NO_GRID_SOURCE
+        return self.current_name(
+            self._raw_config.get("grid_sign_user_flip_source") or NO_GRID_SOURCE)
 
     def user_flip_options(self, options: dict, new_flip: bool) -> dict:
         """(#971) The options dict the flip service persists: the flip, and —
@@ -3317,7 +3404,7 @@ class SensorReader:
         import_val = self._sum_counter_states(import_entities)
         export_val = self._sum_counter_states(export_entities)
         if import_val is None or export_val is None:
-            self._grid_held.step(None, power)
+            self._grid_held.step((0.0, 0.0), power, float(self._now_wall()))
             return self._lock_base_negate()
 
         # First call: store baselines, don't correct yet
@@ -3338,7 +3425,7 @@ class SensorReader:
         # flowed then is never charged to the next strong reading
         self._grid_import_baseline = import_val
         self._grid_export_baseline = export_val
-        held = self._grid_held.step(deltas, power)
+        power = self._grid_held.step(deltas, power, float(self._now_wall()))
 
         if deltas is None:
             # Counter reset (#476) — re-baselined above, sit this cycle out.
@@ -3347,8 +3434,8 @@ class SensorReader:
                 "skipping sign vote",
             )
             return self._lock_base_negate()
-        if not held:
-            return self._lock_base_negate()     # weak, or it changed direction
+        if not power:
+            return self._lock_base_negate()     # no step, or no clear way
         import_delta, export_delta = deltas
 
         # Determine convention from correlation:
@@ -3561,7 +3648,7 @@ class SensorReader:
 
         if any(not st or st.state in ("unknown", "unavailable")
                for st in (charge_state, discharge_state)):
-            track.step(None, power)
+            track.step((0.0, 0.0), power, float(self._now_wall()))
             return self._battery_sign_inverted[bid]
 
         try:
@@ -3587,7 +3674,7 @@ class SensorReader:
         # Update baselines for next cycle, weak power too (#1525), as the grid
         self._battery_charge_baseline[bid] = charge_val
         self._battery_discharge_baseline[bid] = discharge_val
-        held = track.step(deltas, power)
+        power = track.step(deltas, power, float(self._now_wall()))
 
         if deltas is None:
             # Counter reset (#476) — re-baselined above, sit this cycle out.
@@ -3597,7 +3684,7 @@ class SensorReader:
                 bid,
             )
             return self._battery_sign_inverted[bid]
-        if not held:
+        if not power:
             return self._battery_sign_inverted[bid]
         charge_delta, discharge_delta = deltas
 
@@ -5400,11 +5487,12 @@ class SensorReader:
         only says it; the sign is not touched."""
         negate, final = declared_sign(kind)
         now = bool(inverted) != flipped
-        lasting = getattr(getattr(audit, "lasting", None), "verdict", None)
-        if lasting:
-            self._sign_verdicts[key] = [lasting, now]
-        saved = self._sign_verdicts.get(key)
-        verdict = saved[0] if saved and saved[1] == now else None
+        if self._sign_verdicts.get(key, (None,))[0] != now:
+            self._sign_verdicts[key] = (now, LastingVerdict())
+        lasting = self._sign_verdicts[key][1]
+        if isinstance(audit, CounterCorrelationAudit):
+            audit.lasting = lasting         # it goes on from what is saved
+        verdict = lasting.verdict
         if flipped:
             return _ri.SIGN_DECLARED_TURNED if final and now != negate else None
         if verdict == "contradicts":

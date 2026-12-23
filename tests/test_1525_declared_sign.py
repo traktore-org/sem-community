@@ -29,8 +29,8 @@ from custom_components.solar_energy_management.ha_energy_reader import (
     grid_declared_kind,
 )
 from custom_components.solar_energy_management.tests.sign_homes_1525 import (
-    FLIP, HA_WAY, MODES, ROWS, SEM_WAY, SOLAR, Home, bat, grid, home_from,
-    old_store, reads, signs,
+    FLIP, HA_WAY, LIVES, MODES, ROWS, SEM_WAY, SOLAR, Home, bat, grid, home_from,
+    live, old_store, reads, signs,
 )
 from custom_components.solar_energy_management.tests.sign_reader_before_1525 import (
     ReaderBefore1525,
@@ -297,6 +297,95 @@ def test_a_flip_on_a_sum_is_about_its_meters():
     assert home.r.grid_sign_from() != "turned"
 
 
+# ── 4b. A renamed entity is the same sensor ────────────────────────────────
+
+IDS = {"sensor.a": ("sensor", "inv", "u1"), "sensor.meter": ("sensor", "inv", "u2"),
+       "sensor.meter2": ("sensor", "inv", "u3")}
+
+
+def _rename(home, old, new):
+    home.registry[new] = home.registry.pop(old)
+    home.way[new] = home.way.pop(old)
+
+
+@pytest.mark.parametrize("reload", [True, False])
+@pytest.mark.parametrize("row", ["inverted wrong, learned", "standard, learned as-is"])
+def test_a_rename_keeps_the_sign_and_is_no_new_sensor(row, reload, repairs):
+    home = home_from(New, row, old_store(ReaderBefore1525, row))
+    home.registry = dict(IDS)
+    home.r._sensors_seen = None
+    assert signs(home, home.cycle(3)) == (1, 1)
+    home.mode = "stuck"
+    kind = "inverted" if "inverted" in row else "standard"
+    for a, m in (("sensor.a2", "sensor.meter9"), ("sensor.a3", "sensor.meter8")):
+        old = home.src[0]["power_config"], home.src[1]["power_config"]
+        for cfg, new in zip(old, (a, m), strict=False):
+            _rename(home, next(iter(cfg.values())), new)
+        new = bat(a, kind), grid(m, kind)
+        home.reload(*new) if reload else home.settings(*new)
+        assert signs(home, home.cycle(3)) == (1, 1)
+        assert home.r._battery_sign_detected[FLEET] and home.r._grid_sign_detected
+        saved = home.save()[0]
+        assert saved["battery_learned_on"] == {FLEET: a}
+        assert saved["grid_source"] == f"combined:{m}"
+
+
+def test_a_rename_takes_the_flip_along():
+    home = _new(bat(), grid())
+    home.registry = dict(IDS)
+    home.cycle(9)
+    home.reload(cfg=home.r.user_flip_options(FLIP, True))
+    assert signs(home, home.cycle()) == (-1, -1)
+    _rename(home, "sensor.a", "sensor.a2")
+    _rename(home, "sensor.meter", "sensor.meter9")
+    for _ in range(2):
+        home.reload(bat("sensor.a2"), grid("sensor.meter9"))
+        assert signs(home, home.cycle(3)) == (-1, -1)
+        assert home.r.legacy_flip_cleared is False
+
+
+def test_a_rename_takes_a_named_battery_flip_and_a_sum_along():
+    home = _new(bat("sensor.a"), bat("sensor.b", n=2), grid(), grid("sensor.meter2", n="2"))
+    home.registry = {**IDS, "sensor.b": ("sensor", "inv", "u4")}
+    home.cycle(9)
+    home.reload(cfg={"battery_sign_user_flip_sensors": ["sensor.b"]})
+    assert signs(home, home.cycle()) == (1, -1, 1)
+    _rename(home, "sensor.b", "sensor.z")
+    _rename(home, "sensor.meter", "sensor.zmeter")
+    home.mode = "stuck"
+    home.reload(bat("sensor.a"), bat("sensor.z", n=2), grid("sensor.zmeter"),
+                grid("sensor.meter2", n="2"))
+    assert signs(home, home.cycle(2)) == (1, -1, 1)
+    assert home.r._grid_sign_detected is True
+
+
+@pytest.mark.parametrize("registry", [True, False])
+def test_another_registry_entry_is_another_sensor(registry):
+    """Also one that took over the old name's place; with no registry the
+    entity id is all there is."""
+    home = _new(bat("sensor.a", "standard"), brand=None)
+    home.registry = dict(IDS) if registry else {}
+    home.cycle(9)
+    assert home.r._battery_sign_inverted[FLEET] is False
+    if registry:
+        home.registry["sensor.b"] = ("sensor", "inv", "other")
+    home.reload(bat("sensor.b"))
+    assert home.cycle().battery_power == 1500.0
+    assert home.r._battery_sign_detected.get(FLEET) is not True
+
+
+def test_the_registry_id_is_read_from_home_assistant(hass):
+    from homeassistant.helpers import entity_registry as er
+    reg = er.async_get(hass)
+    entry = reg.async_get_or_create("sensor", "inv", "u1", suggested_object_id="power")
+    reader = New(hass, {})
+    saved = reader._registry_id(entry.entity_id)
+    assert saved == ("sensor", "inv", "u1")
+    reg.async_update_entity(entry.entity_id, new_entity_id="sensor.renamed")
+    assert reader._entity_with_id(saved) == "sensor.renamed"
+    assert reader._registry_id(entry.entity_id) is None
+
+
 # ── 5. The counters say it; they turn nothing ──────────────────────────────
 
 RIGHT = {"grid_detected": True, "grid_inverted": False,
@@ -389,6 +478,26 @@ def test_a_repair_needs_hours_and_goes_after_hours(hours, raised, repairs):
     assert repairs == {}
 
 
+def test_a_repair_comes_and_goes_with_a_restart_every_hour(repairs):
+    home = Home(New, bat(), grid(), b=1500.0, g=1000.0, store={
+        **RIGHT, "battery_detected": {FLEET: True}, "battery_inverted": {FLEET: False},
+        "battery_learned_on": {FLEET: "sensor.a"}})
+    for mode, units in (("disagree", {"battery", "grid"}), ("agree", set())):
+        home.mode = mode
+        for _ in range(4):
+            _hours(home, 1)
+            home.reload()
+        home.cycle()
+        assert set(repairs) == units
+
+
+def test_a_damaged_record_of_the_evidence_is_a_fresh_one():
+    for saved in (None, [], ["agrees"], ["x", None, 1, 1, 0.0, 0.0], [None, None, "a", 1, 0, 0]):
+        assert LastingVerdict.load(saved).save() == LastingVerdict().save()
+    good = ["agrees", "contradicts", 3, 77, 1.0, 2.0]
+    assert LastingVerdict.load(good).save() == good
+
+
 @pytest.mark.parametrize("row,story", [
     ("inverted wrong, learned", sr._ri.SIGN_COUNTERS_WIN),
     ("inverted right, learned", None),
@@ -424,17 +533,92 @@ def test_the_user_flip_is_the_last_word(repairs):
         assert signs(home, home.cycle()) == (1, 1) and repairs == {}
 
 
-def test_a_step_counts_only_when_the_power_held_its_direction():
-    held = HeldDirection()
-    assert held.step((0.0, 0.01), 900) is True, "one way since SEM started"
-    assert held.step((0.0, 0.0), 900) is True
-    assert held.step((0.0, 0.0), 40) is False
-    assert held.step((0.0, 0.01), 900) is False, "weak power in between"
-    assert held.step((0.0, 0.01), 900) is True
-    held.step((0.0, 0.0), -900)
-    assert held.step((0.0, 0.01), 900) is False, "it ran the other way in between"
-    assert held.step(None, 900) is False
-    assert held.step((0.01, 0.0), 900) is False, "a reset: nothing is known"
+def _track(samples, dt=10.0):
+    """What the samples ``(deltas, watts)`` stand for, each ``dt`` apart."""
+    held, now, out = HeldDirection(), 0.0, []
+    for deltas, watts in samples:
+        out.append(held.step(deltas, watts, now))
+        now += dt
+    return out
+
+
+def test_a_step_held_strong_and_one_way_counts():
+    up = (0.0, 0.01)
+    assert _track([(up, 900), ((0.0, 0.0), 900), (up, 900)]) == [900, 0.0, 900]
+
+
+def test_a_step_with_a_weak_moment_counts_by_its_energy():
+    """1 kWh at 1000 W with ten weak seconds: the old "every cycle" rule
+    lost the hour. A step too small or too big for the energy says nothing."""
+    hour = [((0.0, 0.0), 1000)] * 180 + [((0.0, 0.0), 40)] + [((0.0, 0.0), 1000)] * 178
+    for size, counts in ((1.0, True), (0.3, False), (4.0, False)):
+        last = _track([((0.0, 1.0), 1000), *hour, ((0.0, size), 1000)])[-1]
+        assert (950 < last < 1000) if counts else last == 0.0
+
+
+def test_a_step_that_holds_the_other_way_says_nothing_wrong():
+    """A night of 40 W one way, then 10 s of 3 kW the other way ends the
+    small counter's step: the night's energy does not fit it."""
+    weak = [((0.0, 0.0), 40)] * 2000
+    assert _track([((0.0, 0.01), -3000), *weak, ((0.0, 0.01), -3000)])[-1] == 0.0
+
+
+def test_two_ways_nearly_even_count_when_only_one_is_the_step():
+    into, out = [((0.0, 0.0), 500)] * 720, [((0.0, 0.0), -500)] * 400
+    assert _track([((1.0, 0.0), 500), *into, *out, ((1.0, 0.0), 500)])[-1] > 0
+    even = [((0.0, 0.0), -500)] * 720
+    assert _track([((1.0, 0.0), 500), *into, *even, ((1.0, 0.0), 40)])[-1] == 0.0
+
+
+def test_a_reset_a_gap_or_two_steps_at_once_say_nothing():
+    up = (0.0, 0.01)
+    assert _track([(up, 900), (None, 900), (up, 900)])[1:] == [0.0, 0.0]
+    assert _track([(up, 900), (up, 900)], dt=3600.0)[1] == 0.0
+    assert _track([((0.01, 0.01), 900)]) == [0.0]
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.9, 1.1])
+@pytest.mark.parametrize("name", LIVES)
+def test_real_homes_learn_right_and_about_as_fast_as_before(name, scale):
+    """The vote's own rule on three days of each home, the power meter right
+    or 10 % off: never a wrong sign, and within 1.6 times the hours the
+    version before needed (it locked three of these homes wrong)."""
+    held = {"grid": HeldDirection(), "battery": HeldDirection()}
+    votes = {k: [0.0, 0.0, 0] for k in held}
+    learned, last = {}, None
+    for now, bat_w, grid_w, kwh in live(name):
+        if now >= 300:
+            for unit, watts, one, two in (("grid", grid_w, "exp", "imp"),
+                                          ("battery", bat_w, "in", "out")):
+                deltas = kwh[one] - last[one], kwh[two] - last[two]
+                said = held[unit].step(deltas, watts * scale, now)
+                if said and unit not in learned:
+                    v = votes[unit]
+                    v[0] += abs(said) if (said > 0) == (deltas[0] > 0.001) else -abs(said)
+                    v[1] += abs(said)
+                    v[2] += 1
+                    if v[2] >= 3 and abs(v[0]) / v[1] >= 0.75:
+                        assert v[0] > 0, f"{unit} learned the wrong way round"
+                        learned[unit] = now / 3600
+        last = dict(kwh)
+        if len(learned) == 2:
+            break
+    for unit, before in zip(("grid", "battery"), LIVES[name][-2:], strict=False):
+        if before is not None:
+            slowest = 1.85 if scale != 1.0 else 1.61
+            assert learned[unit] <= max(before * slowest, before + 0.5)
+
+
+@pytest.mark.parametrize("name", ["10 Wh steps", "small battery, 0.1 kWh"])
+def test_a_real_home_through_the_reader(name):
+    home = Home(New, bat(), grid(), way=HA_WAY, store={"battery_basis": "sensor"}, warm=30)
+    home.mode = "live"
+    for _now, home.b, home.g, kwh in live(name, days=0.15):
+        home.kwh.update({"sensor.in1": kwh["in"], "sensor.out1": kwh["out"],
+                         "sensor.imp": kwh["imp"], "sensor.exp": kwh["exp"]})
+        home.cycle()
+    assert home.r._grid_sign_detected and home.r._grid_sign_inverted
+    assert home.r._battery_sign_detected[FLEET] and home.r._battery_sign_inverted[FLEET]
 
 
 def test_the_verdict_takes_hours_both_ways():
