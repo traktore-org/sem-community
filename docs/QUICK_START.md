@@ -11,13 +11,14 @@ Set up SEM in about 10 minutes. You need Home Assistant 2026.12 or newer.
 ## Before you start
 
 - **Home Assistant 2026.12** or newer. Check it in **Settings › System › About**.
-- **HACS**. On Home Assistant 2026.11 or newer, use **Settings › Marketplace** instead.
-- **Two power sensors in watts:** solar and grid. The Energy Dashboard is optional. If it is not set up, SEM asks you for the sensors. Later, SEM can add the sensors it knows to the Energy Dashboard: open **System › Setup check** on the SEM dashboard. It asks first and only adds.
+- **HACS**, or Home Assistant's own **Settings › Marketplace**.
+- **Two power sensors in watts:** solar and grid. If the Energy Dashboard is not set up, SEM asks you for the sensors.
+- **Kilowatt-hour counters, for the numbers on the screens.** SEM decides, Home Assistant measures. SEM can steer your devices without the Energy Dashboard. But its screens read kWh, money and CO₂ from **Settings › Dashboards › Energy**. Step 9 fills that in.
 - Optional: an EV charger, a home battery, a solar forecast and a dynamic price.
 
 ## Steps
 
-1. **Install SEM.** In HACS, open **Integrations**, search for **Solar Energy Management** and select **Download**.
+1. **Install SEM.** In HACS or in **Settings › Marketplace**, search for **Solar Energy Management** and select **Download**.
 
    ![SEM on the HACS page](images/sem_hacs_page.png)
 
@@ -44,7 +45,7 @@ Set up SEM in about 10 minutes. You need Home Assistant 2026.12 or newer.
    - **Solar forecast:** Solcast, Forecast.Solar, Open-Meteo or Helios. SEM then plans grid charging around tomorrow's sun. See [Solar forecast](SETUP_GUIDE.md#11-solar-forecast).
    - **Dynamic price:** a price sensor such as Tibber or Nordpool. SEM then charges in the cheapest hours. See [Tariff and prices](SETUP_GUIDE.md#10-tariff-and-prices).
 
-9. **Check the screens.** Look at **Plan**, **Devices**, **Insights** and **System**. Check that the numbers match your meter or energy app. See [Check the setup](SETUP_GUIDE.md#4-check-the-setup).
+9. **Check the numbers.** Compare the screens with your meter or energy app. If a kWh or money value is missing, open **System › Setup check**. The **Energy dashboard** block lists what Home Assistant's Energy settings lack. Press **Add** and confirm. SEM only adds. See [Check the setup](SETUP_GUIDE.md#4-check-the-setup).
 
 10. **Let SEM take control.** On the **Now** screen, press **Let SEM take control**, then **Yes, take control**. You can also turn off the **Watch only** row on **System › Health**, or turn off `switch.sem_observer_mode`. Until you do this, SEM changes nothing.
 
@@ -57,4 +58,5 @@ Set up SEM in about 10 minutes. You need Home Assistant 2026.12 or newer.
 ## Next
 
 - [Setup Guide](SETUP_GUIDE.md): every step in detail, and where each setting lives.
+- [AI assistants](AI_ASSISTANTS.md): let an AI assistant walk you through the setup.
 - [Troubleshooting](TROUBLESHOOTING.md): common problems and their fixes.

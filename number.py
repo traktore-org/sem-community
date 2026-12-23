@@ -754,7 +754,8 @@ class SEMNumberEntity(SEMEntity, NumberEntity):
             "heat_pump_cop": DEFAULT_HEAT_PUMP_COP,
             "hot_water_solar_target": 50.0,
             "legionella_target_temp": 65.0,
-            "legionella_interval_hours": 72,
+            # what SEM counts with when nothing is saved; this entity showed 72
+            "legionella_interval_hours": 168,
             "system_size_kwp": DEFAULT_SYSTEM_SIZE_KWP,
             "ev_minimum_current": DEFAULT_EV_MIN_CURRENT,
             "ev_enable_delay_seconds": DEFAULT_EV_ENABLE_DELAY_SEC,

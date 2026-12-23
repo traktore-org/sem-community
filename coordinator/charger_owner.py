@@ -34,9 +34,10 @@ class CommandClass(IntEnum):
     """Precedence of a claim on a charger, highest first (1 wins).
 
     ==  ================  ==================================================
-    1   SAFETY            phase guard over-limit stop, peak EMERGENCY
-                          — goes out even when SEM yields; a stop
-                          of a yielded charger leaves an undo in the ledger
+    1   SAFETY            phase guard over-limit stop, peak EMERGENCY.
+                          The phase guard's goes out even when SEM
+                          yields and leaves an undo in the ledger; the
+                          peak's does not pass a yield
     2   HARD_LIMIT        peak-slot clamp, max-SOC ceiling, car absent,
                           charger limits, phase-sequencer hold
     3   USER              mode Off, pause, Skip tonight, Start/Charge now

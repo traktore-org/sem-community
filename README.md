@@ -13,6 +13,8 @@
 
 **Use more of your own solar.** SEM charges your car from surplus sun, runs the battery and heat pump in the cheapest hours, and plans the next 24 hours. It works inside Home Assistant with many inverters, batteries and chargers, and checks your power every 10 seconds. No cloud, no subscription: everything runs locally.
 
+**SEM decides, Home Assistant measures.** SEM reads the sensors and counters Home Assistant already has. It decides when the car, battery, heat pump and loads run, and says why.
+
 ![SEM dashboard: the Now screen](https://raw.githubusercontent.com/traktore-org/sem-community/main/docs/images/sem_next_now.png)
 
 ## What it does
@@ -32,7 +34,7 @@
 - **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** first.
 - **Leaves nothing behind.** A removed charger, battery or load loses its entities. Removing SEM clears its notifications and labels.
 - **Keeps charging sessions:** one list of the last 400 sessions for all chargers. Download it with **Download .xlsx** on **Insights**.
-- **250+ sensors and entities**: SEM creates 170+ sensors for power, energy, costs, forecasts and devices.
+- **250+ sensors and entities** for your own automations: SEM creates 170+ sensors for power, prices, forecasts, the plan and devices.
 - **Works with many brands.** See [Supported hardware](#supported-hardware).
 
 Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARISON.md).
@@ -42,13 +44,13 @@ Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARI
 **Requirements**
 
 - **Home Assistant 2026.12.0** or newer
-- HACS, or **Settings › Marketplace** on Home Assistant 2026.11 or newer
-- A solar sensor and a grid sensor, both in watts. The Energy Dashboard is not required for control. SEM's screens read their kWh and costs from its settings, and SEM can fill those in for you.
+- HACS, or Home Assistant's own **Settings › Marketplace**
+- A solar sensor and a grid sensor, both in watts. The Energy Dashboard is not required to steer your devices. But SEM's screens read kWh, money and CO₂ from **Settings › Dashboards › Energy**. SEM can add what it knows there, after your yes.
 - Optional: a battery, an EV charger, a solar forecast, a dynamic tariff
 
 **Steps**
 
-1. In HACS, search for **Solar Energy Management** and select **Download**. On Home Assistant 2026.11 or newer, use **Settings › Marketplace**.
+1. In HACS, search for **Solar Energy Management** and select **Download**. Or use **Settings › Marketplace**.
 2. Restart Home Assistant.
 3. Go to **Settings › Devices & services › Add integration** and add **Solar Energy Management**.
 
@@ -62,7 +64,7 @@ Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARI
 
 Each step is explained in the [Quick Start](docs/QUICK_START.md).
 
-1. **Install SEM** from HACS, or from **Settings › Marketplace** on Home Assistant 2026.11 or newer.
+1. **Install SEM** from HACS or from **Settings › Marketplace**.
 2. **Restart Home Assistant.**
 3. Go to **Settings › Devices & services › Add integration** and add **Solar Energy Management**.
 4. **Confirm the sensors SEM found** (solar, grid and battery power, in watts). Choose your own if one is wrong.
@@ -95,9 +97,9 @@ The dashboard has 5 screens, one per question.
 | **Plan** | The day as a timeline: sun, price and each planned block. |
 | **Devices** | Battery, cars, heat pumps, tanks and loads. Each has its own settings. |
 | **Insights** | History, charging sessions, costs, forecast accuracy and a replay of past days. |
-| **System** | Setup check, sources, watch-only switch, and every setting as a row. |
+| **System** | Setup check, sources, watch-only switch, and settings as rows. |
 
-Every setting is a row. Tap a row to change it. The dashboard is in 16 languages, in each user's Home Assistant language. See [Settings: where they live](docs/SETUP_GUIDE.md#5-settings-where-they-live).
+A setting is a row. Tap a row to change it. The dashboard is in 16 languages, in each user's Home Assistant language. See [Settings: where they live](docs/SETUP_GUIDE.md#5-settings-where-they-live).
 
 ## Ask your AI assistant
 
@@ -143,7 +145,9 @@ The full list, with each brand's status, is in [Supported hardware](docs/SUPPORT
 | [User Guide](docs/USER_GUIDE.md) | Every setting and every decision, explained |
 | [Multi-Device Guide](docs/MULTI_DEVICE_GUIDE.md) | Several inverters, chargers or heaters |
 | [Supported hardware](docs/SUPPORTED_HARDWARE.md) | Status of each brand |
+| [AI assistants](docs/AI_ASSISTANTS.md) | Setup and questions with an AI assistant |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Symptoms, causes and fixes |
+| [All guides](docs/README.md) | Tariffs, device order, PV strings and more |
 | [Architecture](docs/ARCHITECTURE.md) | For developers and contributors |
 
 ## Community

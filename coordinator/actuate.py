@@ -233,6 +233,8 @@ async def _actuate(
             _end()
         log_on_change(
             _LOGGER, f"yield:ev:{decision.charger_id}", logging.INFO,
+            "HANDS OFF · SEM sends %s nothing yet (%s: %s)"
+            if getattr(decision, "source", "") == _SRC.SRC_RESTART else
             "YIELD · %s is steered by another party, SEM sends nothing "
             "(wanted %s: %s)", decision.charger_id, decision.intent.value,
             decision.reason,

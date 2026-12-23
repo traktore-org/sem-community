@@ -86,7 +86,7 @@ rsync -a --delete --exclude=.git --exclude=node_modules ./ /tmp/ha-config/custom
 cd /tmp/ha-config && PYTHONPATH=/tmp/ha-config python3 -m pytest custom_components/solar_energy_management/tests/ -q
 ```
 
-CI runs the same layout on Python 3.13 and 3.14 (the HA floor and what PROD runs — #836 retired the 3.12 rung), plus Hassfest and HACS validation.
+CI runs the same layout on Python 3.14 with Home Assistant 2026.12, the lowest version SEM supports, plus Hassfest and HACS validation.
 
 ### Deploying
 

@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Aurinkoennusteen integraatiota ei havaittu",
-      "description": "SEM etsi aurinkoennusteen integraatiota (Forecast.Solar, Solcast PV Solar tai mukautettu ennusteanturi) tunnin ajan käynnistyksen jälkeen eikä löytänyt sellaista. Ennusteeseen perustuvat ominaisuudet (parhaan ylijäämäjakson vinkit, älykäs yölataus, ennusteen vaimennus) ovat pois käytöstä, kunnes asennat sellaisen. Ongelma poistuu automaattisesti, kun SEM havaitsee ennusteintegraation."
+      "description": "SEM etsi aurinkoennusteen integraatiota (Forecast.Solar, Solcast PV Solar tai mukautettu ennusteanturi) tunnin ajan käynnistyksen jälkeen eikä löytänyt sellaista. Ennusteeseen perustuvat ominaisuudet (parhaan ylijäämäjakson vinkit, auton ja akun suunnitelma, ennusteen vaimennus) ovat pois käytöstä, kunnes asennat sellaisen. Ongelma poistuu automaattisesti, kun SEM havaitsee ennusteintegraation."
     },
     "no_recorder": {
       "title": "Recorder-integraatio ei ole saatavilla",

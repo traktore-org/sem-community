@@ -12,6 +12,7 @@ with a ``keba.disable``.
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -97,6 +98,16 @@ class Box:
                 self.amps = int(data["value"])
 
 
+class _Store:
+    """Keeps the session rows, through JSON as the real store does."""
+
+    rows: dict = {}
+    flushed = 0
+
+    def set_ev_session_state(self, state):
+        self.rows = json.loads(json.dumps(state))["chargers"]
+
+
 class House:
     def __init__(self, freezer, start, chargers, *, saved, amps, config=None,
                  is_night=False, real_plan=False):
@@ -107,11 +118,19 @@ class House:
         self.c._runtimes_restored = True
         self.c.time_manager.is_night_mode = lambda *a, **k: is_night
         # what ``_restore_ev_session_state`` finds, before a charger exists
+        for c in chargers:
+            wait = (saved.get(c["id"]) or {}).get("wait")
+            if wait and wait["asked"] is None:
+                wait["asked"] = _asked(c)
         devices, self.c._ev_devices = self.c._ev_devices, {}
         self.c._storage = SimpleNamespace(
             get_ev_session_state=lambda: {"chargers": saved} if saved else {})
         self.c._restore_ev_session_state()
-        self.c._storage = None
+        self.c._storage, self.store = None, _Store()
+
+        async def _flush():
+            self.store.flushed += 1
+        self.c._flush_guard_stops = _flush
         self.c._ev_devices = devices
         self.boxes = {c["id"]: Box(self.rig, c["id"], amps.get(c["id"], 0))
                       for c in chargers}
@@ -136,6 +155,9 @@ class House:
                     states[f"switch.{cid}"] = "on" if box.on else "off"
                     states[f"number.{cid}_current"] = box.amps
             await self.rig.tick(**states)
+            self.c._storage = self.store
+            self.c._save_ev_session_state()
+            self.c._storage = None
             new = self.rig.calls[self.sent:]
             self.sent = len(self.rig.calls)
             for box in self.boxes.values():
@@ -177,8 +199,16 @@ class House:
                 if s == "set_current"]
 
 
-def _saved(amps=8, active=True):
-    return {"session_active": active, "current_setpoint": float(amps)}
+def _asked(charger):
+    return [charger["charge_mode"], "kwh", None, charger["daily_ev_target"],
+            None, None, None]
+
+
+def _saved(amps=8, active=True, since=None, asked=None):
+    """A session row as this version writes it; ``asked`` None = the same
+    mode and target as after the start (``House`` fills it in)."""
+    return {"session_active": active, "current_setpoint": float(amps),
+            "wait": {"since": since, "asked": asked}}
 
 
 def _start(freezer, *, mode="min_plus_solar", at=DAY, night=False, amps=8,
@@ -244,7 +274,6 @@ class TestTheReportedMorning:
     async def test_a_restored_plan_drives_the_car(self, freezer):
         """The plan from before the restart comes back with the hours it
         was compared with, so its block now is worth something."""
-        import json
         before = _start(freezer)
         before.plan()
         state = json.loads(json.dumps({
@@ -270,10 +299,9 @@ class TestTheWaitEnds:
     async def test_sensors_that_never_come(self, freezer, active):
         """Held to ten minutes of uptime, not longer: then as always."""
         h = _start(freezer, active=active)
-        held = int(FORECAST_PLAN_WAIT_S / 10) - 1
-        await h.cycle(held)
+        await h.cycle(int(FORECAST_PLAN_WAIT_S / 10) - 1)
         assert "disable" not in h.services()
-        assert set(h.currents()) == {8}
+        assert set(h.currents()) == ({8} if active else set())
         await h.cycle(6)
         assert "disable" in h.services()
         assert h.boxes["keba"].watts == 0
@@ -282,7 +310,7 @@ class TestTheWaitEnds:
         """No stop delay for it: that delay is for SEM's own sessions."""
         h = _start(freezer, active=False, mode="solar_only")
         await h.cycle(5)
-        assert "disable" not in h.services()
+        assert h.rig.calls == []
         h.reads()                             # a first level waits for a second
         await h.cycle(8)
         assert "disable" in h.services()
@@ -303,6 +331,139 @@ class TestTheWaitEnds:
         assert h.c._restart_holds["keba"].done
         await h.cycle(3)
         assert not h.c._strategy_per_charger["keba"].startswith("restart:")
+
+
+class TestTheWaitIsOne:
+    async def _reload(self, freezer, h, **kw):
+        """The next start: what the last one stored, the box as it stands."""
+        box = h.boxes["keba"]
+        return House(freezer, h.t, [_charger(**kw)], saved=h.store.rows,
+                     amps={"keba": box.amps if box.on else 0})
+
+    async def test_reloads_do_not_begin_it_again(self, freezer):
+        h, wrote = _start(freezer), []
+        for _ in range(5):                    # every 5 minutes, all dark
+            await h.cycle(30)
+            wrote.append(len([a for a in h.currents() if a]))
+            h = await self._reload(freezer, h)
+        await h.cycle(6)
+        assert wrote[0] and wrote[1] and wrote[2:] == [0, 0, 0]
+        assert h.boxes["keba"].watts == 0
+
+    async def test_the_start_of_it_is_on_disk_at_once(self, freezer):
+        h = _start(freezer)
+        await h.cycle(1)
+        assert h.store.flushed == 1
+        assert h.store.rows["keba"]["wait"]["since"] == DAY.timestamp()
+
+    async def test_free_again_once_sem_decides_to_charge(self, freezer):
+        h = _start(freezer)
+        await h.cycle(3)
+        h.reads()
+        h.plan()
+        await h.cycle(4)
+        assert h.store.rows["keba"]["wait"]["since"] is None
+        h.t += timedelta(hours=1)
+        h = await self._reload(freezer, h)
+        await h.cycle(6)
+        assert "disable" not in h.services() and set(h.currents()) == {8}
+
+    async def test_a_restart_before_the_box_reads_keeps_the_row(self, freezer):
+        h = _start(freezer)
+        h.boxes["keba"].dark = "all"
+        await h.cycle(2)
+        h = await self._reload(freezer, h)
+        await h.cycle(6)
+        assert set(h.currents()) == {8} and "disable" not in h.services()
+
+    @pytest.mark.parametrize("since", [
+        DAY.timestamp() + 3600, DAY.timestamp() - 700, "x"])
+    async def test_a_clock_that_jumped_ends_it(self, freezer, since):
+        h = House(freezer, DAY, [_charger()], amps={"keba": 8},
+                  saved={"keba": _saved(since=since)})
+        await h.cycle(6)
+        assert "disable" in h.services()
+
+    @pytest.mark.parametrize("change", [
+        {"mode": "solar_only"}, {"daily_ev_target": 30}])
+    async def test_a_mode_or_target_saved_with_a_reload(self, freezer, change):
+        h = _start(freezer)
+        await h.cycle(3)
+        h = await self._reload(freezer, h, **change)
+        await h.cycle(6)
+        assert "disable" in h.services()
+
+
+class TestOtherVersions:
+    async def test_a_row_of_an_older_sem_is_not_held(self, freezer):
+        """Older rows, and a store from before ``chargers``: as before."""
+        old = {"session_active": True, "current_setpoint": 8.0}
+        for saved in ({"keba": old}, {}):
+            h = House(freezer, DAY, [_charger()], amps={"keba": 8}, saved=saved)
+            await h.cycle(6)
+            assert "disable" in h.services()
+
+    async def test_back_to_the_older_version_and_forward(self, freezer):
+        h = _start(freezer)
+        await h.cycle(3)
+        row = h.store.rows["keba"]
+        # what the older one reads is there, in its own shape
+        assert row["session_active"] is True and row["current_setpoint"] == 8.0
+        older = {k: v for k, v in row.items() if k != "wait"}   # …and writes
+        h = House(freezer, h.t, [_charger()], amps={"keba": 8},
+                  saved={"keba": older})
+        await h.cycle(6)
+        assert "disable" in h.services()
+        assert h.store.rows["keba"]["wait"]["since"] is None
+
+    async def test_a_plan_stored_without_its_hours(self, freezer):
+        """No price hours: nothing will bring them, so nothing waits."""
+        before = _start(freezer)
+        before.plan()
+        h = _start(freezer)
+        h.c._restore_energy_plan({"plan": before.c._energy_plan_shadow,
+                                  "period": "2026-12-24", "sig": []})
+        h.reads()
+        await h.cycle(8)
+        assert h.c._restart_holds["keba"].done
+        await h.cycle(20)                     # SEM's usual stop delay
+        assert "disable" in h.services()
+
+
+class TestTheHouseBattery:
+    async def test_it_may_not_feed_the_car(self, freezer):
+        """Level unknown or 10 %, 5 kW out of the battery: no hold."""
+        for soc in ("unknown", 10.0):
+            h = _start(freezer)
+            h.values.update({"sensor.batt": -5000.0, "sensor.soc": soc})
+            await h.cycle(6)
+            assert "disable" in h.services()
+
+    async def test_it_starts_to_during_the_wait(self, freezer):
+        h = _start(freezer)
+        await h.cycle(4)
+        assert "disable" not in h.services()
+        await h.cycle(6, **{"sensor.batt": -5000.0})
+        assert "disable" in h.services()
+
+    async def test_the_house_load_alone_ends_nothing(self, freezer):
+        h = _start(freezer)
+        h.reads()
+        await h.cycle(6, **{"sensor.batt": -800.0, "sensor.grid": -5520.0,
+                            "sensor.solar": 0.0})
+        assert "disable" not in h.services()
+
+    async def test_the_battery_is_kept_at_the_house_load(self, freezer):
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            _no_cheaper_driving,
+        )
+        h = _start(freezer)
+        await h.cycle(2)
+        assert _no_cheaper_driving(h.c) == {"keba"}
+        h.reads()
+        h.plan(now_block=False)
+        await h.cycle(3)
+        assert _no_cheaper_driving(h.c) == set()
 
 
 class TestTheOtherModes:
@@ -347,6 +508,29 @@ class TestTheOtherModes:
         h.plan(now_block=False)
         await h.cycle(5)
         assert h.boxes["keba"].watts == 0
+
+    async def test_the_real_night_plan_between_its_hours(self, freezer):
+        """The plan is made by the real tick and packer: the cheap hours are
+        02:00-06:00, and the restart is at 23:30. Before the plan the car is
+        left as it is; once made, SEM stops it until the cheap hours."""
+        def price(when):
+            return 0.10 if 2 <= when.hour < 6 else 0.40
+        h = House(freezer, NIGHT, [_charger(mode="solar_plus_cheap",
+                                            daily_ev_target=8)],
+                  amps={"keba": 8}, saved={"keba": _saved()}, is_night=True,
+                  real_plan=True)
+        h.c._energy_plan_actuation = True
+        h.c._forecast_reader.installed_answer = lambda: False
+        h.c._tariff_provider.get_price_at = price
+        await h.cycle(4)
+        assert h.c._shadow_plan_date is None
+        assert "disable" not in h.services() and set(h.currents()) == {8}
+        h.reads()
+        await h.cycle(8)
+        blocks = [b for b in h.c._energy_plan_shadow["blocks"]
+                  if b["id"] == "ev:keba"]
+        assert blocks and min(b["start"] for b in blocks) > h.t.isoformat()
+        assert "disable" in h.services()
 
     async def test_night_sun_only_is_stopped_at_once(self, freezer):
         """No grid charge at night in this mode: no input can change that."""
@@ -516,9 +700,40 @@ class TestTheCurrentThatIsKept:
         assert set(h.currents()) == {8}
 
 
+    @pytest.mark.parametrize("box, saved, kept", [
+        (7, 10, 7), (12, 10, 10), (None, 10, 10)])
+    async def test_the_box_is_read_first(self, freezer, box, saved, kept):
+        """Its own current, never above SEM's last; SEM's last only when the
+        box cannot be read."""
+        h = House(freezer, DAY, [_two("go", 1)], amps={"go": box or saved},
+                  saved={"go": _saved(saved)})
+        if box is None:
+            h.c._ev_devices["go"].current_entity_id = "number.not_there"
+        await h.cycle(3)
+        sent = [d["value"] for _, s, d in h.rig.calls if s == "set_value"]
+        assert set(sent) == {kept}
+
+    async def test_a_charge_from_the_box_s_own_app(self, freezer):
+        h = _start(freezer, active=False)
+        await h.cycle(20)
+        assert h.rig.calls == []
+        assert "SEM did not start it" in h.c._strategy_per_charger["keba"]
+        assert not h.c._ev_devices["keba"]._session_active
+
+    async def test_a_peak_emergency_stops_that_one_too(self, freezer, monkeypatch):
+        h = _start(freezer, active=False)
+        await h.cycle(3)
+        from dataclasses import replace
+        orig = h.c._build_fleet_cycle_state
+        monkeypatch.setattr(h.c, "_build_fleet_cycle_state",
+                            lambda *a, **k: replace(orig(*a, **k),
+                                                    peak_state="emergency"))
+        await h.cycle(4)
+        assert "disable" in h.services()
+
+
 class TestThePlansHoursSurvive:
     def test_round_trip(self):
-        import json
         refs = {"keba": ThinSunRefs(
             dark=((DAY, 0.30),), strong=((DAY, NIGHT, 4.5),),
             forecast_known=True, dark_unpriced=(NIGHT,))}

@@ -515,8 +515,10 @@ def _no_cheaper_driving(host: Any) -> set[str]:
     """(#1469) The chargers the "no cheaper hour" step drives right now (a
     live session of that kind). Unreadable = none."""
     try:
+        from .restart_hold import kept_going
         return {str(k) for k, r in _sweep_sessions(host).items()
-                if isinstance(r, dict) and r.get("kind") == "no_cheaper"}
+                if isinstance(r, dict) and r.get("kind") == "no_cheaper"
+                } | kept_going(host)    # (#1538) and one kept going after a start
     except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
         return set()
 
@@ -2293,8 +2295,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         self._energy_plan_shadow: Optional[Dict[str, Any]] = None
         # (#1411) per charger: the stamped plan's own dark and strong-sun
         # hours, the live thin-sun rule's reference (``thin_sun.ThinSunRefs``)
-        # (#1538) None until a plan of this run, or a restored one, set them
-        self._thin_sun_refs: Optional[Dict[str, Any]] = None
+        self._thin_sun_refs: Dict[str, Any] = {}
         # (#1411) per charger: when its running thin-sun session started
         self._thin_sun_sessions: Dict[str, Any] = {}
         self._shadow_partial_since: datetime | None
@@ -2631,7 +2632,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # (#1538) the hours the live day rule compares against: without
             # them a restored plan's grid block could not drive the car
             from .thin_sun import refs_from_store
-            self._thin_sun_refs = refs_from_store(state.get("day_refs"))
+            self._thin_sun_refs = refs_from_store(state.get("day_refs")) or {}
             # (#638 C4c) re-seat the scheduler's SCHEDULED verdict so the
             # restored night's battery block can actuate before the next
             # evaluation window re-derives the WHAT.
@@ -4956,8 +4957,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         line and its amps would describe acts that never happen. Observer
         mode is not a yield (``_refresh_external_control``): it runs the
         charger's normal decision."""
-        from .restart_hold import holding
-        if holding(self, cid, now_mono):
+        from .restart_hold import hands_off, holding
+        if holding(self, cid, now_mono) or hands_off(self, cid, now_mono):
             return decision     # (#1538) left as it is: nothing to smooth
         if self._yields_charger(cid):
             # (#1479) Only a yield SEM knows of forgets the charger's start
@@ -6442,8 +6443,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # does not drive.
                             if _yielded:
                                 return decision
-                            from .restart_hold import holding
-                            if holding(self, cid, _now_mono_cycle):
+                            from .restart_hold import hands_off, holding
+                            if (holding(self, cid, _now_mono_cycle)
+                                    or hands_off(self, cid, _now_mono_cycle)):
                                 return decision     # (#1538) no switch: it stops the car
                             return await self._phase_switch_tick(
                                 cid, charger_cfg, decision, view.power,
@@ -6672,6 +6674,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         # (#1420) the guard asks THIS charger: one that
                         # draws nothing gets no stop
                         _ylds = self.external_yielding(f"charger:{cid}")
+                        from .restart_hold import hands_off as _hands_off
+                        if (_hands_off(self, cid, _now_mono_cycle)
+                                and not self._observer_mode):
+                            # (#1538) not SEM's charge, and SEM cannot decide
+                            # yet: nothing is sent, its draw is what counts
+                            _ylds = _yielded = True
                         _pg_reason = yield_override_reason(
                             self, decision, adapter=adapter, power=view.power,
                             yielded=_ylds)
@@ -6813,6 +6821,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
                                           "for %s: %s", cid, e)
+                if getattr(self, "_restart_wait_began", False):
+                    # (#1538) on disk now: a crash must not begin it again
+                    self._restart_wait_began = False
+                    await self._flush_guard_stops()
                 # (#1381) one charger per cycle gets its guard stop undone
                 from . import charger_owner as _owner_step
                 try:
@@ -13879,12 +13891,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
         # Multi-charger (#112): save all chargers
         if self._ev_devices:
+            from .restart_hold import saved_fields as _wait_fields
             per_charger = {}
             for cid, ev_dev in self._ev_devices.items():
                 sd = self._session_data_per_charger.get(cid)
                 per_charger[cid] = self._serialize_session_state(
                     ev_dev._session_active, ev_dev._current_setpoint, sd,
                 )
+                per_charger[cid].update(_wait_fields(self, cid))    # (#1538)
             # Also save primary charger at top level for backward compat with
             # older releases that read the top-level keys without traversing
             # the "chargers" dict.

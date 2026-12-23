@@ -1842,7 +1842,7 @@
     },
     "no_forecast_integration": {
       "title": "未检测到太阳能发电预测集成",
-      "description": "SEM 在启动后的一小时内尝试寻找太阳能预测集成（如 Forecast.Solar、Solcast PV Solar 或自定义预测传感器）但未找到。在安装相应集成之前，结合预测的高级智能功能（如最佳富余时段建议、智能夜间谷电充电、预测阻尼系数调整）将保持非激活状态。当 SEM 检测到预测集成后，此问题将自动清除。"
+      "description": "SEM 在启动后的一小时内尝试寻找太阳能预测集成（如 Forecast.Solar、Solcast PV Solar 或自定义预测传感器）但未找到。在安装相应集成之前，结合预测的高级智能功能（如最佳富余时段建议、车辆与电池的计划、预测阻尼系数调整）将保持非激活状态。当 SEM 检测到预测集成后，此问题将自动清除。"
     },
     "no_recorder": {
       "title": "Recorder 历史记录集成不可用",

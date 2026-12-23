@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Nessuna integrazione di previsione solare rilevata",
-      "description": "SEM ha cercato un'integrazione di previsione solare (Forecast.Solar, Solcast PV Solar o un sensore di previsione personalizzato) per un'ora dopo l'avvio e non ne ha trovata nessuna. Le funzioni basate sulle previsioni (suggerimenti sulla miglior finestra di eccedenza, carica notturna intelligente, attenuazione della previsione) restano inattive finché non ne installi una. Il problema si risolve automaticamente quando SEM rileva un'integrazione di previsione."
+      "description": "SEM ha cercato un'integrazione di previsione solare (Forecast.Solar, Solcast PV Solar o un sensore di previsione personalizzato) per un'ora dopo l'avvio e non ne ha trovata nessuna. Le funzioni basate sulle previsioni (suggerimenti sulla miglior finestra di eccedenza, piano per auto e batteria, attenuazione della previsione) restano inattive finché non ne installi una. Il problema si risolve automaticamente quando SEM rileva un'integrazione di previsione."
     },
     "no_recorder": {
       "title": "Integrazione recorder non disponibile",
