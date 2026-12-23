@@ -7325,6 +7325,15 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
     # corrected sign takes effect immediately, and returns a diagnostics
     # dict the button copies into a pre-filled GitHub issue. The captured
     # payload is what lets us improve the autodetect for that meter class.
+    def _save_signs(coordinator: Any, reader: Any) -> None:
+        """(#1525) What a tap changed goes into the store before the reload:
+        the unload saves the last cycle's state, and a flip that was over
+        would be over again."""
+        storage = getattr(coordinator, "_storage", None)
+        state = reader.export_sign_state()
+        if storage is not None and isinstance(state, dict):
+            storage.set_sign_state(state)
+
     async def async_flip_grid_sign(call: ServiceCall) -> dict[str, Any]:
         """Flip the grid-power sign and return a #461 support payload."""
         requested = call.data.get("entry_id") if call.data else None
@@ -7353,6 +7362,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         # knows which branch read the meter this cycle.
         if reader is not None:
             new_options = reader.user_flip_options(target.options or {}, new_flip)
+            _save_signs(coordinator, reader)
         else:
             # (#1192) no reader, no meter read: bound to none, never to the
             # next meter found
@@ -7457,6 +7467,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         forget = getattr(reader, "forget_flip", None)
         if callable(forget):
             forget(f"battery:{named}" if several else "battery")
+            _save_signs(coordinator, reader)
         # Suppress the update-listener reload; one explicit reload issued below.
         if coordinator is not None:
             coordinator._skip_options_reload = dict(new_options)
