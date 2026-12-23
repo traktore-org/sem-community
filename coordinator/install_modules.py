@@ -328,14 +328,14 @@ _P = frozenset({Module.PV_SIZE})
 _I = frozenset({Module.INVESTMENT})
 
 
-def _rows(platform: str, modules: frozenset, keys: tuple[str, ...]) -> dict:
+def _rows(platform: str, modules: frozenset[Module], keys: tuple[str, ...]) -> dict[tuple[str, str], frozenset[Module]]:
     return {(platform, key): modules for key in keys}
 
 
-def _table(*groups: Mapping[tuple[str, str], frozenset]) -> dict:
+def _table(*groups: Mapping[tuple[str, str], frozenset[Module]]) -> dict[tuple[str, str], frozenset[Module]]:
     """Merge row groups; a (platform, key) defined twice is a bug, not an
     override."""
-    table: dict = {}
+    table: dict[tuple[str, str], frozenset[Module]] = {}
     for group in groups:
         for row, modules in group.items():
             if row in table:
@@ -559,7 +559,7 @@ def entity_kept(platform: str, key: str, presence: Mapping[Module, Presence]) ->
 
 def kept_descriptions(
     platform: str, descriptions: Iterable[Any], presence: Mapping[Module, Presence],
-) -> list:
+) -> list[Any]:
     """The static descriptions a platform creates for this install. The SAME
     list must feed the platform's stale-entity sweep: that sweep is what
     removes an ABSENT module's leftover registry entries (spec §6)."""
@@ -580,6 +580,7 @@ def presence_of(coordinator: Any) -> dict[Module, Presence]:
     when there is neither: no coordinator, a failed verdict, or a test
     double."""
     for attr in ("setup_presence", "boot_presence"):
+        presence: Any
         presence = getattr(coordinator, attr, None)
         if _verdict(presence):
             return {**all_unknown(), **presence}

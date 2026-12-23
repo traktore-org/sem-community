@@ -19,12 +19,13 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional, cast
+from collections.abc import Callable
 
 
 def battery_list_role(
     *,
-    battery_priority,
+    battery_priority: Any,
     battery_commanded: bool,
     soc: float,
     priority_soc: float,
@@ -52,8 +53,8 @@ def battery_list_role(
     return f"sink at list position {battery_priority}"
 
 
-def ev_layer_match(commanded_amps, observed_w, phases, voltage, connected,
-                   threshold: float = 0.3):
+def ev_layer_match(commanded_amps: int, observed_w: float, phases: int, voltage: int, connected: bool,
+                   threshold: float = 0.3) -> Any | None:
     """Did the car actually draw what we commanded? The flap linchpin.
 
     ``None`` (nothing to verify) when we're not commanding a charge or the car
@@ -64,7 +65,7 @@ def ev_layer_match(commanded_amps, observed_w, phases, voltage, connected,
     return observed_w > commanded_amps * phases * voltage * threshold
 
 
-def commanded_per_charger(devices) -> dict:
+def commanded_per_charger(devices: Any) -> dict[str, Any]:
     """(#961) What SEM actually asked each charger for, in amps.
 
     Reads each device's own ``_current_setpoint`` — the same authoritative
@@ -78,7 +79,7 @@ def commanded_per_charger(devices) -> dict:
     ``_trace_ev`` reaches for through ``self`` silently took the whole trace
     record down in two test files when it was added that way.
     """
-    out: dict = {}
+    out: dict[str, Any] = {}
     for cid, dev in (devices or {}).items():
         try:
             out[str(cid)] = int(float(getattr(dev, "_current_setpoint", 0) or 0))
@@ -87,9 +88,9 @@ def commanded_per_charger(devices) -> dict:
     return out
 
 
-def ev_match_per_charger(devices, per_charger_w, connected,
+def ev_match_per_charger(devices: Any, per_charger_w: Any, connected: bool,
                          default_phases: int = 3, default_voltage: int = 230,
-                         phases_for=None) -> dict:
+                         phases_for: Callable[[Any], int | None] | None = None) -> dict[str, Any]:
     """(#961) Per-charger "is it actually drawing?", each against its OWN
     phases, voltage and measured draw.
 
@@ -109,7 +110,7 @@ def ev_match_per_charger(devices, per_charger_w, connected,
     """
     if not devices or not per_charger_w:
         return {}
-    out: dict = {}
+    out: dict[str, Any] = {}
     for cid, dev in devices.items():
         key = str(cid)
         if cid not in per_charger_w and key not in per_charger_w:
@@ -132,7 +133,7 @@ def ev_match_per_charger(devices, per_charger_w, connected,
     return out
 
 
-def battery_layer_match(intent, charge_w: float, discharge_w: float):
+def battery_layer_match(intent: str, charge_w: float, discharge_w: float) -> bool | None:
     """Is an explicit battery COMMAND actually happening? ``None`` in normal /
     idle (nothing commanded). force_charge → must be charging; force_discharge
     → must be discharging.
@@ -149,7 +150,7 @@ def battery_layer_match(intent, charge_w: float, discharge_w: float):
     return None
 
 
-def heat_pump_layer_match(boost: bool, sg_ready_state: int):
+def heat_pump_layer_match(boost: bool, sg_ready_state: int) -> bool | None:
     """Did the SG-Ready relay follow a commanded boost? ``None`` when not
     boosting; else True iff the relay reached BOOST (3) or FORCE_ON (4)."""
     if not boost:
@@ -157,7 +158,7 @@ def heat_pump_layer_match(boost: bool, sg_ready_state: int):
     return sg_ready_state >= 3
 
 
-def device_layer_match(desired_on: bool, observed_on):
+def device_layer_match(desired_on: bool, observed_on: Any) -> bool | None:
     """Did a surplus device SEM turned on actually turn on? Uses the RELAY /
     mode reality (``observed_on``), NOT power — a thermostat-satisfied heater
     is legitimately on at 0 W and must not read as a fault.
@@ -317,7 +318,7 @@ class TraceCollector:
         self._streak: Dict[str, int] = {}
         # #590 — mismatch keys whose SOURCE already debounced (pre_debounced
         # cross-checks): health() alarms these at streak ≥1, not ≥threshold.
-        self._pre_debounced: set = set()
+        self._pre_debounced: set[str] = set()
 
     def begin(self, wall_iso: str = "") -> CycleTrace:
         """Open a fresh trace for this cycle. Returns it for capture writes."""
@@ -380,7 +381,7 @@ class TraceCollector:
         }
         if not persistent:
             return {"ok": True, "subsystem": None, "cycles": 0, "mismatch": None}
-        worst = max(persistent, key=persistent.get)
+        worst = max(persistent, key=cast("Callable[[str], int]", persistent.get))
         return {
             "ok": False,
             "subsystem": worst,

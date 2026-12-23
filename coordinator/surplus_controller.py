@@ -17,7 +17,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
+from collections.abc import Collection, Callable
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -130,9 +131,9 @@ class SeniorView:
     battery_priority: Optional[int] = None
     pack_w: Optional[float] = None
     pack_above_w: Optional[float] = None
-    taken: tuple = ()
+    taken: tuple[Any, ...] = ()
 
-    def _above_pack(self, device) -> bool:
+    def _above_pack(self, device: Any) -> bool:
         if self.battery_priority is None:
             return False
         try:
@@ -140,7 +141,7 @@ class SeniorView:
         except (TypeError, ValueError):
             return False
 
-    def _taken(self, device, index: int) -> float:
+    def _taken(self, device: Any, index: int) -> float:
         try:
             rank = int(getattr(device, "priority", 99))
         except (TypeError, ValueError):
@@ -154,7 +155,7 @@ class SeniorView:
                 continue
         return total
 
-    def sun_for(self, device) -> float:
+    def sun_for(self, device: Any) -> float:
         """The sun this load could start on, before the seniors above it
         and before the juniors it may stop. May be below zero."""
         sun = _num(self.sun_w)
@@ -162,7 +163,7 @@ class SeniorView:
             sun += max(0.0, _num(self.reclaim_w))
         return sun - self._taken(device, 1)
 
-    def pack_for(self, device) -> "Optional[float]":
+    def pack_for(self, device: Any) -> "Optional[float]":
         """The pack this load's start may add, before the seniors above it.
         ``None`` = not known."""
         pack = self.pack_w
@@ -173,11 +174,11 @@ class SeniorView:
         return max(0.0, _num(pack) - self._taken(device, 2))
 
 
-def build_senior_view(config, *, solar_w, home_w, charge_w, soc,
-                      soc_known=True, battery_priority=None,
-                      battery_commanded=False, dynamic_floor_pct=None,
-                      grid_closed=False, price_level=None,
-                      controller=None) -> SeniorView:
+def build_senior_view(config: dict[str, Any], *, solar_w: float, home_w: float, charge_w: float, soc: Any,
+                      soc_known: bool = True, battery_priority: Any = None,
+                      battery_commanded: bool = False, dynamic_floor_pct: Any = None,
+                      grid_closed: bool = False, price_level: Any = None,
+                      controller: Any = None) -> SeniorView:
     """(#1435) This cycle's ``SeniorView``, built once before the charger
     loop from the same readings the load pass reads later in the cycle.
 
@@ -235,9 +236,9 @@ def build_senior_view(config, *, solar_w, home_w, charge_w, soc,
         pack_above_w=btc.assist_budget_above_battery_w)
 
 
-def tier1_battery_reserved_w(devices, *, below_priority, allowance_w,
-                             exclude_ids=(), sun_w=None, pack_w=None,
-                             senior=None) -> float:
+def tier1_battery_reserved_w(devices: Collection[Any], *, below_priority: int, allowance_w: float,
+                             exclude_ids: Collection[Any] = (), sun_w: float | None = None, pack_w: float | None = None,
+                             senior: SeniorView | None = None) -> float:
     """(#885) Pack watts claimed by Tier-1 loads that OUTRANK a charger.
 
     Rule, 31.08: *"The order tells who is first and gets power from the
@@ -323,8 +324,8 @@ def tier1_battery_reserved_w(devices, *, below_priority, allowance_w,
     )
 
 
-def surplus_reserved_w(devices, *, below_priority, available_w,
-                       exclude_ids=(), pack_w=None, senior=None) -> float:
+def surplus_reserved_w(devices: Collection[Any], *, below_priority: int, available_w: float,
+                       exclude_ids: Collection[Any] = (), pack_w: float | None = None, senior: SeniorView | None = None) -> float:
     """(#885) SOLAR watts claimed by loads that OUTRANK a charger.
 
     The battery axis was only half the problem. ``solar_committed_w`` cascades
@@ -359,9 +360,9 @@ def surplus_reserved_w(devices, *, below_priority, available_w,
     )
 
 
-def _reserved_for_seniors(devices, *, below_priority, cap_w, axis,
-                          exclude_ids=(), sun_w=None, pack_w=None,
-                          senior=None) -> float:
+def _reserved_for_seniors(devices: Collection[Any], *, below_priority: int, cap_w: float, axis: str,
+                          exclude_ids: Collection[Any] = (), sun_w: float | None = None, pack_w: float | None = None,
+                          senior: SeniorView | None = None) -> float:
     """The shared priority walk behind both reservations.
 
     ONE implementation on purpose: two copies of "who outranks this charger"
@@ -471,17 +472,17 @@ def _reserved_for_seniors(devices, *, below_priority, cap_w, axis,
     return min(cap, reserved)
 
 
-def _phase_held(device) -> bool:
+def _phase_held(device: Any) -> bool:
     """(#1048) Held for a phase over its limit: the hold names the phase."""
     return isinstance(getattr(device, "_phase_hold", None), str)
 
 
-def _phase_shed(device) -> bool:
+def _phase_shed(device: ControllableDevice) -> bool:
     """(#1048) Taken by the phase guard: back it off."""
     return getattr(device, "_phase_shed", False) is True
 
 
-def _would_start(device) -> bool:
+def _would_start(device: Any) -> bool:
     """Cheap, READ-ONLY "is this device even a candidate to switch on".
 
     Deliberately NOT ``device.can_activate()``. That method looks like a
@@ -540,7 +541,7 @@ def _would_start(device) -> bool:
     return True
 
 
-def _start_threshold(device) -> float:
+def _start_threshold(device: Any) -> float:
     """(#1434) The power a device needs to switch on at all: its start
     threshold, else its rating."""
     threshold = float(getattr(device, "min_power_threshold", 0.0) or 0.0)
@@ -549,14 +550,14 @@ def _start_threshold(device) -> float:
     return threshold
 
 
-def _start_bar(device) -> float:
+def _start_bar(device: Any) -> float:
     """(#1434) The load pass's bar for a fresh start: the start threshold
     plus the start reserve (#688)."""
     return _start_threshold(device) + max(
         0.0, _num(getattr(device, "start_reserve_w", 0.0)))
 
 
-def _could_start(device, power_w: float) -> bool:
+def _could_start(device: Any, power_w: float) -> bool:
     """(#1434) Could this idle device start on ``power_w``? A device whose
     start delay already runs (``_surplus_since``) passed the bar in the load
     pass and is about to start: yes."""
@@ -565,7 +566,7 @@ def _could_start(device, power_w: float) -> bool:
     return float(power_w) >= _start_bar(device)
 
 
-def _displaced_draw_w(devices, senior, excluded=frozenset()) -> float:
+def _displaced_draw_w(devices: Collection[Any], senior: Any, excluded: frozenset[Any] = frozenset()) -> float:
     """(#1434) What the running loads ranked below ``senior`` draw. The load
     pass adds their draw back to its pool and stops them for the senior, so
     the senior may start on it. Without
@@ -610,7 +611,7 @@ def _displaced_draw_w(devices, senior, excluded=frozenset()) -> float:
     return total
 
 
-def _pack_help_w(device, pack_w) -> "Optional[float]":
+def _pack_help_w(device: Any, pack_w: float | None) -> "Optional[float]":
     """(#1434) The pack this device could add to its start, by the load
     pass's Tier-1 rules (``_tier1_headroom_w``): "Solar + battery" on, its
     daily floor not yet met, not on the away sun-only dump. ``None`` = the
@@ -627,7 +628,7 @@ def _pack_help_w(device, pack_w) -> "Optional[float]":
     return max(0.0, _num(pack_w))
 
 
-def _rated_claim(device) -> float:
+def _rated_claim(device: Any) -> float:
     """What a not-yet-running device is expected to draw: its learned rating,
     else the threshold it needs to switch on at all."""
     claim = float(getattr(device, "rated_power", 0.0) or 0.0)
@@ -637,9 +638,9 @@ def _rated_claim(device) -> float:
 
 
 def build_battery_tier_context(
-    config, battery_soc, true_surplus_w,
+    config: dict[str, Any], battery_soc: Any, true_surplus_w: float,
     assist_committed_w: float = 0.0,
-    dynamic_floor_pct=None,
+    dynamic_floor_pct: Any = None,
     reclaim_w: float = 0.0,
 ) -> BatteryTierContext:
     """(#625, extracted from the coordinator's update cycle) Pure computation
@@ -1059,7 +1060,7 @@ PAID_SOURCES = ("cheap_grid", "tier2_battery", "comfort_floor")
 STEP_DOWN_VERB = "step_down"
 
 
-def _expected_draw(device, command_w: float, *, fallback: float) -> float:
+def _expected_draw(device: ControllableDevice, command_w: float, *, fallback: float) -> float:
     """(#1335) What the load will draw when sent ``command_w``. A watt
     setpoint says so itself (``expected_draw_w``: the value its entity will
     take); anything else draws ``fallback`` — its rating on a start, its
@@ -1075,7 +1076,7 @@ def _expected_draw(device, command_w: float, *, fallback: float) -> float:
     return float(fallback)
 
 
-def _num(value, default: float = 0.0) -> float:
+def _num(value: float, default: float = 0.0) -> float:
     """A device's watt figure as a float — only a real number counts (a
     test double or a broken attribute is not a rating)."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -1083,7 +1084,7 @@ def _num(value, default: float = 0.0) -> float:
     return float(default)
 
 
-def _start_refused(device, now: Optional[datetime] = None, *,
+def _start_refused(device: ControllableDevice, now: Optional[datetime] = None, *,
                    delay: bool = True) -> bool:
     """(#1335) Would ``can_activate`` refuse a start right now? Its
     read-only twin — ``can_activate`` starts the activation-delay clock, and
@@ -1118,7 +1119,7 @@ def _start_refused(device, now: Optional[datetime] = None, *,
     return False
 
 
-def sem_started(device) -> bool:
+def sem_started(device: ControllableDevice) -> bool:
     """(#847/#908/#1335) THE ownership rule of every stop that undoes SEM's
     own action — layer 1's Mode-Off release and the teardown: SEM issued the
     ON itself. An adopted load (seen running, claimed so goal gates could
@@ -1128,7 +1129,7 @@ def sem_started(device) -> bool:
             and bool(getattr(device, "_sem_commanded", False)))
 
 
-def _heater_band(device: "ControllableDevice"):
+def _heater_band(device: "ControllableDevice") -> tuple[Any, bool] | None:
     """(#1102) A load's thermometer band as ``(state, below_keep_at)``, or
     None for a load without an engaged band (no fields, no reading, a
     misconfigured band). ``below_keep_at`` is in the band's own direction:
@@ -1190,7 +1191,7 @@ def _preheat_goes_on(device: "ControllableDevice", active: bool,
             and _preheat_open(device))
 
 
-def _at_target_text(device) -> str:
+def _at_target_text(device: ControllableDevice) -> str:
     """(#1081) Why a goal run stopped at its target: the top, the end of its
     pre-heat block above Keep at, or Keep at itself."""
     if getattr(device, "_comfort_goal_run", False) is not True or not _preheat_on(device):
@@ -1240,7 +1241,7 @@ def _away_heats_peek(device: "ControllableDevice") -> bool:
         return False
 
 
-def _goal_hour_holds(device, price_is_cheap: bool,
+def _goal_hour_holds(device: ControllableDevice, price_is_cheap: bool,
                      price_tag: Optional[str] = None,
                      price_now: Optional[float] = None) -> bool:
     """(#1369) May a Keep at run go on this hour? In a cheap hour, or while
@@ -1252,10 +1253,13 @@ def _goal_hour_holds(device, price_is_cheap: bool,
         return True
     if answer_for_level(price_tag).peak:
         return False
+    now: Any
     now = price_now
+    started: Any
     started = getattr(device, "_comfort_goal_price", None)
+    real: Callable[[Any], bool]
     real = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
-    return real(now) and real(started) and now <= started + 1e-6
+    return cast(bool, real(now) and real(started) and now <= started + 1e-6)
 
 
 def _goal_may_buy(device: "ControllableDevice") -> bool:
@@ -1344,6 +1348,7 @@ def _heater_full_w(device: "ControllableDevice") -> "Optional[float]":
     setpoint: what its entity takes for its rating. None for a load that is
     only switched (a relay draws what it draws)."""
     own = getattr(device, "heater_full_w", None)
+    fn: Any
     fn = getattr(device, "expected_draw_w", None)
     if not callable(own) and not callable(fn):
         return None
@@ -1364,7 +1369,7 @@ def compute_load_intent(
     *,
     price_tag: Optional[str] = None,
     price_now: Optional[float] = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> "LoadIntent":
     """(desired-state, phase 1) Layer 1 — see :func:`_compute_load_intent_core`
     for the precedence walk. ``price_tag`` / ``price_now`` are this cycle's
@@ -1906,7 +1911,7 @@ def _compute_load_intent_core(
     return LoadIntent(False, 0.0, None, "no source available", RC.LOAD_NO_SOURCE)
 
 
-def _load_meter_day(device: "ControllableDevice"):
+def _load_meter_day(device: "ControllableDevice") -> Any:
     """(#703) The load's OWN day boundary — the sunrise-held meter day its
     runtime/deficit live on, NOT the calendar date. The coordinator holds
     ``_load_meter_day`` through the night, so an overnight top-up keeps
@@ -1924,7 +1929,7 @@ def _load_meter_day(device: "ControllableDevice"):
     return dt_util.now().date()
 
 
-def _apply_source_markers(device: "ControllableDevice", intent: LoadIntent) -> None:
+def _apply_source_markers(device: Any, intent: LoadIntent) -> None:
     """(desired-state, phase 2) The legacy force markers become a DERIVED VIEW of
     the intent's source — recomputed each reconcile, never hand-set — so they
     cannot leak (bug-class 18). Dates are stamped for the load's METER day
@@ -1950,7 +1955,7 @@ def _apply_source_markers(device: "ControllableDevice", intent: LoadIntent) -> N
     device._comfort_goal_run = _goal
 
 
-def _clear_source_markers(device: "ControllableDevice") -> None:
+def _clear_source_markers(device: Any) -> None:
     device._batt_overnight_forced = False
     device._batt_overnight_forced_date = None
     device._offpeak_forced = False
@@ -1960,7 +1965,7 @@ def _clear_source_markers(device: "ControllableDevice") -> None:
 
 
 def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
-                            active: bool, controller=None) -> float:
+                            active: bool, controller: SurplusController | None = None) -> float:
     """OBSERVER mode = the layer-3 intercept, in one place.
 
     Management (layer 1) + decision (layer 2) already ran live against the real
@@ -2045,7 +2050,7 @@ def _reconcile_load_observe(device: "ControllableDevice", intent: LoadIntent,
     return observed
 
 
-def _note_load(device, *, on: bool, watts: Optional[float] = None,
+def _note_load(device: ControllableDevice, *, on: bool, watts: Optional[float] = None,
                reason_code: str = "", text: str = "",
                observer: bool = False, verb: Optional[str] = None) -> None:
     """(#1084) Hand a load command to the decision log, if one is wired.
@@ -2110,7 +2115,7 @@ async def _deactivate_owned(device: "ControllableDevice",
     return True
 
 
-def _step_down_must_end(device) -> bool:
+def _step_down_must_end(device: ControllableDevice) -> bool:
     """(#1323) Is a stepped-down load out of SEM's hands, so its step-down
     ends whatever the minimum hold says? Mode Off or peak-only, disabled,
     behind the operator's relay, the house is away, or it is too cold."""
@@ -2123,7 +2128,7 @@ def _step_down_must_end(device) -> bool:
             or getattr(device, "comfort_state", "") == "forced")
 
 
-async def _release_step_down(device) -> None:
+async def _release_step_down(device: Any) -> None:
     """(#1323) Take a step-down back and note it. Layer 3's own helper."""
     if await device.release_step_down():
         _note_load(device, on=False, reason_code=RC.LOAD_STEP_DOWN_END,
@@ -2136,7 +2141,7 @@ _BEFORE_THE_STOP_RULE = frozenset({
     RC.LOAD_PLAN_CLOSED, RC.LOAD_LEGIONELLA_END, RC.LOAD_DAILY_MAX})
 
 
-def _engine_stop_verdict(device, intent):
+def _engine_stop_verdict(device: ControllableDevice, intent: LoadIntent) -> object:
     """(#1369) Did the engine stop this tank by its stop rule THIS cycle?
     True / False from the intent it just made; None when it returned before
     clause 3 (shed, lock, plan hold, disabled, off…) and never asked;
@@ -2155,7 +2160,7 @@ def _engine_stop_verdict(device, intent):
     return False
 
 
-def _shadow_tank_goal(device, intent) -> None:
+def _shadow_tank_goal(device: ControllableDevice, intent: LoadIntent) -> None:
     """(#1369, step 1) A tank's goal object is built beside the decision just
     made and compared with it; the counts are diagnostics, nothing reads them
     to decide. Strict class read, like ``_is_heater``."""
@@ -2167,7 +2172,7 @@ def _shadow_tank_goal(device, intent) -> None:
             _LOGGER.debug("tank goal comparison failed", exc_info=True)
 
 
-def _is_heater(device) -> bool:
+def _is_heater(device: ControllableDevice) -> bool:
     """(#1369) A hot water tank — read strictly (the class's own method), so
     a stand-in that answers every attribute is never taken for one. Only a
     tank: a heat pump's compressor needs its minimum run even at its band's
@@ -2176,8 +2181,8 @@ def _is_heater(device) -> bool:
 
 
 
-async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
-                         *, observer: bool = False, controller=None) -> float:
+async def reconcile_load(device: Any, intent: LoadIntent,
+                         *, observer: bool = False, controller: SurplusController | None = None) -> float:
     """(desired-state, phase 2) The EXECUTION layer: make the load's reality match
     the management layer's ``intent``. This is the SINGLE place a load is actuated.
 
@@ -2246,19 +2251,19 @@ async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
             if _st is not None and hasattr(_st, "last_activated"):
                 _st.last_activated = None
         elif not device.can_deactivate():
-            return device.get_current_consumption()   # anti-flicker holds it on
+            return cast(float, device.get_current_consumption())   # anti-flicker holds it on
         if await _deactivate_owned(device,
                                    reason_code=intent.code or RC.LOAD_STOP,
                                    text=intent.reason):
             _clear_source_markers(device)
             return 0.0
-        return device.get_current_consumption()
+        return cast(float, device.get_current_consumption())
 
     if intent.on and active:
         # source is None ⇒ "not SEM-driven" (off / peak-only kept as observed):
         # never actuate it — SEM only re-tunes loads it is actually driving.
         if intent.source is None:
-            return device.get_current_consumption()
+            return cast(float, device.get_current_consumption())
         if (intent.source in (OWN_RUN_SOURCE, OVERRIDE_SOURCE)
                 or intent.source in PAID_SOURCES):
             # (#1335) never re-tuned: an own run, or a paid run holding the
@@ -2272,7 +2277,7 @@ async def reconcile_load(device: "ControllableDevice", intent: LoadIntent,
                                     reason_code=intent.code or intent.source
                                     or RC.LOAD_ADJUST, text=intent.reason)
             _apply_source_markers(device, intent)
-            return device.get_current_consumption()
+            return cast(float, device.get_current_consumption())
         consumed = await _adjust_owned(
             device, command,
             reason_code=intent.code or intent.source or RC.LOAD_ADJUST,
@@ -2335,7 +2340,7 @@ class SurplusAllocationData:
         }
 
 
-async def deactivate_devices(devices, reason: str = "teardown") -> int:
+async def deactivate_devices(devices: Any, reason: str = "teardown") -> int:
     """Release every load SEM COMMANDED on in ``devices`` (#656, #908).
 
     Module-level so the teardown path can use it after the registry has been
@@ -2424,9 +2429,9 @@ class SurplusController:
     """
 
     def publish_observer_decision(self, *, key: str, name: str, action: str,
-                                  power_w: float = 0.0, source=None,
+                                  power_w: float = 0.0, source: Any = None,
                                   reason: str = "", kind: str = "load",
-                                  **extra) -> None:
+                                  **extra: Any) -> None:
         """(#764) One WOULD decision, one surface — for EVERY family.
 
         Loads, chargers and batteries all land in the same
@@ -2478,7 +2483,7 @@ class SurplusController:
         map describes history, and a simulation needs the present tense.
         """
         live = self._observer_published_this_cycle
-        self._observer_published_this_cycle = set()
+        self._observer_published_this_cycle: set[str] = set()
         # An empty pass empties the map, and that is the honest answer: SEM
         # would do nothing. A cycle that DIED never reaches the sweep (it is
         # the last step of ``_async_update_data``), so an error preserves the
@@ -2487,9 +2492,9 @@ class SurplusController:
             self.observer_decisions.pop(key, None)
             self._observer_decision_keys.pop(key, None)
 
-    def record_observer_decision(self, device, intent: "LoadIntent",
+    def record_observer_decision(self, device: ControllableDevice, intent: "LoadIntent",
                                  *, active: bool,
-                                 command: Optional[dict] = None) -> None:
+                                 command: Optional[dict[str, Any]] = None) -> None:
         """(#764) A load's WOULD decision, mapped onto the shared surface.
 
         ``hold`` means no command would be sent — the device is already
@@ -2531,7 +2536,7 @@ class SurplusController:
         self,
         hass: HomeAssistant,
         regulation_offset: float = DEFAULT_REGULATION_OFFSET,
-    ):
+    ) -> None:
         self.hass = hass
         self.regulation_offset = regulation_offset
         # (#764) Observer mode's WOULD decisions, published as a standard
@@ -2539,9 +2544,9 @@ class SurplusController:
         # (a fresh session reads the current would-state instantly) and a
         # bus event fires on every decision TRANSITION — so a simulation
         # bridge is a five-line HA automation, not an SSH log scraper.
-        self.observer_decisions: Dict[str, dict] = {}
+        self.observer_decisions: Dict[str, dict[str, Any]] = {}
         self._observer_decision_keys: Dict[str, str] = {}
-        self._observer_published_this_cycle: set[str] = set()
+        self._observer_published_this_cycle = set()
         # (#1084) The decision log: why a device's command changed. Owned
         # here because all three actuator seams (chargers, batteries, loads)
         # already hold this controller. Recording only; never restored.
@@ -2585,7 +2590,7 @@ class SurplusController:
         # elsewhere tonight — don't start now). Absent = the plan has no say.
         # Stamped by update() from the coordinator; empty when actuation is
         # off or no trusted plan exists.
-        self._plan_windows: dict = {}
+        self._plan_windows: dict[str, Any] = {}
         # (#864) the billing slot, stamped each cycle; None = no ceiling
         self._peak_slot_allowed_w: Optional[float] = None
         self._grid_import_w: float = 0.0
@@ -2702,7 +2707,7 @@ class SurplusController:
             device.device_type.value, depends,
         )
 
-    def get_dependents(self, device_id: str) -> list:
+    def get_dependents(self, device_id: str) -> list[Any]:
         """Get all devices that depend on the given device (#122)."""
         return [d for d in self._devices.values()
                 if device_id in getattr(d, 'depends_on', [])]
@@ -2859,26 +2864,27 @@ class SurplusController:
             if d.is_active and getattr(d, "_offpeak_forced", False)
         )
 
-    def _override_action(self, device) -> Optional[str]:
+    def _override_action(self, device: ControllableDevice) -> Optional[str]:
         """(#1321) This load's active one-off action (``skip``/``force``),
         or None. Only a Smart-mode (surplus) load acts on one; in any other
         mode the override is held but read as nothing."""
-        rec = self._load_overrides.get(getattr(device, "device_id", None))
+        rec: Any
+        rec = self._load_overrides.get(cast(Any, getattr(device, "device_id", None)))
         action = rec.get("action") if isinstance(rec, dict) else None
         if action not in LOAD_OVERRIDE_ACTIONS:
             return None
         if getattr(device, "control_mode", None) != DeviceControlMode.SURPLUS:
             return None
-        return action
+        return cast("Optional[str]", action)
 
     def load_override_status(self, device_id: str) -> Optional[Dict[str, Any]]:
         """(#1321) ``{"action", "until"}`` for the device map, or None."""
         rec = self._load_overrides.get(device_id)
         return dict(rec) if isinstance(rec, dict) else None
 
-    def _desired_intents(self, devices, *, remaining_surplus, reclaim_w,
-                         battery_priority, price_level,
-                         peak_freeze, peak_shed, peak_shed_all):
+    def _desired_intents(self, devices: list[ControllableDevice], *, remaining_surplus: float, reclaim_w: float,
+                         battery_priority: int | None, price_level: str | None,
+                         peak_freeze: bool, peak_shed: bool, peak_shed_all: bool) -> dict[str, LoadIntent]:
         """(desired-state, phase 3) The management-layer decision for the whole
         load set: the priority walk → one ``LoadIntent`` per device. Pure of
         actuation (``reconcile_load`` applies them); the shared cycle context
@@ -3024,7 +3030,7 @@ class SurplusController:
                 for did, it in intents.items()}
 
     @staticmethod
-    def _say_min_run_holds(device, intents) -> None:
+    def _say_min_run_holds(device: ControllableDevice, intents: dict[str, LoadIntent]) -> None:
         """(#1335) A stop for a short pool is due, and the load's minimum
         run time holds it on. The intent stays ON with the same power,
         source and command — the walk's books do not change — but it says
@@ -3050,7 +3056,7 @@ class SurplusController:
             return False
         return sum(1 for w in samples if w is not None and w <= NO_SUN_W) >= 2
 
-    def _stop_short(self, device, intents, spend, *,
+    def _stop_short(self, device: ControllableDevice, intents: dict[str, LoadIntent], spend: dict[str, float], *,
                     reason: str = "not enough sun") -> float:
         """(#1335) Turn one sun load's intent off for a short pool, with
         what requires it (#122, D6). Returns the watts the walk gets back."""
@@ -3071,7 +3077,7 @@ class SurplusController:
         return freed
 
     @staticmethod
-    def _sun_run(device, intent: "LoadIntent") -> bool:
+    def _sun_run(device: ControllableDevice, intent: "LoadIntent") -> bool:
         """(#1335) A run the deficit stop may end: SURPLUS mode, on the sun
         (or the Tier-1 assist), not the comfort floor."""
         return (device.control_mode == DeviceControlMode.SURPLUS
@@ -3081,7 +3087,7 @@ class SurplusController:
                                         RC.LOAD_COMFORT_FLOOR_AWAY)
                 and getattr(device, "runs_without_surplus", False) is not True)
 
-    def _walk_debit(self, device, intent: "LoadIntent", *, remaining: float,
+    def _walk_debit(self, device: ControllableDevice, intent: "LoadIntent", *, remaining: float,
                     now: datetime) -> float:
         """(#1335) What one load takes from the walk's pool this cycle.
 
@@ -3126,7 +3132,7 @@ class SurplusController:
             return held_w
         return 0.0
 
-    def _grid_start_fits(self, device) -> bool:
+    def _grid_start_fits(self, device: ControllableDevice) -> bool:
         """(#864) Does a grid start at this load's threshold fit the live
         15-min billing slot? No ceiling configured = it fits."""
         allowed = getattr(self, "_peak_slot_allowed_w", None)
@@ -3139,10 +3145,10 @@ class SurplusController:
             grid_import_known=bool(getattr(self, "_grid_import_known", True)))
         return not (clamped and fit_w < need)
 
-    async def _finish_via_desired_state(self, devices, *, remaining_surplus,
-            reclaim_w, battery_priority, price_level, peak_state, peak_freeze,
-            peak_shed, peak_shed_all, distributable, available_power_w,
-            observer=False):
+    async def _finish_via_desired_state(self, devices: list[ControllableDevice], *, remaining_surplus: float,
+            reclaim_w: float, battery_priority: int | None, price_level: str | None, peak_state: str | None, peak_freeze: bool,
+            peak_shed: bool, peak_shed_all: bool, distributable: float, available_power_w: float,
+            observer: bool = False) -> SurplusAllocationData:
         """(desired-state, phase 3) Compute intents, reconcile every load (the
         single actuator), and assemble the same ``SurplusAllocationData`` the
         old imperative ``update()`` returned.
@@ -3224,7 +3230,7 @@ class SurplusController:
         is_night: bool = True,
         # (#638 G4) device_id → True/False window verdicts from the joint
         # energy plan; None/empty = no trusted plan → today's behaviour.
-        plan_windows: Optional[dict] = None,
+        plan_windows: Optional[dict[str, Any]] = None,
         # (#864) the live 15-min slot allowance + current import — the
         # security layer's preventive gate on grid-backed force starts.
         # None allowance = no ceiling configured / guard off.
@@ -3244,7 +3250,7 @@ class SurplusController:
         daylight_remaining_s: Optional[float] = None,
         # (#1321) device_id → {"action", "until"}: the active one-off
         # overrides. None/empty = none set → behaviour unchanged.
-        load_overrides: Optional[dict] = None,
+        load_overrides: Optional[dict[str, Any]] = None,
         # (#1335) Solar production right now, W. None = no live reading
         # (the default, and a dark solar sensor): the no-sun stop never
         # fires on it.
@@ -3377,10 +3383,10 @@ class SurplusController:
         # Apply regulation offset — none while the meter is closed (#871)
         _offset = 0.0 if grid_closed else self.regulation_offset
         self._grid_closed = bool(grid_closed)
-        self._last_surplus = self._smoothed_surplus - _offset
+        self._last_surplus = cast(float, self._smoothed_surplus) - _offset
         # …then the export limit and the price (#1435: one method, the walk's)
         distributable = self._pool_from(
-            self._smoothed_surplus, grid_closed=grid_closed,
+            cast(float, self._smoothed_surplus), grid_closed=grid_closed,
             price_level=price_level)
 
         devices = self.get_devices_sorted()
@@ -3427,7 +3433,7 @@ class SurplusController:
             observer=observer,
         )
 
-    def _tier1_headroom_w(self, device) -> float:
+    def _tier1_headroom_w(self, device: ControllableDevice) -> float:
         """(#620) Tier 1 daytime battery-assist headroom for one device (W).
 
         Non-zero ONLY when the device opted into ``battery_assist_enabled``
@@ -3451,7 +3457,7 @@ class SurplusController:
         # loads claim it this cycle, so the battery isn't multi-spent.
         return max(0.0, min(self._tier1_budget_for(device), self._tier1_budget_left))
 
-    def _tier1_budget_for(self, device) -> float:
+    def _tier1_budget_for(self, device: ControllableDevice) -> float:
         """(#1114) The Tier-1 budget this device's Solar Gate opens: a load
         ranked above the battery counts the charge power it may reclaim,
         the way a charger above the battery does."""
@@ -3459,7 +3465,7 @@ class SurplusController:
         bprio = getattr(self, "_batt_priority", None)
         if (above is not None and bprio is not None
                 and int(getattr(device, "priority", 0)) < int(bprio)):
-            return above
+            return cast(float, above)
         return self._batt_assist_budget_w
 
     def _apply_price_adjustment(self, distributable: float, price_level: str) -> float:

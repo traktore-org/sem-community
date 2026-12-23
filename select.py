@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any, TYPE_CHECKING, cast
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
@@ -24,6 +25,9 @@ from .coordinator.battery_controls import (   # (#1071)
     discover_battery_control_slugs,
     slot_today,
 )
+
+if TYPE_CHECKING:
+    from .coordinator.plan_override import PlanOverride
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
@@ -140,6 +144,7 @@ async def async_setup_entry(
     # seeded from the globals by the v3→v4 migration (#255), so no
     # data is lost.
 
+    entities: list[SEMSelectEntity | SEMPerChargerSelect | SEMPerBatterySelect]
     entities = [
         SEMSelectEntity(coordinator, entry, description)
         for description in SELECT_TYPES
@@ -409,10 +414,10 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
         else:
             self._value = list(description.options or [])[0] if description.options else ""
 
-    def _charger_cfg(self) -> dict:
+    def _charger_cfg(self) -> dict[str, Any]:
         for c in self.coordinator.config.get("ev_chargers", []):
             if c.get("id") == self._charger_id:
-                return c
+                return cast("dict[str, Any]", c)
         return {}
 
     def _valid_value_set(self) -> set[str]:
@@ -457,7 +462,7 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
         return list(self.entity_description.options or [])
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any] | None:
         """(#885) Prerequisite state for the mode list, read by the card.
 
         One rule, two severities: a mode that CANNOT function without its
@@ -512,7 +517,7 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
             "tariff_meter": cfg.get("tariff_meter") or "",
         }
 
-    def _now_override(self):
+    def _now_override(self) -> PlanOverride | None:
         """(#1381 S11) The running timed Now: the charger's plan override
         "force" — the one timed full-power claim the owner already holds."""
         try:
@@ -525,11 +530,11 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
             return None
         return rec if rec is not None and rec.action == "force" else None
 
-    def _now_until(self):
+    def _now_until(self) -> Any:
         rec = self._now_override()
         return rec.expires_at.isoformat() if rec is not None else None
 
-    def _shown_mode(self, stored) -> str:
+    def _shown_mode(self, stored: Any) -> str:
         """The user mode for the stored strategy; Now while a timed Now runs."""
         if self._now_override() is not None:
             return "now"
@@ -642,7 +647,7 @@ class SEMPerBatterySelect(SEMEntity, SelectEntity):
         coordinator: SEMCoordinator,
         description: SelectEntityDescription,
         entry: SEMConfigEntry,
-        idx: int,
+        idx: int | None,
         count: int,
         initial_value: str,
     ) -> None:
@@ -668,7 +673,7 @@ class SEMPerBatterySelect(SEMEntity, SelectEntity):
         opts = self.options
         return self._value if self._value in opts else (opts[0] if opts else None)
 
-    def _stored_mode(self):
+    def _stored_mode(self) -> Any | None:
         """The mode in the store this select writes: the scalar for the one
         global select, else this battery's ``battery_modes`` slot. Unset is
         ``auto`` (what ``_per_battery_config`` runs)."""

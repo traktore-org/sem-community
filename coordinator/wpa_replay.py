@@ -37,8 +37,12 @@ injectable seams at the bottom.
 from __future__ import annotations
 
 import logging
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Any, TYPE_CHECKING
 from .units import finite_float
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from .watts_per_amp import WattsPerAmpLearner
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -114,7 +118,7 @@ def samples_from_history(setpoints: Series, powers: Series) -> List[Sample]:
     return out
 
 
-def feed_learner(learner, charger_id: str, phases: int, voltage: float,
+def feed_learner(learner: WattsPerAmpLearner, charger_id: str, phases: int, voltage: float,
                  samples: Sequence[Sample]) -> Dict[str, int]:
     """Offer every sample, in time order, under one phase count. The
     learner's own band refuses what history cannot explain."""
@@ -131,7 +135,7 @@ def feed_learner(learner, charger_id: str, phases: int, voltage: float,
 
 
 # ── seams ──────────────────────────────────────────────────────────────
-async def read_series(hass, entity_id: str, days: int) -> List[Tuple[float, float]]:
+async def read_series(hass: HomeAssistant, entity_id: str, days: int) -> List[Tuple[float, float]]:
     """``[(ts, value)]`` of numeric states over the last ``days``, oldest
     first, including the state in force at the window's start."""
     from .recorder_history import read_states
@@ -152,7 +156,7 @@ async def read_series(hass, entity_id: str, days: int) -> List[Tuple[float, floa
     return out
 
 
-def resolve_entity(hass, charger_id: str, key: str) -> str:
+def resolve_entity(hass: HomeAssistant, charger_id: str, key: str) -> str:
     """The entity id of SEM's own ``charger_<cid>_<key>`` sensor — by
     unique_id through the registry (renames survive), the literal id as a
     fallback."""
@@ -169,18 +173,19 @@ def resolve_entity(hass, charger_id: str, key: str) -> str:
     return f"sensor.{unique}"
 
 
-async def run_replay(hass, learner, chargers: Sequence[dict], *, days: int,
-                     read: Callable = read_series,
-                     resolve: Callable = resolve_entity,
-                     default_voltage: float = 230.0) -> Dict[str, dict]:
+async def run_replay(hass: HomeAssistant, learner: WattsPerAmpLearner, chargers: Sequence[dict[str, Any]], *, days: int,
+                     read: Callable[..., Any] = read_series,
+                     resolve: Callable[..., Any] = resolve_entity,
+                     default_voltage: float = 230.0) -> Dict[str, dict[str, Any]]:
     """Replay every COLD charger. Warm ones are left alone: live samples
     are newer evidence than the recorder's tail. Returns a report per
     charger — what was read, what taught, and why not when nothing did."""
-    report: Dict[str, dict] = {}
+    report: Dict[str, dict[str, Any]] = {}
     for cfg in chargers or []:
         cid = str(cfg.get("id") or "")
         if not cid:
             continue
+        row: dict[str, Any]
         row = {"days": int(days), "rows": 0, "samples": 0, "accepted": 0,
                "refused": 0, "reason": None}
         report[cid] = row

@@ -11,7 +11,7 @@ Key methods:
 """
 import logging
 from datetime import datetime, timedelta, date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.util import dt as dt_util
 
@@ -31,7 +31,7 @@ class TimeManager:
     - Sunrise-based meter day calculations for daily energy tracking
     """
 
-    def __init__(self, hass: "HomeAssistant", config: dict = None):
+    def __init__(self, hass: "HomeAssistant", config: dict[str, Any] | None = None) -> None:
         """Initialize time manager.
 
         Args:
@@ -61,6 +61,7 @@ class TimeManager:
         # sliver (``next_rising`` rolls to tomorrow at sunrise, and #416's
         # correction derives today's from tomorrow's — they differ by
         # exactly that minute), but the sequence is unambiguous.
+        self._night_ended_on: date | None
         self._night_ended_on = None
 
     def _get_night_start_offset_min(self) -> int:
@@ -76,7 +77,7 @@ class TimeManager:
             offset = DEFAULT_NIGHT_START_OFFSET_MIN
         return max(0, min(400, offset))
 
-    def _sunset_datetime(self):
+    def _sunset_datetime(self) -> datetime | None:
         """The next sunset as a local datetime, or None when the sun
         integration does not answer. After today's sunset this is
         tomorrow's; the callers only read its clock time, which is the
@@ -211,7 +212,7 @@ class TimeManager:
         self._last_night_window_path = "outside_night_window"
         return False
 
-    def get_night_window(self) -> tuple:
+    def get_night_window(self) -> tuple[Any, ...]:
         """Get the computed night window (start, end) as HH:MM strings.
 
         Returns:
@@ -260,7 +261,7 @@ class TimeManager:
             Night end time in HH:MM format (e.g., "06:30" or "07:00").
         """
         _, night_end = self.get_night_window()
-        return night_end
+        return cast(str, night_end)
 
     def get_sunrise_time(self) -> str:
         """Get sunrise time from Home Assistant sun integration.
@@ -388,7 +389,7 @@ class TimeManager:
         rising = self._astral_sunrise(day)
         return rising if rising is not None else dt_util.start_of_local_day(day)
 
-    def _astral_sunrise(self, day: date):
+    def _astral_sunrise(self, day: date) -> datetime | None:
         """(#1432) The sunrise on ``day`` from the home's location, local
         time — the same sum the sun integration makes. None when that date
         has no sunrise or there is no location to read.
@@ -410,7 +411,7 @@ class TimeManager:
             return None
         return None
 
-    def _astral_next_rising(self):
+    def _astral_next_rising(self) -> datetime | None:
         """(#1432) The next sunrise from the home's location, UTC — what
         ``sun.sun`` publishes as ``next_rising``. None without a location."""
         try:
@@ -512,7 +513,7 @@ class TimeManager:
             self._last_meter_day_path = "after_offset"
             return now.date()
 
-    def get_diagnostics(self) -> dict:
+    def get_diagnostics(self) -> dict[str, Any]:
         """Return the audit telemetry surface (#424).
 
         Used by the coordinator to expose ``*_path`` strings on the

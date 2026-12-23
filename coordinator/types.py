@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Dict, Any, List, Optional
+from typing import TYPE_CHECKING, Dict, Any, List, Optional, cast
 from enum import Enum
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
@@ -89,7 +89,7 @@ class FleetEvPower(float):
         return f"FleetEvPower({float(self):.1f})"
 
 
-def balance_terms(power) -> tuple:
+def balance_terms(power: PowerReadings) -> tuple[Any, ...]:
     """(arch audit) THE two sides of the house energy balance:
     ``(solar + import + discharge, ev + export + charge)``. The derive step,
     the #690 sign heal and the health check all read them here, so the
@@ -172,7 +172,7 @@ class PowerReadings:
     # so these say which of SEM's chargers are already out of ``home``
     # (``health_check.chargers_outside_home``). Both empty: no EV sensor
     # was read, and every charger's draw is still inside ``home``.
-    ev_power_entities: "frozenset" = frozenset()
+    ev_power_entities: 'frozenset[str]' = frozenset()
     ev_power_fleet_entity: Optional[str] = None
 
     # Per-charger EV plug / charging state (#584). The boolean mirror of
@@ -276,7 +276,7 @@ class PowerReadings:
     #: them are sensors that answered perfectly well with a number SEM
     #: chose to disbelieve, so the user went looking for a broken entity
     #: that was fine. The reader knows the names; now they travel.
-    dark_inputs: tuple = ()
+    dark_inputs: tuple[Any, ...] = ()
     solar_power_unavailable: bool = False
     # (#1335) was there a solar reading at all? An install with no solar
     # sensor reads 0.0 with nothing dark, which is not night.
@@ -378,7 +378,7 @@ class PowerReadings:
         """The balance before the clamp: home is ``max(0, residual)``; a
         negative residual means the inputs do not add up."""
         energy_in, energy_out = balance_terms(self)
-        return energy_in - energy_out
+        return cast(float, energy_in - energy_out)
 
     # ─── arch/multi-inverter-battery-primary @property views ───
     #
@@ -423,8 +423,8 @@ class PowerReadings:
         if total_capacity <= 0:
             # No capacity → simple arithmetic mean (better than 0)
             socs = [b.soc_pct for b in resolved]
-            return sum(socs) / len(socs)
-        weighted_sum = sum(b.soc_pct * b.capacity_kwh for b in resolved)
+            return sum(cast("list[float]", socs)) / len(socs)
+        weighted_sum = sum(b.soc_pct * b.capacity_kwh for b in resolved)  # type: ignore[misc,operator]  # resolved holds only batteries with a level
         return weighted_sum / total_capacity
 
 
@@ -787,7 +787,7 @@ class LoadManagementData:
     # so ``sensor.sem_load_management_status`` read a key nothing wrote and
     # its device table was permanently empty. Excluded from the recorder by
     # the sensor (see #581) — it's a live-only structure.
-    devices: Dict[str, dict] = field(default_factory=dict)
+    devices: Dict[str, dict[str, Any]] = field(default_factory=dict)
     # (#896) The load manager's own telemetry. ``get_load_management_data()``
     # has reported these since #433 (the four ``*_path`` keys) and #896 (the
     # shed verdict), and the hand-picked copy in ``_build_load_management_
@@ -852,7 +852,7 @@ class ForecastSensorData:
     forecast_source: str = "none"
     forecast_available: bool = False
     # (#819) Which forecast integrations are installed on this system.
-    forecast_sources_available: list = field(default_factory=list)
+    forecast_sources_available: list[Any] = field(default_factory=list)
     charging_recommendation: str = "no_forecast"
     best_surplus_window: str = ""
     forecast_surplus_kwh: float = 0.0
@@ -1098,11 +1098,11 @@ class SessionData:
     #: (#1024) where the total came from: charger_meter | lifetime_delta |
     #: sem_estimate — and the meter state behind it (session_energy.step).
     energy_source: str = "sem_estimate"
-    meter: dict = field(default_factory=dict)
+    meter: dict[str, Any] = field(default_factory=dict)
 
 
 
-    def published(self) -> dict:
+    def published(self) -> dict[str, Any]:
         """(#829) What the entities PUBLISH — on-change precision. Durations in
         tenths of a minute and averages as raw floats changed every 10 s
         cycle (~6,200 rows/day each on PROD); whole minutes, 10 W steps and
@@ -1147,7 +1147,7 @@ SHOWN_FIELDS = {
 }
 
 
-def shown_w(power, name: str):
+def shown_w(power: PowerReadings, name: str) -> float:
     """(#1186) A power field as SEM shows and books it: the reading plus
     what its held units add (``PowerReadings.held_w``). The halves are cut
     from the shown net, as ``calculate_derived`` cuts them from the read
@@ -1166,7 +1166,7 @@ def shown_w(power, name: str):
     return max(0.0, -net)
 
 
-def _w(value):
+def _w(value: float | FleetEvPower | None) -> int | None:
     """(#829) Whole watts at the publish seam — a watt is a watt.
 
     ``to_dict`` is the PRESENTATION boundary: control decisions read the
@@ -1243,7 +1243,7 @@ class SEMData:
     # EV intelligence
     ev_intelligence: EVIntelligenceData = field(default_factory=EVIntelligenceData)
     # Per-charger intelligence (#193)
-    per_charger_intelligence: Dict[str, dict] = field(default_factory=dict)
+    per_charger_intelligence: Dict[str, dict[str, Any]] = field(default_factory=dict)
     # Per-charger daily energy (#193)
     per_charger_daily_energy: Dict[str, float] = field(default_factory=dict)
 
@@ -1271,7 +1271,7 @@ class SEMData:
         _batt_dark = getattr(self.power, "battery_power_all_unavailable", False)
         # (#1186) A dark unit of a total is shown at its last live read for
         # the grace (``shown_w``), as its own entity shows it.
-        def _shown(name):
+        def _shown(name: str) -> int | None:
             return _w(shown_w(self.power, name))
 
         data = {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.number import (
     NumberEntity,
@@ -352,7 +353,7 @@ NUMBER_TYPES = [
 ]
 
 
-def _first_set(*values):
+def _first_set(*values: Any) -> Any:
     """(#1455) The first value that is not None: a key saved as null is unset,
     as SEM's readers take it (``car_setting``), not a value."""
     return next((v for v in values if v is not None), None)
@@ -367,6 +368,7 @@ async def async_setup_entry(
     # (#923) Only the numbers of modules this install has — UNKNOWN keeps.
     static_descriptions = kept_descriptions(
         "number", NUMBER_TYPES, presence_of(coordinator))
+    entities: list[SEMNumberEntity | SEMPerChargerNumber | SEMPerBatteryNumber]
     entities = [
         SEMNumberEntity(coordinator, description, entry)
         for description in static_descriptions
@@ -546,7 +548,7 @@ async def async_setup_entry(
     reserve_cfg = full_config.get("battery_reserve_socs") or []
     per_battery_descriptions = []
 
-    def _reserve_desc(key):
+    def _reserve_desc(key: str) -> NumberEntityDescription:
         return NumberEntityDescription(
             key=key,
             native_min_value=0,
@@ -615,7 +617,7 @@ async def async_setup_entry(
                        for d in all_descriptions))
 
 
-def _fix_entity_ids(hass, entry, descriptions, platform):
+def _fix_entity_ids(hass: HomeAssistant, entry: SEMConfigEntry, descriptions: list[Any], platform: str) -> None:
     """Fix entity_ids from pre-translation installs."""
     try:
         registry = er.async_get(hass)
@@ -653,7 +655,7 @@ class SEMNumberEntity(SEMEntity, NumberEntity):
     # Solar-ceiling (Max) entities are enabled: they are the Max handle of the
     # dual-handle range slider on the EV card (#245), and default to full
     # (100% / 100 kWh) = "charge freely from sun" until the user caps surplus.
-    DISABLED_BY_DEFAULT: set = set()
+    DISABLED_BY_DEFAULT: set[str] = set()
 
     def __init__(
         self,
@@ -774,7 +776,7 @@ class SEMNumberEntity(SEMEntity, NumberEntity):
         return defaults.get(key, 0)
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         """(#1354) The battery size is ONE stored setting
         (``battery_capacity_kwh``); this entity and the options flow both
         write it. Unset, the entity showed its own default (15) while SEM
@@ -901,7 +903,7 @@ class SEMPerChargerNumber(SEMEntity, NumberEntity):
         if used is None:
             return False
         try:
-            return float(used) != float(self._factory_default)
+            return float(used) != float(self._factory_default)  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return False
 
@@ -944,7 +946,7 @@ class SEMPerBatteryNumber(SEMEntity, NumberEntity):
         coordinator: SEMCoordinator,
         description: NumberEntityDescription,
         entry: ConfigEntry,
-        idx: int,
+        idx: int | None,
         count: int,
         initial_value: float | None,
         *,

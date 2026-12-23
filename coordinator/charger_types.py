@@ -508,7 +508,7 @@ class BatteryView:
     then holds the pack at house + this. ``None`` = no such car."""
     battery_spendable_kwh: float = 0.0
     forecast_spending_enabled: bool = False
-    dynamic_floor_pct: float = None
+    dynamic_floor_pct: "Optional[float]" = None
     ev_help_allowed: bool = True
     #: (#1469) A connected car is driven by the "no cheaper hour" step: the
     #: pack stays at the house plus what helped cars were offered
@@ -557,7 +557,7 @@ class BatteryView:
     #: all, so a pack's discharge counts only up to their sum: two packs on
     #: one inverter level out after a load ends, one giving what the other
     #: takes. Empty — a view built without it — means this pack only.
-    packs_w: tuple = ()
+    packs_w: tuple[Any, ...] = ()
     sink_verdicts: "Any" = None
     #: (#892) the morning window is genuinely OPEN this cycle: the switch is on
     #: AND the verdict is open. decide_battery reads THIS, never the raw verdict —
@@ -600,7 +600,7 @@ class BatteryView:
     sem_stop_misses: int = 0
     #: (#1179) this cycle's ``(grid import W, sun W)`` when both are a
     #: measurement (:func:`decide_battery.sale_stall_site`), else ``None``.
-    grid_and_sun: Optional[tuple] = None
+    grid_and_sun: Optional[tuple[Any, ...]] = None
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -889,7 +889,7 @@ class FleetContext:
 
     inputs_degraded: bool = False
     #: (#992) the names behind that flag — see PowerReadings.dark_inputs.
-    dark_inputs: tuple = ()
+    dark_inputs: tuple[Any, ...] = ()
     """#818 — one or more of the shared inputs above was UNAVAILABLE this
     cycle, so its number is ``_read_sensor``'s 0.0 fallback rather than a
     measurement. On PROD the Huawei modbus blips 8-15 % of the time, which
@@ -1238,7 +1238,7 @@ class ChargerView:
     """Resolved per-charger charge mode (one of EV_CHARGE_MODES).
     Pre-resolved so decide() doesn't re-call ``effective_charge_mode_for``."""
 
-    config: Mapping[str, object]
+    config: Mapping[str, Any]
     """The per-charger config dict (``ev_chargers[i]`` entry)."""
 
     fleet: FleetContext
@@ -1378,8 +1378,8 @@ class FleetView:
         )
 
 
-def rewrite(decision, *, reason_code: str,
-            reason_params: Optional[Mapping[str, Any]] = None, **changes):
+def rewrite(decision: Any, *, reason_code: str,
+            reason_params: Optional[Mapping[str, Any]] = None, **changes: Any) -> Any:
     """(#1174) The one way to change what a decision does — its intent, its
     current or power, its mode — after it was made. The caller names WHY in
     the same breath (``reason_code``), so a rewritten decision never keeps
@@ -1407,7 +1407,7 @@ def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
 ASSIST_MIN_SURPLUS_DEFAULT_W = 1200.0
 
 
-def assist_min_surplus_w(config, *, role: str) -> float:
+def assist_min_surplus_w(config: dict[str, Any] | Mapping[str, Any], *, role: str) -> float:
     """(arch audit) THE read of ``battery_assist_min_surplus``. Four places
     read it by hand; a saved null crashed ``float()``.
 

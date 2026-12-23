@@ -42,7 +42,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from datetime import date as _date
-from typing import Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Iterable, List, Mapping, Optional, Sequence, Tuple, Any
 
 from .pv_health import FULL_YIELD_RATIO
 
@@ -102,7 +102,7 @@ class DayTags:
             out.append("gap")
         return out
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "date": self.date, "tags": self.tags, "sky": self.sky,
             "snow": self.snow, "car": self.car,
@@ -288,7 +288,7 @@ def tag_day(*, date: str,
 _OLD_RESTART_GAP = ["a restart"]
 
 
-def without_restart_gap(record: Mapping) -> dict:
+def without_restart_gap(record: Mapping[str, Any]) -> dict[str, Any]:
     """A stored record with the old restart-only gap lifted (#1278). A
     restart loses no hourly statistics; a day whose data a counter jump
     damaged is left out by the replay itself. Other gap reasons stay."""

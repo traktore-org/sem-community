@@ -183,7 +183,7 @@ def fleet_state(coord: Any, state: str) -> str:
     return ghb.fleet_state(coord, state)
 
 
-def to_store(coord: Any) -> dict:
+def to_store(coord: Any) -> dict[str, Any]:
     from . import guard_hand_back as ghb
     return ghb.to_store(coord)
 
@@ -197,7 +197,7 @@ def from_store(coord: Any, blob: Any) -> None:
 # S8 — every timed claim on a charger, in one place
 # ---------------------------------------------------------------------------
 
-def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
+def timed_claims(coord: Any, cid: str, now: Any) -> List[dict[str, Any]]:
     """Every claim on this charger that holds for a time: the user's pause,
     the plan override (Start now / Skip tonight / Now), a battery boost, and
     SEM's own hand-back after a guard stop. ``now`` is a tz-aware datetime.
@@ -206,7 +206,7 @@ def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
     in the stores they already live in (decision: moving four persisted
     records into one store risks a user's pause or override on upgrade, and
     buys no behaviour — the owner needs one VIEW, not one file)."""
-    out: List[dict] = []
+    out: List[dict[str, Any]] = []
     try:
         from . import charge_pause
         cfg = {}
@@ -244,7 +244,7 @@ def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
     return out
 
 
-def diagnostics(coord: Any) -> dict:
+def diagnostics(coord: Any) -> dict[str, Any]:
     """The owner's view for the diagnostics download: per charger, the last
     chain trail and every timed claim."""
     from homeassistant.util import dt as dt_util

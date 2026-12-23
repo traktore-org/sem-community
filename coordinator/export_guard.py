@@ -80,7 +80,7 @@ class ExportGuard:
         self._applied: bool = False
         #: (#1479) The guard's state before this cycle's ``update``, kept
         #: while that update emitted a write, for ``command_withheld``.
-        self._before_write: Optional[tuple] = None
+        self._before_write: Optional[tuple[Any, ...]] = None
         #: (#1495) The intent this cycle's ``update`` emitted, so a refusal
         #: knows whether the cut or its release was refused, and the clock
         #: of that update.
@@ -102,7 +102,7 @@ class ExportGuard:
         lands, not dropped."""
         return self._emitted == RELEASE_EXPORT
 
-    def _snapshot(self) -> tuple:
+    def _snapshot(self) -> tuple[Any, ...]:
         return (self.state, self._applied, self._closed_since,
                 self._open_since, self._refusals, self.repair_wanted,
                 self._release_retry_at, self._release_refusals,

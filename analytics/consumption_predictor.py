@@ -47,12 +47,12 @@ class HourlyProfile:
     (day_of_week, hour) combination.
     """
 
-    def __init__(self, alpha: float = EWMA_ALPHA):
+    def __init__(self, alpha: float = EWMA_ALPHA) -> None:
         self._alpha = alpha
         # {(dow, hour): ewma_value}
-        self._bins: Dict[tuple, float] = {}
+        self._bins: Dict[tuple[Any, ...], float] = {}
         # {(dow, hour): sample_count}
-        self._counts: Dict[tuple, int] = {}
+        self._counts: Dict[tuple[Any, ...], int] = {}
 
     def update(self, dow: int, hour: int, value: float) -> None:
         """Update the profile with a new observation."""
@@ -123,7 +123,7 @@ class ConsumptionPredictor:
     Learns from hourly observations and provides 24h forecasts.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._consumption_profile = HourlyProfile()
         self._solar_profile = HourlyProfile()
         self._ev_profile = HourlyProfile()  # Daily EV consumption per weekday
@@ -308,8 +308,10 @@ class ConsumptionPredictor:
         # Find contiguous window of positive surplus
         best_start = -1
         best_end = -1
+        best_total: float
         best_total = 0
         current_start = -1
+        current_total: float
         current_total = 0
 
         for i, s in enumerate(surplus):

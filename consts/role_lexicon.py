@@ -445,7 +445,7 @@ VEHICLE_ROLE_RULES: Final[Dict[str, Dict[str, Any]]] = {
 #: a lone ``battery_level`` is a laptop, a pet feeder or a door sensor — the
 #: first pass of this crawler put all three in the roster. An energy anchor is
 #: a key no non-energy device declares.
-ENERGY_ANCHORS: Final[tuple] = (
+ENERGY_ANCHORS: Final[tuple[Any, ...]] = (
     "solar", "pv_", "_pv", "photovolt", "inverter", "grid_", "_grid",
     "battery_power", "battery_charge", "battery_discharge", "charge_power",
     "discharge_power", "state_of_charge", "_soc", "soc_", "import_energy",
@@ -456,7 +456,7 @@ ENERGY_ANCHORS: Final[tuple] = (
 #: A CAR, identified only by vocabulary no house has. Weak markers (``door``,
 #: ``gear``, ``trip``, ``window``) put a Bosch smart-home controller and a pet
 #: feeder in the vehicle bucket, so they are deliberately absent.
-VEHICLE_MARKERS: Final[tuple] = (
+VEHICLE_MARKERS: Final[tuple[Any, ...]] = (
     "odometer", "mileage", "vin_", "ignition", "parking_brake", "combustion",
     "adblue", "engine_", "tyre_pressure", "tire_pressure", "fuel_level",
 )
@@ -466,7 +466,7 @@ VEHICLE_MARKERS: Final[tuple] = (
 #: The distinction matters because both declare ``state_of_charge`` and
 #: ``battery_power``, and on a charger those belong to the vehicle — feeding
 #: them into SEM's house reads would corrupt the energy balance every cycle.
-CHARGER_MARKERS: Final[tuple] = (
+CHARGER_MARKERS: Final[tuple[Any, ...]] = (
     "evse", "charge_point", "chargepoint", "charging_cable", "cable_",
     "connector_", "charging_session", "session_energy", "rfid", "authoriz",
     "charger_max_current", "available_current", "charge_current_limit",
@@ -475,12 +475,12 @@ CHARGER_MARKERS: Final[tuple] = (
 #: …and what says the same box ALSO runs the house, so it is not merely a
 #: charger. Anker Solix declares ``max_evcharge_current`` next to a real PV
 #: input and a real pack: it is a generator with a socket, not a wallbox.
-GENERATOR_MARKERS: Final[tuple] = (
+GENERATOR_MARKERS: Final[tuple[Any, ...]] = (
     "pv_power", "solar_power", "input_power", "inverter", "photovolt",
     "storage_", "grid_active_power", "meter_active_power",
 )
 
-APPLIANCE_MARKERS: Final[tuple] = (
+APPLIANCE_MARKERS: Final[tuple[Any, ...]] = (
     "feeder", "litter", "vacuum", "mower", "washer", "dryer", "dishwasher",
     "oven", "kettle", "humidifier", "purifier", "camera", "cadence",
     "pedal", "ebike", "printer", "cpu_", "ram_", "disk_", "toothbrush",
@@ -532,11 +532,11 @@ def says(words: str, marker: str) -> bool:
     return marker in words
 
 
-def says_any(words: str, markers) -> bool:
+def says_any(words: str, markers: tuple[Any, ...]) -> bool:
     return any(says(words, m) for m in markers)
 
 
-def count_said(words: str, markers) -> int:
+def count_said(words: str, markers: Any) -> int:
     return sum(1 for m in markers if says(words, m))
 
 #: A battery role needs a BATTERY in the vocabulary. Midea's air conditioners
@@ -544,7 +544,7 @@ def count_said(words: str, markers) -> int:
 #: `operation_mode`. Read as a battery strategy those are nonsense, and no
 #: key-level pattern can tell them apart — `work_mode` is `work_mode`. The
 #: context is what differs: neither integration mentions a battery anywhere.
-BATTERY_CONTEXT: Final[tuple] = (
+BATTERY_CONTEXT: Final[tuple[Any, ...]] = (
     "battery", "state_of_charge", "_soc", "soc_", "storage_", "ess_",
     "_ess", "accu", "pack_",
 )
@@ -555,7 +555,7 @@ BATTERY_CONTEXT: Final[tuple] = (
 #: `ev_odometer` for the car plugged into it, one key out of 465, and that
 #: single word reclassified the whole system controller as "a vehicle" —
 #: throwing away 464 keys of inverter and battery vocabulary.
-HOUSE_MARKERS: Final[tuple] = (
+HOUSE_MARKERS: Final[tuple[Any, ...]] = (
     # NOT "ac_input"/"ac_output": to an air conditioner, AC is the appliance
     # (Midea's cloud integration claimed the house on it).
     "grid_", "pv_", "photovolt", "inverter", "mppt", "_grid_", "solar_yield",
@@ -566,7 +566,7 @@ HOUSE_MARKERS: Final[tuple] = (
 #: narrower than ENERGY_ANCHORS and written as prefixes: the loose `_grid`
 #: matched a Formula 1 integration's starting grid, and `_soc` matched a
 #: lighting cloud. Bug class 67 from the other side.
-STRONG_ENERGY_ANCHORS: Final[tuple] = (
+STRONG_ENERGY_ANCHORS: Final[tuple[Any, ...]] = (
     "solar", "photovolt", "pv_power", "inverter", "grid_", "evse",
     "wallbox", "charging_power", "state_of_charge", "battery_power",
     "battery_charge_", "battery_discharge", "session_energy",
@@ -614,7 +614,7 @@ SEM_CONFIG_KEY_FOR_ROLE: Final[Dict[str, str]] = {
 #: the split grid pair and not the other is describing something else — a
 #: single-direction meter reading, a load. SEM's own split reader audits the
 #: pair for exclusivity (#661); the roster refuses to propose half of it.
-PAIRED_ROLES: Final[tuple] = (("grid_import_power", "grid_export_power"),)
+PAIRED_ROLES: Final[tuple[Any, ...]] = (("grid_import_power", "grid_export_power"),)
 
 #: (#956) Roles a brand may offer as a SERVICE instead of an entity. Keyed
 #: like ROLE_RULES; matched against ``<domain>.<service>`` keys the crawler
@@ -642,7 +642,7 @@ SERVICE_CONFIG_KEY_FOR_ROLE: Final[Dict[str, str]] = {
 #: Offering a one-click accept for these would write a charger's entity into
 #: an install-wide key, so they are reported with a pointer to the EV
 #: chargers section instead of a button.
-PER_CHARGER_ROLES: Final[frozenset] = frozenset({
+PER_CHARGER_ROLES: Final[frozenset[str]] = frozenset({
     "ev_current_control", "ev_charge_mode",
 })
 
@@ -661,12 +661,12 @@ PROGRAM_GROUP_KEY: Final[str] = (
 #: Roles SEM names and WATCHES but must never write (#845). A proposal here
 #: carries no button, and says so — the name is the value: the Config card
 #: can tell a Victron owner "this is your ESS mode; SEM reads it, you set it".
-OBSERVE_ONLY_ROLES: Final[frozenset] = frozenset({"battery_strategy"})
+OBSERVE_ONLY_ROLES: Final[frozenset[str]] = frozenset({"battery_strategy"})
 
 #: (#1166) Roles bound with the same one-click accept as a control, whose
 #: entity SEM only READS. Not observe-only: the user picks it, so it has a
 #: config key. Nothing in SEM may write it; a test walks every service call.
-READ_ONLY_CONTROL_ROLES: Final[frozenset] = frozenset({
+READ_ONLY_CONTROL_ROLES: Final[frozenset[str]] = frozenset({
     "battery_charge_end_soc", "battery_discharge_end_soc"})
 
 #: What the entity behind a role has to MEASURE for SEM to write or read it
@@ -675,7 +675,7 @@ READ_ONLY_CONTROL_ROLES: Final[frozenset] = frozenset({
 #: be offered anyway — discovery's explicit-unit gate never ran, because the
 #: button writes the option directly. ``None`` = no unit expectation
 #: (switches, selects).
-UNIT_CLASSES: Final[Dict[str, frozenset]] = {
+UNIT_CLASSES: Final[Dict[str, frozenset[str]]] = {
     "power": frozenset({"W", "kW"}),
     # (#1158) a limit in percent of the pack's rating: SEM converts its
     # watts with the maximum discharge power the user has set
@@ -706,7 +706,7 @@ ROLE_EXPECTED_UNIT: Final[Dict[str, str]] = {
 #: select, and their Sessy defaults. A proposal for that role is offered only
 #: when every configured value is an option the select actually has — SEM
 #: writes nothing it has not seen listed. (#751 was this mismatch, silent.)
-STRATEGY_VALUE_KEYS: Final[tuple] = (
+STRATEGY_VALUE_KEYS: Final[tuple[Any, ...]] = (
     ("battery_strategy_active_value", "api"),
     ("battery_strategy_idle_value", "eco"),
     ("battery_strategy_self_consume_value", "nom"),
@@ -716,7 +716,7 @@ STRATEGY_VALUE_KEYS: Final[tuple] = (
 #: Roles SEM already resolves by itself every time it looks
 #: (``config_flow._spec_from_registry`` reads these by translation key).
 #: Nothing to confirm — showing them as proposals would invent a chore.
-AUTO_RESOLVED_ROLES: Final[frozenset] = frozenset({
+AUTO_RESOLVED_ROLES: Final[frozenset[str]] = frozenset({
     "battery_capacity_spec", "system_size_spec",
 })
 
@@ -725,7 +725,7 @@ AUTO_RESOLVED_ROLES: Final[frozenset] = frozenset({
 #: integration names entities from the user's own YAML (#869 Anker), and
 #: everything on ``mqtt`` is one transport carrying many brands (#887 OnStar).
 #: The shape prober is their path; the roster must never carry them.
-OPAQUE_PLATFORMS: Final[frozenset] = frozenset({
+OPAQUE_PLATFORMS: Final[frozenset[str]] = frozenset({
     "modbus", "mqtt", "esphome", "template", "sql", "rest", "command_line",
     "knx", "tasmota", "shell_command", "input_number", "input_select",
     # (#915) A TRANSPORT, like the rest of this list: what a HomeKit device
@@ -810,12 +810,12 @@ VEHICLE_CONTROL_RULES: Final[Dict[str, Dict[str, Any]]] = {
 #: way to stop AND a way to charge; a phase select must offer 1 and 3.
 # The stop words live with the status vocabulary (status_enum.SELECT_STOP_WORDS,
 # #1038: one copy); the reader imports them from there.
-SELECT_CHARGE_OPTIONS: Final[tuple] = ("fast", "eco", "eco+", "pv", "solar",
+SELECT_CHARGE_OPTIONS: Final[tuple[Any, ...]] = ("fast", "eco", "eco+", "pv", "solar",
                                        "now", "boost", "max charge",
                                        "minpv", "smart charge")
 # NOT "normal": a myenergi Eddi (a water-heater diverter) offers
 # Stopped / Normal, and read as a charge mode it became a car charger.
-SELECT_PHASE_OPTIONS: Final[tuple] = ("1", "3")
+SELECT_PHASE_OPTIONS: Final[tuple[Any, ...]] = ("1", "3")
 
 #: R6 — a SERVICE read by its FIELDS. A service taking ``current_p1`` /
 #: ``current_p2`` / ``current_p3`` limits each phase on its own and can run
@@ -824,23 +824,23 @@ SELECT_PHASE_OPTIONS: Final[tuple] = ("1", "3")
 #: ``available_current`` (or a per-phase twin, ``SITE_CURRENT_KEY``) sets the
 #: current an installation may use (Zaptec's ``limit_current``). The rule set
 #: never names a service.
-SERVICE_PHASE_FIELDS: Final[tuple] = ("current_p1", "current_p2", "current_p3")
+SERVICE_PHASE_FIELDS: Final[tuple[Any, ...]] = ("current_p1", "current_p2", "current_p3")
 #: (#1015) A per-phase service SEM may WRITE in the control loop is the one
 #: whose limit is temporary. One that sets a stored maximum or the limit a
 #: box falls back to offline is a setting that outlives the session — the
 #: #976 lesson (a kept 0 A is a lockout, not a pause). Read off the name.
-SERVICE_PHASE_NOT: Final[tuple] = (r"(?:^|_)max(?:_|$)", r"offline", r"fallback",
+SERVICE_PHASE_NOT: Final[tuple[Any, ...]] = (r"(?:^|_)max(?:_|$)", r"offline", r"fallback",
                                    r"failsafe")
 #: (#1015) The read-back of that service: a sensor of the same device that
 #: reports the limit it took, one value per phase in its ATTRIBUTES (keys
 #: ending p1 / p2 / p3). 0 on a phase means that phase is off.
-PHASE_READBACK_RULE: Final[dict] = {
+PHASE_READBACK_RULE: Final[dict[str, Any]] = {
     "platform": "sensor",
     "any": (r"(?:^|_)dynamic_circuit_limit$", r"(?:^|_)circuit_dynamic_limit$",
             r"(?:^|_)phase_currents?_limit$"),
     "not": (r"max", r"offline"),
 }
-PHASE_READBACK_ATTR_ENDINGS: Final[tuple] = ("p1", "p2", "p3")
+PHASE_READBACK_ATTR_ENDINGS: Final[tuple[Any, ...]] = ("p1", "p2", "p3")
 
 #: (#1407) The charger's own measured current on one phase: one sensor per
 #: phase, the phase number in its key — Zaptec ``current_phase1``, Peblar
@@ -855,7 +855,7 @@ PHASE_CURRENT_LEG: Final[str] = (
 #: ``dynamic_circuit_limit`` — or the current of another circuit the box
 #: meters (the house, the grid, the solar array). Unique ids are often
 #: ``{serial}-{key}``, so a dash or a dot ends a word too.
-PHASE_CURRENT_LEG_NOT: Final[tuple] = (
+PHASE_CURRENT_LEG_NOT: Final[tuple[Any, ...]] = (
     r"(?:^|[-_.:])(?:available|max|maximum|min|minimum|limits?|offered|offer|"
     r"set|setpoint|target|requested|request|allocated|assigned|pilot|margin|"
     r"rated|nominal|capacity|allowed|dynamic|circuit|fallback|offline|"
@@ -865,11 +865,11 @@ PHASE_CURRENT_LEG_NOT: Final[tuple] = (
 
 
 #: Every rule set the crawler may apply, by kind.
-ALL_RULE_SETS: Final[tuple] = ("ROLE_RULES", "READ_ROLE_RULES",
+ALL_RULE_SETS: Final[tuple[Any, ...]] = ("ROLE_RULES", "READ_ROLE_RULES",
                                "VEHICLE_ROLE_RULES")
 
 
-def rule_any(rule: Dict[str, Any], domain: str = "") -> tuple:
+def rule_any(rule: Dict[str, Any], domain: str = "") -> tuple[Any, ...]:
     """(#1222) A rule's ``any`` regexes, plus the ones that count for
     ``domain`` only (``brand_any``). Every reader of a rule asks here."""
     return (tuple(rule["any"])
@@ -897,7 +897,7 @@ def role_for(platform: str, key: str, domain: str = "") -> str | None:
 #: device's own identifier in that integration (the registry identifier
 #: ``(domain, <name>)``), never with a guess; without one the service stays
 #: a proposal to wire by hand.
-DEVICE_NAME_FIELDS: Final[tuple] = ("charger_name", "charger", "device_name")
+DEVICE_NAME_FIELDS: Final[tuple[Any, ...]] = ("charger_name", "charger", "device_name")
 
 
 # ── (#1362) roles read from a select's OPTIONS ─────────────────────────────
@@ -906,7 +906,7 @@ DEVICE_NAME_FIELDS: Final[tuple] = ("charger_name", "charger", "device_name")
 # a battery / solar / grid power reading. Matching is on whole word tokens.
 
 #: role -> (select setting, option setting) it fills
-OPTION_ROLE_KEYS: Final[Dict[str, tuple]] = {
+OPTION_ROLE_KEYS: Final[Dict[str, tuple[Any, ...]]] = {
     "battery_charge_select": ("battery_charge_select_entity",
                               "battery_charge_select_option"),
     "battery_hold_select": ("battery_hold_select_entity",
@@ -925,7 +925,7 @@ _SELECT_VETO: Final = frozenset({"ev", "wallbox", "loadpoint", "vehicle",
                                  "heat", "pump", "boiler", "thermostat"})
 
 
-def option_tokens(text: str) -> list:
+def option_tokens(text: str) -> list[Any]:
     """Lower-case word tokens of an option or a name."""
     return _re.findall(r"[a-z0-9]+", str(text).lower())
 
@@ -937,11 +937,11 @@ _FILLER: Final = frozenset({"and", "plus", "with", "or", "then", "only",
 _WORDS: Final = _SOLAR_WORDS | _GRID_WORDS | _BATTERY_WORDS | _FILLER
 
 
-def _modeish(tokens: list) -> bool:
+def _modeish(tokens: list[Any]) -> bool:
     return bool(tokens) and len(tokens) <= 5 and set(tokens) <= _WORDS
 
 
-def _charge_options(options) -> tuple:
+def _charge_options(options: list[str]) -> tuple[Any, ...]:
     """``(grid option, has a solar-only option)`` of a charge-source select."""
     grid, solar_only = None, False
     for opt in options:
@@ -954,7 +954,7 @@ def _charge_options(options) -> tuple:
     return grid, solar_only
 
 
-def _grid_first(tokens: list) -> bool:
+def _grid_first(tokens: list[Any]) -> bool:
     if tokens == ["usb"]:
         return True
     if not _modeish(tokens):
@@ -964,7 +964,7 @@ def _grid_first(tokens: list) -> bool:
     return first in _GRID_WORDS
 
 
-def _battery_mode(tokens: list) -> bool:
+def _battery_mode(tokens: list[Any]) -> bool:
     if tokens == ["sbu"]:
         return True
     hit = [i for i, w in enumerate(tokens) if w in _BATTERY_WORDS]
@@ -973,7 +973,7 @@ def _battery_mode(tokens: list) -> bool:
             and not (gi and gi[0] < hit[0]))
 
 
-def _hold_option(options) -> str | None:
+def _hold_option(options: list[str]) -> str | None:
     """The grid-first option of a select that also has a battery mode."""
     if not any(_battery_mode(option_tokens(o)) for o in options):
         return None
@@ -981,7 +981,7 @@ def _hold_option(options) -> str | None:
                  and not _battery_mode(option_tokens(o))), None)
 
 
-def hold_charge_source(options, state: str, charge_option: str) -> tuple:
+def hold_charge_source(options: Any, state: str, charge_option: str) -> tuple[Any, ...]:
     """(#1362) What a charge-source select should show while SEM holds the
     battery through a mode select. The hold mode runs the house from the
     grid, and many inverters then also charge the battery from the grid when
@@ -1010,7 +1010,7 @@ def hold_charge_source(options, state: str, charge_option: str) -> tuple:
     return ("none", None)
 
 
-def option_roles(options, name: str = "") -> Dict[str, str]:
+def option_roles(options: list[Any], name: str = "") -> Dict[str, str]:
     """(#1362) The option roles a select plays, ``{role: option SEM would
     write}``. Empty for a select that is not one of them. A select that fits
     both is split by its name (``charg``), else it is ambiguous: empty."""

@@ -25,7 +25,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Any, cast
+from collections.abc import Coroutine
 
 from .charger_types import ExportIntent, ExportNotNow
 from .decision_log import (
@@ -35,6 +36,7 @@ from ..utils.log_gate import log_on_change
 if TYPE_CHECKING:  # pragma: no cover
     from .battery_adapters.base import BatteryControlAdapter
     from .charger_types import ExportDecision
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,7 +56,7 @@ EXPORT_INLINE_WAIT_S = 5.0
 EXPORT_WRITE_MAX_S = 300.0
 
 
-def export_write_running(coord) -> bool:
+def export_write_running(coord: Any) -> bool:
     """(#1496) Is an export write of an earlier cycle still waiting for its
     answer? Then the guard does not move: its answer is handled when it
     comes, against the command that was sent."""
@@ -67,8 +69,8 @@ def export_write_running(coord) -> bool:
     return False
 
 
-def _said_late(started: float, late: dict):
-    def _done(task) -> None:
+def _said_late(started: float, late: dict[str, Any]) -> Any:
+    def _done(task: Any) -> None:
         if task.cancelled():
             _LOGGER.warning("export guard: the export write was cancelled "
                             "before its answer came")
@@ -85,7 +87,7 @@ def _said_late(started: float, late: dict):
     return _done
 
 
-async def run_export_write(coord, coro) -> None:
+async def run_export_write(coord: Any, coro: Coroutine[Any, Any, None]) -> None:
     """(#1496) Run ``coro`` (the write and its answer handling) for at most
     ``EXPORT_INLINE_WAIT_S`` inside the cycle; a write still out then goes
     on as its own task. Not cancelled: a wait cut short cancels a slow
@@ -113,7 +115,7 @@ async def run_export_write(coord, coro) -> None:
                  EXPORT_INLINE_WAIT_S)
 
 
-async def settle_export_write(coord, timeout_s: float = 70.0) -> None:
+async def settle_export_write(coord: Any, timeout_s: float = 70.0) -> None:
     """(#1496) Teardown: let a write that is still out answer first, so a
     release does not cross it and a reload saves what it did. Bounded by
     ``timeout_s``, not by the write (``EXPORT_WRITE_MAX_S``): a teardown
@@ -163,9 +165,9 @@ _STANDING = ("engaged", "releasing", "refused")
 async def actuate_export(decision: "ExportDecision",
                          adapter: "Optional[BatteryControlAdapter]", *,
                          observer: bool = False,
-                         controller=None,
+                         controller: Any = None,
                          standing: Optional[str] = None,
-                         withheld: Optional[list] = None,
+                         withheld: Optional[list[Any]] = None,
                          yielded: bool = False) -> Optional[str]:
     """Apply this cycle's export decision. See the module docstring.
 
@@ -251,7 +253,7 @@ async def actuate_export(decision: "ExportDecision",
     return None
 
 
-async def replay_saved_cuts(hass, pending: dict) -> list:
+async def replay_saved_cuts(hass: HomeAssistant, pending: dict[str, Any]) -> list[Any]:
     """(#1498) Send each saved put-back that no adapter holds, as saved.
 
     The saved recipe IS the release: it is what the adapter that made the
@@ -259,7 +261,7 @@ async def replay_saved_cuts(hass, pending: dict) -> list:
     that lands leaves ``pending``; one that is refused stays, so it goes
     out again. Returns one line per refusal."""
     from ..utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
-    failed: list = []
+    failed: list[Any] = []
     for bid, rec in list((pending or {}).items()):
         try:
             # the longer wait: a slow inverter's write is cancelled by a
@@ -288,12 +290,12 @@ class SavedCutRelease:
     or while SEM yields ``actuate_export`` calls no verb of it; the observer
     row shows the saved put-back."""
 
-    def __init__(self, hass, pending: dict, adapter) -> None:
+    def __init__(self, hass: HomeAssistant, pending: dict[str, Any], adapter: Any) -> None:
         self._hass = hass
         self._pending = pending
         self._adapter = adapter
 
-    def _holder(self):
+    def _holder(self) -> Any | None:
         try:
             if self._adapter is not None and self._adapter.holds_export_cut():
                 return self._adapter
@@ -307,7 +309,7 @@ class SavedCutRelease:
     async def command_release_export(self) -> None:
         # The holder first, the saved put-backs last: a saved value is the
         # older one, and on one inverter the last write is what stays.
-        failed: list = []
+        failed: list[Any] = []
         holder_exc = None
         holder = self._holder()
         if holder is not None:
@@ -323,7 +325,7 @@ class SavedCutRelease:
         if failed:
             raise RuntimeError("saved export limit not put back: " + "; ".join(failed))
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """The saved put-back the release WOULD send (observer row)."""
         if intent is ExportIntent.RELEASE:
             for rec in (self._pending or {}).values():
@@ -332,10 +334,10 @@ class SavedCutRelease:
         if self._adapter is None:
             return {"service": None, "data": None,
                     "why": "no adapter can write the export limit on this install"}
-        return self._adapter.export_dry_run(intent, watts)
+        return cast("dict[str, Any]", self._adapter.export_dry_run(intent, watts))
 
 
-def _publish_standing(controller, standing: str) -> None:
+def _publish_standing(controller: Any, standing: str) -> None:
     """(#764) Keep the cut on the observer ROSTER while it is being held.
 
     ``observer_decisions`` is swept every cycle by
@@ -372,7 +374,7 @@ def _publish_standing(controller, standing: str) -> None:
                    power_w=0.0, kind="battery"))
 
 
-def _dry_run(adapter, intent, watts: float) -> dict:
+def _dry_run(adapter: BatteryControlAdapter | None, intent: Any, watts: float) -> dict[str, Any]:
     """The adapter's dry-run row, or a row that says why there is none. Never
     raises: the surface never breaks the seam."""
     if adapter is None:

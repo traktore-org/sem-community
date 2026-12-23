@@ -297,7 +297,7 @@ class BatteryNightTracker:
         return self._flow_violation_s <= VIOLATION_TOLERANCE_S
 
     @_flows_balanced.setter
-    def _flows_balanced(self, value) -> None:
+    def _flows_balanced(self, value: Any) -> None:
         # Restoring a persisted verdict: a stored False means the night had
         # already spent its tolerance, so carry that across the restart.
         from .flow_invariant import VIOLATION_TOLERANCE_S

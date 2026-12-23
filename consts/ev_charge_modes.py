@@ -15,7 +15,7 @@ charger in?".
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, cast
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
     from homeassistant.core import HomeAssistant
@@ -86,7 +86,7 @@ _HELP_OF_STRATEGY: dict[str, bool] = {
     "solar_plus_cheap": False,
     "min_plus_solar": True,
 }
-_STRATEGY_FOR: dict[tuple, str] = {
+_STRATEGY_FOR: dict[tuple[Any, ...], str] = {
     ("sun", False): "solar_only",
     ("sun", True): "solar_plus_battery",
     ("sun_tariff", False): "solar_plus_cheap",
@@ -131,7 +131,7 @@ def strategy_for(user_mode: str, battery_help: bool) -> str:
     return _STRATEGY_FOR[(user_mode, bool(battery_help))]
 
 
-def apply_user_mode_write(charger: dict, key: str, value: Any) -> None:
+def apply_user_mode_write(charger: Any, key: str, value: Any) -> None:
     """Write one per-charger key, in place; ``charge_mode`` and the
     battery-help switch become the stored pair. THE one place both config writers (the per-charger
     entity path and ``set_option``'s merge) go through.
@@ -252,7 +252,7 @@ def effective_charge_mode_for(
         return scheduled
     stored = charger_cfg.get("charge_mode")
     if stored in EV_CHARGE_MODES:
-        return stored
+        return cast(str, stored)
     if stored in USER_MODES:   # (#1381 S9) a user mode written by hand
         return strategy_for(stored, battery_help_of(
             {**charger_cfg, "charge_mode": None}))

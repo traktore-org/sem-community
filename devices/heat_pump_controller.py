@@ -63,7 +63,7 @@ SG_READY_RELAY_MAP = {
 }
 
 
-def _norm_value(v) -> Optional[str]:
+def _norm_value(v: str | None) -> Optional[str]:
     """A configured contact value, or None when the field was left empty.
 
     ``0`` is a legitimate OFF value for a ``number`` contact, so emptiness
@@ -93,7 +93,7 @@ STEP_DOWN_BLOCK = "block"
 STEP_DOWN_ACTIONS = (STEP_DOWN_OFF, STEP_DOWN_SETPOINT, STEP_DOWN_BLOCK)
 
 
-def step_down_action(value) -> str:
+def step_down_action(value: str | None) -> str:
     """The stored option as one of ``STEP_DOWN_ACTIONS``; anything else is off."""
     v = str(value or "").strip().lower()
     return v if v in STEP_DOWN_ACTIONS else STEP_DOWN_OFF
@@ -148,7 +148,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         relay2_off_value: Optional[str] = None,
         cop: float = 3.0,
         step_down: str = STEP_DOWN_OFF,
-    ):
+    ) -> None:
         super().__init__(
             hass=hass,
             device_id=device_id,
@@ -205,7 +205,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         # "learned" — only "learned" lets the learned curve act.
         self.heat_energy_entity_id: Optional[str] = None
         self.cop_source = ""
-        self.cop_learned: list = []
+        self.cop_learned: list[Any] = []
         self.cop_learn_summary: Optional[Dict[str, Any]] = None
         self._hp_status = HeatPumpStatus()
 
@@ -498,7 +498,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             return None
         st = self.hass.states.get(self.climate_entity_id)
         try:
-            return float((getattr(st, "attributes", None) or {}).get("temperature"))
+            return float((getattr(st, "attributes", None) or {}).get("temperature"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
 
@@ -642,7 +642,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
                 "restore": self._step_restore_setpoint,
                 "target": self._step_down_target}
 
-    def restore_step_down(self, memo) -> bool:
+    def restore_step_down(self, memo: Any) -> bool:
         """(#1323) Re-own a step-down SEM left across a reload or a restart.
 
         HA leaves the pump as SEM had it (#656), so a stepped-down pump
@@ -669,11 +669,11 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             self._hp_status.sg_ready_state = SGReadyState.BLOCKED
         elif action == STEP_DOWN_SETPOINT:
             try:
-                restore = float(memo.get("restore"))
+                restore = float(memo.get("restore"))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 return False
             try:
-                target = float(memo.get("target"))
+                target = float(memo.get("target"))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 target = self._step_down_setpoint(restore)   # an older memo
             live = self._live_setpoint()
@@ -694,7 +694,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         st = self.hass.states.get(self.climate_entity_id) if (
             self.hass and self.climate_entity_id) else None
         try:
-            step = float((getattr(st, "attributes", None) or {}).get("target_temp_step"))
+            step = float((getattr(st, "attributes", None) or {}).get("target_temp_step"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             step = 0.0
         return step if step > 0 else 0.5
@@ -726,7 +726,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
 
     # ─── SG-Ready contacts (#801) ────────────────────────────
 
-    def _contact_service(self, idx: int, entity_id: str, on: bool):
+    def _contact_service(self, idx: int, entity_id: str, on: bool) -> tuple[Any, ...] | None:
         """The service call that drives contact ``idx`` to ``on``.
 
         Returns ``(domain, service, payload)``, or None when the contact is
@@ -741,6 +741,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             return ("homeassistant", "turn_on" if on else "turn_off",
                     {"entity_id": entity_id})
         on_value, off_value = self._contact_values.get(idx, (None, None))
+        value: float | str | None
         value = on_value if on else off_value
         if value is None:
             _LOGGER.error(
@@ -763,14 +764,14 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
                 return None
         return (svc_domain, service, {"entity_id": entity_id, key: value})
 
-    async def _write_contact(self, idx: int, entity_id: str, on: bool) -> bool:
+    async def _write_contact(self, idx: int, entity_id: str | None, on: bool) -> bool:
         """Drive one SG-Ready contact. Raises on failure, so the callers'
         existing per-relay error handling (and the I3 restore) is unchanged.
 
         (#1335) Through the device seam ``send()``, like every other load:
         observer mode and a yield withhold it here, whoever the caller is
         (Mode Off, teardown). Returns False when the write was withheld."""
-        call = self._contact_service(idx, entity_id, on)
+        call = self._contact_service(idx, entity_id, on)  # type: ignore[arg-type]  # written only for a contact that is wired
         if call is None:
             raise ValueError(f"SG-Ready contact {idx} is not configured to be writable")
         domain, service, payload = call
@@ -947,7 +948,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
                     self.sg_ready_service)
                 self._last_relay_path = "service_invalid"
                 return False
-            def _render(v):
+            def _render(v: Any) -> Any:
                 if isinstance(v, str):
                     return (v.replace("{state}", str(int(state)))
                              .replace("{relay1}", str(relay1_on).lower())
@@ -1039,7 +1040,7 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
     _TEMP_PATH_LABELS = {"no_source_configured": "no_sensor_configured"}
 
     @property
-    def own_temperature_entity_id(self) -> Optional[str]:
+    def own_temperature_entity_id(self) -> Optional[str]:  # type: ignore[override]  # a property may stand for the plain attribute
         """The pump's climate entity reports a room temperature (#1380)."""
         return self.climate_entity_id
 

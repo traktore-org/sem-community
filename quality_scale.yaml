@@ -99,6 +99,4 @@ rules:
   inject-websession:
     status: exempt
     comment: SEM makes no HTTP requests.
-  strict-typing:
-    status: todo
-    comment: No type checker in CI; several hundred functions lack a return type.
+  strict-typing: done

@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -64,7 +65,7 @@ class EnergyAssistantData:
 class EnergyAssistant:
     """Generates energy optimization recommendations."""
 
-    def __init__(self, hass: HomeAssistant):
+    def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._tips: List[EnergyTip] = []
         self._tip_rotation_index: int = 0
@@ -74,10 +75,10 @@ class EnergyAssistant:
         # (#1051) the words shown, held until the next rotation: a tip's
         # numbers move every cycle, and the text is a sensor STATE — one
         # logbook row in Activity per change ("114%", then "111%" …).
-        self._shown_tip: Optional[tuple] = None   # (key, text, category)
+        self._shown_tip: Optional[tuple[Any, ...]] = None   # (key, text, category)
         self._last_analysis: Optional[datetime] = None
         self._last_data = EnergyAssistantData()
-        self._daily_stats: List[Dict[str, float]] = []
+        self._daily_stats: List[Dict[str, Any]] = []
 
     @property
     def assistant_data(self) -> EnergyAssistantData:
@@ -206,6 +207,7 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
         currency = self.hass.config.currency or "EUR"
 
@@ -257,6 +259,7 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
         currency = self.hass.config.currency or "EUR"
 
@@ -293,6 +296,7 @@ class EnergyAssistant:
     ) -> None:
         """Analyze self-consumption rate."""
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         # (#1321) praise needs a day with sun: 96 % of 0.6 kWh is not "well optimized"
@@ -327,6 +331,7 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         translated_level = _t(price_level, price_level)
@@ -367,6 +372,7 @@ class EnergyAssistant:
             return
 
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         if discharge_kwh > 0 and grid_import_kwh > discharge_kwh * 2:
@@ -399,6 +405,7 @@ class EnergyAssistant:
         hour = now.hour
 
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         # Best time to run appliances

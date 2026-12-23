@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 import json
 import logging
 import math
 import re
 import time
+from collections.abc import Callable
 
 from .consts.core import (
     RECORDER_ATTR_BUDGET_BYTES,
@@ -17,7 +18,7 @@ from .utils.attr_budget import fit_state_attributes
 from .utils.never_back import (
     NEVER_BACK_MAX, RESET_SHARE, is_never_back, never_back,
 )
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
 
 from homeassistant.components.sensor import (
     RestoreSensor,
@@ -60,6 +61,9 @@ from .features.device_axes import (
     may_actuate as _may_actuate,
     user_hands_off as _user_hands_off,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import Event
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
@@ -112,7 +116,7 @@ MODULE_PERIOD_SENSOR_STARTS = {
 }
 
 
-def _local_zone():
+def _local_zone() -> tzinfo:
     """The home's time zone: a start saved with no offset is local time."""
     from homeassistant.util import dt as dt_util
     return dt_util.get_default_time_zone()
@@ -345,14 +349,14 @@ def _plan_ends_at(slots: Any) -> Optional[str]:
     return best_text
 
 
-def _zoned_span(row: Any) -> Optional[tuple]:
+def _zoned_span(row: Any) -> Optional[tuple[Any, ...]]:
     """(#1408) A slot row's ``(start, end)`` as zoned times; None when it
     has no readable, zoned span."""
     if not isinstance(row, dict):
         return None
     try:
-        s = datetime.fromisoformat(row.get("start"))
-        e = datetime.fromisoformat(row.get("end"))
+        s = datetime.fromisoformat(cast(str, row.get("start")))
+        e = datetime.fromisoformat(cast(str, row.get("end")))
     except (TypeError, ValueError):
         return None
     if s.tzinfo is None or e.tzinfo is None or e <= s:
@@ -1984,7 +1988,7 @@ def _ensure_labels_registered(hass: HomeAssistant) -> None:
             return
 
 
-async def _apply_labels_to_sensors(hass: HomeAssistant, sensors) -> None:
+async def _apply_labels_to_sensors(hass: HomeAssistant, sensors: list[SEMSolarSensor]) -> None:
     """Apply labels to SEM sensors for dynamic dashboard support."""
     # Must come first: applying an id that does not exist in the label
     # registry is accepted without complaint and resolves to nothing (#670).
@@ -2020,7 +2024,7 @@ async def _apply_labels_to_sensors(hass: HomeAssistant, sensors) -> None:
 def _fix_entity_ids(
     hass: HomeAssistant,
     entry: ConfigEntry,
-    descriptions: list,
+    descriptions: list[Any],
     platform: str,
 ) -> None:
     """Fix entity_ids from pre-translation installs.
@@ -2061,7 +2065,7 @@ def _fix_entity_ids(
         _LOGGER.debug("Entity ID fix skipped: %s", e)
 
 
-def _device_tariff_descriptions(hass, coordinator) -> list:
+def _device_tariff_descriptions(hass: HomeAssistant, coordinator: Any) -> list[Any]:
     """(#812) One daily cost sensor per device that has its own tariff."""
     from .coordinator.device_tariff import tariff_of
     controller = getattr(coordinator, "_surplus_controller", None)
@@ -2492,7 +2496,7 @@ async def async_setup_entry(
     await _apply_labels_to_sensors(hass, sensors)
 
 
-def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
+def _decision_attributes(coordinator: Any, key: str) -> Dict[str, Any]:
     """(#1084) ``last_decision`` / ``strategy`` attributes for ``key``.
 
     ``charging_state`` carries the per-charger maps (there is no per-charger
@@ -2538,7 +2542,7 @@ def _decision_attributes(coordinator, key: str) -> Dict[str, Any]:
 _HELD_TEXT_KEY = re.compile(r"battery(_b\d+)?_status|grid_status")
 
 
-async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
+async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit: str | None) -> bool:
     """(#1487) The price sensors had no unit; their stored history holds the
     same numbers. Name the new unit on that history once, so HA keeps its
     statistics instead of pausing them until someone clicks a repair (the
@@ -2571,20 +2575,30 @@ async def _label_unitless_statistics(hass, entity_id: str, unit) -> bool:
 class SEMSolarSensor(SEMEntity, RestoreSensor):
     """SEM Solar Energy Management sensor with state persistence."""
 
+    # set below or by the owner; named here for the type checker
+    _unavailable_reason: str | None
+
     # Dark-read grace (03.09): a numeric measurement keeps its last good value
     # for SENSOR_DARK_READ_GRACE_S while its source is unreadable, and says so
     # via ``stale_s``. Overridable clock for tests.
     _now_monotonic = staticmethod(time.monotonic)
+    _last_good_value: Any
     _last_good_value = None
+    _last_good_at: float | None
     _last_good_at = None
     _stale_s = 0
     # (#1436) the period start Home Assistant has, and when it last saw a
     # state (``_start_told``); set from the restored state when added
+    _reset_told: datetime | None
     _reset_told = None
+    _reset_floor: datetime | None
     _reset_floor = None
+    _reset_seen: datetime | None
     _reset_seen = None      # the last start seen in this run
     # (#1437) the value last published in its period, and that period
+    _nb_floor: Any
     _nb_floor = None
+    _nb_period: Any
     _nb_period = None
     _attr_should_poll = False
     _platform_domain = "sensor"
@@ -2688,7 +2702,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     # (review) NOT here: ``grid_status``, ``loads_currently_shed`` and
     # ``tariff_next_cheap_start`` — what SEM alone knows, and a home's own
     # automation may act on them (the same reason they are not removed).
-    DISABLED_BY_DEFAULT: frozenset = frozenset({
+    DISABLED_BY_DEFAULT: frozenset[str] = frozenset({
         "diag_observer_mode", "energy_tip_category", "ev_taper_trend",
         "export_guard_state", "grid_active_power",
         "predicted_surplus_window",
@@ -2748,6 +2762,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # of one coordinator cycle. The energy balance
         # (``home_consumption_power``) stays on cycle granularity and
         # corrects itself the next tick — already self-healing.
+        self._unsub_ev_power_track: Callable[[], None] | None
         self._unsub_ev_power_track = None
 
         # Use HA configured currency for monetary sensors (instead of hardcoded CHF)
@@ -2793,7 +2808,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
 
             unit = self.native_unit_of_measurement
 
-            async def _label(hass) -> None:
+            async def _label(hass: HomeAssistant) -> None:
                 await _label_unitless_statistics(hass, self.entity_id, unit)
 
             self.async_on_remove(async_at_started(self.hass, _label))
@@ -2818,9 +2833,9 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                         # Get last_changed from extra_data or use current time as fallback
                         # Note: SensorExtraStoredData doesn't store last_changed, so we restore unconditionally
                         # This is safe because daily reset in coordinator will handle stale data
-                        self._attr_native_value = float(restored_value)
+                        self._attr_native_value = float(restored_value)  # type: ignore[arg-type]  # a text or a number; anything else raises and is caught
                         self._attr_native_unit_of_measurement = last_sensor_data.native_unit_of_measurement
-                        self._restore_not_back(float(restored_value))
+                        self._restore_not_back(float(restored_value))  # type: ignore[arg-type]  # a text or a number; anything else raises and is caught
                         _LOGGER.info(
                             f"Restored {self.entity_description.key} to {restored_value} "
                             f"with unit {last_sensor_data.native_unit_of_measurement}"
@@ -2894,7 +2909,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         )
 
     @callback
-    def _handle_ev_power_change(self, event) -> None:
+    def _handle_ev_power_change(self, event: Event[Any]) -> None:
         """Re-sum upstream EV power on any tracked entity change."""
         total = 0.0
         any_valid = False
@@ -2941,6 +2956,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
 
         # Map sensor keys to coordinator data keys (only for keys that differ)
         # Most keys now match directly since the new coordinator provides them as-is
+        key_mapping: dict[str, Any]
         key_mapping = {
             # These keys are now provided directly by the coordinator with the same name
             # No mapping needed - just use the key as-is
@@ -3065,6 +3081,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                 self._attr_available = True
             else:
                 self._attr_available = value is not None
+            self._unavailable_reason: str | None
             self._unavailable_reason = (
                 None if self._attr_available
                 else "the source read empty past the dark-read grace"
@@ -3088,7 +3105,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         self.async_write_ha_state()
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> Dict[str, Any] | None:
         """Return additional state attributes (+ ``stale_s`` while a dark
         source is being held, see the dark-read grace in
         ``_update_from_coordinator``)."""
@@ -3918,7 +3935,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         return is_available
 
     @property
-    def native_value(self) -> str | int | float | None:
+    def native_value(self) -> Any:
         """Return the state of the sensor."""
         # Always update from coordinator to ensure fresh data in tests
         self._update_from_coordinator()
@@ -3972,7 +3989,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         # (never reset) has None.
         return calendar_start(calendar_kind(sensor_key), day_now)
 
-    def _start_told(self, start: Optional[datetime]) -> Optional[datetime]:
+    def _start_told(self, start: Optional[datetime] | None | None | None | None | None) -> Optional[datetime]:
         """(#1436) The period start to publish as ``last_reset``.
 
         Home Assistant reads a new ``last_reset`` as a new period from 0, so

@@ -8,6 +8,9 @@ Supports:
 Used by EnergyCalculator for accurate cost calculations and by
 SurplusController for price-responsive device control.
 """
+
+from __future__ import annotations
+
 import logging
 import math
 from abc import ABC, abstractmethod
@@ -15,13 +18,16 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .value_layer import NO_VALUE, ValueSettings
 from ..coordinator.units import finite_float
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +56,7 @@ def _as_local(timestamp: datetime) -> datetime:
     return dt_util.as_local(timestamp)
 
 
-def _local_date(timestamp: datetime):
+def _local_date(timestamp: datetime) -> date:
     """Return the calendar date of ``timestamp`` in HA's local tz.
 
     #359: providers vary on what tz they emit — Tibber uses local,
@@ -92,7 +98,7 @@ ENTSOE_PLATFORM = "entsoe"
 SLOT_PRICE_KEYS: Tuple[str, ...] = ("all_in", "total", "price", "value")
 
 
-def _slot_price(item: Dict[str, Any], keys: Tuple[str, ...] = SLOT_PRICE_KEYS):
+def _slot_price(item: Dict[str, Any], keys: Tuple[str, ...] = SLOT_PRICE_KEYS) -> Any | None:
     """The first price key present in a slot dict, else ``None``."""
     for k in keys:
         if item.get(k) is not None:
@@ -140,7 +146,7 @@ def _flat_list_interval(n: int) -> timedelta:
     return timedelta(minutes=15)
 
 
-def _parse_day_keyed(attrs) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
+def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
     """``(timestamp, price)`` pairs from the day-keyed arrays in ``attrs``,
     and the first key that yielded any.
 
@@ -194,13 +200,13 @@ def _parse_day_keyed(attrs) -> Tuple[List[Tuple[datetime, float]], Optional[str]
                     val = float(item)
                 except (ValueError, TypeError):
                     continue
-                out.append((flat_base + flat_interval * idx, val))
+                out.append((flat_base + flat_interval * idx, val))  # type: ignore[arg-type,operator]  # flat_ok means both are known
         if out and first_key is None:
             first_key = key
     return out, first_key
 
 
-def _parse_forecast_list(attrs) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
+def _parse_forecast_list(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
     """``(timestamp, price)`` pairs from a ``forecasts`` / ``rates`` array
     (Amber Electric, Octopus Energy, any array of price dicts), and the key.
 
@@ -485,7 +491,7 @@ class TariffProvider(ABC):
         """Get current export price per kWh."""
 
     @abstractmethod
-    def get_price_level(self) -> PriceLevel:
+    def get_price_level(self) -> Optional[PriceLevel]:
         """Classify current price level."""
 
     @abstractmethod
@@ -562,7 +568,7 @@ class TariffProvider(ABC):
 
     # (#1310) Marks the default: ``day_ledger.rate_cheap_fn`` then reuses the
     # gate's answer per slot. An override does not carry it.
-    get_rate_level_at.same_as_price_level = True
+    get_rate_level_at.same_as_price_level = True  # type: ignore[attr-defined]  # a mark on the function, read by day_ledger
 
     def has_cheap_rate(self) -> bool:
         """(#1385) Can this tariff call any hour cheap at all?
@@ -586,7 +592,7 @@ class TariffProvider(ABC):
     #: quarter hour: a calendar's windows start on the quarter hour.
     RATE_STEP = timedelta(minutes=15)
 
-    def _next_steps(self, now: datetime, hours: float):
+    def _next_steps(self, now: datetime, hours: float) -> Any:
         """(#1362) Local moments, one per ``RATE_STEP``, from the first step
         after ``now`` for ``hours``. Stepped in UTC, so a clock change
         neither skips nor repeats an hour."""
@@ -666,7 +672,7 @@ class StaticTariffProvider(TariffProvider):
         peak_start: int = 7,   # Peak starts at 07:00
         peak_end: int = 20,    # Peak ends at 20:00
         currency: str = "CHF",
-    ):
+    ) -> None:
         self.peak_rate = peak_rate
         self.off_peak_rate = off_peak_rate
         self.export_rate = export_rate
@@ -675,7 +681,7 @@ class StaticTariffProvider(TariffProvider):
         self.currency = currency
 
     @property
-    def is_flat_import(self) -> bool:
+    def is_flat_import(self) -> bool:  # type: ignore[override]  # a property may stand for the plain attribute
         """(#1487) Day and night rate are the same number."""
         return abs(float(self.peak_rate) - float(self.off_peak_rate)) < 1e-9
 
@@ -865,7 +871,7 @@ class DynamicTariffProvider(TariffProvider):
         # applies to export; never mutates the raw spot series (classification,
         # ordering, scheduling and raw display all keep raw values).
         grid_import_surcharge: float = 0.0,
-    ):
+    ) -> None:
         self.hass = hass
         self.export_rate = export_rate
         # The wizard's NumberSelector (min=0.0) is the primary guard, but a
@@ -928,8 +934,8 @@ class DynamicTariffProvider(TariffProvider):
         # changes when the source entity updates, the service fetch
         # refreshes, or the percentile window's slot rolls over — all
         # captured in the memo key.
-        self._parse_memo: Optional[List[PricePoint]] = None
-        self._parse_memo_key: Optional[tuple] = None
+        self._parse_memo: Any = None
+        self._parse_memo_key: Optional[tuple[Any, ...]] = None
         # Parse diagnostics (also read by the memo key derivation —
         # must exist before the first parse).
         self._last_parsed_attribute: Optional[str] = None
@@ -956,12 +962,12 @@ class DynamicTariffProvider(TariffProvider):
         # Entries unseen for 7 days age out (plan changes).
         self._tier_ledger: Dict[float, datetime] = {}
         self._tier_memo: Optional[List[float]] = None
-        self._tier_memo_for: Optional[tuple] = None
+        self._tier_memo_for: Optional[tuple[Any, ...]] = None
         # #728: a level, once displayed for a past slot, is never
         # rewritten — re-ranking the past at read time made Friday's
         # honest very_expensive read "normal" on Saturday. Keyed by
         # slot timestamp, pruned past 48 h.
-        self._level_history: Dict[datetime, PriceLevel] = {}
+        self._level_history: Dict[datetime, Optional[PriceLevel]] = {}
         # #359 follow-up — surface which classifier path produced the most
         # recent ``price_level`` via the ``tariff_classifier_path`` sensor
         # attribute. Lets users see WHY their classification is what it
@@ -1123,7 +1129,7 @@ class DynamicTariffProvider(TariffProvider):
         return any(p in eid for p in ("nordpool", "awattar"))
 
     @staticmethod
-    def _entsoe_registry_rows(hass) -> list:
+    def _entsoe_registry_rows(hass: HomeAssistant) -> list[Any]:
         """ENTSO-e's enabled sensors in the entity registry. Empty when the
         registry cannot be read (a mocked hass, or one still starting)."""
         try:
@@ -1137,7 +1143,7 @@ class DynamicTariffProvider(TariffProvider):
                 and getattr(e, "disabled_by", None) is None]
 
     @staticmethod
-    def entsoe_entity_ids(hass) -> set:
+    def entsoe_entity_ids(hass: HomeAssistant) -> set[str]:
         """(#1051) Every ENTSO-e sensor, for the options-flow auto-fill to
         pass over. Its average sensor's id contains ``electricity_price``,
         which the Tibber pattern above matches, and saving it as the price
@@ -1156,7 +1162,7 @@ class DynamicTariffProvider(TariffProvider):
         and a price a thousand times too high would classify and cost as
         such.
         """
-        by_setup: Dict[str, list] = {}
+        by_setup: Dict[str, list[Any]] = {}
         for row in self._entsoe_registry_rows(self.hass):
             by_setup.setdefault(str(row.config_entry_id or ""), []).append(row)
         for _setup, rows in sorted(by_setup.items()):
@@ -1426,7 +1432,7 @@ class DynamicTariffProvider(TariffProvider):
         return None
 
     @staticmethod
-    def _curve_memo_key(state, fc_state, interval_s: float, *extra) -> tuple:
+    def _curve_memo_key(state: State | None, fc_state: State | None, interval_s: float, *extra: datetime | None) -> tuple[Any, ...]:
         """When a parsed price curve may be reused — ONE rule for the import
         and the feed-in curve (#1162).
 
@@ -1493,6 +1499,7 @@ class DynamicTariffProvider(TariffProvider):
         the flat shape is accepted only for the ``today`` / ``tomorrow``
         keys (see ``_flat_list_base``).
         """
+        state: Any
         state = (
             self.hass.states.get(self._price_entity)
             if self._price_entity else None
@@ -1507,6 +1514,7 @@ class DynamicTariffProvider(TariffProvider):
         # (cached PricePoint.level values are classified against that
         # window). A hit skips the full parse AND keeps the diag fields
         # from the last real parse.
+        fc_state: Any
         fc_state = (
             self.hass.states.get(self._forecast_entity)
             if self._forecast_entity else None
@@ -1520,14 +1528,15 @@ class DynamicTariffProvider(TariffProvider):
             memo_key == getattr(self, "_parse_memo_key", None)
             and getattr(self, "_parse_memo", None) is not None
         ):
-            return self._parse_memo
+            return cast("List[PricePoint]", self._parse_memo)
 
         # v1.7.2-beta.3: clear the per-cycle diag fields so the
         # diagnose surface reflects THIS read, not the prior one.
-        self._last_parsed_attribute: Optional[str] = None
-        self._last_parsed_count: int = 0
-        self._last_parsed_gap_seconds: Optional[float] = None
+        self._last_parsed_attribute = None
+        self._last_parsed_count = 0
+        self._last_parsed_gap_seconds = None
 
+        prices: list[Any]
         prices = []
         # (#994) Attributes hanging off an UNREADABLE entity are the last
         # thing it said, not what it says now. The flap guard below exists
@@ -1632,7 +1641,7 @@ class DynamicTariffProvider(TariffProvider):
         # Nordpool-style ``raw_today``) would otherwise double every
         # point and skew the percentile breaks and today's avg.
         if prices:
-            seen: set = set()
+            seen: set[str] = set()
             deduped: List[PricePoint] = []
             for p in prices:
                 if p.timestamp in seen:
@@ -1887,7 +1896,7 @@ class DynamicTariffProvider(TariffProvider):
     # #728: the plan's tier count maps onto the level scale center-out.
     # Two rates have no middle; the common 4-tier shape (super-off-peak /
     # off-peak / mid / peak) grows a deeper cheap end, not a second peak.
-    _TIER_LEVELS: Dict[int, tuple] = {
+    _TIER_LEVELS: Dict[int, tuple[Any, ...]] = {
         2: (PriceLevel.CHEAP, PriceLevel.EXPENSIVE),
         3: (PriceLevel.CHEAP, PriceLevel.NORMAL, PriceLevel.EXPENSIVE),
         4: (PriceLevel.VERY_CHEAP, PriceLevel.CHEAP,
@@ -1900,7 +1909,7 @@ class DynamicTariffProvider(TariffProvider):
         """Map ``price`` onto its nearest tier's level."""
         levels = self._TIER_LEVELS[len(tiers)]
         idx = min(range(len(tiers)), key=lambda i: abs(tiers[i] - price))
-        return levels[idx]
+        return cast("PriceLevel", levels[idx])
 
     def _discrete_tiers(self) -> Optional[List[float]]:
         """The plan's distinct rate values, when the tariff is a fixed
@@ -2115,6 +2124,7 @@ class DynamicTariffProvider(TariffProvider):
                 return 0.0
             return sorted_values[_quantile_index(len(sorted_values), q)]
 
+        breaks: dict[str, Any]
         breaks = {
             "p10": _quantile(window_prices, 0.10),
             "p25": _quantile(window_prices, 0.25),
@@ -2323,7 +2333,7 @@ class DynamicTariffProvider(TariffProvider):
             if pairs:
                 break
         curve: List[PricePoint] = []
-        seen: set = set()
+        seen: set[datetime] = set()
         try:
             for dt, val in sorted(pairs, key=lambda p: p[0]):
                 if dt in seen:
@@ -2341,6 +2351,7 @@ class DynamicTariffProvider(TariffProvider):
             key = self._curve_memo_key(state, fc_state, gap)
         self._export_gap_seconds = gap
         self._export_memo_key = key
+        self._export_memo: List[PricePoint]
         self._export_memo = curve
         return curve
 
@@ -2833,7 +2844,7 @@ class SpotMarketProvider(DynamicTariffProvider):
         grid_fees: float = 0.10,
         taxes: float = 0.05,
         currency: str = "EUR",
-    ):
+    ) -> None:
         super().__init__(
             hass,
             price_entity=price_entity,

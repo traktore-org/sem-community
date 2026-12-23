@@ -9,13 +9,16 @@ forecast to be linked in the Energy settings.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, TYPE_CHECKING
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+
+if TYPE_CHECKING:
+    from homeassistant.components.websocket_api import ActiveConnection
 
 WS_SOLAR_FORECAST = "solar_energy_management/solar_forecast"
 
@@ -35,7 +38,7 @@ def merge_wh_hours(answers: List[Dict[str, Any]]) -> Dict[str, float]:
     return dict(sorted(out.items()))
 
 
-def _chosen_platform(hass: HomeAssistant):
+def _chosen_platform(hass: HomeAssistant) -> str | None:
     """The forecast integration SEM itself reads, if any (first SEM entry)."""
     from .const import DOMAIN
     for entry in hass.config_entries.async_entries(DOMAIN):
@@ -64,7 +67,7 @@ async def async_solar_forecast(hass: HomeAssistant) -> Dict[str, Any]:
     order = ([chosen] if chosen in platforms else []) + [d for d in platforms if d != chosen]
     since = dt_util.start_of_local_day()
     for domain in order:
-        answers: List[Dict[str, Any]] = []
+        answers: List[Any] = []
         for entry in hass.config_entries.async_entries(domain):
             if entry.state is not ConfigEntryState.LOADED:
                 continue
@@ -86,7 +89,7 @@ async def async_solar_forecast(hass: HomeAssistant) -> Dict[str, Any]:
 
 @websocket_api.websocket_command({vol.Required("type"): WS_SOLAR_FORECAST})
 @websocket_api.async_response
-async def ws_solar_forecast(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+async def ws_solar_forecast(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """The Plan chart's read: hourly Wh by ISO hour, summed over all sources."""
     connection.send_result(msg["id"], await async_solar_forecast(hass))
 

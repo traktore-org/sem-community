@@ -162,7 +162,7 @@ async def read_hourly_statistics(
     end: Any,
     entity_ids: Any,
     types: Any = frozenset({"change", "mean"}),
-) -> Optional[dict]:
+) -> Optional[dict[str, Any]]:
     """Hourly long-term statistics for ``entity_ids`` in ``[start, end)``.
 
     ``{statistic_id: [{"start": ..., "change": ..., "mean": ...}, ...]}``.
@@ -179,6 +179,7 @@ async def read_hourly_statistics(
             statistics_during_period,
         )
 
+        result: Any
         result = await get_instance(hass).async_add_executor_job(
             statistics_during_period,
             hass, start, end, set(entity_ids), "hour", RECORDER_UNITS, set(types),

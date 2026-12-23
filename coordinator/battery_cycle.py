@@ -12,7 +12,7 @@ Names coordinator.py no longer uses itself are imported here.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
@@ -21,15 +21,19 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Dict
 
     from .battery_adapters.base import BatteryControlAdapter
-    from .types import PowerReadings
+    from .types import PowerReadings, EnergyTotals
+    from .charger_types import BatteryRuntime
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class BatteryCycleMixin:
+class BatteryCycleMixin(_TypedHost):
     """The battery half of the cycle; mixed into ``SEMCoordinator``."""
 
     def _finish_manual_battery_modes(
-        self, battery_items, soc_read: dict, count: int,
-        power_read: "dict | None" = None, site=None,
+        self, battery_items: list[tuple[str, BatteryRuntime]], soc_read: dict[str, Any], count: int,
+        power_read: 'dict[str, Any] | None' = None, site: tuple[float, float] | None = None,
     ) -> None:
         """(#1131) Put a battery back on Auto when its manual job is done.
 
@@ -78,11 +82,14 @@ class BatteryCycleMixin:
         )
         from ..consts.core import BATTERY_SOC_STEP_CONFIRM_READS
         if self.config_entry is None or not battery_items:
+            self._manual_charge_stalls: dict[str, Any]
             self._manual_charge_stalls = {}
+            self._manual_sale_stalls: dict[str, Any]
             self._manual_sale_stalls = {}
             return          # too early to persist anything
         streaks = getattr(self, "_manual_done_streaks", None)
         if not isinstance(streaks, dict):
+            self._manual_done_streaks: dict[Any, Any]
             streaks = self._manual_done_streaks = {}
         per_battery = _c.has_per_battery_controls(self, count)
         if per_battery and count < 2:
@@ -107,19 +114,19 @@ class BatteryCycleMixin:
         _ov_now = _c.dt_util.now()
         _ovs = getattr(self, "_plan_overrides", None)
         _ovs = _ovs if isinstance(_ovs, dict) else {}
-        new_stalls: dict = {}
-        new_sales: dict = {}
-        stalled_ids: set = set()
-        done: list = []
+        new_stalls: dict[str, Any] = {}
+        new_sales: dict[str, Any] = {}
+        stalled_ids: set[str] = set()
+        done: list[Any] = []
 
-        def _asked(adapter, attr):
+        def _asked(adapter: Any, attr: str) -> float:
             # What actuate_battery last SENT this battery (0 when it sent a
             # stop, held one, or sent anything else).
             w = getattr(adapter, attr, 0.0)
             return (0.0 if isinstance(w, bool) or not isinstance(w, (int, float))
                     else w)
 
-        def _own_limit(adapter):
+        def _own_limit(adapter: Any) -> float:
             # (#1165 review) The discharge limit SEM last wrote (-1: none).
             # A value that is no number may be a limit: read it as 0 W.
             # One entity for both the limit and the sale power the adapter
@@ -239,7 +246,7 @@ class BatteryCycleMixin:
                 self._manual_charge_stalls.pop(battery_items[i][0], None)
                 self._manual_sale_stalls.pop(battery_items[i][0], None)
 
-    async def _run_battery_pipeline(self, power, energy, charging_state) -> None:
+    async def _run_battery_pipeline(self, power: PowerReadings, energy: EnergyTotals, charging_state: str) -> None:
         """Per-cycle battery control via decide_battery + actuate_battery.
 
         Replaces the legacy 7.5c + 7.5d hooks
@@ -277,6 +284,7 @@ class BatteryCycleMixin:
         # "limit discharge 0 W, SoC unknown", seen live on .175 with the
         # battery removed. PRESENT and UNKNOWN run exactly as before.
         if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
+            self._last_battery_decisions: dict[str, Any]
             self._last_battery_decisions = {}
             # (#1498) A cut saved before the battery went away is still put
             # back; before, the release was never sent and the store stayed
@@ -580,6 +588,7 @@ class BatteryCycleMixin:
                           .get("forecast_sell") or {}).get("blocks") or []
             if _sell_status is None and _fs_blocks:
                 _sell_status = "scheduled"
+            self._forecast_sell_status: dict[str, str | Any | float | None] | None
             self._forecast_sell_status = {
                 "state": _sell_status,
                 "until": (_fs_blocks[0].get("end") if _fs_blocks else None),
@@ -774,7 +783,7 @@ class BatteryCycleMixin:
         # (#1178) Every battery decides before any command goes out: two
         # batteries on one discharge limit entity need ONE writer, and the
         # rule needs both decisions (battery_shared_limit).
-        _cycle_rows: list = []
+        _cycle_rows: list[Any] = []
         # (#1362) every pack's own power, for the hold check: one select
         # holds them all, so one pack's discharge counts only up to their sum
         _packs_w = tuple(
@@ -800,6 +809,7 @@ class BatteryCycleMixin:
                 # stop_forcible_charge per device on restart (#532).
                 if hasattr(adapter, "_orphan_guard"):
                     if not hasattr(self, "_battery_orphan_guard"):
+                        self._battery_orphan_guard: dict[str, Any]
                         self._battery_orphan_guard = {}
                     adapter._orphan_guard = self._battery_orphan_guard
                 self._battery_adapters[battery_id] = adapter
@@ -1000,7 +1010,7 @@ class BatteryCycleMixin:
         # (#1178) One writer per shared discharge limit entity.
         _degraded = bool(getattr(power, "inputs_degraded", False))
 
-        async def _send(decision, adapter):
+        async def _send(decision: Any, adapter: Any) -> None:
             await actuate_battery(
                 decision, adapter,
                 observer=self._observer_mode,
@@ -1013,7 +1023,7 @@ class BatteryCycleMixin:
 
         if getattr(self, "_battery_reload_pending", False) is True:
             return          # (#1195) see above: an adapter may await
-        _sale_writers: dict = {}
+        _sale_writers: dict[str, Any] = {}
         _writers = await actuate_batteries(
             _cycle_rows, _send, observer=self._observer_mode,
             inputs_degraded=_degraded, sale_writers=_sale_writers,
@@ -1133,7 +1143,7 @@ class BatteryCycleMixin:
         # DataUpdateCoordinator base may throttle this under HA load —
         # config["update_interval"] is the REQUESTED interval, not the
         # observed one). #351 L1.
-        interval_s = self.update_interval.total_seconds()
+        interval_s = cast(Any, self.update_interval).total_seconds()
         hours = interval_s / 3600.0
 
         # Start new session. (#1155) This cycle books one whole interval of

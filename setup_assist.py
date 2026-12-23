@@ -19,7 +19,8 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
+from collections.abc import Callable
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, valid_entity_id
@@ -131,7 +132,7 @@ def _age_s(hass: HomeAssistant, sensors: List[str]) -> Optional[int]:
     return max(0, round(max(ages))) if ages else None
 
 
-def _reading(hass: HomeAssistant, watts: Any, sensors: List[str], says) -> Dict[str, Any]:
+def _reading(hass: HomeAssistant, watts: Any, sensors: List[str], says: Callable[[float], str]) -> Dict[str, Any]:
     number = _num(watts)
     out: Dict[str, Any] = {
         "watts": None if number is None else round(number),
@@ -197,7 +198,7 @@ def _grid_sign(reader: Any) -> str:
     except Exception:  # noqa: BLE001 — a stand-in reader has no answer
         said = None
     if said in ("declared", "no_counters"):
-        return said
+        return cast(str, said)
     return {"pair": "known", "model": "known", "lock": "learned"}.get(
         decision.source, "not_learned_yet")
 
@@ -329,7 +330,7 @@ def _entry(hass: HomeAssistant, entity_id: str) -> Any:
         return None
 
 
-def _unit_and_class(hass: HomeAssistant, entity_id: str) -> tuple:
+def _unit_and_class(hass: HomeAssistant, entity_id: str) -> tuple[Any, ...]:
     """Unit and device class: from the state, else from the registry."""
     state = hass.states.get(entity_id)
     attrs = getattr(state, "attributes", None) or {}
@@ -427,16 +428,16 @@ def _in_use(coordinator: Any, part: Part) -> Optional[Dict[str, Any]]:
 
 # ───────────────────────── candidates ─────────────────────────
 
-def unknown_part(name: Any, parts=None) -> Dict[str, Any]:
+def unknown_part(name: Any, parts: tuple[str, ...] | None = None) -> Dict[str, Any]:
     return {"error": f"SEM knows no part '{name}'.",
             "parts": list(parts if parts is not None else PARTS)}
 
 
-def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[tuple]:
+def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[tuple[Any, ...]]:
     """``(entity_id, why)`` for each sensor SEM's own detection proposes for
     ``part`` right now. The one list: ``SemSensorCandidates`` shows it and
     ``SemSetSensor`` takes a sensor only from it."""
-    out: List[tuple] = []
+    out: List[tuple[Any, ...]] = []
     if part.role:
         report = getattr(coordinator, "_detection_report", None)
         rows = report.get("chargers") if isinstance(report, dict) else None
@@ -452,7 +453,7 @@ def proposed_sensors(hass: HomeAssistant, coordinator: Any, part: Part) -> List[
         return out[:_MAX_LISTED]
     try:
         from .hardware_detection import propose_energy_sources
-        hit = (propose_energy_sources(hass) or {}).get(part.proposal)
+        hit = (propose_energy_sources(hass) or {}).get(part.proposal)  # type: ignore[arg-type]  # a None key gives no answer
     except Exception:  # noqa: BLE001 — a proposal never breaks an answer
         hit = None
     if isinstance(hit, dict) and isinstance(hit.get("entity"), str):
@@ -513,6 +514,7 @@ def _grid_is_a_pair(coordinator: Any) -> bool:
     ed = _energy_config(coordinator)
     if getattr(ed, "grid_power_from", None) and getattr(ed, "grid_power_to", None):
         return True
+    reader: Any
     reader = getattr(coordinator, "_sensor_reader", None)
     try:
         return bool(reader.grid_read_is_pair())

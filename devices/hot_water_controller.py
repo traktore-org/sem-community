@@ -13,7 +13,8 @@ Includes mandatory Legionella prevention cycle:
 """
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
+from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -104,6 +105,12 @@ class HotWaterController(SwitchDevice):
     The Legionella cycle is mandatory and cannot be disabled.
     """
 
+    # set below or by the owner; named here for the type checker
+    _cutout_since: Any
+    _good_since: Any
+    _bad_since: Any
+    _unread_since: Any
+
     #: (#1369) what the "does not warm" repair quotes
     HEAT_CHECK_MINUTES_USED = int(HEAT_CHECK_MINUTES)
 
@@ -134,7 +141,7 @@ class HotWaterController(SwitchDevice):
         min_off_time: int = 300,
         daily_min_runtime_sec: int = 0,
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         super().__init__(
             hass=hass,
             device_id=device_id,
@@ -168,7 +175,9 @@ class HotWaterController(SwitchDevice):
         self._last_legionella_time: Optional[datetime] = None
         self._legionella_cycle_active: bool = False
         # (#1369) heating that does not warm the tank
+        self._heat_check: tuple[datetime, float] | None
         self._heat_check = None
+        self._cutout_since: datetime | None
         self._cutout_since = None
         self.own_thermostat_c: Optional[float] = None
         self.heating_fault: bool = False
@@ -245,7 +254,7 @@ class HotWaterController(SwitchDevice):
         """
         if self._entity_domain not in _SETPOINT_DOMAINS:
             return super()._adoptable_now()
-        state = self.hass.states.get(self.entity_id)
+        state = self.hass.states.get(cast(str, self.entity_id))
         if not state or state.state in ("unavailable", None):
             return None
         mode = str(state.state).lower()
@@ -349,6 +358,7 @@ class HotWaterController(SwitchDevice):
         Returns True when the fault starts, False when it clears, None when
         nothing changed."""
         now = dt_util.now()
+        temp: Any
         temp = self.get_current_temperature()
         rated = float(getattr(self, "rated_power", 0.0) or 0.0)
         watts = None
@@ -410,6 +420,7 @@ class HotWaterController(SwitchDevice):
         self._legionella_started_at = None
         self._legionella_end_pending = self.is_active
         # (#1369) nothing of this run carries into the next one
+        self._unread_since: datetime | None
         self._unread_since = None
         self._hold_unread_min = 0.0
         self._hold_stopped = False
@@ -453,7 +464,7 @@ class HotWaterController(SwitchDevice):
             hi = None
         if hi is not None:
             self._legionella_known_max = hi
-            return hi
+            return cast("float | None", hi)
         if self._legionella_cycle_active:
             return getattr(self, "_legionella_known_max", None)
         return None
@@ -526,7 +537,7 @@ class HotWaterController(SwitchDevice):
         unit = ""
         try:
             st = self.hass.states.get(entity) if self.hass else None
-            unit = str((st.attributes or {}).get("unit_of_measurement", "")) if st else ""
+            unit = str((st.attributes or cast("dict[str, Any]", {})).get("unit_of_measurement", "")) if st else ""
         except Exception:  # noqa: BLE001 — no unit read: as typed
             unit = ""
         if unit.endswith("F"):
@@ -599,7 +610,7 @@ class HotWaterController(SwitchDevice):
     own_entity_first = True
 
     @property
-    def own_temperature_entity_id(self) -> Optional[str]:
+    def own_temperature_entity_id(self) -> Optional[str]:  # type: ignore[override]  # a property may stand for the plain attribute
         """A water_heater / climate tank reports its own temperature."""
         return self.entity_id if self._entity_domain in _SETPOINT_DOMAINS else None
 
@@ -762,9 +773,9 @@ class HotWaterController(SwitchDevice):
             target=lambda: self._stop_target_temp(peek=False))
         if hold is not None:
             self._hold_stopped = hold
-        return met
+        return cast(bool, met)
 
-    def _goal_reading(self, *, peek: bool):
+    def _goal_reading(self, *, peek: bool) -> float | None:
         """(#1369, C1) ONE thermometer for the start and the stop: the band's
         sensor when a usable band is set, else the tank's. A switched tank's
         stop read the tank sensor while its start read the band's."""
@@ -792,7 +803,7 @@ class HotWaterController(SwitchDevice):
         limit_c = float(self._comfort_thresholds_c()[2])
         return max(base, limit_c + self.comfort_goal_start_gap_c())
 
-    def _stop_condition(self, hold_stopped, *, read, band_state, target, read_goal=None):
+    def _stop_condition(self, hold_stopped: bool, *, read: Callable[[], float | None] | Callable[[], Any], band_state: Callable[[], str], target: Callable[[], float], read_goal: Callable[[], float | None] | None = None) -> tuple[Any, ...]:
         """(#1369) The stop rule, PURE: ``(met, new_hold_stopped)`` — the new
         hold flag is None when the rule leaves it alone. It writes nothing;
         what it reads comes in as callables (called lazily, in the order the
@@ -827,7 +838,7 @@ class HotWaterController(SwitchDevice):
 
     # ─── The tank's goal, in the shadow (#1369, step 1) ──────────────
 
-    def _peek_tank_reading(self):
+    def _peek_tank_reading(self) -> tuple[float | None, bool]:
         """(#1369) ``get_current_temperature`` without its writes: the tank's
         own reading in °C and whether a missing one is fine (no source is set
         up, the device's own thermostat rules). It leaves
@@ -836,7 +847,7 @@ class HotWaterController(SwitchDevice):
         r = temperature_reading(self.hass, self)
         return r.value, r.path == PATH_NONE
 
-    def _goal_band_fields(self):
+    def _goal_band_fields(self) -> tuple[Any, ...]:
         """(keep, extra, limit) in °C for a set heating band, else Nones.
         ``_comfort_thresholds_c`` only reads."""
         t, lim = getattr(self, "comfort_target", None), getattr(self, "comfort_limit", None)
@@ -889,7 +900,7 @@ class HotWaterController(SwitchDevice):
         """(#1369) The tank's goal this cycle. Nothing decides by it yet."""
         return build_tank_goal(self.tank_goal_inputs())
 
-    def _goal_seen(self, engine_stop=RECOMPUTE) -> Dict[str, Any]:
+    def _goal_seen(self, engine_stop: object = RECOMPUTE) -> Dict[str, Any]:
         """What today's code decided, per compared field. The top is the
         cutoff the engine uses (active target, the user's stop below it).
         PURE (#1369): every read is a peek; ``engine_stop`` is the engine's
@@ -915,7 +926,7 @@ class HotWaterController(SwitchDevice):
             seen["must_stop"] = bool(engine_stop)
         return seen
 
-    def compare_tank_goal(self, engine_stop=RECOMPUTE) -> None:
+    def compare_tank_goal(self, engine_stop: object = RECOMPUTE) -> None:
         """(#1369) Once per cycle, after the engine decided for this tank:
         count where the goal differs from today's decision. Never raises.
         It writes NOTHING but its own counters — it runs after every
@@ -940,7 +951,7 @@ class HotWaterController(SwitchDevice):
     # vacation surplus dump keeps its own cap (``_active_target_temp``).
     away_needs_band = False
 
-    def _comfort_fallback_reading(self):
+    def _comfort_fallback_reading(self) -> float | None:
         """(#1062) The band's thermometer when none is picked: the tank's own
         reading in °C, from the one owner (#1380). The Control tab says
         "device's own thermometer"."""
@@ -1047,7 +1058,7 @@ class HotWaterController(SwitchDevice):
             target = self._active_target_temp()
             # (#1081) remembers the tank's own setpoint before SEM moves it
             sent = await self.sp_write_target(
-                "water_heater", self.entity_id, target, why="hot water heating",
+                "water_heater", cast(str, self.entity_id), target, why="hot water heating",
                 purpose=self._sp_purpose())
             if not sent:
                 # (#1396) refused by the unit (the next try waits) or withheld
@@ -1084,7 +1095,7 @@ class HotWaterController(SwitchDevice):
             try:
                 # (#1396) capped at the tank's range, sent directly
                 sent = await self.sp_send_capped(
-                    "water_heater", self.entity_id, self.min_temperature,
+                    "water_heater", cast(str, self.entity_id), self.min_temperature,
                     why="hot water off")
             except Exception as e:
                 # (#1396) refused: the tank still holds SEM's target. The
@@ -1112,7 +1123,7 @@ class HotWaterController(SwitchDevice):
         try:
             target = self._active_target_temp()
             sent = await self.sp_write_target(
-                "climate", self.entity_id, target, why="hot water heating",
+                "climate", cast(str, self.entity_id), target, why="hot water heating",
                 purpose=self._sp_purpose())
             if not sent:
                 # (#1396) refused by the unit (the next try waits) or withheld
@@ -1212,11 +1223,13 @@ class HotWaterController(SwitchDevice):
         elif getattr(self, "_cheap_held", False) and not holds:
             # a tariff does not flicker: when the cheap hour ends the run
             # pauses at once, not after the 30 min a cloud gets
+            self._bad_since: datetime | None
             self._bad_since = now - timedelta(minutes=LEGIONELLA_EARLY_PAUSE_HOLD_MIN)
             self._bad_forced = True
         self._cheap_held = cheap_ok
         if good_hour:
             if getattr(self, "_good_since", None) is None:
+                self._good_since: datetime | None
                 self._good_since = now
         else:
             self._good_since = None

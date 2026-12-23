@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple, Any
 
 from ..utils.log_gate import log_on_change
 from .charger_types import ChargerDecision, ChargerIntent, ChargerPower
@@ -167,7 +167,7 @@ def desired_from_decision(decision: ChargerDecision) -> Tuple[DesiredState, int]
     if intent is ChargerIntent.CHARGE_AT_AMPS:
         return DesiredState.CHARGE, int(decision.commanded_amps)
     # Defensive: unknown intent → safest is IDLE (no draw, no spam).
-    _LOGGER.error("desired_from_decision: unknown intent %r → IDLE", intent)
+    _LOGGER.error("desired_from_decision: unknown intent %r → IDLE", intent)  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
     return DesiredState.IDLE, 0
 
 
@@ -309,6 +309,7 @@ class ChargerReconciler:
         self.charger_id = charger_id
         self._heartbeat_s = float(heartbeat_s)
         # (#1084) set by ``actuate()``; None = record nothing
+        self.decision_log: Any
         self.decision_log = None
         self._idle_disable_threshold = int(idle_disable_threshold)
         self._last_write_at: float = 0.0
@@ -426,7 +427,7 @@ class ChargerReconciler:
         # a CONSTANT interval after our DISABLE — a retrying car or a human
         # does not. Two matching gaps name it; the report never changes the
         # stop cadence (that war the box always wins, #763).
-        self._failsafe_gaps: list = []
+        self._failsafe_gaps: list[Any] = []
         self._failsafe_reported: bool = False
         self._failsafe_interval_s: float = 0.0
         # (#1009) the hands-off row's OWN stop anchor. ``_last_disable_issued_at``
@@ -440,7 +441,7 @@ class ChargerReconciler:
         # guard); mixing them with this row's would let a first Off episode
         # pair with an older gap and speak early. One Repair per charger
         # either way: the reported flag and interval stay shared.
-        self._released_gaps: list = []
+        self._released_gaps: list[Any] = []
         # (#823) A gap only counts if the stop actually TOOK in between —
         # the box settled and then returned. Continuous drawing against a
         # stop is a DIFFERENT fault (stop-not-taking, #548) and produced
@@ -503,7 +504,7 @@ class ChargerReconciler:
         # Set only by a stop SEM sends (not in observer mode or a yield).
         self._blind_stop_sent: bool = False
 
-    def snapshot_war(self, now: float) -> dict:
+    def snapshot_war(self, now: float) -> dict[str, Any]:
         """(#763 beta.7) The war state for the diagnostics download.
 
         onkelfu's dump carried the charge-stability giveup fields (all
@@ -535,7 +536,7 @@ class ChargerReconciler:
         charger: the other party may start it again)."""
         self._blind_stop_sent = False
 
-    def stand_down_snapshot(self, now: float) -> dict:
+    def stand_down_snapshot(self, now: float) -> dict[str, Any]:
         """(#944) SEM holding fire while the box draws, for the EV surface.
 
         The ceasefire (#763) is the right call for the car, and it was
@@ -608,7 +609,7 @@ class ChargerReconciler:
         self._anticycle_hold_kind = ""
         self._anticycle_hold_until = 0.0
 
-    def anticycle_snapshot(self, now: float) -> dict:
+    def anticycle_snapshot(self, now: float) -> dict[str, Any]:
         """(#940) The hold, for the diagnostics dump and the EV surface."""
         remaining = max(0.0, self._anticycle_hold_until - now)
         return {
@@ -725,7 +726,7 @@ class ChargerReconciler:
             "longer reads 'stop' — setting it back (#1474)", self.charger_id)
         return [Action(ActionKind.DISABLE)]
 
-    def _failsafe_action(self, gaps: Optional[list] = None) -> List[Action]:
+    def _failsafe_action(self, gaps: Optional[list[Any]] = None) -> List[Action]:
         """(#823) Name a constant-interval self-re-enable, once.
 
         Two gaps within 2% (or 5 s) of each other is the signature — a
@@ -1342,7 +1343,7 @@ class ChargerReconciler:
         await self._apply_actions(actions, adapter, decision, power, now=now,
                                   only_current=guard_lower)
 
-    async def _apply_actions(self, actions, adapter, decision, power,
+    async def _apply_actions(self, actions: list[Action], adapter: ChargerAdapter, decision: ChargerDecision, power: ChargerPower,
                              now: Optional[float] = None, *,
                              only_current: bool = False) -> None:
         """Execute the reconcile actions. Extracted (#700) so the one-shot
@@ -1571,7 +1572,7 @@ class ChargerReconciler:
                 return
         self._retire_stand_down(adapter)
 
-    def _log_write(self, action: Action, adapter, decision) -> None:
+    def _log_write(self, action: Action, adapter: ChargerAdapter, decision: ChargerDecision) -> None:
         """(#1084) Hand a write that leaves for the box to the decision log.
 
         Only the writes that change what the charger does: a current, a
@@ -1609,12 +1610,12 @@ class ChargerReconciler:
             _LOGGER.debug("decision log: charger row not written: %s", e)
 
     # ── #627 stop-unenforceable repair plumbing ──────────────────────────
-    def _device_and_hass(self, adapter):
+    def _device_and_hass(self, adapter: ChargerAdapter) -> tuple[Any | None, Any | None]:
         dev = getattr(adapter, "_device", None)
         hass = getattr(dev, "hass", None)
         return dev, hass
 
-    def _report_stop_unenforceable(self, adapter, power) -> None:
+    def _report_stop_unenforceable(self, adapter: ChargerAdapter, power: ChargerPower) -> None:
         dev, hass = self._device_and_hass(adapter)
         if dev is None or hass is None:
             return
@@ -1626,7 +1627,7 @@ class ChargerReconciler:
             entity=str(getattr(dev, "current_entity_id", "") or "—"),
         )
 
-    def _clear_stop_unenforceable(self, adapter) -> None:
+    def _clear_stop_unenforceable(self, adapter: ChargerAdapter) -> None:
         dev, hass = self._device_and_hass(adapter)
         if dev is None or hass is None:
             return
@@ -1634,7 +1635,7 @@ class ChargerReconciler:
         clear_charger_stop_unenforceable(hass, self.charger_id)
 
     # ── #944 stop-war stand-down surfaces ────────────────────────────────
-    async def _surface_stand_down(self, adapter, power, now: float, *,
+    async def _surface_stand_down(self, adapter: ChargerAdapter, power: ChargerPower, now: float, *,
                                   notify: bool) -> None:
         """Put the stand-down where the owner can see it (#944).
 
@@ -1683,7 +1684,7 @@ class ChargerReconciler:
             _LOGGER.debug("reconcile(%s): stand-down notification failed: %s",
                           self.charger_id, e)
 
-    def _retire_stand_down(self, adapter) -> None:
+    def _retire_stand_down(self, adapter: ChargerAdapter) -> None:
         """Take the stand-down's surfaces down (#944). Once per offset; from
         ``None`` (boot) it clears once, in case a predecessor rebuilt away by
         an options reload left the Repair up."""
@@ -1702,7 +1703,7 @@ class ChargerReconciler:
 # Task 3 — effectful layer
 # ─────────────────────────────────────────────────────────────────
 
-def commands_leave(adapter) -> bool:
+def commands_leave(adapter: ChargerAdapter) -> bool:
     """(#1305) False when the device's ``send`` withholds every write —
     observer mode or an external yield — so nothing the reconciler decides
     this cycle reaches the box."""
@@ -1716,7 +1717,7 @@ def commands_leave(adapter) -> bool:
     return getattr(dev, "external_yield", False) is not True
 
 
-def _set_refresh(device, decided: bool) -> None:
+def _set_refresh(device: Any, decided: bool) -> None:
     """(#1530) Stamp "this write is the keep-alive" on the device."""
     if device is None:
         return
@@ -1726,7 +1727,7 @@ def _set_refresh(device, decided: bool) -> None:
         pass
 
 
-def observe(adapter, power) -> ObservedState:
+def observe(adapter: ChargerAdapter, power: ChargerPower) -> ObservedState:
     """Read the observed state from the adapter (brand-agnostic)."""
     setpoint = int(round(float(getattr(getattr(adapter, "_device", None), "_current_setpoint", 0) or 0)))
     # #536 — actual enable-switch state. enable_state() returns
@@ -1840,7 +1841,7 @@ def observe(adapter, power) -> ObservedState:
 
 
 
-def charger_draws(adapter, power, *,
+def charger_draws(adapter: ChargerAdapter, power: ChargerPower, *,
                   plug_reading_known: bool = True) -> Optional[bool]:
     """(#1423) Does THIS charger draw, by the reconciler's own reading?
 

@@ -8,7 +8,7 @@ from the forecast ledger and the sensor reader.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional, Tuple
+from typing import Iterable, Optional, Tuple, Any
 
 #: colour, lowest ratio (yield ÷ forecast) that earns it. Below the last
 #: one is red.
@@ -46,7 +46,7 @@ class PvHealth:
     days_since_full_yield: Optional[int]
     snow: bool
 
-    def as_attributes(self) -> dict:
+    def as_attributes(self) -> dict[str, Any]:
         return {
             "ratio_7d": self.ratio_7d,
             "settled_days": self.settled_days,
@@ -56,7 +56,7 @@ class PvHealth:
         }
 
 
-def _settled(days: Iterable) -> list:
+def _settled(days: Iterable[Any]) -> list[Any]:
     """(forecast, actual) pairs with both numbers, oldest first, last
     ``WINDOW_DAYS`` only."""
     out = []
@@ -81,7 +81,7 @@ def _colour(ratio: float) -> str:
 
 
 def pv_health(
-    days: Iterable,
+    days: Iterable[Any],
     downtime_min_today: float,
     freezing: Optional[bool],
     expect_w_now: float,

@@ -96,9 +96,9 @@ class DailyForecastRecord:
 class ForecastTracker:
     """Tracks forecast accuracy and computes correction factors."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize forecast tracker."""
-        self._history: deque = deque(maxlen=MAX_HISTORY_DAYS)
+        self._history: deque[Any] = deque(maxlen=MAX_HISTORY_DAYS)
         self._today_forecast: float = 0.0
         self._today_actual: float = 0.0
         self._today_date: Optional[str] = None

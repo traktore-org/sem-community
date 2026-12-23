@@ -31,7 +31,7 @@ from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 _LOGGER = logging.getLogger(__name__)
 
 
-def _cw(watts) -> int:
+def _cw(watts: float) -> int:
     """(#829) A live watt figure for a REASON string, in 100 W steps.
 
     Reasons explain a decision; they ride the attributes of
@@ -157,7 +157,7 @@ class ChargingContext:
 class ChargingStateMachine:
     """Names the fleet charging state, by day and by night. Display only."""
 
-    def __init__(self, hass: HomeAssistant, config: Dict[str, Any], time_manager: TimeManager):
+    def __init__(self, hass: HomeAssistant, config: Dict[str, Any], time_manager: TimeManager) -> None:
         """Initialize charging state machine."""
         self.hass = hass
         self.config = config

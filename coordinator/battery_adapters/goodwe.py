@@ -7,10 +7,14 @@ where supported.
 from __future__ import annotations
 
 import logging
+from typing import Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent
 from ..power_control import async_write_power_setpoint
 from .base import BatteryControlAdapter
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -18,7 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 class GoodWeBatteryAdapter(BatteryControlAdapter):
     #: (#1427) the limit is written in watts only (no percent base)
     PERCENT_LIMIT_OK = False
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         self._discharge_control_entity = config.get(
             "battery_discharge_control_entity", "",
@@ -36,7 +40,7 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
 
     @property
     def max_discharge_power_w(self) -> float:
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     @property
     def supports_forced_charge(self) -> bool:
@@ -80,6 +84,7 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
         # as charging. Mirrors the huawei/generic adapters.
         status = await self._charge_adapter.start_forced_charge(cmd)
         if getattr(status, "status", None) is ChargeCommandStatus.FAILED:
+            self._last_error: str | None
             self._last_error = "start_forced_charge failed"
             if getattr(self._charge_adapter, "owes_stop", False) is True:
                 # (#1516) a start the integration refused may still have

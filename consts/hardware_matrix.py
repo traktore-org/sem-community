@@ -30,6 +30,8 @@ tests/test_split_grid_integration.py (A-F); ``ED`` = handled generically
 through the HA Energy Dashboard mapping with sign auto-detection.
 """
 
+from typing import Any
+
 
 #: ``discharge_control`` is ``True`` (SEM drives it, evidence in the row),
 #: ``False``, or ``"declared"``: the integration publishes a discharge-power
@@ -45,7 +47,7 @@ DISCHARGE_DECLARED = "declared"
 #: the detection list could drift apart with nothing noticing. A row with no
 #: token is a path rather than an integration: the generic matcher, or a
 #: brand that is only a request.
-UNTOKENED_CHARGER_ROWS: tuple = ("Generic / manual",)
+UNTOKENED_CHARGER_ROWS: tuple[Any, ...] = ("Generic / manual",)
 
 #: (#915) The same idea for the other three tables: ``domains`` is the HA
 #: integration domain (or domains — one brand, several integrations) a row is
@@ -54,7 +56,7 @@ UNTOKENED_CHARGER_ROWS: tuple = ("Generic / manual",)
 #: and say so here: through the Energy Dashboard generically, through MQTT
 #: discovery with no domain of its own, or through a car integration that no
 #: public index carries.
-ROWS_WITH_NO_DOMAIN: dict = {
+ROWS_WITH_NO_DOMAIN: dict[str, Any] = {
     "FENECON Home": "read generically through the HA Energy Dashboard",
     "Buderus heat pump": "ems-esp publishes over MQTT discovery, no domain",
     "Echelon meter": "a custom local integration, no published domain",
@@ -75,7 +77,7 @@ ROWS_WITH_NO_DOMAIN: dict = {
 }
 
 
-def charger_watchdog_refresh_map() -> dict:
+def charger_watchdog_refresh_map() -> dict[str, Any]:
     """token -> seconds, from every charger row that declares the quirk
     (#855 stage 4). This is how ``devices/base.py`` learns which brands
     need a faster write heartbeat — a new brand adds a ROW here, never a
@@ -86,6 +88,7 @@ def charger_watchdog_refresh_map() -> dict:
         if r.get("domain_token") and r.get("watchdog_refresh_s")
     }
 
+INVERTERS: list[dict[str, Any]]
 INVERTERS = [
     {"brand": "Huawei Solar", "domains": ['huawei_solar'],
      "integration": "huawei_solar", "pattern": "A",
@@ -222,6 +225,7 @@ INVERTERS = [
                  "hold the battery through the mode select (2.3)"},
 ]
 
+CHARGERS: list[dict[str, Any]]
 CHARGERS = [
     {"brand": "KEBA P30/P40", "control": "service: keba.set_current",
      # Operational quirk (#855 stage 4): the P30's device-side failsafe can
@@ -336,6 +340,7 @@ CHARGERS = [
 # SOC/range entity is what SEM charges TOWARDS (target SOC, reachability,
 # night deadline). A vehicle row says: this car's HA integration has been
 # wired into SEM as that source on a real install.
+VEHICLES: list[dict[str, Any]]
 VEHICLES = [
     {"brand": "Renault Zoe", "domains": ['renault'],
      "soc_source": "Renault (native HA integration)",
@@ -373,6 +378,7 @@ VEHICLES = [
 # Everything else SEM reads or switches: heat pumps and hot water (the
 # SG-Ready / comfort path), metered loads, and the meter that supplies the
 # grid signal when it does not come from the inverter.
+OTHER_DEVICES: list[dict[str, Any]]
 OTHER_DEVICES = [
     {"brand": "NIBE heat pump", "domains": ['nibe_heatpump'],
      "role": "heat pump (SG-Ready)",
@@ -449,6 +455,7 @@ OTHER_DEVICES = [
                  "not; partly works"},
 ]
 
+TABLES: dict[str, list[dict[str, Any]]]
 TABLES = {
     "INVERTERS": INVERTERS,
     "CHARGERS": CHARGERS,

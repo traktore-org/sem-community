@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict
+from typing import Any, Dict, cast
 
 from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
@@ -25,7 +25,7 @@ from .entity_sweep import report_built_keys
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
 
-def coarse_cycles(n) -> int:
+def coarse_cycles(n: Any) -> int:
     """(#829) Exact for the first five cycles (the diagnosis window #589 pins),
     then rounded DOWN to one significant figure: 5, 10, 20 … 3000. A standing
     mismatch stops writing a state row per cycle while staying legible."""
@@ -34,11 +34,11 @@ def coarse_cycles(n) -> int:
     except (TypeError, ValueError):
         return 0
     if n <= 5:
-        return n
+        return cast(int, n)
     if n < 10:
         return 5
     mag = 10 ** (len(str(n)) - 1)
-    return (n // mag) * mag
+    return cast(int, (n // mag) * mag)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -172,9 +172,13 @@ class SEMSolarBinarySensor(SEMEntity, BinarySensorEntity):
     # (#1201) The dark-read grace, as ``SEMSolarSensor`` keeps it.
     # Overridable clock for tests.
     _now_monotonic = staticmethod(time.monotonic)
+    _held_is_on: Any
     _held_is_on = None
+    _last_good_value: Any
     _last_good_value = None
+    _last_good_at: float | None
     _last_good_at = None
+    _stale_s: int
     _stale_s = 0
 
     def __init__(
@@ -249,8 +253,8 @@ class SEMSolarBinarySensor(SEMEntity, BinarySensorEntity):
 
         key = self.entity_description.key
         if key in HELD_FLAG_KEYS:
-            return self._held_is_on
-        return self.coordinator.data.get(key, False)
+            return cast("bool | None", self._held_is_on)
+        return cast("bool | None", self.coordinator.data.get(key, False))
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any] | None:

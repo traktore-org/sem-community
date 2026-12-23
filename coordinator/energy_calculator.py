@@ -11,7 +11,8 @@ import uuid
 from collections import deque
 from types import SimpleNamespace
 from datetime import datetime, date, timedelta
-from typing import Dict, Any, List, Optional, Set, Tuple
+from typing import Dict, Any, List, Optional, Set, Tuple, TYPE_CHECKING, cast, TypeGuard
+from collections.abc import Callable, Collection
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -40,6 +41,10 @@ from ..utils.helpers import (
     BATTERY_SALE_SENSOR_KEY, battery_export_part, solar_export,
 )
 from .units import finite_float
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
+    from ..ha_energy_reader import EnergyDashboardConfig
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -276,7 +281,7 @@ _FLEET_CALENDAR_OFFSET = "00:00"
 
 
 
-def _finite(value: Any) -> bool:
+def _finite(value: Any) -> TypeGuard[float]:
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value))
 
@@ -348,7 +353,7 @@ def _ev_counter_drop(value: float, ref: Optional[float]) -> Optional[str]:
     return "dip" if ref - value <= window else "reset"
 
 
-def _valid_hhmm(value) -> bool:
+def _valid_hhmm(value: str | None) -> bool:
     """A usable day-boundary offset: ``HH:MM`` on a real clock.
 
     (#724) The day memo round-trips through the store, where a hand edit or a
@@ -358,6 +363,7 @@ def _valid_hhmm(value) -> bool:
     """
     if not isinstance(value, str):
         return False
+    m: Any
     m = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
     return bool(m) and int(m.group(1)) < 24 and int(m.group(2)) < 60
 
@@ -458,7 +464,7 @@ def _sale_history_spans(
     before_year = before_month = 0.0
     for row in rows:
         try:
-            value = float(row.get("sum"))
+            value = float(row.get("sum"))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             continue
         bucket = _stat_bucket_year_month(row)
@@ -584,7 +590,7 @@ def _year_from_months(
     first: Optional[int],
     own: Dict[int, float],
     live: float,
-    before: Any,
+    before: Callable[[int], Optional[float]],
     gap: Any,
 ) -> Optional[float]:
     """(#1486) A year's total from its months, January to ``month``.
@@ -600,6 +606,7 @@ def _year_from_months(
     for m in range(1, month + 1):
         mine = first is None or m >= first
         if m == month and mine:
+            value: float | None
             value = max(float(live or 0.0), float(own.get(m, 0.0) or 0.0))
         elif mine and m in own:
             value = own[m]
@@ -751,7 +758,7 @@ def _hours_record(record: Any, held: bool = False) -> Optional[Dict[str, Any]]:
     return kept
 
 
-def _kept_period_row(row) -> bool:
+def _kept_period_row(row: Any) -> bool:
     """(#1432) A stored ``[first day, start]`` pair that reads back: an ISO
     date and an ISO time with its zone. Anything else is dropped, and the
     start is worked out again."""
@@ -769,7 +776,12 @@ def _kept_period_row(row) -> bool:
 class EnergyCalculator:
     """Calculates energy totals from power readings over time."""
 
-    def __init__(self, config: Dict[str, Any], time_manager: TimeManager):
+    # set below or by the owner; named here for the type checker
+    _ev_seen_day: Any
+    _ev_rolled_at: Any
+    _device_period_since: Any
+
+    def __init__(self, config: Dict[str, Any], time_manager: TimeManager) -> None:
         """Initialize energy calculator."""
         self.config = config
         self._time_manager = time_manager
@@ -794,8 +806,8 @@ class EnergyCalculator:
         #: (#1177) input → (its fields' watts, when in UTC) at its last live
         #: read; the inputs held this cycle; the battery's live flow shares
         self._integral_last_live: Dict[str, Tuple[Tuple[float, ...], datetime]] = {}
-        self._integral_held: frozenset = frozenset()
-        self._integral_live: frozenset = frozenset()
+        self._integral_held: frozenset[str] = frozenset()
+        self._integral_live: frozenset[str] = frozenset()
         self._battery_live_flows: Optional[SimpleNamespace] = None
         # (#1203 review) each battery's charge watts at that same live read
         self._battery_live_charging: Dict[str, float] = {}
@@ -815,7 +827,7 @@ class EnergyCalculator:
         self._export_rate = config.get("electricity_export_rate", 0.075)
 
         # Rate history for 7-day averaging (dynamic tariffs)
-        self._rate_history: deque = deque(maxlen=30)
+        self._rate_history: deque[Any] = deque(maxlen=30)
         #: (#812) device id → the stamped baseline of a device's own meter
         #: (entity, date, value, time), kept with the energy state so a
         #: restart books the first step after it. (#1230) ``moved``: when
@@ -866,11 +878,11 @@ class EnergyCalculator:
         #: read's ``since_own`` is read against it)
         self._meter_own_flow: Dict[str, List[float]] = {}
         #: (#812) this cycle's own-tariff devices, staged by the coordinator
-        self._device_tariff_cycle: list = []
+        self._device_tariff_cycle: list[Any] = []
         #: (#1449) this cycle's own-tariff use by source, ``_own_use``'s
         #: ``(price, {"solar": kWh, "battery": kWh})`` — set by the import
         #: booking, read by the savings rows of the same cycle
-        self._own_use_now: list = []
+        self._own_use_now: list[Any] = []
         #: (#812) the calendar day the last cycle booked under — the day the
         #: per-device cost sensors read, so they need no clock of their own
         self.booking_day: Optional[date] = None
@@ -914,7 +926,7 @@ class EnergyCalculator:
         # (KEBA resets at midnight, ``ev_day`` rolls at the charge deadline), so
         # comparing absolute values compares different windows. A DELTA is
         # boundary-agnostic — a counter reset is just a reset.
-        self._hass: Optional[HomeAssistant] = None
+        self._hass: Any = None
         self._ev_counter_entities: List[str] = []
         self._ev_counter_enabled: bool = False
         self._ev_counter_logged: bool = False
@@ -1050,12 +1062,12 @@ class EnergyCalculator:
         # last rolled to a new one — that sensor's ``last_reset``. Both
         # persist; no moment yet (a fresh install, the upgrade's own car
         # day) leaves the sensor on midnight, as it said before.
-        self._ev_seen_day: Optional[date] = None
+        self._ev_seen_day = None
         self._ev_rolled_at: Optional[datetime] = None
         # (#1432) The first device day this code published. A device period
         # already running then says no ``last_reset``, as before. Persisted,
         # or every restart would look like the upgrade.
-        self._device_period_since: Optional[date] = None
+        self._device_period_since = None
         # (#1432) Each period's start as published: period -> [first day,
         # start]. Kept while the period runs, so a changed home location (or
         # a new astral) cannot move a start mid-period. Persisted.
@@ -1114,7 +1126,7 @@ class EnergyCalculator:
         # (#773) Sealed days of the true-baseload residual, newest last.
         # One row per finished calendar day WITH a home row — a day without
         # one is a gap and is refused, never recorded as zero. Persisted.
-        self._baseload_history: deque = deque(maxlen=_BASELOAD_HISTORY_DAYS)
+        self._baseload_history: deque[Any] = deque(maxlen=_BASELOAD_HISTORY_DAYS)
         # (#1044) The first calendar day whose mirror held home members only
         # (SEM's own chargers left out). Persisted, the ``midnight_ev_since``
         # way: a restart must not look like the upgrade day.
@@ -1168,7 +1180,7 @@ class EnergyCalculator:
         self._ev_day_offset = legacy
         self._ev_day_key = day
 
-    def _ev_reset_day(self, now: datetime):
+    def _ev_reset_day(self, now: datetime) -> date:
         """Return today's EV-day bucket key, deadline-based (#279 follow-up).
 
         Mirrors the per-charger reset boundary so the GLOBAL daily_ev_energy
@@ -1269,6 +1281,8 @@ class EnergyCalculator:
         export come from the last read with every unit live.
         """
         watts: Dict[str, float] = {}
+        held: set[str]
+        live: set[str]
         held, live = set(), set()
         units = getattr(power, "held_w", None)
         units = units if isinstance(units, dict) else {}
@@ -1293,7 +1307,7 @@ class EnergyCalculator:
 
     def _book_flows(self, power: PowerReadings,
                     power_flows: "Optional[PowerFlows]",
-                    held_w: Dict[str, float]):
+                    held_w: Dict[str, float]) -> tuple[Any, ...]:
         """(#1185) The readings and flows this cycle's books split by.
 
         The cycle's flows come from the reader's watts, where a dark input
@@ -1347,7 +1361,7 @@ class EnergyCalculator:
         share = room / total
         return {**held, **{f: w * share for f, w in held_supply.items()}}
 
-    def _battery_flows(self, power_flows: "Optional[PowerFlows]"):
+    def _battery_flows(self, power_flows: "Optional[PowerFlows]") -> Any:
         """(#1177 review) The battery's flow shares for the books.
 
         A dark battery is 0 W in the flows too. With its watts held, a
@@ -1958,7 +1972,7 @@ class EnergyCalculator:
         try:
             from homeassistant.components.recorder import get_instance
 
-            def _query_first_solar_stat():
+            def _query_first_solar_stat() -> Any | None:
                 """Find earliest solar statistics entry."""
                 import sqlite3
                 db_url = hass.config.config_dir + "/home-assistant_v2.db"
@@ -1998,7 +2012,7 @@ class EnergyCalculator:
             _LOGGER.debug("Could not detect install date from statistics: %s", e)
 
     @staticmethod
-    def _energy_state_kwh(state) -> Optional[float]:
+    def _energy_state_kwh(state: State) -> Optional[float]:
         """Energy-counter state → kWh, honoring unit_of_measurement.
 
         #551 — hardware lifetime counters are NOT all kWh: Fronius
@@ -2061,7 +2075,7 @@ class EnergyCalculator:
                 waiting = True
         return (None if waiting else total), summed, complete
 
-    def seed_lifetime_from_hardware(self, hass: HomeAssistant, ed_config) -> None:
+    def seed_lifetime_from_hardware(self, hass: HomeAssistant, ed_config: EnergyDashboardConfig) -> None:
         """Seed lifetime accumulators from hardware energy counters.
 
         Reads total energy from the HA Energy Dashboard sensors (which
@@ -2074,7 +2088,7 @@ class EnergyCalculator:
         if not ed_config:
             return
 
-        def _read(entity_id):
+        def _read(entity_id: str) -> float:
             if not entity_id:
                 return 0.0
             state = hass.states.get(entity_id)
@@ -2255,7 +2269,7 @@ class EnergyCalculator:
         )
 
     @staticmethod
-    def _read_ev_seed(ed_config, read) -> float:
+    def _read_ev_seed(ed_config: EnergyDashboardConfig, read: Callable[[str], float]) -> float:
         """Seed EV from hardware counter (KEBA total energy etc.). (#1486)
         The counter by the #1051 rule, as the year seed reads it."""
         energy_sensor = _ed_ev_counter(ed_config)
@@ -2293,11 +2307,12 @@ class EnergyCalculator:
         # what the raise leaves each total at, which the rebuild reads
         after = {c: max(saved[c] if _finite(saved[c]) else 0.0, totals[c])
                  for c in ENERGY_COUNTER_CATEGORIES}
+        home: Any
         home = self._lifetime_accumulators.get("lifetime_home")
         home = float(home) if _finite(home) else 0.0
         if any(v > _OLD_STORE_BOUND_KWH for v in (*after.values(), home)):
             return True
-        return home < self._lifetime_home_balance(after) - _OLD_STORE_BOUND_KWH
+        return cast(bool, home < self._lifetime_home_balance(after) - _OLD_STORE_BOUND_KWH)
 
     def _raise_lifetime_to_counters(
         self, totals: Dict[str, float], ev_total: float, seed_set: Dict[str, List[str]],
@@ -2358,7 +2373,7 @@ class EnergyCalculator:
             and self._yearly_cost_floor_checked
         )
 
-    async def seed_yearly_from_statistics(self, hass: HomeAssistant, ed_config) -> None:
+    async def seed_yearly_from_statistics(self, hass: HomeAssistant, ed_config: EnergyDashboardConfig) -> None:
         """Seed yearly accumulators from HA recorder statistics.
 
         On first install mid-year, yearly sensors would start at zero.
@@ -2381,7 +2396,7 @@ class EnergyCalculator:
         await self._maybe_seed_yearly_cost(hass, ed_config, year_key)
 
     async def _seed_yearly_energy(
-        self, hass: HomeAssistant, ed_config, year_key: str,
+        self, hass: HomeAssistant, ed_config: EnergyDashboardConfig, year_key: str,
     ) -> None:
         """The year's kWh from the Energy dashboard counters, Jan 1 to now —
         once, on a year that holds nothing yet."""
@@ -2564,7 +2579,7 @@ class EnergyCalculator:
         """(#1245) Is the one-time read of the battery sale's history owed?"""
         return not (self._sale_history_read or self._sale_history_given_up)
 
-    async def read_sale_history(self, hass: HomeAssistant, ed_config) -> None:
+    async def read_sale_history(self, hass: HomeAssistant, ed_config: EnergyDashboardConfig | None) -> None:
         """(#1245) Read the battery sale's recorded history into the year,
         month and lifetime rows of ``grid_export_battery`` — once.
 
@@ -2635,7 +2650,7 @@ class EnergyCalculator:
             self._sale_history_read = True
 
     @staticmethod
-    def _lifetime_seed_never_runs(ed_config) -> bool:
+    def _lifetime_seed_never_runs(ed_config: EnergyDashboardConfig) -> bool:
         """(#1245) Can ``seed_lifetime_from_hardware`` never seed this
         dashboard? It waits for solar, import and export counters that read,
         so a dashboard with none of one of them (an external statistic never
@@ -2665,7 +2680,7 @@ class EnergyCalculator:
         return target - current
 
     async def _maybe_seed_yearly_cost(
-        self, hass: Optional[HomeAssistant], ed_config, year_key: str
+        self, hass: Optional[HomeAssistant], ed_config: EnergyDashboardConfig, year_key: str
     ) -> None:
         """Backfill the yearly COST accumulators — measured months first (#794).
 
@@ -2715,7 +2730,7 @@ class EnergyCalculator:
     async def _seed_yearly_cost_from_recorded(
         self,
         hass: Optional[HomeAssistant],
-        ed_config,
+        ed_config: EnergyDashboardConfig,
         year_key: str,
         recorded: Dict[str, Dict[int, float]],
         months: Optional[Dict[str, Any]] = None,
@@ -2751,8 +2766,8 @@ class EnergyCalculator:
                 # live-accumulated value rather than zeroing real money.
                 continue
 
-            def _before(m: int, category=category,
-                        rec_months=rec_months) -> float:
+            def _before(m: int, category: str = category,
+                        rec_months: dict[int, float] = rec_months) -> float:
                 if rec_months.get(m):
                     return rec_months[m]
                 estimate = self._estimate_month_cost(
@@ -2960,14 +2975,14 @@ class EnergyCalculator:
                     continue
                 before = _home
             elif category in ed:
-                def before(m: int, row=ed[category]) -> float:
-                    return row.get(m, 0.0)
+                def before(m: int, row: Any = ed[category]) -> float:
+                    return cast(float, row.get(m, 0.0))
             else:
                 continue
             own = sem.get(category) or {}
             own_first = min(own) if own else None
 
-            def _gap(m: int, before=before, own_first=own_first) -> Optional[float]:
+            def _gap(m: int, before: Callable[[int], float | None] = before, own_first: Any = own_first) -> Optional[float]:
                 # a month SEM has no record of: the meter stands in only
                 # before the row's month sensor began (the car's came after
                 # its year row) or when nothing says where SEM's year began
@@ -3019,8 +3034,8 @@ class EnergyCalculator:
                 continue
             estimate = any(s in lifted for s in _COST_ESTIMATE_BASIS[category])
 
-            def _before(m: int, category=category,
-                        estimate=estimate, own=own) -> float:
+            def _before(m: int, category: str = category,
+                        estimate: bool = estimate, own: dict[int, float] = own) -> float:
                 # what the sun and the battery saved has no meter in HA:
                 # SEM's own record of the month comes before an estimate
                 if own.get(m):
@@ -3030,6 +3045,7 @@ class EnergyCalculator:
                         category, m, ed_kwh, imp_rate)
                 return 0.0
 
+            target: Any
             target = _year_from_months(
                 month, first, own,
                 self._monthly_cost_accumulators.get(f"{category}_{month_key}", 0.0),
@@ -3045,7 +3061,7 @@ class EnergyCalculator:
                 )
 
     async def _read_year_months(
-        self, hass: Optional[HomeAssistant], ed_config, year_key: str,
+        self, hass: Optional[HomeAssistant], ed_config: EnergyDashboardConfig, year_key: str,
     ) -> Optional[Dict[str, Any]]:
         """(#1486) The months the year is checked against. None when the
         recorder could not be read.
@@ -3090,7 +3106,7 @@ class EnergyCalculator:
                         sem_kwh.setdefault(month_ids[entity_id], {})[bucket[1]] = value
 
         ed_kwh: Dict[str, Dict[int, float]] = {}
-        ed_full: Dict[str, set] = {}
+        ed_full: Dict[str, set[str]] = {}
         if ed_config:
             series_ids: Dict[str, str] = {}
             for series in ENERGY_COUNTER_CATEGORIES:
@@ -3113,7 +3129,7 @@ class EnergyCalculator:
                     "day", {"sum", "change", "state"})
                 if stats is None:
                     return None
-                seen: Dict[str, List[set]] = {}
+                seen: Dict[str, List[set[int]]] = {}
                 for entity_id, series in series_ids.items():
                     rows = stats.get(entity_id) or []
                     got = _month_changes(
@@ -3124,7 +3140,7 @@ class EnergyCalculator:
                         by_month = ed_kwh.setdefault(series, {})
                         by_month[m] = by_month.get(m, 0.0) + kwh
                 # the months every counter of a series has rows for
-                ed_full = {series: set.intersection(*sets)
+                ed_full = {series: set.intersection(*cast(Any, sets))
                            for series, sets in seen.items()
                            if series != GRID_EXPORT_BATTERY_CATEGORY}
         return {"first": first, "sem_kwh": sem_kwh, "ed_kwh": ed_kwh,
@@ -3233,7 +3249,7 @@ class EnergyCalculator:
         return out
 
     async def _query_monthly_energy(
-        self, hass: Optional[HomeAssistant], ed_config, year_key: str
+        self, hass: Optional[HomeAssistant], ed_config: EnergyDashboardConfig, year_key: str
     ) -> Optional[Dict[str, Dict[int, float]]]:
         """Per-month energy for the ED entities: ``{series: {month: kWh}}``.
 
@@ -3298,7 +3314,7 @@ class EnergyCalculator:
         entity_ids: Set[str],
         period: str,
         types: Set[str],
-    ):
+    ) -> Any:
         """``statistics_during_period`` without crashing the caller (#794).
 
         The real function is SYNC database work, so the recorder's executor is
@@ -3317,6 +3333,7 @@ class EnergyCalculator:
         result = None
         try:
             from homeassistant.components.recorder import get_instance
+            job: Any
             job = get_instance(hass).async_add_executor_job(
                 statistics_during_period,
                 hass, start, None, entity_ids, period, RECORDER_UNITS, types,
@@ -3330,7 +3347,7 @@ class EnergyCalculator:
         if result is None:
             try:
                 direct = statistics_during_period(
-                    hass, start, None, entity_ids, period, RECORDER_UNITS, types
+                    cast(Any, hass), start, None, entity_ids, cast(Any, period), RECORDER_UNITS, cast(Any, types)
                 )
                 if inspect.isawaitable(direct):
                     direct = await direct
@@ -3373,6 +3390,7 @@ class EnergyCalculator:
         """(#1187) The next sunrise or sunset, whichever comes first, as
         ``sun.sun`` says now. None when the sun entity does not say."""
         state = self._hass.states.get("sun.sun") if self._hass else None
+        attrs: Any
         attrs = getattr(state, "attributes", None)
         if not hasattr(attrs, "get"):
             return None
@@ -3426,6 +3444,7 @@ class EnergyCalculator:
             return True
         if getattr(entry, "platform", None) in ("integration", DOMAIN):
             return True
+        attrs: Any
         attrs = getattr(state, "attributes", None)
         return hasattr(attrs, "get") and any(
             attrs.get(key) for key in ("source", "source_entity"))
@@ -3535,7 +3554,7 @@ class EnergyCalculator:
         return total - held
 
     def _dark_step_dropped(self, bl: Dict[str, Any], readings: Dict[str, float],
-                           entity_ids) -> None:
+                           entity_ids: dict[str, float] | list[str]) -> None:
         """(#1511) A solar counter that moved, read in the dark, is not
         credited (#681). While time SEM did not see waits, that step may be
         the day's sun, so its hours are not added; unless the sun stayed
@@ -3553,6 +3572,7 @@ class EnergyCalculator:
         counters were read. A cycle that cannot read the discharge counters
         keeps the older outputs: a bound from further back is larger, never
         too small."""
+        span: Any
         span = bl.get("span") if isinstance(bl.get("span"), dict) else {}
         outs = outs_now
         if outs is None:
@@ -3840,7 +3860,7 @@ class EnergyCalculator:
         category: str,
         day: date,
         baselines: Dict[str, Any],
-        periods: tuple = (),
+        periods: tuple[Any, ...] = (),
     ) -> None:
         """Shared body of the two EV counter reconciliations (#658, #628).
 
@@ -3917,6 +3937,7 @@ class EnergyCalculator:
         set with this very set, complete, all reading — only then does the
         target cover everything the row holds. Mutates ``bl`` in place.
         """
+        maps: list[Any]
         maps = [bl.get("base"), bl.get("last"), bl.get("owed", {}),
                 bl.get("carried", {}), bl.get("drawn_at", {})]
         if (bl.get("date") != day_str
@@ -3947,6 +3968,7 @@ class EnergyCalculator:
             state = self._hass.states.get(entity_id)
             if not state or state.state in ("unknown", "unavailable", None):
                 continue
+            value: Any
             value = self._energy_state_kwh(state)  # #551 unit-aware
             if value is not None and value >= 0:
                 value = self.ev_counter_judged_kwh(entity_id, value)  # (#1101)
@@ -4085,7 +4107,10 @@ class EnergyCalculator:
         """
         if not isinstance(closing, dict):
             return None
+        row: Any
+        old_anchor: Any
         row, old_anchor = closing.get("row"), closing.get("anchor")
+        maps: list[Any]
         maps = [closing.get(k) for k in ("base", "last", "drawn_at",
                                          "owed", "carried")]
         if not (_finite(row) and row >= 0.0 and _finite(old_anchor)
@@ -4100,6 +4125,7 @@ class EnergyCalculator:
             return None
         shown: Dict[str, float] = {}
         for entity_id, start in base.items():
+            now: Any
             now = last.get(entity_id, start)
             value = readings.get(entity_id)
             if value is not None and value >= now:
@@ -4215,6 +4241,7 @@ class EnergyCalculator:
         if not self._ev_counter_enabled or not self._hass:
             return
         now = now or dt_util.now()
+        unseen_h: Any
         unseen_h = self._ev_unwatched_hours(now, interval_hours)
         self._ev_watched_at = now
         if unseen_h is None:
@@ -4251,11 +4278,14 @@ class EnergyCalculator:
             elif charging_w > 0.0:
                 self._ev_owners_drawing.update(boxes)
             state = self._hass.states.get(entity_id)
+            value: Any
             value = None
             if state is not None and state.state not in (
                     "unknown", "unavailable", None):
                 value = self._energy_state_kwh(state)
+            seen: Any
             seen = self._ev_counter_seen.get(entity_id)
+            room: Any
             room = self._ev_counter_room.get(entity_id)
             unseen = self._ev_counter_unseen_kwh.get(entity_id, 0.0)
             # As much as every box it counts could draw at once.
@@ -4441,7 +4471,7 @@ class EnergyCalculator:
         be the primary's, so it cannot say the others are idle."""
         lone_owner = tuple(self._ev_counter_owner.values())
         if boxes and all(b in per_charger for b in boxes):
-            sensors: Dict[str, Any] = {}
+            sensors: Dict[Any, Any] = {}
             for c in self.config.get("ev_chargers") or []:
                 if isinstance(c, dict):
                     sensors.setdefault(c.get("id"),
@@ -5044,10 +5074,10 @@ class EnergyCalculator:
         """
         if category in ("battery_charge", "battery_discharge"):
             # 3 full cycles/day is generous limit
-            return self.config.get("battery_capacity_kwh", 15) * 3
+            return cast(float, self.config.get("battery_capacity_kwh", 15) * 3)
         if category == "solar":
             # 16 peak sun hours is extreme max
-            return self.config.get("system_size_kwp", 10) * 16
+            return cast(float, self.config.get("system_size_kwp", 10) * 16)
         return MAX_PLAUSIBLE_DAILY_KWH
 
     def _max_daily_ev_kwh(self) -> float:
@@ -5407,10 +5437,10 @@ class EnergyCalculator:
         since = getattr(self, "_ev_flow_since", None)
         if since is None or ev_day <= since:
             return None
-        return tuple(
+        return cast("tuple[float, float, float]", tuple(
             self._daily_accumulators.get(f"{category}_{ev_day}", 0.0)
             for _, category in EV_DAY_FLOW_CATEGORIES
-        )
+        ))
 
     def _note_ev_rollover(self, ev_day: date) -> None:
         """(#1176) Record the moment ``daily_ev`` moves to a new car day —
@@ -5515,7 +5545,7 @@ class EnergyCalculator:
         key = f"{category}_{month_key}"
         return round(self._monthly_accumulators.get(key, 0.0), 2)
 
-    def monthly_total_for(self, category: str, day) -> float:
+    def monthly_total_for(self, category: str, day: date) -> float:
         """(#867) Accumulated ``category`` energy for the month containing
         ``day`` — the public way to ask about a month that is not today's.
 
@@ -5554,7 +5584,7 @@ class EnergyCalculator:
             return float(self._grid_co2_kg)
         return GRID_CO2_KG_PER_KWH
 
-    def _co2_correction(self, period: str, key) -> float:
+    def _co2_correction(self, period: str, key: Any) -> float:
         """(#1088) The accumulated live-intensity correction, unrounded."""
         c = CO2_CORRECTION_CATEGORY
         if period == "daily":
@@ -5643,7 +5673,7 @@ class EnergyCalculator:
             "lifetime_kwh": self._get_lifetime(category),
         }
 
-    def set_device_tariff_cycle(self, entries, known=()) -> None:
+    def set_device_tariff_cycle(self, entries: Any, known: Collection[Any] = ()) -> None:
         """(#812) The own-tariff devices of THIS cycle (``DeviceCycle``),
         staged by the coordinator before ``calculate_energy`` books it.
         (#1293) ``known``: the ids of every device registered this cycle,
@@ -5653,7 +5683,7 @@ class EnergyCalculator:
             e.device_id for e in self._device_tariff_cycle}
 
     def _import_cost(self, import_kwh: float, interval_hours: float,
-                     power, power_flows, today: date,
+                     power: PowerReadings, power_flows: PowerFlows | None, today: date,
                      month_key: str, year_key: str) -> float:
         """(#812) The money of THIS cycle's import, split where it is booked.
 
@@ -5699,6 +5729,7 @@ class EnergyCalculator:
             # (#1449) its grid share, cut draw and members' grid shares
             mine = own_split.get(e.device_id)
             if e.meter:   # its time on its meter, its price over the flows
+                dev: Any
                 dev = self._meter_dev_flow.get(e.device_id)
                 if dev is None:   # SEM's load id, not a registry device_id
                     dev = self._meter_dev_flow[e.device_id] = [0.0] * 3
@@ -5713,8 +5744,10 @@ class EnergyCalculator:
                 self._note_members(e, interval_hours,
                                    mine[2] if mine is not None else {})
             if e.meter and e.baseline is not None:
+                last: Any
                 last = self.device_meter_last.get(e.device_id)
                 step = max(0.0, float(e.meter_kwh or 0.0))
+                start: Any
                 start = self._watched_start(last, e.baseline, dev)
                 if step > 0.0 and start is not None:
                     spread.append((e, start, dev[1] - float(last["since_dev_gh"]),
@@ -5758,7 +5791,7 @@ class EnergyCalculator:
         return cost + max(0.0, left) * house_rate
 
     @staticmethod
-    def _own_use(entries, power, power_flows, interval_hours: float):
+    def _own_use(entries: list[Any], power: PowerReadings, power_flows: PowerFlows | None, interval_hours: float) -> tuple[list[tuple[float, dict[str, float]]], dict[str, tuple[Any, Any, Any, tuple[Any, Any, Any]]]]:
         """(#1449) Each own-tariff device's use this cycle, split by source.
 
         One split (``use_sources``): a load in the house shares the house's
@@ -5799,6 +5832,8 @@ class EnergyCalculator:
                 return cid if cid in per else ""
             return "ev" if sources["ev"][0] > 0.0 else ""
 
+        placed: list[Any]
+        asked: dict[str, Any]
         placed, asked = [], {}
         for e, did, cid, w in loads:
             place = place_of(cid)
@@ -5806,6 +5841,8 @@ class EnergyCalculator:
                 sources[place] = use_sources(power, power_flows, place)
             asked[place] = asked.get(place, 0.0) + w
             placed.append((e, did, place, w))
+        uses: list[Any]
+        rows: dict[Any, Any]
         uses, rows = [], {}
         for e, did, place, w in placed:
             draw, part = sources[place]
@@ -5842,7 +5879,7 @@ class EnergyCalculator:
         scale = min(1.0, row_kwh / total)
         return sum(k * scale * (price - house) for k, price in parts)
 
-    def _add_meter_flow(self, share: float, power, interval_hours: float,
+    def _add_meter_flow(self, share: float, power: PowerReadings, interval_hours: float,
                         house_rate: float) -> Optional[float]:
         """(#1230) Add this cycle to the run's watched flows; returns the
         house's grid kWh this cycle (the share × what it used). A cycle with
@@ -5858,7 +5895,7 @@ class EnergyCalculator:
         flow["flow_cost"] += share * home * house_rate
         return share * home
 
-    def _add_own_flow(self, did: str, mine: Optional[tuple],
+    def _add_own_flow(self, did: str, mine: Optional[tuple[Any, ...]],
                       interval_hours: float, own: float, house_rate: float
                       ) -> None:
         """(#1450) Add this cycle to an own meter's own split
@@ -5937,7 +5974,7 @@ class EnergyCalculator:
         on = dev[0] - float(last["dev_t"])
         return known - on > MAX_INTEGRATION_GAP_SECONDS
 
-    def _keep_meter_read(self, entry, last: Any, step: float,
+    def _keep_meter_read(self, entry: Any, last: Any, step: float,
                          start: Optional[Dict[str, Any]], dev: List[float]
                          ) -> None:
         """Write this read back as the meter's baseline (rows stamped at the
@@ -5974,7 +6011,7 @@ class EnergyCalculator:
         self.device_meter_last[entry.device_id] = read
         self._meter_written.add(entry.device_id)
 
-    def _spread_meter_steps(self, steps, today: date, month_key: str,
+    def _spread_meter_steps(self, steps: list[tuple[Any, dict[str, Any], float | Any, float | Any, list[float] | None]], today: date, month_key: str,
                             year_key: str) -> None:
         """(#1230) Book meter steps over the time since each meter moved.
 
@@ -6027,7 +6064,7 @@ class EnergyCalculator:
             self._accumulate_cost("cost_import", today, month_key, year_key,
                                   kwh * (price - house))
 
-    def _note_members(self, e, interval_hours: float,
+    def _note_members(self, e: Any, interval_hours: float,
                       grid: Optional[Dict[str, float]] = None) -> None:
         """(#1417) Add this cycle's use of each member of a shared meter,
         and fix the split of the step booked this cycle: each member's use
@@ -6100,7 +6137,7 @@ class EnergyCalculator:
             self._accumulate_cost(f"{DEVICE_TARIFF_COST}{target}", today,
                                   month_key, year_key, cost * part)
 
-    def _hold_meter_gap(self, entry) -> bool:
+    def _hold_meter_gap(self, entry: Any) -> bool:
         """(#1228) Hold a meter step that covers more than one cycle.
 
         True when the step since the device's last booked read spans more
@@ -6159,6 +6196,7 @@ class EnergyCalculator:
         self._meter_own_flow = {}
         if not isinstance(record, dict):
             return
+        seen: Any
         token, seen = record.get("token"), record.get("seen")
         flow, dev, known = record.get("flow"), record.get("dev"), record.get("known")
         # (#1450) a store from before has no own split: it starts from 0
@@ -6272,6 +6310,7 @@ class EnergyCalculator:
         says; the same text at both ends of a span = no sunrise inside."""
         if not self._sun_is_down():
             return None
+        attrs: Any
         attrs = getattr(self._hass.states.get("sun.sun"), "attributes", None)
         rise = attrs.get("next_rising") if hasattr(attrs, "get") else None
         return str(rise) if rise else None
@@ -6322,6 +6361,7 @@ class EnergyCalculator:
         if getattr(self._hass, "state", None) is not CoreState.running:
             return "wait"   # entities still loading (bug class 86)
         # the clock runs while HA runs: a restart starts it again
+        wait: Any
         wait = record.get("wait") if isinstance(record.get("wait"), dict) else {}
         try:
             if wait.get("run") != self._run_token:
@@ -6433,6 +6473,7 @@ class EnergyCalculator:
                     return f"{entity_id} counts only while Home Assistant runs"
         # a meter that started again since (first read after the outage, a
         # reset, a changed set): its step is not in its row
+        bases: Any
         bases = gap.get("base") if isinstance(gap.get("base"), dict) else {}
         for category, entities in self._meter_counter_entities.items():
             bl = self._meter_baselines.get(category)
@@ -6656,7 +6697,7 @@ class EnergyCalculator:
         return rows
 
     @property
-    def baseload_history(self) -> list:
+    def baseload_history(self) -> list[Any]:
         """(#773) Sealed baseload days, oldest first, for the drift check."""
         return list(self._baseload_history)
 
@@ -6978,7 +7019,7 @@ class EnergyCalculator:
     def _get_avg_import_rate(self) -> float:
         """7-day average import rate, falling back to current rate."""
         if not self._rate_history:
-            return self._import_rate
+            return cast(float, self._import_rate)
         recent = list(self._rate_history)[-7:]
         total = sum(r["import_rate"] for r in recent)
         return total / len(recent)
@@ -6986,7 +7027,7 @@ class EnergyCalculator:
     def _get_avg_export_rate(self) -> float:
         """7-day average export rate, falling back to current rate."""
         if not self._rate_history:
-            return self._export_rate
+            return cast(float, self._export_rate)
         recent = list(self._rate_history)[-7:]
         total = sum(r["export_rate"] for r in recent)
         return total / len(recent)
@@ -7042,7 +7083,7 @@ class EnergyCalculator:
             "energy_kwh": round(daily_solar + daily_grid_import, 4),
         })
 
-    def _check_rollover(self, today: date, month_key: str, year_key: str = None) -> None:
+    def _check_rollover(self, today: date, month_key: str, year_key: str | None = None) -> None:
         """Check for day/month rollover and cleanup old accumulators.
 
         EV keys (``ev_*``) are excluded — they use the sunrise/deadline-based
@@ -7322,7 +7363,7 @@ class EnergyCalculator:
         }
 
     @staticmethod
-    def _migrate_ev_keys(accumulators: Dict[str, float]) -> Dict[str, float]:
+    def _migrate_ev_keys(accumulators: Any) -> Dict[str, float]:
         """Rename stored ``ev_daily_sun_*`` accumulator keys to ``ev_*`` (#666).
 
         Runs on every restore rather than behind a version flag: it is a pure

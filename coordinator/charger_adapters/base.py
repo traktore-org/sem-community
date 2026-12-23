@@ -20,7 +20,7 @@ import math
 from datetime import datetime
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Any, cast
 
 from ...utils.select_option import listed_option
 from ...utils.switch_sense import reads_running, switch_service
@@ -29,6 +29,7 @@ _LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
     from ..charger_types import ChargerPower
+    from ..watts_per_amp import WattsPerAmpLearner
 
 
 class ChargerAdapter(ABC):
@@ -45,6 +46,9 @@ class ChargerAdapter(ABC):
     guard, ramp clamp at 6 A) and ``devices/base.py``
     (stop_session brand dispatch).
     """
+
+    # set below or by the owner; named here for the type checker
+    _device: Any
 
     # Idle flicker-hold (solar-sensor flicker → spurious IDLE) is now
     # owned by ``ChargerReconciler`` (its own consecutive-idle counter
@@ -218,7 +222,7 @@ class ChargerAdapter(ABC):
     # is a ``switch.``/``input_boolean.`` entity; brands without a readable
     # enable switch (KEBA service control, button start) return N/A.
 
-    def enable_state(self):
+    def enable_state(self) -> tuple[Any, ...]:
         """Return ``(enabled, controllable)`` for the start/stop switch.
 
         - ``(None, True)``  — no readable enable switch (N/A): KEBA,
@@ -340,13 +344,14 @@ class ChargerAdapter(ABC):
         if enabled is True:
             return None
         if enabled is False:
+            ent: Any
             ent = getattr(dev, "start_stop_entity", None)
             return ent if self._device_reports(ent) else None
         try:
             if self.stop_reads_held() is True:
-                chosen = dev.stop_select()
+                chosen = dev.stop_select()  # type: ignore[union-attr]  # a None raises and is caught below
                 if chosen and self._device_reports(chosen[0]):
-                    return chosen[0]
+                    return cast("Optional[str]", chosen[0])
                 return None
         except Exception:  # noqa: BLE001 — a reading, never fatal
             pass
@@ -357,19 +362,19 @@ class ChargerAdapter(ABC):
                 and self._device_reports(ent)):
             return None
         try:
-            amps = float(getattr(dev.hass.states.get(ent), "state", None))
+            amps = float(getattr(dev.hass.states.get(ent), "state", None))  # type: ignore[arg-type,union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError):
             return None
         return ent if math.isfinite(amps) and amps <= 0 else None
 
-    def _stop_spell(self, entity_id: str):
+    def _stop_spell(self, entity_id: str) -> tuple[str, datetime, Any | None, Any | None] | None:
         """(#1515) Which "stopped" spell this is: the stop control and the
         status sensor, each with the time its state last changed. A new
         stop, a restart of the charge or a status that changes is a new
         spell. None when a time cannot be read: then nothing kept matches."""
         dev = getattr(self, "_device", None)
         try:
-            hass = dev.hass
+            hass = dev.hass  # type: ignore[union-attr]  # a None raises and is caught below
             changed = getattr(hass.states.get(entity_id), "last_changed", None)
         except Exception:  # noqa: BLE001 — a reading, never fatal
             return None
@@ -388,7 +393,7 @@ class ChargerAdapter(ABC):
                     return None
         return (entity_id, changed, status or None, status_changed)
 
-    def _device_reports(self, entity_id) -> bool:
+    def _device_reports(self, entity_id: str) -> bool:
         """(#1515) Does this entity's state come from the device? Not for a
         helper (``input_*``) or a state with ``assumed_state``: those may
         only echo SEM's own last write."""
@@ -418,6 +423,7 @@ class ChargerAdapter(ABC):
           missing, ``unavailable``/``unknown``, or the stop option is not
           one the select lists (the write would be refused anyway).
         """
+        dev: Any
         dev = getattr(self, "_device", None)
         resolve = getattr(dev, "stop_select", None)
         if not callable(resolve):
@@ -444,7 +450,7 @@ class ChargerAdapter(ABC):
         wanted = listed_option(dev.hass, entity, option)
         if wanted not in options or raw not in options:
             return None
-        return raw == wanted
+        return cast("Optional[bool]", raw == wanted)
 
     def resume_pressable(self) -> bool:
         """(#1399) True when the start surface is a ``button.`` HA would
@@ -467,7 +473,7 @@ class ChargerAdapter(ABC):
         try:
             if callable(starts_here) and starts_here() is False:
                 return False
-            st = dev.hass.states.get(ent)
+            st = dev.hass.states.get(ent)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — a read never costs a cycle
             return False
         if st is None:
@@ -554,7 +560,7 @@ class ChargerAdapter(ABC):
         return left
 
     @staticmethod
-    async def _forget_park(dev) -> None:
+    async def _forget_park(dev: Any) -> None:
         remember = getattr(dev, "_remember_parked", None)
         if not callable(remember):
             return
@@ -673,7 +679,7 @@ class ChargerAdapter(ABC):
     # back to nameplate otherwise — so the surplus→amps math, the night
     # planner's block sizing, the peak guard and the phase guard all improve
     # from a single change rather than each growing its own opinion (#46).
-    def _wpa_context(self):
+    def _wpa_context(self) -> tuple[WattsPerAmpLearner, str, int] | None:
         """(learner, charger_id, phases) — or None when nothing can be
         measured. ``phases`` is the BELIEF where the coordinator has one,
         nameplate otherwise: the belief anchors this, never the reverse."""

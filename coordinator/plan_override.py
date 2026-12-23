@@ -247,7 +247,7 @@ def end_now_on_unplug(
     Returns ``overrides`` itself when nothing changes."""
     rec = overrides.get(charger_id) if isinstance(overrides, Mapping) else None
     if rec is None or rec.action != "force":
-        return overrides
+        return overrides  # type: ignore[return-value]  # the callers hand in a dict
     if not getattr(rec, "started", True):
         if car_absent is False:
             expires = rec.expires_at
@@ -257,9 +257,9 @@ def end_now_on_unplug(
             out = dict(overrides)
             out[charger_id] = replace(rec, started=True, expires_at=expires)
             return out
-        return overrides
+        return overrides  # type: ignore[return-value]  # the callers hand in a dict
     if car_absent is not True:
-        return overrides
+        return overrides  # type: ignore[return-value]  # the callers hand in a dict
     return clear_override(overrides, charger_id)
 
 

@@ -50,7 +50,7 @@ from __future__ import annotations
 import asyncio
 import time
 import logging
-from typing import Any
+from typing import Any, cast
 
 from ...utils.log_gate import log_on_change
 
@@ -79,13 +79,13 @@ class ForcedChargeRecord:
         #: (#1362) entity → when a hold on it was refused (epoch seconds)
         self._refused: dict[str, float] = {}
         #: (#1362) entity → [day, writes SEM made to it that day]
-        self._wrote: dict[str, list] = {}
+        self._wrote: dict[str, list[Any]] = {}
         #: (#1426) entity → [SEM's charge value, the value SEM put back,
         #: since when (epoch s), the value read since then]: a cloud read can
         #: show SEM's own charge value for minutes after the put-back, and
         #: that read is SEM's, not the user's. (#1429) The time is when the
         #: entity began to show that value, not when SEM wrote
-        self._put_back: dict[str, list] = {}
+        self._put_back: dict[str, list[Any]] = {}
         #: (#1362, 21.12.2026) entity → the wait after a charge start that
         #: the integration refused (a cloud's "no"). In memory only, and
         #: one per entity, so two packs on one select share it: a cloud
@@ -195,7 +195,7 @@ class ForcedChargeRecord:
                 row = self._wrote[entity_id] = [day, 0]
             row[1] += 1
             await self._save()
-            return row[1]
+            return cast(int, row[1])
 
     async def writes_on(self, entity_id: str, day: str) -> int:
         """(#1362) Writes SEM made to this select on ``day``."""
@@ -217,7 +217,7 @@ class ForcedChargeRecord:
                                          str(back)]
             await self._save()
 
-    async def put_back_of(self, entity_id: str) -> "tuple | None":
+    async def put_back_of(self, entity_id: str) -> 'tuple[Any, ...] | None':
         """(#1426) ``(sem_value, back, since, shown)`` of SEM's last put-back:
         the entity has shown ``shown`` (one of the two) since ``since``. None
         when there is none."""
@@ -256,7 +256,7 @@ class ForcedChargeRecord:
             await self._load()
             return self._option.get(str(entity_id or ""))
 
-    async def select_records(self, battery_id: str) -> list:
+    async def select_records(self, battery_id: str) -> list[Any]:
         """(#1346) ``(entity, prior, option)`` for each select this battery
         helped turn to a charge option and has not seen put back."""
         async with self._lock:
@@ -326,7 +326,7 @@ class ForcedChargeRecord:
         so a battery it does not name started no charge of SEM's."""
         return self._readable and self._loaded
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, Any]:
         """For diagnostics: each entity SEM turned on, and for which
         batteries."""
         return {e: sorted(b) for e, b in sorted(self._running.items())}
@@ -387,7 +387,7 @@ class ForcedChargeRecord:
                          "not seen it stop (#1181)",
                          ", ".join(sorted(self._running)))
 
-    def _load_hold_limits(self, record: dict) -> None:
+    def _load_hold_limits(self, record: dict[str, Any]) -> None:
         """(#1362) The hold's refusal times and daily write counts; a part
         that cannot be read is left out, never a reason to drop the rest."""
         refused = record.get("refused", {})
@@ -419,7 +419,7 @@ class ForcedChargeRecord:
         if self._store is None:
             return True
         try:
-            record: dict = {"running": self.snapshot()}
+            record: dict[str, Any] = {"running": self.snapshot()}
             if self._hold:
                 record["hold"] = dict(self._hold)
             if self._prior:         # (#1346) old files stay as they were

@@ -13,7 +13,7 @@ from typing import Any, Dict
 _LOGGER = logging.getLogger(__name__)
 
 
-def format_battery_sign_diag(inverted: dict, detected: dict) -> str:
+def format_battery_sign_diag(inverted: dict[str, Any], detected: dict[str, Any]) -> str:
     """Serialise the per-bid battery-sign state to a SCALAR string for the
     ``diag_battery_sign`` sensor (#588 M-2).
 
@@ -25,7 +25,7 @@ def format_battery_sign_diag(inverted: dict, detected: dict) -> str:
     if not inverted:
         return "learning"
 
-    def _fmt(bid):
+    def _fmt(bid: str) -> str:
         return ("negated" if inverted.get(bid) else "normal") + (
             "" if detected.get(bid) else " (learning)"
         )
@@ -35,7 +35,7 @@ def format_battery_sign_diag(inverted: dict, detected: dict) -> str:
     return ", ".join(f"{bid}: {_fmt(bid)}" for bid in sorted(inverted))
 
 
-def build_diagnostics(coord) -> Dict[str, Any]:
+def build_diagnostics(coord: Any) -> Dict[str, Any]:
     """The System-tab diagnostics summary (#625, extracted).
 
     Reads (never writes) the coordinator's cycle state:
@@ -69,7 +69,7 @@ def build_diagnostics(coord) -> Dict[str, Any]:
             "declared": "split-declared",
             "same-device": "split",
             "declared-elsewhere": "split-declared-unverified",
-        }.get(_conf, "split-lowconf")
+        }.get(_conf, "split-lowconf")  # type: ignore[arg-type]  # a None key gives the default
     else:
         out["diag_grid_mode"] = "combined"
     # (#1215) what the learned lock does to this read: none on a pair

@@ -60,7 +60,7 @@ async def issue_titles(hass: HomeAssistant, issues: list[ir.IssueEntry]) -> list
                   i.translation_placeholders) for i in issues]
 
 
-class _Quiet(dict):
+class _Quiet(dict[str, Any]):
     """Unknown placeholder: leave the word, drop the braces (#1321)."""
 
     def __missing__(self, key: str) -> str:
@@ -87,7 +87,7 @@ def forecast_part(coordinator: Any) -> dict[str, Any]:
     return out
 
 
-def tariff_configured(config: dict) -> bool:
+def tariff_configured(config: dict[str, Any]) -> bool:
     """A dynamic or calendar tariff, or a price the owner typed in."""
     if config.get("tariff_mode", "static") != "static":
         return True
@@ -132,7 +132,9 @@ def grid_charge_part(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — a half-started SEM has none yet
         units = []
     reg = er.async_get(hass)
+    devices: set[Any]
     devices = {getattr(reg.async_get(u), "device_id", None) for u in units} - {None}
+    found: list[Any]
     found = []
     for dev in devices:
         for e in er.async_entries_for_device(reg, dev):

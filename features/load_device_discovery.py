@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, Final, List, Optional, Any
+from typing import Dict, Final, List, Optional, Any, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
@@ -14,6 +14,9 @@ from ..ha_energy_reader import (
 )
 from ..coordinator.units import finite_float
 from .host_guard import looks_like_host
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_registry import RegistryEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +67,7 @@ def setpoint_is_running(hass: HomeAssistant, entity_id: str) -> Optional[bool]:
     from ..coordinator.power_control import native_power_scale
     if native_power_scale(hass, entity_id, require_explicit_unit=True) is None:
         return None
+    state: Any
     state = hass.states.get(entity_id)
     try:
         value = finite_float(state.state)
@@ -120,12 +124,12 @@ LOCK_DOMAIN: Final = "lock"
 _SETTING_LOCK_WORDS: Final = ("child_lock", "childlock")
 
 
-def _category(entry) -> str:
+def _category(entry: RegistryEntry) -> str:
     cat = getattr(entry, "entity_category", None)
     return str(getattr(cat, "value", cat) or "").lower()
 
 
-def _is_setting_lock(entry) -> bool:
+def _is_setting_lock(entry: RegistryEntry) -> bool:
     """A lock entity that HA's own metadata marks as an appliance setting."""
     if _category(entry) in ("config", "diagnostic"):
         return True
@@ -133,7 +137,7 @@ def _is_setting_lock(entry) -> bool:
     return any(w in declared for w in _SETTING_LOCK_WORDS)
 
 
-def security_role(entries) -> str:
+def security_role(entries: list[RegistryEntry]) -> str:
     """(#1419) ``"security"``, ``"lock"`` or ``""`` for a device's entries.
 
     ``security``: a camera, alarm panel or siren — never a load, whoever asks.
@@ -258,7 +262,7 @@ def is_security_control(hass: HomeAssistant, control: Any, *,
 class LoadDeviceDiscovery:
     """Auto-discover controllable devices for load management."""
 
-    def __init__(self, hass: HomeAssistant):
+    def __init__(self, hass: HomeAssistant) -> None:
         """Initialize device discovery."""
         self.hass = hass
         self._entity_registry = entity_registry.async_get(hass)
@@ -376,7 +380,7 @@ class LoadDeviceDiscovery:
         except Exception:  # noqa: BLE001 — an unreadable registry filters nothing
             return False
 
-    async def discover_from_energy_dashboard(self) -> Dict[str, Dict]:
+    async def discover_from_energy_dashboard(self) -> Dict[str, Dict[str, Any]]:
         """Discover devices from HA Energy Dashboard individual devices.
 
         This method reads the 'Individual devices' section from the Energy Dashboard
@@ -845,7 +849,7 @@ class LoadDeviceDiscovery:
             # (#781) Every ESPHome node publishes a ``restart`` switch, and
             # many publish more config toggles. They are not the load. Nor is
             # ``pump_10`` a match for ``pump_1`` — see _control_name_matches.
-            boundary: Optional[str] = None
+            boundary = None
             for entity in all_entities:
                 if not entity.startswith("switch.") or self.is_not_a_control(entity):
                     continue
@@ -906,6 +910,7 @@ class LoadDeviceDiscovery:
         """
         # Handle None power_entity
         if power_entity:
+            power_state: Any
             power_state = self.hass.states.get(power_entity)
             power_available = power_state and power_state.state not in ("unknown", "unavailable")
         else:
@@ -915,6 +920,7 @@ class LoadDeviceDiscovery:
         if switch_entity is None:
             return power_available
 
+        switch_state: Any
         switch_state = self.hass.states.get(switch_entity)
         switch_available = switch_state and switch_state.state not in ("unknown", "unavailable")
 
@@ -924,7 +930,7 @@ class LoadDeviceDiscovery:
 
         return switch_available and power_available
 
-    def get_device_current_state(self, device_info: Dict) -> Dict:
+    def get_device_current_state(self, device_info: Dict[str, Any]) -> Dict[str, Any]:
         """Get current state of a device.
 
         For devices with switch_entity = None (e.g., service-based EV charger),

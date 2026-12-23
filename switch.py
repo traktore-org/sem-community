@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.config_entries import ConfigEntry
@@ -20,6 +20,9 @@ from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
 from .persisted_flags import PERSISTED_FLAG_DEFAULTS
 from .utils.attr_budget import fit_state_attributes
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
@@ -137,7 +140,7 @@ SIMULATION_TAB = "simulation_tab"
 # dict. That dict is the ONE representation the resolver reads; persisting a
 # flat ``battery_may_export`` option beside it would create a second spelling
 # of one fact, which is precisely the drift class this arc has been closing.
-def battery_may_export_display(mode, stored, arbitrage_on, spend_on) -> bool:
+def battery_may_export_display(mode: str, stored: dict[str, Any], arbitrage_on: bool, spend_on: bool) -> bool:
     """(#920) Will SEM sell to the grid? — asked of EVERY path that can.
 
     The switch is labelled "Battery may sell to grid", so that is the
@@ -361,7 +364,7 @@ class SEMSolarSwitch(SEMEntity, SwitchEntity, RestoreEntity):
                 return bool(src[key])
         return None
 
-    def _apply_restored_state(self, last_state) -> None:
+    def _apply_restored_state(self, last_state: State | None) -> None:
         """(#777) Explicit config beats ghost restore.
 
         ``switch.sem_observer_mode`` has a forced-stable entity id and
@@ -439,8 +442,9 @@ class SEMSolarSwitch(SEMEntity, SwitchEntity, RestoreEntity):
         running config in place, then write the entry options.
         """
         if self.hass is None:
-            return  # pre-add lifecycle / bare test stubs — nothing to persist to
+            return  # pre-add lifecycle / bare test stubs — nothing to persist to  # type: ignore[unreachable]  # Home Assistant sets hass before it adds the entity
         key = self.entity_description.key
+        entry: Any
         entry = self.coordinator.config_entry
         if key in PERMISSION_SWITCHES:
             # Merge into the existing dict rather than replacing it: the two
@@ -496,7 +500,7 @@ class SEMSolarSwitch(SEMEntity, SwitchEntity, RestoreEntity):
             return self._seed_state()
         return self._is_on
 
-    def _flag(self, key: str, cfg) -> bool:
+    def _flag(self, key: str, cfg: dict[str, Any]) -> bool:
         """A feature flag as the rest of SEM sees it: the user's runtime flip
         (options) first, then the install-time value, then config."""
         explicit = self._configured(key)

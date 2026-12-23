@@ -30,7 +30,7 @@ if TYPE_CHECKING:  # pragma: no cover — type-only
 
 
 
-def _battery_may_assist_ev(config, charger_cfg=None) -> bool:
+def _battery_may_assist_ev(config: Mapping[str, Any] | dict[str, Any], charger_cfg: Mapping[str, Any] | dict[str, Any] | None = None) -> bool:
     """(#778/#885/#1381/#1440) May the house battery help THIS charger's car?
 
     ONE reader: the charger's own battery switch (``battery_help_of`` — the
@@ -51,7 +51,7 @@ def _battery_may_assist_ev(config, charger_cfg=None) -> bool:
     return True
 
 
-def _battery_boost_allowed(config, charger_cfg=None) -> bool:
+def _battery_boost_allowed(config: Mapping[str, Any] | dict[str, Any], charger_cfg: Mapping[str, Any] | dict[str, Any] | None = None) -> bool:
     """(#1025/#1440) May the user's one-off battery boost feed this car?
 
     A boost is an explicit command ("into the car down to N %"), so it is

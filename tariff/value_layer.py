@@ -291,7 +291,7 @@ def basis_contradiction(config: Mapping[str, Any] | None,
 
 
 def apply_value_preset(submitted: Mapping[str, Any],
-                       stored: Mapping[str, Any]) -> dict:
+                       stored: Mapping[str, Any]) -> dict[str, Any]:
     """Fill the fields a preset owns, on the way into the options.
 
     * The preset was CHANGED → its fields are written (overriding what the
@@ -306,10 +306,10 @@ def apply_value_preset(submitted: Mapping[str, Any],
     stored_preset = stored.get(CONF_VALUE_PRESET, PRESET_NONE)
     preset = out.get(CONF_VALUE_PRESET)
     if preset in PRESET_FIELDS and preset != stored_preset:
-        out.update(PRESET_FIELDS[preset])
+        out.update(PRESET_FIELDS[preset])  # type: ignore[index]  # the key is in PRESET_FIELDS, checked above
         return out
     current = preset if preset in PRESET_FIELDS else stored_preset
-    owned = PRESET_FIELDS.get(current, {})
+    owned = PRESET_FIELDS.get(current, {})  # type: ignore[arg-type]  # a None key gives the default
     for key, value in owned.items():
         if key in out and out[key] != stored.get(key, VALUE_DEFAULTS[key]) \
                 and out[key] != value:

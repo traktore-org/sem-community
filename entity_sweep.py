@@ -30,7 +30,11 @@ none, which is how a removed charger's "Charge By" survived two weeks.
 from __future__ import annotations
 
 import logging
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.config_entries import ConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,7 +51,7 @@ def key_of(unique_id: str, entry_id: str) -> Optional[str]:
 
 
 def stale_rows(rows: Iterable[Any], entry_id: str,
-               built: Mapping[str, set]) -> list:
+               built: Mapping[str | None, set[str]]) -> list[Any]:
     """This entry's rows whose key no reporting platform built this run."""
     out = []
     for r in rows:
@@ -62,7 +66,7 @@ def stale_rows(rows: Iterable[Any], entry_id: str,
     return out
 
 
-def start_report(hass, entry) -> None:
+def start_report(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget an earlier run's report before the platforms set up.
 
     A setup that failed after its platforms reported, but before the sweep,
@@ -75,7 +79,7 @@ def start_report(hass, entry) -> None:
         _LOGGER.debug("entity sweep: could not clear the old report", exc_info=True)
 
 
-def report_built_keys(hass, entry, platform: str, keys: Iterable[str]) -> None:
+def report_built_keys(hass: HomeAssistant, entry: ConfigEntry, platform: str, keys: Iterable[str]) -> None:
     """A platform says which keys it built in this run. Never raises."""
     try:
         store = hass.data.setdefault(DOMAIN, {}).setdefault(_KEY, {})
@@ -85,7 +89,7 @@ def report_built_keys(hass, entry, platform: str, keys: Iterable[str]) -> None:
         _LOGGER.debug("entity sweep: could not record %s keys", platform, exc_info=True)
 
 
-def sweep_stale_entities(hass, entry) -> int:
+def sweep_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> int:
     """Remove this entry's rows no platform built this run; log each."""
     try:
         built = (hass.data.get(DOMAIN, {}).get(_KEY, {})).pop(entry.entry_id, {})

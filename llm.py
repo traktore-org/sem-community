@@ -111,7 +111,7 @@ _INTENT_TITLES = {
 }
 
 
-def _result(data: dict) -> ToolResult:
+def _result(data: dict[str, Any]) -> ToolResult:
     """The answer as Home Assistant wants it; an ``error`` key marks one."""
     return ToolResult(data=data, error="error" in data)
 
@@ -182,7 +182,7 @@ class SemIntentTool(IntentTool):
         return ToolResult(data=IntentResponseDict(response))
 
 
-def _tools_for(hass: HomeAssistant, classes: tuple,
+def _tools_for(hass: HomeAssistant, classes: tuple[Any, ...],
                annotations: ToolAnnotations = _CHANGES) -> list[Tool]:
     """IntentTools for the handlers SEM registered; a missing one is skipped."""
     registered = _handlers_by_type(hass)
@@ -191,7 +191,7 @@ def _tools_for(hass: HomeAssistant, classes: tuple,
             for c in classes if c.intent_type in registered]
 
 
-async def build_setup_status(hass: HomeAssistant, coordinator: Any) -> dict:
+async def build_setup_status(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     """Small summary of how SEM is set up. Reads only; derives nothing.
 
     (#1379) The facts come from ``setup_status.setup_facts``, the same
@@ -311,12 +311,12 @@ class _SetupTool(Tool):
             return _result(dict(_NOT_READY))
 
     async def _answer(self, hass: HomeAssistant, coordinator: Any,
-                      args: dict, llm_context: LLMContext) -> dict:
+                      args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         raise NotImplementedError
 
 
 async def _changes_part(hass: HomeAssistant, coordinator: Any,
-                        llm_context: LLMContext) -> dict:
+                        llm_context: LLMContext) -> dict[str, Any]:
     """What a read tool says about changes: allowed, or how to allow them."""
     closed = await _closed_gate(hass, coordinator, llm_context)
     return {"allowed": True} if closed is None else {"allowed": False, "how": closed}
@@ -334,7 +334,7 @@ class SetupChecklistTool(_SetupTool):
         "check SemReadings with the user. Read-only. Needs an admin."
     )
 
-    async def _answer(self, hass, coordinator, args, llm_context) -> dict:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         checklist = await build_setup_checklist(hass, coordinator)
         watch_only = bool(checklist["watch_only"])
         return {
@@ -364,7 +364,7 @@ class ReadingsTool(_SetupTool):
         "fixed. Read-only. Needs an admin."
     )
 
-    async def _answer(self, hass, coordinator, args, llm_context) -> dict:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .setup_assist import build_readings
         out = build_readings(hass, coordinator)
         out["watch_only"] = bool(getattr(coordinator, "_observer_mode", False))
@@ -387,7 +387,7 @@ class SensorCandidatesTool(_SetupTool):
         vol.Required("part", description="One of the parts in the description."): cv.string,
     })
 
-    async def _answer(self, hass, coordinator, args, llm_context) -> dict:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .setup_assist import (
             PARTS, WATCH_ONLY_FIRST, sensor_candidates, unknown_part,
         )
@@ -418,20 +418,21 @@ class EnergySetupCheckTool(_SetupTool):
         "Read-only. Needs an admin."
     )
 
-    async def _answer(self, hass, coordinator, args, llm_context) -> dict:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .energy_setup import async_energy_setup_gaps
         entry = _entry_for(hass, coordinator)
         if entry is None:
             return dict(_NOT_READY)
         gaps = []
         for gap in await async_energy_setup_gaps(hass, entry):
+            row: dict[str, Any]
             row = {"id": gap.id, "kind": gap.kind,
                    "what": plain_text(gap.reason, _REASON_LIMIT),
                    "status": gap.status, "source": gap.source}
             if gap.counters:
                 row["counters_to_make"] = [plain_text(c.name) for c in gap.counters]
             gaps.append(row)
-        out: dict = {"gaps": gaps[:20], "changes": await _changes_part(
+        out: dict[str, Any] = {"gaps": gaps[:20], "changes": await _changes_part(
             hass, coordinator, llm_context)}
         if not gaps:
             out["note"] = "Home Assistant's Energy settings hold everything set in SEM."
@@ -446,14 +447,14 @@ class _ChangeTool(_SetupTool):
 
     annotations = _CHANGES
 
-    async def _answer(self, hass, coordinator, args, llm_context) -> dict:
+    async def _answer(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         closed = await _closed_gate(hass, coordinator, llm_context)
         if closed is not None:
             return {"error": closed}
         return await self._change(hass, coordinator, args, llm_context)
 
     async def _change(self, hass: HomeAssistant, coordinator: Any,
-                      args: dict, llm_context: LLMContext) -> dict:
+                      args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         raise NotImplementedError
 
 
@@ -490,7 +491,7 @@ class EnergySetupApplyTool(_ChangeTool):
             vol.All(cv.ensure_list, [cv.string]),
     })
 
-    async def _change(self, hass, coordinator, args, llm_context) -> dict:
+    async def _change(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from homeassistant.exceptions import HomeAssistantError
         from .energy_setup import async_apply_energy_setup
         wanted = args.get("gaps")
@@ -540,7 +541,7 @@ class SetSensorTool(_ChangeTool):
         vol.Required("entity_id", description="The sensor's entity id."): cv.string,
     })
 
-    async def _change(self, hass, coordinator, args, llm_context) -> dict:
+    async def _change(self, hass: HomeAssistant, coordinator: Any, args: dict[str, Any], llm_context: LLMContext) -> dict[str, Any]:
         from .setup_assist import async_set_sensor
         # it answers for itself: saved and running, or the old pick put back
         return await async_set_sensor(

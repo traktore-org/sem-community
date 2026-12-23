@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from collections.abc import Callable
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
@@ -70,13 +71,13 @@ _LOG_MAX_LINES = 80           # return up to 80 matching lines
 _LOG_NEEDLE = "solar_energy_management"
 
 
-def _dict_or_none(value):
+def _dict_or_none(value: Any) -> dict[str, Any] | None:
     """(#967) A plain dict, or None — a MagicMock, a stale object, anything
     else reads as "not there" rather than as a serialisation error."""
     return dict(value) if isinstance(value, dict) else None
 
 
-def _call_dict_or_none(fn):
+def _call_dict_or_none(fn: Any) -> dict[str, Any] | None:
     """(#967) ``fn()`` when it is callable and answers a dict; else None."""
     if not callable(fn):
         return None
@@ -140,7 +141,7 @@ def _foreign_logs(hass: HomeAssistant) -> list[str]:
     return []
 
 
-def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
+def _decision_log_records(coordinator: Any, stand_ins: dict[str, Any] | None = None) -> list[Any]:
     """(#1084) The decision log's ring buffer; empty when there is none.
 
     Each record's ``name`` is the SAME box-name privacy class #1092
@@ -162,14 +163,14 @@ def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
         return []
     from .hardware_detection import redact_box_names
 
-    def _to_device_name(r):
+    def _to_device_name(r: dict[str, Any]) -> dict[str, Any]:
         if isinstance(r, dict) and "name" in r:
             out = {k: v for k, v in r.items() if k != "name"}
             out["device_name"] = r["name"]
             return out
         return r
 
-    def _back_to_name(r):
+    def _back_to_name(r: Any) -> Any:
         if isinstance(r, dict) and "device_name" in r:
             out = {k: v for k, v in r.items() if k != "device_name"}
             out["name"] = r["device_name"]
@@ -348,7 +349,7 @@ REDACT_GRID_SIGN_KEYS = {
 }
 
 
-def _safe(fn):
+def _safe(fn: Callable[[], dict[str, dict[str, int]]] | Callable[[], list[dict[str, Any]]]) -> Any:
     """Evaluate a diagnostics accessor; a broken internal must never take
     the whole download down (the download IS the debugging tool)."""
     try:
@@ -418,7 +419,7 @@ async def async_get_config_entry_diagnostics(
         # reports diagnosable at a glance.
         derived = getattr(ed_config, "derived_power", {}) or {}
 
-        def _power_source(kind: str, entity_id) -> str | None:
+        def _power_source(kind: str, entity_id: str) -> str | None:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else None
@@ -435,7 +436,7 @@ async def async_get_config_entry_diagnostics(
         #   (b) one of the entities is unavailable / returns non-numeric.
         # Capturing the lists + each entity's current state makes the
         # triage one-shot from the diagnostics dump alone.
-        def _read_state(eid):
+        def _read_state(eid: str) -> dict[str, Any] | None:
             if not eid:
                 return None
             s = hass.states.get(eid)
@@ -449,6 +450,7 @@ async def async_get_config_entry_diagnostics(
             if isinstance(p, (list, tuple))]
         unit_counters = getattr(ed_config, "battery_unit_counters", None)
         derived_units = getattr(ed_config, "derived_units", None)
+        per_source_lists: dict[str, Any]
         per_source_lists = {
             "solar_power_list": list(getattr(ed_config, "solar_power_list", []) or []),
             "battery_power_list": list(getattr(ed_config, "battery_power_list", []) or []),
@@ -490,7 +492,7 @@ async def async_get_config_entry_diagnostics(
             eid = picked or _found_soc.get(unit)
             per_source_readings["battery_soc"][unit] = {
                 "entity": eid, "picked_in_ha": bool(picked),
-                **(_read_state(eid) or {})}
+                **(_read_state(eid) or {})}  # type: ignore[arg-type]  # no entity reads as no entity
 
         ed_info = {
             "has_solar": ed_config.has_solar,
@@ -665,7 +667,7 @@ async def async_get_config_entry_diagnostics(
     # (``LIMIT_DISCHARGE — ev_charging → 1200W``).
     battery_info: dict[str, Any] = {}
     try:
-        full_cfg = {**(entry.data or {}), **(entry.options or {})}
+        full_cfg = {**(entry.data or cast("dict[str, Any]", {})), **(entry.options or cast("dict[str, Any]", {}))}
         sched = getattr(coordinator, "_battery_charge_scheduler", None)
         _adapters = getattr(coordinator, "_battery_adapters", None)
         _adapters = _adapters if isinstance(_adapters, dict) else {}
@@ -693,7 +695,7 @@ async def async_get_config_entry_diagnostics(
                 "battery_slot_units": full_cfg.get("battery_slot_units"),
                 # (#1071) which of the two stores above drives the batteries
                 "battery_control_slugs": (
-                    list(coordinator.battery_control_slugs)
+                    list(coordinator.battery_control_slugs)  # type: ignore[arg-type]  # isinstance on the next line
                     if isinstance(getattr(coordinator, "battery_control_slugs", None), tuple)
                     else None),
                 "battery_discharge_protection_enabled": full_cfg.get(
@@ -794,7 +796,7 @@ async def async_get_config_entry_diagnostics(
     from .hardware_detection import redact_box_names
     # (#1092 sibling fix) the same stand-in table as decision_log below,
     # so one box reads as the same box_N in both sections.
-    _box_stand_ins: dict = {}
+    _box_stand_ins: dict[str, Any] = {}
     detection = redact_box_names(detection, in_ids=True, stand_ins=_box_stand_ins)
 
     payload = {
@@ -1043,9 +1045,9 @@ async def async_get_config_entry_diagnostics(
     for key in ("recent_logs", "foreign_logs"):
         payload[key] = [scrub_text(line, _maps=log_maps)
                         for line in payload[key]]
-    return scrub_payload(payload)
+    return cast("dict[str, Any]", scrub_payload(payload))
 
-def pv_strings_diagnostics(reader) -> dict:
+def pv_strings_diagnostics(reader: Any) -> dict[str, Any]:
     """(#379) The discovered PV string sources, split by kind.
 
     ``SensorReader._pv_strings`` holds both kinds in one dict: a direct power
@@ -1054,8 +1056,8 @@ def pv_strings_diagnostics(reader) -> dict:
     it), so the pairs always showed empty (a ruflo review, 03.12.2026).
     When a user reports "PV2 is empty in the dashboard", this tells whether
     discovery found nothing, found one entry, or found both."""
-    direct: dict = {}
-    pairs: dict = {}
+    direct: dict[str, Any] = {}
+    pairs: dict[str, Any] = {}
     for slot, source in (getattr(reader, "_pv_strings", None) or {}).items():
         if isinstance(source, (tuple, list)):
             pairs[slot] = list(source)

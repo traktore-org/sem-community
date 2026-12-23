@@ -26,7 +26,7 @@ own, and serialised into SEM's existing store.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Any, cast
 
 #: Below this many settled days a horizon reports UNKNOWN rather than a ratio.
 #: Seven is a week of weather — enough that one freak day cannot set policy.
@@ -76,10 +76,10 @@ class ForecastLedger:
     def __init__(self, max_days: int = DEFAULT_MAX_DAYS) -> None:
         self._max_days = max(1, int(max_days))
         # date -> {"actual": float|None, "f": {horizon:int -> kwh:float}}
-        self._days: Dict[str, dict] = {}
+        self._days: Dict[str, dict[str, Any]] = {}
 
     # ── writing ──────────────────────────────────────────────────────────
-    def record(self, target_date: str, horizon_days: int, forecast_kwh) -> None:
+    def record(self, target_date: str, horizon_days: int, forecast_kwh: float) -> None:
         """Note that today we expect ``target_date`` to produce this much."""
         try:
             kwh = float(forecast_kwh)
@@ -92,7 +92,7 @@ class ForecastLedger:
         day["f"][h] = kwh
         self._prune()
 
-    def settle(self, target_date: str, actual_kwh) -> None:
+    def settle(self, target_date: str, actual_kwh: float) -> None:
         """Record what the day actually produced."""
         try:
             actual = float(actual_kwh)
@@ -104,7 +104,7 @@ class ForecastLedger:
         day["actual"] = actual
         self._prune()
 
-    def settle_day(self, target_date: str, actual_kwh, dark_min) -> bool:
+    def settle_day(self, target_date: str, actual_kwh: float, dark_min: float) -> bool:
         """(#1022) THE rule: a day's actual counts only when the solar input
         was readable for nearly all of its daylight. Past the limit the day
         is marked dark, any earlier value is cleared and later settles are
@@ -131,16 +131,16 @@ class ForecastLedger:
 
     # ── reading ──────────────────────────────────────────────────────────
     def forecast_for(self, target_date: str, horizon_days: int) -> Optional[float]:
-        return (self._days.get(str(target_date), {}).get("f", {})
-                .get(int(horizon_days)))
+        return (cast("Optional[float]", self._days.get(str(target_date), {}).get("f", {})
+                .get(int(horizon_days))))
 
     def actual_for(self, target_date: str) -> Optional[float]:
         return self._days.get(str(target_date), {}).get("actual")
 
-    def days(self) -> list:
+    def days(self) -> list[Any]:
         return sorted(self._days)
 
-    def settled_pairs(self, horizon_days) -> Dict[str, tuple]:
+    def settled_pairs(self, horizon_days: int) -> Dict[str, tuple[Any, ...]]:
         """``{date: (forecast, actual)}`` for every settled day at a horizon.
 
         The one extractor behind accuracy, trust, the sample count and the
@@ -161,7 +161,7 @@ class ForecastLedger:
             pairs[date] = (fc, actual)
         return pairs
 
-    def _ratios(self, horizon_days) -> list:
+    def _ratios(self, horizon_days: int) -> list[Any]:
         """Every settled actual/forecast ratio at this horizon."""
         return [a / fc for fc, a in self.settled_pairs(horizon_days).values()]
 
@@ -179,7 +179,7 @@ class ForecastLedger:
         return HorizonAccuracy(int(horizon_days), len(ratios),
                                sum(ratios) / len(ratios))
 
-    def settled_samples(self, horizon_days) -> int:
+    def settled_samples(self, horizon_days: int) -> int:
         """How many settled forecast/actual pairs this horizon has.
 
         The numerator of the "N of 7" a card shows while trust is still being
@@ -189,7 +189,7 @@ class ForecastLedger:
         """
         return len(self._ratios(horizon_days))
 
-    def has_horizon(self, horizon_days) -> bool:
+    def has_horizon(self, horizon_days: int) -> bool:
         """Whether anything has ever published a forecast at this horizon.
 
         ``trust`` answers None for two unrelated reasons — too few days yet,
@@ -204,7 +204,7 @@ class ForecastLedger:
             return False
         return any(h in (rec.get("f") or {}) for rec in self._days.values())
 
-    def horizon_state(self, horizon_days) -> str:
+    def horizon_state(self, horizon_days: int) -> str:
         """(#884) ``learning`` | ``present`` | ``unsupported``.
 
         ``has_horizon`` answers a boolean to a question with three answers,
@@ -249,14 +249,14 @@ class ForecastLedger:
         return min(1.0, max(0.0, ratios[idx]))
 
     # ── persistence ──────────────────────────────────────────────────────
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "max_days": self._max_days,
             "days": {d: self._day_dict(r) for d, r in self._days.items()},
         }
 
     @staticmethod
-    def _day_dict(r: dict) -> dict:
+    def _day_dict(r: dict[str, Any]) -> dict[str, Any]:
         out = {"actual": r.get("actual"),
                "f": {str(k): v for k, v in r.get("f", {}).items()}}
         if r.get("dark"):
@@ -264,7 +264,7 @@ class ForecastLedger:
         return out
 
     @classmethod
-    def from_dict(cls, raw) -> "ForecastLedger":
+    def from_dict(cls, raw: dict[str, Any]) -> "ForecastLedger":
         led = cls(max_days=(raw or {}).get("max_days", DEFAULT_MAX_DAYS))
         for d, r in ((raw or {}).get("days") or {}).items():
             fc = {}
@@ -300,7 +300,7 @@ RECOMMEND_MARGIN: float = 0.15
 RECOMMEND_MIN_DAYS: int = 14
 
 
-def _loo_scaled_error(pairs, days) -> Optional[float]:
+def _loo_scaled_error(pairs: dict[str, tuple[Any, ...]], days: list[str]) -> Optional[float]:
     """Mean leave-one-out scaled error (kWh) of one source over ``days``.
 
     SEM scales a forecast by its own learned factor, so a source is judged on
@@ -324,7 +324,7 @@ def _loo_scaled_error(pairs, days) -> Optional[float]:
 
 
 def _shared_mae(a: "ForecastLedger", b: "ForecastLedger", horizon: int,
-                skip: Optional[str]):
+                skip: Optional[str]) -> tuple[Any, ...]:
     """Scaled error of each ledger over the SAME settled days.
 
     Like with like: a day only counts when BOTH had a forecast and the actual
@@ -341,7 +341,7 @@ def _shared_mae(a: "ForecastLedger", b: "ForecastLedger", horizon: int,
     return (ea, eb), len(days)
 
 
-def _less_error_pct(current_ledger, other_ledger, horizon, skip):
+def _less_error_pct(current_ledger: Any, other_ledger: Any, horizon: int, skip: str | None) -> tuple[Any, ...]:
     """(percent less error, days) of ``other`` vs ``current``, or (None, n)."""
     errs, n = _shared_mae(current_ledger, other_ledger, horizon, skip)
     if errs is None or errs[0] <= 0:
@@ -349,9 +349,9 @@ def _less_error_pct(current_ledger, other_ledger, horizon, skip):
     return (1.0 - errs[1] / errs[0]) * 100.0, n
 
 
-def recommend_source(ledgers, current, min_days: int = RECOMMEND_MIN_DAYS,
+def recommend_source(ledgers: dict[str, Any], current: Any, min_days: int = RECOMMEND_MIN_DAYS,
                      margin: float = RECOMMEND_MARGIN,
-                     today: Optional[str] = None) -> Optional[dict]:
+                     today: Optional[str] = None) -> Optional[dict[str, Any]]:
     """The source that has clearly been closest for THIS roof, or None.
 
     None means "no hint": the source in use is already best, the lead is

@@ -21,10 +21,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING, cast
+from collections.abc import Mapping
 from .price_view import CHEAP_WORDS, answer_for_level  # (#1372)
 from ..tariff.value_layer import DEFAULT_EXPORT_VALUE_THRESHOLD, export_not_worth
 from . import reason_codes as RC
+
+if TYPE_CHECKING:
+    from .battery_adapters.base import BatteryControlAdapter
 
 OPEN = "open"
 HELD = "held"
@@ -99,7 +103,7 @@ def house_keeps_pack(house_sink_enabled: bool, cheap: bool,
     return (bool(house_sink_enabled) or bool(keep_full)) and bool(cheap)
 
 
-def keeps_full_by_charge(adapter, config=None) -> bool:
+def keeps_full_by_charge(adapter: BatteryControlAdapter, config: Mapping[str, Any] | None = None) -> bool:
     """(#1439) A pack SEM cannot cap but whose grid charge sets a target
     number (a backup reserve): its charge settings can stay on
     to keep it full. The charge path's own writes, nothing new."""
@@ -115,7 +119,7 @@ def keeps_full_by_charge(adapter, config=None) -> bool:
 _HOLD_MODES = ("auto", "self_consumption", "allow_arbitrage")
 
 
-def plan_house_sink(config, adapters=None, keep_full: bool = False) -> bool:
+def plan_house_sink(config: Mapping[str, Any], adapters: Any = None, keep_full: bool = False) -> bool:
     """(#1362) Does the plan keep the pack in cheap hours? The switch is on,
     every battery's mode reaches the hold, and every battery SEM has a
     control for can take a 0 W limit. A pack SEM leaves to the inverter
@@ -135,7 +139,7 @@ def plan_house_sink(config, adapters=None, keep_full: bool = False) -> bool:
     return _fleet_holds(cfg, adapters, keep_full=keep_full)
 
 
-def plan_peak_hold(config, adapters=None) -> bool:
+def plan_peak_hold(config: Any, adapters: Any = None) -> bool:
     """(#970, #1460) Does the plan keep the pack for the peak limit? The
     switch is on and the fleet can be held the way the house sink is
     (``_fleet_holds``): a pack SEM leaves to the inverter, drives by hand or
@@ -146,7 +150,7 @@ def plan_peak_hold(config, adapters=None) -> bool:
     return _fleet_holds(cfg, adapters, keep_full=False)
 
 
-def _fleet_holds(cfg, adapters, *, keep_full: bool) -> bool:
+def _fleet_holds(cfg: Mapping[str, Any], adapters: Any, *, keep_full: bool) -> bool:
     """Every battery's mode reaches the live hold and every battery SEM has
     a control for can take a 0 W limit (or, keeping full, set a target)."""
     one = cfg.get("battery_mode") or "auto"
@@ -168,24 +172,24 @@ def _fleet_holds(cfg, adapters, *, keep_full: bool) -> bool:
     return True
 
 
-def _money(v) -> str:
+def _money(v: Any) -> str:
     """(#1174) A per-kWh value as the sentence shows it: up to 3 decimals."""
     return f"{round(float(v), 3):g}"
 
 
-class _Verdicts(dict):
+class _Verdicts(dict[str, Any]):
     """A plain dict with one convenience for readers and tests."""
 
     def state_of(self, sink: str) -> str:
-        return self[sink].state
+        return cast(str, self[sink].state)
 
 
-def _level(p) -> str:
+def _level(p: Any) -> str:
     lv = getattr(p, "level", None)
     return str(getattr(lv, "value", lv) or "").lower()
 
 
-def next_closed_window(now: datetime, upcoming,
+def next_closed_window(now: datetime, upcoming: Any,
                        closed_at: Optional[Callable[[datetime], bool]] = None,
                        ) -> Optional[Tuple[datetime, datetime]]:
     """The first run of NEGATIVE slots at or after ``now`` as ``(start, end)``.
@@ -206,6 +210,8 @@ def next_closed_window(now: datetime, upcoming,
     gaps = [b.timestamp - a.timestamp for a, b in zip(pts, pts[1:], strict=False)
             if b.timestamp > a.timestamp]
     slot = min(gaps) if gaps else timedelta(hours=1)
+    start: Any
+    end: Any
     start = end = None
     for p in pts:
         if p.timestamp + slot <= now:
@@ -317,7 +323,7 @@ def peak_hold_verdict(*, level: str, target_w: Optional[float],
                                       "target_w": float(target_w)})
 
 
-def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
+def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
                   export_rate: Optional[float], export_rate_known: bool,
                   export_guard_enabled: bool,
                   house_sink_enabled: bool, morning_window_enabled: bool,
@@ -356,9 +362,9 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
     # At the default 0.0 that is the old ``< 0.0`` — zero still exports.
     export_negative = readable and bool(export_not_worth(export_rate, export_threshold))
 
-    def _value_closed_at(ts) -> bool:
+    def _value_closed_at(ts: datetime) -> bool:
         try:
-            return bool(export_not_worth(export_at(ts), export_threshold))
+            return bool(export_not_worth(export_at(ts), export_threshold))  # type: ignore[misc]  # used only when export_at is given
         except Exception:  # noqa: BLE001 — an unread slot is OPEN
             return False
     win = (next_closed_window(

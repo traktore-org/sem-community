@@ -35,7 +35,7 @@ _SHAPE = {
 }
 
 
-def next_unit_id(kind: str, used: Iterable[Any], start: Optional[int] = None) -> str:
+def next_unit_id(kind: str, used: Iterable[Any] | None, start: Optional[int] = None) -> str:
     """The first id of ``kind`` that is not in ``used``. ``start`` is the
     number tried first (the Configure dialog numbers a new charger from the
     list's length); without it the bare base comes first where it is an id

@@ -29,7 +29,7 @@ nor the verdict exists.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List, Optional, Any
 
 from .battery_charge_scheduler import SchedulerDecision, SchedulerState
 from ..tariff.value_layer import export_not_worth
@@ -50,7 +50,7 @@ def forecast_sell_blocks(
     spendable_kwh: float,
     max_discharge_w: float,
     selling: bool = False,
-) -> List[dict]:
+) -> List[dict[str, Any]]:
     """The plan's WHEN: one JIT block ``[night_start − duration, night_start)``.
 
     Returns ``[]`` whenever there is nothing to say — no budget, no night
@@ -124,7 +124,7 @@ def evaluate_forecast_sell(
     STOP_FORCE_DISCHARGE (never the night scheduler's stop), plus
     ``from_forecast_spend=True`` so ``decide_battery`` checks the SPEND
     gate and the SPEND switch instead of arbitrage's."""
-    def _v(**kw) -> SchedulerDecision:
+    def _v(**kw: Any) -> SchedulerDecision:
         return SchedulerDecision(
             from_arbitrage=True, from_forecast_spend=True,
             evaluated_at=now, **kw)
@@ -152,7 +152,7 @@ def evaluate_forecast_sell(
             and export_not_worth(export_rate, export_threshold)):
         # CAUSE: export_rate < export_threshold, tested on the line above
         return _v(state=SchedulerState.IDLE,
-                  reason=f"export value {float(export_rate):.3f} below "
+                  reason=f"export value {float(export_rate):.3f} below "  # type: ignore[arg-type]  # export_not_worth is True only for a known value
                          f"{export_threshold:g} — not worth exporting")
     kwh = float(spendable_kwh or 0.0)
     if kwh < MIN_SPEND_KWH:
