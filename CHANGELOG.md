@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
 - 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
 - 🐛 **A car waits for cheap hours once it reports its charge level** (#1509). A car asleep since a restart charged at the high rate.
+- 🐛 **SEM keeps the car's charge level over a restart** (#1509). It charged a sleeping car at the high rate, or past its target.
 
 - ⚠️ **With several chargers, each in Sun now buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
 - ⚠️ **One charger in Sun with "At least" never set now follows the night plan** (#1539). It still gets its 10 kWh, in the planned hours.
