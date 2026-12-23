@@ -242,6 +242,9 @@ class SEMStorage:
         self._loaded = True
         self._register_shutdown_listener()
 
+    #: (#1525) this entry never saved energy data, nor a sign: a new install
+    no_energy_file = False
+
     async def _load_energy_data(self) -> None:
         """Load energy totals from storage."""
         try:
@@ -258,6 +261,7 @@ class SEMStorage:
                         len(stored.get("accumulators", {})),
                     )
             else:
+                self.no_energy_file = True
                 _LOGGER.info("No persisted energy data found, starting fresh")
                 self._energy_data = self._get_default_energy_data()
         except (OSError, ValueError, TypeError) as e:

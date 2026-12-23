@@ -89,10 +89,6 @@ def _run_this_build(raw=1200, flip=False, lock=None):
     if lock is not None:
         reader._battery_sign_detected[FLEET] = True
         reader._battery_sign_inverted[FLEET] = lock
-        if lock:
-            # (#1525) a learned sign against "Inverted" lives on only while
-            # it is held for the counters to decide
-            reader._declared_held["sensor.batt1_power"] = False
     reader.read_power()
     state, record = reader.export_sign_state(), reader.export_battery_basis()
     assert state["battery_basis"] == "sensor" and record is not None
@@ -206,9 +202,7 @@ def test_a_brand_default_is_not_a_lock_in_the_record():
     would look changed, and the flip would be locked against."""
     this_build = _reader(flip=True, brand="goodwe")   # the table negates goodwe
     shown = this_build.read_power().battery_power
-    # (#1525) an Inverted sensor takes no brand default any more: the
-    # declared direction is applied, so there is no sign to save at all
-    assert not this_build._battery_sign_inverted.get(FLEET)
+    assert this_build._battery_sign_inverted[FLEET] is True
     assert not this_build._battery_sign_detected.get(FLEET)
     state, record = this_build.export_sign_state(), this_build.export_battery_basis()
     assert record["fleet_inverted"] is False

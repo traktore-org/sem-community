@@ -2002,19 +2002,23 @@
     },
     "sign_declared_disagrees": {
       "title": "Sensul lui {sensor} nu se potrivește cu contoarele sale kWh",
-      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**, iar SEM le urmează. Dar **{counter}** este contorul kWh care crește, iar după acel sens senzorul spune contrariul.\n\nSEM nu schimbă nimic singur. Dacă SEM arată această putere invers, schimbă sensul în **setările Energie din Home Assistant** (editează intrarea și alege Standard sau Inversat). Dacă SEM o arată corect, cele două contoare kWh sunt inversate acolo.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
+      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**, iar SEM le urmează. Dar contoarele sale kWh arată contrariul de ore întregi.\n\nSEM nu schimbă nimic singur. Dacă SEM arată această putere invers, schimbă sensul în **setările Energie din Home Assistant** (editează intrarea și alege Standard sau Inversat). Dacă SEM o arată corect, cele două contoare kWh sunt inversate acolo.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
     },
     "sign_counters_win": {
       "title": "Setările Energie au sensul greșit pentru {sensor}",
-      "description": "Sensul lui **{sensor}** în setările Energie din Home Assistant nu se potrivește cu contoarele sale kWh. SEM îl citește după contoare, ca înainte, deci valorile din SEM sunt corecte.\n\nPentru a corecta, editează această intrare în **setările Energie din Home Assistant**: alege Standard în loc de Inversat. Dacă este configurată pe direcții, senzorii sunt inversați acolo.\n\nAcest mesaj dispare după ce sensul este corectat."
+      "description": "Sensul lui **{sensor}** în setările Energie din Home Assistant nu se potrivește cu contoarele sale kWh. SEM îl citește după contoare, ca înainte, deci valorile din SEM sunt corecte.\n\nPentru a corecta, editează această intrare în **setările Energie din Home Assistant**: alege Standard în loc de Inversat.\n\nAcest mesaj dispare după ce sensul este corectat."
+    },
+    "sign_sensors_swapped": {
+      "title": "Cei doi senzori de putere ai unei baterii sunt inversați",
+      "description": "Această baterie este configurată pe direcții în setările Energie din Home Assistant. Home Assistant face **{sensor}** din acei senzori, iar de ore întregi el spune contrariul contoarelor kWh ale bateriei.\n\nCei doi senzori sunt inversați: în **setările Energie din Home Assistant**, pune senzorul de încărcare în locul celui de descărcare și invers. SEM nu schimbă nimic singur.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
     },
     "sign_declared_turned": {
       "title": "Sensul lui {sensor} este setat în două locuri",
-      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**. L-ai întors și în SEM cu **inversează semnul**. SEM urmează alegerea ta, deci citește contrariul setărilor Energie.\n\nPentru o singură setare: setează sensul în **setările Energie din Home Assistant**, apoi atinge din nou **inversează semnul** în Sistem › Ce citește SEM ca să îl oprești."
+      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**. L-ai întors și în SEM cu **inversează semnul**. SEM urmează alegerea ta, deci citește contrariul setărilor Energie.\n\nPentru o singură setare: corectează această intrare în **setările Energie din Home Assistant**, apoi atinge din nou **inversează semnul** în Sistem › Ce citește SEM ca să îl oprești."
     },
     "sign_learned_unsure": {
-      "title": "SEM nu poate spune în ce sens numără {sensor}",
-      "description": "SEM a învățat sensul lui **{sensor}** din contoarele sale kWh și l-a învățat din nou azi. Acum **{counter}** este contorul care crește, iar senzorul spune iar contrariul. SEM nu îl întoarce a doua oară.\n\nVerifică în **setările Energie din Home Assistant** că cele două contoare kWh nu sunt inversate. Dacă SEM arată această putere invers, atinge **inversează semnul** în Sistem › Ce citește SEM."
+      "title": "Contoarele kWh contrazic {sensor}",
+      "description": "De ore întregi, contoarele kWh arată contrariul a ceea ce spune **{sensor}**. SEM nu schimbă nimic singur.\n\nVerifică în **setările Energie din Home Assistant** că cele două contoare kWh nu sunt inversate. Dacă SEM arată această putere invers, atinge **inversează semnul** în Sistem › Ce citește SEM.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
     },
     "charger_device_gone": {
       "title": "Încărcătorul {name}: dispozitivul lipsește",

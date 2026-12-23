@@ -195,13 +195,11 @@ def test_the_day_adds_both_charge_parts():
 
 # ── the battery's sign is learned (review) ─────────────────────────────────
 
-def test_the_sign_of_hass_combined_sensor_is_known():
+def test_the_sign_of_hass_combined_sensor_is_learned():
     """HA's combined battery sensor reads + when discharging; SEM holds +
-    as charging. The battery discharges to the home at 1500 W. (#1525) Home
-    Assistant builds that sensor itself, so its direction is known: SEM
-    turns it from the first read and learns nothing — before #1517 it had
-    no counter and read the discharge as a charge for good; until #1525 it
-    read it wrong until the counters had voted."""
+    as charging. The battery discharges to the home at 1500 W: its own
+    counter (to home) rises, so SEM learns to turn the sign — before the
+    fix it had no counter and read the discharge as a charge for good."""
     from custom_components.solar_energy_management.coordinator.sensor_reader import (
         SensorReader,
     )
@@ -226,12 +224,9 @@ def test_the_sign_of_hass_combined_sensor_is_known():
     reader = SensorReader(hass, {})
     reader.set_energy_dashboard_config(ed)
     reader._sign_vote_warmup = 0
-    first = reader.read_power()
-    assert first.battery_power == -1500.0, "right from the first read"
     p = None
     for _ in range(8):
         p = reader.read_power()
         kwh["sensor.bat_to_home"] += 0.1          # it really discharges
-    assert reader.battery_sign_from() == "declared"
-    assert not any(reader._battery_sign_detected.values()), "nothing is learned"
+    assert any(reader._battery_sign_inverted.values()), "the sign was learned"
     assert p.battery_power == -1500.0, "a discharge reads as one (SEM: − = discharge)"

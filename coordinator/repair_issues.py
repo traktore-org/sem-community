@@ -366,6 +366,7 @@ _DOCS_ANCHORS = {
     # (#1525) the direction of a grid or battery power sensor is in doubt
     "sign_declared_disagrees": _SIGN_DIRECTION_ANCHOR,
     "sign_counters_win": _SIGN_DIRECTION_ANCHOR,
+    "sign_sensors_swapped": _SIGN_DIRECTION_ANCHOR,
     "sign_declared_turned": _SIGN_DIRECTION_ANCHOR,
     "sign_learned_unsure": _SIGN_DIRECTION_ANCHOR,
 }
@@ -588,6 +589,7 @@ SIGN_DECLARED_DISAGREES = "sign_declared_disagrees"
 SIGN_DECLARED_TURNED = "sign_declared_turned"
 SIGN_LEARNED_UNSURE = "sign_learned_unsure"
 SIGN_COUNTERS_WIN = "sign_counters_win"
+SIGN_SENSORS_SWAPPED = "sign_sensors_swapped"
 _SIGN_ISSUE_PREFIX = "sign_direction_"
 
 
@@ -597,24 +599,25 @@ def _sign_issue_id(unit: str) -> str:
 
 
 def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
-                         sensor, counter=None) -> None:
+                         sensor) -> None:
     """(#1525) The direction of a grid or battery power sensor is in doubt.
-    One Repair per unit; ``story`` picks its text:
+    One Repair per unit; ``story`` picks its text. SEM turns nothing:
 
-    * the Energy settings fix the direction and the kWh counters show the
-      opposite (SEM follows the settings);
-    * the same on a home that ran before SEM followed the settings: SEM had
-      learned the opposite, the counters confirm it, and SEM keeps reading by
-      them until the settings are corrected;
-    * the Energy settings fix it and the user turned it in SEM as well (SEM
-      follows the turn);
-    * SEM learned it from the counters, learned it again, and they disagree
-      once more (#1520: SEM does not turn it a second time).
+    * ``SIGN_DECLARED_DISAGREES``: read as the Energy settings say, and the
+      kWh counters show the opposite;
+    * ``SIGN_COUNTERS_WIN``: read as the counters show, and the Energy
+      settings say the opposite;
+    * ``SIGN_SENSORS_SWAPPED``: either, for a battery set up per direction;
+    * ``SIGN_DECLARED_TURNED``: the user turned it in SEM, against them;
+    * ``SIGN_LEARNED_UNSURE``: nothing fixed is declared, and the counters
+      contradict the sign in use.
 
-    Said, never fixed by SEM. Not persistent: the reader proves it again
+    Not persistent: the reader saves the counters' answer and says it again
     after a start."""
     if story == SIGN_DECLARED_DISAGREES:
         _key = "sign_declared_disagrees"
+    elif story == SIGN_SENSORS_SWAPPED:
+        _key = "sign_sensors_swapped"
     elif story == SIGN_COUNTERS_WIN:
         _key = "sign_counters_win"
     elif story == SIGN_DECLARED_TURNED:
@@ -633,7 +636,6 @@ def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
             learn_more_url=next_step_url("docs", _key, **_versions(hass)),
             translation_placeholders={
                 "sensor": str(sensor or "—"),
-                "counter": str(counter or "—"),
             },
         )
     except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair

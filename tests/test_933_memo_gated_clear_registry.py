@@ -122,6 +122,11 @@ DECLARED: dict[str, str] = {
     "coordinator/sensor_reader.py::SensorReader._audit_sensor_freshness":
         "cleared once this reader has SEEN the entity report past the stamp "
         "it first saw (_stale_reconciled, #933); a restored stamp is no proof",
+    "coordinator/sensor_reader.py::SensorReader._sync_sign_repairs":
+        "the first look of each reader lifetime clears every sign Repair it "
+        "does not raise itself (_sign_repairs_reconciled, "
+        "clear_other_sign_directions, #1525); the counters' answer is saved, "
+        "so one still true is raised again in that same look",
     "coordinator/sensor_reader.py::SensorReader._read_from_energy_dashboard":
         "any read by an explicit path — SEM's own pair (the Repair's remedy, "
         "which reloads), a declared pair, a combined sensor — clears the "
