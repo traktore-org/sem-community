@@ -719,9 +719,10 @@ export function lifetimeOf(data, states) {
  * otherwise (sensor.py: the attributes of the daily CO2 sensor), the fixed
  * average without the sensor.
  */
-export function co2Factor(states) {
+export function co2Factor(states, today = true) {
     const a = states?.[SEM_CO2]?.attributes || {};
-    for (const k of ['co2_kg_per_kwh_today', 'co2_kg_per_kwh', 'co2_fallback_kg_per_kwh']) {
+    // today's grid mix says nothing about another day: a longer period takes the fixed factor
+    for (const k of today ? ['co2_kg_per_kwh_today', 'co2_kg_per_kwh', 'co2_fallback_kg_per_kwh'] : ['co2_fallback_kg_per_kwh']) {
         const v = num(a[k]);
         if (Number.isFinite(v) && v > 0) return v;
     }
@@ -1063,7 +1064,7 @@ export class EnergyFeed {
         const key = typeof period === 'string' ? period : period.start + '-' + period.end;
         if (!memo.views.has(key)) {
             memo.views.set(key, periodView(memo.table, period, now, { tz: this._hass.config && this._hass.config.time_zone,
-                lang: this._hass.language, co2: co2Factor(this._hass.states), days: kept.days, empty: kept.empty, months: this._months }));
+                lang: this._hass.language, co2: co2Factor(this._hass.states, period === 'day'), days: kept.days, empty: kept.empty, months: this._months }));
         }
         return memo.views.get(key);
     }

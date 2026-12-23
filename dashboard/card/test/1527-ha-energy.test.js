@@ -307,6 +307,9 @@ test('lifetime: what the statistics hold, or the reading of a counter that only 
 
 test('CO2: the kg per kWh SEM shows today, the fixed average without it, in the unit the sensor shows', () => {
     assert.equal(co2Factor({}), CO2_FALLBACK_KG);
+    // a month or a year never takes today's grid mix
+    assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: 0.05, co2_kg_per_kwh: 0.07, co2_fallback_kg_per_kwh: 0.13 }) }, false), 0.13);
+    assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: 0.05 }) }, false), CO2_FALLBACK_KG);
     assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: 0.2, co2_kg_per_kwh: 0.3 }) }), 0.2);
     assert.equal(co2Factor({ [SEM_CO2]: st(1, 'kg', { co2_kg_per_kwh_today: null, co2_kg_per_kwh: 0.3 }) }), 0.3);
     assert.equal(co2InUnit(2, 'g'), 2000);

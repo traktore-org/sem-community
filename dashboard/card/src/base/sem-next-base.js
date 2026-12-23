@@ -477,7 +477,7 @@ export class SEMNextBase extends SEMLitBase {
         const unit = this._unitOf(SEM_CO2) || 'kg';
         const kg = (period) => { const v = this._ev(period); return v ? v.co2 : null; };
         const life = this._feed ? this._feed.lifetime() : null;
-        const lifeKg = life ? life.solarUsed * co2Factor(this._hass?.states) : null;
+        const lifeKg = life ? life.solarUsed * co2Factor(this._hass?.states, false) : null;
         return { day: co2InUnit(kg('day'), unit), year: co2InUnit(kg('year'), unit),
                  life: co2InUnit(lifeKg, unit), trees: lifeKg === null ? null : lifeKg / CO2_KG_PER_TREE, unit };
     }
