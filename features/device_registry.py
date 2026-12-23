@@ -2885,7 +2885,37 @@ class UnifiedDeviceRegistry:
             rec = ask(device_id) if callable(ask) else None
         except Exception:  # noqa: BLE001 — a payload must never break the sensor
             return {}
-        return {"intent": rec} if isinstance(rec, dict) and rec else {}
+        if not (isinstance(rec, dict) and rec):
+            return {}
+        if not rec.get("code"):
+            rec = {**rec, "code": self._unused_goals_code(
+                self._surplus_controller.get_device(device_id))}
+        return {"intent": rec}
+
+    @staticmethod
+    def _unused_goals_code(live: Any) -> str:
+        """(#1536) The reason code when the user set goals this device's Mode
+        does not use, else "". Display only: it is added to the payload after
+        the decision, so no decider can read it."""
+        from ..coordinator import reason_codes as RC
+        from ..devices.base import DeviceControlMode
+        codes: Dict[Any, str] = {
+            DeviceControlMode.OFF: RC.LOAD_MODE_OFF_GOALS,
+            DeviceControlMode.PEAK_ONLY: RC.LOAD_PEAK_ONLY_GOALS}
+        code = codes.get(getattr(live, "stored_control_mode", None), "")
+        if not code or getattr(live, "locked_by_operator", False) is True:
+            return ""
+        # a schedule that hands the device to SEM at its hours uses the goals
+        if (getattr(live, "schedule_entity", "")
+                and getattr(live, "schedule_mode", "") == DeviceControlMode.SURPLUS.value):
+            return ""
+        has_goals = (
+            (getattr(live, "comfort_target", 0) and getattr(live, "comfort_limit", 0))
+            or getattr(live, "step_down_action", "off") != "off"
+            or getattr(live, "daily_min_runtime_sec", 0)
+            or getattr(live, "daily_max_runtime_sec", 0)
+            or (getattr(live, "stop_entity", "") and getattr(live, "stop_at", 0)))
+        return code if has_goals else ""
 
     @staticmethod
     def _comfort_payload(live: Any) -> Dict[str, Any]:

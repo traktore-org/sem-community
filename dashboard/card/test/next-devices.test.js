@@ -831,3 +831,35 @@ test('(#1381) a full car reads "car full", never "to go", in kWh mode', () => {
     assert.match(out, /next_bar_car_full/);
     assert.doesNotMatch(out, /next_bar_left/);
 });
+
+// (#1536) goals set on a device whose Mode does not use them: the row says so, once.
+test('a Mode that ignores the goals says so once, folded and open', async () => {
+    const fs = await import('node:fs');
+    const en = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8')).en;
+    const shell = (mode, code, open, over = {}) => {
+        const st = heaterStates();
+        Object.assign(st['sensor.sem_controllable_devices_count'].attributes.devices.hot_water,
+            { control_mode: mode, is_on: false, intent: { on: false, source: null, code }, ...over });
+        const el = makeCard(st);
+        el._t = (k) => en[k] || k;
+        const row = el._rowsNow().find((r) => r.id === 'hot_water');
+        el._setAllOpen([row], open);
+        return text(el._shell(row, 0));
+    };
+    const count = (out) => out.split('does not use the goals').length - 1;
+    for (const open of [false, true]) {
+        const off = shell('off', 'mode_off_goals', open);
+        assert.equal(count(off), 1, 'off, open ' + open);
+        assert.match(off, /The mode is Off, so SEM/);
+        // a heater under Peak only no longer promises a run, and names its mode
+        const peak = shell('peak_only', 'peak_only_goals', open);
+        assert.equal(count(peak), 1, 'peak only, open ' + open);
+        assert.match(peak, /The mode is Peak only, so SEM/);
+        assert.doesNotMatch(peak, /waits for sun|heats at/);
+        // nothing set, or SEM runs it: silent
+        assert.equal(count(shell('off', '', open)), 0);
+        assert.equal(count(shell('surplus', 'no_source', open)), 0);
+        // a device SEM can only measure has no Mode to change
+        assert.equal(count(shell('off', 'mode_off_goals', open, { has_control_handle: false })), 0);
+    }
+});

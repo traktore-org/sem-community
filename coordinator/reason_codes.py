@@ -139,6 +139,11 @@ LOAD_PEAK_RESTORE = "peak_restore"
 LOAD_PLAN_WINDOW = "plan_window"
 LOAD_VACATION = "vacation"
 LOAD_MODE_OFF = "mode_off"
+# (#1536) the user set goals (Keep at, run time, step-down, stop) that this
+# Mode does not use. Published on the device row only: the registry adds
+# them to the payload, no LoadIntent ever carries one.
+LOAD_MODE_OFF_GOALS = "mode_off_goals"
+LOAD_PEAK_ONLY_GOALS = "peak_only_goals"
 LOAD_PLAN_CLOSED = "plan_closed"
 LOAD_DAILY_MAX = "daily_max"
 LOAD_STOP_CONDITION = "stop_condition"

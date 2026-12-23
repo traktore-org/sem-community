@@ -35,7 +35,7 @@ import { chargerBody } from '../util/next-devices-charger.js';
 import { withoutSecurity } from '../util/security-devices.js';
 import { chargerAmps } from '../util/charger-amps.js';
 import { batteryBody } from '../util/next-devices-battery.js';
-import { loadBody } from '../util/next-devices-load.js';
+import { goalsUnusedText, loadBody } from '../util/next-devices-load.js';
 import { wouldFor, wouldList, wouldLine, startCode } from '../util/why-rows.js';
 
 const DOMAIN = 'solar_energy_management';
@@ -832,6 +832,7 @@ class SEMNextDevicesCard extends SEMNextBase {
         const dec = this._obs() ? wouldFor(row, wouldList(this._attrs('switch.sem_observer_mode'))) : null;
         // (#1321) a load off and about to start says it in its own line: no second "Would" above it
         const would = dec && !startCode(row, pill) ? wouldLine(dec, (k) => this._t(k)) : '';
+        const unused = open || this._reorder ? '' : goalsUnusedText(this, row);   // (#1536) an open card says it in its body
         const toggle = () => { if (!this._reorder) this._toggleOpen(row); };
         const nameParts = html`${this._icon(row.icon)}<span title=${row.name}>${row.name}</span>${this._pill(this._pillText(pill), pill.cls)}`;
         return html`<ha-card class="card dev ${open ? '' : 'folded'}" data-id=${row.id} style="--c:${color}">
@@ -855,6 +856,7 @@ class SEMNextDevicesCard extends SEMNextBase {
                     @click=${toggle}>${this._icon('mdi:chevron-down')}</button>
             </div>
             ${would ? html`<div class="would xs dim">${would}</div>` : nothing}
+            ${unused ? html`<div class="would xs">${unused}</div>` : nothing}
             ${open ? html`<div class="body">${body}</div>` : nothing}</ha-card>`;
     }
 
