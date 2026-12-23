@@ -52,5 +52,5 @@ def test_progress_and_verdict_agree_once_the_verdict_exists():
 
 def test_the_coordinator_publishes_progress_not_zero():
     src = coordinator_source()
-    assert "capacity_progress(sealed)" in src
+    assert "capacity_progress(_recs)" in src
     assert '"battery_capacity_samples": 0 if cap is None else cap.samples' not in src

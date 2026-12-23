@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Nem található napelemes előrejelzés-integráció",
-      "description": "A SEM az indulás után egy órán át keresett napelemes előrejelzés-integrációt (Forecast.Solar, Solcast PV Solar vagy egyéni előrejelzés-érzékelő), de nem talált. Az előrejelzésre épülő funkciók (legjobb többletidőszak tippjei, intelligens éjszakai töltés, előrejelzés-csillapítás) inaktívak, amíg nem telepít egyet. A bejegyzés automatikusan eltűnik, amint a SEM észlel egy előrejelzés-integrációt."
+      "description": "A SEM az indulás után egy órán át keresett napelemes előrejelzés-integrációt (Forecast.Solar, Solcast PV Solar vagy egyéni előrejelzés-érzékelő), de nem talált. Az előrejelzésre épülő funkciók (legjobb többletidőszak tippjei, az autó és az akkumulátor terve, előrejelzés-csillapítás) inaktívak, amíg nem telepít egyet. A bejegyzés automatikusan eltűnik, amint a SEM észlel egy előrejelzés-integrációt."
     },
     "no_recorder": {
       "title": "A Recorder integráció nem érhető el",

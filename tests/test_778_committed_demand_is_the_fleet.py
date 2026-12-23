@@ -65,7 +65,8 @@ class TestEveryChargerCounts:
     def test_no_chargers_configured_falls_back_to_the_global(self):
         """A legacy single-charger install has no ev_chargers list at all."""
         assert committed_ev_demand_kwh(
-            {"daily_ev_target": 7.0}) == pytest.approx(7.0)
+            {"daily_ev_target": 7.0,
+             "ev_connected_sensor": "binary_sensor.plug"}) == pytest.approx(7.0)
 
     def test_nothing_configured_commits_nothing(self):
         assert committed_ev_demand_kwh({}) == 0.0
@@ -77,13 +78,20 @@ class TestEveryChargerCounts:
         assert committed_ev_demand_kwh(
             {"ev_chargers": [{"id": "a", "daily_ev_target": 0.01}]}) == 0.0
 
-    @pytest.mark.parametrize("junk", ["", "abc", None, {}])
+    @pytest.mark.parametrize("junk", ["", "abc", {}])
     def test_unreadable_targets_do_not_break_the_budget(self, junk):
         cfg = {"ev_chargers": [
             {"id": "good", "daily_ev_target": 5.0},
             {"id": "bad", "daily_ev_target": junk},
         ]}
         assert committed_ev_demand_kwh(cfg) == pytest.approx(5.0)
+
+
+    def test_a_target_never_set_anywhere_is_the_default_on_the_screen(self):
+        """(#1539) 10 kWh, what the card shows and the night charges."""
+        assert committed_ev_demand_kwh({"ev_chargers": [
+            {"id": "a", "daily_ev_target": 5.0},
+            {"id": "b", "daily_ev_target": None}]}) == pytest.approx(15.0)
 
 
 class TestTheBudgetUsesIt:

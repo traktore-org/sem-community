@@ -4,8 +4,11 @@
 
 # User Guide
 
-Solar Energy Management (SEM) runs your solar, battery, car charger, heat pump
+Solar Energy Management (SEM) runs your battery, car charger, heat pump
 and loads. This guide covers daily use and the settings.
+
+**SEM decides, Home Assistant measures.** Home Assistant counts the energy and
+the money. SEM reads those numbers and decides what runs when.
 
 ![Now screen](images/sem_next_now.png)
 
@@ -61,8 +64,12 @@ checked yet, it shows the setting.
 
 ### Set up the Energy dashboard
 
-SEM can add the sensors you set in SEM to Home Assistant's Energy settings,
-so one place has all the numbers. It adds:
+SEM can steer your devices without the Energy dashboard. But the kWh, the money
+and the CO₂ on SEM's screens come from the counters in Home Assistant's Energy
+settings (**Settings > Dashboards > Energy**). Without them, those numbers stay
+empty.
+
+SEM can add the sensors you set in SEM to the Energy settings. It adds:
 
 - a solar, grid or battery source, when the Energy settings have none of that kind
 - a charge level sensor, a size or a power sensor to an entry that has none
@@ -141,9 +148,10 @@ are left out.
 | Setting | Screen | Row |
 |---|---|---|
 | Charger name | **Devices**, charger card | **Name in SEM** |
-| Car battery size | **Devices**, charger card (turn on **All settings**) | **Car battery size** |
+| Car battery size | **Devices**, charger card, **More** | **Car battery size** |
 | Night start and end | **System > Notifications and more** | **Night starts, minutes after sunset**, **Night ends** |
 | Tariff | **System > How I pay** | **Tariff mode** |
+| Grid limit | **System > What SEM may do**, or **Devices** | **Peak limit**, **Peak limit level** |
 | Battery reserve | **Devices**, battery card | **SEM sells down to no lower than** |
 | Heat pump or room temperature | **Devices**, heat pump card | **Keep at**, **Never colder than** |
 | Hot water top for spare sun | **Devices**, hot water card | **With spare sun, heat up to** |
@@ -160,8 +168,9 @@ are left out.
 - An on/off setting is a switch on the row.
 - **Devices** rows save at once.
 - **System** rows are collected. Press **Apply** at the bottom to save them together.
-- **Everyday** shows the rows you use most. **All settings** shows every row.
-  Your choice is kept per browser.
+- The screens first show the rows you use most. The switch **All settings** at
+  the top shows every row. Your choice is kept per browser.
+- On **Devices**, rarely used rows are under **More** on each card.
 
 ### Choices
 
@@ -179,7 +188,7 @@ These change behaviour right away. SEM asks you to confirm:
 - Pause
 - Sell from the battery
 - Boost a load
-- Operate a grid relay
+- Say that the grid operator's relay switches a device
 
 ### The seven groups on System
 
@@ -191,8 +200,8 @@ Each group has a short sentence and then its rows.
 | **What SEM may do** | Peak limit, load management, AC limit, export guard |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler |
 | **Chargers** | Add or remove chargers. Charger entities and phases |
-| **Heat pump and hot water** | Heat pump entities, hot water entities and temperatures. COP is on the heat pump row on **Devices** |
-| **What SEM reads** | Grid, solar, battery and house sensors. Sign checks |
+| **Heat pump and hot water** | Heat pump entities, hot water entities and temperatures. COP is on the heat pump card on **Devices** |
+| **What SEM reads** | Grid, solar, battery and house sensors. Sign checks, solar forecast source |
 | **Notifications and more** | Update interval, morning check, night, vacation, history, notifications, simulation tab, minimum solar |
 
 Tax, VAT and grid-fee rows appear only when they change the price.
@@ -340,18 +349,19 @@ by day, **At least** at night.
   charge only up to 80 %.
 - **Charge by** is the time the car must be ready. A time before night
   ends makes the charge faster.
-- **Finish by departure** keeps charging after night ends until the
+- **Finish by departure** (**System > Chargers**, **All settings**) keeps charging after night ends until the
   **Charge by** time, from the grid. With time to spare, it waits for the
   cheapest hours the plan shows. Otherwise it charges at the lowest current
   that makes it. It does not wait with a peak limit, a grid operator relay,
   a phase guard that acts, or a second charger. Off by default.
-- **Departure calendar** takes the departure from a calendar event.
-- **Set once** copies this charger's values into the defaults for new chargers.
+- **Days** sets another charge-by time for each weekday.
+- **Departure calendar** takes the departure from a calendar event. Set it in
+  the [Configure dialog](OPTIONS_REFERENCE.md#ev-chargers-add-edit-remove).
 
 ### Pause
 
-- **Pause charging** on a charger sets its mode to Off for 30 minutes to 12 hours.
-  The mode returns after the time.
+- **Pause** on a charger sets its mode to Off for 30 minutes to 12 hours.
+  The mode returns after the time. The row **Pause for** sets how long.
 - Change the mode by hand, and the pause ends.
 
 ### Night
@@ -366,7 +376,7 @@ by day, **At least** at night.
 
 - Whether the battery helps a car is that charger's switch **May the battery
   help the car?** (on the charger card). There is no second switch on the battery.
-- **Spare sun the battery needs** is the spare sun after the house before the
+- **Spare sun the battery needs to help the car** is the spare sun after the house before the
   battery helps a car (default 1200 W). It is on the battery card on **Devices**,
   with the other help levels, under "Used when a charger allows battery help."
   Below it the battery helps only when tonight's forecast budget is positive, or
@@ -393,9 +403,10 @@ by day, **At least** at night.
 
 ### Chargers and phases
 
-- Add a second or third charger with **Add a device** or **Add or detect a charger**.
+- Add a second or third charger with **System > Chargers > Add charger**.
 - Priority decides which charger gets spare sun first.
-- Phase switching (1 or 3 phase) is on the charger, when the wallbox supports it.
+- Phase switching (1 or 3 phases) is off by default. Turn it on per charger, in
+  **System > Chargers**, when the wallbox supports it.
   With phase mode **Auto**, SEM starts an idle car on 1 phase when the spare sun
   covers 1 phase at the lowest current but not 3 (for example 1.4 kW to 4.1 kW
   at 6 A). The sun must hold for 5 minutes first.
@@ -471,11 +482,13 @@ On **Devices** the battery shows three levels:
 | From this the battery may help the car | Buffer level (default 70 %) | Below it the battery stays for the house. |
 | From this it may help fully | Auto-start level (default 90 %) | Still only with enough spare sun. |
 
-- **Battery size** (kWh) sets how much energy the battery holds.
+- **Size (kWh)** sets how much energy the battery holds.
 - **SEM sells down to no lower than** (the reserve) is the lowest level for sales.
-- **Spare sun before the battery helps** is on the same card (see [Battery help for the car](#battery-help-for-the-car)).
+- **Spare sun the battery needs to help the car** is on the same card (see [Battery help for the car](#battery-help-for-the-car)).
 
 ### Battery settings in **System > Battery rules**
+
+Turn on **All settings** to see these rows.
 
 - **Discharge limit entity**: the number entity that limits the inverter's discharge.
   Huawei is found automatically.
@@ -493,13 +506,14 @@ On **Devices** the battery shows three levels:
 
 ### Battery features
 
-- **Discharge protection**: during night charging the battery
+- **Discharge protection** (on by default): during night charging the battery
   powers only the house. The limit follows the house load in 250 W steps.
   It rises when the house draws more. It drops about a minute after the house draws less.
   It stops when night charging ends or when the car is unplugged.
-- Discharge limit also caps charging (an option): when the sun covers the house
+- **Discharge limit also caps charging** (`switch.sem_battery_discharge_limit_caps_charge`, off by default):
+  for an inverter whose discharge limit also limits charging. When the sun covers the house
   and the car draws nothing for 15 minutes, the limit is lifted so the sun charges the battery.
-- **Keep the battery for the peak limit**: the house buys up to the peak limit,
+- **Keep the battery for the peak limit** (off by default): the house buys up to the peak limit,
   and the battery covers the rest.
 - **Keep the battery full until cheap hours end** (off by default): in cheap
   hours, when little sun is coming tomorrow, the house buys from the grid and
@@ -517,7 +531,7 @@ On **Devices** the battery shows three levels:
   Turning the switch off stops a running day charge. It works only with the
   charge scheduler on (**System > Battery rules**, **scheduler**), which is
   off by default.
-- **House as a battery sink** (off by default): in cheap hours the house buys
+- **House as a battery sink** (off by default, the row is **House sink**): in cheap hours the house buys
   from the grid and the battery keeps its charge for the dear hours. The plan
   shows the same.
   On a day with one price at the cheap rate (a weekend under a day/night
@@ -529,8 +543,9 @@ On **Devices** the battery shows three levels:
   holiday read from a holiday sensor is not covered yet. **Keep the battery
   full until cheap hours end** waits through the weekend the same way, when
   its own rule (little sun coming) also holds.
-- **Morning EV window**: before departure, empties the battery into the car,
-  down to the morning drain floor.
+- **Morning EV window** (**Morning check** under **System > Notifications and
+  more**): before departure, empties the battery into the car, down to the
+  **Morning drain floor**.
 
 ### Forecast-led spending
 
@@ -541,12 +556,13 @@ will refill it.
 
 - The **spendable** figure is shown on **Devices** in kWh.
 - Three states: **Learning** (SEM needs five nights and spends nothing),
-  **Holding** (no spare energy), **Spending** (a budget for tonight).
+  **Keeping the charge** (no spare energy), **Spending** (a budget for tonight).
 - The car stops above the higher of the buffer level and the computed floor.
-- One switch on the battery card: **May the battery sell to the grid?** Battery help for a car is each charger's own switch.
-- Start faster from history: the action **Learn overnight battery use from past
-  history** and the forecast action **Learn forecast accuracy from past history**
-  read your recorder history.
+- It is off by default. Turn on **Spend forecast solar** in **System > Battery rules**.
+- **May the battery sell to the grid?** on the battery card decides if SEM may
+  sell. Battery help for a car is each charger's own switch.
+- To skip the five nights, press **Rebuild from history** on the battery card.
+  SEM then learns from your recorder history.
 
 ---
 
@@ -564,12 +580,14 @@ Set the mode per load, on **Devices**.
 | **SEM runs it, battery may help** | Yes, on spare sun and battery help above the buffer | Yes | Loads that ride through clouds |
 
 - A new load starts at **Off**. SEM controls a device only after you turn it on.
+- With **Off** or **Peak only**, SEM does not use the goals, the temperatures or
+  the step-down you set. The device says so. Choose **SEM runs it** to use them.
 - SEM never lists or switches a security device: one with a camera, alarm,
   door lock or siren in Home Assistant. Its energy still counts in the home total.
   An appliance with a child lock is still a load. A Repair names any device SEM
   no longer uses.
-- SEM sheds loads at a peak only when they can cover at least a quarter of
-  the excess. Smaller loads stay on, and loads it shed come back.
+- SEM switches loads off at a peak only when all of them together can cover at
+  least a quarter of the excess. Loads it switched off come back.
 - Whether SEM buys grid power for a load is set by **May SEM buy power for it?**
   See [A heater's four questions](#a-heaters-four-questions).
 - Loads without an on/off switch but with a watt number (for example a
@@ -585,7 +603,8 @@ Set the mode per load, on **Devices**.
 
 ### Peak shedding
 
-SEM watches the 15-minute average. When the grid draw nears the limit,
+This needs **Load management** (**System > What SEM may do**), which is off by
+default. SEM watches the 15-minute average. When the grid draw nears the limit,
 SEM switches loads off, starting with the lowest priority. When the peak has
 passed, SEM turns back only the loads it switched off.
 
@@ -609,9 +628,11 @@ passed, SEM turns back only the loads it switched off.
 
 ### Grid limit
 
-- **Limit grid draw to**: a number in kW, or **No limit**.
-- **No limit** turns peak shedding off and lets SEM size the car from surplus alone.
-  **Load management** off means the limit still applies to the car, but loads are not shed.
+- **Peak limit** is a switch. **Peak limit level** is the limit in kW. Both are on
+  **Devices** and under **System > What SEM may do**.
+- **Peak limit** off means no limit. SEM then switches no loads off for a peak and
+  does not size the car to a limit.
+- **Load management** off means the limit still applies to the car, but loads are not shed.
 
 ---
 
@@ -621,8 +642,7 @@ passed, SEM turns back only the loads it switched off.
 
 ### A heater's four questions
 
-A heater with a thermometer has four questions. The same questions are on
-**Devices** and in the Load Priority card.
+A heater with a thermometer has four questions, on its card on **Devices**.
 
 | Question | Setting | What it means |
 |---|---|---|
@@ -676,7 +696,10 @@ Extra notes:
   once you set this curve.
 - **COP used**: **Fixed COP** or **Learned**.
 - **Heat meter**: a kWh total meter. SEM learns the COP from it.
-- **Heat or cool by the outdoor forecast**: the season follows the next day's forecast.
+- **Heat or cool by the outdoor forecast**, for an air conditioner: SEM picks heat or
+  cool from the next day's forecast. There is no row for it. Run the action
+  `solar_energy_management.update_device_config` with `property: hvac_mode` and
+  `value: by_forecast`.
 
 ---
 
@@ -708,7 +731,7 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
 
 ### Feed-in fee and export
 
-- **Feed-in fee**: **Per kWh** or **Tiers by kWh per year**.
+- **Feed-in fee**: **None**, **Per kWh** or **Tiers by kWh per year**.
 - **Stop exporting below**: SEM stops selling when the price is below this
   after the fee. Default 0. It needs the export guard.
 - **Export guard**: while the export price is negative, SEM caps the feed-in at zero at
@@ -717,7 +740,9 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
   `refused` when the inverter says no. When the price is no longer negative, SEM
   sets the inverter's old limit or mode again, also after a restart. If the
   inverter says no, SEM tries again.
-- An option lets the car start on negative export and buy the missing watts.
+- The switch **Start the car on negative export, buying the gap**
+  (`switch.sem_ev_absorb_grid_fill`, off by default) lets the car start while
+  the export price is negative and buy the missing watts.
 
 ### The same price in HA's Energy Dashboard
 
@@ -745,20 +770,15 @@ The price follows your tariff: day and night rates, or a dynamic price that chan
 - A device with its **Own tariff** is counted at the house price there. SEM counts it at its own price.
 - While SEM cannot read your dynamic price, the price sensor keeps the last price for 3 minutes, then shows no value. The Energy Dashboard waits and counts with the next price.
 
-SEM's year also covers the months before SEM ran. At each start, SEM raises its year where months are missing:
-
-- kWh come from the Energy Dashboard's counters.
-- Money comes from HA's cost for those months. Where HA counted none, SEM estimates it.
-- A counter that drops to 0 and comes back adds nothing.
-- A month SEM recorded only in part counts all its days.
-
-SEM only raises the year. It never lowers it.
+The money on SEM's screens is Home Assistant's own when the Energy settings have
+a price. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-come-from).
 
 ### Peak limit
 
-- Set **Limit grid draw to** on **Devices** or under **System > What SEM may do**.
+- Set **Peak limit level** on **Devices** or under **System > What SEM may do**.
+  A new install starts at 5 kW.
 - Your limit is your grid connection size, from your contract or main breaker.
-- A new install stores 4.5 kW for the warning level and 6.0 kW for the emergency level. Set them under **All settings**.
+- The warning level starts at 4.5 kW and the emergency level at 6 kW. Set them under **All settings**.
 
 ---
 
@@ -770,9 +790,11 @@ SEM only raises the year. It never lowers it.
   - SEM reads everything and shows what it would do.
   - Device actions are blocked and say **Watch only: not sent**.
   - SEM's own settings stay editable.
-- Turning watch only off also turns on plan execution if it was off. Turning it on leaves plan execution as it is.
+- Turning watch only off also turns on **Plan drives devices** (on **Plan**) if it was off. Turning it on leaves that switch as it is.
 - A new install starts in watch only.
-- A device another party steers: set **Steered by another party** on the device.
+- A device another party steers: for a charger set **Controlled by another system**
+  (**System > Chargers**), for a battery **Steered by another party** (**System >
+  Battery rules**). Both are under **All settings**.
   Choose to yield (SEM writes nothing while the steering indicator is on) or
   to keep control and get a Repair when SEM sees writes it did not make.
   If you yield and pick no indicator, SEM always yields.
@@ -798,7 +820,6 @@ SEM only raises the year. It never lowers it.
 - **Mobile notifications**: pick the notify service in **Notifications and more**.
   `notify.mobile_app_*` gets the full Android options. Other services get the message and title.
 - **Charger notifications**: show the status on the charger display, where the charger has one.
-- Hints (short messages and a weekly note) were removed in 2.5.
 
 ---
 
@@ -837,7 +858,7 @@ An AI assistant in Home Assistant can use SEM's tools. Ask it in your own words.
   sentence files stay the same.
 - `solar_energy_management__SemSetupStatus` (read-only) tells the assistant how SEM is set up.
 - The change tools appear only when Voice commands is on.
-- For setup, the assistant has its own tools. They need an admin. See [AI assistants](AI_ASSISTANTS.md).
+- An assistant can walk you through SEM's setup. The setup tools need an admin. See [AI assistants](AI_ASSISTANTS.md).
 - `solar_energy_management__SemDraftIssue` prepares a bug report. It posts nothing. Check the text,
   attach the diagnostics file and submit it yourself. Tokens, e-mail addresses and
   entity names are removed.
@@ -929,9 +950,9 @@ Expose > Debug** first.
 
 ### Skip or force one night
 
-On **Plan**, use **Skip**, **Start now** or **Charge now**. They last until the
-set time, at most one day. Force does not beat safety: a full car, a
-disconnected car, hands-off, and the peak limit still stop it.
+On **Plan**, use **Skip this run** or **Charge now**. They last at most one day.
+**Charge now** does not beat safety: a full car, a disconnected car and the peak
+limit still stop it.
 **Back to plan** ends the override.
 
 ---
@@ -944,7 +965,7 @@ Replay answers "what if?" for days you already had. Every number is an estimate.
 
 ### Switch it on
 
-**System > All settings > simulation tab**. Only a Home Assistant administrator
+**System > Notifications and more**, **All settings**, **Simulation tab**. Only a Home Assistant administrator
 can use Replay.
 
 ### Pick a period
@@ -991,20 +1012,29 @@ Open **Logbook** in the sidebar. SEM writes a line when it changes a command:
 ## Solar forecast
 
 Install a forecast integration: Solcast, Forecast.Solar, Open-Meteo or Helios.
-SEM finds it. Choose the source with the forecast row under **System**.
+SEM finds it. To choose the source, set **Forecast** in **System > What SEM
+reads**, under **All settings**.
 
-- With two or more, SEM scores each one against your real yield, after scaling.
+- With two or more, **Auto-detect** takes the first one in this order: Solcast,
+  Forecast.Solar, Open-Meteo, Helios.
 - If the forecast drops out, SEM keeps the last one for up to 6 hours, never past the day it was read.
 - **PV health** (`sensor.sem_pv_health`) compares the last seven days of yield with the
   forecast. Green 85 % or more, yellow 65 to 85 %, orange 40 to 65 %, red under 40 %.
   It shows `unknown` until three days are in.
-- **Grid CO₂**: SEM finds the sensor by its unit. Pick another under **System** if needed.
+- **Grid CO₂**: SEM finds the sensor by its unit. Pick another in **System > What SEM reads** if needed.
 
 ---
 
 ## Sensors reference
 
 Power sensors are in watts. Energy sensors are in kWh. Costs are in your currency.
+
+For kWh per month or year, use the counters in Home Assistant's Energy settings.
+For one figure per month in an automation, make a **Utility meter** helper from a
+counter. SEM's screens show the same counters.
+
+New installs start with a few rarely used diagnostic sensors switched off. Switch
+one on under **Settings > Devices & Services > Entities**.
 
 <a id="energy-sensors-kwh"></a>
 
@@ -1184,12 +1214,13 @@ charge_car_one_hour:
 
 | Problem | What to do |
 |---|---|
-| Grid import shows 0 kWh while you draw from the grid | The grid sign is wrong. On the grid row use **flip sign**, or **reset sign detection** under **All settings**. |
+| Grid import shows 0 kWh while you draw from the grid | The grid sign is wrong. In **System > What SEM reads** tap **Grid sign**, or **Reset sign detection** under **All settings**. |
 | A wrong sensor is used | **System > What SEM reads**. Pick the right entity. |
 | A power sensor shows the wrong unit | Pick a sensor that reports watts. Amps are not accepted for power. |
 | The car does not start | Check the charge mode and **Charge by**. Check the car sensor and the wallbox. |
 | The wallbox restarts itself after a stop | See [KEBA](#keba). |
-| A device is controlled by someone else | Set **Steered by another party** on the device, under **All settings**. |
+| A device is controlled by someone else | See [Watch only and control](#watch-only-and-control). |
+| A kWh or money value is empty | Open **System > Setup check**. The **Energy dashboard** block says what Home Assistant's Energy settings lack. |
 | The dashboard is blank after an update | Hard-refresh the browser (Ctrl+Shift+R). |
 | Cards show "Custom element doesn't exist" | Restart Home Assistant and hard-refresh. |
 | Repairs are open | Open **Settings › System › Repairs** and read each one. Some name the entity to check. |
@@ -1215,35 +1246,35 @@ default and its place now. Values are in the units shown.
 | `ev_target_type` | kWh | Devices > charger, unit (kWh or car %) |
 | `ev_target_soc` | 80 % | Devices > charger, At least, in car % |
 | `ev_target_soc_max` | — | Devices > charger, Up to, in car % |
-| `ev_battery_capacity_kwh` | 40 kWh | Devices > charger, Car battery size (All settings) |
+| `ev_battery_capacity_kwh` | 40 kWh | Devices > charger, More, Car battery size |
 | `ev_charging_mode` | — | Devices > charger, Charge mode |
-| `ev_connected_sensor` | — | System > What SEM reads, car plugged in |
+| `ev_connected_sensor` | — | System > Chargers, Connected sensor |
 | `ev_charging_power_sensor` | — | System > Chargers, Power sensor |
 | `ev_phase_switch_entity` | — | System > Chargers, Phase switch entity |
 | `ev_phase_switch_value_1p` | — | System > Chargers, 1-phase value |
 | `vehicle_soc_entity` | — | System > Chargers, Car charge level sensor |
-| `minimum_solar_power` | 1000 W | System > All settings, min solar |
+| `minimum_solar_power` | 1000 W | System > Notifications and more, Min solar |
 | `dynamic_feedin_entity` | — | System > How I pay, Feed-in entity |
-| `battery_capacity_kwh` | 15 kWh | Devices > battery, capacity |
-| `battery_priority_soc` | 30 % | Devices > battery, fill first below |
-| `battery_buffer_soc` | 70 % | Devices > battery, car may get help from |
-| `battery_auto_start_soc` | 90 % | Devices > battery, car may get full help from |
-| `battery_assist_max_power` | 4500 W | Devices > battery, help to the car |
-| `battery_assist_min_surplus` | 1200 W | Spare sun before the battery helps, on the battery card |
-| `battery_discharge_protection_enabled` | true | Devices > battery, discharge protection |
-| `battery_max_discharge_power` | 5000 W | Devices > battery, max discharge |
+| `battery_capacity_kwh` | 15 kWh | Devices > battery, Size (kWh) |
+| `battery_priority_soc` | 30 % | Devices > battery, Below this the battery fills first |
+| `battery_buffer_soc` | 70 % | Devices > battery, From this the battery may help the car |
+| `battery_auto_start_soc` | 90 % | Devices > battery, From this it may help fully |
+| `battery_assist_max_power` | 4500 W | Devices > battery, The battery gives the car at most |
+| `battery_assist_min_surplus` | 1200 W | Devices > battery, Spare sun the battery needs to help the car |
+| `battery_discharge_protection_enabled` | true | System > Battery rules, Discharge protection |
+| `battery_max_discharge_power` | 5000 W | System > Battery rules, Max discharge |
 | `battery_discharge_control_entity` | — | System > Battery rules, Discharge limit entity |
 | `battery_force_discharge_control_entity` | — | System > Battery rules, Forcible-discharge power entity |
 | `battery_setpoint_model` | signed | System > Battery rules, How SEM sends the power value |
 | `battery_power_direction_entity` | — | System > Battery rules, Charge or discharge selector |
 | `load_management_enabled` | false | System > What SEM may do, load management |
-| `target_peak_limit` | 5 kW | Limit grid draw to (Devices or System) |
-| `peak_limit_unlimited` | false | Limit grid draw to, No limit |
-| `warning_peak_level` | 4.5 kW | System > All settings, Warning peak level |
-| `emergency_peak_level` | 6.0 kW | System > All settings, Emergency peak level |
+| `target_peak_limit` | 5 kW | Peak limit level (Devices or System) |
+| `peak_limit_unlimited` | false | Peak limit, the switch off |
+| `warning_peak_level` | 4.5 kW | System > What SEM may do, Warning peak level |
+| `emergency_peak_level` | 6.0 kW | System > What SEM may do, Emergency peak level |
 | `enable_charger_notifications` | true | System > Notifications and more, charger notifications |
 | `enable_mobile_notifications` | false | System > Notifications and more, mobile notifications |
-| `mobile_notification_service` | — | System > Notifications and more, mobile notifications |
+| `mobile_notification_service` | — | System > Notifications and more, Send notifications to |
 
 ### Options flow only
 

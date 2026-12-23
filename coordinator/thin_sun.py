@@ -437,6 +437,36 @@ def refs_from_ledger(ledger: list[Any], *, deadline: datetime | None, min_w: flo
                        forecast_known=any_sun, dark_unpriced=tuple(unpriced))
 
 
+def refs_to_store(refs: Any) -> Optional[dict[str, Any]]:
+    """(#1538) The reference hours of every charger, saved beside the plan
+    they were read from. None = none known."""
+    if not isinstance(refs, dict):
+        return None
+    return {str(cid): {
+        "dark": [[end.isoformat(), price] for end, price in r.dark],
+        "strong": [[a.isoformat(), b.isoformat(), kwh] for a, b, kwh in r.strong],
+        "dark_unpriced": [end.isoformat() for end in r.dark_unpriced],
+        "forecast_known": bool(r.forecast_known),
+    } for cid, r in refs.items() if isinstance(r, ThinSunRefs)}
+
+
+def refs_from_store(saved: Any) -> Optional[dict[str, ThinSunRefs]]:
+    """(#1538) Read them back; None when they were never saved or do not
+    read — unknown, never "no hours"."""
+    if not isinstance(saved, dict):
+        return None
+    at = datetime.fromisoformat
+    try:
+        return {str(cid): ThinSunRefs(
+            dark=tuple((at(end), float(p)) for end, p in r["dark"]),
+            strong=tuple((at(a), at(b), float(kwh)) for a, b, kwh in r["strong"]),
+            dark_unpriced=tuple(at(end) for end in r["dark_unpriced"]),
+            forecast_known=bool(r["forecast_known"]),
+        ) for cid, r in saved.items()}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 # ── (#1469) No cheaper hour: charge now when waiting gains nothing ──────
 
 def waiting_gains_nothing(*, import_now: Optional[float],

@@ -1846,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Nu a fost detectată nicio integrare de prognoză solară",
-      "description": "SEM a căutat o integrare de prognoză solară (Forecast.Solar, Solcast PV Solar sau un senzor de prognoză personalizat) timp de o oră după pornire și nu a găsit niciuna. Funcțiile bazate pe prognoză (sfaturi privind cea mai bună fereastră de surplus, încărcare inteligentă pe timp de noapte, atenuarea prognozei) sunt inactive până când instalați una. Problema se șterge automat când SEM detectează o integrare de prognoză."
+      "description": "SEM a căutat o integrare de prognoză solară (Forecast.Solar, Solcast PV Solar sau un senzor de prognoză personalizat) timp de o oră după pornire și nu a găsit niciuna. Funcțiile bazate pe prognoză (sfaturi privind cea mai bună fereastră de surplus, planul pentru mașină și baterie, atenuarea prognozei) sunt inactive până când instalați una. Problema se șterge automat când SEM detectează o integrare de prognoză."
     },
     "no_recorder": {
       "title": "Integrarea Recorder este indisponibilă",

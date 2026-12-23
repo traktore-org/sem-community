@@ -38,6 +38,9 @@ A day is flat when its spread is less than 0.5 % of the day's average. This
 works for any currency. A 1 ct HT/NT split on a 30 ct tariff is 3.3 %, so it
 counts.
 
+With a dynamic price, a day whose cheap and dear hours differ by less than 3 %
+of the price shows **normal** all day.
+
 ## Why there is no level, and what to do
 
 | Sensor state | Card label | Meaning | What to do |
@@ -99,8 +102,9 @@ Tax moves every hour the same way, so the level (cheap, dear) does not change.
 Tiers are written `kWh this year : fee`, for example `0:0, 1000:0.02, 3000:0.05`.
 The yearly export counter starts at 0 on 1 January.
 
-SEM has no sensors for the fees, the export value or the self-consumption
-value any more. Your export revenue has the fee per kWh already taken off.
+`sensor.sem_tariff_current_export_rate` has the fee already taken off. Use that
+sensor as the export price in Home Assistant's Energy settings, so its
+compensation counts the fee too.
 
 ## Stop exporting below
 
@@ -132,8 +136,8 @@ Set it on the device, under **Device tariff**.
   rate, it uses the house tariff until the price reads again.
 - A **car charger** has the same three fields, on its card under **More**.
   Its plan, its cheap and peak hours, its cost sensor and its session cost
-  (the car row on the Money tab) then follow its own price. Sessions before
-  2.4.0 keep the cost they had.
+  (the car row on the Money tab) then follow its own price. Finished
+  sessions keep the cost they had.
 
 ### Two meters: Messkonzept 8 and 12
 
@@ -165,8 +169,8 @@ grid ── main meter ──┬── house            (house price)
 - **Where a device's kWh came from:** a heat pump shares the house's
   sources; a charger has its car's own (grid, sun, battery). Its grid kWh
   are booked at its price. Its sun and battery kWh count in the savings at
-  its price too, not the house's (#1449). A charger's meter step spread
-  over time takes the car's own share over that time (#1450). A step over
+  its price too, not the house's. A charger's meter step spread
+  over time takes the car's own share over that time. A step over
   time SEM was down takes the share of all the house used then: SEM saw no
   flows of its own in that time.
 - **Name the meter a device is directly behind.** Meters inside meters

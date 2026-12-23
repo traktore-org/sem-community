@@ -13,6 +13,7 @@ This module holds the three pieces that close that:
   charger decision says which class and which source made it
   (``ChargerDecision.klass`` / ``.source``).
 * ``resolve`` — the per-charger chain (decide → plan override →
+  restart wait →
   stability/yield → phase guard → phase sequencer) as ONE call with a trail
   of who changed what. Same steps, same order: behaviour does not move.
 * the ledger and hand-back — what SEM changed on a charger it does not
@@ -33,9 +34,10 @@ class CommandClass(IntEnum):
     """Precedence of a claim on a charger, highest first (1 wins).
 
     ==  ================  ==================================================
-    1   SAFETY            phase guard over-limit stop, peak EMERGENCY
-                          — goes out even when SEM yields; a stop
-                          of a yielded charger leaves an undo in the ledger
+    1   SAFETY            phase guard over-limit stop, peak EMERGENCY.
+                          The phase guard's goes out even when SEM
+                          yields and leaves an undo in the ledger; the
+                          peak's does not pass a yield
     2   HARD_LIMIT        peak-slot clamp, max-SOC ceiling, car absent,
                           charger limits, phase-sequencer hold
     3   USER              mode Off, pause, Skip tonight, Start/Charge now
@@ -62,6 +64,7 @@ SRC_DECIDE = "decide"
 SRC_PEAK_EMERGENCY = "peak_emergency"
 SRC_PLAN_SKIP = "plan_skip"
 SRC_PLAN_FORCE = "plan_force"
+SRC_RESTART = "restart"
 SRC_STABILITY = "stability"
 SRC_YIELD = "yield"
 SRC_PHASE_GUARD = "phase_guard"

@@ -31,6 +31,7 @@ from homeassistant.helpers.entity import EntityCategory
 from .utils.device_names import charger_display_name  # (#1053)
 from .const import DEFAULT_ELECTRICITY_IMPORT_RATE, DEFAULT_MAX_CHARGING_CURRENT
 from .consts.core import DEFAULT_EV_BATTERY_CAPACITY_KWH, OWNER_VALUE_FACTORY
+from .consts.ev_charge_modes import at_least_kwh
 from .consts.bounds import BOUNDS      # (#870) one range per field
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
@@ -394,7 +395,8 @@ async def async_setup_entry(
                     # dragged. Covers any practical EV battery size.
                     native_min_value=0, native_max_value=200, native_step=0.5,
                     mode=NumberMode.SLIDER,
-                ), "daily_ev_target", full_config.get("daily_ev_target", 10)),
+                    # (#1539) unset, the amount SEM charges to, from its reader
+                ), "daily_ev_target", at_least_kwh(full_config, charger_cfg)),
                 # #553 — "Vehicle Start Amps" (``initial_current``, ex
                 # ``night_initial_current`` #441) RETIRED: since the
                 # auto-discovering start-kick (beta.57, charge_stability)
@@ -754,7 +756,8 @@ class SEMNumberEntity(SEMEntity, NumberEntity):
             "heat_pump_cop": DEFAULT_HEAT_PUMP_COP,
             "hot_water_solar_target": 50.0,
             "legionella_target_temp": 65.0,
-            "legionella_interval_hours": 72,
+            # what SEM counts with when nothing is saved; this entity showed 72
+            "legionella_interval_hours": 168,
             "system_size_kwp": DEFAULT_SYSTEM_SIZE_KWP,
             "ev_minimum_current": DEFAULT_EV_MIN_CURRENT,
             "ev_enable_delay_seconds": DEFAULT_EV_ENABLE_DELAY_SEC,

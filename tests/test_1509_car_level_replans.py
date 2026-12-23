@@ -431,9 +431,9 @@ class TestOneReader:
     def test_the_term_asks_the_night_maps_readers(self):
         term = ev_night_targets.night_need_term
         for reader in ("charger_target_type", "_resolve_charger_soc",
-                       "_soc_need", "night_kwh_target"):
+                       "_soc_need", "at_least_kwh"):
             assert calls(term, reader), reader
-        assert calls(ev_night_targets.build_night_target_map, "night_kwh_target")
+        assert calls(ev_night_targets.build_night_target_map, "at_least_kwh")
 
     def test_the_need_reads_the_same_settings_helper(self):
         need = SEMCoordinator._calculate_remaining_need

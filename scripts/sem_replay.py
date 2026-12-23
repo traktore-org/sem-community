@@ -34,7 +34,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 TOOL_TREE = Path(__file__).resolve().parent.parent
-PY = os.environ.get("SEM_PY", os.path.expanduser("~/.venvs/sem-314/bin/python"))
+PY = os.environ.get("SEM_PY", os.path.expanduser("~/.venvs/sem-31412/bin/python"))
 LAYOUTS = Path(os.environ.get("SEM_REPLAY_LAYOUTS",
                               os.path.expanduser("~/claude-jobs/replay-layouts")))
 PKG = "custom_components/solar_energy_management"

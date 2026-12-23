@@ -166,7 +166,8 @@ class TestNightGateFromMode:
         """User explicitly picked ``solar_only`` — night gate OFF
         regardless of the legacy switch state."""
         sm = _build_state_machine(
-            [{"id": "ev_charger", "charge_mode": "solar_only"}],
+            [{"id": "ev_charger", "charge_mode": "solar_only",
+              "daily_ev_target": 0}],   # (#1539) 0 = never from the grid
             night=True,  # switch on, but mode is authoritative
         )
         assert sm._read_night_enabled_raw() is False

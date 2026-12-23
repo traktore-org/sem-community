@@ -598,7 +598,7 @@ def test_the_peak_emergency_shed_bypasses_the_contactor_floor():
 
     from custom_components.solar_energy_management.coordinator import decide as _decide
 
-    tree = ast.parse(inspect.getsource(_decide.decide))
+    tree = ast.parse(inspect.getsource(_decide.peak_limits))
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -616,7 +616,7 @@ def test_the_peak_emergency_shed_bypasses_the_contactor_floor():
         assert isinstance(safety, ast.Constant) and safety.value is True, (
             "the peak EMERGENCY shed must bypass the #940 contactor floor")
     assert len(found) == 1, (
-        f"expected exactly one peak-EMERGENCY clamp in decide(), found "
+        f"expected exactly one peak-EMERGENCY clamp in peak_limits(), found "
         f"{len(found)} — if the branch moved, move this pin with it")
 
 

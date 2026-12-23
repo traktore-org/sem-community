@@ -13,9 +13,9 @@ An AI assistant can walk you through this: see [AI assistants](AI_ASSISTANTS.md)
 ## 1. Requirements
 
 - **Home Assistant 2026.12.0** or newer. Check it in **Settings › System › About**.
-- **HACS**, or **Settings › Marketplace** on Home Assistant 2026.11 or newer.
+- **HACS**, or Home Assistant's own **Settings › Marketplace**.
 - **Solar and grid power sensors** in watts. Not daily totals.
-- **Energy Dashboard: optional.** SEM reads it when it is set up. If it is not, SEM asks you for the sensors. After setup, SEM can add the sensors it knows to the Energy Dashboard. Open **System › Setup check** on the SEM dashboard and look at **Energy dashboard**. SEM asks first and only adds.
+- **Energy Dashboard: not needed to steer your devices.** If it is not set up, SEM asks you for the sensors. But SEM's screens read kWh, money and CO₂ from Home Assistant's Energy settings. Without them those numbers stay empty. SEM can add what it knows, see [the Energy settings](#the-energy-settings).
 - Optional: a home battery, an EV charger that Home Assistant can control, a solar forecast, a dynamic price.
 - Check [Supported hardware](SUPPORTED_HARDWARE.md) for your brand before you install.
 
@@ -25,11 +25,11 @@ No extra dashboard cards are needed. SEM's cards are part of the integration.
 
 ## 2. Install
 
-1. In HACS, search for **Solar Energy Management** and select **Download**. On Home Assistant 2026.11 or newer, open **Settings › Marketplace**.
+1. In HACS, search for **Solar Energy Management** and select **Download**. Or use **Settings › Marketplace**.
 2. Restart Home Assistant. Wait 30–60 seconds.
 3. Go to **Settings › Devices & services › Add integration** and continue with step 3 below.
 
-To test beta versions, open the SEM entry in HACS, select **Redownload**, and turn on **Show beta versions**.
+To test beta versions, open SEM in HACS, select **Redownload**, and turn on **Show beta versions**.
 
 ## 3. Config flow
 
@@ -96,9 +96,19 @@ New installs start in **watch-only mode**. SEM reads your system, builds the das
 ## 4. Check the setup
 
 - **Now** screen: the top banner says whether SEM only watches. The checklist lists what is left.
-- **System › Health**: **Setup check** and **Hardware** rows, and the sources. The first line says *All sources OK* or names the source to check.
+- **System › Health**: **Setup check** and **Hardware** rows, and the sources. The first line says *All sources OK* or names what to check.
 - **Developer tools › States**: search for `sem_`. Check `sensor.sem_solar_power` (zero at night, positive by day), `sensor.sem_grid_power` and `sensor.sem_battery_power`.
 - **Developer tools › Actions**: search for `solar_energy_management`. If nothing appears, the integration did not load. Check the log under **Settings › System › Logs**.
+
+### The Energy settings
+
+SEM decides, Home Assistant measures. The kWh, the money and the CO₂ on SEM's screens come from the counters in **Settings › Dashboards › Energy**.
+
+1. On the SEM dashboard, open **System › Setup check**. You need to be an admin.
+2. The **Energy dashboard** block lists what SEM knows and the Energy settings do not have.
+3. Press **Add** on one item, or **Add all**. SEM shows what it will write. Confirm it.
+
+SEM only adds. It never changes or removes an entry. The [User Guide](USER_GUIDE.md#set-up-the-energy-dashboard) says what SEM can add and what it cannot.
 
 ### Sensor source overrides
 
@@ -108,9 +118,11 @@ New installs start in **watch-only mode**. SEM reads your system, builds the das
 
 SEM takes solar, grid and battery power from the Energy Dashboard first. To change one:
 
-1. Open **System**. The top of the sources section shows the live values in watts.
-2. If a direction is wrong, press **Grid direction is wrong** or **Battery direction is wrong**. One tap turns it around.
-3. If a sensor is wrong, pick another under **All settings**. Pick the meter's own sensor, not one of SEM's `sensor.sem_…` entities. SEM then learns the new sensor's direction.
+1. Open **System › Setup check**. **Right now SEM reads** shows the live values in watts.
+2. If a direction is wrong, press **Grid direction is wrong** or **Battery direction is wrong**. SEM asks first, then turns it around.
+3. If a sensor is wrong, turn on **All settings** and pick another under **What SEM reads**. Pick the meter's own sensor, not one of SEM's `sensor.sem_…` entities.
+
+For a new sensor, SEM starts with the direction set in the Energy settings (**Standard**, **Inverted** or two sensors). See [The direction of a power sensor is in doubt](TROUBLESHOOTING.md#the-direction-of-a-power-sensor-is-in-doubt).
 
 If an override goes unavailable, SEM keeps reading it and shows a warning on that row. It does not fall back silently.
 
@@ -121,7 +133,7 @@ After setup, change settings on the dashboard, not in the integration's options.
 - Open **System**. Settings are grouped by topic. Each row shows its value on the right.
 - Tap a row to change it. A dialog opens.
 - Switch rows change on the row itself.
-- **All settings** shows every row in one list.
+- **All settings**, the switch at the top right, shows the rows you rarely need.
 - On **System**, changes apply together when you press **Apply** at the bottom.
 - On **Devices**, rows apply at once.
 - SEM asks first before a change that alters behaviour, such as flipping a sign, pausing charging or selling battery energy.
@@ -134,7 +146,7 @@ After setup, change settings on the dashboard, not in the integration's options.
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler. |
 | **Chargers** | Each charger's charge mode, targets and sensors. Add or remove a charger. |
 | **Heat pump and hot water** | SG-Ready contacts, boiler control, temperatures. |
-| **What SEM reads** | Sensors SEM uses for solar, grid, battery and the house. |
+| **What SEM reads** | Sensors SEM uses for solar, grid, battery and the house. The solar forecast source. |
 | **Notifications and more** | Notifications, vacation mode, update interval, other options. |
 
 Option keys for the settings above, for automations and `set_option`:
@@ -152,13 +164,13 @@ Option keys for the settings above, for automations and `set_option`:
 | Price basis | `import_price_basis` |
 | Feed-in fee | `feed_in_fee_model` |
 | Stop exporting below | `export_value_threshold` |
-| Solar forecast source | `solar_forecast_source` |
+| Forecast (the solar forecast source) | `solar_forecast_source` |
 | Below this the battery fills first | `battery_priority_soc` |
 | From this the battery may help the car | `battery_buffer_soc` |
 | From this it may help fully | `battery_auto_start_soc` |
 | Spare sun the battery needs to help the car | `battery_assist_min_surplus` |
 | May the battery sell to the grid? | `battery_may_export` |
-| Minimum solar power | `minimum_solar_power` |
+| Min solar power | `minimum_solar_power` |
 | Legionella temperature | `legionella_target_temp` |
 | Legionella interval | `legionella_interval_hours` |
 | Hot water solar target | `hot_water_solar_target` |
@@ -167,7 +179,7 @@ Option keys for the settings above, for automations and `set_option`:
 
 Open **Devices** to see the battery, cars, heat pumps, tanks and other loads. Each row has its own settings.
 
-**Mode** decides what SEM does with a load:
+**Mode** decides what SEM does with a load. With **Off** or **Peak only**, SEM does not use the goals and the step-down you set. The device says so.
 
 | Mode | What SEM does |
 |---|---|
@@ -205,11 +217,11 @@ SEM fills in what your charger's integration offers. Check each value. A field S
 
 | Field | What it is |
 |---|---|
+| **Current control entity** | The number entity that sets the current in amps. |
+| **Start/stop entity** | A switch or button that starts and stops the charge, if the charger needs one. |
 | **Connected sensor** | Reports that the car is plugged in. |
 | **Power sensor** | Charging power in watts. |
-| **Control** | A number entity for the current, a start and stop entity, or a service call. |
-| **Current sensor** | Optional. Amps the car draws. |
-| **Total energy sensor** | Optional. Lifetime kWh of the charger. |
+| **Car charge level sensor** | Optional. The car's own charge in percent. |
 
 Some fields are set only in **Settings › Devices & services › SEM › Configure**: `ev_charger_service`, `ev_charger_service_entity_id`, `ev_charging_sensor`, `ev_current_sensor`, `ev_total_energy_sensor` and `vehicle_range_entity`.
 
@@ -258,7 +270,7 @@ Each battery has a mode: **Auto**, **Self-consumption only**, **Force charge**, 
 
 The scheduler charges the battery from the grid in cheap hours, before a day with little sun. It runs only when the price makes it pay: the charge must cost less than the power it replaces, after losses.
 
-It is off by default. Turn it on in **System > Battery rules**, **scheduler**. **Charge the battery in cheap day hours** needs it on too.
+It is off by default. Turn it on under **System > Battery rules**: turn on **All settings**, then **Scheduler**. **Charge the battery in cheap day hours** needs it on too.
 
 It needs price data and a battery that SEM can charge from the grid. Without a solar forecast, SEM counts solar as 0.
 
@@ -268,7 +280,7 @@ If the cheap hours tonight are too few to fill the battery, SEM charges only in 
 
 Some batteries have no single **charge from the grid** switch. For these, SEM sets up to three entities and puts the old values back when the charge stops.
 
-SEM looks for the grid-charge select and the discharge-hold select by their options. When it finds one, **System > Detected hardware** offers it with **Use this**, and that saves the right option too.
+SEM looks for the grid-charge select and the discharge-hold select by their options. When it finds one, **System > Hardware** offers it with **Use this**, and that saves the right option too.
 
 | Field | What to set |
 |---|---|
@@ -290,7 +302,7 @@ Some inverters have no number that limits discharge, only a mode select. One opt
 | **Discharge-hold select** | The mode select. |
 | **Option that stops discharge** | The option that keeps the battery, such as `Utility`. |
 
-Turn on **House as a battery sink**. SEM then keeps the battery in cheap hours for the dear hours that follow, and puts the select back after. A hand change is left alone. SEM writes the select at most 12 times a day for holds and checks that the hold works. A planned grid charge still runs after that.
+Turn on **House sink** under **System > Battery rules** (the switch **House as a battery sink**). SEM then keeps the battery in cheap hours for the dear hours that follow, and puts the select back after. A hand change is left alone. SEM writes the select at most 12 times a day for holds and checks that the hold works. A planned grid charge still runs after that.
 
 Some inverters charge from the grid only in this mode. So a grid charge also sets the hold option, and the next normal cycle puts the mode back.
 
@@ -309,7 +321,7 @@ SG-Ready is a German standard for heat pumps. Two relay contacts give the pump f
 
 This is not a 2-bit count. State 1 is `1:0`, and state 2 is `0:0`. Do not read the states as binary numbers.
 
-SEM sets Boost when there is moderate spare sun, and Force on when there is a lot. If the pump does the opposite, turn on the invert option in the heat pump's settings. Do not swap the contacts.
+SEM sets Boost when there is moderate spare sun, and Force on when there is a lot. If the pump does the opposite, turn on **Invert contacts** under **System > Heat pump and hot water**. Do not swap the contacts.
 
 ### Contacts
 
@@ -335,7 +347,7 @@ For the legionella cycle, set **Legionella temperature**. Set **Legionella inter
 
 ## 10. Tariff and prices
 
-Open **How I pay** on **System**.
+Open **How I pay** on **System**. Turn on **All settings** to see every row.
 
 | Row | Choices or meaning |
 |---|---|
@@ -345,7 +357,7 @@ Open **How I pay** on **System**.
 | **Feed-in entity** | A sensor with the export price. Optional. |
 | **Classification mode** | **by price range** (default): cheap and expensive are relative to today's prices. **fixed thresholds**: your own cheap and expensive limits. |
 | **Price basis** | **All-in**: the price already has taxes. **Spot incl. VAT** or **Spot**: SEM adds markup, tax and VAT. |
-| **Taxes and fees preset** | **None**, **Netherlands from 2027**, or **Custom**. |
+| **Preset** (taxes and fees) | **None**, **Netherlands from 2027**, or **Custom**. |
 | **Feed-in fee** | **None**, **Per kWh** or **Tiers by kWh per year**. |
 
 Any price sensor works if its state is the current price per kWh. For a day-ahead curve, the sensor can also expose `raw_today` and `raw_tomorrow`. SEM reads them to find the cheap hours.
@@ -354,7 +366,7 @@ Tiered tariffs, such as Spain's 2.0TD or US time-of-use, are covered in [Tariff 
 
 ## 11. Solar forecast
 
-Open **What SEM reads** on **System** and set **Solar forecast source**.
+Open **What SEM reads** on **System**, turn on **All settings** and set **Forecast**. In the Configure dialog this is **Solar forecast source**.
 
 - **Auto-detect** uses the first one installed, in this order: Solcast, Forecast.Solar, Open-Meteo, Helios.
 - Or pick one of the four. SEM then uses that one, and falls back to auto-detect only if it is no longer installed.
@@ -363,9 +375,9 @@ SEM reads these four forecast integrations only. A forecast integration that is 
 
 ## 12. Load management
 
-Load management sits on **System**. It keeps the house under your grid peak limit by pausing devices in **Peak only** or **SEM runs it** mode.
+**Load management** is a switch under **System › What SEM may do**. It is off by default. When it is on, SEM keeps the house under your grid peak limit. It pauses devices whose mode is not **Off**.
 
-If your grid operator switches devices off by a signal, connect that signal as the **Grid operator relay** sensor. For a device that the operator's relay switches itself, turn on **Behind the grid operator's relay** in that device's settings. SEM then does not plan that device.
+If your grid operator switches devices off by a signal, connect that signal as the **Operator relay** under **System › What SEM may do**. For a device that the operator's relay switches itself, turn on **Behind the grid operator's relay** in that device's settings. SEM then does not plan that device.
 
 ## 13. Language
 
@@ -382,6 +394,8 @@ SEM follows the language in each user's Home Assistant profile. SEM has 16 langu
 **Two Home Assistant instances.** Turn on watch-only mode on the second instance. Then only one instance sends commands.
 
 **My car is connected but not charging.** The **Now** screen and the **Plan** screen say why. For example, the battery may be below its priority level, or the car may already be at its target.
+
+**A kWh or money value is empty.** Home Assistant's Energy settings lack a counter or a price. Open **System › Setup check**, block **Energy dashboard**.
 
 **SEM uses too much CPU.** Raise **Update every** under **Notifications and more**. The default is 10 seconds.
 
@@ -400,4 +414,4 @@ logger:
 3. Restart Home Assistant.
 4. In HACS, open **Integrations**, find SEM and select **Remove**. If you installed it by hand, delete the `custom_components/solar_energy_management/` folder.
 
-SEM's entities are removed. Your Energy Dashboard and hardware sensors are not changed.
+SEM's entities are removed. Your Energy settings and hardware sensors are not changed. The history and the SEM dashboard stay. To remove them too, see [Removing SEM](USER_GUIDE.md#removing-sem) before you start.

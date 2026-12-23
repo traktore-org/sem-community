@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast, Any
 from datetime import datetime
 
 from . import coordinator as _c
+from ..consts.ev_charge_modes import at_least_kwh
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Optional
@@ -71,7 +72,9 @@ class AnalyticsCycleMixin(_TypedHost):
                 forecast_data.forecast_sources_available = list(
                     getattr(forecast, "sources_available", []) or [])
                 forecast_data.forecast_available = forecast.available
-                daily_ev_target = self.config.get("daily_ev_target", 10)
+                # (#1539) the first charger's, as before
+                daily_ev_target = at_least_kwh(
+                    self.config, next(iter(self.config.get("ev_chargers") or []), None))
                 forecast_data.charging_recommendation = self._forecast_reader.get_charging_recommendation(
                     daily_ev_target, energy.daily_ev,
                 )
@@ -1332,8 +1335,7 @@ class AnalyticsCycleMixin(_TypedHost):
             # never saw them. Spotted from the dashboard, 30.08.
             _recs = None
             if tracker is not None:
-                _recs = (tracker.sealed() if callable(tracker.sealed)
-                         else tracker.sealed)
+                _recs = tracker.capacity_records()
             cap = measured_capacity(_recs)
         except (AttributeError, TypeError, ValueError) as err:
             # NARROWED and LOUD (audit, 30.08). The bug above was caught by
@@ -1518,7 +1520,7 @@ class AnalyticsCycleMixin(_TypedHost):
             "battery_capacity_kwh_per_pct": None if cap is None else cap.kwh_per_pct,
             # (#778) progress counts what already qualifies — the verdict
             # is None below MIN_SAMPLES and must not drag the count to 0
-            "battery_capacity_samples": capacity_progress(sealed),
+            "battery_capacity_samples": capacity_progress(_recs),
             "battery_capacity_drift_pct": (
                 None if drift is None else round(drift * 100.0, 1)),
             "battery_capacity_reason": (

@@ -174,6 +174,7 @@ from ..analytics.pv_performance import PVPerformanceAnalyzer
 from ..analytics.consumption_predictor import ConsumptionPredictor
 from .ev_taper_detector import EVTaperDetector
 from .ev_soc_need import SocRemaining, estimate_stop_step, soc_remaining_need
+from .level_memory import PlugFacts
 from ..utils.log_gate import log_on_change
 from ..utils.helpers import battery_export_part, solar_export
 from ..analytics.energy_assistant import EnergyAssistant
@@ -515,8 +516,10 @@ def _no_cheaper_driving(host: Any) -> set[str]:
     """(#1469) The chargers the "no cheaper hour" step drives right now (a
     live session of that kind). Unreadable = none."""
     try:
+        from .restart_hold import kept_going
         return {str(k) for k, r in _sweep_sessions(host).items()
-                if isinstance(r, dict) and r.get("kind") == "no_cheaper"}
+                if isinstance(r, dict) and r.get("kind") == "no_cheaper"
+                } | kept_going(host)    # (#1538) and one kept going after a start
     except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
         return set()
 
@@ -1491,6 +1494,8 @@ def _plan_heat_cost(controller: Any, demands: list[Demand], allocations: tuple[A
 #: (#1375) seconds between two tries of the immediate store save that
 #: moves an old battery flip (a disk that refuses is not asked every cycle)
 _FLIP_STORE_RETRY_S = 300.0
+#: (#1509) the shortest time between two writes for a plug-in or an unplug
+LEVEL_WRITE_GAP_S = 60.0
 
 
 def comfort_deadline(ask: dict[str, Any], night_end: datetime) -> Any:
@@ -2233,6 +2238,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1503) True when a path owed the energy plan a rebuild while the
         # forecast loaded: the plan tick makes it once the forecast reads.
         self._replan_after_forecast = False
+        # (#1538) per charger: the wait after a start (``restart_hold``), and
+        # what the store said about its session before the start
+        self._restart_holds: Dict[str, Any] = {}
+        self._chargers_before_start: Dict[str, Dict[str, Any]] = {}
         self._session_data_per_charger: Dict[str, SessionData] = {}
         self._last_ev_connected = False
         self._last_ev_connected_per_charger: Dict[str, bool] = {}
@@ -2359,11 +2368,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if not chargers or not isinstance(chargers[0], dict):
             return
         pc = chargers[0]
+        # (#1539) Not ``daily_ev_target`` and ``ev_target_type``: the flat key
+        # is the default of every charger that set none of its own, and the
+        # screen shows it. Overwritten here, a second charger showing "At
+        # least 10 kWh" was charged to the first one's 40, or to the first
+        # one's %. Who wants the first charger's asks ``at_least_kwh``.
         for key in (
-            "daily_ev_target", "daily_ev_target_max",
+            "daily_ev_target_max",
             "ev_target_soc", "ev_target_soc_max",
             "ev_min_current",
-            "ev_kwh_per_100km", "ev_target_type",
+            "ev_kwh_per_100km",
             # ``ev_charging_mode`` removed in #277 Phase C — the v6→v7
             # migration drops the field; there's nothing to mirror.
             "ev_phases",
@@ -2623,6 +2637,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._energy_plan_shadow = plan
             self._shadow_plan_date = period
             self._plan_ev_conn_sig = _tuples(state.get("sig"))
+            # (#1538) the hours the live day rule compares against: without
+            # them a restored plan's grid block could not drive the car
+            from .thin_sun import refs_from_store
+            self._thin_sun_refs = refs_from_store(state.get("day_refs")) or {}
             # (#638 C4c) re-seat the scheduler's SCHEDULED verdict so the
             # restored night's battery block can actuate before the next
             # evaluation window re-derives the WHAT.
@@ -2747,16 +2765,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     def _mode_allows_night_charging(self, charger_cfg: dict[str, Any]) -> bool:
         """Does this charger's mode permit night/grid charging at all?
 
-        (#634) solar_only participates ONLY when its "At least" floor is set —
-        the floor is the mode-independent overnight guarantee. Floor 0 keeps the
-        classic never-grids-at-night contract (#346).
+        (#634) solar_only participates while its "At least" is above 0 — the
+        floor is the mode-independent overnight guarantee, and unset it is the
+        amount the screen shows (#1539). Floor 0 keeps the classic
+        never-grids-at-night contract (#346).
 
         (#679) The rule moved to ``consts.ev_charge_modes`` instead of being
         hand-copied here and in ``ChargingStateMachine._night_capable``. Both
         copies carried a "keep in sync" note; the shared function IS the sync.
-        It also fixes what made the #634 default unreachable — see
-        ``mode_allows_night_charging`` for why a *global* floor cannot serve as
-        an opt-in.
         """
         from ..consts.ev_charge_modes import mode_allows_night_charging
         return mode_allows_night_charging(
@@ -4947,6 +4963,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         line and its amps would describe acts that never happen. Observer
         mode is not a yield (``_refresh_external_control``): it runs the
         charger's normal decision."""
+        from .restart_hold import holding
+        if holding(self, cid, now_mono):
+            return decision     # (#1538) left as it is: nothing to smooth
         if self._yields_charger(cid):
             # (#1479) Only a yield SEM knows of forgets the charger's start
             # offers. While its signal is not read yet, SEM does not know
@@ -5625,6 +5644,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # cycle's own reading, before any consumer — the state machine,
             # decide(), the plan tick, session tracking, the entities.
             self._confirm_ev_connection(power)
+            # (#1509) …and whether a saved car level is this plug-in's,
+            # before anything reads a car's level.
+            self._note_plug_facts(power)
 
             # Smooth transient one-cycle home-consumption dips to 0 (#237).
             # Under a large load (EV ramp) the source sensors update on slightly
@@ -6395,6 +6417,26 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                               cid, exc_info=True)
                                 return d
 
+                        def _restart_step(d: Any, cid: str = cid, view: ChargerView = view,
+                                          adapter: ChargerAdapter = adapter,
+                                          reconciler: Any = reconciler,
+                                          charger_cfg: dict[str, Any] = charger_cfg,
+                                          _yielded: bool = _yielded) -> Any:
+                            # (#1538) a car that charged through a restart
+                            # is left as it is until SEM can decide
+                            from .restart_hold import step as _hold_step
+                            try:
+                                return _hold_step(
+                                    self, cid, d, view, adapter, reconciler,
+                                    charger_cfg=charger_cfg, power=power,
+                                    now=_now_mono_cycle, yielded=_yielded,
+                                    skipped=_po.skips_charger(
+                                        self._plan_overrides, cid, _now_override))
+                            except Exception:  # noqa: BLE001 — a failed look is no wait
+                                _LOGGER.warning(
+                                    "restart wait skipped for %s", cid, exc_info=True)
+                                return d
+
                         async def _phase_step(decision: Any, cid: str = cid,
                                               charger_cfg: dict[str, Any] = charger_cfg,
                                               adapter: ChargerAdapter = adapter, view: ChargerView = view,
@@ -6410,6 +6452,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # does not drive.
                             if _yielded:
                                 return decision
+                            from .restart_hold import holding
+                            if holding(self, cid, _now_mono_cycle):
+                                return decision     # (#1538) no switch: it stops the car
                             return await self._phase_switch_tick(
                                 cid, charger_cfg, decision, view.power,
                                 _now_mono_cycle,
@@ -6447,6 +6492,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         decision, _trail = await _owner.resolve(decision, [
                             (_owner.SRC_PLAN_SKIP, _owner.CommandClass.USER,
                              _plan_override_step),
+                            (_owner.SRC_RESTART, _owner.CommandClass.PLAN,
+                             _restart_step),
                             # Hysteresis stability layer (#461 flapping) or
                             # the yield: BEFORE state display + actuation so
                             # the sensor, strategy and contactor agree.
@@ -6541,6 +6588,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                 charging=decision.intent in (
                                     _CI.CHARGE_AT_AMPS, _CI.CHARGE_MAX),
                                 skipped=_skipped,
+                                no_car=view.power.car_absent is True,
                             )
                         else:
                             # (#1403) CHARGE_MAX reads "Charging at full
@@ -6776,6 +6824,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
                                           "for %s: %s", cid, e)
+                if getattr(self, "_restart_wait_began", False):
+                    # (#1538) on disk now: a crash must not begin it again
+                    self._restart_wait_began = False
+                    await self._flush_guard_stops()
                 # (#1381) one charger per cycle gets its guard stop undone
                 from . import charger_owner as _owner_step
                 try:
@@ -7220,6 +7272,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             self._storage.set_legionella_run_hours(float(_run_h))
                     except (AttributeError, TypeError, ValueError):
                         pass
+                await self._write_level_events()             # (#1509)
                 # (#1252) a real write, at most every 5 min: the delayed
                 # one re-arms each cycle and only lands at a clean stop.
                 await self._storage.async_save_energy_throttled()
@@ -8025,12 +8078,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # the natural ETA for an active session. Falls
                             # back to Min if Max isn't set so something is
                             # still surfaced.
-                            _ev_target = (
-                                _pcfg.get("daily_ev_target_max")
-                                or _pcfg.get("daily_ev_target")
-                                or self.config.get("daily_ev_target_max")
-                                or self.config.get("daily_ev_target", 10)
+                            # (#1539) A charger's own "At least" of 0 is a
+                            # value: it no longer reads as the default.
+                            from ..consts.ev_charge_modes import (
+                                at_least_is_set,
+                                at_least_kwh,
                             )
+                            _ev_target = _pcfg.get("daily_ev_target_max") or (
+                                None if at_least_is_set(_pcfg)
+                                else self.config.get("daily_ev_target_max"))
+                            if not _ev_target:
+                                _ev_target = at_least_kwh(self.config, _pcfg)
                             _ev_daily = (
                                 self._charger_daily_kwh(_cid, energy)
                                 if _cid else (getattr(energy, "daily_ev", 0.0) or 0.0)
@@ -11221,7 +11279,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         counter #756 was built for — still asks the anchor.
         """
         from .ev_availability import plan_car_fullness
-        from .ev_night_targets import charger_target_type
+        from ..consts.ev_charge_modes import charger_target_type
         try:
             config = getattr(self, "config", None) or {}
             cfg = next((c for c in (config.get("ev_chargers") or [])
@@ -12437,7 +12495,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         switch was folded into Max: Max < full == limit on.)
         """
         min_val: Any
-        min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
+        if base_key == "daily_ev_target":
+            from ..consts.ev_charge_modes import at_least_kwh
+            min_val = at_least_kwh(self.config, cfg)   # (#1539) the one answer
+        else:
+            min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
         if bound == "min":
             return cast(float, min_val)
         max_key = f"{base_key}_max"
@@ -12585,12 +12647,92 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1470) a dark sensor may lean on the estimate only when a REAL
         # reading anchored it in this plug-in. A restored or taper-guessed
         # anchor is display only: an estimate must not set a car's need.
+        # (#1509) nor may it lean on a level from before a restart: that one
+        # reaches the need as the measured ceiling (``_soc_need``) only.
         det = (getattr(self, "_ev_taper_detectors", {}) or {}).get(cid)
         if (det is not None and getattr(det, "_soc_anchored", False)
+                and getattr(det, "level_remembered", False) is not True
                 and getattr(det, "_soc_anchor_value", None) is not None
                 and getattr(det, "anchor_kind", None) == "sensor"):
             return cast("float | None", det.get_virtual_soc(None))
         return None
+
+    async def _write_level_events(self) -> None:
+        """(#1509) A plug-in began or ended, or a saved level was refused:
+        write the energy store now, once for all chargers. Up to five minutes
+        may pass until the regular save, and a crash in them brought the old
+        plug-in's level back.
+
+        Events within a minute of the last write share the next one (a
+        flapping plug). A disk that refuses is asked again at most every
+        five minutes, as in ``_save_cleared_battery_flip``; until then the
+        regular save goes on as before."""
+        due = [d for d in (getattr(self, "_ev_taper_detectors", None) or {}).values()
+               if getattr(d, "level_write_due", False) is True]
+        storage = self._storage
+        if not due or storage is None:
+            return
+        now = time.monotonic()
+        if now < vars(self).get("_level_write_not_before", float("-inf")):
+            return
+        written = await storage.async_save_energy_now() is True
+        self._level_write_not_before = now + (
+            LEVEL_WRITE_GAP_S if written else _FLIP_STORE_RETRY_S)
+        if written:
+            for det in due:
+                det.level_write_due = False
+
+    def _note_plug_facts(self, power: PowerReadings) -> None:
+        """(#1509) Give each charger's detector what ITS OWN sensors say about
+        the plug-in: is a car there, since when, and the two energy counters.
+        A sensor two chargers share is neither's. A charger with no plug
+        sensor cannot be asked, so it keeps no level over a restart."""
+        from .ev_availability import charger_state, plug_sensor_entity
+
+        detectors = getattr(self, "_ev_taper_detectors", None) or {}
+        if not detectors:
+            return
+        try:
+            now = dt_util.now()
+            chargers = [c for c in (self.config.get("ev_chargers") or [])
+                        if isinstance(c, dict)]
+            primary = self.primary_charger_id()
+            lifetime_of = self._own_ev_counters()
+            session_of = {
+                c.get("id") or f"ev_charger_{i}":
+                    c.get("ev_session_energy_sensor")
+                    or (self.config.get("ev_session_energy_sensor") if i == 0 else None)
+                for i, c in enumerate(chargers)}
+            shared = [e for e in session_of.values() if e]
+            for cid, det in detectors.items():
+                cfg = next((c for i, c in enumerate(chargers)
+                            if (c.get("id") or f"ev_charger_{i}") == cid), {})
+                plug = plug_sensor_entity(cfg, self.config)
+                session = session_of.get(cid)
+                if session and shared.count(session) > 1:
+                    session = None
+                lifetime = lifetime_of.get(cid)
+                state = self.hass.states.get(plug) if plug else None
+                connected: bool | None = None
+                since = None
+                if state is not None and str(state.state).lower() not in (
+                        STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+                    connected = charger_state(cid, power, self.config, "connected")
+                    if self._sensor_reader._read_binary_sensor(plug, "ev_plug"):
+                        since = getattr(state, "last_changed", None)
+                level = cfg.get("vehicle_soc_entity") or (
+                    self.config.get("vehicle_soc_entity") if cid == primary else None)
+                det.note_plug_facts(
+                    PlugFacts(
+                        connected=connected, plugged_since=since,
+                        session_kwh=energy_state_to_kwh(
+                            self.hass.states.get(session)) if session else None,
+                        lifetime_kwh=energy_state_to_kwh(
+                            self.hass.states.get(lifetime)) if lifetime else None,
+                        sources=(level, plug, session, lifetime)),
+                    now, level_now=self._own_vehicle_soc(cid))
+        except Exception:  # noqa: BLE001 — no facts is no remembered level
+            _LOGGER.debug("plug-in facts not read (#1509)", exc_info=True)
 
     def _soc_need(self, cfg: dict[str, Any] | None, vehicle_soc: float | None,
                   bound: str = "min") -> tuple[SocRemaining, Any, float]:
@@ -12614,7 +12756,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         ceiling_soc = None
         detectors = getattr(self, "_ev_taper_detectors", None)
         det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
-        if det is None and detectors:
+        # (#1509) never another car's measured level: a second charger whose
+        # detector is not built yet has none, not the primary's.
+        if det is None and detectors and (
+                not cfg.get("id") or cfg["id"] == self.primary_charger_id()):
             det = self._ev_taper_detector  # primary (single-charger installs)
         if det is not None:
             ceiling_soc = det.energy_accounted_soc()
@@ -13739,6 +13884,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         state = self._storage.get_ev_session_state()
         if not state:
             return
+        # (#1538) at a restart no charger exists yet: keep the rows
+        from .restart_hold import keep_saved_rows
+        keep_saved_rows(self, state)
 
         from .types import SessionData
 
@@ -13839,12 +13987,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
         # Multi-charger (#112): save all chargers
         if self._ev_devices:
+            from .restart_hold import saved_fields as _wait_fields
             per_charger = {}
             for cid, ev_dev in self._ev_devices.items():
                 sd = self._session_data_per_charger.get(cid)
                 per_charger[cid] = self._serialize_session_state(
                     ev_dev._session_active, ev_dev._current_setpoint, sd,
                 )
+                per_charger[cid].update(_wait_fields(self, cid))    # (#1538)
             # Also save primary charger at top level for backward compat with
             # older releases that read the top-level keys without traversing
             # the "chargers" dict.
@@ -14329,6 +14479,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         temp_factor = EVTaperDetector.temperature_correction_factor(
             self._read_outdoor_temperature()
         )
+        from ..consts.ev_charge_modes import at_least_kwh
         for cid, det in targets:
             if cid is not None:
                 _LOGGER.debug("Day rollover: decaying virtual SOC for %s", cid)
@@ -14338,7 +14489,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     now_time, cid)
             )
             # (#1127) each car falls back to its own daily target
-            fallback = det.car_setting("daily_ev_target", 10)
+            # (#1539: from the one reader of "At least")
+            # An entry without an id is known by its place (#1127).
+            own = next((c for i, c in enumerate(configured) if isinstance(c, dict)
+                        and cid in (None, c.get("id") or f"ev_charger_{i}")), None)
+            fallback = at_least_kwh(getattr(self, "config", None), own)
             det.apply_daily_decay(predicted, fallback, temp_factor)
 
     def _read_outdoor_temperature(self) -> float:
