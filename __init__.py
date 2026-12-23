@@ -7416,8 +7416,11 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         several = ed is not None and len(battery_units(ed)) >= 2
         named = (call.data or cast("dict[str, Any]", {})).get("battery")
         flips = list(opts.get(BATTERY_FLIP_SENSORS_KEY) or [])
-        if reader is not None and hasattr(reader, "current_name"):
-            flips = [reader.current_name(e) for e in flips]     # (#1525) renamed
+        # (#1525) a flip made for a sensor that has another name now is off
+        # for the one read here: the tap turns it on
+        still = getattr(reader, "_flips_named_for", None)
+        if callable(still):
+            flips = [e for e in flips if e not in combined or e in still(flips)]
         if several:
             if named not in combined:
                 # (#1523) refused as an error that lists the batteries

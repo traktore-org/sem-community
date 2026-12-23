@@ -118,11 +118,17 @@ class LastingVerdict:
     Each half hour with evidence gives one answer: at least three quarters
     of its power agreed, or disagreed. Four in a row the same way (two hours
     or more) make the verdict; it changes only by four the other way, so a
-    Repair does not come and go."""
+    Repair does not come and go. It is never made by a sample that says the
+    opposite: that is the moment the cause has gone.
+
+    What a restart brings back is old. ``said`` stays None until ``FRESH``
+    samples of this run say the same; if they say the opposite, the saved
+    evidence is dropped."""
 
     SLOT_S = 1800.0
     SLOTS = 4
     SHARE = 0.75
+    FRESH = 3
 
     def __init__(self) -> None:
         self.verdict: Optional[str] = None      # "agrees" / "contradicts"
@@ -130,13 +136,29 @@ class LastingVerdict:
         self._sum = [0.0, 0.0]                  # agreed, disagreed
         self._way: Optional[str] = None
         self._run = 0
+        self._fresh: Optional[list[Any]] = None      # samples to come, None: enough
+
+    @property
+    def said(self) -> Optional[str]:
+        return self.verdict if self._fresh is None else None
 
     def add(self, now: float, against: bool, weight: float) -> None:
+        says = "contradicts" if against else "agrees"
+        if self._fresh is not None:
+            self._fresh.append(says)
+            if len(self._fresh) >= self.FRESH:
+                most = max(set(self._fresh), key=self._fresh.count)
+                if most != (self.verdict or self._way):
+                    self.verdict = self._way = None
+                    self._run, self._sum = 0, [0.0, 0.0]
+                self._fresh = None
         slot = int(now // self.SLOT_S)
         if slot != self._slot:
             self._close()
             self._slot, self._sum = slot, [0.0, 0.0]
         self._sum[1 if against else 0] += weight
+        if self._way == says and self._run >= self.SLOTS:
+            self.verdict = says
 
     def _close(self) -> None:
         total = sum(self._sum)
@@ -147,8 +169,6 @@ class LastingVerdict:
                else "agrees" if share <= 1 - self.SHARE else None)
         self._run = self._run + 1 if way == self._way else 1
         self._way = way
-        if way and self._run >= self.SLOTS:
-            self.verdict = way
 
     def save(self) -> list[Any]:
         """The evidence too, so a restart every hour still ends in an answer."""
@@ -165,6 +185,7 @@ class LastingVerdict:
                 and all(isinstance(v, (int, float)) for v in saved[4:])):
             new.verdict, new._way, new._run, new._slot = saved[:4]
             new._sum = [float(saved[4]), float(saved[5])]
+            new._fresh = []
         return new
 
 
