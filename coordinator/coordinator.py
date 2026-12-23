@@ -174,6 +174,7 @@ from ..analytics.pv_performance import PVPerformanceAnalyzer
 from ..analytics.consumption_predictor import ConsumptionPredictor
 from .ev_taper_detector import EVTaperDetector
 from .ev_soc_need import SocRemaining, estimate_stop_step, soc_remaining_need
+from .level_memory import PlugFacts
 from ..utils.log_gate import log_on_change
 from ..utils.helpers import battery_export_part, solar_export
 from ..analytics.energy_assistant import EnergyAssistant
@@ -5625,6 +5626,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # cycle's own reading, before any consumer — the state machine,
             # decide(), the plan tick, session tracking, the entities.
             self._confirm_ev_connection(power)
+            # (#1509) …and whether a saved car level is this plug-in's,
+            # before anything reads a car's level.
+            self._note_plug_facts(power)
 
             # Smooth transient one-cycle home-consumption dips to 0 (#237).
             # Under a large load (EV ramp) the source sensors update on slightly
@@ -12585,12 +12589,67 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1470) a dark sensor may lean on the estimate only when a REAL
         # reading anchored it in this plug-in. A restored or taper-guessed
         # anchor is display only: an estimate must not set a car's need.
+        # (#1509) nor may it lean on a level from before a restart: that one
+        # reaches the need as the measured ceiling (``_soc_need``) only.
         det = (getattr(self, "_ev_taper_detectors", {}) or {}).get(cid)
         if (det is not None and getattr(det, "_soc_anchored", False)
+                and getattr(det, "level_remembered", False) is not True
                 and getattr(det, "_soc_anchor_value", None) is not None
                 and getattr(det, "anchor_kind", None) == "sensor"):
             return cast("float | None", det.get_virtual_soc(None))
         return None
+
+    def _note_plug_facts(self, power: PowerReadings) -> None:
+        """(#1509) Give each charger's detector what ITS OWN sensors say about
+        the plug-in: is a car there, since when, and the two energy counters.
+        A sensor two chargers share is neither's. A charger with no plug
+        sensor cannot be asked, so it keeps no level over a restart."""
+        from .ev_availability import charger_state, plug_sensor_entity
+
+        detectors = getattr(self, "_ev_taper_detectors", None) or {}
+        if not detectors:
+            return
+        try:
+            now = dt_util.now()
+            chargers = [c for c in (self.config.get("ev_chargers") or [])
+                        if isinstance(c, dict)]
+            primary = self.primary_charger_id()
+            lifetime_of = self._own_ev_counters()
+            session_of = {
+                c.get("id") or f"ev_charger_{i}":
+                    c.get("ev_session_energy_sensor")
+                    or (self.config.get("ev_session_energy_sensor") if i == 0 else None)
+                for i, c in enumerate(chargers)}
+            shared = [e for e in session_of.values() if e]
+            for cid, det in detectors.items():
+                cfg = next((c for i, c in enumerate(chargers)
+                            if (c.get("id") or f"ev_charger_{i}") == cid), {})
+                plug = plug_sensor_entity(cfg, self.config)
+                session = session_of.get(cid)
+                if session and shared.count(session) > 1:
+                    session = None
+                lifetime = lifetime_of.get(cid)
+                state = self.hass.states.get(plug) if plug else None
+                connected: bool | None = None
+                since = None
+                if state is not None and str(state.state).lower() not in (
+                        STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+                    connected = charger_state(cid, power, self.config, "connected")
+                    if self._sensor_reader._read_binary_sensor(plug, "ev_plug"):
+                        since = getattr(state, "last_changed", None)
+                level = cfg.get("vehicle_soc_entity") or (
+                    self.config.get("vehicle_soc_entity") if cid == primary else None)
+                det.note_plug_facts(
+                    PlugFacts(
+                        connected=connected, plugged_since=since,
+                        session_kwh=energy_state_to_kwh(
+                            self.hass.states.get(session)) if session else None,
+                        lifetime_kwh=energy_state_to_kwh(
+                            self.hass.states.get(lifetime)) if lifetime else None,
+                        sources=(level, plug, session, lifetime)),
+                    now, level_now=self._own_vehicle_soc(cid))
+        except Exception:  # noqa: BLE001 — no facts is no remembered level
+            _LOGGER.debug("plug-in facts not read (#1509)", exc_info=True)
 
     def _soc_need(self, cfg: dict[str, Any] | None, vehicle_soc: float | None,
                   bound: str = "min") -> tuple[SocRemaining, Any, float]:
@@ -12614,7 +12673,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         ceiling_soc = None
         detectors = getattr(self, "_ev_taper_detectors", None)
         det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
-        if det is None and detectors:
+        # (#1509) never another car's measured level: a second charger whose
+        # detector is not built yet has none, not the primary's.
+        if det is None and detectors and (
+                not cfg.get("id") or cfg["id"] == self.primary_charger_id()):
             det = self._ev_taper_detector  # primary (single-charger installs)
         if det is not None:
             ceiling_soc = det.energy_accounted_soc()
