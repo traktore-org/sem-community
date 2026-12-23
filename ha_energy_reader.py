@@ -7,17 +7,23 @@ same sensors the user has already configured in the HA Energy Dashboard.
 
 Requires Home Assistant 2025.12+ for stat_power fields.
 """
+
+from __future__ import annotations
+
 import copy
 import json
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .coordinator.units import is_power_unit
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_registry import RegistryEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,7 +102,7 @@ _POWER_DERIVE_RULES: Dict[str, Dict[str, Any]] = {
     },
 }
 # Substrings that disqualify a candidate regardless of type (non-real power).
-_POWER_DERIVE_EXCLUDE: tuple = ("reactive", "apparent", "factor")
+_POWER_DERIVE_EXCLUDE: tuple[Any, ...] = ("reactive", "apparent", "factor")
 
 
 @dataclass
@@ -139,7 +145,7 @@ class EnergyDashboardConfig:
     # #553 — ALL two-sensor pairs (multi-battery installs may configure more
     # than one battery in Two-sensor mode). Each entry: (from, to). The
     # scalar fields above stay = first pair (single-battery fast path).
-    battery_power_pairs: List[tuple] = field(default_factory=list)
+    battery_power_pairs: List[tuple[Any, ...]] = field(default_factory=list)
 
     # #551 — the battery SOC entity the USER configured in HA's Energy
     # Dashboard battery dialog (``stat_soc``). Deterministic — read it
@@ -568,7 +574,7 @@ def unit_soc_sensor(ed_config: Any, unit: Optional[str]) -> Optional[str]:
     return soc if isinstance(soc, str) and soc else None
 
 
-def other_battery_socs(ed_config: Any, unit: Optional[str]) -> set:
+def other_battery_socs(ed_config: Any, unit: Optional[str]) -> set[str]:
     """(#1373) The SOC sensors other batteries were given in HA's battery
     dialog: every source's pick but this battery's own. No guess for this
     battery may land on one of them, even when the other battery has no
@@ -792,7 +798,7 @@ async def read_energy_dashboard_config_outcome(
         # Read the energy configuration file. A missing file is an answer;
         # any other OSError (permissions, a directory in the way) is not,
         # and propagates to the except below.
-        def read_file():
+        def read_file() -> tuple[Any, ...]:
             try:
                 with open(energy_file, "r", encoding="utf-8") as f:
                     return True, json.load(f)
@@ -913,6 +919,7 @@ def _extract_grid_config(source: Dict[str, Any], config: EnergyDashboardConfig) 
     flow_from = source.get("flow_from", [])
     if flow_from:
         for entry in flow_from:
+            eid: Any
             eid = entry.get("stat_energy_from")
             if eid:
                 config.grid_import_energy_list.append(eid)
@@ -1019,7 +1026,7 @@ BATTERY_DISCHARGE_PARTS = ("stat_energy_to_home", "stat_energy_to_grid")
 def _battery_directions(source: Dict[str, Any]) -> Tuple[List[str], List[str]]:
     """(#1517) The charge and the discharge counters of a battery measured
     per direction, in HA's order; empty when it is measured in total."""
-    def parts(keys):
+    def parts(keys: tuple[str, str]) -> list[str]:
         out = []
         for key in keys:
             eid = source.get(key)
@@ -1158,7 +1165,7 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
         )
 
 
-def _derive_battery_power_if_unrepresented(hass, config) -> None:
+def _derive_battery_power_if_unrepresented(hass: HomeAssistant, config: EnergyDashboardConfig) -> None:
     """Derive a combined power sensor for each battery source that has no
     power representation at all (#761, #1226).
 
@@ -1176,16 +1183,20 @@ def _derive_battery_power_if_unrepresented(hass, config) -> None:
     when NO battery had power, so a second battery with counters alone
     read 0 W beside the first, and no Repair said so.
     """
+    read: list[Any]
     read = list(config.battery_power_list)
     read += [e for pair in config.battery_power_pairs for e in pair]
     read += [c for pair in config.battery_unit_counters.values() for c in pair]
+    links: list[Any]
     links = [((unit,), counters)
              for unit, counters in config.battery_unit_counters.items()]
     links += [(pair, config.battery_unit_counters.get(pair[1]) or ())
               for pair in config.battery_power_pairs]
     aside: List[str] = []
+    charge: Any
+    discharge: Any
     for (charge, discharge), found in _derive_unit_power(
-            hass, "battery", config.battery_energy_only, read, links, aside):
+            hass, "battery", cast("list[Any]", config.battery_energy_only), read, links, aside):
         if not found:
             config.unsourced_counters.setdefault("battery", []).append(
                 charge or discharge)
@@ -1221,7 +1232,7 @@ def _record_left_alone(config: "EnergyDashboardConfig", kind: str,
 
 
 def _derive_unit_power(
-    hass, kind: str, sources: List[Tuple[Optional[str], ...]],
+    hass: HomeAssistant, kind: str, sources: List[Tuple[Optional[str], ...]],
     read: List[Optional[str]], links: Any = (),
     left_alone: Optional[List[str]] = None,
 ) -> List[Tuple[Tuple[Optional[str], ...], Optional[str]]]:
@@ -1248,11 +1259,11 @@ def _derive_unit_power(
     ``left_alone``, so the reader can check their kWh against the power it
     reads. Nothing here adds power.
     """
-    def _set_aside(counters) -> None:
+    def _set_aside(counters: tuple[str | None, ...]) -> None:
         if left_alone is not None:
             left_alone.extend(c for c in counters if c)
 
-    def _devices(entities) -> set:
+    def _devices(entities: list[str | None] | tuple[str | None, ...]) -> set[str]:
         return {d for d in (_registry_device_id(hass, e)
                             for e in entities if e) if d}
 
@@ -1306,7 +1317,7 @@ def _ev_by_name(entity_id: Optional[str]) -> bool:
     return any(t in _EV_NAME_TOKENS for t in re.split(r"[^a-z0-9]+", low))
 
 
-def _charger_integrations() -> frozenset:
+def _charger_integrations() -> frozenset[str]:
     """Integrations the crawler knows as chargers: those it has a discovery
     walk for, those it proves by roles, and the roster's charger rows."""
     from .hardware_detection import (  # cycle-free here
@@ -1370,7 +1381,7 @@ def _extract_ev_from_devices(
         break
 
 
-def _declared_power_entry(hass: HomeAssistant, entry) -> bool:
+def _declared_power_entry(hass: HomeAssistant, entry: RegistryEntry) -> bool:
     """(#1172) A declared power sensor still has to measure power.
 
     Its live state answers when it has one. Before its integration has
@@ -1387,7 +1398,7 @@ def _declared_power_entry(hass: HomeAssistant, entry) -> bool:
     return dc == "power"
 
 
-def _registered_as_power(entry) -> bool:
+def _registered_as_power(entry: RegistryEntry) -> bool:
     """(#1226) A sensor with no state yet is judged by the registry's own
     record, as ``_declared_power_entry`` does (#1172). On a cold start SEM
     often sets up before the inverter's integration has loaded. A second
@@ -1461,7 +1472,7 @@ def _find_power_sensor_on_device(
         if not candidates:
             return None
 
-        def _rank(eid: str) -> tuple:
+        def _rank(eid: str) -> tuple[Any, ...]:
             low = eid.lower()
             prefer = rule.get("prefer", ())
             pref_rank = next(
@@ -1590,9 +1601,10 @@ def _derive_missing_power_sensors(
     powered = [c for c in config.solar_energy_list
                if c not in config.solar_energy_only]
     aside: List[str] = []
+    counter: Any
     for (counter,), found in _derive_unit_power(
             hass, "solar", [(c,) for c in config.solar_energy_only],
-            list(config.solar_power_list) + powered,
+            cast("list[Any]", list(config.solar_power_list) + powered),
             [((p,), (c,)) for p, c in config.solar_unit_counters.items()],
             aside):
         if not found:
@@ -1651,7 +1663,7 @@ def _variant_stem(entity_id: str) -> Tuple[str, int]:
     return object_id, _VARIANT_RANK[""]
 
 
-def _registry_device_id(hass, entity_id: str) -> Optional[str]:
+def _registry_device_id(hass: HomeAssistant | None, entity_id: str) -> Optional[str]:
     """The entity registry's device_id for an entity — None when unknowable.
 
     Defensive: discovery must keep working on a hass (or registry state) that
@@ -1667,7 +1679,7 @@ def _registry_device_id(hass, entity_id: str) -> Optional[str]:
         return None
 
 
-def get_all_individual_devices(config: EnergyDashboardConfig, hass=None) -> List[Dict[str, Any]]:
+def get_all_individual_devices(config: EnergyDashboardConfig, hass: HomeAssistant | None = None) -> List[Dict[str, Any]]:
     # NOTE: pass hass= — without it the (#698) registry veto can't tell two
     # stem-alike sensors on DIFFERENT devices apart and would fold them.
     """Return all individual devices from Energy Dashboard for load management.
@@ -1688,6 +1700,7 @@ def get_all_individual_devices(config: EnergyDashboardConfig, hass=None) -> List
     Returns:
         List of device dicts with energy_sensor, power_sensor, name, is_ev
     """
+    devices: list[dict[str, Any]]
     devices = []
 
     for device in config.device_consumption:
@@ -1727,6 +1740,7 @@ def get_all_individual_devices(config: EnergyDashboardConfig, hass=None) -> List
     # that merely share a naming shape).
     grouped: Dict[str, List[Dict[str, Any]]] = {}
     order: List[str] = []
+    dev: dict[str, Any]
     for dev in devices:
         stem, rank = _variant_stem(dev["energy_sensor"])
         dev["_variant_rank"] = rank

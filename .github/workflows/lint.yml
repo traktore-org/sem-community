@@ -31,9 +31,8 @@ jobs:
       - name: ruff check
         run: ruff check . --output-format=github
 
-  # (#1523) Every module is strictly typed, or on the list in pyproject.toml
-  # that only gets shorter. mypy reads Home Assistant's own types, so this
-  # job installs what the test job installs.
+  # (#1523) Every module is strictly typed; none is excused. mypy reads
+  # Home Assistant's own types, so this job installs what the test job does.
   strict-types:
     runs-on: ubuntu-latest
     steps:

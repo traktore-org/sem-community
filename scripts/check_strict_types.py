@@ -128,7 +128,8 @@ def main() -> int:
     for line in problems:
         print(line)
     if not problems:
-        print(f"every module is strict but the {len(excused)} on the list")
+        print(f"every module is strict but the {len(excused)} on the list"
+              if excused else "every module is strict")
     return 1 if problems else 0
 
 

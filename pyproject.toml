@@ -43,14 +43,5 @@ disable_error_code = ["import-not-found", "import-untyped"]
 module = "voluptuous.*"
 follow_imports = "skip"
 
-# The modules that are not strict yet. This list only gets shorter: take a
-# module off when it passes (the check says so), and never add one
-# (tests/test_1523_strict_types.py holds it against
-# tests/strict_types_baseline.json).
-[[tool.mypy.overrides]]
-module = [
-    "custom_components.solar_energy_management.coordinator.repair_issues",
-    "custom_components.solar_energy_management.coordinator.sensor_reader",
-    "custom_components.solar_energy_management.ha_energy_reader",
-]
-ignore_errors = true
+# (#1523) Every module is strict, so no override here excuses one. Do not add
+# `ignore_errors`: tests/strict_types_baseline.json is empty and only shrinks.
