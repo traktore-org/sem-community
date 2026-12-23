@@ -9,13 +9,13 @@ stay the same.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, Any
 from datetime import datetime
 
 from . import coordinator as _c
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
-    from typing import Any, Optional
+    from typing import Optional
 
     from .types import PowerReadings, ForecastSensorData
     from .coordinator_host import CoordinatorHost as _TypedHost

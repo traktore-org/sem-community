@@ -12,7 +12,7 @@ from homeassistant.core import callback
 
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResult, section
+from homeassistant.data_entry_flow import section
 
 from .unit_ids import CHARGERS, HEAT_PUMPS, next_unit_id, used_unit_ids  # (#1421)
 from .utils.own_entity import is_sem_entity  # (#1103)
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from .setup_check import SetupCheck
     from homeassistant.helpers.selector import NumberSelector
     from .hardware_detection import EVChargerDetector
+    from homeassistant.config_entries import ConfigFlowResult
 
 
 def _flow_text(flow: SolarEnergyManagementConfigFlow | OptionsFlowHandler, key: str, default: str, **kwargs: int | str) -> str:
@@ -175,7 +176,7 @@ def _parse_service_data(raw: Any) -> dict[str, Any] | None:
 
 
 
-def _heat_pump_hits_security(hass: HomeAssistant, user_input: dict[str, Any] | None) -> bool:
+def _heat_pump_hits_security(hass: Any, user_input: dict[str, Any]) -> bool:
     """(#1443) Do the heat pump's relay entities or its SG-Ready service name
     a security device (camera, alarm panel, siren, lock)? SEM never switches
     one, so the form says so instead of saving it."""
@@ -483,7 +484,7 @@ async def _setup_words(hass: HomeAssistant) -> dict[str, str]:
     return words
 
 
-def _power_sensor_selector(hass: HomeAssistant) -> selector.EntitySelector:
+def _power_sensor_selector(hass: HomeAssistant | None) -> selector.EntitySelector:
     """(#1054 follow-up) The picker for a POWER sensor offers what the
     crawler reads as power — device_class ``power``, or a unit in W/kW when
     the integration set no class (go-e's ``p_all``). ``device_class="power"``
@@ -681,7 +682,7 @@ def _discharge_rating_w(state: State) -> float | None:
     """
     try:
         if str(state.entity_id).startswith("number."):
-            val = finite_float((state.attributes or {}).get("max"))
+            val = finite_float((state.attributes or cast("dict[str, Any]", {})).get("max"))
         else:
             val = finite_float(state.state)
     except (TypeError, ValueError):
@@ -716,14 +717,14 @@ def _detect_hardware_specs(hass: HomeAssistant, registry: Any = None) -> Dict[st
                 _place_discharge_rating(detected, rating)
             continue
         try:
-            val: float | None = finite_float(state.state)
+            val = finite_float(state.state)
         except (TypeError, ValueError):
             continue
         if val <= 0:
             continue
         if spec == "battery_capacity_kwh":
             labelled = bool(normalize_unit(state))
-            val = energy_state_to_kwh(state, default=val)
+            val = cast(float, energy_state_to_kwh(state, default=val))
             if not labelled and val > 500:
                 val = val / 1000
             detected[spec] = round(val, 1)
@@ -753,9 +754,9 @@ def _detect_hardware_specs(hass: HomeAssistant, registry: Any = None) -> Dict[st
                         # case it was written for: applying it after a unit
                         # conversion would divide a labelled 600 kWh bank twice.
                         labelled = bool(normalize_unit(state))
-                        val = energy_state_to_kwh(state, default=val)
-                        if not labelled and val > 500:  # type: ignore[operator]  # a None raises and is caught below
-                            val = val / 1000  # unlabelled Wh → kWh  # type: ignore[operator]  # a None raises and is caught below
+                        val = cast(float, energy_state_to_kwh(state, default=val))
+                        if not labelled and val > 500:
+                            val = val / 1000  # unlabelled Wh → kWh
                         detected["battery_capacity_kwh"] = round(val, 1)
                         break
                 except (ValueError, TypeError):
@@ -859,7 +860,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle integration discovery (#44).
 
         Triggered when a supported inverter integration (huawei_solar,
@@ -881,7 +882,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_sources(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """(#915) Name the three sensors SEM reads, without the Energy
         Dashboard.
 
@@ -1025,7 +1026,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle the initial step - check Energy Dashboard configuration."""
         errors: dict[str, str] = {}
 
@@ -1069,7 +1070,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_check_grid(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """(#1213) One question: is the house buying or sending right now?"""
         check = self._check()
         if user_input is not None:
@@ -1098,7 +1099,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_pick_grid(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """(#1213) No grid power sensor found: offer a picker, never block."""
         if user_input is not None:
             picked = (user_input.get("grid_power_sensor") or "").strip()
@@ -1135,7 +1136,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def _found_sources(self) -> dict[str, str | None]:
         """The sensor each picker starts from: what SEM reads today."""
-        cfg = self._energy_dashboard_config
+        cfg: Any = self._energy_dashboard_config
         return {
             "solar_production_sensor": (cfg.solar_power
                                         if self._one_solar() else None),
@@ -1150,10 +1151,10 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # A home with two inverters or two batteries sums them, and one picker
     # cannot replace a sum, so it is not offered there.
     def _one_solar(self) -> bool:
-        return len(self._energy_dashboard_config.solar_power_list or []) <= 1
+        return len(cast(Any, self._energy_dashboard_config).solar_power_list or []) <= 1
 
     def _one_combined_battery(self) -> bool:
-        cfg = self._energy_dashboard_config
+        cfg: Any = self._energy_dashboard_config
         return (len(battery_units(cfg)) <= 1
                 and not cfg.battery_power_pairs)
 
@@ -1228,8 +1229,8 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "why": self._why(words, check),
         }
 
-    async def _finish_dashboard_sources(self, updates: dict[str, Any]) -> FlowResult:
-        self._data.update(self._energy_dashboard_config.to_dict())
+    async def _finish_dashboard_sources(self, updates: dict[str, Any]) -> ConfigFlowResult:
+        self._data.update(cast(Any, self._energy_dashboard_config).to_dict())
         self._data.update(updates)
         # (#1213) Watch-only is the default and is no longer asked here:
         # one switch fewer on the screen that decides if a user stays.
@@ -1245,7 +1246,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_ev_charger(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle the EV charger control configuration step."""
         errors: dict[str, str] = {}
 
@@ -1450,7 +1451,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_hardware(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Final install step: dashboard style + auto-detected hardware.
 
         The grid peak limit used to be asked here too, but it duplicated the
@@ -1564,7 +1565,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle reconfiguration of the integration."""
         errors: dict[str, str] = {}
 
@@ -1751,7 +1752,7 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     description={"suggested_value": current_config.get("mobile_notification_service") or None},
                 ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=notify_services,
+                        options=cast(Any, notify_services),
                         mode=selector.SelectSelectorMode.DROPDOWN
                     )
                 ),
@@ -2002,7 +2003,7 @@ def _value_number(key: str, unit: str) -> NumberSelector:
     kwargs = {**BOUNDS[key].selector_kwargs("box"), "unit_of_measurement": unit}
     if kwargs["step"] < 0.001:
         kwargs["step"] = "any"
-    return selector.NumberSelector(selector.NumberSelectorConfig(**kwargs))
+    return selector.NumberSelector(selector.NumberSelectorConfig(**cast(Any, kwargs)))
 
 
 class OptionsFlowHandler(config_entries.OptionsFlow):
@@ -2027,7 +2028,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Manage the options.
 
         (#990) The dialog is one chain, and its first page is the primary
@@ -2059,7 +2060,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         # draft: later pages read the draft for their defaults, and a saved
         # ``None`` there is a default voluptuous rejects (#73).
         page_keys = {str(k) for k in self._ev_charger_schema(saved).schema}
-        options: dict[str, Any] = self.config_entry.options or cast("dict[str, Any]", {})
+        options: Mapping[str, Any] = self.config_entry.options or cast("dict[str, Any]", {})
         self._unshown = {k: options[k] for k in page_keys if k in options}
         self._data["ev_chargers"] = _draft_list(self, "ev_chargers")
         return await self.async_step_ev_charger_menu()
@@ -2090,7 +2091,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_ev_charger(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle EV charger options (primary charger)."""
         errors: dict[str, str] = {}
 
@@ -2167,7 +2168,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     def _ev_charger_schema(self, current_config: dict[str, Any]) -> vol.Schema:
         """The primary charger page — one builder, so ``async_step_init``
         can name the keys this page owns without a second list (#990)."""
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
 
         def _opt(key: str) -> Any | None:
             v = current_config.get(key)
@@ -2238,7 +2239,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=50, max=100, step=1, unit_of_measurement="%", mode="box"
+                    min=50, max=100, step=1, unit_of_measurement="%", mode=cast(Any, "box")
                 )
             ),
             # Optional real range sensor; else range is derived from
@@ -2258,7 +2259,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 default=_c("ev_target_soc", 80),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=0, max=100, step=5, unit_of_measurement="%", mode="slider"
+                    min=0, max=100, step=5, unit_of_measurement="%", mode=cast(Any, "slider")
                 )
             ),
             # Optional solar ceiling (Max): surplus charges up to this, then
@@ -2272,14 +2273,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 default=_c("ev_target_soc_max", 100),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=0, max=100, step=5, unit_of_measurement="%", mode="slider"
+                    min=0, max=100, step=5, unit_of_measurement="%", mode=cast(Any, "slider")
                 )
             ),
         })
 
     async def async_step_ev_charger_menu(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Multi-charger menu: add another charger or continue (#112)."""
         if user_input is not None:
             action = user_input.get("action", "continue")
@@ -2337,7 +2338,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             data_schema=vol.Schema({
                 vol.Required("action", default="continue"): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=options,
+                        options=cast(Any, options),
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
@@ -2346,7 +2347,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_ev_charger_add(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Add an additional EV charger (#112)."""
         errors: dict[str, str] = {}
         _typed: dict[str, Any] = {}
@@ -2393,7 +2394,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         new_discoveries = [
             c for c in all_discovered if not _charger_already_installed(c, installed)
         ]
-        suggestions = new_discoveries[0] if new_discoveries else {}
+        suggestions: dict[str, Any] = new_discoveries[0] if new_discoveries else {}
         self._add_discovered = dict(suggestions)
         # (#804 B4c) detection may carry a threshold-model phase-switch
         # SUGGESTION (Zaptec: the installation's 3→1 current). Feed the
@@ -2529,7 +2530,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_surplus_priority",
                     default=5,
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=1, max=10, step=1, mode="slider")
+                    selector.NumberSelectorConfig(min=1, max=10, step=1, mode=cast(Any, "slider"))
                 ),
                 # (#885) May the home battery be spent on THIS charger?
                 # Defaults to the install-wide answer; can only restrict.
@@ -2554,7 +2555,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=16, step=1,
-                        unit_of_measurement="A", mode="slider",
+                        unit_of_measurement="A", mode=cast(Any, "slider"),
                     )
                 ),
                 # Per-charger vehicle SOC entity (#193)
@@ -2594,7 +2595,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0, max=100, step=5,
-                        unit_of_measurement="%", mode="slider",
+                        unit_of_measurement="%", mode=cast(Any, "slider"),
                     )
                 ),
                 vol.Optional(
@@ -2603,7 +2604,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0, max=100, step=5,
-                        unit_of_measurement="%", mode="slider",
+                        unit_of_measurement="%", mode=cast(Any, "slider"),
                     )
                 ),
                 vol.Optional(
@@ -2616,7 +2617,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_ev_charger_edit(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Edit an existing EV charger's configuration (#130)."""
         errors: dict[str, str] = {}
         charger_id = getattr(self, '_edit_charger_id', None)
@@ -2756,7 +2757,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "ev_surplus_priority",
                     default=charger.get("ev_surplus_priority", 5),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=1, max=10, step=1, mode="slider")
+                    selector.NumberSelectorConfig(min=1, max=10, step=1, mode=cast(Any, "slider"))
                 ),
                 # (#885) May the HOME BATTERY be spent on this charger?
                 # Loads have had a per-device opt-in since #620; chargers
@@ -2792,7 +2793,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=16, step=1,
-                        unit_of_measurement="A", mode="slider",
+                        unit_of_measurement="A", mode=cast(Any, "slider"),
                     )
                 ),
                 # Per-vehicle handshake-floor minimum (ADR 0010 #3, #440).
@@ -2808,7 +2809,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=32, step=1,
-                        unit_of_measurement="A", mode="slider",
+                        unit_of_measurement="A", mode=cast(Any, "slider"),
                     )
                 ),
                 # Per-charger vehicle SOC entity (#193)
@@ -2845,7 +2846,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0, max=100, step=5,
-                        unit_of_measurement="%", mode="slider",
+                        unit_of_measurement="%", mode=cast(Any, "slider"),
                     )
                 ),
                 vol.Optional(
@@ -2854,7 +2855,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0, max=100, step=5,
-                        unit_of_measurement="%", mode="slider",
+                        unit_of_measurement="%", mode=cast(Any, "slider"),
                     )
                 ),
                 vol.Optional(
@@ -2875,7 +2876,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return
         keep = {c.get("id") for c in (self._data.get("ev_chargers") or [])
                 if isinstance(c, dict)}
-        data_list = (self.config_entry.data or {}).get("ev_chargers")
+        data_list = (self.config_entry.data or cast("dict[str, Any]", {})).get("ev_chargers")
         if not isinstance(data_list, list):
             return
         pruned = [c for c in data_list
@@ -2914,7 +2915,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_ev_charger_remove(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Remove an EV charger (#112)."""
         if user_input is not None:
             remove_id = user_input.get("charger_to_remove")
@@ -2943,7 +2944,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             data_schema=vol.Schema({
                 vol.Required("charger_to_remove"): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=options,
+                        options=cast(Any, options),
                         mode=selector.SelectSelectorMode.DROPDOWN,
                     )
                 ),
@@ -2952,7 +2953,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """SOC Zone Strategy — battery thresholds for the 4-zone model."""
         errors: dict[str, str] = {}
 
@@ -2963,7 +2964,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
 
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
         return self.async_show_form(
             step_id="settings",
             data_schema=vol.Schema({
@@ -2989,13 +2990,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     # #689: 25 kW ceiling (was 10 kW) — matches the charge-power
                     # slider; a Flexboss 21 discharges 12 kW, parallel stacks more.
-                    selector.NumberSelectorConfig(min=1000, max=25000, step=500, unit_of_measurement="W", mode="slider")
+                    selector.NumberSelectorConfig(min=1000, max=25000, step=500, unit_of_measurement="W", mode=cast(Any, "slider"))
                 ),
                 vol.Optional(
                     "battery_assist_min_surplus",
                     default=_c("battery_assist_min_surplus", DEFAULT_BATTERY_ASSIST_MIN_SURPLUS),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=0, max=5000, step=100, unit_of_measurement="W", mode="slider")
+                    selector.NumberSelectorConfig(min=0, max=5000, step=100, unit_of_measurement="W", mode=cast(Any, "slider"))
                 ),
                 vol.Optional(
                     "battery_discharge_protection_enabled",
@@ -3006,7 +3007,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     default=_c("battery_max_discharge_power", DEFAULT_BATTERY_MAX_DISCHARGE_POWER),
                 ): selector.NumberSelector(
                     # #689: 25 kW ceiling (was 10 kW) — see battery_assist_max_power.
-                    selector.NumberSelectorConfig(min=500, max=25000, step=250, unit_of_measurement="W", mode="slider")
+                    selector.NumberSelectorConfig(min=500, max=25000, step=250, unit_of_measurement="W", mode=cast(Any, "slider"))
                 ),
                 vol.Optional(
                     "battery_discharge_control_entity",
@@ -3099,7 +3100,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_settings_battery_limit(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """(#1089) One discharge-limit entity per battery — one page each.
 
         SEM limits each battery through its own slot of
@@ -3120,7 +3121,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             # (#1204) The lists and the battery order they are in, read once
             # together.
             self._battery_lists_read = True
-            saved: dict[str, Any] = self.config_entry.options or cast("dict[str, Any]", {})
+            saved: Any = self.config_entry.options or cast("dict[str, Any]", {})
             self._battery_read_units = saved.get(BATTERY_SLOT_UNITS_KEY)
             for key in (list_key, end_key):
                 if key not in self._data and isinstance(saved.get(key), list):
@@ -3154,11 +3155,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if len(slugs) < 2:
             # Skipped (or SEM reloaded with fewer batteries mid-dialog): the
             # keys are owned, so the saved lists must reach the final save.
-            saved = (self.config_entry.options or {}).get(list_key)
+            saved = (self.config_entry.options or cast("dict[str, Any]", {})).get(list_key)
             if saved is not None:
                 self._data.setdefault("battery_discharge_control_entities",
                                       list(saved) if isinstance(saved, list) else saved)
-            saved = (self.config_entry.options or {}).get(end_key)
+            saved = (self.config_entry.options or cast("dict[str, Any]", {})).get(end_key)
             if saved is not None:
                 self._data.setdefault("battery_charge_end_soc_entities",
                                       list(saved) if isinstance(saved, list) else saved)
@@ -3197,14 +3198,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_settings_ev(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """EV charging, solar and observer-mode settings."""
         if user_input is not None:
             _merge_form_input(self, self._data, user_input)
             return await self.async_step_settings_phase_guard_topology()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
 
         return self.async_show_form(
             step_id="settings_ev",
@@ -3217,7 +3218,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "minimum_solar_power",
                     default=_c("minimum_solar_power", DEFAULT_MIN_SOLAR_POWER),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=0, max=5000, step=100, unit_of_measurement="W", mode="slider")
+                    selector.NumberSelectorConfig(min=0, max=5000, step=100, unit_of_measurement="W", mode=cast(Any, "slider"))
                 ),
                 # (#1213) observer_mode lives on the setup page and as
                 # switch.sem_observer_mode; one home, not three.
@@ -3232,7 +3233,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_settings_phase_guard_topology(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Choose which electrical lanes need independent phase protection."""
         if user_input is not None:
             topology = user_input["phase_guard_topology"]
@@ -3285,7 +3286,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_settings_phase_guard(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Map per-phase sensors for the selected electrical topology."""
         if user_input is not None:
             _merge_form_input(self, self._data, user_input)
@@ -3345,7 +3346,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     max=10.0,
                     step=0.5,
                     unit_of_measurement="A",
-                    mode="box",
+                    mode=cast(Any, "box"),
                 )
             ),
             vol.Optional(
@@ -3358,7 +3359,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     min=1,
                     max=12,
                     step=1,
-                    mode="box",
+                    mode=cast(Any, "box"),
                 )
             ),
             vol.Optional(
@@ -3370,7 +3371,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     max=63.0,
                     step=0.5,
                     unit_of_measurement="A",
-                    mode="box",
+                    mode=cast(Any, "box"),
                 )
             ),
             vol.Optional(
@@ -3382,7 +3383,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     max=300.0,
                     step=5.0,
                     unit_of_measurement="s",
-                    mode="box",
+                    mode=cast(Any, "box"),
                 )
             ),
         }
@@ -3463,7 +3464,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     max=63.0,
                     step=0.5,
                     unit_of_measurement="A",
-                    mode="box",
+                    mode=cast(Any, "box"),
                 )
             )
             fields.update({
@@ -3500,7 +3501,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_settings_tariff(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Tariff & Advanced settings."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -3581,7 +3582,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 left.setdefault(key, None)
         current_config = {**self.config_entry.data, **self.config_entry.options,
                           **left}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
         currency = self.hass.config.currency or "EUR"
 
         return self.async_show_form(
@@ -3683,7 +3684,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "electricity_import_rate",
                     default=_c("electricity_import_rate", DEFAULT_ELECTRICITY_IMPORT_RATE),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode="box")  # #549 currency-agnostic
+                    selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode=cast(Any, "box"))  # #549 currency-agnostic
                 ),
                 vol.Optional(
                     "electricity_off_peak_rate",
@@ -3694,19 +3695,19 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         "electricity_nt_rate",
                         _unsaved_off_peak_shown(current_config))),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode="box")  # #549 currency-agnostic
+                    selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode=cast(Any, "box"))  # #549 currency-agnostic
                 ),
                 vol.Optional(
                     "electricity_export_rate",
                     default=_c("electricity_export_rate", 0.075),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode="box")  # #549 currency-agnostic
+                    selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode=cast(Any, "box"))  # #549 currency-agnostic
                 ),
                 vol.Optional(
                     "demand_charge_rate",
                     default=_c("demand_charge_rate", 4.32),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=0.0, max=100000.0, step=0.01, unit_of_measurement=f"{currency}/kW/Mt", mode="box")  # #549 currency-agnostic
+                    selector.NumberSelectorConfig(min=0.0, max=100000.0, step=0.01, unit_of_measurement=f"{currency}/kW/Mt", mode=cast(Any, "box"))  # #549 currency-agnostic
                 ),
                 # Grid import surcharge is meaningful only for dynamic
                 # tariffs. Static/calendar providers never consume it, so
@@ -3716,7 +3717,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         "grid_import_surcharge",
                         default=_c("grid_import_surcharge", 0.0),
                     ): selector.NumberSelector(
-                        selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode="box")  # #549 currency-agnostic / SEK/NOK/HUF-safe
+                        selector.NumberSelectorConfig(min=0.0, max=10000.0, step=0.001, unit_of_measurement=f"{currency}/kWh", mode=cast(Any, "box"))  # #549 currency-agnostic / SEK/NOK/HUF-safe
                     ),
                 } if _c("tariff_mode", "static") == "dynamic" else {}),
                 # (#1077) What a kWh is worth. A preset fills the fields;
@@ -3794,7 +3795,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "update_interval",
                     default=_c("update_interval", DEFAULT_UPDATE_INTERVAL),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=10, max=60, step=5, unit_of_measurement="s", mode="slider")
+                    selector.NumberSelectorConfig(min=10, max=60, step=5, unit_of_measurement="s", mode=cast(Any, "slider"))
                 ),
                 # (#1213) the grid sensors are set at setup and changed in the
                 # config card; Settings no longer asks for them a second time.
@@ -3804,7 +3805,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_load_management(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle load management options."""
         errors: dict[str, str] = {}
 
@@ -3834,7 +3835,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_heat_pump()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
 
         data_defaults = {
             "load_management_enabled": _c("load_management_enabled", DEFAULT_LOAD_MANAGEMENT_ENABLED),
@@ -3875,7 +3876,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     selector.NumberSelectorConfig(
                         min=MIN_PEAK_LIMIT_KW, max=MAX_PEAK_LIMIT_KW,
                         step=PEAK_LIMIT_STEP_KW,
-                        unit_of_measurement="kW", mode="box"
+                        unit_of_measurement="kW", mode=cast(Any, "box")
                     )
                 ),
                 vol.Required(
@@ -3885,7 +3886,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     selector.NumberSelectorConfig(
                         min=MIN_PEAK_LIMIT_KW, max=MAX_PEAK_LIMIT_KW,
                         step=PEAK_LIMIT_STEP_KW,
-                        unit_of_measurement="kW", mode="box"
+                        unit_of_measurement="kW", mode=cast(Any, "box")
                     )
                 ),
                 vol.Required(
@@ -3895,7 +3896,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     selector.NumberSelectorConfig(
                         min=MIN_PEAK_LIMIT_KW, max=MAX_PEAK_LIMIT_KW,
                         step=PEAK_LIMIT_STEP_KW,
-                        unit_of_measurement="kW", mode="box"
+                        unit_of_measurement="kW", mode=cast(Any, "box")
                     )
                 ),
                 # (#1021) The grid operator's reduce-load relay (§14a EnWG,
@@ -3914,14 +3915,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     selector.NumberSelectorConfig(
                         min=MIN_PEAK_LIMIT_KW, max=MAX_PEAK_LIMIT_KW,
                         step=PEAK_LIMIT_STEP_KW,
-                        unit_of_measurement="kW", mode="box"
+                        unit_of_measurement="kW", mode=cast(Any, "box")
                     )
                 ),
             }),
             errors=errors
         )
 
-    def _heat_pump_tariff_fields(self, current: Callable[[str], Any | None] | Callable[[str, bool | str | float | None], Any | None]) -> dict[str, Any]:
+    def _heat_pump_tariff_fields(self, current: Callable[[str], Any]) -> dict[str, Any]:
         """(#812) The pump's own tariff: a fixed rate or a price entity, and
         its own meter. All empty = the house tariff. ``current(key)`` reads the
         saved value (the primary pump's flat key, or one row of ``heat_pumps``).
@@ -3947,7 +3948,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_heat_pump(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle heat pump SG-Ready configuration.
 
         Two control paths are supported (#437):
@@ -4001,7 +4002,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_heat_pump_menu()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
 
         def _opt(key: str) -> Any | None:
             v = current_config.get(key)
@@ -4079,7 +4080,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     default=_c("heat_pump_boost_offset", 2.0),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=0, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider"
+                        min=0, max=10.0, step=0.5, unit_of_measurement="°C", mode=cast(Any, "slider")
                     )
                 ),
                 vol.Optional(
@@ -4087,7 +4088,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     default=_c("heat_pump_max_setpoint", 55.0),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=30.0, max=80.0, step=1.0, unit_of_measurement="°C", mode="slider"
+                        min=30.0, max=80.0, step=1.0, unit_of_measurement="°C", mode=cast(Any, "slider")
                     )
                 ),
                 vol.Optional(
@@ -4095,7 +4096,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     default=_c("heat_pump_priority", 4),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=1, max=10, step=1, mode="slider"
+                        min=1, max=10, step=1, mode=cast(Any, "slider")
                     )
                 ),
                 # (#801) SG-Ready as a SERVICE CALL — for heat pumps whose
@@ -4129,7 +4130,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_heat_pump_menu(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Multi-heat-pump menu: add another unit or continue (#685)."""
         if user_input is not None:
             action = user_input.get("action", "continue")
@@ -4167,14 +4168,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             data_schema=vol.Schema({
                 vol.Required("action", default="continue"): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=options, mode=selector.SelectSelectorMode.LIST)
+                        options=cast(Any, options), mode=selector.SelectSelectorMode.LIST)
                 ),
             }),
         )
 
     async def async_step_heat_pump_unit(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Add or edit one ADDITIONAL heat pump (#685)."""
         errors: dict[str, str] = {}
         pumps = _draft_list(self, "heat_pumps")
@@ -4222,7 +4223,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 self._edit_hp_index = None
                 return await self.async_step_heat_pump_menu()
 
-        def _row(key: str, fb: bool | str | float | None = None) -> Any | None:
+        def _row(key: str, fb: bool | str | float | None = None) -> Any:
             v = row.get(key)
             return v if v not in (None, "") else fb
 
@@ -4314,14 +4315,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     default=float(_row("heat_pump_boost_offset", 2.0)),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=0, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider")
+                        min=0, max=10.0, step=0.5, unit_of_measurement="°C", mode=cast(Any, "slider"))
                 ),
                 vol.Optional(
                     "heat_pump_max_setpoint",
                     default=float(_row("heat_pump_max_setpoint", 55.0)),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=30.0, max=80.0, step=1.0, unit_of_measurement="°C", mode="slider")
+                        min=30.0, max=80.0, step=1.0, unit_of_measurement="°C", mode=cast(Any, "slider"))
                 ),
                 vol.Optional(
                     "heat_pump_force_on_threshold",
@@ -4331,7 +4332,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     "heat_pump_priority",
                     default=int(_row("heat_pump_priority", 4)),
                 ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=1, max=10, step=1, mode="slider")
+                    selector.NumberSelectorConfig(min=1, max=10, step=1, mode=cast(Any, "slider"))
                 ),
                 vol.Optional(
                     "heat_pump_sg_ready_service",
@@ -4354,7 +4355,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_battery_scheduler(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle battery charge scheduler options (#6)."""
         errors: dict[str, str] = {}
 
@@ -4365,7 +4366,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return await self.async_step_pv_naming()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
 
         return self.async_show_form(
             step_id="battery_scheduler",
@@ -4488,7 +4489,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_deye(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """(#709) Deye forced-grid-charge configuration section.
 
         Lets an operator wire a Deye hybrid inverter without editing YAML:
@@ -4604,7 +4605,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_pv_naming()
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
         _platform = _c("battery_charge_platform", "generic")
 
         # Re-populate the six program slots from what was actually persisted.
@@ -4798,7 +4799,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_pv_naming(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """(#566) Name the per-PV-string sensors (East/South/West …).
 
         Only shown when ≥ 2 strings were discovered. Each field is labelled
@@ -4884,7 +4885,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_notifications(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle notification options."""
         errors: dict[str, str] = {}
 
@@ -4922,7 +4923,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         {**carried, **unshown, **self._data}))
 
         current_config = {**self.config_entry.data, **self.config_entry.options}
-        _c = lambda key, fb: self._cfg(current_config, key, fb)
+        _c: Callable[[str, Any], Any] = lambda key, fb: self._cfg(current_config, key, fb)
 
         suggestions = {
             "enable_charger_notifications": _c("enable_charger_notifications", True),
@@ -4967,7 +4968,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     description={"suggested_value": suggestions.get("mobile_notification_service") or None},
                 ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=notify_services,
+                        options=cast(Any, notify_services),
                         mode=selector.SelectSelectorMode.DROPDOWN
                     )
                 ),

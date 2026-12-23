@@ -10,7 +10,7 @@ Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, Any
 from collections.abc import Mapping
 
 from . import coordinator as _c
@@ -20,7 +20,7 @@ from .ev_availability import operational_night_target
 from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
-    from typing import Any, Dict, Optional
+    from typing import Dict, Optional
 
     from .types import EVIntelligenceData, PowerReadings, PowerFlows, EnergyTotals
     from .coordinator_host import CoordinatorHost as _TypedHost

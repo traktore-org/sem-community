@@ -577,7 +577,7 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
         # stand for the whole night.
         current_price=max(0.0, current),
     )
-    decision = cast(SchedulerDecision, cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
+    decision = cast("SchedulerDecision", cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
                            sched_cfg, one_way(params.roundtrip)))
     end = night_end(day, cfg) if end_hour is None else int(end_hour)
     peak_w = float(params.peak_limit_kw or 0.0) * 1000.0

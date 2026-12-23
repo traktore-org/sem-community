@@ -7101,6 +7101,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#635) per-charger detectors persist too — the restore has
                 # always read chargers.<cid>; without this every restart
                 # blanked the estimated SOC (not anchored → sensor None).
+                _cid: Any
                 for _cid, _det in (getattr(self, "_ev_taper_detectors", None) or {}).items():
                     self._storage.set_per_charger_intelligence_state(_cid, _det.get_state())
                 # Persist per-charger daily EV energy so it survives restarts (so the
@@ -7855,7 +7856,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 ] or [_dl_pcfg if isinstance(_dl_pcfg, dict) else {}]
                 _fleet_plan = None
                 for _pcfg in _plan_cfgs:
-                    _cid: Any = _pcfg.get("id")
+                    _cid = _pcfg.get("id")
                     # Night plan: the per-charger one from the multi-charger
                     # loop; the primary additionally falls back to the
                     # primary-pipeline plan (single-charger installs never
@@ -13032,7 +13033,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:  # noqa: BLE001 — a store that cannot be read is
                 _LOGGER.debug("export guard: no prior cut adopted", exc_info=True)
 
-    def _compute_export_command(self, power: PowerReadings, *, now: datetime | None = None) -> None:
+    def _compute_export_command(self, power: PowerReadings, *, now: float | None = None) -> None:
         """(#955) Tick the export tracker and leave its command on the cycle.
 
         The peak guard's shape (``_compute_peak_slot_allowance`` →

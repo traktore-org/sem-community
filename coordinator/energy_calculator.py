@@ -4229,7 +4229,7 @@ class EnergyCalculator:
         if not self._ev_counter_enabled or not self._hass:
             return
         now = now or dt_util.now()
-        unseen_h = self._ev_unwatched_hours(now, interval_hours)
+        unseen_h: Any = self._ev_unwatched_hours(now, interval_hours)
         self._ev_watched_at = now
         if unseen_h is None:
             # No record of the last cycle: nothing is known about the time
