@@ -13,6 +13,7 @@
  *   toKwh / priceFactor           units
  *   liveTail(now, last)           what a counter added since its last row
  *   splitHour(h)                  one hour's flows, SEM's priority order
+ *   splitDay(hours)               a day's house use and flows, hour by hour
  *   hourTable(data, states, now)  every hour: counters, house, flows, money
  *   periodView(table, period, …)  buckets, series and totals of one period
  *   lifetimeOf(data, states)      kWh since the counters began
@@ -23,7 +24,7 @@
  *              earlier; the screens draw from these
  *   then       the rest of this month, for the month's figures
  *   on demand  the rest of this year, only while a year figure is on screen:
- *              month rows for what a counter says alone, then hours in blocks
+ *              day rows for what a counter says alone, then hours in blocks
  *              of four weeks for what is worked out per hour
  * A closed day before that Monday is worked out once and kept in the browser
  * (util/energy-days.js). The last seven days are always read again.
@@ -42,6 +43,23 @@ const DAY = 24 * HOUR;
 /** Hours read before a block: the battery's store and a price that did not move are known from them. */
 const LEAD_MS = 2 * DAY;
 const BLOCK_WEEKS = 4;
+/**
+ * The most a counter can add in one hour, in kWh. 100 kWh an hour is 100 kW:
+ * several times the biggest house connection (3 × 63 A is 43 kW) and any home
+ * battery or roof. More is no reading: a counter that blinked to 0 and back
+ * adds its whole reading, a hand correction whatever was typed. Such an hour
+ * is left out: "not known", not 0. After an outage the first row holds the kWh
+ * of all the hours since the row before, so the bound grows with them.
+ */
+export const HOUR_MAX_KWH = 100;
+/** A counter that rounds may step back this much; that is 0, not a jump (utils/never_back.py `NEVER_BACK_MAX`). */
+export const STEP_BACK_KWH = 0.1;
+
+/** What a row says a counter added in `hours` hours: kWh, or null when no home can have that. */
+export function plausibleKwh(change, hours = 1) {
+    if (!Number.isFinite(change) || change > HOUR_MAX_KWH * hours || change < -STEP_BACK_KWH) return null;
+    return Math.max(0, change);
+}
 
 /** SEM's own sensors the layer reads: what only SEM knows (docs/DASHBOARD_GUIDE.md, "Where the numbers come from"). */
 export const SEM_PRICE = 'sensor.sem_tariff_current_import_rate';
@@ -57,9 +75,12 @@ export const CO2_KG_PER_TREE = 22;
 export const FLOWS = ['solar_home', 'solar_ev', 'solar_battery', 'solar_grid', 'battery_home', 'battery_ev', 'battery_grid',
                       'grid_home', 'grid_ev', 'grid_battery'];
 const KWH = ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car'];
-const SUMMED = [...KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost'];
-/** A kept day: the sums in this order, then the hours' prices added up and how many hours had one. */
-export const DAY_SIZE = SUMMED.length + 2;
+/** The two figures of the self-use rate, over the hours whose balance is known. */
+const OK_KWH = ['solarOk', 'gridOutOk'];
+const SUMMED = [...KWH, ...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost'];
+/** A kept day: the sums in this order, then the hours' prices added up, how many hours had one, and how many hours were left out. */
+const PRICE_AT = SUMMED.length, PRICED_AT = PRICE_AT + 1, LEFT_AT = PRICE_AT + 2;
+export const DAY_SIZE = SUMMED.length + 3;
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (typeof v === 'string' && v ? v : '');
@@ -171,6 +192,16 @@ export function liveTail(now, last) {
     return now < last * 0.9 ? Math.max(0, now) : 0;
 }
 
+/** Rows with what each may count: { t, s, v } where v is kWh, null for a jump, undefined without a change. `step`: the length of a row. */
+export function plausibleRows(list, fromMs, step = HOUR) {
+    let prev = Number.isFinite(fromMs) ? fromMs - step : NaN;
+    return (list || []).map((r) => {
+        const since = Number.isFinite(prev) ? Math.max(step, r.t - prev) : step;
+        prev = r.t;
+        return { t: r.t, s: r.s, v: Number.isFinite(r.c) ? plausibleKwh(r.c, since / HOUR) : undefined };
+    });
+}
+
 // ── one hour ──
 
 /**
@@ -189,8 +220,13 @@ export function liveTail(now, last) {
  * splits only the rest.
  */
 export function splitHour(h) {
-    const left = { solar: Math.max(0, h.solar || 0), battery: Math.max(0, h.battOut || 0), grid: Math.max(0, h.gridIn || 0) };
-    const need = { home: Math.max(0, h.house || 0), ev: Math.max(0, h.car || 0), battery: Math.max(0, h.battIn || 0), grid: Math.max(0, h.gridOut || 0) };
+    return share({ solar: Math.max(0, h.solar || 0), battery: Math.max(0, h.battOut || 0), grid: Math.max(0, h.gridIn || 0) },
+        { home: Math.max(0, h.house || 0), ev: Math.max(0, h.car || 0), battery: Math.max(0, h.battIn || 0), grid: Math.max(0, h.gridOut || 0) }, h);
+}
+
+const SOURCES = ['solar', 'battery', 'grid'], SINKS = ['home', 'ev', 'battery', 'grid'];
+/** The split itself. `left` and `need` are used up: what stays in them found no partner. */
+function share(left, need, h) {
     const f = {};
     for (const k of FLOWS) f[k] = 0;
     const take = (src, sink, cap = Infinity) => {
@@ -202,23 +238,97 @@ export function splitHour(h) {
         need[sink] -= v;
     };
     // measured first: the battery's own counters
-    if (Number.isFinite(h.fromGrid)) take('grid', 'battery', Math.max(0, h.fromGrid));
-    if (Number.isFinite(h.fromSolar)) take('solar', 'battery', Math.max(0, h.fromSolar));
-    if (Number.isFinite(h.toGrid)) take('battery', 'grid', Math.max(0, h.toGrid));
+    const measured = new Set();
+    for (const [key, src, sink] of [['fromGrid', 'grid', 'battery'], ['fromSolar', 'solar', 'battery'], ['toGrid', 'battery', 'grid']]) {
+        if (!Number.isFinite(h[key])) continue;
+        take(src, sink, Math.max(0, h[key]));
+        measured.add(src + '_' + sink);
+    }
     // flow_calculator.py:553-564, the allowed pairs in their order
-    for (const [src, sink] of [['solar', 'home'], ['solar', 'ev'], ['solar', 'battery'], ['solar', 'grid'],
-                               ['battery', 'home'], ['battery', 'ev'], ['battery', 'grid'],
-                               ['grid', 'home'], ['grid', 'ev'], ['grid', 'battery']]) take(src, sink);
+    for (const src of SOURCES) for (const sink of SINKS) take(src, sink);
+    // An hour can hold both grid import and export, or battery charge and discharge. The grid cannot feed the
+    // grid nor the battery itself: another source served that sink then, and this one took its place.
+    for (const same of ['grid', 'battery']) for (const src of SOURCES) for (const sink of SINKS) {
+        if (src === same || sink === same) continue;
+        const [was, now, gives] = [src + '_' + sink, same + '_' + sink, src + '_' + same];
+        if (!(was in f) || !(now in f) || !(gives in f) || [was, now, gives].some((k) => measured.has(k))) continue;
+        const v = Math.min(left[same], need[same], f[was]);
+        if (!(v > 0)) continue;
+        f[was] -= v; f[now] += v; f[gives] += v;
+        left[same] -= v; need[same] -= v;
+    }
     return f;
 }
 
+/** solar + import + discharge − car − export − charge: what is left for the house, below 0 when counters disagree. */
+export function balanceKwh(h) {
+    return (h.solar || 0) + (h.gridIn || 0) + (h.battOut || 0) - (h.car || 0) - (h.gridOut || 0) - (h.battIn || 0);
+}
+
 /**
- * House use of an hour, without the car: coordinator/types.py:367-368
- * (`calculate_derived`: home = max(0, the balance)), the balance being
- * solar + import + discharge − car − export − charge.
+ * The house and the flows of one day's hours (those whose balance is known).
+ *
+ * House use without the car is the balance, never below 0: coordinator/types.py:367-368
+ * (`calculate_derived`). SEM reads all powers at one moment. Counters report
+ * minutes apart: a kWh the panels made at 11:58 may be in the export's 11
+ * o'clock and in the sun's 12 o'clock. Cutting each hour at 0 lost the first
+ * and kept the second as house use, up to 5 kWh a day in summer. So the cut
+ * belongs to the day: what an hour is short goes off the next hours, and what
+ * is still open at the end of the day off the hours before. The day's house is
+ * then the day's balance, and no hour is below 0.
+ *
+ * The flows follow in the same way: a source or a sink without a partner in
+ * its hour meets it in the next. Each source and each sink adds up over the day.
  */
-export function houseKwh(h) {
-    return Math.max(0, (h.solar || 0) + (h.gridIn || 0) + (h.battOut || 0) - (h.car || 0) - (h.gridOut || 0) - (h.battIn || 0));
+export function splitDay(hours) {
+    let open = 0;
+    for (const h of hours) {
+        const v = balanceKwh(h) + open;
+        h.house = Math.max(0, v);
+        open = Math.min(0, v);
+    }
+    for (let i = hours.length - 1; i >= 0 && open < 0; i--) {
+        const v = Math.min(hours[i].house, -open);
+        hours[i].house -= v;
+        open += v;
+    }
+    const left = { solar: 0, battery: 0, grid: 0 }, need = { home: 0, ev: 0, battery: 0, grid: 0 };
+    for (const h of hours) {
+        left.solar += Math.max(0, h.solar || 0); left.battery += Math.max(0, h.battOut || 0); left.grid += Math.max(0, h.gridIn || 0);
+        need.home += h.house; need.ev += Math.max(0, h.car || 0); need.battery += Math.max(0, h.battIn || 0); need.grid += Math.max(0, h.gridOut || 0);
+        Object.assign(h, share(left, need, h));
+    }
+}
+
+// ── the car ──
+
+/**
+ * The car's hours from its counter's own reading (`s`), not from the
+ * statistic's change. SEM's car counter starts again at the Charge-by time.
+ * Until SEM told Home Assistant so (sensor.py `last_reset`, #1176) the
+ * recorder took midnight for the start: it added the night's kWh a second time
+ * at 00:00 and took them off again in the morning. Counting only the additions
+ * gave the car up to twice its kWh, and a correction of the statistic counted
+ * as charging. The reading knows neither: an hour is what it rose by, and after
+ * a fall what it reads since. A small fall is a correction and adds nothing. A
+ * reading that went to 0 and came back in the next hour (a restart) is the same
+ * charge, not a new one.
+ */
+export function carRows(list) {
+    let prev = null, before = null;
+    return (list || []).map((r) => {
+        if (!Number.isFinite(r.s)) return r;
+        let c;
+        if (prev === null) c = r.c;
+        else if (r.s >= prev) {
+            c = r.s - prev;
+            if (before !== null && r.s >= before - STEP_BACK_KWH) c = Math.max(0, r.s - before);
+            before = null;
+        } else if (r.s >= prev * 0.9) return { ...r, c: 0 };
+        else { c = r.s; before = r.c < 0 && r.s < STEP_BACK_KWH ? prev : null; }
+        prev = r.s;
+        return { ...r, c };
+    });
 }
 
 // ── every hour ──
@@ -260,14 +370,16 @@ export function hourTable(data, states, nowMs, expect = {}) {
     const money = new Set(['costHa', 'incomeHa']);
     const add = (kind, ids) => {
         for (const id of ids) {
-            const list = rows[id] || [];
+            const list = plausibleRows(kind === 'car' ? carRows(rows[id]) : rows[id], data.startMs);
             let last = null;
-            for (const r of list) {
+            for (const [k, r] of list.entries()) {
                 const i = Math.round((r.t - t0) / HOUR);
                 if (Number.isFinite(r.s)) last = r;
-                if (i < 0 || i >= n || !Number.isFinite(r.c)) continue;
-                // a counter of kWh never gives a negative hour; money may (a negative price)
-                hours[i][kind] = (hours[i][kind] || 0) + (money.has(kind) ? r.c : Math.max(0, r.c));
+                if (i < 0 || i >= n || r.v === undefined) continue;
+                // money may fall (a negative price); a counter that jumps or falls says nothing about its hour
+                const v = money.has(kind) ? rows[id][k].c : r.v;
+                if (v === null) { (hours[i].out = hours[i].out || new Set()).add(kind); continue; }
+                hours[i][kind] = (hours[i][kind] || 0) + v;
             }
             // the running hour: the state now less the last row's
             if (!last || data.closed) continue;
@@ -278,7 +390,8 @@ export function hourTable(data, states, nowMs, expect = {}) {
                 // a money counter that starts again reads what it added since
                 if (tail < 0 && live >= 0 && live < last.s * 0.5) tail = live;
             } else {
-                tail = liveTail(stateKwh(states, id), last.s);
+                tail = plausibleKwh(liveTail(stateKwh(states, id), last.s), Math.max(1, (nowMs - last.t) / HOUR));
+                if (tail === null) { (hours[n - 1].out = hours[n - 1].out || new Set()).add(kind); continue; }
             }
             if (tail) hours[n - 1][kind] = (hours[n - 1][kind] || 0) + tail;
         }
@@ -288,12 +401,12 @@ export function hourTable(data, states, nowMs, expect = {}) {
     for (const d of src.devices) {
         if (!rows[d.stat]) continue;   // not asked for: no number, not 0
         devices[d.stat] = new Array(n).fill(0);
-        const list = rows[d.stat] || [];
+        const list = plausibleRows(rows[d.stat], data.startMs);
         let last = null;
         for (const r of list) {
             const i = Math.round((r.t - t0) / HOUR);
             if (Number.isFinite(r.s)) last = r;
-            if (i >= 0 && i < n && Number.isFinite(r.c)) devices[d.stat][i] += Math.max(0, r.c);
+            if (i >= 0 && i < n) devices[d.stat][i] += r.v || 0;
         }
         devices[d.stat][n - 1] += last ? liveTail(stateKwh(states, d.stat), last.s) : 0;
     }
@@ -361,13 +474,28 @@ export function hourTable(data, states, nowMs, expect = {}) {
         // a battery with only per-direction counters: the two parts are the whole
         if (!hasBattIn && (Number.isFinite(h.fromGrid) || Number.isFinite(h.fromSolar))) h.battIn = (h.fromGrid || 0) + (h.fromSolar || 0);
         if (!hasBattOut && Number.isFinite(h.toGrid)) h.battOut = Math.max(h.battOut, h.toGrid);
-        h.house = houseKwh(h);
-        Object.assign(h, splitHour(h));
+        if (h.out) {
+            // nothing moves through the battery's store in an hour that says nothing
+            h.house = 0;
+            for (const k of FLOWS) h[k] = 0;
+        }
+    }
+    // the house and the flows, day by day
+    const dayEnds = daysBetween(t0 - DAY, nowMs + 1, data.tz).map((d) => Math.ceil((d.end - HOUR / 2 - t0) / HOUR));
+    for (let k = 0, from = 0; from < n; k++) {
+        const to = k < dayEnds.length ? Math.min(n, dayEnds[k]) : n;
+        if (to > from) { splitDay(hours.slice(from, to).filter((h) => !h.out)); from = to; }
+    }
+    for (let i = 0; i < n; i++) {
+        const h = hours[i];
         if (mondays.has(i)) {
             pool = { own: 0, bought: 0 };
             for (let k = Math.max(0, i - LEAD_MS / HOUR); k < i; k++) through(pool, hours[k]);
         }
-        h.batteryBought = (h.battery_home + h.battery_ev) * through(pool, h);
+        const share = through(pool, h);
+        h.batteryBought = (h.battery_home + h.battery_ev) * share;
+        h.solarOk = h.solar;
+        h.gridOutOk = h.gridOut;
         const p = pIn[i], q = pOut[i];
         h.price = p; h.priceOut = q;
         if (p !== null) hasPrice = true;
@@ -381,6 +509,15 @@ export function hourTable(data, states, nowMs, expect = {}) {
         h.saved = p === null ? null : (h.solar_home + h.solar_ev) * p;
         h.battSaved = p === null ? null : (h.battery_home + h.battery_ev - h.grid_battery) * p;
         h.wouldCost = p === null ? null : (h.house + h.car) * p;
+        if (h.out) {
+            // the counter that jumped has no number for this hour, nor has anything worked out from the balance
+            for (const k of [...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'saved', 'battSaved', 'wouldCost']) h[k] = null;
+            for (const k of KWH) if (h.out.has(k)) h[k] = null;
+            if (!hasBattIn && (h.out.has('fromGrid') || h.out.has('fromSolar'))) h.battIn = null;
+            // Home Assistant's money of that hour counted the jump too
+            if (h.out.has('gridIn')) h.cost = null;
+            if (h.out.has('gridOut')) h.income = null;
+        }
     }
     return { t0, hours, src, missing, devices, hasCost, hasIncome, hasPrice, hasPriceOut, hasCar: car.length > 0, solidMs: data.solidMs };
 }
@@ -409,16 +546,18 @@ export function daysBetween(fromMs, toMs, tz) {
 /** One day of an hour table as the short list that is kept; null when no hour of it was read. */
 export function dayRecord(table, start, end) {
     const out = new Array(DAY_SIZE).fill(null);
-    let seen = false, price = 0, hours = 0;
+    let seen = false, price = 0, hours = 0, left = 0;
     for (let i = Math.max(0, Math.ceil((start - HOUR / 2 - table.t0) / HOUR)); i < table.hours.length; i++) {
         const h = table.hours[i];
         if (h.t + HOUR / 2 >= end) break;
         seen = true;
         SUMMED.forEach((k, n) => { if (h[k] !== null && h[k] !== undefined) out[n] = (out[n] || 0) + h[k]; });
         if (h.price !== null && h.price !== undefined) { price += h.price; hours += 1; }
+        if (h.out) left += 1;
     }
-    out[DAY_SIZE - 2] = price;
-    out[DAY_SIZE - 1] = hours;
+    out[LEFT_AT] = left;
+    out[PRICE_AT] = price;
+    out[PRICED_AT] = hours;
     return seen ? out : null;
 }
 
@@ -436,14 +575,15 @@ const clampPct = (v) => Math.max(0, Math.min(100, v));
  *                grid→car + the battery's supply that was bought
  */
 export function sharesOf(t) {
-    const solarOut = Math.max(0, (t.gridOut || 0) - Math.max(0, t.battery_grid || 0));
-    const selfUse = t.solar > 0 ? clampPct(round1((t.solar - solarOut) / t.solar * 100)) : 0;
+    const solar = t.solarOk ?? t.solar ?? 0;
+    const solarOut = Math.max(0, (t.gridOutOk ?? t.gridOut ?? 0) - Math.max(0, t.battery_grid || 0));
+    const selfUse = solar > 0 ? clampPct(round1((solar - solarOut) / solar * 100)) : 0;
     const batt = (t.battery_home || 0) + (t.battery_ev || 0);
     const bought = Math.min(batt, Math.max(0, t.batteryBought || 0));
     const own = (t.solar_home || 0) + (t.solar_ev || 0) + (batt - bought);
     const grid = (t.grid_home || 0) + (t.grid_ev || 0) + bought;
     const ownSupply = own + grid > 0 ? clampPct(round1(own / (own + grid) * 100)) : 0;
-    return { selfUse, ownSupply, solarUsed: Math.max(0, (t.solar || 0) - solarOut) };
+    return { selfUse, ownSupply, solarUsed: Math.max(0, solar - solarOut) };
 }
 
 /**
@@ -456,9 +596,10 @@ export function sharesOf(t) {
  * null: kWh of that source, and everything worked out from the balance.
  * o = { tz, lang, co2, days, empty, months } — `co2` the kg per kWh (co2Factor),
  * `days` the kept days (Map ymd → list) for what lies before the table's own
- * days, `empty` the days Home Assistant has nothing of, `months` the year's
- * month rows of the counters. While a day of the period is not read yet the view
- * is `pending`: only what the month rows say is a number then.
+ * days, `empty` the days Home Assistant has nothing of, `months` what
+ * the counters alone say per month (loadMonths). While a day of the period is not read yet the view
+ * is `pending`: only what those rows say is a number then. `leftOut` names the
+ * days ('YYYY-MM-DD') of the period with an hour that was left out.
  */
 export function periodView(table, period, nowMs, o = {}) {
     const b = typeof period === 'string'
@@ -472,16 +613,19 @@ export function periodView(table, period, nowMs, o = {}) {
     for (const id of Object.keys(table.devices)) dev[id] = 0;
     let priceSum = 0, priceHours = 0;
     let pending = false, keptPrice = false;
+    const leftOut = [];
+    const unread = new Set();   // buckets with a day that is not read yet
     const solid = Number.isFinite(table.solidMs) ? table.solidMs : -Infinity;
     if (startMs < solid) {
         for (const d of daysBetween(startMs, Math.min(solid, endMs), o.tz)) {
             const day = o.days && o.days.get(d.ymd);
             const idx = bucketIndex(d.start, b.starts, endMs);
-            if (!day) { if (!(o.empty && o.empty.has(d.ymd))) pending = true; continue; }
+            if (!day) { if (!(o.empty && o.empty.has(d.ymd))) { pending = true; unread.add(idx); } continue; }
             SUMMED.forEach((k, n) => { if (day[n] !== null) series[k][idx] = (series[k][idx] || 0) + day[n]; });
-            priceSum += day[DAY_SIZE - 2];
-            priceHours += day[DAY_SIZE - 1];
-            if (day[DAY_SIZE - 1] > 0) keptPrice = true;
+            priceSum += day[PRICE_AT];
+            priceHours += day[PRICED_AT];
+            if (day[PRICED_AT] > 0) keptPrice = true;
+            if (day[LEFT_AT] > 0) leftOut.push(d.ymd);
         }
     }
     const i0 = Math.max(0, Math.ceil((Math.max(startMs, solid) - HOUR / 2 - table.t0) / HOUR));
@@ -499,17 +643,22 @@ export function periodView(table, period, nowMs, o = {}) {
         }
         for (const id of Object.keys(dev)) dev[id] += table.devices[id][i];
         if (h.price !== null && h.price !== undefined) { priceSum += h.price; priceHours += 1; }
+        if (h.out) { const ymd = zonedYmd(mid, o.tz); if (!leftOut.includes(ymd)) leftOut.push(ymd); }
     }
-    // the year before its days are read: the closed months of what a counter says alone
-    const monthRows = pending && period === 'year' && o.months ? o.months : null;
-    const nowMonth = b.highlightIndex;
-    if (monthRows && !daysBetween(b.starts[nowMonth], Math.max(solid, b.starts[nowMonth]), o.tz).some((d) => !(o.days && o.days.has(d.ymd)) && !(o.empty && o.empty.has(d.ymd)))) {
-        for (const k of [...KWH, 'cost', 'income']) if (monthRows[k]) for (let m = 0; m < nowMonth; m++) series[k][m] = monthRows[k][m];
+    // the year before its days are read: a month that is not read yet takes what its day rows say of a counter alone
+    const known = new Set();
+    if (pending && period === 'year' && o.months) {
+        for (const k of [...KWH, 'cost', 'income']) {
+            const rows = o.months[k];
+            if (!rows || [...unread].some((m) => rows[m] === undefined)) continue;
+            for (const m of unread) series[k][m] = rows[m];
+            known.add(k);
+        }
     }
     const total = {};
     for (const k of SUMMED) {
         const s = series[k];
-        total[k] = s.some((v) => v !== null) ? s.reduce((a, v) => a + (v || 0), 0) : 0;
+        total[k] = s.some((v) => v !== null) ? s.reduce((a, v) => a + (v || 0), 0) : (leftOut.length ? null : 0);
     }
     const src = table.src, miss = new Set(table.missing);
     const none = (...names) => { for (const k of names) { total[k] = null; series[k] = null; } };
@@ -522,7 +671,7 @@ export function periodView(table, period, nowMs, o = {}) {
     if (!table.hasCar) none('car');
     const balance = !miss.size;
     if (!balance) none('house', ...FLOWS, 'batteryBought', 'saved', 'battSaved', 'wouldCost');
-    if (pending) none(...SUMMED.filter((k) => !monthRows || !monthRows[k]));
+    if (pending) none(...SUMMED.filter((k) => !known.has(k)));
     const hasPrice = table.hasPrice || keptPrice;
     if (!hasPrice) none('saved', 'battSaved', 'wouldCost');
     if (!table.hasCost && !hasPrice) none('cost');
@@ -539,7 +688,7 @@ export function periodView(table, period, nowMs, o = {}) {
     // what a bought kWh cost against the hours' own average (energy_calculator.py:5249-5262)
     const avgPaid = total.cost !== null && total.gridIn > 0.05 ? total.cost / total.gridIn : null;
     return { buckets: b, series, total, shares, co2, devices: dev, missing: table.missing,
-             avgPaid, avgHours: priceHours && !pending ? priceSum / priceHours : null, pending,
+             avgPaid, avgHours: priceHours && !pending ? priceSum / priceHours : null, pending, leftOut,
              moneyFromHa: { cost: table.hasCost, income: table.hasIncome } };
 }
 
@@ -570,9 +719,10 @@ export function lifetimeOf(data, states) {
  * otherwise (sensor.py: the attributes of the daily CO2 sensor), the fixed
  * average without the sensor.
  */
-export function co2Factor(states) {
+export function co2Factor(states, today = true) {
     const a = states?.[SEM_CO2]?.attributes || {};
-    for (const k of ['co2_kg_per_kwh_today', 'co2_kg_per_kwh', 'co2_fallback_kg_per_kwh']) {
+    // today's grid mix says nothing about another day: a longer period takes the fixed factor
+    for (const k of today ? ['co2_kg_per_kwh_today', 'co2_kg_per_kwh', 'co2_fallback_kg_per_kwh'] : ['co2_fallback_kg_per_kwh']) {
         const v = num(a[k]);
         if (Number.isFinite(v) && v > 0) return v;
     }
@@ -590,7 +740,7 @@ export function co2InUnit(kg, unit) {
 const _recent = new Map();  // 'day' | 'full' → { key, at, hour, maxT, data }
 let _prefs = null;          // { at, sources }
 let _life = null;           // { key, at, sums }
-let _months = null;         // { key, at, rows }
+let _months = null;         // { key, at, got }
 let _days = null;           // { key, made, days: Map, empty: Set, rev }
 let _queue = Promise.resolve();   // one block at a time, for every card on the page
 
@@ -616,6 +766,15 @@ async function statRows(hass, ids, fromMs, toMs, types, period = 'hour') {
     return out;
 }
 
+/** The hours of the counters; the car's with its reading (carRows). */
+async function counterRows(hass, ids, car, fromMs, toMs) {
+    const [counters, cars] = await Promise.all([
+        statRows(hass, ids.filter((id) => !car.includes(id)), fromMs, toMs, ['change']),
+        statRows(hass, car, fromMs, toMs, ['change', 'state']),
+    ]);
+    return { ...counters, ...cars };
+}
+
 const joinRows = (a, b, from) => Object.fromEntries(uniq([...Object.keys(a), ...Object.keys(b)])
     .map((id) => [id, (a[id] || []).filter((r) => r.t < from).concat(b[id] || [])]));
 const lastRow = (rows) => Object.values(rows).reduce((m, l) => (l.length ? Math.max(m, l[l.length - 1].t) : m), -Infinity);
@@ -639,7 +798,20 @@ async function lifeSums(hass, src, nowMs) {
     const key = ids.join(',');
     if (_life && _life.key === key && nowMs - _life.at < LIFE_CACHE_MS && nowMs >= _life.at) return _life.sums;
     const rows = await statRows(hass, ids, 0, nowMs, ['change'], 'month');
-    const sums = Object.fromEntries(ids.map((id) => [id, rows[id].reduce((a, r) => a + Math.max(0, r.c || 0), 0)]));
+    const sums = {};
+    for (const id of ids) {
+        // a jump is far above the counter's other months: such a month is added up from its hours
+        const usual = rows[id].map((r) => r.c).filter((c) => c > 0).sort((a, b) => a - b);
+        const high = Math.max(500, 3 * (usual[Math.floor(usual.length / 2)] || 0));
+        sums[id] = 0;
+        for (let i = 0; i < rows[id].length; i++) {
+            const { t, c } = rows[id][i];
+            if (Number.isFinite(c) && c >= 0 && c <= high) { sums[id] += c; continue; }
+            const next = rows[id][i + 1] ? rows[id][i + 1].t : nowMs;
+            const hours = (await statRows(hass, [id], t, Math.min(next, t + 31.1 * DAY), ['change']))[id];
+            for (const h of plausibleRows(hours, t)) sums[id] += h.v || 0;
+        }
+    }
     _life = { key, at: nowMs, sums };
     return sums;
 }
@@ -682,7 +854,7 @@ export async function loadEnergy(hass, o = {}) {
         const since = again ? again.maxT : yesterday;
         // a counter's state is only needed for the running hour: the last row's, of yesterday or today
         const [closed, open, prices] = await Promise.all([
-            again ? again.data.rows : statRows(hass, ids, fromMs, yesterday, ['change']),
+            again ? again.data.rows : counterRows(hass, ids, car, fromMs, yesterday),
             statRows(hass, ids, since, nowMs, ['change', 'state']),
             statRows(hass, priced, again ? since : fromMs, nowMs, ['mean']),
         ]);
@@ -728,12 +900,12 @@ const missingDays = (kept, fromMs, toMs, tz) => daysBetween(fromMs, toMs, tz).fi
 /**
  * Read the days in [fromMs, the recent days) that are not kept, the newest
  * first, four weeks a call. Each block is kept as soon as it is there: a page
- * that is closed goes on from there the next time.
+ * that is closed goes on from there the next time. `only`: these months (0–11).
  */
-async function loadDays(hass, data, fromMs, nowMs) {
+async function loadDays(hass, data, fromMs, nowMs, only = null) {
     const run = async () => {
         const kept = keptDays(hass, data, nowMs);
-        let miss = missingDays(kept, fromMs, data.solidMs, data.tz);
+        let miss = missingDays(kept, fromMs, data.solidMs, data.tz).filter((d) => !only || only.has(Number(d.ymd.slice(5, 7)) - 1));
         while (miss.length) {
             const end = miss[miss.length - 1].end;
             const e = zonedDate(end - HOUR, data.tz);
@@ -743,7 +915,7 @@ async function loadDays(hass, data, fromMs, nowMs) {
             const b0 = zonedDate(block[0].start + HOUR, data.tz);
             const startMs = zonedDayStart(b0.y, b0.m, b0.d - ((b0.dow || 7) - 1), data.tz) - LEAD_MS;
             const [rows, prices] = await Promise.all([
-                statRows(hass, counterIds(data.sources, data.car), startMs, end, ['change']),
+                counterRows(hass, counterIds(data.sources, data.car), data.car, startMs, end),
                 statRows(hass, priceIds(data.sources), startMs, end, ['mean']),
             ]);
             const first = firstRow(rows);
@@ -763,27 +935,37 @@ async function loadDays(hass, data, fromMs, nowMs) {
     return job;
 }
 
-/** The closed months of this year for what a counter says alone: one row a month. → { name: [per month] } */
+/**
+ * This year's closed months for what a counter says alone, from day rows: a
+ * jump shows in its day (24 hours at the bound), it would not in a month row.
+ * A month with such a day has no number here; its hours must be read. Nor has
+ * the car: its counter starts again every day (carRows).
+ * → { rows: { name: [per month, undefined = not known] }, bad: Set of months }
+ */
 async function loadMonths(hass, data, nowMs) {
     const src = data.sources, t = zonedDate(nowMs, data.tz);
-    const ids = { solar: src.solar, gridIn: src.gridIn, gridOut: src.gridOut, battOut: src.battOut, car: data.car, cost: src.costIn, income: src.incomeOut,
+    const ids = { solar: src.solar, gridIn: src.gridIn, gridOut: src.gridOut, battOut: src.battOut, cost: src.costIn, income: src.incomeOut,
                   battIn: src.battIn.length ? src.battIn : [...src.battFromGrid, ...src.battFromSolar] };
     const all = uniq(Object.values(ids).flat());
     const key = [t.y, t.m, all.join(',')].join('|');
-    if (_months && _months.key === key && nowMs - _months.at < LIFE_CACHE_MS && nowMs >= _months.at) return _months.rows;
+    if (_months && _months.key === key && nowMs - _months.at < LIFE_CACHE_MS && nowMs >= _months.at) return _months.got;
     const from = zonedDayStart(t.y, 0, 1, data.tz), to = zonedDayStart(t.y, t.m, 1, data.tz);
-    const got = await statRows(hass, all, from, to, ['change'], 'month');
-    const rows = {};
+    const got = await statRows(hass, all, from, to, ['change'], 'day');
+    const rows = {}, bad = new Set();
+    const monthOf = (r) => zonedDate(r.t + DAY / 2, data.tz).m;
     for (const [name, list] of Object.entries(ids)) {
         if (!list.length) continue;
         rows[name] = new Array(12).fill(null);
-        for (const id of list) for (const r of got[id] || []) {
-            const m = zonedDate(r.t + DAY, data.tz).m;
-            if (Number.isFinite(r.c)) rows[name][m] = (rows[name][m] || 0) + r.c;
+        const money = name === 'cost' || name === 'income';
+        for (const id of list) for (const [k, r] of plausibleRows(got[id], from, DAY).entries()) {
+            const v = money ? got[id][k].c : r.v;
+            if (v === undefined || Number.isNaN(v)) continue;
+            if (v === null) bad.add(monthOf(r)); else rows[name][monthOf(r)] = (rows[name][monthOf(r)] || 0) + v;
         }
     }
-    _months = { key, at: nowMs, rows };
-    return rows;
+    for (const m of bad) for (const name of Object.keys(rows)) rows[name][m] = undefined;
+    _months = { key, at: nowMs, got: { rows, bad } };
+    return _months.got;
 }
 
 const paint = () => new Promise((done) => { setTimeout(done, 0); });
@@ -845,8 +1027,9 @@ export class EnergyFeed {
             const lacks = (from) => missingDays(keptDays(hass, data, now), from, data.solidMs, data.tz).length > 0;
             if (lacks(month)) await step(() => loadDays(hass, data, month, now));
             if (year && lacks(jan)) {
-                await step(async () => { this._months = await loadMonths(hass, data, now); });
-                if (year === 'all') await step(() => loadDays(hass, data, jan, now));
+                let bad = null;
+                await step(async () => { const got = await loadMonths(hass, data, now); this._months = got.rows; bad = got.bad; });
+                if (year === 'all' || bad.size) await step(() => loadDays(hass, data, jan, now, year === 'all' ? null : bad));
             }
             this._done = goal;
             this._failAt = 0;
@@ -881,7 +1064,7 @@ export class EnergyFeed {
         const key = typeof period === 'string' ? period : period.start + '-' + period.end;
         if (!memo.views.has(key)) {
             memo.views.set(key, periodView(memo.table, period, now, { tz: this._hass.config && this._hass.config.time_zone,
-                lang: this._hass.language, co2: co2Factor(this._hass.states), days: kept.days, empty: kept.empty, months: this._months }));
+                lang: this._hass.language, co2: co2Factor(this._hass.states, period === 'day'), days: kept.days, empty: kept.empty, months: this._months }));
         }
         return memo.views.get(key);
     }

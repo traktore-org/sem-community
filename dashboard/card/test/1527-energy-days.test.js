@@ -6,9 +6,9 @@
  */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOUR, SEM_CAR, SEM_PRICE, DAY_SIZE, clearEnergyCache, EnergyFeed } from '../src/util/ha-energy.js';
+import { HOUR, HOUR_MAX_KWH, SEM_CAR, SEM_PRICE, DAY_SIZE, carRows, plausibleKwh, plausibleRows, balanceKwh, splitHour, hourTable, periodView, sourcesOf, clearEnergyCache, EnergyFeed } from '../src/util/ha-energy.js';
 import { STORE_ID, VERSION, MAX_AGE_MS, goodDay, readDays, writeDays } from '../src/util/energy-days.js';
-import { zonedDate } from '../src/util/time-zone.js';
+import { zonedDate, zonedYmd } from '../src/util/time-zone.js';
 
 const TZ = 'Europe/Zurich';
 const NOW = Date.parse('2026-12-22T18:30:00Z');
@@ -38,7 +38,16 @@ function hourOf(t, bump = {}) {
     return { out, price };
 }
 
-/** Home Assistant with a year of statistics. o.bump: { hour start: kWh } a corrected import; o.until: the last hour written. */
+/** What the car's counter reads at the end of the hour that starts at `t`. */
+const _car = new Map();
+function carSoFar(t) {
+    if (_car.has(t)) return _car.get(t);
+    let sum = 0;
+    for (let h = t; zonedDate(h, TZ).d === zonedDate(t, TZ).d && h >= T0; h -= HOUR) sum += hourOf(h).out[SEM_CAR];
+    _car.set(t, sum);
+    return sum;
+}
+/** Home Assistant with a year of statistics. o.bump: { hour start: kWh } a corrected import; o.until: the last hour written; o.edit(id, row): what the statistics hold instead; o.skip(id, hour): no row. */
 function home(o = {}) {
     const stats = [], sent = { bytes: 0 };
     const until = o.until || Math.floor(NOW / HOUR) * HOUR;
@@ -49,21 +58,24 @@ function home(o = {}) {
             if (!id.startsWith('sensor.sem_tariff') && !(id in hourOf(T0).out)) continue;
             const rows = [];
             for (let t = Math.max(T0, Math.ceil(from / HOUR) * HOUR); t < Math.min(until, to); t += HOUR) {
+                if (o.skip && o.skip(id, t)) continue;
                 const { out, price } = hourOf(t, o.bump);
                 const row = { start: t, end: t + HOUR };
                 if (msg.types.includes('mean')) { if (id !== SEM_PRICE) break; row.mean = price; }
                 if (msg.types.includes('change')) row.change = out[id];
-                if (msg.types.includes('state')) row.state = 1000.123 + (t - T0) / HOUR;
+                // the car's counter starts again every day, the others only rise
+                if (msg.types.includes('state')) row.state = id === SEM_CAR ? carSoFar(t) : 1000.123 + (t - T0) / HOUR;
+                if (o.edit) o.edit(id, row);
                 rows.push(row);
             }
-            if (msg.period === 'month') {
-                const months = new Map();
+            if (msg.period !== 'hour') {
+                const parts = new Map();
                 for (const r of rows) {
-                    const d = zonedDate(r.start, TZ), k = d.y * 12 + d.m;
-                    if (!months.has(k)) months.set(k, { start: r.start, end: r.end, change: 0 });
-                    const m = months.get(k); m.change += r.change; m.end = r.end;
+                    const k = zonedYmd(r.start, TZ).slice(0, msg.period === 'month' ? 7 : 10);
+                    if (!parts.has(k)) parts.set(k, { start: r.start, end: r.end, change: 0 });
+                    const m = parts.get(k); m.change += r.change; m.end = r.end;
                 }
-                res[id] = [...months.values()];
+                res[id] = [...parts.values()];
             } else res[id] = rows;
         }
         return res;
@@ -105,23 +117,25 @@ const figures = (feed, now = NOW) => Object.fromEntries(PERIODS.map((p) => {
 }));
 const hourDays = (hass) => hass.stats.filter((c) => c.period === 'hour' && !c.types.includes('mean')).map((c) => [Date.parse(c.start_time), Date.parse(c.end_time)]);
 
-test('first picture: only the recent hours; the month comes next, then the year\'s month rows, then its hours', async () => {
+test('first picture: only the recent hours; the month comes next, then the year\'s day rows, then its hours', async () => {
     const hass = home();
     const { feed, paints } = await open(hass, { year: '' });
     const from = Date.parse('2026-11-27T23:00:00Z');   // two days before the Monday of the week with 1 December
     assert.ok(hourDays(hass).every(([a]) => a >= from), 'no hour of the year was asked for');
-    assert.equal(paints[0].calls, 3);
+    assert.equal(paints[0].calls, 4);
     assert.equal(feed.view('month', NOW).pending, false);
     const y = feed.view('year', NOW);
     assert.equal(y.pending, true);
     assert.equal(y.total.solar, null);
-    // a tab with only a counter's year: month rows, no hours
+    // a tab with only a counter's year: day rows, no hours
     const before = hass.stats.length;
     feed.want(hass, { span: 'month', year: 'sources', expect: { solar: true, battery: true }, now: NOW });
     await new Promise((r) => setTimeout(r, 20));
-    assert.deepEqual(hass.stats.slice(before).map((c) => [c.period, c.types]), [['month', ['change']]]);
+    assert.deepEqual(hass.stats.slice(before).map((c) => [c.period, c.types]), [['day', ['change']]]);
+    assert.ok(!hass.stats[before].statistic_ids.includes(SEM_CAR));
     const m = feed.view('year', NOW);
-    assert.ok(m.total.solar > 500 && m.total.cost > 100 && m.total.car > 100);
+    assert.ok(m.total.solar > 500 && m.total.cost > 100);
+    assert.equal(m.total.car, null, 'a counter that starts again every day needs its hours');
     assert.equal(m.total.house, null); assert.equal(m.total.saved, null); assert.equal(m.co2, null); assert.equal(m.shares, null);
     assert.equal(feed.loading('year'), true);
     // now a figure that needs the hours
@@ -130,7 +144,7 @@ test('first picture: only the recent hours; the month comes next, then the year\
     const all = feed.view('year', NOW);
     assert.equal(all.pending, false);
     assert.ok(all.total.house > 1000 && all.co2 > 0);
-    for (const k of ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car', 'cost', 'income']) assert.ok(Math.abs(all.total[k] - m.total[k]) < 1e-6, k);
+    for (const k of ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'cost', 'income']) assert.ok(Math.abs(all.total[k] - m.total[k]) < 1e-6, k);
 });
 
 test('kept or not, the figures are the same, and a second open reads only the recent hours', async () => {
@@ -140,7 +154,7 @@ test('kept or not, the figures are the same, and a second open reads only the re
     const two = home();
     const second = figures((await open(two)).feed);
     assert.deepEqual(second, first);
-    assert.equal(two.stats.length, 3);
+    assert.equal(two.stats.length, 4);
     assert.ok(hourDays(two).every(([a]) => a >= Date.parse('2026-12-11T23:00:00Z')));
     // a browser that keeps nothing
     globalThis.localStorage = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('full'); } };
@@ -202,13 +216,13 @@ test('changed Energy settings, another version and damaged days are read again',
     kept.set(STORE_ID, JSON.stringify(box));
     const hass = home();
     assert.deepEqual(figures((await open(hass)).feed), want);
-    assert.equal(hass.stats.filter((c) => c.period === 'hour' && !c.types.includes('mean')).length, 3);
+    assert.equal(hass.stats.filter((c) => c.period === 'hour' && !c.types.includes('mean')).length, 5);   // two for the recent hours and the car's, one of the running hours, two for the block
     // a device added in the settings changes no kept day
     const more = JSON.parse(JSON.stringify(PREFS));
     more.device_consumption.push({ stat_consumption: 'sensor.pump' });
     const same = home({ prefs: more });
     await open(same);
-    assert.equal(same.stats.length, 3);
+    assert.equal(same.stats.length, 4);
 });
 
 test('a day is kept only when its last hour is there', async () => {
@@ -242,4 +256,179 @@ test('the store itself: a round trip, a clock that went back, a wrong length', (
     assert.equal(readDays('k', 50, 3).days.size, 0);
     assert.equal(readDays('k', 200, 4).days.size, 0);
     assert.equal(goodDay([1, NaN], 2), false);
+});
+
+// ── jumps in the statistics ──
+
+const at = (iso) => Date.parse(iso);
+test('an hour no home can have is left out: the balance says nothing there, the rest of the year stands', async () => {
+    const jumps = { 'sensor.batt_in': { [at('2026-02-26T09:00:00Z')]: 4723, [at('2026-03-06T10:00:00Z')]: 4800 }, 'sensor.batt_out': { [at('2026-03-06T10:00:00Z')]: 4859 } };
+    const edit = (id, row) => { const x = jumps[id]?.[row.start]; if (x && 'change' in row) row.change += x; };
+    const good = (await open(home())).feed.view('year', NOW);
+    kept.clear();
+    const hass = home({ edit });
+    const { feed } = await open(hass);
+    const y = feed.view('year', NOW);
+    // what the counters say without those hours
+    const less = (k, ts) => ts.reduce((a, t) => a + hourOf(t).out[k], 0);
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+    near(y.total.battIn, good.total.battIn - less('sensor.batt_in', [at('2026-02-26T09:00:00Z'), at('2026-03-06T10:00:00Z')]));
+    near(y.total.battOut, good.total.battOut - less('sensor.batt_out', [at('2026-03-06T10:00:00Z')]));
+    near(y.total.solar, good.total.solar);                          // its own counter was fine
+    assert.ok(good.total.house - y.total.house < 3 && good.total.house >= y.total.house);
+    assert.ok(Math.abs(y.co2 - good.co2) < 1 && Math.abs(y.total.saved - good.total.saved) < 2);
+    assert.deepEqual(y.leftOut, ['2026-02-26', '2026-03-06']);
+    assert.deepEqual(feed.view('month', NOW).leftOut, []);
+    // kept days carry it
+    const again = (await open(home({ edit }))).feed.view('year', NOW);
+    assert.deepEqual([again.total, again.leftOut], [y.total, y.leftOut]);
+});
+
+test('a counter that falls is no reading either, a rounding step back is 0', async () => {
+    const t = Math.floor((NOW - 26 * HOUR) / HOUR) * HOUR;
+    const v = (await open(home({ edit: (id, row) => { if (id === 'sensor.grid_in' && row.start === t && 'change' in row) row.change = -3; } }))).feed.view('yesterday', NOW);
+    assert.deepEqual(v.leftOut, ['2026-12-21']);
+    const i = v.series.gridIn.findIndex((x) => x === null);
+    assert.ok(i >= 0 && v.series.house[i] === null && v.series.cost[i] === null && v.series.solar[i] !== null);
+    const w = (await open(home({ edit: (id, row) => { if (id === 'sensor.grid_in' && row.start === t && 'change' in row) row.change = -0.02; } }))).feed.view('yesterday', NOW);
+    assert.deepEqual(w.leftOut, []);
+});
+
+test('a month whose day holds a jump is not taken from its day rows: its hours are read, the other months are not', async () => {
+    const t = at('2026-03-06T10:00:00Z');
+    const hass = home({ edit: (id, row) => { if (id === 'sensor.pv' && row.start === t && 'change' in row) row.change = 4800; } });
+    const { feed } = await open(hass, { year: 'sources' });
+    const y = feed.view('year', NOW);
+    let solar = 0;
+    for (let h = at('2025-12-31T23:00:00Z'); h < Math.floor(NOW / HOUR) * HOUR; h += HOUR) if (h !== t) solar += hourOf(h).out['sensor.pv'];
+    assert.ok(Math.abs(y.total.solar - solar) < 1e-6, `${y.total.solar} ${solar}`);
+    const old = hourDays(hass).filter(([, b]) => b < NOW - 60 * DAY);
+    assert.ok(old.length && old.every(([a, b]) => a > at('2026-02-01T00:00:00Z') && b < at('2026-04-02T00:00:00Z')));
+});
+
+test('the car: what it charged, whatever the statistic was told about the counter\'s day', () => {
+    // a counter that starts again at 07:00; the recorder was told midnight until 23 March
+    const rows = [];
+    let read = 0;
+    const t0 = at('2026-03-20T06:00:00Z');
+    let real = 0;
+    for (let i = 0; i < 24 * 12; i++) {
+        const t = t0 + i * HOUR, d = zonedDate(t, TZ), h = Math.round((t - at(`${zonedYmd(t, TZ)}T00:00:00+01:00`)) / HOUR);
+        const before = read;
+        if (h === 7) read = 0;
+        const kwh = h >= 22 || h < 3 ? 2.2 : 0;
+        read += kwh; real += kwh;
+        let change = read - before;
+        if (h === 7 && d.d > 23) change = read;                       // the reset was told: a new period from 0
+        if (h === 0 && d.d <= 23) change = read;                      // midnight told as the start: the evening counted again
+        rows.push({ t, c: change, s: read });
+    }
+    const sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
+    assert.ok(sum(rows, (r) => Math.max(0, r.c)) > real + 10, 'the old way counted the evening twice');
+    // two corrections typed into the statistic, one of them on a row the old way took for charging
+    rows[30].c -= 875.7;
+    rows[80].c += 243;
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`);
+    near(sum(carRows(rows), (r) => r.c), real);
+    // a restart: the reading was 0 in one row and came back
+    const k = rows.findIndex((r) => r.s > 6);
+    const back = rows.map((r) => ({ ...r }));
+    back[k].s = 0; back[k].c = -rows[k - 1].s; back[k + 1].c = back[k + 1].s;
+    near(sum(carRows(back), (r) => r.c), real);
+    // a restart at midnight alone moves nothing: the reading goes on
+    const night = [{ t: 0, c: 4, s: 4 }, { t: HOUR, c: 6.2, s: 6.2 }, { t: 2 * HOUR, c: 2.2, s: 8.4 }];
+    near(sum(carRows(night), (r) => r.c), 8.4);
+    // a late reset, and a small correction of the reading
+    near(sum(carRows([{ t: 0, c: 5, s: 5 }, { t: HOUR, c: 0, s: 5 }, { t: 2 * HOUR, c: -5, s: 0 }, { t: 3 * HOUR, c: 2, s: 2 }, { t: 4 * HOUR, c: -0.05, s: 1.95 }, { t: 5 * HOUR, c: 0.05, s: 2 }]), (r) => r.c), 7);
+});
+
+test('the bound: 100 kWh an hour, 24 times that a day', () => {
+    assert.equal(plausibleKwh(HOUR_MAX_KWH), 100);
+    assert.equal(plausibleKwh(100.1), null);
+    assert.equal(plausibleKwh(100.1, 24), 100.1);
+    assert.equal(plausibleKwh(2400.1, 24), null);
+    assert.equal(plausibleKwh(-0.2), null);
+    assert.equal(plausibleKwh(-0.05), 0);
+    assert.equal(plausibleKwh(NaN), null);
+});
+
+test('the lifetime total adds a month with a jump up from its hours', async () => {
+    const t = at('2026-03-06T10:00:00Z');
+    const want = (await open(home(), { lifetime: true })).feed.lifetime();
+    const got = (await open(home({ edit: (id, row) => { if (id === 'sensor.pv' && row.start === t && 'change' in row) row.change = 4800; } }), { lifetime: true })).feed.lifetime();
+    assert.ok(Math.abs(want.solar - got.solar - hourOf(t).out['sensor.pv']) < 1e-6);
+});
+
+// ── counters that report minutes apart ──
+
+/** A sunny summer day by the minute. A counter's row at the hour's end holds what it read `lag` minutes before; the lag differs from hour to hour. */
+function summerDay(lag) {
+    const start = at('2026-06-14T22:00:00Z'), sum = {}, seen = {}, rows = {};
+    let soc = 2;
+    for (const k of Object.keys(lag)) { sum[k] = 0; seen[k] = [0]; rows[k] = []; }
+    const truth = { house: 0, own: 0, saved: 0 };
+    for (let m = 0; m < 24 * 60; m++) {
+        const h = m / 60, solar = h > 6 && h < 21 ? 8.5 * Math.sin(Math.PI * (h - 6) / 15) * (0.8 + 0.2 * Math.sin(m / 7)) : 0;
+        const house = 0.35 + (h > 11.5 && h < 12.2 ? 2 : 0), car = h > 13 && h < 14.5 ? 6 : 0;
+        const net = solar - house - car;
+        const battIn = net > 0 && soc < 10 ? Math.min(net, 3) : 0, battOut = net < 0 && soc > 0.5 ? Math.min(-net, 3) : 0;
+        soc += (battIn - battOut) / 60;
+        const now = { solar, car, battIn, battOut, gridOut: Math.max(0, net - battIn), gridIn: Math.max(0, -net - battOut) };
+        truth.house += house / 60;
+        truth.saved += Math.min(solar, house + car) / 60;
+        for (const k of Object.keys(lag)) {
+            sum[k] += now[k] / 60;
+            seen[k].push(sum[k]);
+            if (m % 60 === 59) { const l = rows[k], s = seen[k][m + 1 - (m === 1439 ? 0 : lag[k][(m - 59) / 60 % lag[k].length])]; l.push({ t: start + (m - 59) * 60e3, c: s - (l.length ? l[l.length - 1].s : 0), s }); }
+        }
+    }
+    return { start, rows, sum, truth };
+}
+const tableOf = (d) => hourTable({ sources: sourcesOf({ energy_sources: [
+    { type: 'grid', stat_energy_from: 'gridIn', stat_energy_to: 'gridOut', number_energy_price: 0.3 },
+    { type: 'solar', stat_energy_from: 'solar' }, { type: 'battery', stat_energy_from: 'battOut', stat_energy_to: 'battIn' }] }, null),
+car: ['car'], rows: d.rows, prices: {}, startMs: d.start, tz: TZ, closed: true }, {}, d.start + DAY - 1, { solar: true, battery: true });
+
+test('a summer day with the counters 3 to 10 minutes apart: the house is the day\'s balance, no hour is below 0, the flows add up', () => {
+    const d = summerDay({ solar: [10, 3], gridOut: [3, 10], gridIn: [3], battIn: [5, 4], battOut: [4], car: [6] });
+    const t = tableOf(d);
+    const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} ${b}`);
+    const sum = (f) => t.hours.reduce((a, h) => a + f(h), 0);
+    assert.ok(t.hours.filter((h) => balanceKwh(h) < -0.05).length >= 3, t.hours.map((h) => balanceKwh(h).toFixed(2)).join(' '));
+    const cut = sum((h) => Math.max(0, balanceKwh(h)));
+    assert.ok(cut > d.truth.house + 1, 'cut by the hour it read too high');
+    near(sum((h) => h.house), sum(balanceKwh));
+    near(sum((h) => h.house), d.truth.house, 1e-6);
+    assert.ok(t.hours.every((h) => h.house >= 0 && Object.keys(h).every((k) => !k.includes('_') || h[k] >= 0)));
+    const parts = (list) => sum((h) => list.reduce((a, k) => a + h[k], 0));
+    near(parts(['solar_home', 'solar_ev', 'solar_battery', 'solar_grid']), d.sum.solar, 1e-6);
+    near(parts(['battery_home', 'battery_ev', 'battery_grid']), d.sum.battOut, 1e-6);
+    near(parts(['grid_home', 'grid_ev', 'grid_battery']), d.sum.gridIn, 1e-6);
+    near(parts(['solar_home', 'battery_home', 'grid_home']), d.truth.house, 1e-6);
+    near(parts(['solar_ev', 'battery_ev', 'grid_ev']), d.sum.car, 1e-6);
+    near(parts(['solar_battery', 'grid_battery']), d.sum.battIn, 1e-6);
+    near(parts(['solar_grid', 'battery_grid']), d.sum.gridOut, 1e-6);
+    // savings and shares follow those flows
+    const v = periodView(t, { start: d.start, end: d.start + DAY }, d.start + DAY, { tz: TZ, co2: 0.128 });
+    near(v.total.wouldCost, (d.truth.house + d.sum.car) * 0.3, 1e-6);
+    near(v.co2, (d.sum.solar - d.sum.gridOut + v.total.battery_grid) * 0.128, 1e-6);
+    const byHour = t.hours.reduce((a, h) => { const f = splitHour({ ...h, house: Math.max(0, balanceKwh(h)) }); return a + (f.solar_home + f.solar_ev) * 0.3; }, 0);
+    near(v.total.saved, d.truth.saved * 0.3, 0.05 * v.total.saved);
+    assert.ok(byHour > v.total.saved, 'the house read too high counted as saved');
+    console.log(`# the day: house cut by the hour ${cut.toFixed(2)}, now ${v.total.house.toFixed(2)}, true ${d.truth.house.toFixed(2)}; saved by the hour ${byHour.toFixed(2)}, now ${v.total.saved.toFixed(2)}, true ${(d.truth.saved * 0.3).toFixed(2)}`);
+});
+
+test('after 6 hours without a row the catch-up counts, in its hour; a counter\'s whole reading does not', async () => {
+    const last = at('2026-02-18T04:00:00Z');
+    const gone = (t) => t > last && t < last + 6 * HOUR;
+    const held = [1, 2, 3, 4, 5, 6].reduce((a, k) => a + hourOf(last + k * HOUR).out['sensor.grid_in'], 0);
+    const outage = (kwh) => home({ skip: (id, t) => id === 'sensor.grid_in' && gone(t), edit: (id, row) => { if (id === 'sensor.grid_in' && row.start === last + 6 * HOUR && 'change' in row) row.change = kwh; } });
+    const base = (await open(home())).feed.view('year', NOW).total.gridIn;
+    kept.clear();
+    const y = (await open(outage(180))).feed.view('year', NOW);
+    assert.ok(Math.abs(y.total.gridIn - base - 180 + held) < 1e-6);
+    assert.deepEqual(y.leftOut, []);
+    kept.clear();
+    assert.deepEqual((await open(outage(4800))).feed.view('year', NOW).leftOut, ['2026-02-18']);
+    assert.deepEqual(plausibleRows([{ t: 0, c: 50 }, { t: HOUR, c: 180 }, { t: 3 * HOUR, c: 180 }], 0).map((x) => x.v), [50, null, 180]);
 });

@@ -259,7 +259,6 @@ MODE_NAME_ASKED = {
     # (#953, one compare each)
     "coordinator/coordinator.py": 2,
     # (#1321) price paid vs the hours' average, left dynamic-only (#1385)
-    "coordinator/energy_calculator.py": 1,
     # the install-module census names the dynamic tariff module
     "coordinator/install_modules.py": 1,
 }
