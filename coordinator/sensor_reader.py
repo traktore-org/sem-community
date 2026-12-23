@@ -680,6 +680,11 @@ class SensorReader:
         #: same for the sensors each user flip was set on.
         self._sensor_ids: Dict[str, tuple[Any, ...]] = {}
         self._flip_ids: Dict[str, dict[str, Any]] = {}
+        #: flips found on another sensor than theirs, ``<flip>|<entity id>``:
+        #: only the user setting the flip again ends that
+        self._flips_over: set[str] = set()
+        #: this home ran before the rule (see ``_adopt_declared``)
+        self._home_updated = False
         self._known_ids: set[Any] = set()        # every one of them SEM has read
         #: (#1525) the sign Repairs on show, by unit; and whether this reader
         #: has cleared the ones a previous run left
@@ -1580,7 +1585,7 @@ class SensorReader:
         if not raw.get("battery_sign_user_flip"):
             self._battery_flip_sensor = None
             self._battery_flip_void = False
-            self._flip_ids.pop("battery", None)
+            self.forget_flip("battery")
             return
         if not alone_from or getattr(self, "_battery_flip_void", False):
             return
@@ -1648,7 +1653,20 @@ class SensorReader:
             found = None if e in ids else self._registry_id(e)
             if found:
                 ids[e] = found
-        return not any(self._is_other_sensor(e, saved) for e, saved in ids.items())
+        for e, saved in ids.items():
+            if self._is_other_sensor(e, saved):
+                self._flips_over.add(f"{name}|{e}")
+        # once found on another sensor it stays off that one, also when the
+        # old registry entry, which told them apart, is deleted
+        return not any(f"{name}|{e}" in self._flips_over
+                       and self._registry_id(e) != saved for e, saved in ids.items())
+
+    def forget_flip(self, name: str) -> None:
+        """(#1525) The flip is off, or the user sets it again: what it was
+        set on is noted anew."""
+        self._flip_ids.pop(name, None)
+        self._flips_over = {f for f in self._flips_over
+                            if not f.startswith(f"{name}|")}
 
     def _know_the_sensors(self, ed: Any) -> None:
         """(#1525) Before a read: which of its sensors are not what their
@@ -1708,7 +1726,10 @@ class SensorReader:
         if known is not None and known[0] == kind:
             return known[1], False
         if known is None:
-            follow = not learned
+            # With no registry entry a rename looks like a new pick. A home
+            # that ran before learns it, as it did.
+            follow = not learned and not (
+                self._home_updated and self._registry_id(entity) is None)
         else:
             follow = not (known[0] == DECLARED_NONE and kind == DECLARED_STANDARD)
             self._sign_verdicts.pop(key, None)
@@ -1837,7 +1858,7 @@ class SensorReader:
         named = list(named) if isinstance(named, (list, tuple)) else []
         for gone in [k for k in self._flip_ids if k.startswith("battery:")
                      and k.removeprefix("battery:") not in named]:
-            del self._flip_ids[gone]
+            self.forget_flip(gone)
         return [e for e in named if self._flip_is_for(f"battery:{e}", [e])]
 
     def _negate_total(self, readings: PowerReadings, name: str) -> None:
@@ -2441,6 +2462,8 @@ class SensorReader:
                 "known_ids": sorted(list(i) for i in self._known_ids),
                 "flip_ids": {k: {e: list(i) for e, i in v.items()}
                              for k, v in sorted(self._flip_ids.items())},
+                "flips_over": sorted(self._flips_over),
+                "updated": self._home_updated,
                 "flip_on": self._battery_flip_sensor,
                 "flip_meters": self._grid_flip_meters,
                 "meters": self._grid_lock_on,
@@ -2500,6 +2523,11 @@ class SensorReader:
         block = rules.get("flip_ids")
         self._flip_ids = {k: ids(v) for k, v in block.items()
                           } if isinstance(block, dict) else {}
+        block = rules.get("flips_over")
+        self._flips_over = {f for f in block if isinstance(f, str)
+                            } if isinstance(block, list) else set()
+        # noted since the first read under this rule; without it: not new
+        self._home_updated = not fresh and rules.get("updated") is not False
         texts = [rules.get(k) for k in ("flip_on", "flip_meters", "meters")]
         self._battery_flip_sensor, self._grid_flip_meters, self._grid_lock_on = (
             t if isinstance(t, str) and t else None for t in texts)
@@ -3278,7 +3306,7 @@ class SensorReader:
         """(#971/#1192) Is the saved flip bound to the source read now?"""
         if not bool(self._raw_config.get("grid_sign_user_flip", False)):
             self._grid_flip_meters = None
-            self._flip_ids.pop("grid", None)
+            self.forget_flip("grid")
             return False
         recorded = self._user_flip_source()
         current: Any
@@ -3335,7 +3363,8 @@ class SensorReader:
             # (#1294) off as read, so the tap turns it on, against this sign
             return False
         return (self.user_flip_applies()
-                or self._user_flip_source() == self._tap_source())
+                # with no meter; one read now, whose flip is spent, is off
+                or self._user_flip_source() == self._tap_source() == NO_GRID_SOURCE)
 
     def _tap_source(self) -> str:
         """(#1192) The source a tap now is bound to."""
@@ -3356,6 +3385,7 @@ class SensorReader:
         binding. The ONE production caller is the service."""
         out = {**(options or {}), "grid_sign_user_flip": bool(new_flip)}
         out["grid_sign_user_flip_source"] = self._tap_source() if new_flip else None
+        self.forget_flip("grid")        # (#1525) set anew, or off
         # (#1294) tapped against a sign the meter's model sets: the read
         # applies this flip (one tapped against a learned lock it does not)
         if new_flip and self.grid_sign_fixed() is not None:

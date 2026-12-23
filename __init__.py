@@ -7453,6 +7453,10 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         else:
             new_flip = not bool(opts.get("battery_sign_user_flip", False))
             new_options = {**opts, "battery_sign_user_flip": new_flip}
+        # (#1525) set anew, or off: what it was set on is noted again
+        forget = getattr(reader, "forget_flip", None)
+        if callable(forget):
+            forget(f"battery:{named}" if several else "battery")
         # Suppress the update-listener reload; one explicit reload issued below.
         if coordinator is not None:
             coordinator._skip_options_reload = dict(new_options)
