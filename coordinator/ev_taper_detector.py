@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT
 from .level_memory import PlugFacts, SavedLevel, judge
 from .types import EVTaperData
 
@@ -837,7 +838,8 @@ class EVTaperDetector:
     def _max_kw(self) -> float:
         """The most this charger can deliver, from its own settings."""
         try:
-            kw = (float(self.car_setting("ev_max_current", 32))
+            kw = (float(self.car_setting(
+                "ev_max_current", DEFAULT_MAX_CHARGING_CURRENT))
                   * float(self.car_setting("ev_phases", 3))
                   * float(self.car_setting("ev_voltage", 230)) / 1000.0)
         except (TypeError, ValueError):

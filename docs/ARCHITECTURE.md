@@ -492,6 +492,7 @@ Reads Home Assistant and works out numbers. No decision, no write to a device.
 | `coordinator/watts_per_amp.py` | Measured watts per amp: SEM checks the result of its own command (#846) |
 | `coordinator/wpa_replay.py` | A cold watts-per-amp learner replays SEM's own history (#846) |
 | `coordinator/ev_taper_detector.py` | Taper detection, the car's estimated SOC and battery health |
+| `coordinator/level_memory.py` | Is the car's level from before a restart still this plug-in's? (#1509) |
 | `coordinator/cop_learner.py` | A heat pump's COP learned from its heat meter (#1081) |
 | `coordinator/comfort_drift.py` | How fast a room or tank drifts, so comfort can be planned (#638) |
 | `coordinator/drift_store.py` | Drift samples kept across a restart; record only (#1081) |

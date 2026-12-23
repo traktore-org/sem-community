@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from ..consts.ev_charge_modes import at_least_kwh, charger_target_type
+from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT
 from . import reason_codes as RC
 from .charge_stability import LATCH_HOLD_S, SURPLUS_DAY_MODES
 from .charger_types import ChargerDecision, ChargerIntent, rewrite
@@ -158,8 +159,9 @@ def _amps_now(adapter: Any, view: Any, saved_a: int) -> int:
     cfg = view.config if isinstance(view.config, dict) else {}
     lo = max(effective_min_amps(cfg, 6),
              int(getattr(adapter, "min_current_a", 6) or 6))
-    hi = max(lo, min(int(getattr(adapter, "max_current_a", 32) or 32),
-                     int(cfg.get("ev_max_current") or 32)))
+    hi = max(lo, min(int(getattr(adapter, "max_current_a", 0)
+                         or DEFAULT_MAX_CHARGING_CURRENT),
+                     int(cfg.get("ev_max_current") or DEFAULT_MAX_CHARGING_CURRENT)))
     if saved_a >= lo:
         hi = min(hi, saved_a)
     states = getattr(getattr(dev, "hass", None), "states", None)
@@ -286,6 +288,8 @@ def step(host: Any, cid: str, decision: ChargerDecision, view: Any,
         decision, intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=amps,
         budget_w=0.0, redirect_w=0.0, assist_w=0.0, bridgeable=True,
         capped_by_limit=False, peak_paused=False, safety_stop=False,
+        # CAUSE: ``missing`` is the input missing_input() could not read this
+        # cycle, and ``draws`` is not False: the box draws, or cannot say
         reason=(f"restart: {missing} not read yet — the car charges on at "
                 f"{amps}A — {decision.reason}"),
         reason_code=RC.CHARGER_INPUTS_MISSING, reason_params={}))
