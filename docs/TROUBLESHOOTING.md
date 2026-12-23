@@ -144,7 +144,7 @@ SEM removes sensors, features and actions that nothing in SEM uses. One release 
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
-**Removed in 2.5.** An automation, a script or a dashboard of yours that used one of these must change.
+**Removed in 2.4.** An automation, a script or a dashboard of yours that used one of these must change.
 
 | Feature | Use instead |
 |---|---|
