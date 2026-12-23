@@ -321,11 +321,12 @@ def test_night_disabled(sm, time_manager):
 
     Post-#277 Phase C the night gate reads ``charge_mode`` not the
     legacy night-charging switch. Flip the per-charger mode to
-    ``solar_only`` (in the config the ``sm`` fixture already wired)
-    — that mode is not in MODE_NIGHT_ALLOWED, so the gate goes off.
+    ``solar_only`` with an "At least" of 0 (in the config the ``sm``
+    fixture already wired) — no grid power, so the gate goes off.
     """
     time_manager.is_night_mode.return_value = True
     sm.config["ev_chargers"][0]["charge_mode"] = "solar_only"
+    sm.config["ev_chargers"][0]["daily_ev_target"] = 0
     # Bust the 2-cycle debounce cache so the new mode commits this
     # cycle (the gate has a 2-cycle confirmation window from #290).
     sm._night_enabled_cached = None

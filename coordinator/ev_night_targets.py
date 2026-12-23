@@ -15,7 +15,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, TYPE_CHECKING, cast
+from typing import Any, Dict, Optional, TYPE_CHECKING
+
+from ..consts.ev_charge_modes import (
+    at_least_is_set,
+    at_least_kwh,
+    charger_target_type,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -85,9 +91,9 @@ def any_mode_charges_at_night(config: dict[str, Any], hass: HomeAssistant) -> bo
     No chargers configured: nothing to enable (the global
     ``switch.sem_night_charging`` went with #277 Phase C).
 
-    (#634) ``solar_only`` joins the night lane ONLY when its "At least"
-    floor is set — the floor is the mode-independent guarantee (floor 0 =
-    classic never-grids-at-night). (#679) The rule is the shared
+    (#634) ``solar_only`` joins the night lane while its "At least" is
+    above 0 (#1539: the amount the screen shows, set or not); 0 = never
+    from the grid at night. (#679) The rule is the shared
     ``mode_allows_night_charging``, the one the per-charger gate asks.
     """
     from ..consts.ev_charge_modes import mode_allows_night_charging
@@ -163,21 +169,6 @@ def read_night_lane(*, night: bool, context: ChargingContext, vote: NightModeVot
     )
 
 
-def charger_target_type(config: dict[str, Any], cfg: dict[str, Any]) -> str:
-    """Which need ``build_night_target_map`` builds for this charger:
-    ``soc`` or ``kwh`` (per-charger key, the legacy ``ev_target_mode``,
-    then the integration default).
-
-    (#939) Shared with ``_plan_car_full``, whose car-full gate must know
-    which of the two needs it stands in front of, so it mirrors this map's
-    resolution exactly. (``_calculate_remaining_need`` additionally honours
-    an integration-level ``ev_target_mode``; unchanged here.)
-    """
-    cfg = cfg or {}
-    return (cast(str, cfg.get("ev_target_type") or cfg.get("ev_target_mode")
-            or (config or {}).get("ev_target_type", "kwh")))
-
-
 def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
     """Per-charger remaining night-charge need, in kWh (#193/#245/#464).
 
@@ -186,8 +177,8 @@ def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
     - ``kwh`` target type: per-charger daily target − this charger's
       delivered energy, on the display-consistent basis (the ONE accessor,
       #536 + the 2026-07-17 night-idle basis-mismatch fix). A charger with
-      no own target inherits the global floor, surfaced once per charger
-      (#259; behaviour change deferred to #255).
+      no own target has the house's default (``at_least_kwh``), logged
+      once per charger (#259).
     """
     out: Dict[str, float] = {}
     ev_chargers_cfg = coord.config.get("ev_chargers", [])
@@ -202,8 +193,8 @@ def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
                 energy, per_soc, cfg, bound="min",
             )
         else:
-            target = night_kwh_target(coord.config, cfg)
-            if cfg.get("daily_ev_target") is None:
+            target = at_least_kwh(coord.config, cfg)
+            if not at_least_is_set(cfg):
                 if cid not in coord._night_global_fallback_logged:
                     _LOGGER.info(
                         "Charger %s has no per-charger night target; "
@@ -213,17 +204,6 @@ def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:
             daily = coord._charger_daily_kwh(cid, energy)
             out[cid] = max(0, target - daily)
     return out
-
-
-def night_kwh_target(config: dict[str, Any], cfg: dict[str, Any]) -> Any:
-    """A kWh-target charger's night target: its own, else the main
-    settings' (#259), else 10 kWh. Read by ``build_night_target_map`` and by
-    the plan's ask signature (``night_need_term``)."""
-    cfg = cfg or {}
-    target = cfg.get("daily_ev_target")
-    if target is None:
-        target = (config or {}).get("daily_ev_target", 10)
-    return target
 
 
 def night_need_term(coord: Any, cid: str, cfg: dict[str, Any]) -> tuple[Any, ...]:
@@ -259,7 +239,7 @@ def night_need_term(coord: Any, cid: str, cfg: dict[str, Any]) -> tuple[Any, ...
         return ("ev_need", cid, "soc", round(float(target), 1),
                 round(float(capacity or 0.0), 1), level)
     return ("ev_need", cid, "kwh",
-            round(float(night_kwh_target(coord.config, cfg) or 0.0), 1))
+            round(at_least_kwh(coord.config, cfg), 1))
 
 
 def resolve_night_effective_state(base_state: str, charging_state: str, pc_target: float, plan: NightChargePlan | None,

@@ -13,7 +13,7 @@ car?** Default: **Sun + tariff**, battery help on.
 
 | Mode | Grid | What it does |
 |---|---|---|
-| **Sun** | Never by day. At night only with an *At least* floor you set on this charger | Spare sun only. Idles at night unless you set a floor. |
+| **Sun** | Never by day. At night up to *At least* (10 kWh if never set) | Spare sun only. Idles at night with *At least* at 0. |
 | **Sun + tariff** | Up to the floor, when it costs least | Spare sun by day. Grid by day when tonight is too short to reach *At least*, in a cheap hour, or with thin sun when that costs less than the cheapest hour to come. No grid start in a peak hour. |
 | **Now** | Whatever it takes | Full speed until the car's next plan block, a time you pick, or until full. Stops at *Up to*. |
 | **Off** | None | Hands-off. Switching to Off stops a running charge once, whoever started it. Then SEM sends nothing: no start, no stop, no current. SEM still reads the power and counts the energy. |
@@ -40,9 +40,9 @@ overnight charge in every mode except **Now**.
 
 - **Units.** A kWh target goes from 0 to 200 kWh. A car charge % target goes
   from 0 to 100 %.
-- **Sun.** The floor counts only when you set it on that charger. A
-  global default in the setup does not opt a Sun charger in. Sun + tariff
-  follows the global default.
+- **Not set.** The card shows the default, 10 kWh, and SEM buys it at night,
+  in Sun and in Sun + tariff, on every charger. A car charge % target counts
+  in Sun only when you set it on that charger.
 - **Solar from sun only, never grid at night.** Set *At least* to 0 % and
   *Up to* to 100 %. Daytime surplus then charges up to the ceiling, and nothing
   tops up overnight.

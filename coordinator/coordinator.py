@@ -2365,11 +2365,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if not chargers or not isinstance(chargers[0], dict):
             return
         pc = chargers[0]
+        # (#1539) Not ``daily_ev_target`` and ``ev_target_type``: the flat key
+        # is the default of every charger that set none of its own, and the
+        # screen shows it. Overwritten here, a second charger showing "At
+        # least 10 kWh" was charged to the first one's 40, or to the first
+        # one's %. Who wants the first charger's asks ``at_least_kwh``.
         for key in (
-            "daily_ev_target", "daily_ev_target_max",
+            "daily_ev_target_max",
             "ev_target_soc", "ev_target_soc_max",
             "ev_min_current",
-            "ev_kwh_per_100km", "ev_target_type",
+            "ev_kwh_per_100km",
             # ``ev_charging_mode`` removed in #277 Phase C — the v6→v7
             # migration drops the field; there's nothing to mirror.
             "ev_phases",
@@ -2757,16 +2762,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     def _mode_allows_night_charging(self, charger_cfg: dict[str, Any]) -> bool:
         """Does this charger's mode permit night/grid charging at all?
 
-        (#634) solar_only participates ONLY when its "At least" floor is set —
-        the floor is the mode-independent overnight guarantee. Floor 0 keeps the
-        classic never-grids-at-night contract (#346).
+        (#634) solar_only participates while its "At least" is above 0 — the
+        floor is the mode-independent overnight guarantee, and unset it is the
+        amount the screen shows (#1539). Floor 0 keeps the classic
+        never-grids-at-night contract (#346).
 
         (#679) The rule moved to ``consts.ev_charge_modes`` instead of being
         hand-copied here and in ``ChargingStateMachine._night_capable``. Both
         copies carried a "keep in sync" note; the shared function IS the sync.
-        It also fixes what made the #634 default unreachable — see
-        ``mode_allows_night_charging`` for why a *global* floor cannot serve as
-        an opt-in.
         """
         from ..consts.ev_charge_modes import mode_allows_night_charging
         return mode_allows_night_charging(
@@ -8074,12 +8077,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                             # the natural ETA for an active session. Falls
                             # back to Min if Max isn't set so something is
                             # still surfaced.
-                            _ev_target = (
-                                _pcfg.get("daily_ev_target_max")
-                                or _pcfg.get("daily_ev_target")
-                                or self.config.get("daily_ev_target_max")
-                                or self.config.get("daily_ev_target", 10)
+                            # (#1539) A charger's own "At least" of 0 is a
+                            # value: it no longer reads as the default.
+                            from ..consts.ev_charge_modes import (
+                                at_least_is_set,
+                                at_least_kwh,
                             )
+                            _ev_target = _pcfg.get("daily_ev_target_max") or (
+                                None if at_least_is_set(_pcfg)
+                                else self.config.get("daily_ev_target_max"))
+                            if not _ev_target:
+                                _ev_target = at_least_kwh(self.config, _pcfg)
                             _ev_daily = (
                                 self._charger_daily_kwh(_cid, energy)
                                 if _cid else (getattr(energy, "daily_ev", 0.0) or 0.0)
@@ -11270,7 +11278,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         counter #756 was built for — still asks the anchor.
         """
         from .ev_availability import plan_car_fullness
-        from .ev_night_targets import charger_target_type
+        from ..consts.ev_charge_modes import charger_target_type
         try:
             config = getattr(self, "config", None) or {}
             cfg = next((c for c in (config.get("ev_chargers") or [])
@@ -12486,7 +12494,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         switch was folded into Max: Max < full == limit on.)
         """
         min_val: Any
-        min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
+        if base_key == "daily_ev_target":
+            from ..consts.ev_charge_modes import at_least_kwh
+            min_val = at_least_kwh(self.config, cfg)   # (#1539) the one answer
+        else:
+            min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
         if bound == "min":
             return cast(float, min_val)
         max_key = f"{base_key}_max"
@@ -14383,6 +14395,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         temp_factor = EVTaperDetector.temperature_correction_factor(
             self._read_outdoor_temperature()
         )
+        from ..consts.ev_charge_modes import at_least_kwh
         for cid, det in targets:
             if cid is not None:
                 _LOGGER.debug("Day rollover: decaying virtual SOC for %s", cid)
@@ -14392,7 +14405,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     now_time, cid)
             )
             # (#1127) each car falls back to its own daily target
-            fallback = det.car_setting("daily_ev_target", 10)
+            # (#1539: from the one reader of "At least")
+            # An entry without an id is known by its place (#1127).
+            own = next((c for i, c in enumerate(configured) if isinstance(c, dict)
+                        and cid in (None, c.get("id") or f"ev_charger_{i}")), None)
+            fallback = at_least_kwh(getattr(self, "config", None), own)
             det.apply_daily_decay(predicted, fallback, temp_factor)
 
     def _read_outdoor_temperature(self) -> float:

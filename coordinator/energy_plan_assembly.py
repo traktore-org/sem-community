@@ -70,13 +70,14 @@ class EnergyPlanAssemblyMixin(_TypedHost):
         #    Unevaluable gates fail VISIBLE (include the term) — the same
         #    direction the collector takes, for the same reason.
         from ..devices.base import DeviceControlMode as _DCM_SIG
+        from ..consts.ev_charge_modes import at_least_kwh
         from .ev_night_targets import night_need_term
         _cfgs = {str(c.get("id") or ""): c
                  for c in (self.config.get("ev_chargers") or [])}
 
         def _night_ok(cid: str) -> bool:
-            """This charger's mode gate — ``off``, and #634's floorless
-            ``solar_only``, never reach the plug/car questions."""
+            """This charger's mode gate — ``off``, and ``solar_only`` with
+            an "At least" of 0 (#634), never reach the plug/car questions."""
             try:
                 return bool(self._mode_allows_night_charging(_cfgs.get(cid) or {}))
             except Exception:  # noqa: BLE001
@@ -130,7 +131,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 _full = bool(self._plan_car_full(cid, power)) if _night_ok(cid) else False
                 sig.append((
                     "ev", cid,
-                    round(float(cfg.get("daily_ev_target") or 0.0), 1),
+                    round(at_least_kwh(self.config, cfg), 1),
                     _c.departure_signature(
                         cfg, self.config,
                         calendar_next=_c._calendar_next_for(self, cid)),  # (#1023/#1087)
@@ -451,9 +452,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     continue
             for _cfg in (self.config.get("ev_chargers") or []):
                 try:
-                    _tgt = float(_cfg.get("daily_ev_target")
-                                 or self.config.get("daily_ev_target", 0)
-                                 or 0)
+                    from ..consts.ev_charge_modes import at_least_kwh
+                    _tgt = at_least_kwh(self.config, _cfg)   # (#1539) 0 is 0
                     if _tgt <= 0.05:
                         continue
                     # (#1321) the charger's own mode decides: off asks
@@ -929,7 +929,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # still NEED" — not "will SEM give it any tonight". The night
                 # loop decides that separately, with
                 # ``_mode_allows_night_charging`` (``off``, and ``solar_only``
-                # without a per-charger "At least" floor, #634). Live: EV mode
+                # with an "At least" of 0, #634). Live: EV mode
                 # Off, SEM's own state reading "Night charging disabled", and
                 # the shadow still planned 10 kWh of grid for it. Sibling of
                 # finding #1 (the off-mode load) — the plan is only worth

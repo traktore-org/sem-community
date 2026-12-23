@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast, Any
 from datetime import datetime
 
 from . import coordinator as _c
+from ..consts.ev_charge_modes import at_least_kwh
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Optional
@@ -71,7 +72,9 @@ class AnalyticsCycleMixin(_TypedHost):
                 forecast_data.forecast_sources_available = list(
                     getattr(forecast, "sources_available", []) or [])
                 forecast_data.forecast_available = forecast.available
-                daily_ev_target = self.config.get("daily_ev_target", 10)
+                # (#1539) the first charger's, as before
+                daily_ev_target = at_least_kwh(
+                    self.config, next(iter(self.config.get("ev_chargers") or []), None))
                 forecast_data.charging_recommendation = self._forecast_reader.get_charging_recommendation(
                     daily_ev_target, energy.daily_ev,
                 )
