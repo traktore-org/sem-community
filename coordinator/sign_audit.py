@@ -28,7 +28,8 @@ to SEM-specific entity names:
 """
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, Optional, Any, cast
+from collections.abc import Iterable
 
 
 class HeldDirection:
@@ -63,11 +64,11 @@ class HeldDirection:
         # per counter: one strong way (None nothing seen yet, 0 mixed), and
         # [kWh +, kWh -, hours, a whole step?] since its last step, or None:
         # not known
-        self._since: list = [None, None]
-        self._kwh: list = [[0.0, 0.0, 0.0, False], [0.0, 0.0, 0.0, False]]
-        self._last: Optional[tuple] = None
+        self._since: list[Any] = [None, None]
+        self._kwh: list[Any] = [[0.0, 0.0, 0.0, False], [0.0, 0.0, 0.0, False]]
+        self._last: Optional[tuple[float, float]] = None
 
-    def step(self, deltas, power: float, now: float = 0.0) -> float:
+    def step(self, deltas: Optional[Iterable[float]], power: float, now: float = 0.0) -> float:
         """One cycle. The watts, signed, that the counters' move stands for;
         0.0 when it says nothing. ``deltas`` None: a counter was reset."""
         hours = watts = 0.0
@@ -80,7 +81,7 @@ class HeldDirection:
             if deltas is None:
                 return 0.0
         way = 0 if abs(power) < self.STRONG_W else (1 if power > 0 else -1)
-        said: list = []
+        said: list[float] = []
         for i, delta in enumerate(deltas):
             sums = self._kwh[i]
             if sums is not None:
@@ -96,7 +97,7 @@ class HeldDirection:
                 self._since[i] = 0
         return said[0] if len(said) == 1 else 0.0
 
-    def _fits(self, sums, delta: float) -> float:
+    def _fits(self, sums: Optional[list[Any]], delta: float) -> float:
         if sums is None or sums[2] <= 0:
             return 0.0
         one, other, hours, whole = sums
@@ -104,10 +105,10 @@ class HeldDirection:
         if (max(one, other) >= self.SHARE * (one + other)
                 and self.FIT[0] <= abs(net) / delta <= self.FIT[1]):
             watts = net * 1000.0 / hours
-            return watts if whole else max(-self.STRONG_W, min(self.STRONG_W, watts))
+            return cast(float, watts if whole else max(-self.STRONG_W, min(self.STRONG_W, watts)))
         off = [abs(kwh / delta - 1.0) for kwh in (one, other)]
         if whole and min(off) <= self.MATCH and max(off) >= self.OFF:
-            return (one if off[0] < off[1] else -other) * 1000.0 / hours
+            return cast(float, (one if off[0] < off[1] else -other) * 1000.0 / hours)
         return 0.0
 
 
@@ -149,12 +150,12 @@ class LastingVerdict:
         if way and self._run >= self.SLOTS:
             self.verdict = way
 
-    def save(self) -> list:
+    def save(self) -> list[Any]:
         """The evidence too, so a restart every hour still ends in an answer."""
         return [self.verdict, self._way, self._run, self._slot, *self._sum]
 
     @classmethod
-    def load(cls, saved) -> "LastingVerdict":
+    def load(cls, saved: Any) -> "LastingVerdict":
         """From ``save``; anything else is a fresh one."""
         new = cls()
         if (isinstance(saved, (list, tuple)) and len(saved) == 6

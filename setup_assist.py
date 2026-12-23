@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 from collections.abc import Callable
 
 from homeassistant.config_entries import ConfigEntryState
@@ -198,7 +198,7 @@ def _grid_sign(reader: Any) -> str:
     except Exception:  # noqa: BLE001 — a stand-in reader has no answer
         said = None
     if said in ("declared", "no_counters"):
-        return said
+        return cast(str, said)
     return {"pair": "known", "model": "known", "lock": "learned"}.get(
         decision.source, "not_learned_yet")
 
