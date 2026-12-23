@@ -177,8 +177,8 @@ jobs:
           echo "parts seen: $seen, passed: $passed, expected: $PARTS"
           [ "$seen" -eq "$PARTS" ] && [ "$passed" -eq "$PARTS" ]
 
-  # Informational only: not a required check, and it never fails the board
-  # for a missing file — the test parts are what decide.
+  # Not a required check. It never fails for a missing file (the test parts
+  # decide that), only when the figure falls below FLOOR (#1523).
   coverage:
     name: coverage HA ${{ matrix.ha }}
     needs: test
@@ -212,25 +212,37 @@ jobs:
 
       - name: Coverage summary
         working-directory: /tmp/ha-config
+        env:
+          # (#1523) Measured on 23.12.2026: 91.95 %. See docs/internal/COVERAGE.md.
+          FLOOR: 91
+          PARTS: 8
+          # The integration only: the test files are never seen as run (they
+          # load under another module name) and pulled the total to 26 %.
+          OMIT: "*/tests/*,*/scripts/*,*/tools/*"
         run: |
           if ! ls .coverage.part* >/dev/null 2>&1; then
             echo "no coverage data (every part failed early)"; exit 0
           fi
+          seen="$(ls .coverage.part* | wc -l)"
           python -m coverage combine .coverage.part*
-          python -m coverage report --format=markdown --skip-empty
-          python -m coverage xml -o $GITHUB_WORKSPACE/coverage.xml
+          python -m coverage report --format=markdown --skip-empty --omit="$OMIT"
+          python -m coverage xml --omit="$OMIT" -o $GITHUB_WORKSPACE/coverage.xml
           # (#1523) The one figure, where a person looks: the job summary.
-          # No minimum yet: the figure was never published, so a floor
-          # would be a guess. Read it here first, then set one.
-          total="$(python -m coverage report --format=total --skip-empty)"
+          total="$(python -m coverage report --format=total --precision=2 --skip-empty --omit="$OMIT")"
           {
             echo "## Test coverage: ${total} %"
             echo ""
             echo "Lines of the integration that the test suite runs, on Home Assistant ${{ matrix.ha }}."
-            echo "No minimum is set yet."
+            echo "The minimum is ${FLOOR} %. Parts measured: ${seen} of ${PARTS}."
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$seen" -lt "$PARTS" ]; then
+            echo "only $seen of $PARTS parts have data: the figure is not judged"; exit 0
+          fi
+          python -m coverage report --format=total --precision=2 --skip-empty \
+            --omit="$OMIT" --fail-under="$FLOOR"
 
       - name: Upload coverage report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: coverage-ha${{ matrix.ha }}

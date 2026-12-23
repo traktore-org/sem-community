@@ -55,7 +55,7 @@ rules:
     comment: SEM has no login or token.
   test-coverage:
     status: todo
-    comment: CI prints the coverage total in the job summary. No minimum yet, since the figure was never read.
+    comment: 91.95 % on 2026-12-23; the rule asks for above 95 %. CI fails below 91 %. Least covered modules in docs/internal/COVERAGE.md.
 
   # ── Gold ──────────────────────────────────────────────────────────────
   devices: done
