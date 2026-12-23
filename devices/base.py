@@ -3702,6 +3702,20 @@ class CurrentControlDevice(ControllableDevice):
                 best = (value, str(opt))
         return best[1] if best is not None else plain
 
+    def _refresh_due(self, now: float) -> bool:
+        """(#1530) Is the same value due again (the keep-alive, #392)?
+
+        A charger with a reconciler ASKS it: the reconciler decided this
+        cycle and sends the write as the keep-alive (``refresh_decided``).
+        Anything else — a current load with no reconciler, a start with the
+        value the box holds — is judged by the same rule on this device's
+        own clock."""
+        if getattr(self, "refresh_decided", False) is True:
+            return True
+        from ..coordinator.charger_reconciler import refresh_due
+        return refresh_due(self._last_write_at, now,
+                           self.watchdog_refresh_interval_s)
+
     async def _set_current(self, current: float) -> float:
         """Set charging current via entity or service."""
         current = round(current, 0)
@@ -3733,7 +3747,7 @@ class CurrentControlDevice(ControllableDevice):
         if (
             abs(current - self._current_setpoint) < 1.0
             and self.is_active
-            and (now - self._last_write_at) < self.watchdog_refresh_interval_s
+            and not self._refresh_due(now)
             # (#1015) the same amps on another phase count is a new command
             and not self._phase_shape_pending()
         ):

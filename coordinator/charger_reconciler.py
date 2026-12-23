@@ -13,7 +13,7 @@ Design: docs/superpowers/specs/2026-06-21-charger-reconciler-design.md
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
@@ -62,6 +62,25 @@ class Action:
     # (#823) the learned stop→re-enable interval, on REPORT_FAILSAFE_SUSPECTED
     # only — the Repair cannot point at "Tmo FS: 600" without the number.
     interval_s: float = 0.0
+    # (#1530) this WRITE_CURRENT is the keep-alive (row 7): the reconciler
+    # decided it is due, and the device does not ask its own clock again.
+    # Not part of equality: the action is the same write as before.
+    refresh: bool = field(default=False, compare=False)
+
+
+def refresh_due(last_write_at: float, now: float, interval_s: float) -> bool:
+    """(#392, #1530) THE keep-alive rule: the same current is written again
+    once ``interval_s`` has passed since the last write, so the charger's
+    own timeout does not end the command.
+
+    Decided here, once per cycle, for a charger the reconciler drives (row
+    7). ``CurrentControlDevice._set_current`` asks: a write sent as the
+    keep-alive goes out. It kept a second clock before (the time the write
+    reached it), and skipped the keep-alive whenever this cycle reached it
+    sooner than the last one had: twice the interval on the wire. A
+    current load with no reconciler uses this same rule on its own clock.
+    """
+    return (now - last_write_at) >= interval_s
 
 
 @dataclass(frozen=True)
@@ -1191,11 +1210,12 @@ class ChargerReconciler:
             self._last_write_at = now
             return self._stamp_close(
                 enable_actions + [Action(ActionKind.WRITE_CURRENT, amps)], now)
-        if (now - self._last_write_at) >= self._heartbeat_s:
+        if refresh_due(self._last_write_at, now, self._heartbeat_s):
             # Row 7 — refresh to feed the device failsafe watchdog.
             self._last_write_at = now
             return self._stamp_close(
-                enable_actions + [Action(ActionKind.WRITE_CURRENT, amps)], now)
+                enable_actions
+                + [Action(ActionKind.WRITE_CURRENT, amps, refresh=True)], now)
         # Row 8 — current converged; still re-assert the enable switch if
         # it drifted off (enable_actions is empty in the common case).
         return self._stamp_close(enable_actions or [Action(ActionKind.NONE)], now)
@@ -1518,11 +1538,19 @@ class ChargerReconciler:
                 _LOGGER.info("reconcile(%s): START %dA — %s",
                              self.charger_id, action.amps, decision.reason)
             elif action.kind is ActionKind.WRITE_CURRENT:
-                if only_current:
-                    # (#1420) the current only, on a box another app runs
-                    await adapter.command_current(action.amps, only_current=True)
-                else:
-                    await adapter.command_current(action.amps)
+                # (#1530) the keep-alive was decided above (row 7): say so
+                # to the device for this one write, so it does not ask its
+                # own clock again and skip it
+                _kdev = getattr(adapter, "_device", None) if action.refresh else None
+                _set_refresh(_kdev, True)
+                try:
+                    if only_current:
+                        # (#1420) the current only, on a box another app runs
+                        await adapter.command_current(action.amps, only_current=True)
+                    else:
+                        await adapter.command_current(action.amps)
+                finally:
+                    _set_refresh(_kdev, False)
                 _LOGGER.debug("reconcile(%s): WRITE %dA — %s",
                               self.charger_id, action.amps, decision.reason)
         # (#944) The stand-down's surfaces follow the CONDITION, not the
@@ -1686,6 +1714,16 @@ def commands_leave(adapter) -> bool:
     if getattr(dev, "phase_guard_override", False) is True:
         return True
     return getattr(dev, "external_yield", False) is not True
+
+
+def _set_refresh(device, decided: bool) -> None:
+    """(#1530) Stamp "this write is the keep-alive" on the device."""
+    if device is None:
+        return
+    try:
+        device.refresh_decided = bool(decided)
+    except AttributeError:  # a frozen test double
+        pass
 
 
 def observe(adapter, power) -> ObservedState:

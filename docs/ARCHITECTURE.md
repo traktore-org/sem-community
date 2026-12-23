@@ -217,6 +217,15 @@ one clock and fails when a total moves):
 Two phase switches are at least 120 s apart, automatic ones 1800 s, after
 300 s (up) or 600 s (down) of steady reason.
 
+**The keep-alive (#392, #1530).** A charger's own timeout ends a command
+that is not said again, so the same current is written again every
+`watchdog_refresh_interval_s`. One place decides when: the reconciler
+(`refresh_due`, its row 7). The device asks: a write sent as the keep-alive
+(`Action.refresh`) is never skipped by `_set_current`. Before, the device
+kept a second clock and skipped the write whenever this cycle reached it
+sooner than the last one had; twice the interval passed on the wire. A
+current load with no reconciler uses the same rule on its own clock.
+
 **Found while pinning, not changed:** after two or more idle cycles the
 median still reads "idle" and the filter hands a returning charge decision
 through as it is, so the 60 s start delay is skipped and the car starts at
