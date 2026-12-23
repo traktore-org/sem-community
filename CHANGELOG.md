@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✨ **SEM's screens now read their energy numbers from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
 - ⚠️ **28 more sensors that only repeated those numbers are gone** (#1527). Troubleshooting lists each one and what to use instead.
 
-- ✨ **SEM follows the direction you set in Home Assistant's Energy settings** (#1525). A Repair tells you when the kWh counters disagree.
+- ✨ **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before. A Repair tells you when the kWh counters disagree.
 
 - 🐛 **Picking another battery or grid sensor no longer keeps the old sensor's direction** (#1520). SEM learns the new one.
 - 🔧 **New installs start with 8 rarely used diagnostic sensors switched off** (#1523). Existing installs keep theirs. Switch one on under Settings → Entities.
