@@ -124,7 +124,6 @@ def _entry(hass, options):
 def _coordinator(hass, entry, slugs):
     """A coordinator double with the captured battery controls and the REAL
     ``_per_battery_config``."""
-    from custom_components.solar_energy_management.const import DOMAIN
     coordinator = MagicMock()
     coordinator.last_update_success = True
     coordinator.config_entry = entry
@@ -137,7 +136,6 @@ def _coordinator(hass, entry, slugs):
     coordinator._per_battery_config = (
         lambda i, c=1: SEMCoordinator._per_battery_config(coordinator, i, c))
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 

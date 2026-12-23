@@ -652,11 +652,12 @@ async def _unload(disabled: bool):
     coord.export_release_recipes = MagicMock(return_value=[])
     coord._ev_devices = {}
     hass = MagicMock()
-    hass.data = {DOMAIN: {"e1": coord}}
+    hass.data = {}
     hass.states = wire.states
     hass.services = wire.services
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    entry = MagicMock(entry_id="e1", disabled_by="user" if disabled else None)
+    entry = MagicMock(entry_id="e1", disabled_by="user" if disabled else None,
+                      runtime_data=coord)
     base = "custom_components.solar_energy_management"
     sem._PENDING_CHARGE_CAP_PUT_BACK.pop("e1", None)
     with patch(f"{base}.coordinator.battery_adapters.base."

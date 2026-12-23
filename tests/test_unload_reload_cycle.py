@@ -6,7 +6,7 @@ setup → unload → setup → ... cycle.
 
 What these tests pin
 --------------------
-* Unload clears ``hass.data[DOMAIN][entry_id]``.
+* Unload leaves no coordinator on the entry (``entry.runtime_data``).
 * Unload removes all 8 SEM services.
 * Unload calls ``SurplusController.clear_devices`` (new in this batch
   — see ``coordinator/surplus_controller.py``).
@@ -54,23 +54,22 @@ _SERVICES = (
 async def test_unload_clears_hass_data(
     hass, sem_config_entry, enable_custom_integrations,
 ) -> None:
-    """``async_unload_entry`` pops the entry's coordinator out of
-    ``hass.data[DOMAIN]``. A regression that left it behind would mean
-    a re-setup would land a SECOND coordinator alongside the first,
-    each consuming sensors independently."""
+    """After the unload the entry holds no coordinator: Home Assistant
+    drops ``entry.runtime_data`` once ``async_unload_entry`` says yes
+    (#1523 — the second copy in ``hass.data[DOMAIN]`` is gone). One left
+    behind would be read as a running SEM by the options dialog."""
     sem_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert sem_config_entry.entry_id in hass.data[DOMAIN]
+    assert sem_config_entry.runtime_data is not None
 
     assert await hass.config_entries.async_unload(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert sem_config_entry.entry_id not in hass.data.get(DOMAIN, {}), (
-        "entry_id still in hass.data[DOMAIN] after unload — coordinator "
-        "leaked"
-    )
+    assert not hasattr(sem_config_entry, "runtime_data"), (
+        "the entry still holds a coordinator after unload")
+    assert sem_config_entry.entry_id not in hass.data.get(DOMAIN, {})
 
 
 @pytest.mark.asyncio
@@ -118,7 +117,7 @@ async def test_unload_clears_surplus_controller_devices(
     assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     sc = getattr(coordinator, "_surplus_controller", None)
     assert sc is not None, "coordinator has no _surplus_controller"
 
@@ -197,5 +196,5 @@ async def test_reload_cycle_is_idempotent(
     # The coordinator must be a fresh instance — not the cached one
     # from the first setup. (Otherwise we'd be leaking the prior cycle's
     # observers / update interval.)
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     assert coordinator is not None

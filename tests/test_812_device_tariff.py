@@ -626,7 +626,6 @@ class TestTheSettingsAreEverywhere:
 async def test_a_real_setup_gives_the_pump_its_tariff_and_sensor(
         sem_real_hass, sem_config_entry):
     """Config row → controller → stamp → gate, log and books → the sensor."""
-    from custom_components.solar_energy_management.const import DOMAIN
     from .test_services_real import _seed_sem_input_sensors
 
     _seed_sem_input_sensors(sem_real_hass)
@@ -646,7 +645,7 @@ async def test_a_real_setup_gives_the_pump_its_tariff_and_sensor(
     assert await sem_real_hass.config_entries.async_setup(sem_config_entry.entry_id)
     await sem_real_hass.async_block_till_done()
 
-    coord = sem_real_hass.data[DOMAIN][sem_config_entry.entry_id]
+    coord = sem_config_entry.runtime_data
     coord = getattr(coord, "coordinator", coord)
     sc = coord._surplus_controller
     hp, hp2 = sc.get_device("heat_pump"), sc.get_device("heat_pump_2")

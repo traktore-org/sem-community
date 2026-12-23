@@ -4,13 +4,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from homeassistant.components.sensor import SensorEntityDescription
+from homeassistant.config_entries import ConfigEntryState
 
 from custom_components.solar_energy_management.coordinator.sensor_reader import (
     SensorReader,
 )
 from custom_components.solar_energy_management.sensor import SEMSolarSensor
 from custom_components.solar_energy_management.config_flow import OptionsFlowHandler
-from custom_components.solar_energy_management.const import DOMAIN
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +83,8 @@ def _flow_with_strings(mock_hass, config_entry, pv_strings, saved=None):
     flow._data = {}
     reader = SimpleNamespace(_pv_strings=dict(pv_strings))
     coord = SimpleNamespace(_sensor_reader=reader)
-    mock_hass.data = {DOMAIN: {config_entry.entry_id: coord}}
+    config_entry.runtime_data = coord            # (#1523) a running SEM
+    config_entry.state = ConfigEntryState.LOADED
     config_entry.data = {}
     config_entry.options = {"pv_string_names": saved or {}}
     return flow

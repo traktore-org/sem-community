@@ -274,7 +274,7 @@ async def test_the_service_schema_does_not_manufacture_a_rating(
     assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     registry = coordinator._device_registry
     assert registry is not None, "device registry not wired by setup"
 

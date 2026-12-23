@@ -7,8 +7,8 @@ real ``HomeAssistant`` instance and asserting the side effects.
 
 What these tests pin
 --------------------
-* ``hass.data[DOMAIN][entry_id]`` is populated with the coordinator
-  after setup completes.
+* ``entry.runtime_data`` holds the coordinator after setup completes,
+  and no second copy sits in ``hass.data`` (#1523).
 * Setup forwards to every platform listed in ``PLATFORMS``.
 * The 8 SEM services (``generate_dashboard``, etc.) are registered
   on the ``solar_energy_management`` domain.
@@ -55,21 +55,19 @@ async def test_setup_entry_populates_hass_data(
     hass, sem_config_entry, enable_custom_integrations,
 ) -> None:
     """After ``async_setup`` returns True, the coordinator must be in
-    ``hass.data[DOMAIN][entry_id]``. Anything that reads SEM state
-    (services, websocket handlers, sensors) keys off this dict —
-    pre-fix bugs that returned True from setup without populating it
-    would silently load a half-setup integration."""
+    ``entry.runtime_data``. Anything that reads SEM state (actions,
+    websocket handlers, sensors) takes it from there — a setup that
+    returned True without it would load a half-setup integration.
+    (#1523) It is the only copy: none is kept by entry id in
+    ``hass.data[DOMAIN]``."""
     sem_config_entry.add_to_hass(hass)
 
     assert await hass.config_entries.async_setup(sem_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert DOMAIN in hass.data, "DOMAIN bucket missing on hass.data"
-    assert sem_config_entry.entry_id in hass.data[DOMAIN], (
-        "coordinator missing on hass.data[DOMAIN][entry_id]"
-    )
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     assert coordinator is not None
+    assert sem_config_entry.entry_id not in hass.data.get(DOMAIN, {})
 
 
 @pytest.mark.asyncio

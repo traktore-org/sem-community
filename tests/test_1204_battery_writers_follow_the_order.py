@@ -302,10 +302,12 @@ def _coordinator(slugs, sources=()):
 
 
 def _flow(mock_hass, config_entry, options, coordinator):
+    from homeassistant.config_entries import ConfigEntryState
     from custom_components.solar_energy_management.config_flow import OptionsFlowHandler
-    from custom_components.solar_energy_management.const import DOMAIN
     config_entry.options = options
-    mock_hass.data = {DOMAIN: {config_entry.entry_id: coordinator}}
+    mock_hass.data = {}
+    config_entry.runtime_data = coordinator      # (#1523) a running SEM
+    config_entry.state = ConfigEntryState.LOADED
     flow = OptionsFlowHandler(config_entry)
     flow.hass = mock_hass
     return flow
