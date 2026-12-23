@@ -274,7 +274,6 @@ class TestCheapHoursActivationIsGuarded:
         d.reset_surplus_timer = MagicMock(); d.status = MagicMock()
         d.control_mode = DeviceControlMode.SURPLUS
         d._sem_owned = False; d._sem_commanded = False
-        d.is_deadline_approaching = False
         d._offpeak_forced = False; d._offpeak_forced_date = None
         d._batt_overnight_forced = False; d._batt_overnight_forced_date = None
         d.needs_offpeak_activation = True

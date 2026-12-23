@@ -322,7 +322,7 @@ class TestStorageRoundTrip658:
         real save→load path with real values."""
         calc = _calc(_hass({}))
         calc._accumulated_savings = 123.45
-        calc._accumulated_grid_import_kwh = 678.9
+        calc._accumulated_export_kwh = 678.9
         calc._yearly_cost_seeded = True
         calc._rate_history.append({"date": "2026-07-25", "import_rate": 0.31})
         calc._ev_counter_baselines = {"2026-07-25": {"base": 9062.16}}
@@ -331,7 +331,7 @@ class TestStorageRoundTrip658:
         restored.restore_state(self._round_trip(calc.get_state()))
 
         assert restored._accumulated_savings == 123.45
-        assert restored._accumulated_grid_import_kwh == 678.9
+        assert restored._accumulated_export_kwh == 678.9
         assert restored._yearly_cost_seeded is True
         assert list(restored._rate_history) == [
             {"date": "2026-07-25", "import_rate": 0.31}

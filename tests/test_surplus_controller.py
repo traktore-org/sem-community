@@ -61,7 +61,6 @@ def _make_device(
     device._batt_overnight_forced = False
     device._batt_overnight_forced_date = None
 
-    # Ensure it is not a ScheduleDevice (prevent isinstance check from matching)
     device.__class__ = MagicMock
 
     # Deactivate: flip is_active to False unless anti-flicker blocks it
@@ -464,61 +463,6 @@ class TestDeltaTracking:
         await sc.update(700.0)
 
         d2.activate.assert_not_called()
-
-
-class TestScheduleDeviceBudgetLeak:
-    """Test that force-started ScheduleDevice subtracts from surplus (Step 4)."""
-
-    @pytest.mark.asyncio
-    async def test_force_start_subtracts_consumption(self, mock_hass):
-        """Force-started device should subtract from surplus and update allocation."""
-        from custom_components.solar_energy_management.devices.base import ScheduleDevice
-
-        sc = SurplusController(mock_hass)
-
-        # Create a mock ScheduleDevice
-        sched = MagicMock(spec=ScheduleDevice)
-        sched.device_id = "washer"
-        sched.name = "Washer"
-        sched.priority = 5
-        sched.min_power_threshold = 2000
-        sched.is_enabled = True
-        sched.managed_externally = False
-        sched.is_active = False
-        sched.is_deadline_approaching = True
-        sched.rated_power = 2000
-        sched.device_type = MagicMock(value="schedule")
-        sched.activate = AsyncMock(return_value=2000.0)
-        sched.deactivate = AsyncMock()
-        sched.adjust_power = AsyncMock(return_value=0.0)
-        sched.get_current_consumption = MagicMock(return_value=0.0)
-        sched.status = MagicMock()
-        sched.status.allocated_power_w = 0.0
-        sched.status.state = MagicMock(value="idle")
-        sched.control_mode = DeviceControlMode.SURPLUS
-        sched._offpeak_forced = False
-        sched.needs_offpeak_activation = False
-        sched.remaining_daily_runtime_sec = 0
-        # (#1335) real booleans: a spec'd MagicMock reads every flag as True
-        sched.daily_max_runtime_reached = False
-        sched.stop_condition_met = False
-        sched.daily_targets_met = False
-        sched.has_runtime_deficit = False
-
-        sc.register_device(sched)
-
-        # 500W surplus, not enough to activate normally (min 2000W)
-        # but deadline forces it
-        result = await sc.update(500.0)
-
-        sched.activate.assert_called_once_with(2000)
-        # Force-start should be reflected in allocated total
-        assert result.allocated_w == 2000.0
-        assert result.active_devices == 1
-        # Allocation entry should be updated
-        alloc = result.allocations[0]
-        assert alloc.state == "active"
-        assert alloc.allocated_watts == 2000.0
 
 
 class TestOffpeakActivation:

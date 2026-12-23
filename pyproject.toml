@@ -6,3 +6,42 @@ asyncio_mode = "auto"
 addopts = "-p no:respx"
 # Prevent pytest from collecting __init__.py in repo root
 collect_ignore = ["__init__.py", "setup.py"]
+
+# (#1523) Strict types: the settings Home Assistant uses for its own strict
+# integrations (its script/hassfest/mypy_config.py). The repo root IS the
+# package and holds a select.py, so never run mypy from here:
+#   python scripts/check_strict_types.py
+# copies the package into the layout Home Assistant loads it from and runs
+# mypy there; the Lint workflow runs the same command.
+[tool.mypy]
+python_version = "3.14"
+platform = "linux"
+explicit_package_bases = true
+namespace_packages = true
+local_partial_types = true
+strict_equality = true
+strict_bytes = true
+no_implicit_optional = true
+warn_incomplete_stub = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+check_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+disallow_untyped_defs = true
+disallow_any_generics = true
+warn_return_any = true
+warn_unreachable = true
+enable_error_code = ["deprecated", "ignore-without-code", "redundant-self", "truthy-iterable"]
+disable_error_code = ["import-not-found", "import-untyped"]
+
+# Home Assistant 2026.12 answers `import voluptuous` with another library;
+# the types in the voluptuous package itself do not match it.
+[[tool.mypy.overrides]]
+module = "voluptuous.*"
+follow_imports = "skip"
+
+# (#1523) Every module is strict, so no override here excuses one. Do not add
+# `ignore_errors`: tests/strict_types_baseline.json is empty and only shrinks.

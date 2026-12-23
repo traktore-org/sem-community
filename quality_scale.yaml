@@ -10,24 +10,18 @@
 
 rules:
   # ── Bronze ────────────────────────────────────────────────────────────
-  action-setup:
-    status: todo
-    comment: The 29 actions are registered in async_setup_entry, not once in async_setup.
+  action-setup: done
   appropriate-polling: done
   brands: done
-  common-modules:
-    status: todo
-    comment: No entity.py; each entity class extends CoordinatorEntity on its own.
+  common-modules: done
   config-flow-test-coverage:
-    status: todo
-    comment: No test starts the setup flow through Home Assistant's flow manager.
+    status: done
+    comment: Every page runs through the flow manager, with each error it can raise. Two tests are expected failures - a number entity saved as a charger's service target blocks the save (only the set_option action can store one).
   config-flow: done
   dependency-transparency:
     status: exempt
     comment: No third-party requirements.
-  docs-actions:
-    status: todo
-    comment: 22 of the 29 actions are missing from the user docs.
+  docs-actions: done
   docs-conditions:
     status: exempt
     comment: SEM has no conditions.
@@ -40,45 +34,31 @@ rules:
   entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
-  runtime-data:
-    status: todo
-    comment: The coordinator is also kept in hass.data and read there in seven places.
+  runtime-data: done
   test-before-configure: done
   test-before-setup: done
   unique-config-entry: done
 
   # ── Silver ────────────────────────────────────────────────────────────
-  action-exceptions:
-    status: todo
-    comment: Some actions log and return when they fail; they should raise.
-  config-entry-unloading:
-    status: todo
-    comment: Unload removes 13 of the 29 actions.
-  docs-configuration-parameters:
-    status: todo
-    comment: About a third of the option fields are described in the user docs.
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
   docs-installation-parameters: done
   entity-unavailable:
     status: todo
-    comment: A lost source reads as 0, not unavailable. A design choice to revisit.
+    comment: Open on purpose. SEM's own entities go unavailable when SEM's update fails (a test pins it). But a lost source reads as 0, so the house number never reads "unknown" - a project rule.
   integration-owner: done
-  log-when-unavailable:
-    status: todo
-    comment: A failed update logs an error every cycle.
-  parallel-updates:
-    status: todo
-    comment: button.py has no PARALLEL_UPDATES.
+  log-when-unavailable: done
+  parallel-updates: done
   reauthentication-flow:
     status: exempt
     comment: SEM has no login or token.
   test-coverage:
     status: todo
-    comment: Coverage is measured in CI; there is no minimum and no published figure.
+    comment: 91.95 % on 2026-12-23; the rule asks for above 95 %. CI fails below 91 %. Least covered modules in docs/internal/COVERAGE.md.
 
   # ── Gold ──────────────────────────────────────────────────────────────
-  devices:
-    status: todo
-    comment: The one device names "Home Assistant" as its maker and is not marked as a service.
+  devices: done
   diagnostics: done
   discovery:
     status: exempt
@@ -87,9 +67,7 @@ rules:
     status: exempt
     comment: SEM has no device address to update.
   docs-data-update: done
-  docs-examples:
-    status: todo
-    comment: No automation example in the user docs.
+  docs-examples: done
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
@@ -100,20 +78,14 @@ rules:
     comment: One fixed device; adding a charger or battery reloads the entry.
   entity-category: done
   entity-device-class:
-    status: todo
-    comment: Ten sensors with an energy or time unit have no device class.
+    status: done
+    comment: Three kWh sensors keep none (two forecasts, the night's shortfall); "energy" allows no measurement.
   entity-disabled-by-default:
-    status: todo
-    comment: Most diagnostic sensors are on by default.
-  entity-translations:
-    status: todo
-    comment: Two classes set a fixed English name (number.py, select.py).
-  exception-translations:
-    status: todo
-    comment: Five errors are raised without a translation key.
-  icon-translations:
-    status: todo
-    comment: 57 icons are still set in code; none for actions.
+    status: done
+    comment: A diagnostic sensor starts on only when a SEM card, doc or code reads it, or SEM labels it primary.
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:
@@ -127,6 +99,4 @@ rules:
   inject-websession:
     status: exempt
     comment: SEM makes no HTTP requests.
-  strict-typing:
-    status: todo
-    comment: No type checker in CI; several hundred functions lack a return type.
+  strict-typing: done

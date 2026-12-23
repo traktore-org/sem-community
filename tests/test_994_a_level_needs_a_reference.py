@@ -254,7 +254,7 @@ class TestNothingWaitsForAnHourThatCannotCome:
             upcoming=[], export_rate=0.075, export_rate_known=True,
             export_guard_enabled=False, house_sink_enabled=True,
             morning_window_enabled=False, departure=None, morning_hours=2.0,
-            forecast_refills_pack=False, pacing_horizon_end=None,
+            forecast_refills_pack=False,
         )
         assert v["house"].state == "open"
         assert "cheap" not in v["house"].reason
@@ -269,7 +269,7 @@ class TestNothingWaitsForAnHourThatCannotCome:
             upcoming=[], export_rate=0.075, export_rate_known=True,
             export_guard_enabled=False, house_sink_enabled=True,
             morning_window_enabled=False, departure=None, morning_hours=2.0,
-            forecast_refills_pack=False, pacing_horizon_end=None,
+            forecast_refills_pack=False,
         )
         assert v["house"].state == "held"
 
@@ -645,7 +645,7 @@ class TestOneSituationTellsOneStory:
             export_rate=0.07, export_rate_known=True,
             export_guard_enabled=False, house_sink_enabled=True,
             morning_window_enabled=False, departure=None, morning_hours=0.0,
-            forecast_refills_pack=False, pacing_horizon_end=None,
+            forecast_refills_pack=False,
         )["house"]
 
     def test_a_flat_tariff_says_flat(self):

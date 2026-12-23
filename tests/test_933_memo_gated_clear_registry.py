@@ -79,11 +79,6 @@ DECLARED: dict[str, str] = {
     "coordinator/charger_reconciler.py::ChargerReconciler._retire_stand_down":
         "the memo starts at None, not False, so a fresh reconciler clears "
         "once on its first retire (#944); the Repair is non-persistent anyway",
-    "coordinator/coordinator.py::SEMCoordinator._async_update_data":
-        "not a Repair memo: _effective_states_per_charger is this cycle's "
-        "per-charger state, and _maybe_warn_soc_cap clears on the current "
-        "facts every cycle (a real SOC, no percent target, no car) and "
-        "raises while the charger's own decision charges (#1404)",
     "coordinator/coordinator.py::SEMCoordinator._check_phase_switch_values":
         "the first verdict of each coordinator lifetime that the values fit "
         "clears once (_phase_values_repair_reconciled), so a Repair raised "
@@ -127,6 +122,11 @@ DECLARED: dict[str, str] = {
     "coordinator/sensor_reader.py::SensorReader._audit_sensor_freshness":
         "cleared once this reader has SEEN the entity report past the stamp "
         "it first saw (_stale_reconciled, #933); a restored stamp is no proof",
+    "coordinator/sensor_reader.py::SensorReader._sync_sign_repairs":
+        "the first look of each reader lifetime clears every sign Repair it "
+        "does not raise itself (_sign_repairs_reconciled, "
+        "clear_other_sign_directions, #1525); the counters' answer is saved, "
+        "so one still true is raised again in that same look",
     "coordinator/sensor_reader.py::SensorReader._read_from_energy_dashboard":
         "any read by an explicit path — SEM's own pair (the Repair's remedy, "
         "which reloads), a declared pair, a combined sensor — clears the "

@@ -3,7 +3,7 @@
 #778's need envelope wants five trainable nights before it offers a figure.
 Live recording produces one per day, so a fresh install waits a working week
 to learn something its own database can usually already prove — the same waste
-of the user's time that ``ledger_backfill`` removed for the forecast half.
+of the user's time.
 
 **A backfilled night is not merely faster, it is sounder.** Live recording
 integrates battery POWER over time, so a dropped sample destroys that energy
@@ -29,7 +29,10 @@ the service seam, so every rule here is testable without a database.
 from __future__ import annotations
 
 import datetime
-from typing import Dict, Iterable, List, Mapping, Optional, Set
+from typing import Dict, Iterable, List, Mapping, Optional, Set, Any, TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 #: A night must be bounded by a reading at each end. Statistics are hourly, so
 #: allow the endpoint to be found within this many hours of the boundary — a
@@ -47,7 +50,14 @@ MAX_NIGHT_CYCLES: float = 2.0
 RESERVE_EPS: float = 1.0
 
 
-def _window(day: datetime.date, start_h: int, end_h: int):
+#: (#1528) The night a rebuilt record covers: 21:00 to 06:00. These were
+#: read from the config under two keys that nothing ever wrote; they are
+#: the constants they always were.
+NIGHT_START_HOUR = 21
+NIGHT_END_HOUR = 6
+
+
+def _window(day: datetime.date, start_h: int, end_h: int) -> tuple[datetime.datetime, datetime.datetime]:
     """The night that STARTS on ``day``.
 
     The live recorder keys a night by the date it opened
@@ -62,7 +72,7 @@ def _window(day: datetime.date, start_h: int, end_h: int):
 
 
 def _nearest(series: Mapping[datetime.datetime, float],
-             target: datetime.datetime, tolerance_h: int):
+             target: datetime.datetime, tolerance_h: int) -> tuple[float, datetime.datetime] | None:
     """The reading closest to ``target`` within tolerance, or ``None``."""
     best = None
     for hours in range(tolerance_h + 1):
@@ -86,7 +96,7 @@ def _decreased_within(series: Mapping[datetime.datetime, float],
 
 
 def _window_delta(series: Optional[Mapping[datetime.datetime, float]],
-                  start: datetime.datetime, end: datetime.datetime):
+                  start: datetime.datetime, end: datetime.datetime) -> Any | None:
     """(#877) A cumulative counter's rise across the night, or ``None``.
 
     ``None`` means "cannot say", never "zero" — the two are different answers
@@ -108,7 +118,7 @@ def _window_delta(series: Optional[Mapping[datetime.datetime, float]],
     return delta if delta >= 0 else None
 
 
-def _house_need_kwh(counters, drain: float, start, end, *, has_ev: bool):
+def _house_need_kwh(counters: Mapping[str, Mapping[datetime.datetime, float] | None] | None, drain: float, start: datetime.datetime, end: datetime.datetime, *, has_ev: bool) -> float | None:
     """(#877) The house's overnight need, from the night's energy balance.
 
     There is no solar at night, so over the window
@@ -141,7 +151,7 @@ def _house_need_kwh(counters, drain: float, start, end, *, has_ev: bool):
             return None
     else:
         ev = 0.0
-    return grid + drain - ev - charge
+    return cast("float | None", grid + drain - ev - charge)
 
 
 def nights_from_statistics(
@@ -153,9 +163,9 @@ def nights_from_statistics(
     reserve_soc: Optional[float] = None,
     capacity_kwh: Optional[float] = None,
     known_dates: Optional[Set[str]] = None,
-    counters: Optional[Mapping[str, Mapping]] = None,
+    counters: Optional[Mapping[str, Optional[Mapping[datetime.datetime, float]]]] = None,
     has_ev: bool = True,
-) -> List[Dict]:
+) -> List[Dict[str, Any]]:
     """Reconstruct sealed-night records from a cumulative discharge counter.
 
     ``known_dates`` are nights SEM already recorded live; they are skipped
@@ -168,7 +178,7 @@ def nights_from_statistics(
 
     known = known_dates or set()
     days = sorted({t.date() for t in discharge})
-    out: List[Dict] = []
+    out: List[Dict[str, Any]] = []
 
     for day in days:
         key = str(day)
@@ -223,9 +233,9 @@ def nights_from_statistics(
     return out
 
 
-def merge_nights(existing: Optional[Iterable[Dict]],
-                 recovered: Iterable[Dict],
-                 *, max_nights: int) -> List[Dict]:
+def merge_nights(existing: Optional[Iterable[Dict[str, Any]]],
+                 recovered: Iterable[Dict[str, Any]],
+                 *, max_nights: int) -> List[Dict[str, Any]]:
     """Live records first, recovered ones filling the gaps, newest kept.
 
     Sorted by date so the window ``max_nights`` prunes to is the most recent
@@ -238,7 +248,7 @@ def merge_nights(existing: Optional[Iterable[Dict]],
     return merged[-int(max_nights):] if max_nights else merged
 
 
-async def run_backfill(hass, tracker, config, *, days: int = 365) -> dict:
+async def run_backfill(hass: HomeAssistant, tracker: Any, config: dict[str, Any], *, days: int = 365) -> dict[str, Any]:
     """Fill ``tracker``'s sealed nights from this install's own history.
 
     The seam: everything that needs a database or a config lives here, so the
@@ -319,8 +329,8 @@ async def run_backfill(hass, tracker, config, *, days: int = 365) -> dict:
     recovered = nights_from_statistics(
         discharge,
         series.get(soc_id) if soc_id else None,
-        night_start_hour=int(config.get("night_start_hour", 21) or 21),
-        night_end_hour=int(config.get("night_end_hour", 6) or 6),
+        night_start_hour=NIGHT_START_HOUR,
+        night_end_hour=NIGHT_END_HOUR,
         reserve_soc=config.get("battery_reserve_soc"),
         capacity_kwh=config.get("battery_capacity_kwh"),
         known_dates={r.get("date") for r in existing if r.get("date")},

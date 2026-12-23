@@ -508,7 +508,7 @@ class BatteryView:
     then holds the pack at house + this. ``None`` = no such car."""
     battery_spendable_kwh: float = 0.0
     forecast_spending_enabled: bool = False
-    dynamic_floor_pct: float = None
+    dynamic_floor_pct: "Optional[float]" = None
     ev_help_allowed: bool = True
     #: (#1469) A connected car is driven by the "no cheaper hour" step: the
     #: pack stays at the house plus what helped cars were offered
@@ -557,7 +557,7 @@ class BatteryView:
     #: all, so a pack's discharge counts only up to their sum: two packs on
     #: one inverter level out after a load ends, one giving what the other
     #: takes. Empty — a view built without it — means this pack only.
-    packs_w: tuple = ()
+    packs_w: tuple[Any, ...] = ()
     sink_verdicts: "Any" = None
     #: (#892) the morning window is genuinely OPEN this cycle: the switch is on
     #: AND the verdict is open. decide_battery reads THIS, never the raw verdict —
@@ -600,7 +600,7 @@ class BatteryView:
     sem_stop_misses: int = 0
     #: (#1179) this cycle's ``(grid import W, sun W)`` when both are a
     #: measurement (:func:`decide_battery.sale_stall_site`), else ``None``.
-    grid_and_sun: Optional[tuple] = None
+    grid_and_sun: Optional[tuple[Any, ...]] = None
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -736,9 +736,9 @@ class ChargerDecision:
     #940 gave a switch-controlled charger's contactor a minimum ON — once
     SEM closes the relay it stays closed for a few minutes, so a decision
     that flaps cannot toggle it every 20 s. A guarantee the house makes to
-    itself must be senior to that comfort: the peak EMERGENCY shed and the
-    VPP export pause set this, and the reconciler opens the contactor on
-    the cycle they ask. Everything else — a mode change, a cloud, a target
+    itself must be senior to that comfort: the peak EMERGENCY shed sets
+    this, and the reconciler opens the contactor on the cycle it asks.
+    Everything else — a mode change, a cloud, a target
     reached — waits out the floor.
 
     Deliberately NOT derived from ``bridgeable``: that field answers "is
@@ -889,7 +889,7 @@ class FleetContext:
 
     inputs_degraded: bool = False
     #: (#992) the names behind that flag — see PowerReadings.dark_inputs.
-    dark_inputs: tuple = ()
+    dark_inputs: tuple[Any, ...] = ()
     """#818 — one or more of the shared inputs above was UNAVAILABLE this
     cycle, so its number is ``_read_sensor``'s 0.0 fallback rather than a
     measurement. On PROD the Huawei modbus blips 8-15 % of the time, which
@@ -903,10 +903,9 @@ class FleetContext:
     already handled card-side (``_readWithHold``, 60 s, #237/#444)."""
 
     curtailment_grant_w: float = 0.0
-    """#743 — bootstrap watts the curtailment probe grants when an
-    export-limited inverter hides real solar behind clamped
-    production. Added to the surplus exactly like measured solar;
-    0.0 whenever the probe is off/idle."""
+    """(#1080) Watts the closed-meter grant adds for the car while the
+    grid sink is closed. Added to the surplus exactly like measured
+    solar; 0.0 whenever nothing is granted."""
 
     sink_verdicts: Dict[str, Any] = field(default_factory=dict)
     """(arc #921) the cycle's sink verdicts — ``{sink: SinkVerdict}``. Empty
@@ -1204,11 +1203,9 @@ class FleetCycleState:
     # here so every charger's view sees the same slot + command state.
     battery_priority: "Optional[int]" = None
     battery_commanded: bool = False
-    # #743 — the curtailment probe's surplus grant (W). An export-limited
-    # inverter clamps production to consumption, hiding real solar from
-    # the measured surplus; the probe grants bootstrap watts that decide()
+    # (#1080) the closed-meter grant for the car (W), which decide()
     # treats exactly like measured solar (see coordinator/curtailment.py).
-    # 0.0 = probe off/idle — the entire feature disappears from the math.
+    # 0.0 = nothing granted — the grant disappears from the math.
     curtailment_grant_w: float = 0.0
     #: (arc #921) the cycle's sink verdicts, computed once in
     #: ``_build_fleet_cycle_state`` and read by every consumer from here.
@@ -1241,7 +1238,7 @@ class ChargerView:
     """Resolved per-charger charge mode (one of EV_CHARGE_MODES).
     Pre-resolved so decide() doesn't re-call ``effective_charge_mode_for``."""
 
-    config: Mapping[str, object]
+    config: Mapping[str, Any]
     """The per-charger config dict (``ev_chargers[i]`` entry)."""
 
     fleet: FleetContext
@@ -1381,8 +1378,8 @@ class FleetView:
         )
 
 
-def rewrite(decision, *, reason_code: str,
-            reason_params: Optional[Mapping[str, Any]] = None, **changes):
+def rewrite(decision: Any, *, reason_code: str,
+            reason_params: Optional[Mapping[str, Any]] = None, **changes: Any) -> Any:
     """(#1174) The one way to change what a decision does — its intent, its
     current or power, its mode — after it was made. The caller names WHY in
     the same breath (``reason_code``), so a rewritten decision never keeps
@@ -1410,7 +1407,7 @@ def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
 ASSIST_MIN_SURPLUS_DEFAULT_W = 1200.0
 
 
-def assist_min_surplus_w(config, *, role: str) -> float:
+def assist_min_surplus_w(config: dict[str, Any] | Mapping[str, Any], *, role: str) -> float:
     """(arch audit) THE read of ``battery_assist_min_surplus``. Four places
     read it by hand; a saved null crashed ``float()``.
 

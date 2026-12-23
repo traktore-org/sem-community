@@ -13,9 +13,9 @@ Design: docs/superpowers/specs/2026-06-21-charger-reconciler-design.md
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple, Any
 
 from ..utils.log_gate import log_on_change
 from .charger_types import ChargerDecision, ChargerIntent, ChargerPower
@@ -62,6 +62,25 @@ class Action:
     # (#823) the learned stop→re-enable interval, on REPORT_FAILSAFE_SUSPECTED
     # only — the Repair cannot point at "Tmo FS: 600" without the number.
     interval_s: float = 0.0
+    # (#1530) this WRITE_CURRENT is the keep-alive (row 7): the reconciler
+    # decided it is due, and the device does not ask its own clock again.
+    # Not part of equality: the action is the same write as before.
+    refresh: bool = field(default=False, compare=False)
+
+
+def refresh_due(last_write_at: float, now: float, interval_s: float) -> bool:
+    """(#392, #1530) THE keep-alive rule: the same current is written again
+    once ``interval_s`` has passed since the last write, so the charger's
+    own timeout does not end the command.
+
+    Decided here, once per cycle, for a charger the reconciler drives (row
+    7). ``CurrentControlDevice._set_current`` asks: a write sent as the
+    keep-alive goes out. It kept a second clock before (the time the write
+    reached it), and skipped the keep-alive whenever this cycle reached it
+    sooner than the last one had: twice the interval on the wire. A
+    current load with no reconciler uses this same rule on its own clock.
+    """
+    return (now - last_write_at) >= interval_s
 
 
 @dataclass(frozen=True)
@@ -148,7 +167,7 @@ def desired_from_decision(decision: ChargerDecision) -> Tuple[DesiredState, int]
     if intent is ChargerIntent.CHARGE_AT_AMPS:
         return DesiredState.CHARGE, int(decision.commanded_amps)
     # Defensive: unknown intent → safest is IDLE (no draw, no spam).
-    _LOGGER.error("desired_from_decision: unknown intent %r → IDLE", intent)
+    _LOGGER.error("desired_from_decision: unknown intent %r → IDLE", intent)  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
     return DesiredState.IDLE, 0
 
 
@@ -218,7 +237,7 @@ STOP_REASSERT_DWELL_S: float = 60.0
 # structural rather than a list somebody has to remember to extend: every
 # producer of ``ChargerIntent.DISABLE`` in the tree is a demand, not a
 # preference — the #804 phase switch (never switch under load), the active
-# phase guard's conductor protection, the VPP export pause. Mode Off is
+# phase guard's conductor protection, a skipped plan block. Mode Off is
 # ``RELEASE`` and bypasses on its own row. The one demand that arrives as
 # an IDLE is the peak EMERGENCY shed, and it carries
 # ``ChargerDecision.safety_stop``.
@@ -290,6 +309,7 @@ class ChargerReconciler:
         self.charger_id = charger_id
         self._heartbeat_s = float(heartbeat_s)
         # (#1084) set by ``actuate()``; None = record nothing
+        self.decision_log: Any
         self.decision_log = None
         self._idle_disable_threshold = int(idle_disable_threshold)
         self._last_write_at: float = 0.0
@@ -407,7 +427,7 @@ class ChargerReconciler:
         # a CONSTANT interval after our DISABLE — a retrying car or a human
         # does not. Two matching gaps name it; the report never changes the
         # stop cadence (that war the box always wins, #763).
-        self._failsafe_gaps: list = []
+        self._failsafe_gaps: list[Any] = []
         self._failsafe_reported: bool = False
         self._failsafe_interval_s: float = 0.0
         # (#1009) the hands-off row's OWN stop anchor. ``_last_disable_issued_at``
@@ -417,11 +437,11 @@ class ChargerReconciler:
         # stop, cleared when the mode leaves Off.
         self._released_stop_at: float = 0.0
         # (#1009) …and its OWN gap list. The OFF row's gaps come from stop-war
-        # rounds any DISABLE producer can start (VPP export pause, phase
+        # rounds any DISABLE producer can start (a phase switch, the phase
         # guard); mixing them with this row's would let a first Off episode
         # pair with an older gap and speak early. One Repair per charger
         # either way: the reported flag and interval stay shared.
-        self._released_gaps: list = []
+        self._released_gaps: list[Any] = []
         # (#823) A gap only counts if the stop actually TOOK in between —
         # the box settled and then returned. Continuous drawing against a
         # stop is a DIFFERENT fault (stop-not-taking, #548) and produced
@@ -484,7 +504,7 @@ class ChargerReconciler:
         # Set only by a stop SEM sends (not in observer mode or a yield).
         self._blind_stop_sent: bool = False
 
-    def snapshot_war(self, now: float) -> dict:
+    def snapshot_war(self, now: float) -> dict[str, Any]:
         """(#763 beta.7) The war state for the diagnostics download.
 
         onkelfu's dump carried the charge-stability giveup fields (all
@@ -516,7 +536,7 @@ class ChargerReconciler:
         charger: the other party may start it again)."""
         self._blind_stop_sent = False
 
-    def stand_down_snapshot(self, now: float) -> dict:
+    def stand_down_snapshot(self, now: float) -> dict[str, Any]:
         """(#944) SEM holding fire while the box draws, for the EV surface.
 
         The ceasefire (#763) is the right call for the car, and it was
@@ -589,7 +609,7 @@ class ChargerReconciler:
         self._anticycle_hold_kind = ""
         self._anticycle_hold_until = 0.0
 
-    def anticycle_snapshot(self, now: float) -> dict:
+    def anticycle_snapshot(self, now: float) -> dict[str, Any]:
         """(#940) The hold, for the diagnostics dump and the EV surface."""
         remaining = max(0.0, self._anticycle_hold_until - now)
         return {
@@ -706,7 +726,7 @@ class ChargerReconciler:
             "longer reads 'stop' — setting it back (#1474)", self.charger_id)
         return [Action(ActionKind.DISABLE)]
 
-    def _failsafe_action(self, gaps: Optional[list] = None) -> List[Action]:
+    def _failsafe_action(self, gaps: Optional[list[Any]] = None) -> List[Action]:
         """(#823) Name a constant-interval self-re-enable, once.
 
         Two gaps within 2% (or 5 s) of each other is the signature — a
@@ -774,7 +794,7 @@ class ChargerReconciler:
         """Pure decision table (spec rows 1-8, first match wins).
 
         ``safety_stop`` (#940) — this cycle's stop is a SAFETY stop (a peak
-        emergency, a VPP export pause), so the contactor's minimum-ON floor
+        emergency), so the contactor's minimum-ON floor
         yields to it. Defaults False: a caller that does not say is asking
         for an ordinary stop, and an ordinary stop waits.
 
@@ -939,7 +959,7 @@ class ChargerReconciler:
             # the DISCRETIONARY ones. OFF is a demand by construction —
             # every producer of ChargerIntent.DISABLE in the tree is one
             # (the #804 phase switch: never switch under load; the active
-            # phase guard: conductor protection; the VPP export pause) —
+            # phase guard: conductor protection; a skipped plan block) —
             # and it already gets no flicker grace on the same reasoning.
             # The single demand that arrives as an IDLE is the peak
             # EMERGENCY shed, which says so on the decision.
@@ -957,8 +977,8 @@ class ChargerReconciler:
             if not drawing and observed.blind:
                 # (#1422) Row 2b — blind: the power sensor is dark and no
                 # status answers, so 0 W here is no reading. A stop that must
-                # go out (the phase guard, a peak emergency, a phase switch,
-                # a VPP pause) goes out once per blind spell; a stop SEM only
+                # go out (the phase guard, a peak emergency, a phase switch)
+                # goes out once per blind spell; a stop SEM only
                 # prefers is not sent blind. The cycle learns nothing: no
                 # settle, no stop-war edge.
                 # The stop-war stand-down (#763) holds for a blind box too.
@@ -1191,11 +1211,12 @@ class ChargerReconciler:
             self._last_write_at = now
             return self._stamp_close(
                 enable_actions + [Action(ActionKind.WRITE_CURRENT, amps)], now)
-        if (now - self._last_write_at) >= self._heartbeat_s:
+        if refresh_due(self._last_write_at, now, self._heartbeat_s):
             # Row 7 — refresh to feed the device failsafe watchdog.
             self._last_write_at = now
             return self._stamp_close(
-                enable_actions + [Action(ActionKind.WRITE_CURRENT, amps)], now)
+                enable_actions
+                + [Action(ActionKind.WRITE_CURRENT, amps, refresh=True)], now)
         # Row 8 — current converged; still re-assert the enable switch if
         # it drifted off (enable_actions is empty in the common case).
         return self._stamp_close(enable_actions or [Action(ActionKind.NONE)], now)
@@ -1219,7 +1240,7 @@ class ChargerReconciler:
             and getattr(_dev, "phase_guard_override", False) is True)
         actions = self.reconcile(
             desired, amps, observed, now,
-            # (#940) a peak emergency / VPP pause bypasses the min-ON floor
+            # (#940) a peak emergency bypasses the min-ON floor
             safety_stop=bool(decision.safety_stop),
             sending=commands_leave(adapter),
             guard_lower=guard_lower,
@@ -1322,7 +1343,7 @@ class ChargerReconciler:
         await self._apply_actions(actions, adapter, decision, power, now=now,
                                   only_current=guard_lower)
 
-    async def _apply_actions(self, actions, adapter, decision, power,
+    async def _apply_actions(self, actions: list[Action], adapter: ChargerAdapter, decision: ChargerDecision, power: ChargerPower,
                              now: Optional[float] = None, *,
                              only_current: bool = False) -> None:
         """Execute the reconcile actions. Extracted (#700) so the one-shot
@@ -1518,11 +1539,19 @@ class ChargerReconciler:
                 _LOGGER.info("reconcile(%s): START %dA — %s",
                              self.charger_id, action.amps, decision.reason)
             elif action.kind is ActionKind.WRITE_CURRENT:
-                if only_current:
-                    # (#1420) the current only, on a box another app runs
-                    await adapter.command_current(action.amps, only_current=True)
-                else:
-                    await adapter.command_current(action.amps)
+                # (#1530) the keep-alive was decided above (row 7): say so
+                # to the device for this one write, so it does not ask its
+                # own clock again and skip it
+                _kdev = getattr(adapter, "_device", None) if action.refresh else None
+                _set_refresh(_kdev, True)
+                try:
+                    if only_current:
+                        # (#1420) the current only, on a box another app runs
+                        await adapter.command_current(action.amps, only_current=True)
+                    else:
+                        await adapter.command_current(action.amps)
+                finally:
+                    _set_refresh(_kdev, False)
                 _LOGGER.debug("reconcile(%s): WRITE %dA — %s",
                               self.charger_id, action.amps, decision.reason)
         # (#944) The stand-down's surfaces follow the CONDITION, not the
@@ -1543,7 +1572,7 @@ class ChargerReconciler:
                 return
         self._retire_stand_down(adapter)
 
-    def _log_write(self, action: Action, adapter, decision) -> None:
+    def _log_write(self, action: Action, adapter: ChargerAdapter, decision: ChargerDecision) -> None:
         """(#1084) Hand a write that leaves for the box to the decision log.
 
         Only the writes that change what the charger does: a current, a
@@ -1581,12 +1610,12 @@ class ChargerReconciler:
             _LOGGER.debug("decision log: charger row not written: %s", e)
 
     # ── #627 stop-unenforceable repair plumbing ──────────────────────────
-    def _device_and_hass(self, adapter):
+    def _device_and_hass(self, adapter: ChargerAdapter) -> tuple[Any | None, Any | None]:
         dev = getattr(adapter, "_device", None)
         hass = getattr(dev, "hass", None)
         return dev, hass
 
-    def _report_stop_unenforceable(self, adapter, power) -> None:
+    def _report_stop_unenforceable(self, adapter: ChargerAdapter, power: ChargerPower) -> None:
         dev, hass = self._device_and_hass(adapter)
         if dev is None or hass is None:
             return
@@ -1598,7 +1627,7 @@ class ChargerReconciler:
             entity=str(getattr(dev, "current_entity_id", "") or "—"),
         )
 
-    def _clear_stop_unenforceable(self, adapter) -> None:
+    def _clear_stop_unenforceable(self, adapter: ChargerAdapter) -> None:
         dev, hass = self._device_and_hass(adapter)
         if dev is None or hass is None:
             return
@@ -1606,7 +1635,7 @@ class ChargerReconciler:
         clear_charger_stop_unenforceable(hass, self.charger_id)
 
     # ── #944 stop-war stand-down surfaces ────────────────────────────────
-    async def _surface_stand_down(self, adapter, power, now: float, *,
+    async def _surface_stand_down(self, adapter: ChargerAdapter, power: ChargerPower, now: float, *,
                                   notify: bool) -> None:
         """Put the stand-down where the owner can see it (#944).
 
@@ -1655,7 +1684,7 @@ class ChargerReconciler:
             _LOGGER.debug("reconcile(%s): stand-down notification failed: %s",
                           self.charger_id, e)
 
-    def _retire_stand_down(self, adapter) -> None:
+    def _retire_stand_down(self, adapter: ChargerAdapter) -> None:
         """Take the stand-down's surfaces down (#944). Once per offset; from
         ``None`` (boot) it clears once, in case a predecessor rebuilt away by
         an options reload left the Repair up."""
@@ -1674,7 +1703,7 @@ class ChargerReconciler:
 # Task 3 — effectful layer
 # ─────────────────────────────────────────────────────────────────
 
-def commands_leave(adapter) -> bool:
+def commands_leave(adapter: ChargerAdapter) -> bool:
     """(#1305) False when the device's ``send`` withholds every write —
     observer mode or an external yield — so nothing the reconciler decides
     this cycle reaches the box."""
@@ -1688,7 +1717,17 @@ def commands_leave(adapter) -> bool:
     return getattr(dev, "external_yield", False) is not True
 
 
-def observe(adapter, power) -> ObservedState:
+def _set_refresh(device: Any, decided: bool) -> None:
+    """(#1530) Stamp "this write is the keep-alive" on the device."""
+    if device is None:
+        return
+    try:
+        device.refresh_decided = bool(decided)
+    except AttributeError:  # a frozen test double
+        pass
+
+
+def observe(adapter: ChargerAdapter, power: ChargerPower) -> ObservedState:
     """Read the observed state from the adapter (brand-agnostic)."""
     setpoint = int(round(float(getattr(getattr(adapter, "_device", None), "_current_setpoint", 0) or 0)))
     # #536 — actual enable-switch state. enable_state() returns
@@ -1802,7 +1841,7 @@ def observe(adapter, power) -> ObservedState:
 
 
 
-def charger_draws(adapter, power, *,
+def charger_draws(adapter: ChargerAdapter, power: ChargerPower, *,
                   plug_reading_known: bool = True) -> Optional[bool]:
     """(#1423) Does THIS charger draw, by the reconciler's own reading?
 

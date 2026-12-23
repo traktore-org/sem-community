@@ -114,16 +114,17 @@ class TestTheTwinsCannotDrift:
     """Both gates were hand-copies carrying a "keep in sync" note (#679)."""
 
     def _state_machine(self, cfg):
-        from custom_components.solar_energy_management.coordinator.charging_control import (
-            ChargingStateMachine,
+        # (#1530) the fleet's night vote left the state machine with the
+        # night gate; a first ask of a new vote is the raw answer
+        from types import SimpleNamespace
+
+        from custom_components.solar_energy_management.coordinator.ev_night_targets import (
+            NightModeVote,
+            any_mode_charges_at_night,
         )
-        sm = ChargingStateMachine.__new__(ChargingStateMachine)
-        sm.hass = MagicMock()
-        sm.config = cfg
-        sm._night_enabled_cached = None
-        sm._night_enabled_pending = None
-        sm._night_enabled_pending_cycles = 0
-        return sm
+        hass = MagicMock()
+        return SimpleNamespace(_any_night_charging_enabled=lambda: NightModeVote().read(
+            any_mode_charges_at_night(cfg, hass)))
 
     def _coordinator(self, cfg):
         from custom_components.solar_energy_management.coordinator.coordinator import (

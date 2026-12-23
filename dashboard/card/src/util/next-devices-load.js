@@ -414,6 +414,17 @@ export function copCurveRow(card, row, g, send) {
 }
 
 /**
+ * (#1536) "The mode is Off, so SEM does not use the goals … you set": the
+ * engine's code on the row, as a sentence. '' when there is nothing to say.
+ * An open card says it in its first line, a folded one under its head.
+ */
+export function goalsUnusedText(card, row) {
+    const code = row.type === 'load' && row.hasControlHandle && row.intent ? row.intent.code : '';
+    return code === 'mode_off_goals' || code === 'peak_only_goals'
+        ? card._plainNow({ reason_code: code }, (k) => card._t(k)) || '' : '';
+}
+
+/**
  * (#1321) The first line of an open load: what it does now and what comes
  * next (the pill's words), then the engine's reason as a sentence when it
  * has one. Nothing for a load the engine has not decided yet.
@@ -427,7 +438,10 @@ export function saysLine(card, row) {
     // A line that already says what comes NEXT does not get it on top.
     // (#1321) a load that is off and about to start says so in one line, never "Off. … so it runs."
     const start = !pill.next && startCode(row, pill) ? startLine(startCode(row, pill), card._obs(), (k) => card._t(k)) : '';
-    const sentence = code && !pill.next && !start ? card._plainNow({ reason_code: code }, (k) => card._t(k)) : null;
+    // (#1536) the Mode does not use the goals: said whatever the pill says
+    const unused = goalsUnusedText(card, row);
+    const sentence = unused
+        || (code && !pill.next && !start ? card._plainNow({ reason_code: code }, (k) => card._t(k)) : null);
     // (#1349) the heater's own line under it: sun before a planned hour is
     // free; a load SEM buys nothing for says so
     const sub = heaterSub(pill, row, { fmtTemp: (c) => displayTemp(card, c) });

@@ -110,7 +110,6 @@ def _running(rows=None):
         "lifetime_grid_import": 12000.0, f"lifetime_{SALE}": 5.0})
     c._accumulated_self_consumed_kwh = 6000.0
     c._accumulated_export_kwh = 4000.0
-    c._accumulated_grid_import_kwh = 3000.0
     c._accumulated_savings = 900.0
     if rows:
         for store, values in rows.items():
@@ -148,7 +147,7 @@ class TestTheRunningInstall:
         assert q["ids"] == {SALE_ENTITY} and q["period"] == "month"
         assert q["types"] == {"sum"} and q["start"].year <= 2000
 
-    async def test_the_year_and_lifetime_co2_count_the_old_sales(self, env):
+    async def test_the_years_co2_counts_the_old_sales(self, env):
         c = _running()
         before = _costs(c)
         await c.read_sale_history(MagicMock(), _ed())
@@ -156,8 +155,6 @@ class TestTheRunningInstall:
         # 165 kWh of this year's sale left solar's export
         assert after.yearly_co2_avoided_kg - before.yearly_co2_avoided_kg == \
             pytest.approx(165.0 * GRID_CO2_KG_PER_KWH, abs=0.1)
-        assert after.lifetime_co2_avoided_kg - before.lifetime_co2_avoided_kg == \
-            pytest.approx(225.0 * GRID_CO2_KG_PER_KWH, abs=0.1)
         # twin: the old rows read solar's export as the whole export bar 5 kWh
         assert before.yearly_co2_avoided_kg == pytest.approx(
             (5000.0 - (2500.0 - 5.0)) * GRID_CO2_KG_PER_KWH, abs=0.1)

@@ -12,6 +12,10 @@ never a cut one.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 # WHY a constant: one list for every reader (registry, load manager, tests).
 # Generic nouns for what a home's network and HA host are called, in English
@@ -51,7 +55,7 @@ def _has(norm: str, word: str) -> bool:
     return re.search(rf"_{word}\d*_", norm) is not None   # rpi4, nas2
 
 
-def area_name_of(hass, entity_id: str | None) -> str:
+def area_name_of(hass: HomeAssistant, entity_id: str | None) -> str:
     """The area name of an entity (its own, else its device's); "" if none."""
     if not entity_id:
         return ""

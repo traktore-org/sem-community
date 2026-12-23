@@ -66,7 +66,7 @@ DEFAULT_PERCENTILE = 0.8
 CEILING_EPS = 0.02
 
 
-def teaches_the_ask(record) -> bool:
+def teaches_the_ask(record: dict[str, Any]) -> bool:
     """May this night lower the ask?
 
     Only if it is trainable (the recorder's estimate guard), was offered
@@ -89,7 +89,7 @@ def teaches_the_ask(record) -> bool:
     return actual < asked * (1.0 - CEILING_EPS)
 
 
-def hit_the_ask(record) -> bool:
+def hit_the_ask(record: dict[str, Any]) -> bool:
     """Did this night run the ask dry?
 
     The other informative shape. It cannot lower anything, but a run of them
@@ -156,7 +156,7 @@ class AskSuggestion:
         }
 
 
-def suggest_ask(demand_id: str, records: List, configured_kwh: float, *,
+def suggest_ask(demand_id: str, records: List[Any], configured_kwh: float, *,
                 min_nights: int = DEFAULT_MIN_NIGHTS,
                 percentile: float = DEFAULT_PERCENTILE) -> AskSuggestion:
     """The ask this demand's own history supports.

@@ -7,8 +7,10 @@ Device Types:
 - SwitchDevice: on/off (hot water relay, smart plugs)
 - CurrentControlDevice: variable current (EV chargers)
 - SetpointDevice: numerical target (heat pump temp, battery)
-- ScheduleDevice: start signal with deadline (dishwasher, washer)
 """
+
+from __future__ import annotations
+
 import asyncio
 from functools import partial
 import logging
@@ -17,12 +19,19 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
+from collections.abc import Callable, Coroutine, Collection
 
 from ..consts.devices import DEFAULT_LOAD_PHASE, names_a_reboot
 from ..utils.log_gate import log_on_change
 from ..utils.select_option import listed_option
 from ..utils.switch_sense import reads_running, switch_service
+
+if TYPE_CHECKING:
+    from ..coordinator.comfort_drift import DriftEstimate
+    from homeassistant.helpers.entity_registry import EntityRegistry
+    from homeassistant.core import State
+    from ..coordinator.energy_rate_deriver import EnergyRateDeriver
 
 # #392: KEBA's failsafe watchdog (and similar device-side timers on other
 # chargers) requires periodic *writes* to refresh — reads alone don't
@@ -125,7 +134,7 @@ from homeassistant.core import HomeAssistant, callback
 _LOGGER = logging.getLogger(__name__)
 
 
-def resolve_max_current(cfg_get) -> float:
+def resolve_max_current(cfg_get: Callable[..., Any]) -> float:
     """The one place a charger's configured ceiling is resolved (#746).
 
     Three call sites build a :class:`CurrentControlDevice`'s ``max_current``:
@@ -166,7 +175,6 @@ class DeviceState(Enum):
     ACTIVE = "active"
     BLOCKED = "blocked"
     ERROR = "error"
-    SCHEDULED = "scheduled"
 
 
 class DeviceType(Enum):
@@ -174,7 +182,6 @@ class DeviceType(Enum):
     SWITCH = "switch"
     CURRENT_CONTROL = "current_control"
     SETPOINT = "setpoint"
-    SCHEDULE = "schedule"
     CLIMATE = "climate"
 
 
@@ -211,7 +218,7 @@ class DeviceStatus:
     activation_count: int = 0
 
 
-def _names_security_entity(hass: Any, payload: dict, *, domain: str = "",
+def _names_security_entity(hass: Any, payload: dict[str, Any], *, domain: str = "",
                            service: str = "") -> bool:
     """(#1443, #1460) Does this send reach a security device?
 
@@ -253,6 +260,9 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     to each device that meets its minimum threshold.
     """
 
+    # set below or by the owner; named here for the type checker
+    rated_power: float
+
     #: (#1460) This device is a car charger: set True only where setup builds
     #: one (``__init__.py``). The send seam asks this ROLE, never the class:
     #: a load driven by amperes (``BandedCurrentLoad``) shares the charger's
@@ -291,7 +301,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     @property
     def stored_control_mode(self) -> DeviceControlMode:
         """The mode the user chose, whatever a schedule says now."""
-        return self.__dict__.get("_control_mode", DeviceControlMode.PEAK_ONLY)
+        return cast("DeviceControlMode", self.__dict__.get("_control_mode", DeviceControlMode.PEAK_ONLY))
 
     def scheduled_control_mode(self) -> Optional[DeviceControlMode]:
         """(#1020) The schedule's mode while its helper is ON, else None.
@@ -322,7 +332,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         entity_id: Optional[str] = None,
         power_entity_id: Optional[str] = None,
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         self.hass = hass
         self.device_id = device_id
         self.name = name
@@ -334,6 +344,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # TOTAL_INCREASING energy counter; live power is derived from it. A
         # power sensor always wins; the deriver is the fallback. Lazily created.
         self.energy_entity_id = energy_entity_id
+        self._energy_deriver: EnergyRateDeriver | None
         self._energy_deriver = None
         self._status = DeviceStatus()
         self._enabled = True
@@ -486,6 +497,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # Appliance dependencies (#122): device only activates when dependencies are met
         self.depends_on: List[str] = []  # device_ids that must be active
         self.dependency_mode: str = "must_active"  # must_active | must_inactive
+        self._controller: Any
         self._controller = None  # set by SurplusController after registration
 
         # (arc) Ownership + observed-state reconciliation. `_sem_owned` is True
@@ -504,7 +516,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # the observation surface: it names the exact service and payload
         # that would have gone to the box, which is the thing the old
         # decision-level WOULD could not say (#854 hid an enable here).
-        self.withheld_commands: list = []
+        self.withheld_commands: list[Any] = []
         # (#1079) Set each cycle by the coordinator from the user's
         # external-control mode; True = another party steers, SEM yields.
         self.external_yield: bool = False
@@ -515,8 +527,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # ``undo`` argument of ``send`` — per call, never a shared flag.)
         self.command_source: str = ""
         self.command_klass: int = 0
-        self.command_ledger: list = []
-        self.yielded_commands: list = []
+        self.command_ledger: list[Any] = []
+        self.yielded_commands: list[Any] = []
         self._commanded_claim: bool = False  # backing field, see _sem_commanded
         # Monotonic anchor for the "belief says on but the entity reads off"
         # drift grace window (a transient unavailable/poll gap must not flip us).
@@ -565,9 +577,9 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         KEBA's failsafe needs a faster refresh than the generic default.
         (A per-device override was read here that no config ever set; a
         ruflo review, 03.12.2026, removed it.)"""
-        return _BRAND_WATCHDOG_REFRESH_S.get(
+        return cast(float, _BRAND_WATCHDOG_REFRESH_S.get(
             self._brand_key(), DEFAULT_WRITE_HEARTBEAT_INTERVAL_S,
-        )
+        ))
 
     @property
     def is_enabled(self) -> bool:
@@ -728,7 +740,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     def _accrue_from_counter(self, elapsed_s: float) -> None:
         """The counter delta. Unit-normalized (#641/#708: a Wh counter read raw
         books 1000x)."""
-        kwh = energy_state_to_kwh(self.hass.states.get(self.energy_entity_id))
+        kwh = energy_state_to_kwh(self.hass.states.get(cast(str, self.energy_entity_id)))
         if kwh is None:
             # #755 contract 1 — a sensor that can't be read is not a device
             # drawing zero watts. Record the blindness; book nothing. The
@@ -860,7 +872,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
 
     def _accrue_from_power(self, elapsed_s: float) -> None:
         """Trapezoid the power sensor over the cycle."""
-        watts = power_state_to_watts(self.hass.states.get(self.power_entity_id))
+        watts = power_state_to_watts(self.hass.states.get(cast(str, self.power_entity_id)))
         if watts is None:
             self._daily_energy_blind_s += elapsed_s
             self._energy_last_power_w = None  # don't bridge across the gap
@@ -943,7 +955,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
                 self._energy_deriver = EnergyRateDeriver()
             rated = getattr(self, "rated_power", None)
             cap = rated * 2 if rated else None
-            return self._energy_deriver.update(energy, time.monotonic(), max_power_w=cap)
+            return cast("Optional[float]", self._energy_deriver.update(energy, time.monotonic(), max_power_w=cap))
         return None
 
     def calibrate_rated_power(self, now: Optional[float] = None) -> None:
@@ -1088,7 +1100,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         self._enabled = False
 
     async def send(self, domain: str, service: str,
-                   data: dict | None = None, *, why: str = "",
+                   data: dict[str, Any] | None = None, *, why: str = "",
                    undo: bool = False) -> bool:
         """(#855) THE SINGLE HARDWARE SEAM for a charger.
 
@@ -1228,7 +1240,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     #: (#1381) entries kept in the in-memory ledger per device
     LEDGER_KEEP = 40
 
-    def take_owed(self) -> list:
+    def take_owed(self) -> list[Any]:
         """(#1381) The ledger entries SEM owes back, removed from the owed
         set (they stay in the ledger as history)."""
         out = []
@@ -1490,7 +1502,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         if cooldown_until is not None:
             self._external_off_until = cooldown_until
 
-    def observed_on(self):
+    def observed_on(self) -> bool | None:
         """(arc) The device's observed on/off state from HA, or None when it
         can't be read (no control entity, or unavailable/unknown).
 
@@ -1542,6 +1554,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
     def to_dict(self) -> Dict[str, Any]:
         """Serialize device info for sensors/diagnostics."""
         obs = self.observed_on()
+        d: Dict[str, Any]
         d = {
             "device_id": self.device_id,
             "name": self.name,
@@ -1591,7 +1604,13 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         return d
 
 
-class ComfortBandMixin:
+if TYPE_CHECKING:   # every class that mixes it in is a ControllableDevice
+    _TypedDevice = ControllableDevice
+else:
+    _TypedDevice = object
+
+
+class ComfortBandMixin(_TypedDevice):
     """(#705) The thermal comfort band, shared by every device class that
     can hold a room at a temperature — ClimateDevice (Phase 1) and
     SwitchDevice heaters (Phase 2).
@@ -1635,10 +1654,10 @@ class ComfortBandMixin:
     def _comfort_direction(self) -> str:
         return "heat"
 
-    def _comfort_fallback_reading(self):
+    def _comfort_fallback_reading(self) -> Optional[float]:
         return None
 
-    def _comfort_anchor_c(self):
+    def _comfort_anchor_c(self) -> float | None:
         """The LIVE anchor the band rides, in °C — or None.
 
         (#705, Azlinon's review) A thermostat has its own schedule:
@@ -1665,7 +1684,7 @@ class ComfortBandMixin:
             unit = ""
         return unit in ("°F", "F", "fahrenheit", "Fahrenheit")
 
-    def _attribute_temp_c(self, raw):
+    def _attribute_temp_c(self, raw: Any) -> float | None:
         """An entity ATTRIBUTE temperature (``current_temperature``,
         ``temperature``) in °C, or None. Attributes carry no unit — they are
         in the install's display unit. (#1062) One copy for every device
@@ -1678,7 +1697,7 @@ class ComfortBandMixin:
             return (value - 32.0) * 5.0 / 9.0
         return value
 
-    def _comfort_thresholds_c(self):
+    def _comfort_thresholds_c(self) -> tuple[float, float, float]:
         """(target, offset, limit) in °C.
 
         The user TYPES the thresholds in the install's display unit —
@@ -1708,7 +1727,7 @@ class ComfortBandMixin:
             t = anchor
         return (t, o, l)
 
-    def _comfort_reading(self):
+    def _comfort_reading(self) -> float | None:
         """The room temperature in °C, or None.
 
         An explicit ``comfort_entity`` reads that sensor's state (its own
@@ -1793,7 +1812,7 @@ class ComfortBandMixin:
             )
         return state
 
-    def _comfort_band_peek(self):
+    def _comfort_band_peek(self) -> tuple[str, bool]:
         """(#1369) ``(state, misconfigured)`` — the band state with NO write
         and no log: the shadow goal comparison reads it, the one-time warning
         stays in ``_comfort_band_state``."""
@@ -1836,10 +1855,12 @@ class ComfortBandMixin:
     def _ensure_comfort_buffers(self) -> None:
         if getattr(self, "_comfort_on_samples", None) is None:
             from collections import deque
+            self._comfort_on_samples: deque[Any]
             self._comfort_on_samples = deque(maxlen=720)
+            self._comfort_off_samples: deque[Any]
             self._comfort_off_samples = deque(maxlen=720)
 
-    def record_comfort_sample(self, now) -> None:
+    def record_comfort_sample(self, now: datetime) -> None:
         """Feed the drift learners from the reading SEM already takes.
 
         No engaged band or no reading → no sample: an unavailable
@@ -1859,7 +1880,7 @@ class ComfortBandMixin:
             while b and b[0][0] < cutoff:
                 b.popleft()
 
-    def drift_fold(self, now, outdoor_fn=None) -> None:
+    def drift_fold(self, now: datetime, outdoor_fn: Callable[..., Any] | None = None) -> None:
         """(#1081) Once per clock hour: every finished hour in which this
         device never ran becomes one stored row (slope, mean, outdoor). RECORD
         ONLY: nothing in the plan reads these rows (see ``drift_store``)."""
@@ -1871,6 +1892,7 @@ class ComfortBandMixin:
         self._drift_seen_hour = hour
         rows = list(getattr(self, "_drift_rows", None) or [])
         last = rows[-1][0] if rows else hour - ds.KEEP_HOURS
+        by_hour: dict[int, Any]
         by_hour = {}
         for key, buf in (("on", getattr(self, "_comfort_on_samples", None)),
                          ("off", getattr(self, "_comfort_off_samples", None))):
@@ -1892,7 +1914,7 @@ class ComfortBandMixin:
                 outdoor, len(off)))
         self._drift_rows = ds.prune(rows, hour)
 
-    def drift_restore(self, stored, now) -> None:
+    def drift_restore(self, stored: Any, now: datetime) -> None:
         """(#1081) Load the stored rows once per device; a damaged store is
         a fresh start."""
         from ..coordinator import drift_store as ds
@@ -1903,12 +1925,12 @@ class ComfortBandMixin:
         merged.update({r[0]: r for r in mine})
         self._drift_rows = [merged[h] for h in sorted(merged)]
 
-    def drift_memo(self):
+    def drift_memo(self) -> dict[str, list[list[Any]]] | None:
         """(#1081) The rows for the store; None when there are none."""
         rows = getattr(self, "_drift_rows", None)
         return {"hours": [list(r) for r in rows]} if rows else None
 
-    def drift_summary(self):
+    def drift_summary(self) -> dict[str, Any] | None:
         """(#1081) The Diagnose summary of the stored rows, or None."""
         from ..coordinator import drift_store as ds
         return ds.summarize(getattr(self, "_drift_rows", None) or [])
@@ -1979,7 +2001,7 @@ class ComfortBandMixin:
         return (self.preheat is True and self.comfort_preheat_supported()
                 and self.comfort_goal_may_buy())
 
-    def comfort_preheat_top_c(self):
+    def comfort_preheat_top_c(self) -> Any:
         """(#1081) The top a pre-heat run heats to, in °C: Keep at + Extra, or
         the device's own top (a tank's, capped at its Legionella target)."""
         own = getattr(self, "band_top_c", None)
@@ -2009,7 +2031,7 @@ class ComfortBandMixin:
             return float(temp) >= target_c + gap
         return float(temp) <= target_c - gap
 
-    def comfort_plan_demand(self, now, goal: bool = False):
+    def comfort_plan_demand(self, now: datetime, goal: bool = False) -> dict[str, Any] | None:
         """The band's plannable ask: ``{"energy_kwh", "deadline"}`` or None.
 
         (#1102) ``goal=True`` (the heater ladder leads): Keep at is a goal.
@@ -2063,8 +2085,8 @@ class ComfortBandMixin:
         return {"energy_kwh": kwh, "deadline": deadline}
 
 
-    def _comfort_goal_demand(self, banking_energy_kwh, learn_drift, now=None,
-                             time_to_limit=None):
+    def _comfort_goal_demand(self, banking_energy_kwh: Callable[..., Any], learn_drift: Callable[[list[tuple[datetime, float]]], DriftEstimate | None], now: datetime | None = None,
+                             time_to_limit: Callable[..., Any] | None = None) -> dict[str, float | Any | None] | None:
         """(#1102) Energy to reach Keep at, or None when already there.
         (#1081) With the pre-heat tick in effect and a learned heating rate,
         the ask reaches the top (Keep at + Extra) instead."""
@@ -2119,11 +2141,11 @@ class ComfortBandMixin:
         if target_c != keep_c:
             # (#1081) the part above Keep at is bought in cheap hours only
             ask["cheap_only_kwh"] = self._preheat_extra_kwh(
-                banking_energy_kwh, on, temp, keep_c, direction, rated, kwh)
+                banking_energy_kwh, cast(Any, on), temp, keep_c, direction, rated, kwh)
         return ask
 
-    def _preheat_extra_kwh(self, banking_energy_kwh, on, temp, keep_c,
-                           direction, rated, total_kwh) -> float:
+    def _preheat_extra_kwh(self, banking_energy_kwh: Callable[..., Any], on: DriftEstimate, temp: float, keep_c: float,
+                           direction: str, rated: float, total_kwh: float) -> float:
         """(#1081) The kWh of a pre-heat ask above Keep at: the whole ask less
         what Keep at alone would take (nothing, once at or past Keep at)."""
         below = temp > keep_c if direction == "cool" else temp < keep_c
@@ -2224,7 +2246,7 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
         battery_assist_enabled: bool = False,  # (#620) Tier 1 — Solar + battery
         battery_eligible_overnight: bool = False,  # (#620) Tier 2 — overnight
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         # (#576) 1 kW default for a sensor-less / discovery-zero switch: a saner
         # floor than 0 W (which left the activation threshold tiny, so the
         # switch turned on at any surplus and imported the rest from grid).
@@ -2357,7 +2379,7 @@ class SwitchDevice(ComfortBandMixin, ControllableDevice):
         tank's SETPOINT — overrides this predicate, never the adoption
         below: the belief, the clocks and the gated claim stay in one body.
         """
-        state = self.hass.states.get(self.entity_id)
+        state = self.hass.states.get(cast(str, self.entity_id))
         if not state or state.state in ("unavailable", "unknown", None):
             return None
         return state.state == "on"
@@ -2500,7 +2522,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         comfort_offset: float = 0.0,
         comfort_limit: float = 0.0,        # 0.0 = band disabled — a true 0 °C
                                            # threshold needs 0.1 (sentinel)
-    ):
+    ) -> None:
         super().__init__(
             hass, device_id, name, priority,
             min_power_threshold or rated_power,
@@ -2555,7 +2577,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return base
 
     @min_off_seconds.setter
-    def min_off_seconds(self, value) -> None:
+    def min_off_seconds(self, value: Any) -> None:
         self._min_off_configured = int(value)
 
     # ── (#1323) heat or cool by the outdoor outlook ────────────────────
@@ -2582,7 +2604,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return self._hvac_setting
 
     @hvac_mode.setter
-    def hvac_mode(self, value) -> None:
+    def hvac_mode(self, value: Any) -> None:
         self._hvac_setting = str(value or "cool")
 
     @property
@@ -2650,7 +2672,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
                 "since": self._season_since.isoformat()
                 if self._season_since is not None else None}
 
-    def restore_season(self, memo) -> bool:
+    def restore_season(self, memo: Any) -> bool:
         """(#1323) Take up the stored season after a restart or a rebuild,
         so the dead band and the day's dwell go on where they were. Only
         while no season is in force; a bad memo is no memo."""
@@ -2680,7 +2702,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return raw
 
     @comfort_limit.setter
-    def comfort_limit(self, value) -> None:
+    def comfort_limit(self, value: Any) -> None:
         self._comfort_limit_set = float(value or 0.0)
 
     def comfort_preheat_supported(self) -> bool:
@@ -2697,7 +2719,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
             return "cool" if self._season_mode == "cool" else "heat"
         return "cool" if self.hvac_mode == "cool" else "heat"
 
-    def _comfort_anchor_c(self):
+    def _comfort_anchor_c(self) -> float | None:
         """(#705, Azlinon) The thermostat's live setpoint in °C, or None.
 
         ``temperature`` for single-setpoint units; range units expose
@@ -2711,7 +2733,8 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         state = self.hass.states.get(self.entity_id)
         if state is None:
             return None
-        attrs = state.attributes or {}
+        attrs: dict[str, Any]
+        attrs = state.attributes or cast("dict[str, Any]", {})
         raw = attrs.get("temperature")
         if raw is None:
             raw = attrs.get("target_temp_high"
@@ -2720,10 +2743,10 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         return self._attribute_temp_c(raw)
 
     @property
-    def own_temperature_entity_id(self):
+    def own_temperature_entity_id(self) -> str | None:  # type: ignore[override]  # a property may stand for the plain attribute
         return self.entity_id or None
 
-    def _comfort_fallback_reading(self):
+    def _comfort_fallback_reading(self) -> float | None:
         """Zero-config thermometer: the climate entity's own reading, via the
         one device-temperature owner (#1380)."""
         from .temperature import read_device_temperature
@@ -2761,7 +2784,7 @@ class ClimateDevice(ComfortBandMixin, ControllableDevice):
         )
         return True
 
-    def observed_on(self):
+    def observed_on(self) -> bool | None:
         """(arc) A climate unit counts as "on" for reconciliation only when it's
         in the mode SEM drives it in. A user switching it to a *different* active
         mode (SEM=cool → user picks heat/fan) reads as OFF from SEM's view, so
@@ -2942,7 +2965,7 @@ class CurrentControlDevice(ControllableDevice):
         charger_service: Optional[str] = None,
         charger_service_entity_id: Optional[str] = None,
         min_power_change_interval: float = 30.0,
-    ):
+    ) -> None:
         min_power = min_current * phases * voltage
         super().__init__(
             hass, device_id, name, priority, min_power,
@@ -3016,7 +3039,7 @@ class CurrentControlDevice(ControllableDevice):
         # (None = never asked, so the plain current service is used and
         # nothing changes for this charger).
         self.phase_service: Optional[str] = None
-        self.phase_fields: tuple = ()
+        self.phase_fields: tuple[Any, ...] = ()
         self.phase_readback_entity: Optional[str] = None
         self.phase_target: Optional[int] = None
         self._phase_written: Optional[int] = None
@@ -3041,9 +3064,9 @@ class CurrentControlDevice(ControllableDevice):
         self.charge_mode_stop: Optional[str] = None  # select option for "stop"
         # Service-based start/stop (Easee action_command)
         self.start_service: Optional[str] = None  # e.g. "easee.action_command"
-        self.start_service_data: Optional[Dict] = None  # e.g. {"action_command": "resume"}
+        self.start_service_data: Optional[Dict[str, Any]] = None  # e.g. {"action_command": "resume"}
         self.stop_service: Optional[str] = None
-        self.stop_service_data: Optional[Dict] = None
+        self.stop_service_data: Optional[Dict[str, Any]] = None
         self._current_setpoint: float = 0.0
         # #392: monotonic timestamp of the last successful write to the
         # device's current-control surface. Used by _set_current to decide
@@ -3161,7 +3184,7 @@ class CurrentControlDevice(ControllableDevice):
             return
         self._start_stop_entity = entity_id
 
-    def _discrete_contactor_surfaces(self) -> tuple:
+    def _discrete_contactor_surfaces(self) -> tuple[Any, ...]:
         """(#940) ``(can_open, can_close)`` — has SEM a DISCRETE mechanism
         for this charger, in each direction?
 
@@ -3244,7 +3267,7 @@ class CurrentControlDevice(ControllableDevice):
             return SESSION_START_CHARGER_SERVICE
         return SESSION_START_NONE
 
-    def stop_select(self) -> Optional[tuple]:
+    def stop_select(self) -> Optional[tuple[Any, ...]]:
         """(#1474) ``(entity, option)`` when ``stop_session`` stops this
         charger by writing its charge-mode select, else None.
 
@@ -3442,7 +3465,7 @@ class CurrentControlDevice(ControllableDevice):
 
     def _bound_to_entity_range(
         self, entity_id: str, current: float,
-    ) -> tuple:
+    ) -> tuple[Any, ...]:
         """Bound a current command to the target number entity's range.
 
         Returns ``(bounded_current, skip_write)``. ``skip_write`` is
@@ -3457,7 +3480,7 @@ class CurrentControlDevice(ControllableDevice):
         if not isinstance(attrs, dict):
             return current, False
 
-        def _as_float(value):
+        def _as_float(value: Any) -> float | None:
             # Real numerics/strings only — duck-typed mocks support
             # __float__ and would fabricate bounds.
             if isinstance(value, bool):
@@ -3515,7 +3538,7 @@ class CurrentControlDevice(ControllableDevice):
         return (bool(self.phase_service) and self.phase_target in (1, 3)
                 and self._phase_written != self.phase_target)
 
-    def _phase_command(self, current: float):
+    def _phase_command(self, current: float) -> tuple[str, str, dict[str, int]] | None:
         """(domain, service, data) for ``current`` on the chosen phases, or
         None when this charger does not set phases by current, no choice was
         made yet, or ``current`` is a stop (a stop is never three zeros —
@@ -3527,6 +3550,7 @@ class CurrentControlDevice(ControllableDevice):
         if amps is None or len(self.phase_fields) != 3:
             return None
         domain, service = str(self.phase_service).split(".", 1)
+        data: dict[str, Any]
         data = dict(zip(self.phase_fields, amps, strict=True))
         if self.service_device_id:
             data["device_id"] = self.service_device_id
@@ -3596,7 +3620,7 @@ class CurrentControlDevice(ControllableDevice):
     PHASE_LEGS_FOUND_S = 600.0
     PHASE_LEGS_MISSING_S = 60.0
 
-    def _own_device_ids(self, reg) -> List[str]:
+    def _own_device_ids(self, reg: EntityRegistry) -> List[str]:
         """(#1407) The registry devices of this charger's own entities: the
         devices of its control, start/stop, status, power and offer
         entities, then the box's service device last (on some brands that
@@ -3614,7 +3638,7 @@ class CurrentControlDevice(ControllableDevice):
             ids.append(sdid)
         return ids
 
-    def _phase_leg_entities(self) -> Optional[tuple]:
+    def _phase_leg_entities(self) -> Optional[tuple[Any, ...]]:
         """(#1407) This charger's own per-phase current sensors (phase 1, 2,
         3), or None when its device has no such three. Kept for a while,
         then asked again, so a sensor that comes or goes is followed."""
@@ -3641,7 +3665,7 @@ class CurrentControlDevice(ControllableDevice):
             self.PHASE_LEGS_FOUND_S if found else self.PHASE_LEGS_MISSING_S)
         return found
 
-    def phase_leg_currents(self, others=()) -> Optional[List[float]]:
+    def phase_leg_currents(self, others: Collection[Any] = ()) -> Optional[List[float]]:
         """(#1407) The current the charger measures on each phase, in A —
         whoever runs the charge, SEM or another system. None when the box
         has no such sensors or one of them gives no number: a missing phase
@@ -3705,6 +3729,20 @@ class CurrentControlDevice(ControllableDevice):
                 best = (value, str(opt))
         return best[1] if best is not None else plain
 
+    def _refresh_due(self, now: float) -> bool:
+        """(#1530) Is the same value due again (the keep-alive, #392)?
+
+        A charger with a reconciler ASKS it: the reconciler decided this
+        cycle and sends the write as the keep-alive (``refresh_decided``).
+        Anything else — a current load with no reconciler, a start with the
+        value the box holds — is judged by the same rule on this device's
+        own clock."""
+        if getattr(self, "refresh_decided", False) is True:
+            return True
+        from ..coordinator.charger_reconciler import refresh_due
+        return refresh_due(self._last_write_at, now,
+                           self.watchdog_refresh_interval_s)
+
     async def _set_current(self, current: float) -> float:
         """Set charging current via entity or service."""
         current = round(current, 0)
@@ -3736,7 +3774,7 @@ class CurrentControlDevice(ControllableDevice):
         if (
             abs(current - self._current_setpoint) < 1.0
             and self.is_active
-            and (now - self._last_write_at) < self.watchdog_refresh_interval_s
+            and not self._refresh_due(now)
             # (#1015) the same amps on another phase count is a new command
             and not self._phase_shape_pending()
         ):
@@ -3815,7 +3853,7 @@ class CurrentControlDevice(ControllableDevice):
                 # Amps exposed as a select: options are amp strings.
                 target = self.current_entity_id or self.charger_service_entity_id
                 await self.send("select", "select_option",
-                                {"entity_id": target, "option": self._select_amp_option(target, current)})
+                                {"entity_id": target, "option": self._select_amp_option(cast(str, target), current)})
             elif self._phase_command(current) is not None:
                 # (#1015) one current per phase: the phase choice and the
                 # amps are ONE write. Never for a stop — see _phase_command.
@@ -4131,7 +4169,7 @@ class CurrentControlDevice(ControllableDevice):
             now = time.monotonic()
         self._drain_enable_episode(now)
 
-    def _session_energy_sensor_id(self):
+    def _session_energy_sensor_id(self) -> Any | None:
         """Entity id of the box's OWN session-energy register sensor
         (KEBA: ``sensor.*_session_energy``) — same discovery strategy and
         the same no-negative-caching rule as ``_energy_target_sensor_id``."""
@@ -4175,7 +4213,7 @@ class CurrentControlDevice(ControllableDevice):
             self._session_energy_sensor_cache = found
         return found
 
-    def _standing_quota_kwh(self, session_kwh):
+    def _standing_quota_kwh(self, session_kwh: float | None) -> float | None:
         """(#829) The box's UNMET energy quota from a previous stop, or None.
 
         None means "no standing quota — write one": no target register to
@@ -4190,14 +4228,14 @@ class CurrentControlDevice(ControllableDevice):
             return None
         st = self.hass.states.get(sensor)
         try:
-            target = finite_float(st.state)
+            target = finite_float(st.state)  # type: ignore[union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError):
             return None
         if target > 0 and target > float(session_kwh):
             return target
         return None
 
-    def _box_session_kwh(self):
+    def _box_session_kwh(self) -> float | None:
         """The box's session counter in kWh, or None. The quota math
         needs the BOX's number (it persists across enable/disable —
         live-verified), not SEM's own session bookkeeping."""
@@ -4206,7 +4244,7 @@ class CurrentControlDevice(ControllableDevice):
             return None
         st = self.hass.states.get(sensor)
         try:
-            return finite_float(st.state)
+            return finite_float(st.state)  # type: ignore[union-attr]  # a None raises and is caught below
         except (AttributeError, TypeError, ValueError):
             return None
 
@@ -4317,7 +4355,7 @@ class CurrentControlDevice(ControllableDevice):
             _LOGGER.debug("%s: failsafe read-back not scheduled: %s",
                           self.name, e)
 
-    def _failsafe_readback_state(self):
+    def _failsafe_readback_state(self) -> State | None:
         """The box's failsafe entity, or None when there is nothing to read.
 
         Brand-blind: any binary_sensor carrying ``fallback_current`` and
@@ -4342,7 +4380,7 @@ class CurrentControlDevice(ControllableDevice):
         return None
 
     @callback
-    def _failsafe_readback(self, _now=None, *, gen: int = 0,
+    def _failsafe_readback(self, _now: datetime | None = None, *, gen: int = 0,
                            attempt: int = DEADMAN_MAX_TRIES) -> None:
         """(#1009) Say what the box did with the dead-man's OFF, once."""
         if gen and gen != getattr(self, "_deadman_gen", 0):
@@ -4392,7 +4430,7 @@ class CurrentControlDevice(ControllableDevice):
         discovery. None when undiscoverable (non-KEBA, no registry entry)."""
         cached = getattr(self, "_energy_target_sensor_cache", None)
         if cached:
-            return cached
+            return cast("Optional[str]", cached)
         # NO negative caching (PROD 2026-07-18): the first lookup can run
         # before the entity registry is ready at boot — caching that None
         # permanently killed the guard backstop for the process lifetime
@@ -4515,7 +4553,7 @@ class CurrentControlDevice(ControllableDevice):
             # answers and the two cannot drift apart.
             mechanism = self.session_start_mechanism()
             if mechanism == SESSION_START_SERVICE:
-                domain, service = self.start_service.split(".", 1)
+                domain, service = self.start_service.split(".", 1)  # type: ignore[union-attr]  # a None raises and is caught below
                 data = dict(self.start_service_data or {})
                 if self.service_device_id:
                     data["device_id"] = self.service_device_id
@@ -4523,7 +4561,7 @@ class CurrentControlDevice(ControllableDevice):
             elif mechanism == SESSION_START_CHARGE_MODE:
                 await self.send("select", "select_option", {"entity_id": self.charge_mode_entity, "option": self.charge_mode_start})
             elif mechanism == SESSION_START_STOP_ENTITY:
-                domain = self.start_stop_entity.split(".")[0]
+                domain = self.start_stop_entity.split(".")[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self._start_switch_reads_running():
                     _LOGGER.debug(
                         "%s: %s already shows a running session, no "
@@ -4537,7 +4575,7 @@ class CurrentControlDevice(ControllableDevice):
                     await self.send("button", "press", {"entity_id": self.start_stop_entity})
             elif mechanism == SESSION_START_CHARGER_SERVICE:
                 # 2. KEBA-style fallback: probe for enable/disable services
-                domain = self.charger_service.split(".", 1)[0]
+                domain = self.charger_service.split(".", 1)[0]  # type: ignore[union-attr]  # a None raises and is caught below
 
                 # Failsafe: a no-op by default now (#546, evcc-style — SEM
                 # doesn't arm the KEBA failsafe; a Repair guides disabling it at
@@ -4706,7 +4744,7 @@ class CurrentControlDevice(ControllableDevice):
             _LOGGER.debug("%s: could not record the park state", self.name,
                           exc_info=True)
 
-    def adopt_park_state(self, parked_ids) -> None:
+    def adopt_park_state(self, parked_ids: Any) -> None:
         """Take over a park this install left behind in a previous lifetime.
 
         (#1027) Not while SEM is only watching. Taking over a park is taking
@@ -4767,7 +4805,7 @@ class CurrentControlDevice(ControllableDevice):
         # ``async_remove_entry``, which HA awaits while holding the entry's
         # setup lock. The removal would simply never finish. A hand-back is
         # best-effort by nature; nothing here is worth blocking a removal.
-        async def _bounded(coro):
+        async def _bounded(coro: Coroutine[Any, Any, bool] | Coroutine[Any, Any, None]) -> Any:
             # (#1362) the WAIT is bounded, not the write: a wait cut short
             # cancelled a slow cloud's hand-back, and the park record
             # below was still cleared as paid
@@ -4781,19 +4819,19 @@ class CurrentControlDevice(ControllableDevice):
             # brand added to one would have been missed by the other.
             mechanism = self.session_start_mechanism()
             if mechanism == SESSION_START_SERVICE:
-                domain, service = self.start_service.split(".", 1)
+                domain, service = self.start_service.split(".", 1)  # type: ignore[union-attr]  # a None raises and is caught below
                 data = dict(self.start_service_data or {})
                 if self.service_device_id:
                     data["device_id"] = self.service_device_id
                 await _bounded(self.send(domain, service, data))
-                did.append(self.start_service)
+                did.append(cast(str, self.start_service))
             elif mechanism == SESSION_START_CHARGE_MODE:
                 await _bounded(self.send("select", "select_option", {
                     "entity_id": self.charge_mode_entity,
                     "option": self.charge_mode_start}))
                 did.append(f"{self.charge_mode_entity}={self.charge_mode_start}")
             elif mechanism == SESSION_START_STOP_ENTITY:
-                domain = self.start_stop_entity.split(".")[0]
+                domain = self.start_stop_entity.split(".")[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self._start_switch_reads_running():
                     pass    # (#976) already on: nothing to hand back
                 elif domain in ("switch", "input_boolean"):
@@ -4804,7 +4842,7 @@ class CurrentControlDevice(ControllableDevice):
                         {"entity_id": self.start_stop_entity}))
                     did.append(f"{self.start_stop_entity} {service}")
             elif mechanism == SESSION_START_CHARGER_SERVICE:
-                domain = self.charger_service.split(".", 1)[0]
+                domain = self.charger_service.split(".", 1)[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self.hass.services.has_service(domain, "enable"):
                     await _bounded(self.send(domain, "enable", {}))
                     did.append(f"{domain}.enable")
@@ -4856,8 +4894,8 @@ class CurrentControlDevice(ControllableDevice):
                     data["device_id"] = self.service_device_id
                 await self.send(domain, service, data)
                 stop_method = f"stop_service={self.stop_service}"
-            elif self.stop_select() is not None:
-                _select, _option = self.stop_select()
+            elif cast("tuple[Any, ...]", self.stop_select()) is not None:
+                _select, _option = cast("tuple[Any, ...]", self.stop_select())
                 await self.send("select", "select_option", {"entity_id": _select, "option": _option})
                 stop_method = f"charge_mode={_option}"
             elif self.start_stop_entity:
@@ -5097,7 +5135,7 @@ class SetpointDevice(ControllableDevice):
         boost_offset: float = 2.0,
         min_power_change_interval: float = 300.0,
         energy_entity_id: Optional[str] = None,
-    ):
+    ) -> None:
         super().__init__(
             hass, device_id, name, priority,
             min_power_threshold or rated_power,
@@ -5203,146 +5241,6 @@ class SetpointDevice(ControllableDevice):
         return d
 
 
-class ScheduleDevice(ControllableDevice):
-    """Deadline-scheduled device (dishwasher, washing machine).
-
-    User sets a deadline and estimated runtime/energy. The scheduler
-    monitors surplus and starts the appliance when sufficient solar is
-    available. If the deadline approaches without enough solar, it
-    starts anyway using grid power.
-    """
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        device_id: str,
-        name: str,
-        rated_power: float,
-        priority: int = 5,
-        entity_id: Optional[str] = None,
-        power_entity_id: Optional[str] = None,
-        deadline: Optional[datetime] = None,
-        estimated_runtime_minutes: int = 120,
-        estimated_energy_kwh: float = 1.0,
-    ):
-        super().__init__(
-            hass, device_id, name, priority,
-            rated_power * 0.8,  # Start when 80% of rated power available
-            entity_id, power_entity_id,
-        )
-        self.rated_power = rated_power
-        self.deadline = deadline
-        self.estimated_runtime_minutes = estimated_runtime_minutes
-        self.estimated_energy_kwh = estimated_energy_kwh
-        self._started = False
-        self._start_time: Optional[datetime] = None
-
-    @property
-    def device_type(self) -> DeviceType:
-        return DeviceType.SCHEDULE
-
-    @property
-    def must_start_by(self) -> Optional[datetime]:
-        """Calculate latest start time to meet deadline."""
-        if not self.deadline:
-            return None
-        return self.deadline - timedelta(minutes=self.estimated_runtime_minutes)
-
-    @property
-    def is_deadline_approaching(self) -> bool:
-        """Check if we must start now to meet deadline."""
-        latest = self.must_start_by
-        if not latest:
-            return False
-        return datetime.now() >= latest
-
-    def schedule(
-        self,
-        deadline: datetime,
-        estimated_runtime_minutes: int = 120,
-        estimated_energy_kwh: float = 1.0,
-    ) -> None:
-        """Set or update the schedule."""
-        self.deadline = deadline
-        self.estimated_runtime_minutes = estimated_runtime_minutes
-        self.estimated_energy_kwh = estimated_energy_kwh
-        self._started = False
-        self._start_time = None
-        self._status.state = DeviceState.SCHEDULED
-        _LOGGER.info(
-            "Scheduled %s: deadline=%s, runtime=%dmin, energy=%.1fkWh",
-            self.name, deadline, estimated_runtime_minutes, estimated_energy_kwh,
-        )
-
-    async def activate(self, available_watts: float) -> float:
-        if not self.entity_id or self._started:
-            return 0.0
-
-        try:
-            if not await self.send("homeassistant", "turn_on",
-                                   {"entity_id": self.entity_id}):
-                return 0.0   # (#1409) withheld: the run did not start
-            self._started = True
-            self._start_time = datetime.now()
-            self._status.state = DeviceState.ACTIVE
-            self._status.current_consumption_w = self.rated_power
-            self._status.allocated_power_w = self.rated_power
-            self._status.last_activated = datetime.now()
-            self._last_activated = self._status.last_activated  # (#644) unified clock
-            self._status.activation_count += 1
-            _LOGGER.info("Started scheduled device %s", self.name)
-            return self.rated_power
-        except Exception as e:
-            _LOGGER.error("Failed to start %s: %s", self.name, e)
-            self._status.state = DeviceState.ERROR
-            self._status.error_message = str(e)
-            return 0.0
-
-    def can_deactivate(self) -> bool:
-        """(#1335) A started appliance run is not interrupted — ``deactivate``
-        ignores it. Say so here, where the load walk asks, so the deficit
-        stop frees the power from the next load up instead of counting on a
-        stop that will not happen."""
-        if self._started:
-            return False
-        return super().can_deactivate()
-
-    async def deactivate(self) -> None:
-        # Scheduled devices generally should not be interrupted once started
-        # Only deactivate if not yet started
-        if self._started:
-            _LOGGER.debug("Not deactivating %s - already running", self.name)
-            return
-
-        self._status.state = DeviceState.SCHEDULED if self.deadline else DeviceState.IDLE
-        self._status.current_consumption_w = 0.0
-        self._status.allocated_power_w = 0.0
-
-    async def adjust_power(self, available_watts: float) -> float:
-        if self._started:
-            return self.get_current_consumption()
-        return 0.0
-
-    def clear_schedule(self) -> None:
-        """Clear the current schedule."""
-        self.deadline = None
-        self._started = False
-        self._start_time = None
-        self._status.state = DeviceState.IDLE
-
-    def to_dict(self) -> Dict[str, Any]:
-        d = super().to_dict()
-        d.update({
-            "deadline": self.deadline.isoformat() if self.deadline else None,
-            "estimated_runtime_minutes": self.estimated_runtime_minutes,
-            "estimated_energy_kwh": self.estimated_energy_kwh,
-            "started": self._started,
-            "must_start_by": self.must_start_by.isoformat() if self.must_start_by else None,
-            "is_deadline_approaching": self.is_deadline_approaching,
-        })
-        return d
-
-
 def surplus_device_from_spec(
     hass: HomeAssistant, device_id: str, spec: Dict[str, Any]
 ) -> "ControllableDevice":
@@ -5439,8 +5337,8 @@ from ..coordinator.units import finite_float
 LEDGER_KEEP = 40
 
 
-def prepare_command(self: Any, domain: str, service: str, payload: dict,
-                    *, undo: bool = False) -> Optional[dict]:
+def prepare_command(self: Any, domain: str, service: str, payload: dict[str, Any],
+                    *, undo: bool = False) -> Optional[dict[str, Any]]:
     """(#1381) The ledger entry for a write about to go out: the entity's
     state now, who asked, and whether SEM owes it back. Never raises."""
     try:
@@ -5473,7 +5371,7 @@ def prepare_command(self: Any, domain: str, service: str, payload: dict,
         return None
 
 
-def commit_command(self: Any, entry: Optional[dict]) -> None:
+def commit_command(self: Any, entry: Optional[dict[str, Any]]) -> None:
     """Append a write that returned to the device's ledger. Never raises."""
     if entry is None:
         return

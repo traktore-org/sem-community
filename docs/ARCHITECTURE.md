@@ -157,6 +157,31 @@ build_charger_view(charger_id) ──► ChargerView (frozen, pure input)
   and the self-resume guard (#315/#346/#353) is one `adapter.is_self_charging()`
   check before applying the new intent.
 
+**What reaches `decide` at night: the night lane (#1530).** One fleet
+input, `NightLane` (`coordinator/ev_night_targets.py`), is read once per
+cycle by `_read_night_lane`, right after the charging context. It is open
+at night, with a car on any charger, while some charger's mode charges at
+night (a vote held for two cycles, #290) and the first charger still has
+"At least" to charge. While it is open the loop gives each charger its
+night target (`build_night_target_map`) and its night plan, and leaves a
+charger whose mode does not charge at night out of the loop. While it is
+closed a charger's target is its own remaining "At least" and it has no
+night plan. The loop used to ask the fleet state name for this; the name is
+now said from the lane and gates nothing
+(`tests/test_1530_one_deciding_path.py`).
+
+**One second path is left: the night pass for a charger left out**
+(`ev_control._police_opted_out_charger`, #740). While the lane is open, a
+charger in Off, or in Sun with no "At least" of its own, does not go
+through `decide`: the pass builds an Off release or an idle and calls
+`actuate` itself, without the plan override, the stability layer, the phase
+guard or the phase sequencer. It was not folded into the loop because the
+two paths do not give the same command for a Sun charger: with the lane
+closed the same charger goes through `decide`, which charges it from the
+grid up to the house-wide "At least". The pass also reads the saved charge
+mode, not the one a schedule sets. Which of the two is right is an open
+decision (#1530).
+
 **Two clamps run after the mode strategy, in this order (2.1):**
 
 1. **`clamp_to_peak_slot(result, view)`** (#864) — the *preventive* peak
@@ -189,6 +214,47 @@ ever built for the seam to withhold. Observer now runs the whole brand path
 and refuses at the single hardware seam, `ControllableDevice.send()`,
 recording exactly what it refused (`keba.set_current {current: 10}`). Every
 commandable device carries the flag, not only chargers.
+
+### How long a charger command waits (#1530)
+
+Three layers can hold a charger command back. Each guards its own thing,
+so they stay three:
+
+| Layer | Guards | Applies to |
+|---|---|---|
+| `charge_stability.filter` | the DECISION against sun flicker: median over 5 cycles, 2 A steps at most every 30 s, start after 60 s of surplus, stop after 180 s of deficit (45 s when the sun is gone) | the sun modes by day; a peak pause in every mode |
+| `charger_reconciler.reconcile` | the COMMAND: 4 idle cycles before a stop, a stop said again at most every 60 s, a relay 120 s closed and 300 s open | every mode; the relay times only a charger with an on/off surface |
+| `CurrentControlDevice._set_current` | the WRITE: the same value is not written twice inside the keep-alive time | every write; it never holds a new value |
+
+The total from "the decision changes" to "the write leaves", at a 10 s
+cycle (`tests/test_1530_charger_timing_pin.py` drives all three layers on
+one clock and fails when a total moves):
+
+| Case | Sun modes | Other modes | A relay adds |
+|---|---|---|---|
+| Start | 60 s, at the minimum current; at once after an idle of two cycles or more (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
+| Stop | 230 s for a passing cloud (20 s median + 180 s + 30 s); 100 s with the sun gone (20 s + 50 s + 30 s) | 30 s | not before 120 s after SEM closed it (overlaps) |
+| Stop, a demand (`DISABLE`, a safety stop) | at once | at once | nothing |
+| Step up | first 2 A after 20 s, then 2 A every 30 s | at once | nothing |
+| Step down | the same; a peak limit lowers at once | at once | nothing |
+| Phase switch | stop at once, the switch on the first cycle with no draw (given up after 180 s), charge commands held 60 s after it; then a start | the same | nothing |
+
+Two phase switches are at least 120 s apart, automatic ones 1800 s, after
+300 s (up) or 600 s (down) of steady reason.
+
+**The keep-alive (#392, #1530).** A charger's own timeout ends a command
+that is not said again, so the same current is written again every
+`watchdog_refresh_interval_s`. One place decides when: the reconciler
+(`refresh_due`, its row 7). The device asks: a write sent as the keep-alive
+(`Action.refresh`) is never skipped by `_set_current`. Before, the device
+kept a second clock and skipped the write whenever this cycle reached it
+sooner than the last one had; twice the interval passed on the wire. A
+current load with no reconciler uses the same rule on its own clock.
+
+**Found while pinning, not changed:** after two or more idle cycles the
+median still reads "idle" and the filter hands a returning charge decision
+through as it is, so the 60 s start delay is skipped and the car starts at
+the decided current. The pin test names it.
 
 ### One assist formula, two floors (#501, #878)
 
@@ -630,7 +696,7 @@ Reads Home Assistant and derives numbers. No decision, no write.
 | `coordinator/forecast_tracker.py` | Forecast accuracy and the correction factor |
 | `coordinator/forecast_ledger.py` | The forecast record with a horizon, so day 2 can be judged (#778) |
 | `coordinator/analytics_cycle.py` | `AnalyticsCycleMixin`: the analytics phases of each cycle and the forecast-horizon records; moved out of `coordinator.py` (#1463) |
-| `coordinator/ledger_backfill.py` | Rebuilds the forecast record from HA statistics (#778) |
+| `coordinator/ledger_backfill.py` | Reads HA statistics for the battery-night backfill (#778, #815) |
 | `coordinator/install_modules.py` | What this install has: one answer, three states (#923) |
 | `coordinator/control_entity.py` | Is the entity SEM is about to command actually there? (#824) |
 | `coordinator/battery_controls.py` | Which battery mode and reserve controls an install has (#523, #1071) |
@@ -677,7 +743,7 @@ Decides WHEN: one plan for the night and the day, shared with the live gates.
 | `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |
 | `coordinator/battery_charge_scheduler.py` | When and how much the battery charges from the grid, night and cheap day hours (#6, #1362) |
 | `coordinator/battery_night.py` | The battery's night, written down (#800) |
-| `coordinator/charge_pacing.py` | Paces the battery's daytime fill to land full at day's end (#820) |
+| `coordinator/retired_charge_cap.py` | Puts back a charge-power cap the removed charge pacing left on an inverter. It keeps trying until it is back and raises one Repair after an hour (#1529) |
 | `coordinator/refill_estimate.py` | What tomorrow can put back after its own claims (#778) |
 | `coordinator/spendable_budget.py` | How much of the battery is surplus tonight (#778) |
 | `coordinator/planning_phase.py` | Which of three states the forecast budget is in (#778) |
@@ -701,7 +767,6 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/decide_export.py` | `decide_export(fleet) → ExportDecision` (#955) |
 | `coordinator/build_view.py` | Builds a charger's `ChargerView` from the cycle's data |
 | `coordinator/sink_verdicts.py` | One OPEN/HELD/CLOSED verdict per sink; `peak_hold_keeps` is the peak hold's one predicate for plan and live (#921, #970) |
-| `coordinator/soc_grace.py` | Which SOC a consumer may use on a dark cycle (#934) |
 | `coordinator/energy_reclaim.py` | Battery-charge power that can be reclaimed for loads (#576) |
 | `coordinator/battery_boost.py` | Battery boost: the house battery into the car for one charge (#1025) |
 | `coordinator/charge_pause.py` | A timed pause of a charger (#980) |
@@ -710,10 +775,9 @@ One verdict per device per cycle. No hardware, no clock writes.
 | `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
 | `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
 | `coordinator/dear_hold.py` | Tracks the facts for keeping the battery through a one-price day: cheap rate now, when it ends, the sun before then (#1362) |
-| `coordinator/curtailment.py` | The curtailment probe for export-limited systems (#743) |
+| `coordinator/curtailment.py` | The closed-meter grant for the car (#1080) |
 | `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
 | `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |
-| `coordinator/vpp_dispatch.py` | Grid and VPP event dispatch (#580) |
 | `coordinator/surplus_availability.py` | The surplus signal for user automations (#559) |
 
 ### Chargers: owner, per-charger state, act, adapters
@@ -731,7 +795,8 @@ Every charger command goes through the owner and `send()`; see *Charger command 
 | `coordinator/dual_phase_guard.py` | Observer for the grid and inverter phase lanes |
 | `coordinator/guard_hand_back.py` | Hands a charger back after a guard stop or step-down (#1381) |
 | `coordinator/ev_phase_sequencer.py` | The phase-switch sequencer and planner (#804) |
-| `coordinator/charging_control.py` | The charging state shown in the UI; display only, not control |
+| `coordinator/charging_control.py` | The fleet charging state name shown in the UI, said from the charging context and the night lane; gates nothing (#1530) |
+| `coordinator/ev_night_targets.py` | The night lane (`NightLane`, the two-cycle vote), each charger's night target, the per-charger night state names |
 | `coordinator/actuate.py` | `actuate(decision, adapter, power, reconciler, yielded=)`: hands a decision to the reconciler |
 | `coordinator/charger_reconciler.py` | Desired versus observed: the minimum commands to converge (#392) |
 | `coordinator/charger_adapters/__init__.py` | Picks the adapter for a charger brand |
@@ -788,7 +853,6 @@ See *Compute intent → reconcile (load side)*.
 | `devices/setpoint_memo.py` | A unit's setpoint before SEM moved it, and the way back (#1081) |
 | `devices/tank_goal.py` | One goal object for a hot water tank (#1369) |
 | `devices/temperature.py` | One owner for which temperature a device reads (#1380) |
-| `devices/appliance_scheduler.py` | Deadline-based appliance runs |
 
 ### Storage, records and the user surface
 
@@ -799,7 +863,6 @@ See *Compute intent → reconcile (load side)*.
 | `coordinator/simulation_job.py` | The Simulation tab's replay job (#1083) |
 | `coordinator/decision_log.py` | Why a device's command changed (#1084) |
 | `coordinator/reason_codes.py` | Stable reason codes (#1174) |
-| `coordinator/hints.py` | Short hints when something is off (#1019) |
 | `coordinator/notifications.py` | Notifications (charger display, mobile, webhook) |
 | `coordinator/repair_issues.py` | HA Repairs |
 | `coordinator/old_mode_names.py` | Old charge-mode names in the user's automations (#1381) |
@@ -807,6 +870,81 @@ See *Compute intent → reconcile (load side)*.
 | `coordinator/retention.py` | Retention for SEM's own short-lived entities (#829) |
 | `coordinator/distance_units.py` | Distance units for vehicle range |
 | `features/dashboard_generator.py` | Builds the dashboard |
+
+### Why a command changed — one record (#1530)
+
+A command and its reason reach every surface through one call,
+`decision_log.note_command(device, command, reason code, text)`:
+
+| Surface | Fed by | Read by |
+|---|---|---|
+| Decision log row (on change, 200 rows, text cut at 120) | `note_command` | `last_decision` attributes, diagnostics, the AI tools, the websocket list, the logbook event |
+| Watch-only roster `would_decisions` (every cycle, full text) | `note_command` | the watch-only switch, simulations |
+
+No other code calls the log's `record` or the roster's
+`publish_observer_decision` (a test reads the syntax tree). The charger and
+the battery call it twice for one command, from the same decision object:
+the charger's log row is written where the write leaves (the reconciler).
+
+Four other records look alike and answer other questions, so they stay
+apart: the cycle trace and `_last_battery_decisions` say what was DECIDED
+each cycle (a command may be held back); `withheld_commands` and
+`yielded_commands` name the service call a device did not send; the
+reconciler's `last_actions` name its steps; the night record
+(`demand_outcome.py`) counts kWh asked against kWh delivered.
+
+### Two contracts to hardware, two battery families — which to use (#1530)
+
+Not merged (too wide for one change). Until they are:
+
+1. `ChargerAdapter` (`coordinator/charger_adapters/base.py`) says WHEN to call what: start, stop, park, release, how to read "is it charging".
+2. `CurrentControlDevice` (`devices/base.py`) says HOW: which service or entity, the payload, the failsafe, the one `send`.
+3. The reconciler talks to the adapter only. Nothing above the adapter calls the device's writes.
+4. A new brand quirk about ORDER or CONDITIONS goes in an adapter; one about the CALL itself goes in the device.
+5. A stop must have exactly one owner: the adapter decides, the device opens the contact. Two layers once each left it to the other.
+6. `BatteryControlAdapter` (`battery_adapters/base.py`) is the one the battery side calls: one method per decision.
+7. `BatteryChargeAdapter` (`battery_adapters/force_charge.py`) is the older one, kept inside the first as its grid-charge part.
+8. New code calls `BatteryControlAdapter`. Only it may call a `BatteryChargeAdapter`.
+9. A new way to START or STOP a grid charge goes in `force_charge.py`; a discharge limit, an export limit or selling goes in `base.py` and its brand file.
+10. Each brand has one class in each family; change both when a brand's entities change.
+
+### Remember the old value, put it back — the map (#1530)
+
+Twelve places keep what a device showed before SEM wrote to it. They share
+four rules: save before the first write; outlive a restart; put back only
+while the device still shows SEM's value; one value at a time.
+
+| Mechanism | Remembers | Kept in | Put back when | A refused put-back | SEM's own value is told by |
+|---|---|---|---|---|---|
+| `devices/setpoint_memo.py` (climate, heat pump boost, hot water: one mixin) | the unit's setpoint | memory; the coordinator's store (`step_down_state`) | the run ends; an orphan on a later idle cycle | the caller tries again next cycle; no count, no Repair | one value, within half a step; dropped after 48 h |
+| heat pump step-down (`step_down_memo`) | the setpoint before the lowering | the same store | the step-down ends | next cycle | one value; it is the boost's hint too |
+| `battery_adapters/charge_target.py` | the charge-target number | own store, saved BEFORE the write (no record, no write) | the stop; then checked by a read | 3 tries, 300 s apart, then a log line | every value sent since the save; kept 15 min after it read back |
+| `battery_adapters/charge_record.py` | the switch or select SEM turned on, the option before | own store, saved before the start (a save that raises: no start) | the stop, in any lifetime | the stop's own retries | the entity reads on / the saved option; not acted on after 2 days |
+| `battery_adapters/hold_select.py` | the mode select's option | a second `ForcedChargeRecord` file | the hold ends; 30 min minimum hold; 12 writes a day | a wait that doubles per try, up to a cap | the option string; a cloud read may lag |
+| `battery_adapters/deye_snapshot_store.py` | the whole schedule (a brand snapshot) | two stores per battery: snapshot and an "unsafe" latch | `command_normal` | latched unsafe: never replayed | a snapshot, not a value |
+| generic export limit (`_export_prior`) | the limit number | the adapter; the coordinator saves the recipe | the release | raises; the guard asks again | the first read of a cut |
+| inverter feed-in mode (`_capture_export_prior`) | mode and its numbers | the adapter; the coordinator saves the recipe | the release | the guard asks again | a read that echoes SEM's cut is not kept |
+| `actuate_export.SavedCutRelease` | a cut whose battery is gone | the coordinator's store | the release; at start | stays saved, named in the refusal | not read: the saved call is sent as saved |
+| `features/shed_ledger.py` | a load switched off for the peak | own store; a failed save does NOT stop the shed | the peak clears; at start; every 30 s for orphans | waits for a readable entity | the entity still shows the shed value; acted on after 24 h too, with a log line |
+| `guard_hand_back.py` + the device's command ledger | each write of the guard's stop | with the car session state | the phase has room again | waits 10, 20, 40 min, then a Repair | a state that moves away after the write was seen |
+| park record (`_write_park_record`) | that SEM parked the box | the park store | the car is back; removal | best effort | a flag, no value |
+
+They do not merge into one helper without a choice between two behaviours:
+
+1. **A failed save.** The charge target and the charge record refuse the
+   write. The shed ledger sheds anyway: the fuse comes first.
+2. **An old record.** Dropped after 48 h (setpoint), not acted on after
+   2 days (select), acted on with a warning after 24 h (shed), never old
+   (charge target).
+3. **A refused put-back.** Next cycle with no count; 3 tries; a rising
+   wait; a rising wait and a Repair; never again (the latch).
+4. **What "still SEM's value" means.** One number, a list of numbers, an
+   option string, a switch state, a whole schedule, or nothing to read.
+
+The first three are choices the incidents behind each file made on purpose
+(`docs/BUG_CLASSES.md`), and the fourth is the device's shape. A new
+mechanism copies the nearest row; a helper for all would have to change
+at least one of them.
 
 ### What still lives in `coordinator.py`
 
@@ -829,6 +967,11 @@ keeps it that way). What still belongs in a module of its own:
   `coordinator.py`.
 - `_send_notifications` (171): a call into `notifications.py` that still
   builds its own data.
+- The per-charger loop inside `_async_update_data`: night target, night
+  plan, view, `decide`, the owner's chain, `actuate`, the state name. It
+  asks the night lane (`night_lane.open`), never the fleet state name
+  (#1530). The night pass for a charger left out of the loop is still a
+  second, shorter path (see *Decide → actuate → adapter (EV side)*).
 
 ### The cycle
 
@@ -840,8 +983,9 @@ The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-
 4. Calculates power flows (`FlowCalculator`)
 5. Updates session tracking, one charger at a time (`_track_charger_sessions`)
 6. Calculates energy flows (daily Sankey totals)
-7. Builds charging context and updates charging state machine
-8. Executes EV control (night / solar / Min+PV)
+7. Builds the charging context, reads the night lane (`_read_night_lane`)
+   and names the fleet charging state from both
+8. Controls each charger: view → `decide` → the owner's chain → `actuate`
 9. Applies battery discharge protection
 10. Runs load management
 11. Reads forecast, tariff, surplus, PV analytics, energy assistant, utility signals
@@ -855,9 +999,8 @@ The `SEMCoordinator` is a Home Assistant `DataUpdateCoordinator` that runs a 10-
 ControllableDevice (abstract base)
 ├── SwitchDevice           — on/off (hot water, smart plugs)
 ├── CurrentControlDevice   — variable current (EV chargers)
-├── SetpointDevice         — numerical target (heat pump temp boost)
-│   └── HeatPumpController — SG-Ready 4-state control
-└── ScheduleDevice         — deadline-based (appliances)
+└── SetpointDevice         — numerical target (heat pump temp boost)
+    └── HeatPumpController — SG-Ready 4-state control
 ```
 
 ---
@@ -1179,7 +1322,7 @@ have: one order of precedence and one record of what SEM changed.
   and its precedence `klass` (`coordinator/charger_owner.py`,
   `CommandClass`). The phase guard's yield override keys on the source,
   not on a reason text.
-- **One chain.** `charger_owner.resolve` runs decide → VPP pause → plan
+- **One chain.** `charger_owner.resolve` runs decide → plan
   override → stability/yield → phase guard → phase sequencer in that order
   and keeps a trail of which step changed the decision.
 - **Ledger.** `send` records every write that reaches hardware with the
@@ -1195,9 +1338,9 @@ have: one order of precedence and one record of what SEM changed.
   the owner or is declared. `tests/test_charger_owner_s13_bypass_lint.py`
   requires every `resolve` step to name an owner `SRC_*` source and a
   `CommandClass`, lets nothing that can strengthen a charge run after the
-  safety gate, and keeps relabelling inside the owner. (#1462) The five
+  safety gate, and keeps relabelling inside the owner. (#1462) The four
   steps that stamp a decision outside the owner (phase guard, peak
-  emergency, VPP pause, plan skip, actuate's guard stop) name it with the
+  emergency, plan skip, actuate's guard stop) name it with the
   owner's `SRC_*` and `CommandClass`; a bare string or number fails the
   lint. There is one charger pipeline: a single charger runs the fleet loop. The load manager
   refuses any write to an entity or service a charger owns (S7).
@@ -1211,7 +1354,7 @@ have: one order of precedence and one record of what SEM changed.
 
 | Class | Name | Examples | Wins over |
 |---|---|---|---|
-| 1 | Safety | phase guard stop, peak emergency, VPP grid event | all; passes a yield, leaves an undo |
+| 1 | Safety | phase guard stop, peak emergency | all; passes a yield, leaves an undo |
 | 2 | Hard limit | peak-slot clamp, max-SOC ceiling, phase-sequencer hold | 3–7 |
 | 3 | User | mode Off, pause, Skip tonight, Now (Charge now) | 4–7 |
 | 4 | External | another party steers ("SEM yields") | 5–7 |
@@ -1565,8 +1708,8 @@ Durable per-charger state (stall timer, enable-delay timer, etc.) lives on `PerC
 ```python
 for cid, ev_dev in sorted_chargers:
     with PerChargerContext.for_charger(coord, cid, ev_dev, power=power) as pcc:
-        if pcc.skipped_for_night:
-            continue
+        if night_lane.open and coord._night_gate_skips(cid, cfg, now):
+            continue      # after the #740 pass that keeps it stopped
         view = build_charger_view(coord, cid, ev_dev, pcc, power)
         decision = decide(view)
         await actuate(decision, adapter, view.power, ...)
@@ -1586,7 +1729,7 @@ Cycle-scoped state (e.g. `vehicle_soc`) lives on the context object and dies wit
 
 Config entry v2→v3: flat `ev_*` keys wrapped into `ev_chargers` list automatically. The `__init__.py` registration loop creates `CurrentControlDevice` per charger.
 
-Config entry v3→v4 (#255): **per-charger is the source of truth for all EV settings**; the duplicate GLOBAL EV setting entities (`daily_ev_target[_max]`, `ev_target_soc[_max]`, `ev_min_current`, `ev_night_initial_current`, `ev_kwh_per_100km`, `ev_target_type`, `ev_charging_mode`, `ev_phases`, the `night_charging` / `smart_night_charging` switches) were removed. The migration seeds each charger's per-charger value from the matching global so nothing resets. Globals remain only as **read-only summary sensors**. The night-charging gate is now "any charger enabled" (`ChargingStateMachine._any_night_charging_enabled`); a one-time reconciliation forces per-charger night switches OFF if the removed global switch was last OFF (so a globally-disabled user isn't silently re-enabled). A few global-context consumers read the primary charger's values via `SEMCoordinator._mirror_primary_charger_to_global()` (exact for single-charger). `ev_stall_cooldown` stays global (tuning constant).
+Config entry v3→v4 (#255): **per-charger is the source of truth for all EV settings**; the duplicate GLOBAL EV setting entities (`daily_ev_target[_max]`, `ev_target_soc[_max]`, `ev_min_current`, `ev_night_initial_current`, `ev_kwh_per_100km`, `ev_target_type`, `ev_charging_mode`, `ev_phases`, the `night_charging` / `smart_night_charging` switches) were removed. The migration seeds each charger's per-charger value from the matching global so nothing resets. Globals remain only as **read-only summary sensors**. The night-charging gate is now "any charger enabled" (`ev_night_targets.any_mode_charges_at_night`, held for two cycles by `NightModeVote`); a one-time reconciliation forces per-charger night switches OFF if the removed global switch was last OFF (so a globally-disabled user isn't silently re-enabled). A few global-context consumers read the primary charger's values via `SEMCoordinator._mirror_primary_charger_to_global()` (exact for single-charger). `ev_stall_cooldown` stays global (tuning constant).
 
 ### Per-Charger State
 
@@ -1595,7 +1738,7 @@ Each charger has independent:
 - Stall detection timer
 - Enable/disable delay timers
 - `EVTaperDetector` instance (taper detection, virtual SOC)
-- `ChargingStateMachine` shares mode (all chargers follow same solar/night strategy)
+- Its own mode, decision and state name. Shared: the night lane (one per fleet, built from the first charger) and the fleet state name `ChargingStateMachine` says for a fleet of several
 
 ---
 
@@ -1706,15 +1849,6 @@ ledger's settled days, the sensor reader's dark seconds for the solar input,
 and the outdoor temperature when a source exists (`_outdoor_temperature_or_none`;
 the 15 °C fallback never claims snow). One colour on `sensor.sem_pv_health`.
 
-### Hints (#1019)
-
-`coordinator/hints.py` is a pure engine. Timed hints key off SEM's own night
-flag (`utils/time_manager.py`, `is_night_mode`), never a wall-clock hour, so
-the compressed-sun simulation drives them. One message per event key, the
-sent keys persisted in storage. Delivery: `notifications.notify_hint` — the
-`sem_hints` phone channel and the `solar_energy_management_notification`
-event with `category: hint`.
-
 ### External control (#1079)
 
 `coordinator/external_control.py` is pure logic: `ExternalControlBook`
@@ -1728,8 +1862,7 @@ sees a write it did not make). The coordinator calls `update()` once a
 cycle and reads `book.yielding(key)` wherever a device's actuator decides
 whether to write — every write path, not only the main decide/actuate
 pass: a startup restore (`actuate_battery.restore_discharge_limit_on_startup`)
-and `charge_pacing.py`'s writer both check it too, found missing in
-review the same day the feature shipped. Until the indicator has been
+checks it too, found missing in review the same day the feature shipped. Until the indicator has been
 read once since the start, a `yield` holds: an indicator whose integration
 is still loading is not "nobody steers" (#1479). The first reading decides
 at once, and a first "off" needs no hold. After that an unreadable
@@ -1742,19 +1875,6 @@ the card and the start ladder do not describe an act SEM never makes; the
 phase guard can still turn that IDLE into its stop (#1381). Off keeps its
 RELEASE. The fleet loop counts the yielded charger's measured draw in the
 sun and night budgets of the next charger, and skips its phase-switch tick.
-
-### Charge pacing writer (#820)
-
-`coordinator/charge_pacing.py`, `ChargePacingWriter.apply`: the cap goes
-through the one clamp (`power_control.clamp_to_entity_range`, step grid from
-zero, the entity's min as the floor), a deadband (one step, 100 W or 5 %), and
-a 5-minute interval. A write is **taken** when the register changed since the
-write and sits within a step or 10 % of it; **refused** when it has not moved
-for three cycles and 90 s. The inverter's own number is accepted and not
-rewritten. The record (cap, the value to restore, the accepted value) is
-persisted; adoption after a restart proves the register before trusting it,
-and the unload release reads the record, so a lifetime spent in observer
-mode still hands the register back.
 
 ---
 
@@ -1867,4 +1987,6 @@ Czech (cs), Danish (da), German (de), English (en), Spanish (es), Finnish (fi), 
 
 ## AI assistant tools (#1086)
 
-`llm.py` is a Home Assistant LLM platform: `async_get_tools(hass, llm_context, api_id)` returns SEM's tools for the Assist tool set, so any AI agent allowed to control Home Assistant — and HA's MCP Server — sees them. It wraps the intent handlers in `assist_intents.py` (four explain, four write) and adds two read-only tools: `SemSetupStatus` and `SemDraftIssue` (`issue_draft.py`, a redacted bug-report draft that the user posts). Every tool name starts with `solar_energy_management__`, carries `integration`, and returns a `ToolResult` where HA has one (#1389). Write tools exist only while the Voice commands switch is on; `write_intents_enabled()` is the one check, read again at call time.
+`llm.py` is a Home Assistant LLM platform: `async_get_tools(hass, llm_context, api_id)` returns SEM's tools for the Assist tool set, so any AI agent allowed to control Home Assistant — and HA's MCP Server — sees them. It wraps the intent handlers in `assist_intents.py` (four explain, four write) and adds two read-only tools: `SemSetupStatus` and `SemDraftIssue` (`issue_draft.py`, a redacted bug-report draft that the user posts). Every tool name starts with `solar_energy_management__`, carries `integration`, a title and annotations, and returns a `ToolResult` (#1389). Write tools exist only while the Voice commands switch is on; `write_intents_enabled()` is the one check, read again at call time.
+
+(#1535) Setup tools. Four read: `SemSetupChecklist` (`setup_status.describe_checklist`, the one place for the checklist's words), `SemReadings` and `SemSensorCandidates` (`setup_assist.py`), `SemEnergySetupCheck` (`energy_setup.py`). Two change: `SemEnergySetupApply` and `SemSetSensor`. All six answer only to an admin, because they name sensors and live watts beyond Assist's exposed-entity list: the tool list offers them to a known user, and each call asks Home Assistant whether that user is an admin (`_SetupTool`). The two that change also need the Voice commands switch (`_closed_gate`). `SemSetSensor` works only in watch-only mode, takes only a sensor SEM's detection proposes for that part (`setup_assist.proposed_sensors`), refuses the grid when it is read as a pair and a sensor another part reads, and writes through the `set_option` action. It answers "Saved" only when SEM runs again with the new pick; otherwise it puts the old pick back the same way. Every name or reason a tool hands to an assistant goes through `setup_status.plain_text` (one line, about 80 characters). Users read [AI_ASSISTANTS.md](AI_ASSISTANTS.md).

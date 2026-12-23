@@ -169,10 +169,8 @@ test('8: the two Today cards are named and "No recommendations" is not a tip', (
 });
 
 // ── 9 Devices ──
-const BAT = { ...BASE, 'select.sem_battery_mode': S('auto', { options: ['auto', 'self_consumption', 'force_charge', 'force_discharge', 'off'] }),
-    'sensor.sem_battery_charge_pacing': S('x', { reason_code: 'paced', action: 'wrote', cap_w: 2000, enabled: true }),
-    'switch.sem_battery_charge_pacing_enabled': S('on') };
-test('9: the battery has one mode control; pacing sits under More', () => {
+const BAT = { ...BASE, 'select.sem_battery_mode': S('auto', { options: ['auto', 'self_consumption', 'force_charge', 'force_discharge', 'off'] }) };
+test('9: the battery has one mode control', () => {
     const el = mk('sem-next-devices-card', BAT);
     const calls = [];
     const real = el._seg.bind(el);
@@ -182,18 +180,7 @@ test('9: the battery has one mode control; pacing sits under More', () => {
     assert.equal(modeCalls.length, 1);
     assert.deepEqual(modeCalls[0], ['off', 'auto', 'self_consumption', 'force_charge', 'force_discharge']);
     assert.equal(calls.filter((c) => c.includes('self_consumption')).length, 1, 'Auto / Self-consumption is not a second control');
-    const more = out.slice(out.indexOf('<details'));
-    assert.match(more, /charge_pacing/);
-    assert.doesNotMatch(out.slice(0, out.indexOf('<details')), /charge_pacing/);
-});
-
-// (#1497) a refused put-back of the charge cap is named, not shown as a pace
-test('9: a refused put-back of the charge cap says so on the pacing row', () => {
-    const el = mk('sem-next-devices-card', { ...BAT, 'sensor.sem_battery_charge_pacing': S('release_refused',
-        { reason_code: 'buffer', action: 'release_refused', cap_w: 1500, enabled: true }) });
-    const out = text(batteryBody(el, { id: 'battery' }));
-    assert.match(out, /pacing_release_refused/);
-    assert.doesNotMatch(out, /pacing_buffer/, 'the row read as a normal pace');
+    assert.doesNotMatch(out, /charge_pacing/, '(#1529) charge pacing is removed');
 });
 
 const CAR = { ...BASE, 'sensor.sem_charging_state': S('idle', { per_charger_departure: { keba: { default: '07:00', by_weekday: { sat: '09:00' }, one_block: false, late_min: 0, boost_allowed: true } },

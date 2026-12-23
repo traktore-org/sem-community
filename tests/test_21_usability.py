@@ -50,27 +50,24 @@ class TestItem1PhaseSwitchingHasASwitch:
             or 'default=False' in FLOW.split('"ev_phase_switching_enabled"')[1][:200]
 
 
-class TestItem6ClippingGuardHasAnInput:
-    """#820: the guard read inverter_ac_limit_w, defined nowhere — dead code
-    behind a changelog promise."""
+class TestItem6TheAcLimitHasAnInput:
+    """#820: inverter_ac_limit_w was read and defined nowhere. (#1529: the
+    what-if simulation reads it; charge pacing is removed.)"""
 
     def test_flow_declares_the_ac_limit(self):
         assert _flow_declares("inverter_ac_limit_w") == 1
 
 
 class TestItem2BatterySectionOnTheConfigTab:
-    """The four 2.1 switches were HA entities only; the pacing picker and
-    the Deye export block lived on options-flow pages 11-12."""
+    """The 2.1 switches were HA entities only; the Deye export block lived
+    on options-flow pages 11-12."""
 
-    def test_the_three_switches_render(self):
+    def test_the_two_switches_render(self):
         # (#1381) battery help for a car is each charger's own switch now
+        # (#1529) charge pacing is removed
         for ent in ("switch.sem_forecast_spending_enabled",
-                    "switch.sem_battery_may_export",
-                    "switch.sem_battery_charge_pacing_enabled"):
+                    "switch.sem_battery_may_export"):
             assert f"'{ent}'" in CARD, f"{ent} has no dashboard home"
-
-    def test_the_pacing_picker_renders(self):
-        assert "'battery_charge_power_limit_entity'" in CARD
 
     def test_the_deye_export_row_renders(self):
         assert "'deye_system_work_mode_control'" in CARD
@@ -85,10 +82,9 @@ class TestLabelsExistForEveryNewSurface:
         tr = json.loads((ROOT / "dashboard" / "translations.json").read_text())
         en = tr["en"]
         for k in ("config_ev_phase_switching", "config_help_ev_phase_switching",
-                  "config_inverter_ac_limit", "config_help_inverter_ac_limit",
+                  "config_inverter_ac_limit",
                   "config_section_battery_intelligence",
                   "forecast_spending", "battery_may_export", "battery_may_assist_ev",
-                  "battery_charge_pacing", "config_charge_power_limit_entity",
                   "config_deye_system_work_mode", "config_deye_system_work_mode_entity"):
             assert k in en, f"missing dashboard translation key {k}"
 
@@ -113,31 +109,6 @@ class TestItem3TheCounterfactual:
         src = (ROOT / "coordinator" / "coordinator.py").read_text()
         assert '"battery_last_night_surplus_kwh"' in src
         assert 'result["battery_last_night_surplus_kwh"]' in src
-
-
-class TestItem4WouldBeCapAndReasonCodes:
-    def test_every_guard_carries_a_code(self):
-        from datetime import datetime, timedelta
-        from types import SimpleNamespace
-        from custom_components.solar_energy_management.coordinator.charge_pacing import (
-            paced_charge_cap_w,
-        )
-        def led(hours, w):
-            t0 = datetime(2026, 8, 26, 8, 0)
-            return [SimpleNamespace(start=t0 + timedelta(hours=i), end=t0 + timedelta(hours=i + 1),
-                                    hours=1.0, soc_kwh=6.0, home_batt_kwh=0.0, solar_w=float(w),
-                                    cap_override_w=max(0.0, w - 800.0), grid_committed_w=0.0)
-                    for i in range(hours)]
-        base = dict(capacity_kwh=21.0, soc_pct=40.0, target_soc_pct=100.0, floor_soc_pct=35.0,
-                    forecast_trusted=True, inverter_ac_limit_w=20000.0, hw_max_charge_w=10000.0)
-        assert paced_charge_cap_w(ledger=led(8, 6800), **base).code == "paced"
-        assert paced_charge_cap_w(ledger=led(8, 6800), **{**base, "soc_pct": 20.0}).code == "buffer"
-        assert paced_charge_cap_w(ledger=led(8, 6800), **{**base, "forecast_trusted": False}).code == "trust"
-        assert paced_charge_cap_w(ledger=led(8, 2000), **base).code == "weak_day"
-        assert paced_charge_cap_w(ledger=[], **base).code == "none"
-
-    def test_card_renders_the_would_be_cap_while_off(self):
-        assert "pacing_would" in BATT and "reason_code" in BATT
 
 
 class TestItem7RenderWhatIsPublished:
@@ -177,17 +148,6 @@ class TestItem8BackfillButton:
 
 
 class TestItem5DetectInsteadOfAsking:
-    def test_charge_limit_number_is_suggested_by_pattern(self):
-        from types import SimpleNamespace
-        from custom_components.solar_energy_management.config_flow import (
-            _suggest_charge_limit_number,
-        )
-        hass = SimpleNamespace(states=SimpleNamespace(async_all=lambda d: [
-            SimpleNamespace(entity_id="number.batteries_maximale_entladeleistung"),
-            SimpleNamespace(entity_id="number.batteries_maximale_ladeleistung"),
-        ]))
-        assert _suggest_charge_limit_number(hass) == "number.batteries_maximale_ladeleistung"
-
     def test_deye_select_is_suggested_by_its_vocabulary(self):
         from types import SimpleNamespace
         from custom_components.solar_energy_management.config_flow import (

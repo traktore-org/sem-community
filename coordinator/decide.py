@@ -36,7 +36,8 @@ from . import charger_owner as _SRC  # (#1462) precedence names live in the owne
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import replace
-from typing import Dict, Optional
+from typing import Dict, Optional, Any, cast
+from collections.abc import Mapping
 
 from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
@@ -64,7 +65,7 @@ from .price_view import (  # (#1372) one place judges a price level
 _LOGGER = logging.getLogger(__name__)
 
 
-def _cw(watts) -> int:
+def _cw(watts: float) -> int:
     """(#829) A live watt figure for a REASON string, in 100 W steps.
 
     Reasons explain a decision; they ride the attributes of
@@ -123,7 +124,7 @@ SOLAR_STATE_BY_INTENT: Dict[ChargerIntent, str] = {
 }
 
 
-def solar_state_from_decision(intent, *, soc_ceiling_reached: bool) -> str:
+def solar_state_from_decision(intent: Any, *, soc_ceiling_reached: bool) -> str:
     """The charger's day state, said from what the decision does.
 
     (#1403) The state names only what the intent carries. ``CHARGE_MAX``
@@ -140,7 +141,7 @@ def solar_state_from_decision(intent, *, soc_ceiling_reached: bool) -> str:
     return SOLAR_STATE_BY_INTENT.get(intent, _CS.SOLAR_IDLE)
 
 
-def solar_charge_display_override(intent, drawing: bool,
+def solar_charge_display_override(intent: Any, drawing: bool,
                                   no_draw_elapsed_s: float,
                                   grace_s: float = 90.0) -> Optional[str]:
     """Cosmetic per-charger display state for solar charging.
@@ -252,10 +253,8 @@ def self_consumption_surplus_w(view: ChargerView, *,
     just want the surplus leave it alone.
     """
     f = view.fleet
-    # #743 — granted curtailment watts count exactly like measured
-    # solar: an export-limited inverter clamps production to
-    # consumption, and the probe's grant is the bootstrap that lets
-    # the array show what it can actually deliver.
+    # (#1080) granted watts count exactly like measured solar: the
+    # closed-meter grant fills the gap up to the car's start power.
     available = (
         f.solar_w + f.curtailment_grant_w - f.home_w - f.solar_committed_w
     )
@@ -463,10 +462,10 @@ def _relabel(decision: ChargerDecision, mode: str, prefix: str) -> ChargerDecisi
     the configured mode and why it delegated.
     """
     # (#1174) a new label, not a new decision: the inner why stands
-    return rewrite(
+    return cast("ChargerDecision", rewrite(
         decision, mode=mode, reason=f"{prefix} — {decision.reason}",
         reason_code=decision.reason_code,
-    )
+    ))
 
 
 #: The ladder walk's ceiling before the actuator's own clamp — no charger
@@ -474,7 +473,7 @@ def _relabel(decision: ChargerDecision, mode: str, prefix: str) -> ChargerDecisi
 _LADDER_TOP = 80
 
 
-def amps_from_watts(watts: float, phases: int, voltage: int, table=None) -> int:
+def amps_from_watts(watts: float, phases: int, voltage: int, table: Mapping[int, float] | None = None) -> int:
     """Watts → whole amps (round down). The actuator (Step 4)
     clamps to ``[min_current_a, max_current_a]``.
 
@@ -488,7 +487,7 @@ def amps_from_watts(watts: float, phases: int, voltage: int, table=None) -> int:
     return amps_that_fit(table, watts, float(denom), max_amps=_LADDER_TOP)
 
 
-def effective_min_amps(cfg: dict, fallback: int = 6) -> int:
+def effective_min_amps(cfg: Any, fallback: int = 6) -> int:
     """Effective per-charger minimum current.
 
     Combines two SEM-side floors via three-way max (ADR 0010 pattern 3,
@@ -629,7 +628,7 @@ def _idle_bridgeable(view: ChargerView) -> tuple[bool, str]:
     return True, ""
 
 
-def _assist_blocked_why(f) -> str:
+def _assist_blocked_why(f: FleetContext) -> str:
     """(#983) Why the home battery may not assist the EV this cycle — the
     disjunct that actually fired, or ``""`` when it may.
 
@@ -1410,7 +1409,7 @@ THIN_SUN_NOT_ASKED = frozenset({
 })
 
 
-def _thin_sun_held(solar: "ChargerDecision", t, why: str,
+def _thin_sun_held(solar: "ChargerDecision", t: Any, why: str,
                    in_session: bool) -> "Optional[ChargerDecision]":
     """(#1440) The sun-only IDLE, saying why the thin-sun rule held back —
     or None, and the sun-only reason stands. The decision is unchanged:
@@ -1459,6 +1458,7 @@ def _thin_sun_top_up(view: "ChargerView",
     if _allowed is not None:
         room_w = max(0.0, float(_allowed) - float(f.grid_import_w or 0.0)
                      - float(getattr(f, "peak_committed_w", 0.0) or 0.0))
+    t: Any
     t = getattr(view, "thin_sun", None)
     # Drawing now, in a session THIS rule started (the coordinator times
     # it): the "keep running" thresholds and the minimum block apply.
@@ -1526,7 +1526,7 @@ def _thin_sun_top_up(view: "ChargerView",
     )
 
 
-def _no_cheaper_priced(t, why: str) -> str:
+def _no_cheaper_priced(t: Any, why: str) -> str:
     """(#1469) The reason's tail: the two prices compared, or that the
     charge is held for its minimum block."""
     if why == "held":
@@ -1660,7 +1660,7 @@ MODE_STRATEGIES: Dict[str, ModeStrategy] = {
 
 
 
-def clamp_to_peak_slot(result, view):
+def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     """(#864) Tighten a charging offer so the 15-minute slot lands on target.
 
     FLEET-WIDE. The allowance is one budget for the whole house, so a second
@@ -1873,7 +1873,7 @@ def decide(view: ChargerView) -> ChargerDecision:
     if peak in ("shedding", "emergency") and result.intent in (
             ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX):
         if peak == "emergency":
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 result, intent=ChargerIntent.IDLE, commanded_amps=0,
                 budget_w=0.0, bridgeable=False,
                 # (#940) senior to the contactor's minimum ON: the peak
@@ -1882,18 +1882,18 @@ def decide(view: ChargerView) -> ChargerDecision:
                 source=_SRC.SRC_PEAK_EMERGENCY, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
                 reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
                 reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
-            )
+            ))
         min_a = effective_min_amps(dict(view.config), 6)
         if (result.intent is ChargerIntent.CHARGE_MAX
                 or result.commanded_amps > min_a):
             wpa = (float(view.config.get("ev_phases") or 3)
                    * float(view.config.get("ev_voltage") or 230))
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 result, intent=ChargerIntent.CHARGE_AT_AMPS,
                 commanded_amps=min_a,
                 budget_w=predict_watts(view.wpa_table, min_a, wpa),
                 capped_by_limit=True,   # (#905) a shed order is not a preference
                 reason=f"{result.reason} [peak SHEDDING — clamped to {min_a}A]",
                 reason_code=RC.CHARGER_PEAK_SLOW, reason_params={},
-            )
-    return result
+            ))
+    return cast("ChargerDecision", result)

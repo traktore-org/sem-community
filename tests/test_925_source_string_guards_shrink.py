@@ -66,6 +66,14 @@ class TestTheLedgerShrinks:
               "deliberately with tests/regen_source_string_baseline.py."
         )
 
+    def test_the_total_is_the_sum_of_its_entries(self):
+        """(#1529) ``total`` said 225 while the files summed to 212:
+        removals took entries out and left the number, and
+        ``total <= baseline`` let new guards pass unseen."""
+        baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+        assert baseline["total"] == sum(baseline["per_file"].values())
+        assert baseline["files"] == len(baseline["per_file"])
+
     def test_the_total_never_rises(self):
         current = _count()
         baseline = json.loads(BASELINE.read_text(encoding="utf-8"))

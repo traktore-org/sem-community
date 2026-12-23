@@ -319,7 +319,7 @@ So a change is **ready to ship** only when all four hold:
 
 Gate 4 is how SEM has always shipped large work, now written down: battery
 arbitrage landed complete but dormant behind a default-off switch; the
-curtailment probe ships opt-in; the battery-night recorder measures for a
+curtailment probe shipped opt-in; the battery-night recorder measures for a
 season before anything spends on its numbers. Build it whole, land it
 asleep, wake it deliberately in its own release.
 

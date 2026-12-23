@@ -64,9 +64,12 @@ may feed the house from one pack while the other rests.
 """
 from __future__ import annotations
 
-from typing import Awaitable, Callable, Iterable, Optional
+from typing import Awaitable, Callable, Iterable, Optional, Any, TYPE_CHECKING, cast
 
 from .charger_types import BatteryIntent
+
+if TYPE_CHECKING:
+    from .actuate_battery import _WouldView
 
 _LIMIT = BatteryIntent.LIMIT_DISCHARGE
 _SALE = BatteryIntent.FORCE_DISCHARGE
@@ -81,13 +84,13 @@ _RANK = {
 }
 
 
-def limit_entity(adapter) -> str:
+def limit_entity(adapter: Any) -> str:
     """The discharge limit entity this adapter writes, or ``""``."""
     return str(getattr(adapter, "_discharge_control_entity", "") or "")
 
 
-def wish_of(decision, adapter=None, *,
-            inputs_degraded: bool = False) -> Optional[tuple]:
+def wish_of(decision: Any, adapter: _WouldView | None = None, *,
+            inputs_degraded: bool = False) -> Optional[tuple[Any, ...]]:
     """What this battery's command does to its limit this cycle, as
     ``(rank, intent, limit_w)`` — ``None`` when it writes none."""
     intent = decision.intent
@@ -105,7 +108,7 @@ def wish_of(decision, adapter=None, *,
     return _RANK[intent], intent, (limit_w if intent is _LIMIT else 0.0)
 
 
-def setpoint_entity(adapter) -> str:
+def setpoint_entity(adapter: Any) -> str:
     """(#1182) The sale power entity this adapter's commands write, or
     ``""``."""
     fn = getattr(adapter, "sale_setpoint_entity", None)
@@ -117,8 +120,8 @@ def setpoint_entity(adapter) -> str:
         return ""
 
 
-def setpoint_wish_of(decision, adapter, *,
-                     inputs_degraded: bool = False) -> Optional[tuple]:
+def setpoint_wish_of(decision: Any, adapter: Any, *,
+                     inputs_degraded: bool = False) -> Optional[tuple[Any, ...]]:
     """(#1182) What this battery's command writes to its sale power entity
     this cycle, as ``(rank, intent, tie)`` — ``None`` when it writes none."""
     from .actuate_battery import held_on_blind_cycle
@@ -144,14 +147,14 @@ def setpoint_wish_of(decision, adapter, *,
     return 2, intent, (0.0 if owes_stop else 1.0)
 
 
-def shared_groups(rows: Iterable[tuple]) -> list:
+def shared_groups(rows: Iterable[tuple[Any, ...]]) -> list[Any]:
     """``rows``: ``(battery_id, entity_id, wish)`` in fleet order.
 
     Returns ``[(members, ranked)]``, one per entity that two or more
     batteries write: ``members`` in fleet order, ``ranked`` the batteries
     whose command writes the limit, best first.
     """
-    by_entity: dict = {}
+    by_entity: dict[str, Any] = {}
     for i, (bid, ent, wish) in enumerate(rows):
         if ent:
             by_entity.setdefault(ent, []).append((i, bid, wish))
@@ -165,14 +168,14 @@ def shared_groups(rows: Iterable[tuple]) -> list:
     return out
 
 
-def _set(adapter, attr: str, value) -> None:
+def _set(adapter: Any, attr: str, value: bool | None) -> None:
     try:
         setattr(adapter, attr, value)
     except Exception:  # noqa: BLE001 — a read-only stub is not a failure
         pass
 
 
-def packs_judged_together(rows: list) -> list:
+def packs_judged_together(rows: list[Any]) -> list[Any]:
     """(#1179) Packs behind one limit entity are one pack to the limit's
     floor rule (``actuate_battery._pack_at_floor``): idle only when every
     one of them is idle, moving when any one moves. One inverter can feed
@@ -181,7 +184,7 @@ def packs_judged_together(rows: list) -> list:
     ``rows``: ``(battery_id, adapter, decision)``; returns them in the same
     order, a decision changed only in its pack fields."""
     from dataclasses import is_dataclass, replace
-    by_entity: dict = {}
+    by_entity: dict[str, Any] = {}
     for i, (_, ad, _) in enumerate(rows):
         ent = limit_entity(ad)
         if ent:
@@ -194,16 +197,17 @@ def packs_judged_together(rows: list) -> list:
         moves = any(getattr(d, "pack_moves", False) is True for d in ds)
         idle = all(getattr(d, "pack_idle_soc", None) is not None for d in ds)
         for i in idx:
+            d: Any
             bid, ad, d = rows[i]
             if not is_dataclass(d):
                 continue
-            soc = d.pack_idle_soc if (idle and not moves) else None
-            if soc != d.pack_idle_soc or moves != d.pack_moves:
-                out[i] = (bid, ad, replace(d, pack_idle_soc=soc, pack_moves=moves))
+            soc = d.pack_idle_soc if (idle and not moves) else None  # type: ignore[union-attr]  # a battery decision, the one dataclass here
+            if soc != d.pack_idle_soc or moves != d.pack_moves:  # type: ignore[union-attr]  # a battery decision, the one dataclass here
+                out[i] = (bid, ad, replace(d, pack_idle_soc=soc, pack_moves=moves))  # type: ignore[type-var]  # a battery decision, the one dataclass here
     return out
 
 
-def follow_writer(adapter, writer) -> None:
+def follow_writer(adapter: Any, writer: Any) -> None:
     """After the cycle: ``adapter`` did not write its shared limit, so it
     takes ``writer``'s record of it.
 
@@ -232,7 +236,7 @@ def follow_writer(adapter, writer) -> None:
         _set(adapter, "_pending_write", None)
 
 
-def _drop_unsent_hold(adapter) -> None:
+def _drop_unsent_hold(adapter: Any) -> None:
     """A LIMIT_DISCHARGE whose write was held back this cycle, with another
     value in the entity, is no limit in force. Left in place, the next cycle
     reads the entity's value as the hold's and waits out the lowering dwell
@@ -245,7 +249,7 @@ def _drop_unsent_hold(adapter) -> None:
         _set(adapter, "_last_intent", None)
 
 
-async def _settle_setpoint(ads: dict, ranked: list, record) -> str:
+async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) -> str:
     """(#1182) After the commands: the battery whose write the shared sale
     power entity holds. A writer whose command did not leave its value
     there (it wrote nothing, or the write was refused) gives the entity to
@@ -274,11 +278,11 @@ async def _settle_setpoint(ads: dict, ranked: list, record) -> str:
             writer = cand
             if ok:
                 break
-    return writer
+    return cast(str, writer)
 
 
-async def _would_batteries(rows: list, send, *, inputs_degraded: bool,
-                           controller=None) -> None:
+async def _would_batteries(rows: list[Any], send: Callable[..., Awaitable[None]], *, inputs_degraded: bool,
+                           controller: Any = None) -> None:
     """(arch audit 3A) Watch-only's twin of :func:`actuate_batteries`: the
     same election — one writer per shared limit, the best wish first — on
     each battery's would-history, so two batteries on one limit entity show
@@ -323,14 +327,14 @@ async def _would_batteries(rows: list, send, *, inputs_degraded: bool,
 
 
 async def actuate_batteries(
-    rows: list,
+    rows: list[Any],
     send: Callable[..., Awaitable[None]],
     *,
     observer: bool = False,
     inputs_degraded: bool = False,
-    sale_writers: Optional[dict] = None,
-    controller=None,
-) -> dict:
+    sale_writers: Optional[dict[str, Any]] = None,
+    controller: Any = None,
+) -> dict[str, Any]:
     """Send every battery's decision, one writer per shared limit and per
     shared sale power entity (#1182).
 
@@ -352,6 +356,7 @@ async def actuate_batteries(
         return {}
     rows = packs_judged_together(rows)
     ads = {bid: ad for bid, ad, _ in rows}
+    wishes: dict[str, Any]
     wishes = {bid: wish_of(d, ad, inputs_degraded=inputs_degraded)
               for bid, ad, d in rows}
     groups = [(m, r) for m, r in shared_groups(
@@ -376,7 +381,7 @@ async def actuate_batteries(
     before = {bid: ad.last_discharge_limit_w for bid, ad in ads.items()}
     sp_before = {bid: getattr(ad, "_last_force_discharge_w", None)
                  for bid, ad in ads.items()}
-    stopped: set = set()
+    stopped: set[str] = set()
     effective = dict(top)
     try:
         for ad in ads.values():

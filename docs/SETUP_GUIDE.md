@@ -2,6 +2,7 @@
 
 This guide covers each setup step, and where each setting lives after setup.
 For the short version, see the [Quick Start](QUICK_START.md).
+An AI assistant can walk you through this: see [AI assistants](AI_ASSISTANTS.md).
 
 - [Dashboard screens and settings](DASHBOARD_GUIDE.md)
 - [Multi-inverter and multi-charger setups](MULTI_DEVICE_GUIDE.md)
@@ -14,7 +15,7 @@ For the short version, see the [Quick Start](QUICK_START.md).
 - **Home Assistant 2026.12.0** or newer. Check it in **Settings › System › About**.
 - **HACS**, or **Settings › Marketplace** on Home Assistant 2026.11 or newer.
 - **Solar and grid power sensors** in watts. Not daily totals.
-- **Energy Dashboard: optional.** SEM reads it when it is set up. If it is not, SEM asks you for the sensors.
+- **Energy Dashboard: optional.** SEM reads it when it is set up. If it is not, SEM asks you for the sensors. After setup, SEM can add the sensors it knows to the Energy Dashboard. Open **System › Setup check** on the SEM dashboard and look at **Energy dashboard**. SEM asks first and only adds.
 - Optional: a home battery, an EV charger that Home Assistant can control, a solar forecast, a dynamic price.
 - Check [Supported hardware](SUPPORTED_HARDWARE.md) for your brand before you install.
 
@@ -129,12 +130,12 @@ After setup, change settings on the dashboard, not in the integration's options.
 |---|---|
 | **Health** | Setup check, hardware, source freshness, watch-only switch. |
 | **How I pay** | Tariff mode, import and export rates, price sensors, taxes and fees. |
-| **What SEM may do** | Peak limit, load management, AC limit, export guard, virtual power plant. |
+| **What SEM may do** | Peak limit, load management, AC limit, export guard. |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler. |
 | **Chargers** | Each charger's charge mode, targets and sensors. Add or remove a charger. |
 | **Heat pump and hot water** | SG-Ready contacts, boiler control, temperatures. |
 | **What SEM reads** | Sensors SEM uses for solar, grid, battery and the house. |
-| **Notifications and more** | Notifications, hints, vacation mode, update interval, other options. |
+| **Notifications and more** | Notifications, vacation mode, update interval, other options. |
 
 Option keys for the settings above, for automations and `set_option`:
 
@@ -157,7 +158,7 @@ Option keys for the settings above, for automations and `set_option`:
 | From this it may help fully | `battery_auto_start_soc` |
 | Spare sun the battery needs to help the car | `battery_assist_min_surplus` |
 | May the battery sell to the grid? | `battery_may_export` |
-| Minimum solar power | `min_solar_power` |
+| Minimum solar power | `minimum_solar_power` |
 | Legionella temperature | `legionella_target_temp` |
 | Legionella interval | `legionella_interval_hours` |
 | Hot water solar target | `hot_water_solar_target` |
@@ -345,7 +346,7 @@ Open **How I pay** on **System**.
 | **Classification mode** | **by price range** (default): cheap and expensive are relative to today's prices. **fixed thresholds**: your own cheap and expensive limits. |
 | **Price basis** | **All-in**: the price already has taxes. **Spot incl. VAT** or **Spot**: SEM adds markup, tax and VAT. |
 | **Taxes and fees preset** | **None**, **Netherlands from 2027**, or **Custom**. |
-| **Feed-in fee** | **None**, **Per kWh**, **Tiered** or **Fixed monthly**. |
+| **Feed-in fee** | **None**, **Per kWh** or **Tiers by kWh per year**. |
 
 Any price sensor works if its state is the current price per kWh. For a day-ahead curve, the sensor can also expose `raw_today` and `raw_tomorrow`. SEM reads them to find the cheap hours.
 

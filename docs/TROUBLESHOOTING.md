@@ -132,13 +132,94 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 **Fix:** SEM removed its own old files. Your history and old dashboard are still there. To delete them too, run **Remove leftovers** (`Developer tools › Actions`). Otherwise ignore the Repair.
 
-### A sensor you use will be removed
+<a id="a-sensor-you-use-will-be-removed"></a>
+<a id="a-feature-you-use-will-be-removed"></a>
+<a id="an-action-you-use-will-be-removed"></a>
 
-**Cause:** SEM removes sensors that nothing in SEM reads. You still use one in an automation, a script, a dashboard, a helper or the Energy dashboard. The Repair lists each sensor and where it is used, one release before the sensor goes.
+### SEM tells you before it removes something you use
 
-**Fix:** Change each place to another sensor. The Repair goes away when nothing uses the listed sensors any more. If you still need a sensor, tell us in an issue on GitHub before that release.
+SEM removes sensors, features and actions that nothing in SEM uses. One release before, a Repair lists each one you still use and where. Nothing is announced at the moment.
+
+**Fix:** When a Repair comes, change each place it lists: use another sensor, switch the feature off, or take the action call out. The Repair goes away when nothing uses the listed things any more. If you still need one, tell us in an issue on GitHub before that release.
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
+
+**Removed in 2.5.** An automation, a script or a dashboard of yours that used one of these must change.
+
+| Feature | Use instead |
+|---|---|
+| Battery charge pacing | The charge limit on your inverter. SEM puts back the limit it had set. |
+| VPP dispatch (grid events from an aggregator) | An automation that sets the battery mode and the charge mode when an event starts and ends. |
+| Curtailment probe | Nothing. |
+| Hints | Nothing. |
+| Feed-in fee **Fixed per month** | Nothing. SEM counted it nowhere. |
+
+| Action | Use instead |
+|---|---|
+| `schedule_appliance`, `cancel_appliance_schedule` | An automation that starts the appliance when `binary_sensor.sem_surplus_available` is on, or at a set time. |
+| `sync_priorities_from_dashboard` | Drag the devices into order on the **Devices** screen, or call `update_device_priorities`. |
+| `backfill_forecast_ledger` | Nothing. SEM learns from the days it sees. |
+
+These 21 sensors are gone too. No SEM screen used them. For what the grid cost and earned, use the Energy dashboard of Home Assistant.
+
+| Sensor | Entity |
+|---|---|
+| Exported while price negative | `sensor.sem_daily_grid_export_negative_kwh` |
+| Cost of exporting at a negative price | `sensor.sem_daily_grid_export_negative_cost` |
+| Today Grid Charge Cost | `sensor.sem_daily_battery_grid_cost` |
+| Stored Energy from Grid | `sensor.sem_battery_stored_grid_share` |
+| Self-consumption value today | `sensor.sem_daily_self_consumption_value` |
+| Self-consumption value this year | `sensor.sem_yearly_self_consumption_value` |
+| Export value today | `sensor.sem_daily_export_value` |
+| Export value this year | `sensor.sem_yearly_export_value` |
+| Feed-in fees today | `sensor.sem_daily_feed_in_fees` |
+| Feed-in fees this year | `sensor.sem_yearly_feed_in_fees` |
+| Net Cost Daily | `sensor.sem_daily_net_cost` |
+| Net Cost Monthly | `sensor.sem_monthly_net_cost` |
+| Yearly Net Cost | `sensor.sem_yearly_net_cost` |
+| Lifetime Grid Cost | `sensor.sem_lifetime_grid_cost` |
+| ROI Annual Savings | `sensor.sem_roi_annual_savings` |
+| Battery Session Type | `sensor.sem_battery_session_type` |
+| Battery Session Energy | `sensor.sem_battery_session_energy` |
+| Battery Session Solar Share | `sensor.sem_battery_session_solar_share` |
+| Battery Session Cost | `sensor.sem_battery_session_cost` |
+| Battery Session Savings | `sensor.sem_battery_session_savings` |
+| Battery Session Duration | `sensor.sem_battery_session_duration` |
+
+These 28 sensors are gone as well. SEM's screens now read these numbers from Home Assistant.
+A counter in the Energy dashboard has its history there. For one figure per day, month or year in an automation, make a
+**Utility meter** helper from that counter.
+
+| Sensor | Entity | Use instead |
+|---|---|---|
+| Monthly Solar | `sensor.sem_monthly_solar_yield_energy` | Your solar counter in the Energy dashboard |
+| Monthly Import | `sensor.sem_monthly_grid_import_energy` | Your grid import counter in the Energy dashboard |
+| Monthly Charge | `sensor.sem_monthly_battery_charge_energy` | Your battery counters in the Energy dashboard |
+| Monthly Discharge | `sensor.sem_monthly_battery_discharge_energy` | Your battery counters in the Energy dashboard |
+| Monthly Home | `sensor.sem_monthly_home_consumption_energy` | **Insights**, or the Energy dashboard (it counts the car too) |
+| Monthly EV | `sensor.sem_monthly_ev_consumption_energy` | The charger's counter in the Energy dashboard |
+| Yearly Solar | `sensor.sem_yearly_solar_yield_energy` | Your solar counter in the Energy dashboard |
+| Yearly Grid Import | `sensor.sem_yearly_grid_import_energy` | Your grid import counter in the Energy dashboard |
+| Yearly Battery Charge | `sensor.sem_yearly_battery_charge_energy` | Your battery counters in the Energy dashboard |
+| Yearly Battery Discharge | `sensor.sem_yearly_battery_discharge_energy` | Your battery counters in the Energy dashboard |
+| Yearly Home Consumption | `sensor.sem_yearly_home_consumption_energy` | **Insights**, or the Energy dashboard (it counts the car too) |
+| Yearly EV Energy | `sensor.sem_yearly_ev_energy` | The charger's counter in the Energy dashboard |
+| Solar to Home Energy | `sensor.sem_flow_solar_to_home_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Solar to Battery Energy | `sensor.sem_flow_solar_to_battery_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Solar to Grid Energy | `sensor.sem_flow_solar_to_grid_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Grid to Home Energy | `sensor.sem_flow_grid_to_home_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Grid to Battery Energy | `sensor.sem_flow_grid_to_battery_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Battery to Home Energy | `sensor.sem_flow_battery_to_home_energy` | **Insights › Energy**. The same flow in watts stays: `…_power` |
+| Costs Daily | `sensor.sem_daily_costs` | The cost in the Energy dashboard |
+| Costs Monthly | `sensor.sem_monthly_costs` | The cost in the Energy dashboard |
+| Yearly Costs | `sensor.sem_yearly_costs` | The cost in the Energy dashboard |
+| Export Revenue Daily | `sensor.sem_daily_export_revenue` | The compensation in the Energy dashboard |
+| Export Revenue Monthly | `sensor.sem_monthly_export_revenue` | The compensation in the Energy dashboard |
+| Yearly Export Revenue | `sensor.sem_yearly_export_revenue` | The compensation in the Energy dashboard |
+| CO2 Avoided This Year | `sensor.sem_yearly_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+| Trees Equivalent This Year | `sensor.sem_yearly_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+| Lifetime CO2 Avoided | `sensor.sem_lifetime_co2_avoided` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
+| Lifetime Trees Equivalent | `sensor.sem_lifetime_trees_equivalent` | **Insights › Energy**. `sensor.sem_daily_co2_avoided` stays |
 
 ## Values look wrong
 
@@ -149,6 +230,31 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 **Fix:**
 1. Go to `System › What SEM reads › Grid sign`. Tap **flip sign**. SEM asks first.
 2. If the sign was learned wrong earlier, open `What SEM reads › All settings › Reset sign detection`. SEM learns the sign again.
+
+### The direction of a power sensor is in doubt
+
+SEM shows a Repair when it cannot be sure which way a grid or battery power sensor counts.
+
+**How SEM knows the direction:**
+- On a new install, for a sensor you pick later, and when you change the entry: SEM follows **Inverted**, two sensors and per direction from Home Assistant's Energy settings. **Standard** is where it starts; the kWh counters confirm or change it.
+- A home that ran SEM before 2.4 keeps the direction SEM already used.
+- You tapped **flip sign** in SEM: that is the last word for that sensor.
+
+SEM never turns a direction it uses because the counters disagree. When they disagree for hours, it tells you.
+
+**The Repair says one of these:**
+1. SEM reads the sensor as the Energy settings say, and the kWh counters show the opposite.
+2. SEM reads it as the kWh counters show, and the Energy settings say the opposite.
+3. A battery set up per direction has its two power sensors swapped.
+4. The Energy settings set the direction, and you also turned it in SEM.
+5. The kWh counters show the opposite of the direction SEM learned.
+
+**Fix:**
+1. Open **Settings → Dashboards → Energy** and edit the grid or battery entry.
+2. Check the two kWh counters are not swapped. Check the direction: Standard is + when power comes from the grid or the battery.
+3. If SEM still shows the power the wrong way round, go to `System › What SEM reads` and tap **flip sign**.
+
+The Repair goes away when the sensor and its counters have agreed for a few hours.
 
 ### SEM guessed your grid power meters
 
@@ -338,6 +444,12 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Keep the battery online. Check that the entity has a numeric state and a W or kW unit. Restart SEM to try again.
 
+### The battery's charge limit was not put back
+
+**Cause:** SEM used to slow battery charging through the day. That feature is removed. It had lowered the charge limit on your inverter, and SEM could not put the limit back in an hour: the entity cannot be read, or it did not take the value.
+
+**Fix:** Set the entity named in the Repair by hand, to the value in the Repair or to the one you want. SEM keeps trying until then. The Repair clears when the limit is back.
+
 ### The battery is in a mode SEM does not expect
 
 **Symptom:** The inverter's operating mode is not the one SEM plans with.
@@ -474,7 +586,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `unseen_power_row` | SEM does not see all solar or battery power. See [SEM does not see all your solar or battery power](#sem-does-not-see-all-your-solar-or-battery-power). |
 | `previous_install_leftovers` | Files from an older install were found. Ignore, or run **Remove leftovers**. See [Files from a previous SEM install](#files-from-a-previous-sem-install). |
 | `classic_dashboard_kept` | The old dashboard was changed, so SEM kept it. Delete it from this Repair, or keep it. |
-| `sensors_going_away`, `sensors_going_away_more` | A sensor you use will be removed in the release the Repair names. Use another sensor. See [A sensor you use will be removed](#a-sensor-you-use-will-be-removed). |
+| `sensors_going_away`, `sensors_going_away_more`, `features_going_away`, `actions_going_away` | A sensor, a feature or an action you use will be removed in the release the Repair names. Change each place it lists. See [SEM tells you before it removes something you use](#sem-tells-you-before-it-removes-something-you-use). |
 
 **Grid**
 
@@ -494,6 +606,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `battery_hold_would_charge` | Holding the battery would charge it from the grid. See [Holding the battery would charge it from the grid](#holding-the-battery-would-charge-it-from-the-grid). |
 | `battery_platform_pinned_generic` | The battery platform is Generic on a brand install. See [The battery platform is pinned to generic](#the-battery-platform-is-pinned-to-generic). |
 | `soc_zones_out_of_order` | The battery zones do not rise. See [Your battery SOC zones are out of order](#your-battery-soc-zones-are-out-of-order). |
+| `battery_charge_limit_not_put_back`, `battery_charge_limit_not_put_back_unread` | SEM could not put back a charge limit it had lowered. Set the entity by hand. See [The battery's charge limit was not put back](#the-batterys-charge-limit-was-not-put-back). |
 | `battery_control_write_not_taken` | The device does not take a value SEM wrote. See [A battery control write is not taken](#a-battery-control-write-is-not-taken). |
 | `battery_force_discharge_unsupported` | The inverter refuses the power setpoint. See [The inverter refuses forced discharge](#the-inverter-refuses-forced-discharge). |
 | `battery_force_discharge_entity_unstable` | The power setpoint keeps going unavailable. See [The battery power setpoint keeps going unavailable](#the-battery-power-setpoint-keeps-going-unavailable). |

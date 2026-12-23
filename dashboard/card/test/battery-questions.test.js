@@ -40,7 +40,7 @@ test('the other questions write the entities the old controls wrote', () => {
     assert.equal(BATTERY_QUESTIONS.discharge_max.entity, 'number.sem_battery_max_discharge_power');
     assert.equal(BATTERY_QUESTIONS.may_export.entity, 'switch.sem_battery_may_export');
     assert.equal(BATTERY_QUESTIONS.may_assist, undefined, '(#1381) battery help is the charger\'s switch');
-    assert.equal(BATTERY_QUESTIONS.pacing.entity, 'switch.sem_battery_charge_pacing_enabled');
+    assert.equal(BATTERY_QUESTIONS.pacing, undefined, '(#1529) charge pacing is removed');
 });
 
 test('what it does now and next comes from what the engine publishes', () => {

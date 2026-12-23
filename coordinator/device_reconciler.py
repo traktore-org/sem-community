@@ -36,7 +36,10 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..devices.base import ControllableDevice
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,7 +67,7 @@ class ReconcileResult:
 
 
 def reconcile_device(
-    device,
+    device: ControllableDevice,
     now_mono: Optional[float] = None,
     now_wall: Optional[datetime] = None,
 ) -> ReconcileResult:
@@ -122,7 +125,7 @@ def reconcile_device(
     return ReconcileResult(device.device_id, "none", device._sem_owned)
 
 
-def reconcile_all(devices, now_mono: Optional[float] = None,
+def reconcile_all(devices: list[ControllableDevice], now_mono: Optional[float] = None,
                   now_wall: Optional[datetime] = None) -> list[ReconcileResult]:
     """Reconcile a collection of devices; returns the per-device results.
 

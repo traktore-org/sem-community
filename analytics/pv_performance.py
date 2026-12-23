@@ -93,7 +93,7 @@ class PVPerformanceAnalyzer:
         system_size_kwp: float = 10.0,
         inverter_max_power_w: float = 10000.0,
         system_install_date: Optional[str] = None,
-    ):
+    ) -> None:
         self.hass = hass
         self.system_size_kwp = system_size_kwp
         self.inverter_max_power_w = inverter_max_power_w

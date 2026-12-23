@@ -132,6 +132,30 @@ How it went.
   named it. Its id is in the last column, `charger_id`.
 - **Replay** runs the simulation. See the [User Guide](USER_GUIDE.md#replay-simulation).
 
+### Where the numbers come from
+
+Home Assistant measures, SEM decides. The screens read the energy numbers from
+Home Assistant: the counters in **Settings → Dashboards → Energy** and their statistics.
+
+| Number | Source |
+|---|---|
+| kWh of solar, grid import, grid export, battery in and out (today, month, year) | Home Assistant's counters. Today is live: the counter now less its value at midnight. The running hour is in it. Home Assistant's own Energy dashboard shows finished hours only, so it can read a little lower. |
+| Bought and earned | Home Assistant's cost and compensation, when the Energy settings have a price. Else kWh × the price of the hour. |
+| House use, energy by source, self-use, own supply, saved, CO2 | Worked out on the screen, hour by hour, from those counters. |
+| The price of an hour | The price entity of the Energy settings. Else SEM's price sensor. Before those began: what Home Assistant booked per bought kWh. |
+| Car kWh, car energy by source, charging sessions | SEM. Only SEM knows why the car charged when it did. |
+| Lifetime savings, payback | SEM. The prices from before SEM ran are not in Home Assistant. |
+| kg CO2 per kWh | SEM: the fixed value, or your live sensor. |
+| Power in watts, the plan, reasons, modes | SEM. |
+
+A counter that is missing in the Energy settings leaves its rows empty. The screen then
+shows **Set up in System › Setup check**; the **Energy dashboard** block there adds it.
+When a cost or a saving has no price at the start of a period, the screen says from which day it counts.
+The first time, the year's figures take a moment. Your browser then keeps each closed day for up to 30 days.
+The last seven days are always read again.
+More than 100 kWh for each hour since the last reading, or a counter that falls, is a jump in Home Assistant's data. The screens leave that hour out and name the day.
+Flows and savings are worked out per hour, so they can differ a little from older values.
+
 ---
 
 ## System
@@ -143,6 +167,8 @@ Is everything connected, and every setting as a row.
 - **Health**: a tile for each source with its value and age. Each tile shows the entity SEM reads.
   The **watch only** switch is here. **Copy diagnostics** and **Diagnose** are here too.
 - **Setup check**: the grid and battery signs, and what is unavailable.
+  Its **Energy dashboard** block lists what SEM knows that Home Assistant's Energy settings do not have yet.
+  **Add** (admins only) shows what will be written and asks first. SEM only adds; it never changes or removes an entry.
 - **Detected hardware**: what SEM found, and what it could not map.
 - What SEM held back.
 - Seven groups of settings. Each group is a sentence and then rows. See the

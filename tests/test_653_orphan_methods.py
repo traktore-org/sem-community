@@ -3,8 +3,8 @@
 Every finding in the coherence-audit sweep that was an *unwired* feature had
 the same fingerprint: a public method with a docstring describing when it
 runs, a full unit test proving it works, and no production caller. #653's
-``ApplianceScheduler.update_schedules`` ("called during coordinator update")
-is the type specimen; #663's ``set_ev_daily_energy_sensor`` was found by this
+``update_schedules`` of the appliance scheduler ("called during coordinator
+update") was the type specimen (removed with the scheduler, #1529); #663's ``set_ev_daily_energy_sensor`` was found by this
 scan while the guard was being written.
 
 Unit tests cannot catch this. They call the method directly, so they assert
@@ -270,6 +270,3 @@ class TestNoNewOrphanMethods653:
         """Meta-guard: if the detector silently stops working, both tests
         above pass forever. Prove it can still see an orphan."""
         assert _orphans(), "the orphan scan returned nothing — it is broken"
-        assert "update_schedules" not in _orphans(), (
-            "the #653 specimen is orphaned again"
-        )

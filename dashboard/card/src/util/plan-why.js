@@ -180,18 +180,19 @@ export function batteryEnd(plan) {
 }
 
 /**
- * (#1321) What SEM paid per bought kWh against the hours' own average price,
- * for an Insights period. The engine puts `avg_price_paid` / `avg_price_hours`
- * on sensor.sem_daily_costs / _monthly_costs / _yearly_costs, dynamic
- * tariffs only. `{paid, hours, entity}` or null (other periods, or absent).
+ * (#1321) What a bought kWh cost against the hours' own average price, for an
+ * Insights period. (#1527) Both from Home Assistant's data: `view` is the
+ * period's view of util/ha-energy.js (its `avgPaid` is the import's cost over
+ * its kWh, its `avgHours` the mean of the hours' prices). Only where the price
+ * moves: on one fixed rate the two are the same number and say nothing.
+ * `{paid, hours, entity}` or null; `entity` is the price sensor a tap opens.
  */
-export const AVG_PRICE_SENSOR = { day: 'sensor.sem_daily_costs', month: 'sensor.sem_monthly_costs', year: 'sensor.sem_yearly_costs' };
-export function avgPriceFor(states, period) {
-    const entity = AVG_PRICE_SENSOR[period];
-    if (!entity) return null;
-    const a = states?.[entity]?.attributes || {};
-    const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
-    const paid = num(a.avg_price_paid), hours = num(a.avg_price_hours);
-    if (!Number.isFinite(paid)) return null;
+export const AVG_PRICE_PERIODS = ['day', 'month', 'year'];
+export function avgPriceFor(states, period, view) {
+    if (!AVG_PRICE_PERIODS.includes(period) || !view) return null;
+    const entity = 'sensor.sem_tariff_current_import_rate';
+    if (!(states?.[entity]?.attributes || {}).is_dynamic) return null;
+    const paid = view.avgPaid, hours = view.avgHours;
+    if (paid === null || paid === undefined || !Number.isFinite(paid)) return null;
     return { paid, hours: Number.isFinite(hours) ? hours : null, entity };
 }

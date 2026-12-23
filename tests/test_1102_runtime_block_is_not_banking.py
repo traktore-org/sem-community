@@ -98,7 +98,6 @@ def _boiler(*, comfort_state="willing", deficit_s=1 * H):
     d.daily_targets_met = False
     d.daily_max_runtime_reached = False
     d.stop_condition_met = False
-    d.is_deadline_approaching = False
     d.start_reserve_w = 0.0
     d.comfort_state = comfort_state
     # (#1335) a real thermometer band (Keep at 50 °C, forced below 36 °C):

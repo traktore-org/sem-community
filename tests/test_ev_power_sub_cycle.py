@@ -294,7 +294,7 @@ class TestCleanup:
         # (the production override is what we're testing).
         from unittest.mock import patch
         with patch(
-            "custom_components.solar_energy_management.sensor."
+            "custom_components.solar_energy_management.entity."
             "CoordinatorEntity.async_will_remove_from_hass",
             AsyncMock(),
         ):
@@ -315,7 +315,7 @@ class TestCleanup:
         sensor.async_get_last_sensor_data = AsyncMock(return_value=None)
         from unittest.mock import patch
         with patch(
-            "custom_components.solar_energy_management.sensor."
+            "custom_components.solar_energy_management.entity."
             "CoordinatorEntity.async_will_remove_from_hass",
             AsyncMock(),
         ):

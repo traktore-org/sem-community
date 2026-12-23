@@ -202,8 +202,7 @@ function states() {
         'sensor.sem_battery_dynamic_floor_pct': S(89), 'sensor.sem_battery_measured_capacity_kwh': S(9.6),
         'sensor.sem_diag_battery_capacity': S(10), 'sensor.sem_battery_capacity_drift_pct': S(-4),
         'sensor.sem_battery_health_score': S(96), 'sensor.sem_battery_cycles_estimated': S(412), 'sensor.sem_battery_temperature': S(28, { unit_of_measurement: '°C' }),
-        'sensor.sem_battery_charge_pacing': S('paced', { reason_code: 'paced', action: 'wrote', cap_w: 2000, full_at: '2026-11-07T16:00:00+01:00', enabled: true }),
-        'switch.sem_battery_charge_pacing_enabled': S('on'), 'switch.sem_battery_may_export': S('off'), 'switch.sem_battery_may_assist_ev': S('on'),
+        'switch.sem_battery_may_export': S('off'), 'switch.sem_battery_may_assist_ev': S('on'),
         'sensor.sem_daily_battery_charge_energy': S(6.2), 'sensor.sem_daily_battery_discharge_energy': S(3.1),
         'select.sem_battery_mode': S('auto', { options: ['auto', 'self_consumption', 'force_charge', 'force_discharge', 'off'] }),
         'select.sem_battery_b1_mode': S('auto', { options: ['auto', 'off'] }), 'number.sem_battery_b1_reserve_soc': S(20),
@@ -268,7 +267,7 @@ test('the card renders every device with its body, the surplus section and the l
         'charge_mode_hint_solar_plus_cheap_surplus', 'ev_charge_by', 'Next_more_capacity', 'next_lifetime',
         'load_mode_help_sem', 'Next_row_legionella_temp', 'next_sg_ready', 'Bq_priority',   // (#1321) a hint with no text is not drawn, so no key here
         // a phase with no text reads as words (Holding)
-        'Holding', 'charge_pacing', 'next_sell_window', 'next_evidence', 'health']) {
+        'Holding', 'next_sell_window', 'next_evidence', 'health']) {
         assert.match(out, new RegExp(k), k);
     }
     assert.doesNotMatch(out, /undefined|NaN/);
@@ -421,10 +420,10 @@ test('observer mode disables the controls and reorder writes the order on Done',
 
 test('a missing entity leaves its row out', () => {
     const st = states();
-    for (const id of Object.keys(st)) if (/battery_charge_pacing|may_export|forecast_|battery_health|cycles|temperature|measured_capacity|drift|legionella/.test(id)) delete st[id];
+    for (const id of Object.keys(st)) if (/may_export|forecast_|battery_health|cycles|temperature|measured_capacity|drift|legionella/.test(id)) delete st[id];
     delete st['sensor.sem_target_peak_limit'];
     const out = text(makeCard(st).render());
-    for (const k of ['charge_pacing', 'next_sell_window', 'next_evidence', '>health<', 'next_legionella', 'peak_q_label', 'next_peak']) {
+    for (const k of ['next_sell_window', 'next_evidence', '>health<', 'next_legionella', 'peak_q_label', 'next_peak']) {
         assert.doesNotMatch(out, new RegExp(k), k);
     }
     assert.match(out, /next_surplus/);
@@ -831,4 +830,36 @@ test('(#1381) a full car reads "car full", never "to go", in kWh mode', () => {
     const out = text(el.render());
     assert.match(out, /next_bar_car_full/);
     assert.doesNotMatch(out, /next_bar_left/);
+});
+
+// (#1536) goals set on a device whose Mode does not use them: the row says so, once.
+test('a Mode that ignores the goals says so once, folded and open', async () => {
+    const fs = await import('node:fs');
+    const en = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8')).en;
+    const shell = (mode, code, open, over = {}) => {
+        const st = heaterStates();
+        Object.assign(st['sensor.sem_controllable_devices_count'].attributes.devices.hot_water,
+            { control_mode: mode, is_on: false, intent: { on: false, source: null, code }, ...over });
+        const el = makeCard(st);
+        el._t = (k) => en[k] || k;
+        const row = el._rowsNow().find((r) => r.id === 'hot_water');
+        el._setAllOpen([row], open);
+        return text(el._shell(row, 0));
+    };
+    const count = (out) => out.split('does not use the goals').length - 1;
+    for (const open of [false, true]) {
+        const off = shell('off', 'mode_off_goals', open);
+        assert.equal(count(off), 1, 'off, open ' + open);
+        assert.match(off, /The mode is Off, so SEM/);
+        // a heater under Peak only no longer promises a run, and names its mode
+        const peak = shell('peak_only', 'peak_only_goals', open);
+        assert.equal(count(peak), 1, 'peak only, open ' + open);
+        assert.match(peak, /The mode is Peak only, so SEM/);
+        assert.doesNotMatch(peak, /waits for sun|heats at/);
+        // nothing set, or SEM runs it: silent
+        assert.equal(count(shell('off', '', open)), 0);
+        assert.equal(count(shell('surplus', 'no_source', open)), 0);
+        // a device SEM can only measure has no Mode to change
+        assert.equal(count(shell('off', 'mode_off_goals', open, { has_control_handle: false })), 0);
+    }
 });

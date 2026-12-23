@@ -35,7 +35,7 @@ import { chargerBody } from '../util/next-devices-charger.js';
 import { withoutSecurity } from '../util/security-devices.js';
 import { chargerAmps } from '../util/charger-amps.js';
 import { batteryBody } from '../util/next-devices-battery.js';
-import { loadBody } from '../util/next-devices-load.js';
+import { goalsUnusedText, loadBody } from '../util/next-devices-load.js';
 import { wouldFor, wouldList, wouldLine, startCode } from '../util/why-rows.js';
 
 const DOMAIN = 'solar_energy_management';
@@ -56,10 +56,10 @@ const IDS = [
     'sensor.sem_current_vs_peak_percentage', 'sensor.sem_monthly_consecutive_peak', 'sensor.sem_available_load_reduction',
     'sensor.sem_load_management_recommendation', 'sensor.sem_load_management_status',
     'sensor.sem_battery_soc', 'sensor.sem_battery_power', 'sensor.sem_battery_status', 'sensor.sem_battery_spendable_kwh',
-    'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_charge_pacing', 'sensor.sem_battery_measured_capacity_kwh',
+    'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_measured_capacity_kwh',
     'sensor.sem_battery_capacity_drift_pct', 'sensor.sem_diag_battery_capacity', 'sensor.sem_battery_health_score',
-    'sensor.sem_battery_cycles_estimated', 'sensor.sem_battery_temperature', 'sensor.sem_daily_battery_charge_energy',
-    'sensor.sem_daily_battery_discharge_energy', 'sensor.sem_forecast_source', 'sensor.sem_forecast_trust_d1',
+    'sensor.sem_battery_cycles_estimated', 'sensor.sem_battery_temperature',
+    'sensor.sem_forecast_source', 'sensor.sem_forecast_trust_d1',
     'sensor.sem_forecast_trust_d2', 'sensor.sem_tariff_current_export_rate', 'sensor.sem_vehicle_soc',
     'sensor.sem_heat_pump_sg_ready_state', 'sensor.sem_heat_pump_mode', 'binary_sensor.sem_heat_pump_solar_boost',
     'sensor.sem_heat_pump_cost_of_heat', 'sensor.sem_lifetime_ev_energy', 'sensor.sem_lifetime_ev_cost',
@@ -68,7 +68,7 @@ const IDS = [
     'number.sem_battery_buffer_soc', 'number.sem_battery_priority_soc', 'number.sem_battery_auto_start_soc',
     'number.sem_battery_assist_max_power', 'number.sem_battery_assist_min_surplus', 'number.sem_battery_capacity',
     'number.sem_legionella_target_temp', 'number.sem_legionella_interval_hours', 'number.sem_heat_pump_boost_offset',
-    'switch.sem_battery_may_export', 'switch.sem_battery_charge_pacing_enabled',
+    'switch.sem_battery_may_export',
 ];
 const CHARGER_ENTITIES = [
     ['sensor', 'power'], ['sensor', 'commanded_current'], ['sensor', 'daily_energy'], ['sensor', 'session_energy'],
@@ -158,6 +158,9 @@ class SEMNextDevicesCard extends SEMNextBase {
     }
 
     // ── reactivity ──
+    /** (#1527) the battery's kWh today from Home Assistant's counters. */
+    _energyNeeds() { return { span: 'day' }; }
+
     _watchIds() {
         const ids = [...super._watchIds(), ...IDS];
         const st = this._hass?.states || {};
@@ -829,6 +832,7 @@ class SEMNextDevicesCard extends SEMNextBase {
         const dec = this._obs() ? wouldFor(row, wouldList(this._attrs('switch.sem_observer_mode'))) : null;
         // (#1321) a load off and about to start says it in its own line: no second "Would" above it
         const would = dec && !startCode(row, pill) ? wouldLine(dec, (k) => this._t(k)) : '';
+        const unused = open || this._reorder ? '' : goalsUnusedText(this, row);   // (#1536) an open card says it in its body
         const toggle = () => { if (!this._reorder) this._toggleOpen(row); };
         const nameParts = html`${this._icon(row.icon)}<span title=${row.name}>${row.name}</span>${this._pill(this._pillText(pill), pill.cls)}`;
         return html`<ha-card class="card dev ${open ? '' : 'folded'}" data-id=${row.id} style="--c:${color}">
@@ -852,6 +856,7 @@ class SEMNextDevicesCard extends SEMNextBase {
                     @click=${toggle}>${this._icon('mdi:chevron-down')}</button>
             </div>
             ${would ? html`<div class="would xs dim">${would}</div>` : nothing}
+            ${unused ? html`<div class="would xs">${unused}</div>` : nothing}
             ${open ? html`<div class="body">${body}</div>` : nothing}</ha-card>`;
     }
 

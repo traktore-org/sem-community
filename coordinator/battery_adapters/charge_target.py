@@ -7,7 +7,7 @@ inverters that number is the pack's standing upper limit
 switch or the mode back and never wrote the old value back, so a night
 charge to 60 % left the pack stopping at 60 % on every sunny day after.
 
-The rules are charge pacing's (#949, #820), for the same reasons:
+The rules came with charge pacing (#949, #820; removed in #1529):
 
 * the value is SAVED before SEM's first write and PUT BACK on the stop;
 * the saved value is PERSISTED, so the next lifetime adopts it instead of
@@ -40,8 +40,7 @@ inverter write the same number. A hold per battery would let the second
 pack save the first one's 60 % as its own value to put back.
 
 The store is injected at runtime and duck-typed (``async_load`` /
-``async_save``), like ``ChargePacingWriter``'s, so this module stays free
-of Home Assistant imports.
+``async_save``), so this module stays free of Home Assistant imports.
 """
 from __future__ import annotations
 
@@ -50,11 +49,14 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, TYPE_CHECKING
 
 from ...utils.answered_call import (
     AnotherWriteOut, AnswerLate, async_call_answered, late_answer, write_out)
 from ...utils.log_gate import log_on_change
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,7 +66,7 @@ class _Target:
     #: the value to put back (as SEM found it); None = lost
     prior: Optional[float]
     #: every value SEM wrote since the save
-    sent: list = field(default_factory=list)
+    sent: list[Any] = field(default_factory=list)
     #: SEM's value is on the number now (a charge holds it)
     held: bool = False
     #: the put-back has not been seen to land
@@ -89,7 +91,7 @@ class _Target:
     late: Optional[float] = None
 
 
-def _as_number(raw) -> Optional[float]:
+def _as_number(raw: Any) -> Optional[float]:
     if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
         return None
     try:
@@ -99,7 +101,7 @@ def _as_number(raw) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def _wire(value: float):
+def _wire(value: float) -> float:
     """Whole numbers go out as int, as the charge target always did."""
     return int(value) if float(value).is_integer() else float(value)
 
@@ -119,7 +121,7 @@ class ChargeTargetHold:
     #: (``charge_select.AWAY_FOR_S``, ``PUT_BACK_SETTLE_S``)
     LANDED_KEEP_S: float = 15 * 60.0
 
-    def __init__(self, hass, store: Any = None,
+    def __init__(self, hass: HomeAssistant, store: Any = None,
                  configured: Iterable[str] = ()) -> None:
         self._hass = hass
         self._store = store
@@ -181,7 +183,7 @@ class ChargeTargetHold:
                 sent = list(t.sent) if t is not None else []
                 if any(abs(read - v) < tol for v in sent):
                     # SEM's own value, not yet read back (class 95)
-                    prior = t.prior
+                    prior = t.prior  # type: ignore[union-attr]  # sent is empty when t is None
                 elif t is not None and t.prior is not None and abs(read - t.prior) < tol:
                     prior = t.prior
                 else:
@@ -482,9 +484,9 @@ class ChargeTargetHold:
         that does not: the old value could not be put back."""
         return self._read(str(entity_id or "")) is not None
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, Any]:
         """For diagnostics: each number SEM holds or still has to put back."""
-        out: dict = {e: {"saved": t.prior, "sent": list(t.sent),
+        out: dict[str, Any] = {e: {"saved": t.prior, "sent": list(t.sent),
                          "held": t.held, "pending": t.pending,
                          "tries": t.tries}
                      for e, t in self._targets.items() if t.held or t.pending}
@@ -544,7 +546,7 @@ class ChargeTargetHold:
         return max(0.5, step) if step is not None and step > 0 else 0.5
 
     @staticmethod
-    def _say(entity_id: str, level: int, fmt: str, *args) -> None:
+    def _say(entity_id: str, level: int, fmt: str, *args: str | float | Exception | None) -> None:
         log_on_change(_LOGGER, f"charge_target:{entity_id}", level, fmt, *args)
 
     async def _adopt(self) -> None:

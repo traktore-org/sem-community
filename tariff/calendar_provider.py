@@ -12,7 +12,7 @@ Supports:
 """
 import logging
 from datetime import datetime, time, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -58,7 +58,7 @@ TARIFF_PRESETS = {
 }
 
 
-def _day_numbers(value: object) -> List[int]:
+def _day_numbers(value: Any) -> List[int]:
     """A rule's weekday list as integers 0-6, silently dropping the rest.
 
     (#994) Storage and YAML both hand back ``["0", "1"]`` readily enough,
@@ -100,7 +100,7 @@ def _block_edge(value: object) -> Optional[time]:
         return None
 
 
-def timetable_from_schedule(week: object) -> Optional[List[tuple]]:
+def timetable_from_schedule(week: object) -> Optional[List[tuple[Any, ...]]]:
     """(#1040) A Schedule helper's week as ``(weekday, start, end)`` blocks.
 
     ``None`` when the answer is not a week we understand — not a dict, or
@@ -110,7 +110,7 @@ def timetable_from_schedule(week: object) -> Optional[List[tuple]]:
     """
     if not isinstance(week, dict):
         return None
-    blocks: List[tuple] = []
+    blocks: List[tuple[Any, ...]] = []
     for day, key in enumerate(_WEEKDAYS):
         for block in (week.get(key) or []):
             if not isinstance(block, dict):
@@ -153,9 +153,9 @@ class CalendarTariffProvider(TariffProvider):
         schedule_entity: Optional[str] = None,
         currency: str = "CHF",
         # Backward compat kwargs
-        ht_rate: float = None,
-        nt_rate: float = None,
-    ):
+        ht_rate: float | None = None,
+        nt_rate: float | None = None,
+    ) -> None:
         self.hass = hass
         self.peak_rate = ht_rate if ht_rate is not None else peak_rate
         self.off_peak_rate = nt_rate if nt_rate is not None else off_peak_rate
@@ -168,13 +168,13 @@ class CalendarTariffProvider(TariffProvider):
         # day strip, the next change and the battery break-even ask about
         # other hours, so the helper's week is read into this table by
         # ``async_refresh_service_prices``. ``None`` = not read yet.
-        self._timetable: Optional[List[tuple]] = None
+        self._timetable: Optional[List[tuple[Any, ...]]] = None
         self._timetable_stamp: Any = None
         self._timetable_read_at: Optional[datetime] = None
         self._timetable_failed_at: Optional[datetime] = None
 
         # Parse rules into (days, start_time, end_time, tariff) tuples
-        self._rules: List[tuple] = []
+        self._rules: List[tuple[Any, ...]] = []
         for rule in (rules or []):
             # (#994) Normalise HERE, once. `_get_tariff_at` returned the
             # rule's word verbatim and `_is_high_tariff` compared it with a
@@ -284,6 +284,7 @@ class CalendarTariffProvider(TariffProvider):
         """
         if not self.holiday_entity:
             return True
+        state: Any
         state = self.hass.states.get(self.holiday_entity)
         return bool(state) and state.state not in ("unknown", "unavailable")
 
@@ -328,11 +329,11 @@ class CalendarTariffProvider(TariffProvider):
             # Handle same-day windows (start < end)
             if start <= end:
                 if start <= current_time < end:
-                    return tariff
+                    return cast(str, tariff)
             else:
                 # Overnight window (e.g., 22:00-06:00)
                 if current_time >= start or current_time < end:
-                    return tariff
+                    return cast(str, tariff)
 
         return self.default_tariff
 
@@ -369,7 +370,7 @@ class CalendarTariffProvider(TariffProvider):
         state copied to every hour gave one block all day on the strip and
         no spread for the battery break-even (class 86).
         """
-        state = self.hass.states.get(self.schedule_entity)
+        state = self.hass.states.get(cast(str, self.schedule_entity))
         if not state or state.state in ("unknown", "unavailable"):
             return None
         if self._state_covers(when, state):
@@ -518,7 +519,7 @@ class CalendarTariffProvider(TariffProvider):
         return (PriceLevel.NORMAL if self._is_high_tariff(when)
                 else PriceLevel.CHEAP)
 
-    def _change_times(self) -> set:
+    def _change_times(self) -> set[time]:
         """(#1456) Every time of day where the rules or the helper's week
         can change the tariff, and midnight (the weekday changes). Between
         two of them, on one day, ``_get_tariff_at`` gives one answer."""
@@ -544,7 +545,7 @@ class CalendarTariffProvider(TariffProvider):
             nxt = dt_util.parse_datetime(nxt)
         return nxt if isinstance(nxt, datetime) else None
 
-    def price_changes(self, start: datetime, end: datetime) -> List[datetime]:
+    def price_changes(self, start: Any, end: datetime) -> List[datetime]:
         """(#1456) The moments in ``(start, end)`` where the price changes.
 
         A planner slot is an hour and takes the price at its start, so an
@@ -708,6 +709,7 @@ class CalendarTariffProvider(TariffProvider):
 
         blocks = []
         current_tariff = None
+        block_start: Any
         block_start = None
 
         def _close(end_str: str) -> None:

@@ -12,7 +12,7 @@ This module holds the three pieces that close that:
 * ``CommandClass`` — the precedence table, highest first. Every rewrite of a
   charger decision says which class and which source made it
   (``ChargerDecision.klass`` / ``.source``).
-* ``resolve`` — the per-charger chain (decide → VPP → plan override →
+* ``resolve`` — the per-charger chain (decide → plan override →
   stability/yield → phase guard → phase sequencer) as ONE call with a trail
   of who changed what. Same steps, same order: behaviour does not move.
 * the ledger and hand-back — what SEM changed on a charger it does not
@@ -33,8 +33,8 @@ class CommandClass(IntEnum):
     """Precedence of a claim on a charger, highest first (1 wins).
 
     ==  ================  ==================================================
-    1   SAFETY            phase guard over-limit stop, peak EMERGENCY, VPP
-                          grid event — goes out even when SEM yields; a stop
+    1   SAFETY            phase guard over-limit stop, peak EMERGENCY
+                          — goes out even when SEM yields; a stop
                           of a yielded charger leaves an undo in the ledger
     2   HARD_LIMIT        peak-slot clamp, max-SOC ceiling, car absent,
                           charger limits, phase-sequencer hold
@@ -60,7 +60,6 @@ class CommandClass(IntEnum):
 # Sources — one name per producer, so a reader never keys on a reason text.
 SRC_DECIDE = "decide"
 SRC_PEAK_EMERGENCY = "peak_emergency"
-SRC_VPP_PAUSE = "vpp_pause"
 SRC_PLAN_SKIP = "plan_skip"
 SRC_PLAN_FORCE = "plan_force"
 SRC_STABILITY = "stability"
@@ -184,7 +183,7 @@ def fleet_state(coord: Any, state: str) -> str:
     return ghb.fleet_state(coord, state)
 
 
-def to_store(coord: Any) -> dict:
+def to_store(coord: Any) -> dict[str, Any]:
     from . import guard_hand_back as ghb
     return ghb.to_store(coord)
 
@@ -198,7 +197,7 @@ def from_store(coord: Any, blob: Any) -> None:
 # S8 — every timed claim on a charger, in one place
 # ---------------------------------------------------------------------------
 
-def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
+def timed_claims(coord: Any, cid: str, now: Any) -> List[dict[str, Any]]:
     """Every claim on this charger that holds for a time: the user's pause,
     the plan override (Start now / Skip tonight / Now), a battery boost, and
     SEM's own hand-back after a guard stop. ``now`` is a tz-aware datetime.
@@ -207,7 +206,7 @@ def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
     in the stores they already live in (decision: moving four persisted
     records into one store risks a user's pause or override on upgrade, and
     buys no behaviour — the owner needs one VIEW, not one file)."""
-    out: List[dict] = []
+    out: List[dict[str, Any]] = []
     try:
         from . import charge_pause
         cfg = {}
@@ -245,7 +244,7 @@ def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
     return out
 
 
-def diagnostics(coord: Any) -> dict:
+def diagnostics(coord: Any) -> dict[str, Any]:
     """The owner's view for the diagnostics download: per charger, the last
     chain trail and every timed claim."""
     from homeassistant.util import dt as dt_util

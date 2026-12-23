@@ -17,8 +17,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from .utils.device_names import charger_display_name  # (#1053)
 from .const import DEFAULT_EV_TARGET_TIME
@@ -59,7 +59,6 @@ async def async_setup_entry(
             name=f"{cname} Charge By",
             translation_key="per_charger_target_time",
             translation_placeholders={"charger": cname},
-            icon="mdi:clock-end",
             entity_category=EntityCategory.CONFIG,
         )
         # (#1023) The time SEM plans with, from the coordinator's config: a
@@ -79,10 +78,10 @@ async def async_setup_entry(
                       (e.entity_description.key for e in entities))
 
 
-class SEMPerChargerTime(CoordinatorEntity, TimeEntity):
+class SEMPerChargerTime(SEMEntity, TimeEntity):
     """Per-charger charge-by deadline, persisted in the charger config dict (#246)."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "time"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -95,26 +94,14 @@ class SEMPerChargerTime(CoordinatorEntity, TimeEntity):
         initial_value: str,
     ) -> None:
         """Initialize per-charger time entity."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_translation_key = description.translation_key or description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"time.sem_{description.key}"
         self._entry = entry
         self._charger_id = charger_id
         self._config_key = config_key
         self._attr_native_value = _parse_hhmm(initial_value)
-
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        """Return device information."""
-        return self.coordinator.device_info
 
     async def async_set_value(self, value: dt_time) -> None:
         """Persist the deadline (HH:MM) into the charger config (snapshot-keyed skip)."""

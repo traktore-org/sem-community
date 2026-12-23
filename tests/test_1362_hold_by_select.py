@@ -718,7 +718,7 @@ def _cycle_decision(provider, moment, soc=60.0, sink=True):
             now=moment, tariff_level=level, upcoming=None, export_rate=None,
             export_rate_known=False, export_guard_enabled=False,
             house_sink_enabled=sink, morning_window_enabled=False, departure=None,
-            morning_hours=2.0, forecast_refills_pack=False, pacing_horizon_end=None)
+            morning_hours=2.0, forecast_refills_pack=False)
     view = BatteryView(
         runtime=BatteryRuntime(battery_id="b1", last_known_soc=soc),
         config={"battery_max_discharge_power": 4000, "battery_mode": "auto"},

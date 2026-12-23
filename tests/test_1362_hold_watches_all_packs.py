@@ -161,7 +161,7 @@ async def _views(monkeypatch, power):
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
     stub._finish_manual_battery_modes = lambda *a, **k: None
 
     def _decide(view):

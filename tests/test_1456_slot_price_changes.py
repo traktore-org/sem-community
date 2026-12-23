@@ -578,7 +578,7 @@ def test_every_priced_day_builder_call_gets_the_changes():
     for rel, call in _calls("build_day_slots"):
         kws = {k.arg for k in call.keywords}
         if "price_at" not in kws:
-            continue        # pacing reads watts, never a price
+            continue        # a builder call that prices nothing
         found += 1
         assert "edges" in kws, f"{rel}:{call.lineno}"
     assert found >= 3

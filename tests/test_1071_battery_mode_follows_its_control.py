@@ -67,7 +67,6 @@ def _coordinator(hass, entry, slugs):
     coordinator._sensor_reader._energy_dashboard_config.battery_power_list = (
         [] if slugs else ["sensor.b1_power", "sensor.b2_power"])
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 
@@ -289,14 +288,6 @@ def test_a_peak_cover_stops_at_the_reserve_on_screen():
     assert reserve_stops_peak_cover(_view(15.0, {"battery_reserve_soc": 0})) is None
 
 
-def test_a_vpp_event_keeps_the_reserve_on_screen():
-    stub = SimpleNamespace(_vpp_battery_override={
-        "battery_mode": "force_discharge", "battery_reserve_soc": 10.0})
-    merged = SEMCoordinator._vpp_apply_battery_override(stub, {"battery_mode": "auto"})
-    assert merged["battery_reserve_soc"] == 20.0
-    merged = SEMCoordinator._vpp_apply_battery_override(
-        stub, {"battery_mode": "auto", "battery_reserve_soc": 0})
-    assert merged["battery_reserve_soc"] == 10.0
 
 
 # ── Wiring: one capture, before any platform builds an entity ──────────────

@@ -44,9 +44,10 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | The battery can give the car energy that the grid then refills, for a few seconds while it ramps. | Normal. The daily total stays small. |
 | Export guard refuses a fixed feed-in tariff. It works only with a dynamic feed-in price. | Pick the dynamic feed-in entity. |
 | Export guard needs a control. Deye uses its System Work Mode select. Other brands need a writable export-limit `number`. | Enable the control. A brand with neither is refused with a reason. |
+| SEM does not follow grid events from an aggregator (VPP). That feature was removed in 2.5. | A Home Assistant automation can do it: set the battery mode and the charge mode when an event starts and ends. |
 | Battery export arbitrage is off by default. It sells stored energy, which some contracts forbid. | Check your contract first. See [BATTERY_EXPORT_ARBITRAGE.md](BATTERY_EXPORT_ARBITRAGE.md). |
 | With arbitrage off, `sensor.sem_flow_battery_to_grid_power` must stay at 0 W. | If it is not 0 W, check the battery mode. |
-| Charge pacing writes one charge-power limit entity. A second inverter is not paced. | Pace the inverter that owns the entity. |
+| Battery charge pacing was removed; an inverter's own charge limit can do this. | Set the charge limit on the inverter. |
 | Keep the battery full until cheap hours end: with no solar forecast, SEM keeps the battery full in cheap hours. | Set up a forecast, or turn the switch off. |
 | It keeps the battery at its level rounded down to 5 %, so a battery at 77 % is kept at 75 %. | Normal. |
 
@@ -74,6 +75,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | A load nobody turned on is not controlled. It shows "Not controlled — turn on". | Turn it on in its Devices card. |
 | A load that needs a switch is monitored only if it has none. | Add a switch, or use *Control it* on Devices. |
 | A surplus device runs only on solar. On a dark day its daily target is missed. | Use *Peak only* and your own automation with `binary_sensor.sem_surplus_available`. See [MULTI_DEVICE_GUIDE.md](MULTI_DEVICE_GUIDE.md#use-the-surplus-signal-in-your-own-automation). |
+| SEM does not run an appliance before a deadline. The `schedule_appliance` action was removed in 2.5. | A Home Assistant automation can do it: start the appliance when `binary_sensor.sem_surplus_available` is on, or at a set time. |
 | A camera, alarm panel, siren or lock is never a load. A service mapping with one of those domains is refused. | Use your own automation for it. |
 | After an upgrade from 2.2, a load SEM already shed or mapped keeps its *Peak only* mode, because that behaviour is what you had. A device with only a priority or a goal does not. | Set the mode on Devices. |
 | The grid operator's relay is the hard stop. SEM follows its limit, but only for loads it controls. | Mark a device *Behind the grid operator's relay*. |
@@ -85,7 +87,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | A daily counter never steps back. If a meter reports late at the end of the day, the day can end up to about 0.1 kWh above the meter. The row's `yesterday_ended_above_meter_kwh` attribute shows by how much. | None needed; the next day starts from the meter again. |
 | The live base load (`sensor.sem_true_baseload_power`) is a two-minute average, so it follows a real change about a minute late. | Use the daily base load for totals. |
 | A counter drop over 0.1 kWh is shown as it is. It is a correction from the meter. | Nothing to do. |
-| Net cost can be negative on a day with export. | Normal: the grid paid you more than you paid. |
+| The net cost in the evening summary can be negative on a day with export. | Normal: the grid paid you more than you paid. |
 | A hard crash, such as a power cut, can lose up to 5 minutes of counters. | They continue from the last save. |
 
 ### Battery charge in cheap day hours (#1362)

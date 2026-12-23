@@ -45,7 +45,7 @@ def _tank(hass, temp) -> None:
 async def _cycles(hass, entry, n, solar_w):
     """Real coordinator cycles with a meter that sees what the rod draws:
     export = sun − house − the helper's value (SEM convention: + export)."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     for _ in range(n):
         hass.states.async_set(SOLAR, str(solar_w), {"unit_of_measurement": "W"})
         hass.states.async_set(GRID, str(solar_w - HOUSE_W - _watts(hass)),
@@ -56,7 +56,7 @@ async def _cycles(hass, entry, n, solar_w):
 
 
 def _rod(hass, entry) -> PowerSetpointDevice:
-    devices = hass.data[DOMAIN][entry.entry_id]._surplus_controller._devices
+    devices = entry.runtime_data._surplus_controller._devices
     rods = [d for d in devices.values() if isinstance(d, PowerSetpointDevice)]
     assert len(rods) == 1, {k: type(v).__name__ for k, v in devices.items()}
     rod = rods[0]
@@ -125,7 +125,7 @@ async def test_a_watt_heater_follows_the_three_fields_on_a_real_instance(
     rod = _rod(hass, entry)
     assert (rod.comfort_entity, rod.comfort_target, rod.comfort_limit) == (TANK, 50.0, 36.0)
     assert rod.top_up_policy == "solar_only"          # the grid setting is Off
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator._observer_mode is False
 
     # (d) grid setting Off, no sun, tank under Keep at but above its limit:

@@ -9,13 +9,24 @@ stay the same.
 """
 from __future__ import annotations
 
+from typing import Any, TYPE_CHECKING, cast
+from datetime import datetime
+from collections.abc import Collection, Callable
+
 from . import coordinator as _c
 
+if TYPE_CHECKING:
+    from .types import PowerReadings, EnergyTotals
+    from .battery_charge_scheduler import BatteryChargeScheduler
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
-class EnergyPlanAssemblyMixin:
+
+class EnergyPlanAssemblyMixin(_TypedHost):
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
-    def _energy_plan_demand_signature(self, power, energy=None) -> tuple:
+    def _energy_plan_demand_signature(self, power: PowerReadings, energy: EnergyTotals | None = None) -> tuple[Any, ...]:
         """(#638) What the night is being ASKED for, as a comparable value.
 
         The stamp is once per night; this is how it learns the night changed
@@ -31,7 +42,7 @@ class EnergyPlanAssemblyMixin:
         constant rather than raising, because a signature that throws would
         take the whole trigger down with it.
         """
-        sig: list = []
+        sig: list[Any] = []
         # 0. The collector's own gates, mirrored (round 4, 15.08). #759's
         #    rule — watch what the plan READS — has three more instances,
         #    and the collector names them: it stops at the charge MODE
@@ -55,7 +66,7 @@ class EnergyPlanAssemblyMixin:
             except Exception:  # noqa: BLE001
                 return True
 
-        def _sem_may_switch(dev) -> bool:
+        def _sem_may_switch(dev: Any) -> bool:
             """The load/comfort collectors' first gate: SURPLUS only."""
             try:
                 return getattr(dev, "control_mode",
@@ -63,7 +74,7 @@ class EnergyPlanAssemblyMixin:
             except Exception:  # noqa: BLE001
                 return True
 
-        def _night_may_serve(dev) -> bool:
+        def _night_may_serve(dev: Any) -> bool:
             """The load collector's ``day_only`` gate."""
             try:
                 return bool(getattr(dev, "battery_eligible_overnight", False)
@@ -110,8 +121,8 @@ class EnergyPlanAssemblyMixin:
                     bool(cfg.get("ev_plan_one_block", False)),
                     _c.late_charge_s(cfg),
                     # (#1020) the mode it runs in, a schedule's included, so
-                    # a schedule switching it re-plans (no VPP: per cycle)
-                    _c._ev_mode_now(getattr(self, "hass", None), self.config, cfg),
+                    # a schedule switching it re-plans
+                    _c._ev_mode_now(cast(Any, getattr(self, "hass", None)), self.config, cfg),
                     _full,
                 ))
             except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
@@ -240,7 +251,7 @@ class EnergyPlanAssemblyMixin:
                              else _a_rem)
             if _expected is None or abs(_rem - _expected) >= 3.0:
                 self._sig_solar_anchor = _a = (_rem, _made)
-            sig.append(("solar", round(_a[0] / 2.0) * 2.0))
+            sig.append(("solar", round(_a[0] / 2.0) * 2.0))  # type: ignore[index]  # a None raises and is caught below
             _at = getattr(self, "_sig_solar_anchor_tomorrow", None)
             if _at is None or abs(_tom - _at) >= 3.0:
                 self._sig_solar_anchor_tomorrow = _at = _tom
@@ -295,7 +306,7 @@ class EnergyPlanAssemblyMixin:
         sig.append(("keep_dear", _c._dear_hold_of(self).night_fits))
         return tuple(sig)
 
-    def _compose_tomorrow_preview(self, power=None):
+    def _compose_tomorrow_preview(self, power: Any = None) -> dict[str, Any] | None:
         """(#638 consolidation / #722) The next energy day's books,
         previewed for the card's Tomorrow view — or None when the frame
         is unknowable. Anchored to TOMORROW's date throughout (the #722
@@ -322,7 +333,7 @@ class EnergyPlanAssemblyMixin:
                 return None
             _day = stamps_at
 
-            def _at(hhmm):
+            def _at(hhmm: str) -> datetime:
                 h, m = (int(x) for x in hhmm.split(":"))
                 return _day.replace(
                     hour=h, minute=m, second=0, microsecond=0)
@@ -364,11 +375,12 @@ class EnergyPlanAssemblyMixin:
         # each charger's daily target. Knowable today because the day
         # counters reset at midnight; no packing, no verdicts — that
         # plan honestly does not exist until it stamps.
+        asks: list[dict[str, Any]]
         asks = []
         # (#1081) the COP function of each ask, by index — kept beside the
         # asks, not in them: ``known_asks`` is published as it is
-        ask_cop: dict = {}
-        _t_now_c2: list = []
+        ask_cop: dict[int, Any] = {}
+        _t_now_c2: list[Any] = []
         try:
             from ..devices.base import DeviceControlMode as _DCM
             _ctrl = getattr(self, "_surplus_controller", None)
@@ -559,9 +571,11 @@ class EnergyPlanAssemblyMixin:
                 # Allocations arrive SLOT-major — merge each ask's
                 # back-to-back windows into runs (the #638 G3c lesson:
                 # group by id first, neighbours in the list never merge).
+                _by_id: dict[str, Any]
                 _by_id = {}
                 for a in _allocs2:
                     _by_id.setdefault(a.demand_id, []).append(a)
+                _blocks2: list[Any]
                 _blocks2 = []
                 for _did, _rows in _by_id.items():
                     _rows.sort(key=lambda a: a.start)
@@ -591,7 +605,7 @@ class EnergyPlanAssemblyMixin:
             preview["provisional"] = None
         return preview
 
-    def _energy_plan_tick(self, power, energy) -> None:
+    def _energy_plan_tick(self, power: PowerReadings, energy: EnergyTotals) -> None:
         """(#638) The once-per-night stamp + demand-shape replan trigger.
 
         (#638 G3) Runs in BOTH modes — the plan is itself an observer
@@ -816,8 +830,8 @@ class EnergyPlanAssemblyMixin:
         except Exception:  # noqa: BLE001 — shadow must never break the cycle
             _c._LOGGER.debug("shadow energy plan trigger skipped", exc_info=True)
 
-    def _shadow_energy_plan(self, scheduler, energy, power=None,
-                               replan_cause="initial") -> bool:
+    def _shadow_energy_plan(self, scheduler: BatteryChargeScheduler, energy: Any, power: PowerReadings | None = None,
+                               replan_cause: str = "initial") -> bool:
         """#638 G3 — compute the joint energy plan in shadow mode.
 
         Demands are built from the REAL models — ``build_night_target_map``
@@ -1008,9 +1022,9 @@ class EnergyPlanAssemblyMixin:
             # ONLY: the kWh it asks for and the cost the plan reports stay
             # electricity. No curve → None → the packer sees exactly today's
             # demand.
-            _t_now_c: list = []
+            _t_now_c: list[Any] = []
 
-            def _plan_cop_at(dev):
+            def _plan_cop_at(dev: Any) -> Any:
                 return _c._plan_cop_fn(self, dev, _t_now_c)
             loads_seen = 0
             loads_eligible = 0
@@ -1027,7 +1041,7 @@ class EnergyPlanAssemblyMixin:
             except Exception:  # noqa: BLE001 — no sun frame: the wait is off too
                 _sun = None
 
-            def _load_sun_wait(dev, tier2):
+            def _load_sun_wait(dev: Any, tier2: bool) -> Any | None:
                 if plan_day_end is None or tier2 or _sun is None:
                     return None            # no day hours, or no wait to copy
                 waits = grid_top_up_waits_until(
@@ -1043,7 +1057,7 @@ class EnergyPlanAssemblyMixin:
             # name never got one and the card fell back to the id slug:
             # PROD read `energy_dashboard_shellyplus1pm_441793d5470c`
             # where its roster says "Bad / Dusche / Gäste".
-            def _left_out(dev, why):
+            def _left_out(dev: Any, why: str) -> None:
                 left_out_loads.append({
                     "id": f"load:{dev.device_id}", "why": why,
                     "label": str(getattr(dev, "name", "") or "").strip() or None,
@@ -1217,7 +1231,7 @@ class EnergyPlanAssemblyMixin:
             batt_max_w = float(getattr(
                 getattr(scheduler, "_config", None),
                 "battery_max_charge_power_w", 5000.0))
-            battery_left_out: list = []
+            battery_left_out: list[Any] = []
             _share_fn = getattr(self, "_charge_command_share", None)
             _cs = _share_fn(power) if callable(_share_fn) and deficit > 0.1 else None
             if isinstance(_cs, tuple):
@@ -1340,7 +1354,7 @@ class EnergyPlanAssemblyMixin:
                     "(0 devices, empty target map) — retrying next cycle", tag)
                 return False
 
-            def _slot_rows(rows):
+            def _slot_rows(rows: list[Any]) -> list[dict[str, Any]]:
                 """The card's hour axis and battery trajectory.
 
                 ONE shape, two callers (quiet night and packed night): a
@@ -1382,8 +1396,8 @@ class EnergyPlanAssemblyMixin:
                     **({"batt": True} if s.home_batt_kwh > 1e-6 else {}),
                 } for s in rows]
 
-            def _cost_keys(ledger_slots, device_cost, device_if_now=None,
-                           has_grid_blocks=False):
+            def _cost_keys(ledger_slots: list[Any] | None, device_cost: float | None, device_if_now: float | None = None,
+                           has_grid_blocks: bool = False) -> dict[str, dict[str, Any] | float | Any | None]:
                 # (#1325) The night's cost is the placed demands PLUS what the
                 # house buys once the battery's walk is done. Unknown stays
                 # None with its reason, never 0.
@@ -1403,10 +1417,11 @@ class EnergyPlanAssemblyMixin:
                 }
 
             # (#1358) the floor the ledger used, published with the plan
+            _plan_floor: list[Any]
             _plan_floor = [None, None]
 
-            def _quiet_answer(arb=None, fsell=None, ledger_rows=(), self_cons=None, ledger_slots=None,
-                              battery_end=None):
+            def _quiet_answer(arb: dict[str, Any] | None = None, fsell: dict[str, Any] | None = None, ledger_rows: Collection[Any] | list[dict[str, Any]] = (), self_cons: dict[str, Any] | None = None, ledger_slots: list[Any] | None = None,
+                              battery_end: dict[str, Any] | None = None) -> dict[str, list[Any] | list[str] | bool | dict[str, Any] | str | Any | None]:
                 # "Nothing needs the night" IS a valid 22:00 answer — say it,
                 # WITH the why (a silent shadow is indistinguishable from a
                 # broken one; burned three placement bugs learning that).
@@ -1515,8 +1530,8 @@ class EnergyPlanAssemblyMixin:
             # Home per slot: the weekday-aware hourly profile when trained,
             # else the flat night estimate (same fallback chain as the EV
             # peak-managed rate). (#820) This closure was the original; it
-            # now lives on the coordinator so the pacing ledger and both
-            # tomorrow previews read the same house instead of a flat night.
+            # now lives on the coordinator so both tomorrow previews read
+            # the same house instead of a flat night.
             _home_at = self._day_home_w_at(now, energy)
             # The advisor below prices tomorrow's free sun against a FLAT
             # daytime house (12 h of it), so it keeps its own scalar.
@@ -1537,12 +1552,14 @@ class EnergyPlanAssemblyMixin:
                                      tariff_price_at)
             from .price_view import PriceView
             prov = self._tariff_provider
+            _price_at: Callable[[datetime], float | None]
             _price_at = lambda ts: tariff_price_at(prov, ts)  # noqa: E731
             _cheap_at = PriceView(prov).cheap_at
             # (#1310) The rows' ``cheap``: the tariff's rate, asked of its
             # week. ``_cheap_at`` (the packer's) refuses a day with one rate,
             # so a whole off-peak Sunday was not cheap beside Monday 00:00.
             _rate_cheap_at = rate_cheap_fn(prov)
+            _co2_at: Callable[[datetime], float | None]
             _co2_at = lambda ts: self._co2_at(ts)  # noqa: E731
             # (Rien's shape, 08-08) slots follow the MARKET: 15-min where
             # the published curve is 15-min, hourly where there is no
@@ -1719,6 +1736,7 @@ class EnergyPlanAssemblyMixin:
                     cycle_cost_per_kwh=_c._wear_per_kwh(scheduler, self.config),
                     tomorrow_free_kwh=_tomorrow_free,
                 )
+                _iso: Callable[[Any], list[Any]]
                 _iso = lambda rows: [  # noqa: E731 — local shape adapter
                     {**b, "start": b["start"].isoformat(),
                      "end": b["end"].isoformat()} for b in rows]
@@ -1869,6 +1887,7 @@ class EnergyPlanAssemblyMixin:
             kind_of = {d.id: d.kind for d in demands}
             source_of = {d.id: d.source for d in demands}
             cop_of = {d.id: d.cop_at for d in demands}       # (#1081)
+            allocs_of: dict[str, Any]
             allocs_of = {}
             for _a in plan.allocations:
                 allocs_of.setdefault(_a.demand_id, []).append(_a)

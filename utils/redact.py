@@ -75,12 +75,12 @@ _REGISTRY_ID = re.compile(r"\b[0-9a-f]{32}\b")
 _KEEP_IPV4_PREFIX = ("127.", "0.0.0.0")
 
 
-def _ipv4(match: re.Match) -> str:
+def _ipv4(match: re.Match[str]) -> str:
     text = match.group(0)
     return text if text.startswith(_KEEP_IPV4_PREFIX) else "<ip>"
 
 
-def _private_host(match: re.Match) -> str:
+def _private_host(match: re.Match[str]) -> str:
     text = match.group(0)
     # ``sensor.local`` is an entity id, not a machine name
     if text.split(".", 1)[0].lower() in _HA_DOMAINS:
@@ -88,7 +88,7 @@ def _private_host(match: re.Match) -> str:
     return "<host>"
 
 
-def _url_host(match: re.Match) -> str:
+def _url_host(match: re.Match[str]) -> str:
     scheme, host = match.group(1), match.group(2)
     if host.startswith("<") or "." in host or host.lower() == "localhost":
         return match.group(0)

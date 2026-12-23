@@ -76,23 +76,8 @@
       "daily_ev_energy": {
         "default": "mdi:counter"
       },
-      "monthly_solar_yield_energy": {
-        "default": "mdi:solar-panel"
-      },
-      "monthly_grid_import_energy": {
-        "default": "mdi:transmission-tower-import"
-      },
       "monthly_grid_export_energy": {
         "default": "mdi:transmission-tower-export"
-      },
-      "monthly_battery_charge_energy": {
-        "default": "mdi:battery-plus"
-      },
-      "monthly_battery_discharge_energy": {
-        "default": "mdi:battery-minus"
-      },
-      "monthly_home_consumption_energy": {
-        "default": "mdi:home"
       },
       "flow_solar_to_home_power": {
         "default": "mdi:home-solar-panel"
@@ -124,29 +109,11 @@
       "flow_grid_to_battery_power": {
         "default": "mdi:transmission-tower-import"
       },
-      "flow_solar_to_home_energy": {
-        "default": "mdi:home-solar-panel"
-      },
       "flow_solar_to_ev_energy": {
         "default": "mdi:solar-panel-large"
       },
-      "flow_solar_to_battery_energy": {
-        "default": "mdi:battery-charging"
-      },
-      "flow_solar_to_grid_energy": {
-        "default": "mdi:transmission-tower-export"
-      },
-      "flow_grid_to_home_energy": {
-        "default": "mdi:home-import-outline"
-      },
       "flow_grid_to_ev_energy": {
         "default": "mdi:car-electric"
-      },
-      "flow_grid_to_battery_energy": {
-        "default": "mdi:battery-charging"
-      },
-      "flow_battery_to_home_energy": {
-        "default": "mdi:home-battery"
       },
       "flow_battery_to_ev_energy": {
         "default": "mdi:car-battery"
@@ -166,29 +133,11 @@
       "daily_battery_savings": {
         "default": "mdi:battery-plus"
       },
-      "daily_costs": {
-        "default": "mdi:cash-minus"
-      },
-      "daily_export_revenue": {
-        "default": "mdi:cash-plus"
-      },
-      "daily_net_cost": {
-        "default": "mdi:calculator"
-      },
       "monthly_savings": {
         "default": "mdi:piggy-bank"
       },
       "monthly_battery_savings": {
         "default": "mdi:battery-plus"
-      },
-      "monthly_costs": {
-        "default": "mdi:cash-minus"
-      },
-      "monthly_export_revenue": {
-        "default": "mdi:cash-plus"
-      },
-      "monthly_net_cost": {
-        "default": "mdi:calculator"
       },
       "power_charge_cost": {
         "default": "mdi:currency-chf"
@@ -303,6 +252,69 @@
       },
       "energy_ev_solar_percentage": {
         "default": "mdi:ev-plug-type2"
+      },
+      "battery_capacity_drift_pct": {
+        "default": "mdi:battery-alert-variant-outline"
+      },
+      "battery_cycles_estimated": {
+        "default": "mdi:battery-sync"
+      },
+      "battery_dynamic_floor_pct": {
+        "default": "mdi:battery-lock-open"
+      },
+      "battery_health_score": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "battery_measured_capacity_kwh": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "battery_spendable_kwh": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "daily_co2_avoided": {
+        "default": "mdi:molecule-co2"
+      },
+      "ev_remaining_range": {
+        "default": "mdi:map-marker-distance"
+      },
+      "export_guard_state": {
+        "default": "mdi:transmission-tower-off"
+      },
+      "forecast_corrected_today": {
+        "default": "mdi:crystal-ball"
+      },
+      "forecast_correction_factor": {
+        "default": "mdi:tune-vertical"
+      },
+      "forecast_dampening_factor": {
+        "default": "mdi:tune-vertical-variant"
+      },
+      "forecast_history_days": {
+        "default": "mdi:calendar-clock"
+      },
+      "forecast_trust_d1": {
+        "default": "mdi:weather-partly-cloudy"
+      },
+      "forecast_trust_d2": {
+        "default": "mdi:weather-cloudy-clock"
+      },
+      "house_meter_gap": {
+        "default": "mdi:scale-balance"
+      },
+      "lifetime_solar_yield_energy": {
+        "default": "mdi:solar-power-variant"
+      },
+      "lifetime_total_savings": {
+        "default": "mdi:cash-check"
+      },
+      "pv_health": {
+        "default": "mdi:solar-panel"
+      },
+      "roi_payback_years": {
+        "default": "mdi:calendar-clock"
+      },
+      "roi_percentage": {
+        "default": "mdi:chart-line"
       }
     },
     "binary_sensor": {
@@ -335,25 +347,58 @@
       }
     },
     "switch": {
-      "night_charging": {
-        "default": "mdi:weather-night"
-      },
       "observer_mode": {
         "default": "mdi:eye-outline"
+      },
+      "assist_write_intents_enabled": {
+        "default": "mdi:microphone-message"
+      },
+      "battery_day_cheap_charge": {
+        "default": "mdi:battery-charging-high"
+      },
+      "battery_discharge_limit_caps_charge": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "battery_house_sink_enabled": {
+        "default": "mdi:home-lightning-bolt-outline"
+      },
+      "battery_keep_full_to_cheap_end": {
+        "default": "mdi:battery-clock"
+      },
+      "battery_may_export": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "battery_peak_hold_enabled": {
+        "default": "mdi:battery-lock"
+      },
+      "energy_plan_actuation": {
+        "default": "mdi:calendar-clock"
+      },
+      "ev_absorb_grid_fill": {
+        "default": "mdi:car-electric-outline"
+      },
+      "ev_morning_window_enabled": {
+        "default": "mdi:car-clock"
+      },
+      "export_guard_enabled": {
+        "default": "mdi:transmission-tower-off"
+      },
+      "export_guard_override_external": {
+        "default": "mdi:shield-alert-outline"
+      },
+      "forecast_spending_enabled": {
+        "default": "mdi:chart-timeline-variant-shimmer"
+      },
+      "simulation_tab": {
+        "default": "mdi:flask-outline"
+      },
+      "vacation_mode": {
+        "default": "mdi:beach"
       }
     },
     "number": {
       "update_interval": {
         "default": "mdi:timer"
-      },
-      "power_delta": {
-        "default": "mdi:flash"
-      },
-      "current_delta": {
-        "default": "mdi:current-ac"
-      },
-      "soc_delta": {
-        "default": "mdi:battery"
       },
       "battery_priority_soc": {
         "default": "mdi:battery-high"
@@ -384,7 +429,126 @@
       },
       "system_size_kwp": {
         "default": "mdi:solar-panel"
+      },
+      "daily_ev_target_max": {
+        "default": "mdi:solar-power-variant"
+      },
+      "ev_battery_capacity_kwh": {
+        "default": "mdi:car-battery"
+      },
+      "ev_kwh_per_100km": {
+        "default": "mdi:map-marker-distance"
+      },
+      "ev_max_current": {
+        "default": "mdi:speedometer"
+      },
+      "ev_target_soc": {
+        "default": "mdi:battery-charging-80"
+      },
+      "ev_target_soc_max": {
+        "default": "mdi:battery-charging-high"
+      },
+      "vehicle_min_current": {
+        "default": "mdi:car-electric"
       }
+    },
+    "button": {
+      "backfill_battery_nights": {
+        "default": "mdi:database-clock"
+      },
+      "pause_charging": {
+        "default": "mdi:pause-octagon-outline"
+      }
+    },
+    "select": {
+      "pause_duration": {
+        "default": "mdi:timer-pause-outline"
+      }
+    },
+    "time": {
+      "per_charger_target_time": {
+        "default": "mdi:clock-end"
+      }
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "service": "mdi:view-dashboard"
+    },
+    "update_device_priorities": {
+      "service": "mdi:sort"
+    },
+    "update_device_config": {
+      "service": "mdi:tune"
+    },
+    "update_target_peak": {
+      "service": "mdi:gauge"
+    },
+    "set_device_control_mapping": {
+      "service": "mdi:link-variant"
+    },
+    "remove_device_control_mapping": {
+      "service": "mdi:link-variant-off"
+    },
+    "register_surplus_device": {
+      "service": "mdi:power-plug"
+    },
+    "unregister_surplus_device": {
+      "service": "mdi:power-plug-off"
+    },
+    "reset_sign_detection": {
+      "service": "mdi:restore"
+    },
+    "flip_grid_sign": {
+      "service": "mdi:swap-horizontal"
+    },
+    "flip_battery_sign": {
+      "service": "mdi:battery-sync"
+    },
+    "diagnose": {
+      "service": "mdi:stethoscope"
+    },
+    "remove_charger": {
+      "service": "mdi:delete"
+    },
+    "get_config": {
+      "service": "mdi:file-document"
+    },
+    "export_session_history": {
+      "service": "mdi:database-export"
+    },
+    "energy_setup": {
+      "service": "mdi:lightning-bolt"
+    },
+    "set_option": {
+      "service": "mdi:cog"
+    },
+    "start_battery_boost": {
+      "service": "mdi:battery-arrow-down"
+    },
+    "stop_battery_boost": {
+      "service": "mdi:stop"
+    },
+    "plan_override": {
+      "service": "mdi:calendar-edit"
+    },
+    "plan_override_clear": {
+      "service": "mdi:calendar-remove"
+    },
+    "set_charger_departure": {
+      "service": "mdi:car-clock"
+    },
+    "replan": {
+      "service": "mdi:calendar-refresh"
+    },
+    "purge_status_history": {
+      "service": "mdi:delete-sweep"
+    },
+    "backfill_battery_nights": {
+      "service": "mdi:database-clock"
+    },
+    "remove_leftovers": {
+      "service": "mdi:broom"
     }
   }
 }

@@ -11,6 +11,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
+from collections.abc import Collection
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import __version__ as HA_VERSION
@@ -51,7 +52,7 @@ _SCRUBS = (
 )
 
 
-def configured_ids(config: dict) -> set[str]:
+def configured_ids(config: dict[str, Any]) -> set[str]:
     """The owner's own entity ids and service names, from the config keys
     diagnostics.py redacts. Used to blank them wherever they appear."""
     found: set[str] = set()
@@ -66,7 +67,7 @@ def configured_ids(config: dict) -> set[str]:
     return found
 
 
-def scrub(text: Any, own_ids: set[str] = frozenset()) -> str:
+def scrub(text: Any, own_ids: Collection[str] = frozenset()) -> str:
     out = str(text or "")
     for ident in sorted(own_ids, key=len, reverse=True):
         out = out.replace(ident, "<entity>")
@@ -75,7 +76,7 @@ def scrub(text: Any, own_ids: set[str] = frozenset()) -> str:
     return out
 
 
-def recent_sem_log_lines(hass: HomeAssistant, own_ids: set[str]) -> list[str]:
+def recent_sem_log_lines(hass: HomeAssistant, own_ids: Collection[str]) -> list[str]:
     """Newest WARNING/ERROR lines of SEM's own logger from system_log."""
     handler = hass.data.get("system_log")
     try:
@@ -105,12 +106,13 @@ def _domain_of(hass: HomeAssistant, entity_id: Any) -> str | None:
     return str(entry.platform) if entry else None
 
 
-def detected_hardware(hass: HomeAssistant, config: dict) -> dict[str, list[str]]:
+def detected_hardware(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, list[str]]:
     """Integration domains only, never ids."""
     inverter = {_domain_of(hass, config.get(k))
                 for k in ("solar_power_sensor", "battery_power_sensor")}
     chargers = list(config.get("ev_chargers") or [])
     chargers = [c for c in chargers if isinstance(c, dict)] or [config]
+    charger: set[str | None]
     charger = set()
     for card in chargers:
         service = card.get("ev_charger_service")
@@ -121,7 +123,7 @@ def detected_hardware(hass: HomeAssistant, config: dict) -> dict[str, list[str]]
             "charger": sorted(d for d in charger if d)}
 
 
-def _status_text(status: dict) -> str:
+def _status_text(status: dict[str, Any]) -> str:
     safe = async_redact_data(dict(status), REDACT_CONFIG_KEYS)
     chargers = (safe.get("chargers") or {}).get("count", 0)
     rec = (safe.get("forecast_source") or {}).get("recommended")
@@ -136,7 +138,7 @@ def _status_text(status: dict) -> str:
     ))
 
 
-def _fields(status: dict, hw: dict, what: str, expected: str,
+def _fields(status: dict[str, Any], hw: dict[str, Any], what: str, expected: str,
             status_text: str, logs: list[str], own: set[str]) -> dict[str, str]:
     """Fields in the order of .github/ISSUE_TEMPLATE/bug_report.yml. The two
     dropdowns (inverter, charger) cannot be prefilled by a label SEM does not
@@ -221,7 +223,7 @@ NEXT_STEPS = [
 ]
 
 
-def build_draft(hass: HomeAssistant, config: dict, status: dict,
+def build_draft(hass: HomeAssistant, config: dict[str, Any], status: dict[str, Any],
                 what_happened: str, expected: str = "") -> dict[str, Any]:
     own = configured_ids(config)
     logs = recent_sem_log_lines(hass, own)

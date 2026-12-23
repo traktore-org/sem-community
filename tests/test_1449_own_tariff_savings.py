@@ -31,7 +31,7 @@ from custom_components.solar_energy_management.coordinator.device_tariff import 
     DeviceCycle, DeviceTariffs, apply_tariff, use_sources,
 )
 from custom_components.solar_energy_management.coordinator.energy_calculator import (
-    VALUE_SELF_CONSUMPTION, EnergyCalculator,
+    EnergyCalculator,
 )
 from custom_components.solar_energy_management.coordinator.flow_calculator import (
     FlowCalculator,
@@ -50,11 +50,10 @@ _CALC_DT = ("custom_components.solar_energy_management.coordinator."
             "energy_calculator.dt_util")
 
 
-def _calc(rate=HOUSE, value_layer=False):
+def _calc(rate=HOUSE):
     calc = EnergyCalculator({"update_interval": 3600}, MagicMock())
     calc._import_rate = rate
     calc._export_rate = EXPORT
-    calc._value_layer_on = value_layer
     return calc
 
 
@@ -119,12 +118,6 @@ class TestSolarSavings:
         # …and its grid half is booked at its price, as before
         assert calc.get_device_tariff("heat_pump", DAY)["daily_grid_kwh"] == \
             pytest.approx(0.5)
-
-    def test_the_self_consumption_value_takes_the_same_price(self):
-        calc = _calc(value_layer=True)
-        _cycle(calc, _power(solar=2000.0), [_pump(1000.0)])
-        assert _cost(calc, VALUE_SELF_CONSUMPTION) == pytest.approx(
-            1 * (HOUSE - EXPORT) + 1 * (OWN - EXPORT))
 
     def test_a_draw_above_the_house_is_cut_to_the_house(self):
         # SEM's belief of the pump (3 kW) is more than the house used (2 kW)

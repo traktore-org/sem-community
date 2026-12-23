@@ -9,7 +9,9 @@ All SEM documentation lives in this directory. Start here.
 | [QUICK_START.md](QUICK_START.md) | Install → configure → dashboard in 15 minutes |
 | [SETUP_GUIDE.md](SETUP_GUIDE.md) | Every setting explained — the backend for the in-dashboard help links |
 | [USER_GUIDE.md](USER_GUIDE.md) | Day-to-day usage and the full configuration-options reference |
+| [OPTIONS_REFERENCE.md](OPTIONS_REFERENCE.md) | Every field of the Configure dialog, one line each |
 | [DASHBOARD_GUIDE.md](DASHBOARD_GUIDE.md) | The 8-tab dashboard: cards, languages, customization |
+| [AI_ASSISTANTS.md](AI_ASSISTANTS.md) | What an AI assistant can do with SEM, and how to turn it on |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common issues and their fixes |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | What SEM deliberately does not do (and why) |
 | [COMPARISON.md](COMPARISON.md) | SEM, evcc, EMHASS and openWB: where each one fits |
@@ -24,7 +26,6 @@ All SEM documentation lives in this directory. Start here.
 | [ENERGY_PLANNER.md](ENERGY_PLANNER.md) | The joint energy plan: one schedule for EV + loads + comfort + battery, day and night |
 | [HARDWARE_SENSORS.md](HARDWARE_SENSORS.md) | Wiring sensors: power, energy counters, per-brand notes |
 | [PV_STRINGS.md](PV_STRINGS.md) | Per-string PV monitoring |
-| [GRID_VPP.md](GRID_VPP.md) | Grid/VPP event dispatch (observer-first) |
 | [BATTERY_EXPORT_ARBITRAGE.md](BATTERY_EXPORT_ARBITRAGE.md) | Selling stored energy on price peaks (wired through the energy plan; off by default) |
 | [KEBA_FAILSAFE.md](KEBA_FAILSAFE.md) | KEBA-specific failsafe behavior |
 

@@ -132,7 +132,7 @@ def replay_night(
     )
 
 
-def backtest(outcomes: Iterable[NightOutcome]) -> BacktestReport:
+def backtest(outcomes: Iterable[NightOutcome] | None) -> BacktestReport:
     """Aggregate scored nights into a verdict.
 
     An empty run reports ``no evidence`` rather than a clean bill: a backtest

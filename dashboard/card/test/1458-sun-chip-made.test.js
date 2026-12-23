@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { mount, S, text } from './card-harness.js';
+import { mount, S, text, giveEnergy } from './card-harness.js';
 
 const WORDS = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
 const EN = WORDS.en;
@@ -15,16 +15,20 @@ const HOUR = 3600e3;
 const AT = Date.parse('2026-12-02T23:47:00+01:00');
 const DAY0 = Date.parse('2026-12-02T00:00:00+01:00');
 const W = { unit_of_measurement: 'W' };
+// (#1527) what the panels made today is Home Assistant's solar counter (util/ha-energy.js): MADE names it here
+const MADE = 'made today';
 const REPORT = {
-    'sensor.sem_daily_solar_energy': S(11.4), 'sensor.sem_forecast_today_kwh': S(10.0),
+    [MADE]: S(11.4), 'sensor.sem_forecast_today_kwh': S(10.0),
     'sensor.sem_forecast_tomorrow_kwh': S(9.9), 'sensor.sem_solar_power': S(0, W),
 };
 
 /** the card with the real words of one language (English by default) */
 function card(tag, states, words = EN) {
-    const el = mount(tag, states);
+    const { [MADE]: made, ...rest } = states;
+    const el = mount(tag, rest);
     el._t = (k) => (k in words ? words[k] : (k in EN ? EN[k] : k));
-    return el;
+    const kwh = made && Number.isFinite(Number(made.state)) ? Number(made.state) : null;
+    return giveEnergy(el, { day: { total: { solar: kwh } } }, { ids: ['sensor.pv_total'] });
 }
 
 /** the measured hours of the reported day: 09:00–16:00, 11.4 kWh in all */
@@ -49,7 +53,7 @@ test('the report: at 23:47 the Today chart says 11.4 kWh made today, the 10.0 is
 });
 
 test('the morning: what was made so far today, and the forecast by its own word', () => {
-    const el = card('sem-next-plan-card', { ...REPORT, 'sensor.sem_daily_solar_energy': S(0.8) });
+    const el = card('sem-next-plan-card', { ...REPORT, [MADE]: S(0.8) });
     const now = Date.parse('2026-12-02T10:00:00+01:00');
     const noon = Date.parse('2026-12-02T12:00:00+01:00');
     const chip = el._sunChip({ now, sun: { totalKwh: 10.6 } }, { s: noon, e: noon + HOUR });
@@ -61,7 +65,7 @@ test("tomorrow's peak has only a forecast: its day names it", () => {
     const noon = Date.parse('2026-12-03T12:00:00+01:00');
     assert.equal(el._sunChip({ now: AT, sun: { totalKwh: 8.0 } }, { s: noon, e: noon + HOUR }), '9.9 kWh tomorrow');
     // no tomorrow sensor: the lane's own hours, all forecast, still tomorrow's
-    const bare = card('sem-next-plan-card', { 'sensor.sem_daily_solar_energy': S(11.4) });
+    const bare = card('sem-next-plan-card', { [MADE]: S(11.4) });
     assert.equal(bare._sunChip({ now: AT, sun: { totalKwh: 8.0 } }, { s: noon, e: noon + HOUR }), '8.0 kWh tomorrow');
 });
 
@@ -71,10 +75,10 @@ test('a missing reading never moves the other figure under its word', () => {
     // no measured day: the forecast alone, with the forecast word
     const noMade = card('sem-next-plan-card', { 'sensor.sem_forecast_today_kwh': S(10.0) });
     assert.equal(noMade._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, peak), 'forecast 10.0 kWh');
-    const dark = card('sem-next-plan-card', { 'sensor.sem_daily_solar_energy': S('unavailable'), 'sensor.sem_forecast_today_kwh': S(10.0) });
+    const dark = card('sem-next-plan-card', { [MADE]: S('unavailable'), 'sensor.sem_forecast_today_kwh': S(10.0) });
     assert.equal(dark._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, peak), 'forecast 10.0 kWh');
     // no forecast: what was made, with the today word
-    const noFc = card('sem-next-plan-card', { 'sensor.sem_daily_solar_energy': S(11.4) });
+    const noFc = card('sem-next-plan-card', { [MADE]: S(11.4) });
     assert.equal(noFc._sunChip({ now: AT, sun: { totalKwh: 11.2 } }, peak), '11.4 kWh today');
     // neither: the lane's sum mixes measured and forecast hours, so it names no kind
     const none = card('sem-next-plan-card', {});
@@ -98,7 +102,8 @@ test('one label, one number: every "kWh today" for the sun on Now and Plan is th
 
 test('the Plan card draws again when the made figure moves', () => {
     const el = card('sem-next-plan-card', REPORT);
-    assert.ok(el._watchIds().includes('sensor.sem_daily_solar_energy'));
+    // the counter Home Assistant's Energy settings name for the sun
+    assert.ok(el._watchIds().includes('sensor.pv_total'));
 });
 
 test('in every language the made half reads as the Now screen writes it', (t) => {

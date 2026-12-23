@@ -1,5 +1,7 @@
 # SEM as a core plus modules — Implementation Plan
 
+> **(#1522, 22.12.2026)** The entity table in this plan still lists sensors that were removed since: the battery session rows (all but the average power), `battery_stored_grid_share` and `daily_battery_grid_cost`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** SEM creates a hardware module's entities, tab and dashboard references only when the install has that hardware (battery, EV, heat pump, hot water), decided by one oracle that answers PRESENT / ABSENT / UNKNOWN.

@@ -246,7 +246,7 @@ now lives on `ChargerDecision` produced by `decide()`):
 | Field | Set by | Read by | Purpose |
 |---|---|---|---|
 | `cid`, `ev_dev`, `charger_cfg` | `for_charger` | loop body | identity |
-| `skipped_for_night` | `for_charger` from `_mode_allows_night_charging` | loop body | night gate |
+| `skipped_for_night` | never set | nothing | unused; the night gate is `night_lane.open` and `_night_gate_skips` in the loop (#1530) |
 | `power` | `for_charger` (caller passes `power`) | `__enter__` | cycle-level `PowerReadings` for the precompute |
 | `this_power_w` | `__enter__` via `coord._this_charger_power(ev_dev, power)` | `_this_charger_power` cache shim | this charger's draw (W) |
 | `effective_state` | loop body assignment | `__exit__` → `_effective_states_per_charger` → `_send_notifications` | post-loop per-charger notification dispatch |

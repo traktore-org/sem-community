@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from statistics import median
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 STATE_VERSION = 1
 BIN_WIDTH_C = 2.0
@@ -165,7 +165,7 @@ def _close_hour(state: Dict[str, Any], hour: Dict[str, Any]) -> None:
     if None in (e0, e1, h0, h1) or not hour.get("n_temp"):
         _reject(state, "unread")
         return
-    de, dh = e1 - e0, h1 - h0
+    de, dh = e1 - e0, h1 - h0  # type: ignore[operator]  # the None check stands above
     if de < 0 or dh < 0:
         state.pop("stalled", None)
         state.pop("heat_res", None)   # a new counter: learn its step again
@@ -307,7 +307,7 @@ def observe(state: Any, *, hour_id: Any, elec_kwh: Any, heat_kwh: Any,
             hour["n_temp"] += 1
         hour["n"] += 1
         hour["n_run"] += 1 if running else 0
-        return state
+        return cast("Dict[str, Any]", state)
     if e is None or h is None:
         hour["bad"] = True
     else:
@@ -323,7 +323,7 @@ def observe(state: Any, *, hour_id: Any, elec_kwh: Any, heat_kwh: Any,
         hour["n_temp"] += 1
     hour["n"] += 1
     hour["n_run"] += 1 if running else 0
-    return state
+    return cast("Dict[str, Any]", state)
 
 
 def _looks_electric(state: Dict[str, Any], need: int) -> bool:
@@ -334,7 +334,7 @@ def _looks_electric(state: Dict[str, Any], need: int) -> bool:
     return under >= need and under > len(cops)
 
 
-def learned_points(state: Any, *, need: int = TRUST_HOURS) -> list:
+def learned_points(state: Any, *, need: int = TRUST_HOURS) -> list[Any]:
     """The learned curve: ``[(°C, COP)]`` from trusted bins, sorted."""
     state = _valid(state)
     if _looks_electric(state, need):

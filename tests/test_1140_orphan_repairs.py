@@ -59,6 +59,10 @@ def _ids(hass):
 #: Every Repair keyed on one thing (an entity, a device, a contact) → what
 #: clears it once that thing leaves SEM. A new keyed Repair must answer.
 KEYED = {
+    "raise_sign_direction":
+        "#1525: keyed on the unit (grid, battery, battery_b<N>), never on "
+        "an entity. The reader clears it when the doubt ends or the unit is "
+        "no longer read, and on its first look after a reload; non-persistent",
     "raise_price_not_read":
         "#1487: keyed on the side (import or export), never on an entity. "
         "The price checks clear it when the price is read again, and on "

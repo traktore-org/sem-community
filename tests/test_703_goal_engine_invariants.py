@@ -61,7 +61,6 @@ def _pump(**kw):
     d.status = MagicMock()
     d.get_current_consumption = MagicMock(
         side_effect=lambda: 1500.0 if d.is_active else 0.0)
-    d.is_deadline_approaching = False
     d.stop_condition_met = False
     d.stop_entity = ""
     d.stop_at = 0

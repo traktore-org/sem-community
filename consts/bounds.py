@@ -27,7 +27,10 @@ were both found by users rather than by us.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.selector import NumberSelector
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,7 @@ class Range:
     ceiling can never be lower than the ceiling it sits under (#826)."""
     at_least: Optional[str] = None
 
-    def selector_kwargs(self, mode="box") -> dict:
+    def selector_kwargs(self, mode: str = "box") -> dict[str, Any]:
         """Kwargs for ``selector.NumberSelectorConfig``.
 
         ``mode`` stays with the CALL SITE on purpose. The table owns the
@@ -66,8 +69,8 @@ BOUNDS: dict[str, Range] = {
     "daily_ev_target": Range(0, 200, step=0.5, unit="kWh"),
     "daily_ev_target_max": Range(0, 200, step=0.5, unit="kWh"),
     "ev_battery_capacity_kwh": Range(10, 120, step=5, unit="kWh"),
-    # ── charge pacing (#820, 2.1 audit item 6) ──────────────────────
-    # The inverter's AC output limit; 0 = not set (clipping guard off).
+    # ── the inverter (#820, 2.1 audit item 6) ───────────────────────
+    # The inverter's AC output limit; 0 = not set.
     "inverter_ac_limit_w": Range(0, 100000, step=100, unit="W"),
     "ev_kwh_per_100km": Range(8, 50, step=0.5, unit="kWh/100km"),
 
@@ -139,7 +142,7 @@ BOUNDS: dict[str, Range] = {
 }
 
 
-def bounds_selector(key: str, mode="box"):
+def bounds_selector(key: str, mode: str = "box") -> NumberSelector:
     """Build the options-flow number selector for ``key`` from the table.
 
     Used instead of a literal ``NumberSelectorConfig(min=…, max=…)`` so a
@@ -148,5 +151,5 @@ def bounds_selector(key: str, mode="box"):
     from homeassistant.helpers import selector  # local: keep this module pure
 
     return selector.NumberSelector(
-        selector.NumberSelectorConfig(**BOUNDS[key].selector_kwargs(mode))
+        selector.NumberSelectorConfig(**BOUNDS[key].selector_kwargs(mode))  # type: ignore[typeddict-item]  # the keys are built from BOUNDS
     )

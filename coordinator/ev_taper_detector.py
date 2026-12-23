@@ -37,7 +37,7 @@ from .units import finite_float
 _LOGGER = logging.getLogger(__name__)
 
 
-def _sem_said_no_taper(records, start, end) -> bool:
+def _sem_said_no_taper(records: list[dict[str, Any]] | None, start: Any, end: Any) -> bool:
     """(#1470) SEM's own session record for a plug-in that covers this charge
     says the live detector saw NO taper (``taper_detected: false``) — so the
     stop was not the car being full (often SEM's own "target reached"). The
@@ -182,12 +182,12 @@ class EVTaperDetector:
         full_detected: True when a full charge was detected this session.
     """
 
-    def __init__(self, config: Dict[str, Any], charger_id: Optional[str] = None):
+    def __init__(self, config: Dict[str, Any], charger_id: Optional[str] = None) -> None:
         self._config = config
         # (#1127) The charger whose car this detector tracks. None is the
         # primary (ev_chargers[0]) — the default detector and a bare install.
         self._charger_id = charger_id
-        self._buffer: deque = deque(maxlen=BUFFER_SIZE)
+        self._buffer: deque[Any] = deque(maxlen=BUFFER_SIZE)
 
         # Session state
         self._session_peak_w: float = 0.0
@@ -212,7 +212,7 @@ class EVTaperDetector:
         self._last_full_timestamp: Optional[str] = None
         self._energy_since_full: float = 0.0
         self._estimated_soc: float = 0.0
-        self._battery_health_samples: List[Dict] = []
+        self._battery_health_samples: List[Dict[str, Any]] = []
         self._battery_health_pct: float = 0.0
         # SOC anchor: set True after first reliable SOC reference point
         # (taper detection, car API calibration, or first session bootstrap)
@@ -310,7 +310,7 @@ class EVTaperDetector:
     # Public API — called each coordinator cycle
     # ------------------------------------------------------------------
 
-    def diagnostics_view(self) -> dict:
+    def diagnostics_view(self) -> dict[str, Any]:
         """(#708) The stop-decision internals for the diagnostics download.
 
         Every report of the taper family needed someone reading the source
@@ -1087,12 +1087,13 @@ class EVTaperDetector:
         # Detect sessions: power > 0.5 kW sustained > 5 minutes
         sessions = []
         in_session = False
+        session_start: Any
         session_start = None
         peak_kw = 0.0
         energy_kwh = 0.0
         prev_time = None
         prev_val = 0.0
-        tail: list = []  # (#1470) this session's charging points, for the taper shape
+        tail: list[Any] = []  # (#1470) this session's charging points, for the taper shape
 
         for ts, val in readings:
             if val > 0.5 and not in_session:

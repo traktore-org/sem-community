@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.config_entries import ConfigEntry
@@ -11,15 +11,18 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers import entity_registry as er
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
 from .persisted_flags import PERSISTED_FLAG_DEFAULTS
 from .utils.attr_budget import fit_state_attributes
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
 
 type SEMConfigEntry = ConfigEntry[SEMCoordinator]
 
@@ -38,7 +41,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="vacation_mode",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:beach",
     ),
     # #638 G4 — energy plan actuation: while ON, the joint energy plan's
     # blocks feed the existing signals (EV amps floor / wait, load window
@@ -48,7 +50,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="energy_plan_actuation",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:calendar-clock",
     ),
     # (#778 phase 6) The master switch for forecast-led spending. Default OFF:
     # the whole arc ships inert and is woken deliberately. It had no GUI at
@@ -58,15 +59,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="forecast_spending_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:chart-timeline-variant-shimmer",
-    ),
-    # (#820) Charge pacing master switch. Default OFF — the pack fills
-    # greedily exactly as before until a person flips this, and the pacing
-    # additionally requires a named charge-power-limit entity to act on.
-    SwitchEntityDescription(
-        key="battery_charge_pacing_enabled",
-        entity_category=EntityCategory.CONFIG,
-        icon="mdi:speedometer-slow",
     ),
     # (#778 phase 6) The two battery permissions. Switches rather than another
     # battery mode because a mode is single-select and cannot say "may sell,
@@ -75,7 +67,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="battery_may_export",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:transmission-tower-export",
     ),
     # (#1381) the install-wide battery_may_assist_ev switch is gone: battery
     # help is each charger's own switch (one answer, migrated at start).
@@ -85,7 +76,6 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="battery_discharge_limit_caps_charge",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-arrow-up-outline",
     ),
     # (#1080) Default OFF. On a negative export value a car that cannot
     # start on the sun alone is started by buying the small gap from the
@@ -93,64 +83,54 @@ SWITCH_TYPES = [
     SwitchEntityDescription(
         key="ev_absorb_grid_fill",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:car-electric-outline",
     ),
     # (#1086 Part A) ships off: Assist's explain-intents always work; this
     # gates the one write-intent (set a charger's target SOC by voice).
     SwitchEntityDescription(
         key="assist_write_intents_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:microphone-message",
     ),
     # (arc #921) Four switches, all default OFF — the arc ships asleep like
-    # the spending arc (#778) and charge pacing (#820), and is woken
+    # the spending arc (#778), and is woken
     # deliberately per install. Persisted in PERSISTED_FLAG_DEFAULTS.
     SwitchEntityDescription(
         key="export_guard_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:transmission-tower-off",
     ),
     SwitchEntityDescription(
         key="export_guard_override_external",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:shield-alert-outline",
     ),
     SwitchEntityDescription(
         key="battery_house_sink_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:home-lightning-bolt-outline",
     ),
     # (#970) Keep the battery for the peak limit. Default OFF; persisted.
     SwitchEntityDescription(
         key="battery_peak_hold_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-lock",
     ),
     # (#1439) Keep the battery full until the cheap hours end when little sun
     # is coming. Default OFF; persisted.
     SwitchEntityDescription(
         key="battery_keep_full_to_cheap_end",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-clock",
     ),
     # (#1362) Also grid-charge the battery in cheap DAY hours (a G12w
     # 13:00-15:00) when the dear hours after them need it. Default OFF.
     SwitchEntityDescription(
         key="battery_day_cheap_charge",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:battery-charging-high",
     ),
     SwitchEntityDescription(
         key="ev_morning_window_enabled",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:car-clock",
     ),
     # (#1083) Shows the Simulation tab, turns day tagging on and backfills
     # 90 days of tags. Default OFF; persisted in PERSISTED_FLAG_DEFAULTS.
     SwitchEntityDescription(
         key="simulation_tab",
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:flask-outline",
     ),
 ]
 
@@ -160,7 +140,7 @@ SIMULATION_TAB = "simulation_tab"
 # dict. That dict is the ONE representation the resolver reads; persisting a
 # flat ``battery_may_export`` option beside it would create a second spelling
 # of one fact, which is precisely the drift class this arc has been closing.
-def battery_may_export_display(mode, stored, arbitrage_on, spend_on) -> bool:
+def battery_may_export_display(mode: str, stored: dict[str, Any], arbitrage_on: bool, spend_on: bool) -> bool:
     """(#920) Will SEM sell to the grid? — asked of EVERY path that can.
 
     The switch is labelled "Battery may sell to grid", so that is the
@@ -241,10 +221,10 @@ async def async_setup_entry(
                       {d.key for d in static_descriptions} | per_charger_keys)
 
 
-class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
+class SEMSolarSwitch(SEMEntity, SwitchEntity, RestoreEntity):
     """SEM Solar Energy Management switch with state persistence."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "switch"
     _logged_unavailable: bool = False
 
     # (#979) The switch's only large attributes — observer mode's WOULD map
@@ -290,14 +270,10 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         entry_id: str,
     ) -> None:
         """Initialize the switch."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self._attr_device_info = coordinator.device_info
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"switch.sem_{description.key}"
 
         self._is_on = self._seed_state()
 
@@ -388,7 +364,7 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
                 return bool(src[key])
         return None
 
-    def _apply_restored_state(self, last_state) -> None:
+    def _apply_restored_state(self, last_state: State | None) -> None:
         """(#777) Explicit config beats ghost restore.
 
         ``switch.sem_observer_mode`` has a forced-stable entity id and
@@ -460,14 +436,15 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         the running coordinator flag. Every config-entry RELOAD built a fresh
         coordinator from ``config.get("observer_mode", False)`` — and until
         the switch platform re-attached (minutes on a busy start), a
-        supposedly hands-off install ran FULLY ARMED; a VPP test in that
+        supposedly hands-off install ran FULLY ARMED; a test in that
         window force-discharged the real battery. Same no-reload write path
         as set_option's tunable branch: arm the skip mirror, update the
         running config in place, then write the entry options.
         """
         if self.hass is None:
-            return  # pre-add lifecycle / bare test stubs — nothing to persist to
+            return  # pre-add lifecycle / bare test stubs — nothing to persist to  # type: ignore[unreachable]  # Home Assistant sets hass before it adds the entity
         key = self.entity_description.key
+        entry: Any
         entry = self.coordinator.config_entry
         if key in PERMISSION_SWITCHES:
             # Merge into the existing dict rather than replacing it: the two
@@ -523,7 +500,7 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
             return self._seed_state()
         return self._is_on
 
-    def _flag(self, key: str, cfg) -> bool:
+    def _flag(self, key: str, cfg: dict[str, Any]) -> bool:
         """A feature flag as the rest of SEM sees it: the user's runtime flip
         (options) first, then the install-time value, then config."""
         explicit = self._configured(key)
@@ -648,10 +625,10 @@ class SEMSolarSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
             _LOGGER.warning("Failed to refresh coordinator when turning off %s: %s", self.entity_description.key, e)
 
 
-class SEMPerChargerSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
+class SEMPerChargerSwitch(SEMEntity, SwitchEntity, RestoreEntity):
     """Per-charger night charging switch (#193)."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "switch"
 
     def __init__(
         self,
@@ -663,13 +640,10 @@ class SEMPerChargerSwitch(CoordinatorEntity, SwitchEntity, RestoreEntity):
         force_off: bool = False,
     ) -> None:
         """Initialize per-charger switch."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self._attr_device_info = coordinator.device_info
-        self.entity_id = f"switch.sem_{description.key}"
         self._charger_id = charger_id
         # One-time #255 reconciliation: force OFF over the restored state when the removed
         # global night switch was last OFF (so a globally-disabled user isn't re-enabled).

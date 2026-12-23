@@ -64,8 +64,6 @@ KINDS = ("config_fields", "number_entities", "switch_entities", "select_entities
 SELECT_DECISIONS = {
     "pause_duration": "a user's own pause length — chosen in the moment, "
                       "not something SEM can know (#980)",
-    "hints": "whether a person wants messages cannot be decided for them; "
-             "off by default, one control for five categories (#1019)",
 }
 
 REGEN = ("Run  python3 scripts/audit_options.py --baseline  and commit the "
@@ -105,6 +103,16 @@ def test_the_total_never_grows():
         f"the option surface grew from {base} to {live}. {REGEN}")
     # (#1304) and the baseline itself may not have been loosened quietly
     assert_not_loosened(BASELINE, lambda d: d["total"], "option surface")
+
+
+def test_the_baseline_total_is_the_sum_of_its_lists():
+    """(#1529) ``total`` said 224 while the lists held 222: a removal took
+    its entries out and left the number. ``live <= total`` passed, so two
+    new controls could have arrived unseen. The number is the lists."""
+    base = _baseline()
+    assert base["total"] == sum(len(base[kind]) for kind in KINDS), (
+        f"option_surface_baseline.json: total {base['total']} is not the "
+        f"length of its lists. {REGEN}")
 
 
 def test_the_baseline_matches_what_the_audit_reports():

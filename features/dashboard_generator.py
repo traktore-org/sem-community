@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import yaml
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 from homeassistant.core import HomeAssistant
 
@@ -18,7 +18,7 @@ NEXT_DASHBOARD_PATH = "sem-next"
 NEXT_DASHBOARD_TITLE = "SEM-dashboard"
 
 
-def _holds_next(dashboard) -> bool:
+def _holds_next(dashboard: Any) -> bool:
     """Does this live dashboard serve the SEM dashboard (its loaded views are ours)?"""
     data = getattr(dashboard, "_data", None)
     config = data.get("config") if isinstance(data, dict) else None
@@ -49,7 +49,7 @@ def sem_dashboard_path(hass: HomeAssistant) -> str | None:
             marked = {e.options.get("_next_dashboard_path") for e in hass.config_entries.async_entries("solar_energy_management")}
             for path, dash in dashboards.items():
                 if path and (path in marked or _holds_next(dash)):
-                    return path
+                    return cast("str | None", path)
     except Exception:  # noqa: BLE001
         pass
     return None
@@ -64,14 +64,14 @@ def sem_dashboard_url(hass: HomeAssistant, view: str = "now") -> str:
 class DashboardGenerator:
     """Generate Lovelace dashboard configuration for SEM."""
 
-    def __init__(self, hass: HomeAssistant):
+    def __init__(self, hass: HomeAssistant) -> None:
         """Initialize dashboard generator."""
         self.hass = hass
         self._config_dir = hass.config.config_dir
         dashboard_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard")
         self._template_path = os.path.join(dashboard_dir, "sem_next_template.yaml")
 
-    def _load_dashboard_translations_sync(self) -> dict:
+    def _load_dashboard_translations_sync(self) -> dict[str, Any]:
         """Load translations from dashboard/translations.json (single source of truth).
 
         Must be called via hass.async_add_executor_job() from async context.
@@ -83,12 +83,12 @@ class DashboardGenerator:
         )
         try:
             with open(translations_path, "r", encoding="utf-8") as f:
-                return _json.load(f)
+                return cast("dict[str, Any]", _json.load(f))
         except (OSError, ValueError) as e:
             _LOGGER.warning("Could not load dashboard translations: %s", e)
             return {}
 
-    def _translate_dashboard(self, config: dict) -> dict:
+    def _translate_dashboard(self, config: dict[str, Any]) -> dict[str, Any]:
         """Translate dashboard strings to user's HA language (#60).
 
         Reads from dashboard/translations.json — the single source of truth
@@ -140,7 +140,7 @@ class DashboardGenerator:
         ]
         jinja_split_re = re.compile(r'(\{\{.*?\}\}|\{%.*?%\})', re.DOTALL)
 
-        def _walk(obj):
+        def _walk(obj: Any) -> None:
             if isinstance(obj, dict):
                 for field in translatable_fields:
                     if field in obj and isinstance(obj[field], str):
@@ -178,7 +178,7 @@ class DashboardGenerator:
         template_path = path or self._template_path
         try:
             if os.path.exists(template_path):
-                def _read():
+                def _read() -> Any:
                     with open(template_path, "r", encoding="utf-8") as f:
                         content = f.read()
                     # Strip beta section for stable releases
@@ -199,7 +199,7 @@ class DashboardGenerator:
                     return yaml.safe_load(content)
                 template = await self.hass.async_add_executor_job(_read)
                 _LOGGER.info("Loaded dashboard template from %s", template_path)
-                return template
+                return cast("Optional[Dict[str, Any]]", template)
             else:
                 _LOGGER.warning("Dashboard template not found at %s", template_path)
                 return None
@@ -277,7 +277,7 @@ class DashboardGenerator:
                 "data": {"config": config},
             }
 
-            def _write_dashboard():
+            def _write_dashboard() -> None:
                 os.makedirs(os.path.dirname(storage_path), exist_ok=True)
                 with open(storage_path, "w", encoding="utf-8") as f:
                     json.dump(storage_data, f, indent=2, ensure_ascii=False)
@@ -318,7 +318,7 @@ class DashboardGenerator:
             # Extract URL key from storage key (e.g., "lovelace.sem-dashboard" -> "sem-dashboard")
             url_key = storage_key.replace("lovelace.", "")
 
-            def _read_and_update_registry():
+            def _read_and_update_registry() -> None:
                 # Read current dashboard registry
                 if os.path.exists(dashboards_path):
                     with open(dashboards_path, "r", encoding="utf-8") as f:

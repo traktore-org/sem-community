@@ -479,7 +479,8 @@ def test_the_guard_reads_the_sensors_it_should():
     keys = _total_keys()
     assert {"heat_pump_energy_today", "daily_home_energy",
             "charger_{cid}_session_energy", "daily_tariff_cost_{did}"} <= keys
-    assert len(keys) > 80
+    # (#1522, #1527) most of the 49 removed sensors were TOTAL ones
+    assert len(keys) > 40
 
 
 def test_every_total_sensor_says_when_it_resets():

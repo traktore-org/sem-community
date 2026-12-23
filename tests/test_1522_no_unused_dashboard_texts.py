@@ -57,7 +57,6 @@ BUILT = (
     (r"next_override_.+", "'next_override_'", "sem-next-plan-card.js"),
     (r"next_status_.+", "'next_status_'", "sem-next-plan-card.js"),
     (r"overnight_.+", "'overnight_'", "util/next-devices-load.js"),
-    (r"pacing_.+", "'pacing_'", "util/next-devices-battery.js"),
     (r"phase_mode_.+", "'phase_mode_'", "util/next-devices-charger.js"),
     (r"planning_phase_.+", "'planning_phase_'", "util/next-devices-battery.js"),
     # a list of values mapped to label keys
@@ -69,6 +68,7 @@ BUILT = (
     (r"config_value_preset_.+", "'config_value_preset_'", "util/next-settings.js"),
     (r"config_hp_relay.+_(on|off)", "`config_hp_relay${n}_", "util/next-settings.js"),
     (r"next_now_end_.+", "'next_now_end_'", "util/next-devices-charger.js"),
+    (r"next_energy_row_.+", "'next_energy_row_'", "util/energy-setup.js (+ a gap's kind)"),
     (r"sim_preset_.+", "`sim_preset_${", "sem-simulation-card.js"),
     # prefix + a code from the plan or the decision log
     (r"energy_plan_review_.+", "'energy_plan_review_'", "util/next-review.js"),
@@ -108,7 +108,7 @@ KEPT_FOR_TESTS = {
     ),
     "tests/test_21_usability.py": (
         "config_ev_phase_switching", "config_help_ev_phase_switching",
-        "config_inverter_ac_limit", "config_help_inverter_ac_limit",
+        "config_inverter_ac_limit",
         "config_section_battery_intelligence", "forecast_spending",
     ),
     "tests/test_628_sensor_sources_section.py": (
@@ -132,7 +132,6 @@ KEPT_FOR_TESTS = {
     ),
     "tests/test_464_per_charger_plan.py": ("plan_strip_title", "plan_strip_help"),
     "tests/test_944_stand_down_surface.py": ("charger_status_stood_down",),
-    "tests/test_1019_hints_select.py": ("config_help_hints",),
     "tests/test_738_localize_split.py": ("comfort_section",),
     "tests/test_1040_calendar_schedule_field.py": ("config_help_tariff_schedule_entity",),
     "dashboard/card/test/next-devices.test.js": ("next_bat_sent_assist",),

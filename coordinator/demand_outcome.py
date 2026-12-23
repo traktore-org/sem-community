@@ -30,7 +30,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from datetime import datetime
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..devices.base import ControllableDevice
+    from .types import PowerReadings
 
 # A sample gap longer than this means we stopped watching (restart, hang). The
 # power reading on the far side says nothing about the hole, so the interval is
@@ -55,7 +59,7 @@ class Draw(NamedTuple):
     measured: bool
 
 
-def device_draw(device) -> Draw:
+def device_draw(device: ControllableDevice) -> Draw:
     """A load's or comfort demand's draw.
 
     ``observed_power_w`` returns None when the device has neither a power
@@ -80,7 +84,7 @@ def device_draw(device) -> Draw:
     return Draw(0.0, False)
 
 
-def ev_draw(charger_id: str, power, charger_count: int = 1,
+def ev_draw(charger_id: str, power: PowerReadings, charger_count: int = 1,
             charger_w: Optional[float] = None,
             has_own_sensor: bool = False) -> Draw:
     """One charger's draw, and whether anything charger-specific answered.
@@ -107,7 +111,7 @@ def ev_draw(charger_id: str, power, charger_count: int = 1,
     return Draw(fleet, int(charger_count or 1) <= 1)
 
 
-def battery_draw(power) -> Draw:
+def battery_draw(power: PowerReadings) -> Draw:
     """The battery's charge power, and whether a sensor actually said so.
 
     ``battery_charge_power`` is ``max(0, battery_power)``, and
@@ -434,7 +438,7 @@ class DemandOutcomeRecorder:
             "summaries": [s.as_dict() for s in self._summaries],
         }
 
-    def restore_state(self, state: Dict[str, Any]) -> None:
+    def restore_state(self, state: Any) -> None:
         if not isinstance(state, dict):
             return
         self._night = str(state.get("night") or "")

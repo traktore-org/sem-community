@@ -67,13 +67,14 @@ function makeCard(extra = {}) {
             'sensor.sem_battery_dynamic_floor_pct': S(91.6),
             'select.sem_battery_mode': S('self_consumption', { options: ['auto', 'self_consumption', 'force_charge', 'force_discharge', 'off'] }),
             'select.sem_charger_keba_charge_mode': S('solar_plus_battery'),
-            'sensor.sem_daily_solar_energy': S(13.9),
             'sun.sun': S('below_horizon'),
             ...extra,
         },
         language: 'en', config: { currency: 'CHF', time_zone: 'Europe/Zurich' },
         callService: async () => {}, callWS: async () => ({}),
     };
+    // (#1527) made today: Home Assistant's solar counter (util/ha-energy.js)
+    el._feed = { status: 'ok', want() {}, ids: () => [], missing: () => [], view: () => ({ total: { solar: 13.9 } }) };
     return el;
 }
 

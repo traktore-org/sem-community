@@ -47,9 +47,16 @@ def test_one_service_only_its_arrays_summed_from_today():
         return {"wh_hours": {h(1, 12): 5000}}
 
     reader = SimpleNamespace(platform="forecast_solar")
+    # (#1523) SEM's own entry: its runtime data is the coordinator. An entry
+    # that is not loaded has none and is passed over.
+    entries["solar_energy_management"] = [
+        SimpleNamespace(entry_id="e0", state=ConfigEntryState.NOT_LOADED),
+        SimpleNamespace(entry_id="e1", state=ConfigEntryState.LOADED,
+                        runtime_data=SimpleNamespace(_forecast_reader=reader)),
+    ]
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(async_entries=lambda d: entries.get(d, [])),
-        data={"solar_energy_management": {"e1": SimpleNamespace(coordinator=SimpleNamespace(_forecast_reader=reader))}},
+        data={},
     )
 
     async def platforms(_hass):

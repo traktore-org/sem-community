@@ -60,7 +60,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date as _date, datetime, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING, cast
 
 from ...consts.battery_modes import reserve_soc_of
 from ...consts.core import DEFAULT_NIGHT_LATEST_END
@@ -89,6 +89,9 @@ from ...coordinator.peak_guard import clamp_import_command, slot_allowed_import_
 from .balance import balance_hour, cost_hour, one_way, summarise_day
 from .ev_retime import RECORDED, ChargerLimits, retime
 from .hourly_day import HOURS, HourlyDay
+
+if TYPE_CHECKING:
+    from ...coordinator.battery_charge_scheduler import SchedulerDecision
 
 #: the two models: SEM's real decisions every hour, or plain
 #: self-consumption every hour (the pack covers the house and the car and
@@ -174,7 +177,7 @@ class SimParams:
     battery_to_ev: Optional[bool] = None
 
     @classmethod
-    def from_config(cls, cfg: Mapping[str, Any], **changes) -> "SimParams":
+    def from_config(cls, cfg: Mapping[str, Any], **changes: Any) -> "SimParams":
         """The install as configured, with ``changes`` on top."""
         peak = cfg.get("target_peak_limit")
         base = cls(
@@ -207,7 +210,7 @@ class SimState:
     forced_charge: Optional[bool] = False
     forced_discharge: Optional[bool] = False
     scheduler_decision: Any = None
-    plan: Optional[dict] = None
+    plan: Optional[dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -247,7 +250,7 @@ class DayResult:
     indicative: bool
     indicative_reasons: List[str]
     stored_energy_value: float = 0.0
-    hours: List[dict] = field(default_factory=list)
+    hours: List[dict[str, Any]] = field(default_factory=list)
     modelled: bool = True
     #: the simulated pack at the end of the day (kWh) — the next day's start
     end_kwh: float = 0.0
@@ -278,7 +281,7 @@ class DayResult:
     pack_change_kwh: float = 0.0
     pack_change_value: float = 0.0
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "date": self.date, "tags": list(self.tags),
             "modelled": True,
@@ -439,7 +442,7 @@ def _sunrise(day: HourlyDay) -> int:
                 DEFAULT_SUNRISE)
 
 
-def scheduler_rates(hours: List[SimHour], trigger_hour: int = 21):
+def scheduler_rates(hours: List[SimHour], trigger_hour: int = 21) -> tuple[float, float, float]:
     """``(off_peak, peak, current)`` as the coordinator feeds the scheduler.
 
     off_peak: mean of the cheapest ``CHARGE_WINDOW_H`` hours in the
@@ -479,13 +482,13 @@ def day_need_kwh(hours: List["SimHour"]) -> float:
     return -deepest
 
 
-def _scheduler(cfg: Mapping[str, Any]):
+def _scheduler(cfg: Mapping[str, Any]) -> tuple[BatteryChargeScheduler, SchedulerConfig]:
     sched_cfg = SchedulerConfig.from_config(dict(cfg))
-    return BatteryChargeScheduler(None, sched_cfg), sched_cfg
+    return BatteryChargeScheduler(None, sched_cfg), sched_cfg  # type: ignore[arg-type]  # the replay has no Home Assistant; the planning part never asks it
 
 
 def negative_price_decision(hour: "SimHour", soc_kwh: float,
-                            params: SimParams, cfg: Mapping[str, Any]):
+                            params: SimParams, cfg: Mapping[str, Any]) -> Any | None:
     """SEM's negative-price charge for one night hour, or None.
 
     Live SEM re-evaluates every 30 minutes with the price of that moment
@@ -508,8 +511,8 @@ def negative_price_decision(hour: "SimHour", soc_kwh: float,
     return decision if getattr(decision, "price_forced", False) else None
 
 
-def cap_deficit(decision, need_kwh: float, soc_kwh: float, floor_kwh: float,
-                sched_cfg, eff: float):
+def cap_deficit(decision: SchedulerDecision | None, need_kwh: float, soc_kwh: float, floor_kwh: float,
+                sched_cfg: SchedulerConfig, eff: float) -> SchedulerDecision | None:
     """The scheduler's verdict with its deficit cut to what the day needs.
 
     ``need_kwh`` is the day's draw on the pack (AC, ``day_need_kwh``); the
@@ -547,7 +550,7 @@ def cap_deficit(decision, need_kwh: float, soc_kwh: float, floor_kwh: float,
 def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
                params: SimParams, cfg: Mapping[str, Any], *,
                forecast_kwh: Optional[float] = None,
-               end_hour: Optional[int] = None):
+               end_hour: Optional[int] = None) -> tuple[Any, ...]:
     """SEM's scheduler and night packer for the night the day starts with.
 
     ``forecast_kwh``: the forecast the plan uses (the day's own, or its
@@ -574,8 +577,8 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
         # stand for the whole night.
         current_price=max(0.0, current),
     )
-    decision = cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
-                           sched_cfg, one_way(params.roundtrip))
+    decision = cast("SchedulerDecision", cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
+                           sched_cfg, one_way(params.roundtrip)))
     end = night_end(day, cfg) if end_hour is None else int(end_hour)
     peak_w = float(params.peak_limit_kw or 0.0) * 1000.0
     slots = [LedgerSlot(start=h.start, end=h.start + timedelta(hours=1),
@@ -668,7 +671,7 @@ def car_floor_kwh(view: BatteryView, cfg: Mapping[str, Any],
 
 
 def _dispatch(decision: BatteryDecision, hour: SimHour, soc: float,
-              params: SimParams):
+              params: SimParams) -> tuple[_Flow, Optional[str]]:
     """Let the hour's energy follow the decision.
 
     Returns ``(flow, note)``; ``note`` names an hour the model could not
@@ -719,11 +722,11 @@ def _dispatch(decision: BatteryDecision, hour: SimHour, soc: float,
                      grid_import=max(0.0, need - dis),
                      grid_export=max(0.0, dis - need),
                      battery_export=max(0.0, dis - need)), None
-    note = f"intent {getattr(intent, 'value', intent)} run as normal"
+    note = f"intent {getattr(intent, 'value', intent)} run as normal"  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
     return _self_consume(hour, soc, reserve_kwh, cap, eff, params, inf), note
 
 
-def _rate(choice: Rate, recorded: Optional[float], flat: float):
+def _rate(choice: Rate, recorded: Optional[float], flat: float) -> tuple[float, bool]:
     """``(rate, was_missing)`` for one hour."""
     if choice != "recorded":
         return float(choice), False
@@ -769,7 +772,7 @@ UNCOVERED_MAX = 0.5
 UNCOVERED_MIN_KWH = 1.0
 
 
-def uncovered_sums(day: HourlyDay, real_reserve_pct: float):
+def uncovered_sums(day: HourlyDay, real_reserve_pct: float) -> tuple[float, float]:
     """``(grid kWh, deficit kWh)`` over the day's night hours where the real
     pack had energy to give (SOC above reserve + margin), no car drew and
     the meter sold nothing: how much of the house the real pack left to the
@@ -849,7 +852,7 @@ def simulate_day(day: HourlyDay, params: SimParams,
     story: List[str] = []
     the_cfg = sim_config(cfg, params)
     flat_in = float(cfg.get("electricity_import_rate") or DEFAULT_IMPORT_RATE)
-    flat_out = float(cfg.get("electricity_export_rate")
+    flat_out = float(cfg.get("electricity_export_rate")  # type: ignore[arg-type]  # asked for None on the next line
                      if cfg.get("electricity_export_rate") is not None
                      else DEFAULT_EXPORT_RATE)
     midnight = datetime.combine(_date.fromisoformat(day.date),
@@ -934,8 +937,8 @@ def simulate_day(day: HourlyDay, params: SimParams,
     sched, plan = plan_night(day, hours, soc, params, the_cfg,
                              forecast_kwh=forecast, end_hour=end_hour)
 
-    actual_rows: List[dict] = []
-    sim_rows: List[dict] = []
+    actual_rows: List[dict[str, Any]] = []
+    sim_rows: List[dict[str, Any]] = []
     night_grid = night_cost = neg_grid = 0.0
     for hour in hours:
         h = hour.index
@@ -1036,7 +1039,7 @@ def simulate_day(day: HourlyDay, params: SimParams,
                      f"{night_cost / night_grid:.2f}")
     if neg_grid > 0.05:
         story.append(f"charge at a negative price {neg_grid:.1f} kWh")
-    if sched is not None and getattr(sched, "deficit_kwh", 0) and str(
+    if sched is not None and getattr(sched, "deficit_kwh", cast(Any, 0)) and str(
             getattr(sched, "reason", "")).endswith("what the day needs"):
         story.append("night charge cut to what the day needs")
     if retimed.not_delivered_kwh > 0.01:
@@ -1163,10 +1166,10 @@ class PeriodChain:
         self.stored_energy_value += stored_energy_value(
             gained, prev.recorded_end_kwh, rate, self.params.roundtrip)
 
-    def _bridge_start(self, prev: DayResult, day: HourlyDay):
+    def _bridge_start(self, prev: DayResult, day: HourlyDay) -> tuple[float, int]:
         """The pack after the missing days: its level, moved by the real
         pack's change over them. Returns ``(start_kwh, missing_days)``."""
-        missing = days_between(prev.date, day.date) - 1
+        missing = days_between(prev.date, day.date) - 1  # type: ignore[operator]  # a stored day has its date
         start = prev.end_kwh
         if missing <= 0:
             return start, 0

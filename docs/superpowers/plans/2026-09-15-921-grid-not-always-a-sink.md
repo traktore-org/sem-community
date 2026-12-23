@@ -1,5 +1,7 @@
 # #921 — the grid is not always a sink — Implementation Plan
 
+> **(#1522, 22.12.2026)** The two sensors of step 0 (`daily_grid_export_negative_kwh`, `daily_grid_export_negative_cost`) and their counters were removed: no SEM screen or decision read them.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give every destination a kWh can take a per-cycle OPEN / HELD / CLOSED verdict decided in one pure place, enforce "grid export CLOSED while the price is negative" as a limit at the meter with per-brand write adapters, and let the battery, the house, the car and the loads absorb energy before anything is clipped — all default-OFF, proven once on .175, merged whole.

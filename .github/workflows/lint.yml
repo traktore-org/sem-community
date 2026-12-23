@@ -20,7 +20,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       # PINNED on purpose. An unpinned ruff picks up new rules on its own
       # release schedule and turns the board red on a day nobody touched the
@@ -30,3 +30,27 @@ jobs:
 
       - name: ruff check
         run: ruff check . --output-format=github
+
+  # (#1523) Every module is strictly typed; none is excused. mypy reads
+  # Home Assistant's own types, so this job installs what the test job does.
+  strict-types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: tests/requirements_test.txt
+
+      # PINNED like ruff above: a new mypy finds new things on its own day.
+      - name: Install Home Assistant and mypy
+        run: |
+          pip install -r tests/requirements_test.txt
+          HA_PINS=$(cd /tmp && python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name('package_constraints.txt'))")
+          pip install -r tests/requirements_test.txt -c "$HA_PINS"
+          pip install mypy==2.5.0
+
+      - name: strict types
+        run: python scripts/check_strict_types.py

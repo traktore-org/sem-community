@@ -13,6 +13,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ✨ **SEM's screens now read their energy numbers from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
+- ⚠️ **28 more sensors that only repeated those numbers are gone** (#1527). Troubleshooting lists each one and what to use instead.
+
+- ✨ **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before. A Repair says when kWh counters disagree.
+
+- 🐛 **Picking another battery or grid sensor no longer keeps the old sensor's direction** (#1520). SEM learns the new one.
+- 🔧 **New installs start with 8 rarely used diagnostic sensors switched off** (#1523). Existing installs keep theirs. Switch one on under Settings → Entities.
+- ✨ **An AI assistant can walk you through SEM's setup** (#1535). It shows each open step and changes a setting only after your yes.
+- ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
+- ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.
+- ⚠️ **Battery charge pacing is removed** (#1529). It was off by default. A charge limit it set is put back.
+- 📣 **A Repair tells you when SEM could not put the battery's charge limit back** (#1529). It names the entity to set by hand.
+- ⚠️ **The "Fixed per month" feed-in fee can no longer be chosen** (#1529). SEM counted it nowhere. A saved one reads as no fee.
+- ⚠️ **VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default. A Home Assistant automation can follow grid events.
+- ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
+- ⚠️ **The "Start current" field is gone from the charger pages** (#1528). SEM had stopped reading it. Charging starts as before.
+
+- ✨ **A device now says when its Mode ignores the goals you set** (#1536). With Off or Peak only, SEM does not use them.
+- 🐛 **The setup list no longer shows a solved problem after a restart** (#1535). It stood there as a code.
+- 🐛 **Insights shows one number for the car** (#1527). "Where the energy went" could show less than the car's own total.
+- 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
+- 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
+
+- 📝 **SEM's device now shows as a service** (#1523). Its maker reads traktore-org, not Home Assistant. Entities and history stay as they are.
+
 # [2.4.0-beta.15] — 22.12.2026
 
 - ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.

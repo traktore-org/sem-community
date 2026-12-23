@@ -12,7 +12,7 @@ Set up SEM in about 10 minutes. You need Home Assistant 2026.12 or newer.
 
 - **Home Assistant 2026.12** or newer. Check it in **Settings › System › About**.
 - **HACS**. On Home Assistant 2026.11 or newer, use **Settings › Marketplace** instead.
-- **Two power sensors in watts:** solar and grid. The Energy Dashboard is optional. If it is not set up, SEM asks you for the sensors.
+- **Two power sensors in watts:** solar and grid. The Energy Dashboard is optional. If it is not set up, SEM asks you for the sensors. Later, SEM can add the sensors it knows to the Energy Dashboard: open **System › Setup check** on the SEM dashboard. It asks first and only adds.
 - Optional: an EV charger, a home battery, a solar forecast and a dynamic price.
 
 ## Steps

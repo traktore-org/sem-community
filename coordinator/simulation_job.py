@@ -34,8 +34,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import date as _date, timedelta
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from datetime import date as _date, timedelta, tzinfo
+from typing import Any, Callable, Dict, Iterable, List, Optional, TYPE_CHECKING
 
 from ..analytics.simulation.battery_sim import (
     DEFAULT_EXPORT_RATE,
@@ -64,6 +64,9 @@ from .day_tag_store import (
     car_spans,
     simulation_tab_on,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -99,7 +102,7 @@ def _kwp(cfg: Dict[str, Any]) -> Optional[float]:
     return val if val > 0 else None
 
 
-def _day_detail(res) -> Dict[str, Any]:
+def _day_detail(res: Any) -> Dict[str, Any]:
     """What a person needs to see why a day differs: grid in and out,
     battery in and out, the pack's level at the day's end — actual and
     simulated — and the day's own short story."""
@@ -107,6 +110,7 @@ def _day_detail(res) -> Dict[str, Any]:
         return {}
     a, s = res.actual, res.simulated
     rec_end = getattr(res, "recorded_end_kwh", None)
+    out: dict[str, Any]
     out = {}
     for key in ("grid_import", "grid_export", "battery_charge",
                 "battery_discharge"):
@@ -154,7 +158,7 @@ def _r(value: float, nd: int = 2) -> float:
     return round(float(value or 0.0), nd)
 
 
-def energy_totals(results: Iterable, sim_cap: float,
+def energy_totals(results: Iterable[Any], sim_cap: float,
                   real_cap: float) -> Dict[str, Dict[str, float]]:
     """Actual against simulated over the days: grid in and out (kWh), money,
     self-consumption (% of the solar used on site) and battery cycles
@@ -163,6 +167,7 @@ def energy_totals(results: Iterable, sim_cap: float,
     (#1216) Self-consumption takes only solar's export away from solar: a
     pack's sale is not solar sent out. A day with no recorded split of who
     exported counts all its export as solar's, as before."""
+    out: dict[str, dict[str, Any]]
     out = {}
     for side, cap in (("actual", real_cap), ("simulated", sim_cap)):
         imp = exp = sale = solar = charge = dis = cost = 0.0
@@ -188,7 +193,7 @@ def energy_totals(results: Iterable, sim_cap: float,
     return out
 
 
-def month_rows(results: Iterable) -> List[Dict[str, Any]]:
+def month_rows(results: Iterable[Any]) -> List[Dict[str, Any]]:
     """The difference per month, oldest first. ``net_delta`` counts what
     the pack gained over each day (``pack_change_value``), so a month that
     filled a bigger pack is not shown dearer for energy the next month
@@ -219,7 +224,7 @@ class _Tally:
         self.simulated = 0.0
         self.moved = 0.0
 
-    def add(self, own) -> None:
+    def add(self, own: Any) -> None:
         a = own.actual
         self.days += 1
         self.actual += float(own.actual_cost)
@@ -243,7 +248,7 @@ class Calibration(_Tally):
         self.left_out = 0
         self.car = _Tally()
 
-    def add(self, own) -> None:
+    def add(self, own: Any) -> None:
         super().add(own)
         if float(own.actual.get("ev", 0.0)) >= CAR_DAY_KWH:
             self.car.add(own)
@@ -271,8 +276,8 @@ class Calibration(_Tally):
 class SimulationJob:
     """Runs one Simulation at a time for one coordinator."""
 
-    def __init__(self, hass, coordinator, storage=None,
-                 read_stats: Optional[Callable] = None) -> None:
+    def __init__(self, hass: HomeAssistant, coordinator: Any, storage: Any = None,
+                 read_stats: Optional[Callable[..., Any]] = None) -> None:
         self.hass = hass
         self.coordinator = coordinator
         self._fixed_storage = storage
@@ -280,8 +285,8 @@ class SimulationJob:
             from .recorder_history import read_hourly_statistics as _rh
             read_stats = _rh
         self._read_stats = read_stats
-        self._task: Optional[asyncio.Task] = None
-        self._run: Optional[Dict[str, Any]] = None
+        self._task: Optional[asyncio.Task[Any]] = None
+        self._run: Any = None
         self.progress: Dict[str, Any] = _blank_progress()
         #: a run record is in the store's memory but not on disk yet
         self._unsaved = False
@@ -289,7 +294,7 @@ class SimulationJob:
     # ── what the form shows ───────────────────────────────────────────
 
     @property
-    def storage(self):
+    def storage(self) -> Any:
         return self._fixed_storage or getattr(self.coordinator, "_storage", None)
 
     @property
@@ -448,6 +453,7 @@ class SimulationJob:
     async def _walk(self, run_id: str, dates: List[str],
                     tags: Dict[str, List[str]], params: SimParams) -> None:
         from homeassistant.util import dt as dt_util
+        run: Any
         run = self._run
         progress = self.progress
         cfg = self.install_config
@@ -491,7 +497,7 @@ class SimulationJob:
         self._finish(run, progress, "done")
         await self._save()
 
-    async def _car_spans(self, run, live: Dict[str, bool]):
+    async def _car_spans(self, run: dict[str, Any] | None, live: Dict[str, bool]) -> Any | None:
         """(#1176) Each charger's first and last hour with a row over the
         run's period — read once per run. None when it cannot be read: the
         day's own rows decide then."""
@@ -536,8 +542,8 @@ class SimulationJob:
         except Exception:  # noqa: BLE001 — no registry, no read
             return None
 
-    async def _one_day(self, run, d: str, tags: List[str], params: SimParams,
-                       cfg, ids: Dict[str, str], tz) -> Optional[str]:
+    async def _one_day(self, run: Any, d: str, tags: List[str], params: SimParams,
+                       cfg: dict[str, Any], ids: Dict[str, str], tz: tzinfo) -> Optional[str]:
         """Simulate one day into ``run``; a reason when it was skipped."""
         from homeassistant.util import dt as dt_util
         absent = [r for r in CORE_ROLES if r not in ids]
@@ -576,7 +582,7 @@ class SimulationJob:
         run["results"].append(result)
         return None
 
-    def _finish(self, run, progress, status: str) -> None:
+    def _finish(self, run: dict[str, Any] | None, progress: dict[str, Any], status: str) -> None:
         """Turn what ran into the stored record. Sync: a stop calls it.
         A second call for the same run does nothing."""
         if run is None or run.get("status") != "running":
@@ -600,7 +606,7 @@ class SimulationJob:
             run["results"] = []
             progress.update({"running": False, "status": status})
 
-    def _store(self, run, status: str) -> None:
+    def _store(self, run: dict[str, Any], status: str) -> None:
         from homeassistant.util import dt as dt_util
         run["finished_at"] = dt_util.now().isoformat()
         record = {
@@ -615,7 +621,7 @@ class SimulationJob:
             storage.put_simulation_run(record)
             self._unsaved = True
 
-    def _result(self, run) -> Dict[str, Any]:
+    def _result(self, run: dict[str, Any]) -> Dict[str, Any]:
         results = run["results"]
         summary = summarise(results)
         extra = {r.date: r for r in results}
@@ -639,7 +645,7 @@ class SimulationJob:
                 **_day_detail(res),
             })
 
-        def _short(t):
+        def _short(t: dict[str, Any]) -> dict[str, Any]:
             return {"days": t["days"], "actual": t["actual_cost"],
                     "simulated": t["simulated_cost"], "delta": t["delta"],
                     "net_delta": t.get("net_delta", t["delta"])}

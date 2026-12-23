@@ -63,11 +63,11 @@ class TestTheHelperSaysWhichThingIsTrue:
         assert e.value.translation_key == "load_management_failed_to_start"
 
 
-class TestOnlyTheTwoRealConsumersGate:
+class TestOnlyTheRealConsumerGates:
 
-    def test_exactly_two_call_sites_both_in_init(self):
+    def test_exactly_one_call_site_in_init(self):
         sites = call_sites("_require_load_manager")
-        assert len(sites) == 2, sites
+        assert len(sites) == 1, sites
         assert all(str(p).endswith("__init__.py") for p, _, _ in sites), sites
 
     def test_the_old_key_is_raised_nowhere(self):

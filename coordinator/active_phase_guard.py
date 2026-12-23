@@ -10,7 +10,8 @@ from __future__ import annotations
 from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import math
-from typing import Any, Dict
+from typing import Any, Dict, cast
+from collections.abc import Callable
 
 from ..const import DEFAULT_PHASE_GUARD_TOPOLOGY
 from . import reason_codes as RC
@@ -54,7 +55,7 @@ class ActivePhaseGuard:
         # (#1048) per phase: consecutive cycles over the limit, and the
         # phases that have been over since the latch last cleared
         self._over_cycles: Dict[str, int] = {}
-        self._latched_phases: set = set()
+        self._latched_phases: set[str] = set()
 
     def update(self, guard: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any]:
         """Consume one measurement snapshot and return runtime diagnostics."""
@@ -129,7 +130,7 @@ class ActivePhaseGuard:
         return reason
 
     @property
-    def latched_phases(self) -> frozenset:
+    def latched_phases(self) -> frozenset[str]:
         """(#1048) Phases over since the latch last cleared."""
         return frozenset(self._latched_phases)
 
@@ -269,7 +270,7 @@ class ActivePhaseGuard:
             lowered = self._step_down_yielded(
                 decision, adapter, power, believed_phases, live_setpoint_a)
             if lowered is not None:
-                return lowered
+                return cast("ChargerDecision", lowered)
         if not self.control_authorized:
             return self._disable_decision(decision, self._block_reason)
         if decision.intent is ChargerIntent.IDLE:
@@ -278,7 +279,7 @@ class ActivePhaseGuard:
             ChargerIntent.CHARGE_AT_AMPS,
             ChargerIntent.CHARGE_MAX,
         ):
-            return self._disable_decision(decision, "unsupported_charge_intent")
+            return self._disable_decision(decision, "unsupported_charge_intent")  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
 
         context = self._actuation_context(adapter, power, believed_phases)
         min_margin = self._minimum_required_margin()
@@ -293,6 +294,7 @@ class ActivePhaseGuard:
         if required_phases is None or phases > len(required_phases):
             return self._disable_decision(decision, "phase_count_mismatch")
         if decision.intent is ChargerIntent.CHARGE_MAX:
+            desired_a: float
             desired_a = maximum_a
         else:
             try:
@@ -320,7 +322,7 @@ class ActivePhaseGuard:
         # Preserve the original immutable decision when no clamp is needed.
         if desired_a <= max_safe_a:
             return decision
-        return rewrite(
+        return cast("ChargerDecision", rewrite(
             decision,
             intent=ChargerIntent.CHARGE_AT_AMPS,
             commanded_amps=target_a,
@@ -332,11 +334,11 @@ class ActivePhaseGuard:
             ),
             reason_code=RC.CHARGER_PHASE_SLOW, reason_params={},
             source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
-        )
+        ))
 
     def _step_down_yielded(self, decision: ChargerDecision, adapter: Any,
                            power: Any, believed_phases: Any,
-                           live_setpoint_a: Any):
+                           live_setpoint_a: Any) -> Any:
         """(#1420) The lower current for a yielded charger near or over a
         phase limit, or None (room, or even the minimum is too much — the
         stop below applies). Only ever DOWN from what the box is set to now,
@@ -345,7 +347,7 @@ class ActivePhaseGuard:
         margins = _phase_margins(self._guard_snapshot)
         if not margins:
             return None
-        phase = min(margins, key=margins.get)
+        phase = min(margins, key=cast("Callable[[str], float]", margins.get))
         need_a = DEFAULT_RECOVERY_MARGIN_A - margins[phase]
         if need_a <= 0:
             return None
@@ -388,7 +390,7 @@ class ActivePhaseGuard:
 
     @staticmethod
     def _disable_decision(decision: ChargerDecision, reason: str) -> ChargerDecision:
-        return rewrite(
+        return cast("ChargerDecision", rewrite(
             decision,
             intent=ChargerIntent.DISABLE,
             commanded_amps=0,
@@ -397,11 +399,11 @@ class ActivePhaseGuard:
             reason=f"phase guard: {reason} — immediate EV stop",
             reason_code=RC.CHARGER_PHASE_STOP, reason_params={},
             source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
-        )
+        ))
 
     @staticmethod
     def _actuation_context(adapter: Any, power: Any,
-                           believed_phases: Any = None):
+                           believed_phases: Any = None) -> tuple[int, float, int, int, float] | None:
         try:
             # (#804 B4d, #843) A 3→1 switch lands the whole load on ONE
             # conductor — same watts, 3x the per-phase amps — and nameplate
@@ -436,7 +438,7 @@ class ActivePhaseGuard:
             return None
         return phases, voltage, minimum_a, maximum_a, current_a
 
-    def _minimum_required_margin(self):
+    def _minimum_required_margin(self) -> float | None:
         guard = self._guard_snapshot
         topology = str(guard.get("topology", DEFAULT_PHASE_GUARD_TOPOLOGY))
         lane_names = ("grid",) if topology == "grid_only" else ("grid", "inverter")
@@ -501,7 +503,7 @@ class ActivePhaseGuard:
         return True
 
     @staticmethod
-    def _required_phase_keys(guard: Dict[str, Any]):
+    def _required_phase_keys(guard: Dict[str, Any]) -> tuple[str, ...] | None:
         """Return monitored phase keys; legacy snapshots default to three phases."""
         raw_phase_count = guard.get("phase_count", 3)
         try:

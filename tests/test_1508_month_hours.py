@@ -251,7 +251,7 @@ def test_the_hours_are_never_counted_as_money(freezer):
         if with_hours:
             calc._accumulate_cost(ec.SEEN_HOURS, today, "2026_12", "2026", 400.0)
         return asdict(calc.calculate_costs(EnergyTotals(
-            daily_grid_import=10.0, monthly_grid_import=10.0, yearly_grid_import=10.0)))
+            daily_grid_import=10.0, yearly_grid_import=10.0)))
     assert _costs(True) == _costs(False)
 
 

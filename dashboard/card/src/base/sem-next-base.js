@@ -33,6 +33,7 @@ import { ensureHaElements, haDefined } from '../util/ha-elements.js';
 import { renderButton, renderAlert } from '../util/ha-ui.js';
 import { staleCard, ownCardVersion } from '../util/version-check.js';
 
+import { EnergyFeed, co2Factor, co2InUnit, CO2_KG_PER_TREE, SEM_CO2 } from '../util/ha-energy.js';
 export { html, css, svg, nothing };
 
 // the HA elements these screens draw when they exist
@@ -54,8 +55,9 @@ export function segNarrow() {
 const HA_DRAWN = ['ha-switch', 'ha-control-select', 'ha-button-toggle-group', 'ha-button', 'ha-selector', 'ha-textfield', 'ha-dialog', 'ha-alert'];
 
 // (#1321) the SEM services and entities that move a device: refused while SEM only watches
-const WATCH_BLOCKED_SERVICES = new Set(['plan_override', 'plan_override_clear', 'start_battery_boost', 'stop_battery_boost',
-    'schedule_appliance', 'cancel_appliance_schedule']);
+// (#1526) energy_setup is not in this list on purpose: it adds to Home Assistant's
+// Energy settings and moves no device, so it also runs while SEM only watches
+const WATCH_BLOCKED_SERVICES = new Set(['plan_override', 'plan_override_clear', 'start_battery_boost', 'stop_battery_boost']);
 const WATCH_BLOCKED_ENTITY = /^select\.sem_battery(_.+)?_mode$|_pause_charging$/;
 
 export const NEXT_COLORS = {
@@ -216,6 +218,8 @@ export const nextCss = css`
     .vbtn[disabled]::before { display: none; }
     .ed-body { display: flex; flex-direction: column; gap: 12px; min-width: min(320px, 80vw); padding-top: 4px; }
     .ed-body .ed-help { color: var(--n-fg2); font-size: var(--ha-font-size-s, 12px); }
+    .cf-list { margin: 0 0 12px; padding-left: 20px; font-size: var(--ha-font-size-m, 14px); overflow-wrap: anywhere; }
+    .cf-list li { margin: 4px 0; }
     .ed-body .ed-pair { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .ed-body input, .ed-body select { max-width: none; width: 100%; box-sizing: border-box; }
     .ed-body ha-textfield, .ed-body ha-selector, .ed-body ha-entity-picker { max-width: none; width: 100%; display: block; }
@@ -444,7 +448,58 @@ export class SEMNextBase extends SEMLitBase {
     /** Entity ids whose state or attributes drive a re-render. Screens extend it. */
     _watchIds() {
         return ['switch.sem_observer_mode', 'sensor.sem_diag_version', 'sensor.sem_night_start_time', 'sensor.sem_night_end_time',
-                'sensor.sem_battery_soc', 'sensor.sem_tariff_current_import_rate', 'sensor.sem_tariff_price_level'];
+                'sensor.sem_battery_soc', 'sensor.sem_tariff_current_import_rate', 'sensor.sem_tariff_price_level',
+                ...(this._feed ? this._feed.ids() : [])];
+    }
+
+    // ── (#1527) energy numbers from Home Assistant's own data (util/ha-energy.js) ──
+    /** What this screen needs: { span: 'day' | 'month', year, lifetime } (EnergyFeed.want), or null for none. */
+    _energyNeeds() { return null; }
+    _wantEnergy() {
+        const hass = this._hass, needs = hass && this._energyNeeds();
+        if (!needs) return;
+        // one load per screen open; `want` asks again only when its data is five minutes old
+        if (!this._feed) this._feed = new EnergyFeed(() => { this._key = ''; this._scheduleUpdate(); });
+        this._feed.want(hass, { ...needs, expect: { solar: !!hass.states['sensor.sem_solar_power'], battery: !!hass.states['sensor.sem_battery_power'] } });
+    }
+    /** The days of a period are still being read. */
+    _energyLoading(period) { return !!this._feed?.loading?.(period); }
+    /** One period's numbers ('day', 'yesterday', 'week', 'month', 'year'); null while loading and when Home Assistant refused. */
+    _ev(period = 'day') { return this._feed ? this._feed.view(period) : null; }
+    /** A total of a period, or null: not loaded, not in Home Assistant, or not known. */
+    _et(name, period = 'day') {
+        const v = this._ev(period);
+        const x = v ? v.total[name] : null;
+        return x === null || x === undefined || !Number.isFinite(x) ? null : x;
+    }
+    /** CO2 avoided as the screens show it: { day, year, life, trees, unit } in the CO2 sensor's unit; a part is null when not known. */
+    _co2() {
+        const unit = this._unitOf(SEM_CO2) || 'kg';
+        const kg = (period) => { const v = this._ev(period); return v ? v.co2 : null; };
+        const life = this._feed ? this._feed.lifetime() : null;
+        const lifeKg = life ? life.solarUsed * co2Factor(this._hass?.states, false) : null;
+        return { day: co2InUnit(kg('day'), unit), year: co2InUnit(kg('year'), unit),
+                 life: co2InUnit(lifeKg, unit), trees: lifeKg === null ? null : lifeKg / CO2_KG_PER_TREE, unit };
+    }
+    /** A day ('YYYY-MM-DD') as the hints say it. */
+    _dayName(ymd) { return new Date(ymd + 'T12:00:00Z').toLocaleDateString(this._hass?.language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }); }
+    /** One small line per sum whose first days have no price: from which day it counts. */
+    _countsFrom(key, ymd) { return ymd ? html`<p class="help">${this._tf(key, { date: this._dayName(ymd) })}</p>` : nothing; }
+    _savedHint(period) { return this._countsFrom('next_saved_from_hint', this._ev(period)?.savedFrom); }
+    /**
+     * The small lines under a screen's energy figures: where to set up a counter the
+     * Energy settings lack, the days whose jump was left out of `period`, and with
+     * `o.cost` from which day what was bought counts.
+     */
+    _energyHint(period = 'day', o = {}) {
+        if (!this._feed || this._feed.status !== 'ok') return nothing;
+        const lines = [];
+        if (this._feed.missing().length) lines.push(html`<p class="help">${this._link(this._t('next_energy_setup_hint'), () => this._go(this._screen('system')))}</p>`);
+        const v = this._ev(period);
+        const days = (v?.leftOut || []).slice(-2);
+        if (days.length) lines.push(html`<p class="help">${this._tf('next_energy_jump_hint', { dates: days.map((d) => this._dayName(d)).join(', ') })}</p>`);
+        if (o.cost && v?.costFrom) lines.push(this._countsFrom('next_cost_from_hint', v.costFrom));
+        return lines.length ? lines : nothing;
     }
 
     set hass(hass) {
@@ -458,6 +513,7 @@ export class SEMNextBase extends SEMLitBase {
             this._lang = lang; this._localizeReady = hasLocalize; localeChanged = true;
         }
         this._discover(hass);
+        this._wantEnergy();
         const ids = this._watchIds();
         const key = ids.map((id) => {
             const st = hass.states[id];
@@ -955,17 +1011,20 @@ export class SEMNextBase extends SEMLitBase {
     /**
      * (#1321) Every action that changes what SEM does asks first. A tap opens
      * this dialog; only the confirm button runs `run`. Cancel, Escape and a
-     * click outside call nothing. spec = { title, body, okLabel, run }.
+     * click outside call nothing. spec = { title, body, okLabel, run, list }.
+     * (#1526) `list` names what a yes writes, one line each, above the body.
      */
     _confirmDo(spec) {
         const t = (k) => this._t(k);
         const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const ok = spec.okLabel || t('next_yes');
+        const list = Array.isArray(spec.list) && spec.list.length
+            ? `<ul class="cf-list">${spec.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
         const { el, close } = this._dialog({
             id: 'sem-confirm-dlg', title: spec.title || '',
             build: (d) => (d
-                ? `<div class="ed-help">${esc(spec.body)}</div><div class="dlg-actions" style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:16px"><ha-button id="cf-cancel" appearance="plain">${esc(t('next_cancel'))}</ha-button><ha-button id="cf-ok" appearance="filled">${esc(ok)}</ha-button></div>`
-                : `<div class="dlg-box"><div class="dlg-title">${esc(spec.title)}</div><div class="ed-help">${esc(spec.body)}</div>
+                ? `${list}<div class="ed-help">${esc(spec.body)}</div><div class="dlg-actions" style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:16px"><ha-button id="cf-cancel" appearance="plain">${esc(t('next_cancel'))}</ha-button><ha-button id="cf-ok" appearance="filled">${esc(ok)}</ha-button></div>`
+                : `<div class="dlg-box"><div class="dlg-title">${esc(spec.title)}</div>${list}<div class="ed-help">${esc(spec.body)}</div>
                     <div class="dlg-actions"><div class="grow"></div><button type="button" id="cf-cancel" class="btn ghost">${esc(t('next_cancel'))}</button><button type="button" id="cf-ok" class="btn primary">${esc(ok)}</button></div></div>`),
         });
         el.querySelector('#cf-cancel')?.addEventListener('click', () => close());

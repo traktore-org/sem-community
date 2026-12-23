@@ -27,7 +27,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING, cast
+from collections.abc import Callable
+
+if TYPE_CHECKING:
+    from asyncio import Task
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,7 +67,7 @@ class AnotherWriteOut(RuntimeError):
     Nothing was sent."""
 
 
-def _key(data: dict) -> Optional[str]:
+def _key(data: dict[str, Any]) -> Optional[str]:
     """The one thing a call writes: its entity, or its device."""
     for name in ("entity_id", "device_id"):
         value = (data or {}).get(name)
@@ -72,10 +76,10 @@ def _key(data: dict) -> Optional[str]:
     return None
 
 
-def _per_hass(hass: Any, key: str) -> dict:
+def _per_hass(hass: Any, key: str) -> dict[str, Any]:
     data = getattr(hass, "data", None)
     if isinstance(data, dict):
-        return data.setdefault(key, {})
+        return cast("dict[str, Any]", data.setdefault(key, {}))
     attr = f"_{key}"
     out = getattr(hass, attr, None)
     if not isinstance(out, dict):
@@ -87,7 +91,7 @@ def _per_hass(hass: Any, key: str) -> dict:
     return out
 
 
-def _calls_out(hass: Any) -> dict:
+def _calls_out(hass: Any) -> dict[str, Any]:
     return _per_hass(hass, _OUT_KEY)
 
 
@@ -121,12 +125,12 @@ async def async_settle_writes(hass: Any, timeout_s: float) -> None:
         _LOGGER.debug("writes still out not settled", exc_info=True)
 
 
-def _late_answer(label: str, key: Optional[str], started: float, out: dict,
-                 answers: Optional[dict] = None):
+def _late_answer(label: str, key: Optional[str], started: float, out: dict[str, Any],
+                 answers: Optional[dict[str, Any]] = None) -> Callable[[Task[Any]], None]:
     """What a write that outlived its wait does when it ends: it leaves the
     record of writes out, says how it ended, and (#1516) keeps how it ended
     for ``late_answer``."""
-    def _done(task: asyncio.Task) -> None:
+    def _done(task: asyncio.Task[Any]) -> None:
         if key is not None and out.get(key) is task:
             out.pop(key, None)
         took = time.monotonic() - started
@@ -156,8 +160,8 @@ async def async_await_answered(coro: Any, timeout_s: float,
 
 
 async def _answered(coro: Any, timeout_s: float, label: str,
-                    key: Optional[str], out: Optional[dict],
-                    answers: Optional[dict] = None) -> Any:
+                    key: Optional[str], out: Optional[dict[str, Any]],
+                    answers: Optional[dict[str, Any]] = None) -> Any:
     async def _bounded() -> Any:
         limit = asyncio.timeout(WRITE_MAX_S)
         try:
@@ -191,7 +195,7 @@ async def _answered(coro: Any, timeout_s: float, label: str,
 
 
 async def async_call_answered(hass: Any, domain: str, service: str,
-                              data: dict,
+                              data: dict[str, Any],
                               timeout_s: Optional[float] = None) -> None:
     """``hass.services.async_call`` with ``blocking=True``. Raises what the
     service raises; ``AnswerLate`` when no answer came in ``timeout_s``

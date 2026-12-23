@@ -87,7 +87,6 @@ async def test_a_dutch_home_names_the_heat_pump_in_dutch(sem_real_hass, sem_conf
     """A real setup in a Dutch Home Assistant: the heat pump and hot-water
     devices SEM controls carry Dutch names, and a named extra unit keeps its
     own name."""
-    from custom_components.solar_energy_management.const import DOMAIN
     from .test_services_real import _seed_sem_input_sensors
 
     sem_real_hass.config.language = "nl"
@@ -110,7 +109,7 @@ async def test_a_dutch_home_names_the_heat_pump_in_dutch(sem_real_hass, sem_conf
     assert await sem_real_hass.config_entries.async_setup(sem_config_entry.entry_id)
     await sem_real_hass.async_block_till_done()
 
-    coord = sem_real_hass.data[DOMAIN][sem_config_entry.entry_id]
+    coord = sem_config_entry.runtime_data
     coord = getattr(coord, "coordinator", coord)
     names = {getattr(d, "device_id", None): d.name
              for d in coord._surplus_controller.get_devices_sorted()}

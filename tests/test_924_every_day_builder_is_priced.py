@@ -118,8 +118,8 @@ class TestEveryDaySlotBuilderIsPriced:
     def test_the_lint_finds_the_surfaces_it_is_meant_to_police(self):
         """A lint that policed an empty set would pass forever."""
         surfaces = _pricing_surfaces(_trees())
-        for expected in ("build_day_slots", "tomorrow_preview",
-                         "today_remaining_slots"):
+        # (#1529) ``today_remaining_slots`` went with battery charge pacing
+        for expected in ("build_day_slots", "tomorrow_preview"):
             assert expected in surfaces, (
                 f"{expected} no longer declares an '{_PARAM}' parameter — "
                 "either it was renamed (update this list) or the rate was "

@@ -1,6 +1,6 @@
 """(#1381, charger owner S3) The per-charger chain is ONE ``resolve`` call.
 
-The coordinator used to run decide → VPP → plan override → stability/yield →
+The coordinator used to run decide → plan override → stability/yield →
 phase guard → phase sequencer as six assignments in a 19 000-line file, in
 an order nobody wrote down. ``charger_owner.resolve`` runs the same steps in
 the same order and keeps a trail of who changed the decision. These tests
@@ -113,7 +113,7 @@ def _chain_sources(tree):
 def test_the_coordinator_keeps_the_order_it_always_had():
     tree = ast.parse((ROOT / "coordinator" / "coordinator.py").read_text())
     chains = _chain_sources(tree)
-    assert ["SRC_VPP_PAUSE", "SRC_PLAN_SKIP", "SRC_STABILITY",
+    assert ["SRC_PLAN_SKIP", "SRC_STABILITY",
             "SRC_PHASE_GUARD", "SRC_PHASE_SEQUENCER"] in chains
     # (#1462) one charger pipeline: the single-charger chain is gone
     assert ["SRC_STABILITY", "SRC_PHASE_GUARD"] not in chains
