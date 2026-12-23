@@ -127,6 +127,6 @@ class TestPublishedPrecision:
         the precision it fixes."""
         import re
         src = coordinator_source()
-        body = re.search(r"def _round_or_none\(value, digits\):.*?\n\n", src,
+        body = re.search(r"def _round_or_none\([^)]*\)[^:\n]*:.*?\n\n", src,
                          re.DOTALL).group(0)
         assert "None if value is None" in body
