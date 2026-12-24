@@ -81,7 +81,6 @@ _UNMIGRATED = {
     "heat_pump_boost_offset",
     "heat_pump_max_setpoint",
     "heat_pump_priority",
-    "initial_current",
     "minimum_solar_power",
     "phase_guard_grid_limit_a",
     "phase_guard_inverter_limit_a",

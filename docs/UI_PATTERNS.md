@@ -90,13 +90,19 @@ them, waits with a timeout and the card renders again.
   fold is the user's own tap (#1400).
 - Help text explains what an option does, not its label. No hover-only hints.
 - One number once per screen. If the header shows it, the card does not.
+- **Numbers of energy and money come from Home Assistant**, not from a SEM
+  sensor: a screen names what it needs in `_energyNeeds()` and reads it with
+  `_ev(period)` or `_et(name, period)` (`util/ha-energy.js`). `_energyHint()`
+  says why a figure is missing. A SEM sensor is read only for what SEM alone
+  knows: the plan, reasons, modes, watts, the car.
+- A value that is missing shows as a dash, or its row is left out. Never a 0.
 - One mode picker per device. If the UI merges backend fields, decompose in
   the card and keep the backend API stable.
 
 ## Process
 
-Visual work starts as a mockup next to the reference. One approval, one
-build.
+A new look starts as a picture next to the screen it changes. It is approved
+once, then built.
 
 ## Card checklist
 

@@ -204,10 +204,10 @@ class TestTheEntityHoldsThenShowsUnavailable:
 
     def test_only_a_battery_unit_status_is_held(self, mock_coordinator):
         """The twin: every other text sensor shows its None at once."""
-        other = _entity(mock_coordinator, "battery_session_type", None)
+        other = _entity(mock_coordinator, "charging_strategy", None)
         for value, t in (("charge", 1000.0), (None, 1010.0)):
             other.coordinator.data = {**other.coordinator.data,
-                                      "battery_session_type": value}
+                                      "charging_strategy": value}
             other._now_monotonic = lambda t=t: t
             other._update_from_coordinator()
         assert other._attr_available is False

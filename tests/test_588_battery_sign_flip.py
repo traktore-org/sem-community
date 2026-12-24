@@ -601,33 +601,31 @@ class TestL1EntryIdNotFound:
     """#588 L1 — the entry_id guard must reject unknown IDs with an error,
     not silently fall through to entry[0].
 
-    We test the logic in isolation via a minimal simulation of the service
-    handler's entry-selection code (the full async test would need a live
-    hass event loop which is out of scope here).
+    (#1523) The real lookup, ``_sem_entry``: the flip and reset actions all
+    find their entry through it, and a miss is a translated error.
     """
 
-    def _simulate_entry_selection(self, sem_entries, requested):
-        """Re-implement the L1-fixed entry selection logic from __init__.py.
-        Returns (target, error) where error is None on success."""
-        if not sem_entries:
-            return None, "no_entry"
-        target = sem_entries[0]
-        if requested:
-            matched = next((e for e in sem_entries if e.entry_id == requested), None)
-            if matched is None:
-                return None, "entry_not_found"
-            target = matched
-        return target, None
+    def _select(self, sem_entries, requested):
+        """(target, error key) from the real entry lookup."""
+        from unittest.mock import MagicMock
+        from homeassistant.exceptions import ServiceValidationError
+        from custom_components.solar_energy_management import _sem_entry
+        hass = MagicMock()
+        hass.config_entries.async_entries = MagicMock(return_value=sem_entries)
+        try:
+            return _sem_entry(hass, requested), None
+        except ServiceValidationError as err:
+            return None, err.translation_key
 
-    def test_no_entry_returns_no_entry_error(self):
-        target, err = self._simulate_entry_selection([], None)
-        assert err == "no_entry"
+    def test_no_entry_is_an_error(self):
+        target, err = self._select([], None)
+        assert err == "set_option_no_entry"
 
-    def test_unknown_entry_id_returns_entry_not_found(self):
+    def test_unknown_entry_id_is_an_error(self):
         entry = Mock()
         entry.entry_id = "real_id_abc123"
-        target, err = self._simulate_entry_selection([entry], "stale_id_xyz999")
-        assert err == "entry_not_found"
+        target, err = self._select([entry], "stale_id_xyz999")
+        assert err == "energy_setup_unknown_entry"
         assert target is None
 
     def test_correct_entry_id_resolves(self):
@@ -635,14 +633,14 @@ class TestL1EntryIdNotFound:
         e1.entry_id = "id_1"
         e2 = Mock()
         e2.entry_id = "id_2"
-        target, err = self._simulate_entry_selection([e1, e2], "id_2")
+        target, err = self._select([e1, e2], "id_2")
         assert err is None
         assert target is e2
 
     def test_none_requested_uses_first_entry(self):
         e1 = Mock()
         e1.entry_id = "only_entry"
-        target, err = self._simulate_entry_selection([e1], None)
+        target, err = self._select([e1], None)
         assert err is None
         assert target is e1
 
@@ -651,14 +649,24 @@ class TestL1EntryIdNotFound:
         New guard: any non-None requested that doesn't match → error."""
         e1 = Mock()
         e1.entry_id = "real_id"
-        # Old code would have returned e1 silently; new code must return error.
-        target, err = self._simulate_entry_selection([e1], "wrong_id")
-        assert err == "entry_not_found", (
+        target, err = self._select([e1], "wrong_id")
+        assert err == "energy_setup_unknown_entry", (
             "L1 fix: single-entry wrong ID must return error, not silently use entry[0]"
         )
 
-
-# ── battery_sign_diagnostics() ────────────────────────────────────────────────
+    def test_the_three_sign_actions_use_that_lookup(self):
+        import ast
+        from pathlib import Path
+        import custom_components.solar_energy_management as sem
+        tree = ast.parse(Path(sem.__file__).read_text(encoding="utf-8"))
+        for name, lookup in (("async_flip_grid_sign", "_sem_entry"),
+                             ("async_flip_battery_sign", "_sem_entry"),
+                             ("async_reset_sign_detection", "_loaded_entry")):
+            func = next(n for n in ast.walk(tree)
+                        if isinstance(n, ast.AsyncFunctionDef) and n.name == name)
+            calls = {n.func.id for n in ast.walk(func)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+            assert lookup in calls, name
 
 class TestBatterySignDiagnostics:
     """battery_sign_diagnostics() returns the expected payload shape."""

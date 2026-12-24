@@ -148,7 +148,7 @@ class TestNoOrphanPlannerEntry:
             "class-body walk alone is what let plan_overnight survive"
         )
         # The class-method half must keep working alongside it.
-        assert "update_schedules" in guard._public_methods()
+        assert "detect_export_limit_entity" in guard._public_methods()
         # And the merged verdict must not now flag a live function as dead.
         assert "plan_gate" not in guard._orphans()
 

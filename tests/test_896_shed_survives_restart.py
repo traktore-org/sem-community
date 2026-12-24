@@ -390,15 +390,13 @@ async def test_unload_restores_shed_loads_before_batteries_and_chargers():
         order.append("batteries")
         return {}
     hass = MagicMock()
-    hass.data = {"solar_energy_management": {"e1": coord}}
+    hass.data = {}
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    entry = MagicMock(entry_id="e1", disabled_by=None)
+    entry = MagicMock(entry_id="e1", disabled_by=None, runtime_data=coord)
     base = "custom_components.solar_energy_management"
     with patch(f"{base}.coordinator.battery_adapters.base.async_release_batteries_on_unload",
                batteries), patch(f"{base}._async_end_store", AsyncMock()), \
-            patch(f"{base}._async_say_the_park_is_unpaid", AsyncMock()), \
-            patch(f"{base}.async_pending_pacing_release", AsyncMock(return_value=None),
-                  create=True):
+            patch(f"{base}._async_say_the_park_is_unpaid", AsyncMock()):
         try:
             await async_unload_entry(hass, entry)
         except Exception:  # noqa: BLE001 — only the order matters here

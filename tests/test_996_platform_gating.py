@@ -44,7 +44,6 @@ def _coordinator(hass, entry, presence):
     coordinator.hass.config.currency = "EUR"
     coordinator.setup_presence = presence
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 
@@ -95,7 +94,7 @@ async def test_no_export_limit_no_export_guard_switches(hass):
     _seed(hass, entry, "switch", "sem_export_guard_enabled")
     keys = await _run(switch, hass, entry)
     assert not {"export_guard_enabled", "export_guard_override_external",
-                "forecast_spending_enabled", "battery_charge_pacing_enabled"} & keys
+                "forecast_spending_enabled"} & keys
     assert "observer_mode" in keys
     assert not _exists(hass, "switch", "sem_export_guard_enabled")
 

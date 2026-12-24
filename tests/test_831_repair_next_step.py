@@ -106,6 +106,20 @@ DOCS_SIDE = {
     "load_shed_futile",
     "old_found_loads_removed",   # (#1419) a decision for the user, not a bug
     "security_devices_not_used",  # (#1419) a rule, explained in the docs
+    # (#1522) a sensor the home uses goes in the next release: the next
+    # step is the user's own automation, script or dashboard
+    "sensors_going_away", "sensors_going_away_more",
+    # (#1529) the same for a feature that is switched on, and for an action
+    # the home calls: its own switch, its own automation
+    "features_going_away", "actions_going_away",
+    # (#1529) the removed charge limit could not be put back: the next step
+    # is the user's own entity, set by hand
+    "battery_charge_limit_not_put_back",
+    "battery_charge_limit_not_put_back_unread",
+    # (#1525) the direction of a grid or battery power sensor is in doubt:
+    # the next step is the user's own Energy settings, or the flip button
+    "sign_declared_disagrees", "sign_declared_turned", "sign_learned_unsure",
+    "sign_counters_win", "sign_sensors_swapped",
 }
 REPORT_SIDE = {
     "charger_actuation_failed", "charger_stop_unenforceable",

@@ -499,7 +499,7 @@ class TestUnloadTeardown:
         mock_coord._surplus_controller = None
 
         hass = MagicMock()
-        hass.data = {"solar_energy_management": {"entry-1": mock_coord}}
+        hass.data = {}
         hass.config_entries = MagicMock()
         hass.config_entries.async_unload_platforms = AM(return_value=True)
         hass.services = MagicMock()
@@ -507,6 +507,7 @@ class TestUnloadTeardown:
 
         entry = MagicMock()
         entry.entry_id = "entry-1"
+        entry.runtime_data = mock_coord
 
         from custom_components.solar_energy_management import async_unload_entry
         result = await async_unload_entry(hass, entry)
@@ -531,13 +532,14 @@ class TestUnloadTeardown:
         mock_coord._surplus_controller = None
 
         hass = MagicMock()
-        hass.data = {"solar_energy_management": {"entry-1": mock_coord}}
+        hass.data = {}
         hass.config_entries = MagicMock()
         hass.config_entries.async_unload_platforms = AM(return_value=True)
         hass.services = MagicMock()
         hass.services.async_remove = Mock()
         entry = MagicMock()
         entry.entry_id = "entry-1"
+        entry.runtime_data = mock_coord
 
         from custom_components.solar_energy_management import async_unload_entry
         assert await async_unload_entry(hass, entry) is True
@@ -559,7 +561,7 @@ class TestUnloadTeardown:
         mock_coord._surplus_controller = None
 
         hass = MagicMock()
-        hass.data = {"solar_energy_management": {"entry-1": mock_coord}}
+        hass.data = {}
         hass.config_entries = MagicMock()
         hass.config_entries.async_unload_platforms = AM(return_value=True)
         hass.services = MagicMock()
@@ -567,6 +569,7 @@ class TestUnloadTeardown:
 
         entry = MagicMock()
         entry.entry_id = "entry-1"
+        entry.runtime_data = mock_coord
 
         from custom_components.solar_energy_management import async_unload_entry
         result = await async_unload_entry(hass, entry)

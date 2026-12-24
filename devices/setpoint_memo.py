@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
 from ..utils.log_gate import log_on_change
 
@@ -52,9 +52,9 @@ def _now() -> float:
     return time.time()
 
 
-def _num(value) -> Optional[float]:
+def _num(value: float | None) -> Optional[float]:
     try:
-        out = float(value)
+        out = float(value)  # type: ignore[arg-type]  # a None raises and is caught below
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
@@ -67,6 +67,14 @@ class SetpointMemoMixin:
     _sp_memo: Optional[Dict[str, Any]] = None
     _sp_pending: Optional[float] = None
     _sp_seeded: bool = False
+
+    if TYPE_CHECKING:  # what ``ControllableDevice`` brings
+        device_id: str
+        name: str
+
+        async def send(self, domain: str, service: str,
+                       data: dict[str, Any] | None = None, *, why: str = "",
+                       undo: bool = False) -> bool: ...
 
     # ── reading ─────────────────────────────────────────────────────────
 
@@ -143,7 +151,7 @@ class SetpointMemoMixin:
             "at": kept["at"] if kept else _now(),
             "entity": entity_id, "domain": domain}
 
-    def sp_unit_range(self, entity_id: Optional[str]) -> tuple:
+    def sp_unit_range(self, entity_id: Optional[str]) -> tuple[Any, ...]:
         """(#1396) The unit's own ``(min_temp, max_temp)``, each None when the
         entity does not give a number."""
         hass = getattr(self, "hass", None)
@@ -166,6 +174,7 @@ class SetpointMemoMixin:
             capped = hi
             seen = getattr(self, "_sp_above_max", None)
             if not isinstance(seen, dict):
+                self._sp_above_max: dict[str, Any]
                 seen = self._sp_above_max = {}
             seen[str(entity_id)] = {"wanted": float(target), "unit_max": hi}
             log_on_change(
@@ -179,13 +188,13 @@ class SetpointMemoMixin:
         return capped
 
     @property
-    def sp_above_max(self) -> dict:
+    def sp_above_max(self) -> dict[str, Any]:
         """(#1396) entity → {wanted, unit_max} for values the unit cannot take."""
         seen = getattr(self, "_sp_above_max", None)
         return dict(seen) if isinstance(seen, dict) else {}
 
     async def sp_send_capped(self, domain: str, entity_id: str,
-                             temperature: float, why: str = ""):
+                             temperature: float, why: str = "") -> Any:
         """(#1396) ``set_temperature`` of any value, capped at the unit's
         range. Sends directly: a refusal raises as before, and the caller's
         own retry stands."""
@@ -194,14 +203,15 @@ class SetpointMemoMixin:
             {"entity_id": entity_id,
              "temperature": self._sp_capped(entity_id, temperature)}, why=why)
 
-    def _sp_waits(self) -> dict:
+    def _sp_waits(self) -> dict[str, Any]:
         waits = getattr(self, "_sp_wait", None)
         if not isinstance(waits, dict):
+            self._sp_wait: dict[str, Any]
             waits = self._sp_wait = {}
         return waits
 
     @staticmethod
-    def _sp_wait_key(entity_id, purpose: str) -> str:
+    def _sp_wait_key(entity_id: str | None, purpose: str) -> str:
         return f"{entity_id}|{purpose or 'everyday'}"
 
     def sp_refused_for(self, entity_id: Optional[str],
@@ -210,6 +220,7 @@ class SetpointMemoMixin:
         its next try waits. ``purpose`` None: any purpose of this unit."""
         now = _mono()
         if purpose is not None:
+            w: Any
             w = self._sp_waits().get(self._sp_wait_key(entity_id, purpose))
             return bool(w) and now < w[1]
         prefix = f"{entity_id}|"
@@ -273,6 +284,7 @@ class SetpointMemoMixin:
         if not self._sp_fresh(memo):
             self._sp_memo = None
             return "expired"
+        entity: Any
         entity, domain = memo.get("entity"), memo.get("domain") or "climate"
         live = self._sp_read(entity)
         if live is None:
@@ -322,7 +334,7 @@ class SetpointMemoMixin:
         memo = self._sp_memo
         return dict(memo) if memo and self._sp_fresh(memo) else None
 
-    def sp_adopt_memo(self, memo) -> bool:
+    def sp_adopt_memo(self, memo: Any) -> bool:
         """Re-own a stored memo. Not believed on its own: the restore reads
         the unit first and drops it unless the unit still shows SEM's value."""
         self._sp_seeded = True

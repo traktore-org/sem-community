@@ -5,21 +5,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { mount, S, text } from './card-harness.js';
+import { mount, S, text, giveEnergy } from './card-harness.js';
 
 const EN = JSON.parse(fs.readFileSync(new URL('../../translations.json', import.meta.url), 'utf8')).en;
 const HOUR = 3600e3;
 const DAY0 = Date.parse('2026-12-02T00:00:00+01:00');
 const AT = Date.parse('2026-12-02T12:30:00+01:00');   // midday: sun made, sun still to come
 const W = { unit_of_measurement: 'W' };
+// (#1527) what the panels made today is Home Assistant's solar counter (util/ha-energy.js): MADE names it here
+const MADE = 'made today';
 const BASE = {
-    'sensor.sem_daily_solar_energy': S(4.2), 'sensor.sem_forecast_today_kwh': S(10.0),
+    [MADE]: S(4.2), 'sensor.sem_forecast_today_kwh': S(10.0),
     'sensor.sem_forecast_remaining_today_kwh': S(5.8), 'sensor.sem_forecast_tomorrow_kwh': S(9.9),
     'sensor.sem_solar_power': S(2000, W),
 };
 
 function card(states, w = 720) {
-    const el = mount('sem-next-plan-card', states);
+    const { [MADE]: made, ...rest } = states;
+    const el = giveEnergy(mount('sem-next-plan-card', rest), { day: { total: { solar: made ? Number(made.state) : null } } });
     el._t = (k) => (k in EN ? EN[k] : k);
     el._w = w;
     el._range = 'today';
@@ -57,13 +60,13 @@ test('no forecast for the rest of today: only the made figure, never a guessed t
 test('nothing made known: the peak chip as before (the forecast by its own word)', (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: AT });
     const states = { ...BASE };
-    delete states['sensor.sem_daily_solar_energy'];
+    delete states[MADE];
     assert.deepEqual(chipsAt(card(states)).map((x) => x[0]), ['forecast 10.0 kWh']);
 });
 
 test('the sun is done for today: one chip, the day figure, as before', (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T18:00:00+01:00') });
-    const c = chipsAt(card({ ...BASE, 'sensor.sem_daily_solar_energy': S(10.3), 'sensor.sem_forecast_remaining_today_kwh': S(0) }));
+    const c = chipsAt(card({ ...BASE, [MADE]: S(10.3), 'sensor.sem_forecast_remaining_today_kwh': S(0) }));
     assert.deepEqual(c.map((x) => x[0]), ['10.3 kWh today · forecast 10.0 kWh']);
 });
 

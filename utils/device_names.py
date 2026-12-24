@@ -29,7 +29,7 @@ HEAT_PUMP_DEFAULT = "Heat Pump"
 HOT_WATER_DEFAULT = "Hot Water"
 
 
-def _old_default(stored: str, kind: str) -> Optional[tuple]:
+def _old_default(stored: str, kind: str) -> Optional[tuple[Any, ...]]:
     """(matched, number) when ``stored`` is one of SEM's old English defaults,
     such as "Heat Pump" or "Heat Pump 2"."""
     for base in _KINDS[kind][1]:
@@ -56,7 +56,7 @@ def device_display_name(hass: Any, stored: Optional[str], kind: str,
     return f"{base} {number}" if number else base
 
 
-def charger_display_name(hass: Any, charger_cfg: Optional[dict],
+def charger_display_name(hass: Any, charger_cfg: Optional[dict[str, Any]],
                          index: Optional[int] = None) -> str:
     """The name to show for one EV charger (#1053).
 
@@ -70,7 +70,7 @@ def charger_display_name(hass: Any, charger_cfg: Optional[dict],
     return device_display_name(hass, cfg.get("name"), "ev_charger", number)
 
 
-def charger_own_name(charger_cfg: Optional[dict]) -> Optional[str]:
+def charger_own_name(charger_cfg: Optional[dict[str, Any]]) -> Optional[str]:
     """The name the user gave a charger, or None (#1053).
 
     None when there is no name or it is one of SEM's old English defaults —

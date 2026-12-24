@@ -209,11 +209,14 @@ test('G: a finished setup folds to one line', async () => {
     assert.equal(viewModel({ done: 4, total: 5, items: [] }, true, false, false).complete, false);
 });
 
-test('F: the hints sentence has no "to None"', async () => {
+test('F: with no service picked the sentence has no "to None"', async () => {
     const { groups, sentenceText } = await import('../src/util/next-settings.js');
-    const tt = (k) => ({ next_misc_hints_to: 'hints {hints} to {service}', next_misc_hints: 'hints {hints}' }[k] || k);
-    const st = { 'select.sem_hints': S('off', { options: ['off'] }) };
+    const tt = (k) => ({ next_misc_notify_to: 'notifications to {service}' }[k] || k);
+    const st = {};
     const g = groups(st, tt, { notifyServices: [{ value: 'notify.x', label: 'X' }], chargers: [] }).find((x) => x.key === 'misc');
     assert.ok(g, 'misc group');
-    assert.doesNotMatch(sentenceText(g.sentence, tt, st), /to None|hints .* to /);
+    assert.doesNotMatch(sentenceText(g.sentence, tt, st), /to None|notifications to /);
+    const picked = groups(st, tt, { options: { mobile_notification_service: 'notify.x' },
+        notifyServices: [{ value: 'notify.x', label: 'X' }], chargers: [] }).find((x) => x.key === 'misc');
+    assert.match(sentenceText(picked.sentence, tt, st), /Notifications to X/i);
 });

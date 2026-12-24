@@ -51,7 +51,12 @@ def _switch(options=None):
 def test_switch_is_config_and_defaults_off():
     desc = next(s for s in sw_mod.SWITCH_TYPES if s.key == KEY)
     assert str(desc.entity_category) == "config"
-    assert desc.icon == "mdi:flask-outline"
+    # (#1523) icons are in icons.json, by translation key
+    import json
+    from pathlib import Path
+    icons = json.loads((Path(sw_mod.__file__).parent / "icons.json").read_text())
+    assert icons["entity"]["switch"][KEY]["default"] == "mdi:flask-outline"
+    assert desc.icon is None
     assert PERSISTED_FLAG_DEFAULTS[KEY] is False
     sw, _, _ = _switch()
     assert sw.is_on is False

@@ -3,3 +3,4 @@
 # RATCHET-LOOSENED: #1362 to=133 — the answered-call helper's own service call; the put-backs moved behind it are still counted, under async_call_answered
 # RATCHET-LOOSENED: #1498 to=134 — a saved export put-back that no battery adapter holds, sent as saved after a restart; it writes no charger
 # RATCHET-LOOSENED: #1362 to=134 — the load manager's shed restore waits through the answered-call helper (its wait no longer cancels the write); the same seam, it writes no charger
+# RATCHET-LOOSENED: #1535 to=132 — the assistant's sensor pick calls SEM's own set_option action with one sensor key; it writes no charger

@@ -5,6 +5,10 @@ adds the version and translated repair titles on top). ``build_setup_checklist``
 turns the same facts into the first-run checklist the Home card draws; the
 coordinator publishes it on the charger-control diag sensor, so no new entity
 exists. Nothing here writes or derives a decision.
+
+(#1535) ``describe_checklist`` says each item in words: what it is and, when
+it is open, the next step. The AI tool reads it; the screen can use the same
+texts later. English for now.
 """
 from __future__ import annotations
 
@@ -24,10 +28,26 @@ _NOT_HARDWARE = frozenset({DOMAIN, "template", "utility_meter", "derivative",
                            "integration", "group", "min_max"})
 
 
+#: (#1535) the longest name or reason a tool hands to an assistant
+TEXT_LIMIT = 80
+
+
+def plain_text(value: Any, limit: int = TEXT_LIMIT) -> str:
+    """(#1535) A text a user or an integration wrote, as an assistant gets
+    it: one line, at most ``limit`` characters. Every name, title and reason
+    a tool hands to an assistant goes through here, so a long or many-line
+    name cannot pass as an instruction."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def open_issues(hass: HomeAssistant) -> list[ir.IssueEntry]:
     reg = ir.async_get(hass)
+    # ``active``: after a restart Home Assistant keeps a Repair of the last run
+    # as an inactive entry with no text, until SEM raises it again. It is no
+    # open point: the setup list showed it as a raw code.
     return [i for i in reg.issues.values()
-            if i.domain == DOMAIN and not i.dismissed_version]
+            if i.domain == DOMAIN and i.active and not i.dismissed_version]
 
 
 async def issue_titles(hass: HomeAssistant, issues: list[ir.IssueEntry]) -> list[str]:
@@ -40,7 +60,7 @@ async def issue_titles(hass: HomeAssistant, issues: list[ir.IssueEntry]) -> list
                   i.translation_placeholders) for i in issues]
 
 
-class _Quiet(dict):
+class _Quiet(dict[str, Any]):
     """Unknown placeholder: leave the word, drop the braces (#1321)."""
 
     def __missing__(self, key: str) -> str:
@@ -67,7 +87,7 @@ def forecast_part(coordinator: Any) -> dict[str, Any]:
     return out
 
 
-def tariff_configured(config: dict) -> bool:
+def tariff_configured(config: dict[str, Any]) -> bool:
     """A dynamic or calendar tariff, or a price the owner typed in."""
     if config.get("tariff_mode", "static") != "static":
         return True
@@ -112,7 +132,9 @@ def grid_charge_part(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — a half-started SEM has none yet
         units = []
     reg = er.async_get(hass)
+    devices: set[Any]
     devices = {getattr(reg.async_get(u), "device_id", None) for u in units} - {None}
+    found: list[Any]
     found = []
     for dev in devices:
         for e in er.async_entries_for_device(reg, dev):
@@ -193,3 +215,78 @@ async def build_setup_checklist(hass: HomeAssistant, coordinator: Any) -> dict[s
         "repairs": {"count": len(titles), "first": titles[0] if titles else None,
                     "titles": titles},
     }
+
+
+# (#1535) Each item in words. ``what`` by state; ``next_step`` names the page
+# and the field a person opens, or the tool that can do the step. One place
+# for the AI tool and (later) the screen. English for now; translated later.
+_ENERGY_SETTINGS = "Home Assistant's Energy settings (Settings › Dashboards › Energy)"
+CHECKLIST_TEXTS: dict[str, dict[str, str]] = {
+    "hardware": {
+        "done": "SEM reads solar, grid or battery power from: {brands}.",
+        "open": "SEM reads no solar, grid or battery power yet.",
+        "next_step": (
+            "Add solar, grid and battery in " + _ENERGY_SETTINGS + ", then "
+            "reload SEM (Settings › Devices & services › SEM). Or call "
+            "SemSensorCandidates for solar_power, grid_power and "
+            "battery_power, and set a sensor with SemSetSensor."),
+    },
+    "dashboard": {
+        "done": "The SEM dashboard is there.",
+        "open": "The SEM dashboard is missing.",
+        "next_step": (
+            "In Developer tools › Actions run "
+            "solar_energy_management.generate_dashboard."),
+    },
+    "charger": {
+        "done": "Car chargers set up: {count}.",
+        "open": "No car charger is set up. Skip this without a charger.",
+        "found": "SEM found the charger {detected}. It is not set up yet.",
+        "next_step": (
+            "On the SEM dashboard open System › Chargers › Add charger and "
+            "check each field. The charger's own integration must be in "
+            "Home Assistant first (Settings › Devices & services)."),
+    },
+    "forecast": {
+        "done": "A solar forecast is in use.",
+        "open": "No solar forecast yet. SEM plans better with one.",
+        "next_step": (
+            "Add a solar forecast integration in Settings › Devices & "
+            "services › Add integration. Then set Solar forecast source in "
+            "System › What SEM reads on the SEM dashboard."),
+    },
+    "price": {
+        "done": "An electricity price is set.",
+        "open": "No electricity price yet. SEM needs one for costs and cheap hours.",
+        "next_step": (
+            "On the SEM dashboard open System › How I pay. Set Tariff mode "
+            "and Import rate, or pick a price sensor."),
+    },
+}
+
+
+def describe_checklist(checklist: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each checklist item as ``key``, ``done``, a one-line ``what`` and,
+    while it is open, a ``next_step`` a person can follow."""
+    out: list[dict[str, Any]] = []
+    for item in checklist.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        key, done = str(item.get("key")), bool(item.get("done"))
+        texts = CHECKLIST_TEXTS.get(key, {})
+        state = "done" if done else "open"
+        if key == "charger" and not done and item.get("detected"):
+            state = "found"
+        fill = {**item, "brands": plain_text(", ".join(
+            str(b) for b in item.get("brands") or []) or "-")}
+        if item.get("detected"):
+            fill["detected"] = plain_text(item["detected"])
+        row: dict[str, Any] = {
+            "key": key, "done": done,
+            "what": _fill(texts.get(state) or key, fill)}
+        if not done and texts.get("next_step"):
+            row["next_step"] = texts["next_step"]
+            if key == "forecast" and item.get("recommended"):
+                row["next_step"] += f" SEM suggests {plain_text(item['recommended'], 40)}."
+        out.append(row)
+    return out

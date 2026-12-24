@@ -114,7 +114,8 @@ export function heaterSays(row, live = {}, running = false) {
         }
         return null;
     }
-    if (row.mergedMode === 'off') return null;
+    // (#1536) SEM starts nothing in these two modes: no "heats at", no "waits for sun"
+    if (row.mergedMode === 'off' || row.mergedMode === 'peak_only') return null;
     // idle: these say what comes NEXT
     const idle = (key, params = {}, cls = '', why = '') => ({ ...p(key, params, cls, why), next: true });
     // (#1369) a Legionella run due within a day rides along as the second

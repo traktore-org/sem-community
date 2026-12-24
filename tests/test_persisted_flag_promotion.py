@@ -273,8 +273,13 @@ class TestWiring:
         from custom_components.solar_energy_management.persisted_flags import (
             PERSISTED_FLAG_DEFAULTS, switch_entity_id,
         )
+        from custom_components.solar_energy_management.entity import SEMEntity
         from custom_components.solar_energy_management.switch import SEMSolarSwitch
-        src = inspect.getsource(SEMSolarSwitch.__init__)
-        assert 'self.entity_id = f"switch.sem_{description.key}"' in src
+        # (#1523) the shared base forms the id from the class's platform
+        src = inspect.getsource(SEMEntity.__init__)
+        assert ('self.entity_id = f"{self._platform_domain}.sem_{description.key}"'
+                in src)
+        assert issubclass(SEMSolarSwitch, SEMEntity)
+        assert SEMSolarSwitch._platform_domain == "switch"
         for key in PERSISTED_FLAG_DEFAULTS:
             assert switch_entity_id(key) == f"switch.sem_{key}"

@@ -64,7 +64,7 @@ function fullStates() {
         'number.sem_charger_keba_ev_phases': numE(3, 1, 3, 1, ''),
         'number.sem_update_interval': numE(30, 10, 300, 5, 's'),
         'number.sem_night_start_offset_min': numE(30, 0, 180, 5, 'min'),
-        'select.sem_hints': { state: 'weekly', attributes: { options: ['off', 'weekly', 'all'] } },
+        'select.sem_pause_duration': { state: '1_hour', attributes: { options: ['30_minutes', '1_hour', '2_hours'] } },
         'switch.sem_vacation_mode': sw(false),
         'switch.sem_observer_mode': sw(false),
         'sensor.sem_diag_ed_config': { state: 'ok', attributes: { energy_dashboard: { solar: { power: 'sensor.pv' }, grid: { power: 'sensor.meter' } } } },
@@ -111,6 +111,19 @@ test('a static tariff binds the rate to its number entity and keeps the text aro
     // (#1354) an all-in price (the default basis) takes no VAT: not in the sentence, not in More
     assert.equal(slots(pay.sentence).find((s) => s.option === 'import_vat_percent'), undefined);
     assert.ok(!pay.more.some((m) => JSON.stringify(m).includes('import_vat_percent')));
+});
+
+test('(#1529) the fixed monthly feed-in fee is no choice, and a saved one shows as none', () => {
+    const payOf = (options) => groups(fullStates(), t, { ...CTX, options: { ...OPTS, ...options } }).find((x) => x.key === 'pay');
+    const model = (pay) => slots(pay.more).find((s) => s.option === 'feed_in_fee_model');
+    const offered = model(payOf({})).options.map((o) => o.value);
+    assert.deepEqual(offered, ['none', 'per_kwh', 'tiered']);
+    const saved = payOf({ feed_in_fee_model: 'fixed_monthly', feed_in_fee: 12 });
+    assert.equal(model(saved).value, 'none');
+    // no fee is charged per kWh, so no amount is asked for
+    assert.equal(slots(saved.more).find((s) => s.option === 'feed_in_fee'), undefined);
+    const perKwh = slots(payOf({ feed_in_fee_model: 'per_kwh' }).more).find((s) => s.option === 'feed_in_fee');
+    assert.equal(perKwh.unit, 'CHF/kWh');
 });
 
 test('a spot price names the VAT that applies; a dynamic tariff adds its grid fee', () => {
@@ -212,7 +225,7 @@ test('applyPlan: entities write directly, options go in one payload, reload only
     const pending = {
         'number.sem_update_interval': { slot: { id: 'number.sem_update_interval', kind: 'number' }, value: 500 },
         'switch.sem_vacation_mode': { slot: { id: 'switch.sem_vacation_mode', kind: 'switch' }, value: true },
-        'select.sem_hints': { slot: { id: 'select.sem_hints', kind: 'select' }, value: 'all' },
+        'select.sem_pause_duration': { slot: { id: 'select.sem_pause_duration', kind: 'select' }, value: '2_hours' },
         'opt:target_peak_limit': { slot: { option: 'target_peak_limit', kind: 'number' }, value: '6.5' },
         'opt:tariff_mode': { slot: { option: 'tariff_mode', kind: 'select' }, value: 'dynamic' },
     };
@@ -220,7 +233,7 @@ test('applyPlan: entities write directly, options go in one payload, reload only
     assert.deepEqual(plan.entityWrites, [
         { domain: 'number', service: 'set_value', data: { entity_id: 'number.sem_update_interval', value: 300 } },
         { domain: 'switch', service: 'turn_on', data: { entity_id: 'switch.sem_vacation_mode' } },
-        { domain: 'select', service: 'select_option', data: { entity_id: 'select.sem_hints', option: 'all' } },
+        { domain: 'select', service: 'select_option', data: { entity_id: 'select.sem_pause_duration', option: '2_hours' } },
     ]);
     assert.deepEqual(plan.options, { target_peak_limit: 6.5, tariff_mode: 'dynamic' });
     assert.equal(plan.reload, false);

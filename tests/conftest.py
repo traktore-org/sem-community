@@ -41,13 +41,6 @@ TEST_HARDWARE_VALUES = {
     "ev_charging_power": 0,  # No EV charging
     "home_consumption_total": 900,  # 900W consumption
     # Battery session tracking
-    "battery_session_active": False,
-    "battery_session_type": "idle",
-    "battery_session_energy": 0,
-    "battery_session_solar_share": 0,
-    "battery_session_cost": 0,
-    "battery_session_savings": 0,
-    "battery_session_duration": 0,
     "battery_session_avg_power": 0,
     # Recreation sensors (match coordinator defaults)
     "recreation_progress": 0,
@@ -124,7 +117,7 @@ def config_entry():
 
 
 @pytest.fixture
-def mock_coordinator():
+def mock_coordinator(request):
     """Return a mocked coordinator."""
     from custom_components.solar_energy_management.coordinator import SEMCoordinator
 
@@ -215,7 +208,13 @@ def mock_coordinator():
             "model": "Test Model",
             "sw_version": "1.0.0",
         }
+        # (#1523) Set on the CLASS, so it is put back after the test: left
+        # in place, every real setup later in the same process registered
+        # SEM's device with this mock's name and maker.
+        _real_device_info = SEMCoordinator.__dict__["device_info"]
         type(coordinator).device_info = PropertyMock(return_value=device_info_mock)
+        request.addfinalizer(
+            lambda: setattr(SEMCoordinator, "device_info", _real_device_info))
 
         # Add missing methods from real coordinator
         def _calculate_inverter_efficiency(self, current_power: float, rated_power: float = 10000) -> float:
@@ -505,11 +504,6 @@ def sample_hardware_scenarios():
             "battery_soc": 60,
             "ev_charging_power": 0,
             "home_consumption_total": 2000,
-            "battery_session_active": True,
-            "battery_session_type": "charge",
-            "battery_session_energy": 2.5,
-            "battery_session_solar_share": 95.0,
-            "battery_session_cost": 0.02,
         },
         "battery_discharging_to_home": {
             "solar_power": 0,
@@ -518,10 +512,6 @@ def sample_hardware_scenarios():
             "battery_soc": 75,
             "ev_charging_power": 0,
             "home_consumption_total": 2700,
-            "battery_session_active": True,
-            "battery_session_type": "discharge",
-            "battery_session_energy": 4.2,
-            "battery_session_savings": 1.26,
         },
     }
 

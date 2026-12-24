@@ -1,6 +1,6 @@
 # ADR 0009 — Multi-charger EV power distribution is a priority cascade with 60-second reallocation hysteresis
 
-**Status:** Accepted (v1.4.0, refined v1.6.0+) · depends on [ADR 0002](0002-ev-budget-unified.md)
+**Status:** Superseded. The 60-second split is gone; each charger decides for itself, see [MULTI_CHARGER.md](../MULTI_CHARGER.md). Was accepted in v1.4.0 · depends on [ADR 0002](0002-ev-budget-unified.md)
 
 ## Context
 

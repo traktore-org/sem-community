@@ -28,7 +28,7 @@ the session, so a restart mid-charge loses nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Any, cast
 
 #: a drop larger than this is a counter reset, not jitter
 RESET_DROP_KWH = 0.01
@@ -50,7 +50,7 @@ class SessionTotals:
     source: str
 
 
-def seed_from_legacy(meter: dict, energy_kwh: float, solar_kwh: float,
+def seed_from_legacy(meter: dict[str, Any], energy_kwh: float, solar_kwh: float,
                      grid_kwh: float, battery_kwh: float, cost: float) -> None:
     """A session stored before this module (or restored without its meter
     state) carries totals but no meter history. Treat what it has as
@@ -65,7 +65,7 @@ def seed_from_legacy(meter: dict, energy_kwh: float, solar_kwh: float,
     meter.setdefault("measured", float(energy_kwh or 0.0))
 
 
-def _session_meter(meter: dict, value: Optional[float]) -> Optional[float]:
+def _session_meter(meter: dict[str, Any], value: Optional[float]) -> Optional[float]:
     if value is not None:
         first, last = meter.get("sm_first"), meter.get("sm_last")
         if last is None:
@@ -73,7 +73,7 @@ def _session_meter(meter: dict, value: Optional[float]) -> Optional[float]:
         elif value < last - RESET_DROP_KWH:
             # A reset. Keep what the old segment counted — unless it never
             # moved, which means it was the PREVIOUS session's stale value.
-            if last > first or first < FRESH_SESSION_KWH:
+            if last > first or first < FRESH_SESSION_KWH:  # type: ignore[operator]  # first is set whenever last is
                 meter["sm_offset"] = meter.get("sm_offset", 0.0) + last
             meter["sm_first"] = meter["sm_last"] = value
         else:
@@ -83,10 +83,10 @@ def _session_meter(meter: dict, value: Optional[float]) -> Optional[float]:
             meter["sm_trusted"] = True
     if not meter.get("sm_trusted") or meter.get("sm_last") is None:
         return None
-    return meter.get("sm_offset", 0.0) + meter["sm_last"]
+    return cast("Optional[float]", meter.get("sm_offset", 0.0) + meter["sm_last"])
 
 
-def _lifetime_meter(meter: dict, value: Optional[float],
+def _lifetime_meter(meter: dict[str, Any], value: Optional[float],
                     skip: Optional[Tuple[float, float]] = None) -> Optional[float]:
     if value is not None:
         last = meter.get("lt_last")
@@ -107,11 +107,11 @@ def _lifetime_meter(meter: dict, value: Optional[float],
             meter["lt_last"] = value
     if meter.get("lt_last") is None:
         return None
-    return meter.get("lt_offset", 0.0) + meter["lt_last"] - meter["lt_first"]
+    return cast("Optional[float]", meter.get("lt_offset", 0.0) + meter["lt_last"] - meter["lt_first"])
 
 
 def step(
-    meter: dict,
+    meter: dict[str, Any],
     *,
     solar_kwh: float,
     grid_kwh: float,

@@ -104,7 +104,7 @@ export function wouldLine(rec, t) {
 }
 
 // (#1321) reason codes whose sentence says a load runs: for a load that is still off they mean "about to"
-const START_CODES = ['solar', 'surplus', 'tier1_battery', 'cheap_grid', 'deadline', 'load_override_run'];
+const START_CODES = ['solar', 'surplus', 'tier1_battery', 'cheap_grid', 'load_override_run'];
 
 /** The start reason of a load that is off, or '' (a load that runs, or whose reason is no start). */
 export function startCode(row, pill) {

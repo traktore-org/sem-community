@@ -13,22 +13,25 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from . import reason_codes as RC
 from .charger_types import BatteryIntent, rewrite
-from .decision_log import NO_LIMIT_VERB, log_of, record_battery
+from .decision_log import (
+    KIND_BATTERY, NO_LIMIT_VERB, log_of, note_command, record_battery)
 from .power_control import entity_max_watts, prepare_power_setpoint
 from ..utils.log_gate import log_on_change
 
 if TYPE_CHECKING:  # pragma: no cover
     from .battery_adapters.base import BatteryControlAdapter
     from .charger_types import BatteryDecision
+    from homeassistant.core import HomeAssistant
+    from .decision_log import DecisionLog
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def _observe(decision: "BatteryDecision", controller=None,
+def _observe(decision: "BatteryDecision", controller: Any = None,
              action: "str | None" = None) -> None:
     """OBSERVER mode = the layer-3 intercept for batteries, in one place.
 
@@ -44,20 +47,21 @@ def _observe(decision: "BatteryDecision", controller=None,
         BatteryIntent.LIMIT_DISCHARGE: decision.discharge_limit_w,
     }.get(decision.intent, 0.0)
     action = action or decision.intent.value
-    if controller is not None:
-        try:
-            controller.publish_observer_decision(
-                key=f"battery:{decision.battery_id}",
-                name=str(decision.battery_id),
-                action=action,
-                power_w=float(watts or 0.0),
-                reason=decision.reason,
-                kind="battery",
-                # (#1427) the row's own reason; the card reads it first
-                reason_code=getattr(decision, "reason_code", "") or None,
-            )
-        except Exception:  # noqa: BLE001 — the surface must never break the seam
-            pass
+    # (#1530) the roster's row through the one record. The log's row of the
+    # same ``decision`` is written by ``record_battery`` just before (see
+    # ``_would``): the standing row re-published here has none.
+    note_command(
+        controller, kind=KIND_BATTERY, device_id=str(decision.battery_id),
+        verb=action, text=decision.reason, observer=True, sends=False,
+        would=dict(
+            key=f"battery:{decision.battery_id}",
+            name=str(decision.battery_id),
+            action=action,
+            power_w=float(watts or 0.0),
+            kind="battery",
+            # (#1427) the row's own reason; the card reads it first
+            reason_code=getattr(decision, "reason_code", "") or None,
+        ))
     log_on_change(   # (#762) transition-gated
         _LOGGER, f"observer:battery:{decision.battery_id}", logging.INFO,
         "OBSERVER · WOULD %s %s @ %.0fW — %s",
@@ -66,7 +70,7 @@ def _observe(decision: "BatteryDecision", controller=None,
     )
 
 
-def unsent_why(decision: "BatteryDecision", adapter,
+def unsent_why(decision: "BatteryDecision", adapter: BatteryControlAdapter,
                limit_w: float = 0.0) -> "str | None":
     """(#1427) Why ``adapter`` sends nothing for this decision, or None.
 
@@ -95,8 +99,8 @@ def unsent_why(decision: "BatteryDecision", adapter,
 def _no_limit(decision: "BatteryDecision", gap: str) -> "BatteryDecision":
     """(#1427) The decision as the row that says SEM cannot cap: its own
     reason code, the adapter's text, none of the limit's numbers."""
-    return rewrite(decision, reason_code=RC.BATTERY_NO_LIMIT,
-                   reason_params={}, reason=gap)
+    return cast("BatteryDecision", rewrite(decision, reason_code=RC.BATTERY_NO_LIMIT,
+                   reason_params={}, reason=gap))
 
 
 # (#818) The two intents that are decided from POWER numbers — the EV
@@ -108,7 +112,7 @@ _POWER_DERIVED_INTENTS = frozenset({
 })
 
 
-def held_on_blind_cycle(decision, adapter, inputs_degraded: bool) -> bool:
+def held_on_blind_cycle(decision: Any, adapter: Any, inputs_degraded: bool) -> bool:
     """(#818) Does this cycle send nothing for ``decision``? A flip between
     the power-derived pair on a cycle that cannot see is held. (#1178) The
     shared-limit rule asks it too, so a held battery counts as its last
@@ -197,7 +201,7 @@ def quantise_discharge_limit_w(raw_w: float, last_w: float) -> float:
     return float(last_w)                      # noise — hold
 
 
-def _settled_rise_w(raw_w: float, last_w: float, adapter) -> float:
+def _settled_rise_w(raw_w: float, last_w: float, adapter: BatteryControlAdapter) -> float:
     """(#1173) The limit for a ``follows_load`` decision whose house is above
     the limit in force (``last_w``).
 
@@ -212,7 +216,7 @@ def _settled_rise_w(raw_w: float, last_w: float, adapter) -> float:
     import math
     raw = max(0.0, float(raw_w or 0.0))
     kept = getattr(adapter, "_limit_rise", None)
-    houses: list = []
+    houses: list[Any] = []
     for h in reversed(kept if isinstance(kept, tuple) else ()):
         if not h > last_w:
             break
@@ -230,7 +234,7 @@ def _settled_rise_w(raw_w: float, last_w: float, adapter) -> float:
     return last_w
 
 
-def _limit_entity_w(adapter):
+def _limit_entity_w(adapter: BatteryControlAdapter) -> float | None:
     """(#1179 review) What the adapter's discharge limit entity holds now,
     in W, or ``None`` when there is none or it cannot be read."""
     ent = getattr(adapter, "_discharge_control_entity", None)
@@ -245,7 +249,7 @@ def _limit_entity_w(adapter):
         return None
 
 
-def _pack_at_floor(decision, adapter, last_w: float, in_force: bool):
+def _pack_at_floor(decision: BatteryDecision, adapter: BatteryControlAdapter, last_w: float, in_force: bool) -> Any | None:
     """(#1179) The level this pack has shown its floor at, under the limit in
     force (``last_w``), or ``None`` while it has not.
 
@@ -283,7 +287,7 @@ def _pack_at_floor(decision, adapter, last_w: float, in_force: bool):
     return None
 
 
-async def _note_hold_or_charge(adapter, decision) -> None:
+async def _note_hold_or_charge(adapter: BatteryControlAdapter, decision: BatteryDecision) -> None:
     """(#1439 r3) The forced charge that landed: the keep-full hold, or a
     charge (the night block, a manual Force charge, a negative price).
     ``decide_battery`` lets the hold go on only from itself or from a
@@ -300,7 +304,7 @@ async def _note_hold_or_charge(adapter, decision) -> None:
         await _save_charge_kind(adapter, is_hold)
 
 
-async def _save_charge_kind(adapter, is_hold: bool) -> None:
+async def _save_charge_kind(adapter: BatteryControlAdapter, is_hold: bool) -> None:
     """(#1465) The kind on disk, beside SEM's record of the charge. Never
     raises; saves only while the record names the battery, on a change."""
     from .battery_adapters.base import BatteryControlAdapter
@@ -308,7 +312,7 @@ async def _save_charge_kind(adapter, is_hold: bool) -> None:
         await adapter.async_note_charge_kind(is_hold)
 
 
-def _note_forced_op(adapter, attr: str, ret, landed_intent, value: bool) -> None:
+def _note_forced_op(adapter: BatteryControlAdapter, attr: str, ret: Any, landed_intent: BatteryIntent, value: bool) -> None:
     """(#1066) Record, per direction, that a forced op started or stopped.
 
     Only on evidence it LANDED: the adapter recorded the intent (every brand
@@ -346,15 +350,15 @@ NOT_STARTED_AFTER_S = 240.0
 _now = time.monotonic
 
 
-def _given_up(adapter) -> bool:
+def _given_up(adapter: BatteryControlAdapter) -> bool:
     """(#1413) The adapter says no charge will come of this block: the
     inverter refused it, or SEM could not set the charge target."""
     return (getattr(adapter, "charge_refused", False) is True
             or getattr(adapter, "charge_target_unset", False) is True)
 
 
-def _record_forced_start(log, decision, adapter, ret, value_w: float,
-                         not_started_code: str, error_before=None) -> None:
+def _record_forced_start(log: DecisionLog | None, decision: BatteryDecision, adapter: BatteryControlAdapter, ret: Any, value_w: float,
+                         not_started_code: str, error_before: Any = None) -> None:
     """(#1413) The decision log's row for a forced charge or sale, written
     AFTER the command, from its answer (class 192: a write's "no" is read
     before anything claims the result). Before, the row went out first, so
@@ -399,7 +403,7 @@ def _record_forced_start(log, decision, adapter, ret, value_w: float,
             reason=text or "the start has not happened"))
 
 
-async def _settle_charge_target(adapter) -> None:
+async def _settle_charge_target(adapter: BatteryControlAdapter) -> None:
     """(#1180) A charge-target value SEM has to put back and has not seen
     land is checked — and sent again when due — on a cycle that sends no
     forced charge, never by re-sending the stop. Never raises."""
@@ -413,7 +417,7 @@ async def _settle_charge_target(adapter) -> None:
         _LOGGER.debug("charge target put-back failed", exc_info=True)
 
 
-def _set(adapter, attr: str, value) -> None:
+def _set(adapter: BatteryControlAdapter, attr: str, value: Any) -> None:
     try:
         setattr(adapter, attr, value)
     except Exception:  # noqa: BLE001 — a read-only stub is not a failure
@@ -438,21 +442,21 @@ class _WouldView:
     send history comes from (and goes to) the would-history; every other
     read passes through. Nothing is ever written to the adapter."""
 
-    def __init__(self, adapter, store: dict) -> None:
+    def __init__(self, adapter: BatteryControlAdapter, store: dict[str, Any]) -> None:
         object.__setattr__(self, "_adapter", adapter)
         object.__setattr__(self, "_store", store)
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         if name in _SEND_HISTORY:
             return self._store.get(name)
         return getattr(self._adapter, name)
 
-    def __setattr__(self, name, value) -> None:
+    def __setattr__(self, name: str, value: Any) -> None:
         if name in _SEND_HISTORY:
             self._store[name] = value
 
 
-def _would_view(adapter) -> "_WouldView":
+def _would_view(adapter: BatteryControlAdapter) -> "_WouldView":
     """(arch audit 3A) Watch-only's view of ``adapter``. The would-history
     starts as a copy of the live send history when watch-only begins, and a
     live cycle drops it (:func:`_dispatch_battery`), so a mode switch never
@@ -469,7 +473,7 @@ def _would_view(adapter) -> "_WouldView":
     return _WouldView(adapter, store)
 
 
-def _observe_standing(view, controller) -> None:
+def _observe_standing(view: _WouldView | BatteryControlAdapter, controller: Any) -> None:
     """(arch audit 3A) A watch-only cycle that would send nothing keeps the
     command in force on the observer roster (it is swept every cycle) —
     that command with its OWN reason, never paired with this cycle's."""
@@ -478,7 +482,7 @@ def _observe_standing(view, controller) -> None:
         _observe(standing[0], controller=controller, action=standing[1])
 
 
-def _note_protection_cycle(adapter) -> None:
+def _note_protection_cycle(adapter: BatteryControlAdapter) -> None:
     """(#1066) NORMAL / LIMIT_DISCHARGE went out while a forced op SEM started
     is still not seen to stop — decide_battery yielded to protection this
     cycle. Advance the count so the next cycle tries the stop again."""
@@ -488,7 +492,7 @@ def _note_protection_cycle(adapter) -> None:
              int(getattr(adapter, "_sem_stop_misses", 0) or 0) + 1)
 
 
-def _calm_capped_charge(decision, adapter):
+def _calm_capped_charge(decision: BatteryDecision, adapter: BatteryControlAdapter) -> BatteryDecision | None:
     """(#1069 review) The forced charge under the limit, without churn.
 
     Lower at once; raise only after the bigger room held for
@@ -541,7 +545,7 @@ async def actuate_battery(
     adapter: "BatteryControlAdapter",
     *,
     observer: bool = False,
-    controller=None,
+    controller: Any = None,
     inputs_degraded: bool = False,
     yielded: bool = False,
 ) -> None:
@@ -564,7 +568,7 @@ async def _dispatch_battery(
     adapter: "BatteryControlAdapter",
     *,
     observer: bool = False,
-    controller=None,
+    controller: Any = None,
     inputs_degraded: bool = False,
     yielded: bool = False,
 ) -> None:
@@ -623,6 +627,7 @@ async def _dispatch_battery(
     # hold, the limit's damping, the capped charge's dwell — on its own
     # would-history, and withholds only the write. Its row is the command
     # live would send. A live cycle drops the would-history.
+    h: Any
     h = adapter
     if observer:
         h = _would_view(adapter)
@@ -632,7 +637,7 @@ async def _dispatch_battery(
         h._pack_floor = None
         h._floor_held = False
 
-    def _would(row, *, value_w=None, verb=None, action=None, sent=None):
+    def _would(row: Any, *, value_w: float | None = None, verb: str | None = None, action: str | None = None, sent: BatteryIntent | None = None) -> None:
         """Watch-only: record the row and move the would-history as the
         command would have (``sent``: the intent it would leave in force)."""
         record_battery(_log, row, value_w=value_w, observer=True,
@@ -921,14 +926,14 @@ async def _dispatch_battery(
         )
         return
 
-    _LOGGER.error(
+    _LOGGER.error(  # type: ignore[unreachable]  # every intent is answered above; this line is for a new one
         "actuate_battery(%s): unknown intent %r",
         decision.battery_id, decision.intent,
     )
 
 
 async def restore_discharge_limit_on_startup(
-    hass, config: dict, yielded: bool = False,
+    hass: HomeAssistant, config: dict[str, Any], yielded: bool = False,
 ) -> None:
     """Startup-only: push the configured max discharge limit.
 
@@ -1000,7 +1005,7 @@ async def restore_discharge_limit_on_startup(
             )
 
 
-def active_discharge_limit(adapters) -> "float | None":
+def active_discharge_limit(adapters: Any) -> "float | None":
     """(#625 phase 4, extracted) The tightest ACTIVE discharge limit across
     the per-battery adapter fleet, for the discharge-limit sensor (#375).
 

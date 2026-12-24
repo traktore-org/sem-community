@@ -26,15 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     name: HA ${{ matrix.ha }} part ${{ matrix.part }}/8
     # The matrix IS an HA matrix (#787, #1298). Each rung installs one
-    # pytest-homeassistant-custom-component pin — see
+    # pytest-homeassistant pin — see
     # tests/requirements_test.txt — and the list reads:
-    #   HA 2026.10.4 on 3.14 (the hacs.json floor)    -> check "test HA 2026.10"
-    #   HA 2026.12.2 on 3.14 (`plugin` pin, #1313)    -> check "test HA 2026.12"
-    #     pytest-homeassistant-custom-component is retired (last release:
-    #     HA 2026.10.4). From 2026.12 Home Assistant ships its own plugin,
-    #     pytest-homeassistant, one release per HA version; a rung on it
-    #     carries that version as `plugin`. Tests reach either plugin
-    #     through tests/ha_plugin.py. No plugin exists for 2026.11.
+    #   HA 2026.12.2 on 3.14 (the hacs.json floor)    -> check "test HA 2026.12"
+    #     (#1531) One rung since the floor rose to 2026.12. Home Assistant
+    #     ships its own test plugin, pytest-homeassistant, one release per
+    #     HA version; the floor's pin is in the requirements file. A NEWER
+    #     rung carries its version as `plugin` (and a `# rung:` line there).
+    #     The retired pytest-homeassistant-custom-component went with the
+    #     2026.10 rung. Tests reach the plugin through tests/ha_plugin.py.
     # (#1313) The 3.13 -> HA 2026.2.3 rung went with the 2026.2 floor.
     # (28.09.2026) The check is NAMED by the HA version, not the Python: "3.13"
     # kept reading as a Python rung to drop, when it is really the old-HA test.
@@ -42,7 +42,7 @@ jobs:
     # version hacs.json declares.
     # (#1298) Rungs share Python 3.14, so a python_version marker cannot
     # tell them apart. (#1491) The floor's pin is in the requirements file;
-    # the newer rung carries its own as `plugin`.
+    # a newer rung carries its own as `plugin`.
     # (#836) The 3.12 -> HA 2025.1.4 rung was removed with the 2025.1 floor:
     # no SEM user has ever reported an HA below 2026.4, so it verified a
     # version nobody runs.
@@ -57,18 +57,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ha: ["2026.10", "2026.12"]
+        ha: ["2026.12"]
         # Keep in step with `--splits` below and PARTS in test-gate.
         part: [1, 2, 3, 4, 5, 6, 7, 8]
         include:
-          - ha: "2026.10"
-            python-version: "3.14"
-            # Coverage is measured on ONE rung: the same code runs on both,
-            # and measuring it slows every part down.
-            cov: "--cov=custom_components.solar_energy_management --cov-report="
           - ha: "2026.12"
             python-version: "3.14"
-            plugin: "2026.12.2"
+            # Coverage is measured on ONE rung (the floor): the same code
+            # runs on every rung, and measuring it slows every part down.
+            cov: "--cov=custom_components.solar_energy_management --cov-report="
 
     steps:
       - uses: actions/checkout@v4
@@ -87,10 +84,10 @@ jobs:
           python -m pip install --upgrade pip
           REQS=tests/requirements_test.txt
           if [ -n "${{ matrix.plugin }}" ]; then
-            # (#1313) Home Assistant's own test plugin, one release per HA
-            # version. It cannot share a venv with the retired one.
+            # (#1313, #1531) A newer rung: Home Assistant's own test plugin
+            # at that rung's version, in place of the floor's pin.
             REQS=/tmp/requirements_test.txt
-            grep -v '^pytest-homeassistant-custom-component' tests/requirements_test.txt > "$REQS"
+            grep -v '^pytest-homeassistant' tests/requirements_test.txt > "$REQS"
             echo "pytest-homeassistant==${{ matrix.plugin }}" >> "$REQS"
           fi
           pip install -r "$REQS"
@@ -157,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ha: ["2026.10", "2026.12"]
+        ha: ["2026.12"]
     steps:
       - name: Every part of HA ${{ matrix.ha }} passed
         env:
@@ -180,8 +177,8 @@ jobs:
           echo "parts seen: $seen, passed: $passed, expected: $PARTS"
           [ "$seen" -eq "$PARTS" ] && [ "$passed" -eq "$PARTS" ]
 
-  # Informational only: not a required check, and it never fails the board
-  # for a missing file — the test parts are what decide.
+  # Not a required check. It never fails for a missing file (the test parts
+  # decide that), only when the figure falls below FLOOR (#1523).
   coverage:
     name: coverage HA ${{ matrix.ha }}
     needs: test
@@ -190,9 +187,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ha: ["2026.10"]
+        ha: ["2026.12"]
         include:
-          - ha: "2026.10"
+          - ha: "2026.12"
             python-version: "3.14"
     steps:
       - uses: actions/checkout@v4
@@ -215,15 +212,37 @@ jobs:
 
       - name: Coverage summary
         working-directory: /tmp/ha-config
+        env:
+          # (#1523) Measured on 23.12.2026: 91.95 %. See docs/internal/COVERAGE.md.
+          FLOOR: 91
+          PARTS: 8
+          # The integration only: the test files are never seen as run (they
+          # load under another module name) and pulled the total to 26 %.
+          OMIT: "*/tests/*,*/scripts/*,*/tools/*"
         run: |
           if ! ls .coverage.part* >/dev/null 2>&1; then
             echo "no coverage data (every part failed early)"; exit 0
           fi
+          seen="$(ls .coverage.part* | wc -l)"
           python -m coverage combine .coverage.part*
-          python -m coverage report --format=markdown --skip-empty
-          python -m coverage xml -o $GITHUB_WORKSPACE/coverage.xml
+          python -m coverage report --format=markdown --skip-empty --omit="$OMIT"
+          python -m coverage xml --omit="$OMIT" -o $GITHUB_WORKSPACE/coverage.xml
+          # (#1523) The one figure, where a person looks: the job summary.
+          total="$(python -m coverage report --format=total --precision=2 --skip-empty --omit="$OMIT")"
+          {
+            echo "## Test coverage: ${total} %"
+            echo ""
+            echo "Lines of the integration that the test suite runs, on Home Assistant ${{ matrix.ha }}."
+            echo "The minimum is ${FLOOR} %. Parts measured: ${seen} of ${PARTS}."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$seen" -lt "$PARTS" ]; then
+            echo "only $seen of $PARTS parts have data: the figure is not judged"; exit 0
+          fi
+          python -m coverage report --format=total --precision=2 --skip-empty \
+            --omit="$OMIT" --fail-under="$FLOOR"
 
       - name: Upload coverage report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: coverage-ha${{ matrix.ha }}

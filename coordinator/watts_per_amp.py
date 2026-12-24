@@ -48,7 +48,8 @@ from __future__ import annotations
 
 import math
 import statistics
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Tuple, Any, cast
+from collections.abc import Mapping
 
 #: Samples a bucket needs before it is trusted.
 MIN_SAMPLES: int = 5
@@ -89,7 +90,7 @@ _PLATEAU_MIN_POINTS: int = 3
 Key = Tuple[str, int, int]
 
 
-def _top_plateau(implied: Dict[int, float]) -> Optional[list]:
+def _top_plateau(implied: Dict[int, float]) -> Optional[list[Any]]:
     """(#1376) The implied phase counts of the HIGH setpoints that agree,
     or None when they do not make a ladder.
 
@@ -124,7 +125,7 @@ def _top_plateau(implied: Dict[int, float]) -> Optional[list]:
 # ── the pure conversions ─────────────────────────────────────────────────
 # Shared by the learner and by the PURE decide layer (which receives the
 # table on the ChargerView and must not import the learner).
-def predict_watts(table, amps: float, nominal_wpa: float) -> float:
+def predict_watts(table: Mapping[int, float], amps: float, nominal_wpa: float) -> float:
     """What ``amps`` will really buy given a measured ``{amps: W/A}`` table:
     the bucket where one exists; bridged linearly in watts between the
     nearest measured setpoints; nameplate outside the measured range.
@@ -146,7 +147,7 @@ def predict_watts(table, amps: float, nominal_wpa: float) -> float:
     return min(cap, w1 + (w2 - w1) * (a - a1) / (a2 - a1))
 
 
-def amps_that_fit(table, watts: float, nominal_wpa: float, max_amps: int) -> int:
+def amps_that_fit(table: Mapping[int, float], watts: float, nominal_wpa: float, max_amps: int) -> int:
     """The largest setpoint (≤ ``max_amps``) whose predicted draw fits within
     ``watts``. Walks the ladder DOWN and rounds DOWN: handing out an amp the
     car then exceeds is the one direction that can breach a limit. 0 when
@@ -163,7 +164,7 @@ class WattsPerAmpLearner:
     from observation."""
 
     def __init__(self) -> None:
-        self._samples: Dict[Key, list] = {}
+        self._samples: Dict[Key, list[Any]] = {}
         # refusals are about the (charger, phases) belief, not one setpoint
         self._refused: Dict[Tuple[str, int], int] = {}
         self._reasons: Dict[Tuple[str, int], Dict[str, int]] = {}
@@ -171,7 +172,7 @@ class WattsPerAmpLearner:
         # phase count from a car that simply declines part of the offer.
         # Windowed like ``_samples``: the evidence a verdict quotes must be
         # evidence it still holds.
-        self._refused_wpa: Dict[Key, list] = {}
+        self._refused_wpa: Dict[Key, list[Any]] = {}
         #: nameplate per (charger, phases) — the learner is told it, so it
         #: can recover the per-phase voltage without being handed config.
         self._nominal: Dict[Tuple[str, int], float] = {}
@@ -239,7 +240,7 @@ class WattsPerAmpLearner:
         buf = self._samples.get((str(charger_id), int(phases), int(round(float(amps)))))
         if not buf or len(buf) < MIN_SAMPLES:
             return None
-        return statistics.median(buf)
+        return cast("Optional[float]", statistics.median(buf))
 
     def measured(self, charger_id: str, phases: int) -> Dict[int, float]:
         """``{amps: W/A}`` for every trusted bucket of this (charger, phases)."""
@@ -252,7 +253,7 @@ class WattsPerAmpLearner:
     def refused(self, charger_id: str, phases: int) -> int:
         return self._refused.get((str(charger_id), int(phases)), 0)
 
-    def refusal_reasons(self, charger_id: str, phases: int) -> dict:
+    def refusal_reasons(self, charger_id: str, phases: int) -> dict[str, Any]:
         return dict(self._reasons.get((str(charger_id), int(phases)), {}))
 
     def _implied_per_setpoint(self, cid: str, ph: int) -> Dict[int, float]:
@@ -270,7 +271,7 @@ class WattsPerAmpLearner:
                 out[amps] = statistics.median(buf) / per_phase
         return out
 
-    def phase_verdict(self, charger_id: str, phases: int) -> Optional[dict]:
+    def phase_verdict(self, charger_id: str, phases: int) -> Optional[dict[str, Any]]:
         """(#967) How many phases the MEASUREMENTS say this charger draws on,
         when they can say it — else ``None``.
 
@@ -367,7 +368,7 @@ class WattsPerAmpLearner:
                              nominal_wpa, max_amps)
 
     # ── persistence ─────────────────────────────────────────────────────
-    def as_state(self) -> dict:
+    def as_state(self) -> dict[str, Any]:
         """JSON-safe: flat ``"cid|phases|amps"`` keys."""
         return {
             "samples": {f"{c}|{p}|{a}": [round(x, 2) for x in buf]
@@ -383,11 +384,14 @@ class WattsPerAmpLearner:
                         for (c, p), n in self._nominal.items() if n > 0},
         }
 
-    def restore(self, state) -> None:
+    def restore(self, state: Any) -> None:
         """Per-entry repair (the #563 rule): a corrupt entry is dropped
         alone, the rest restore. Nothing is a no-op."""
         if not isinstance(state, dict):
             return
+        p: Any
+        a: Any
+        n: Any
         for key, buf in (state.get("samples") or {}).items():
             try:
                 c, p, a = str(key).split("|")
@@ -439,15 +443,15 @@ class WattsPerAmpLearner:
                 self._nominal[(c, p)] = n
 
     # ── surface ─────────────────────────────────────────────────────────
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         """Diagnostic shape per charger and phase count: the trusted table
         (``{amps: W/A}``), sample counts per bucket (so a bucket still
         earning confidence is visible), and the refusals with their reasons
         — "SEM has no measurement" and "SEM measured and refused" are
         different statements, and a reader deserves the difference."""
-        out: Dict[str, Dict[str, dict]] = {}
+        out: Dict[str, Dict[str, dict[str, Any]]] = {}
 
-        def row(cid: str, ph: int) -> dict:
+        def row(cid: str, ph: int) -> dict[str, Any]:
             return out.setdefault(cid, {}).setdefault(str(ph), {
                 "table": {}, "samples": {}, "nominal_ratio": {},
                 "refused": self._refused.get((cid, ph), 0),
@@ -474,14 +478,14 @@ class WattsPerAmpLearner:
         # Once per row, not once per ``setdefault`` (the diagnostic rides the
         # per-cycle sensor-attribute path).
         for cid, per in out.items():
-            for ph, r in per.items():
+            for ph, r in cast(Any, per).items():
                 r["implied_phases"] = {
                     str(a): round(v, 2)
                     for a, v in self._implied_per_setpoint(cid, int(ph)).items()}
                 r["phase_verdict"] = self.phase_verdict(cid, int(ph))
         return out
 
-    def as_dict_with_nominal(self, nominal_for) -> dict:
+    def as_dict_with_nominal(self, nominal_for: Any) -> dict[str, Any]:
         """``as_dict`` with each bucket's ratio to nameplate filled in."""
         d = self.as_dict()
         for cid, per in d.items():

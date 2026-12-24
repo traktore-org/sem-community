@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Dict, Optional
+from datetime import datetime, timedelta
+from typing import Any, Dict, Optional, cast
 
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.const import STATE_UNKNOWN, STATE_UNAVAILABLE
@@ -160,13 +160,13 @@ _SUFFIX_MAPS = {
 # ``solar_forecast_source`` names one of these; anything else (unset,
 # "auto", a stale value) leaves the ladder exactly as it was.
 
-def ha_is_running(hass) -> bool:
+def ha_is_running(hass: HomeAssistant) -> bool:
     """(#996) True only once Home Assistant has finished starting. A
     registry probe before that can miss an integration that loads later."""
     return getattr(hass, "state", None) is CoreState.running
 
 
-FORECAST_SOURCES: dict = {
+FORECAST_SOURCES: dict[str, Any] = {
     "solcast": (SOLCAST_PLATFORM, "SOLCAST_ENTITIES"),
     "forecast_solar": (FORECAST_SOLAR_PLATFORM, "FORECAST_SOLAR_ENTITIES"),
     # Open-Meteo is registry-only: device-prefixed entity_ids, so there
@@ -188,7 +188,7 @@ _SOURCE_LABELS = {
 }
 
 
-def _sources_above(name: Optional[str]) -> tuple:
+def _sources_above(name: Optional[str]) -> tuple[Any, ...]:
     """(#1507) The sources higher in the order than ``name``, best first;
     empty for the best one and for a name not in the order."""
     order = tuple(FORECAST_SOURCES)
@@ -237,7 +237,7 @@ class ForecastData:
     available: bool = False
     # (#819) Which forecast integrations exist on this install, so the
     # picker can offer what is actually there instead of all four.
-    sources_available: list = field(default_factory=list)
+    sources_available: list[Any] = field(default_factory=list)
     last_update: Optional[datetime] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -266,7 +266,7 @@ class ForecastReader:
         hass: HomeAssistant,
         custom_entities: Optional[Dict[str, str]] = None,
         preferred_source: Optional[str] = None,
-    ):
+    ) -> None:
         self.hass = hass
         self._custom_entities = custom_entities or {}
         # (#819) ``auto``/None/unknown all mean "walk the ladder".
@@ -303,7 +303,7 @@ class ForecastReader:
         # the single ``_entities`` value) for single-plane, Solcast (already a
         # total), custom and hardcoded-fallback installs. Built in the SAME
         # scan as the primary, so the two cannot drift.
-        self._entity_groups: Dict[str, list] = {}
+        self._entity_groups: Dict[str, list[Any]] = {}
         self._last_data = ForecastData()
 
         # (HA Repairs, 2026-06-06) Log-once + Repair gating. Pre-fix
@@ -321,7 +321,7 @@ class ForecastReader:
         self._no_forecast_reconciled: bool = False
         self._mono_time = _time.monotonic
         # (#562) 60 s cache for entity-registry scans: {platform: (mono_ts, entities)}
-        self._registry_cache: Dict[str, tuple] = {}
+        self._registry_cache: Dict[str, tuple[Any, ...]] = {}
 
         # #434 — telemetry surface mirroring classifier_path /
         # dampening_path. Each public method sets the corresponding
@@ -365,7 +365,7 @@ class ForecastReader:
             self._no_forecast_repair_raised = False
         self._no_forecast_reconciled = True
 
-    def _registry_entity_groups(self, platform: str) -> Dict[str, list]:
+    def _registry_entity_groups(self, platform: str) -> Dict[str, list[Any]]:
         """All matching entities per role for a platform (registry scan).
 
         (#562) Entity IDs are localized per HA language; the registry
@@ -391,7 +391,7 @@ class ForecastReader:
         """
         cached = self._registry_cache.get(platform)
         if cached is not None and (self._mono_time() - cached[0]) < 60:
-            return cached[1]
+            return cast("Dict[str, list[Any]]", cached[1])
         try:
             from homeassistant.helpers import entity_registry as er
             registry = er.async_get(self.hass)
@@ -400,7 +400,7 @@ class ForecastReader:
             # transient at boot, so this path is deliberately NOT cached
             return {}
 
-        resolved: Dict[str, list] = {}
+        resolved: Dict[str, list[Any]] = {}
         for entry in entries:
             try:
                 if entry.platform != platform or entry.disabled_by is not None:
@@ -476,7 +476,7 @@ class ForecastReader:
             return fallback
         return None
 
-    def _owned_elsewhere(self, entity_id: str, platform: str) -> bool:
+    def _owned_elsewhere(self, entity_id: Any, platform: str) -> bool:
         """(#1507) Is this fallback entity id registered to ANOTHER
         integration? ``sensor.energy_production_today`` can be an inverter's
         own "Energy production today" — what the roof made, not a forecast.
@@ -535,6 +535,7 @@ class ForecastReader:
         coordinator re-applies the choice each cycle through here, and a
         real change drops the cached source so the next read re-detects.
         """
+        norm: str | None
         norm = (name or "").strip().lower()
         norm = norm if norm in FORECAST_SOURCES else None
         self._requested_raw = (name or "").strip().lower()
@@ -552,7 +553,7 @@ class ForecastReader:
         _LOGGER.info("Solar forecast source changed to %s — re-detecting",
                      norm or "auto")
 
-    def available_sources(self) -> list:
+    def available_sources(self) -> list[Any]:
         """(#819) Which forecast integrations are installed RIGHT NOW.
 
         The picker needs this: offering all four regardless lets someone
@@ -1002,8 +1003,8 @@ class ForecastReader:
         # across planes for a multi-string install (#838); next-hour and
         # peak are Solcast-only (single-element groups) so they read the
         # single entity unchanged.
-        data.power_now_w = self._read_role_power_w("power_now", 0.0)
-        data.power_next_hour_w = self._read_role_power_w("power_next_hour", 0.0)
+        data.power_now_w = cast(float, self._read_role_power_w("power_now", 0.0))
+        data.power_next_hour_w = cast(float, self._read_role_power_w("power_next_hour", 0.0))
         # (#841) NOT _read_role_power_w: that sums, and peaks do not add.
         data.peak_power_today_w = self._read_role_peak_w("peak_power_today", 0.0)
         # (#867) Say WHICH kind of zero this is. Only Solcast and Helios
@@ -1111,10 +1112,10 @@ class ForecastReader:
         """
         group = self._entity_groups.get(role)
         if group and len(group) > 1:
-            return self._sum_floats(group, default)
+            return cast(float, self._sum_floats(group, default))
         return self._read_float(self._entities.get(role), default)
 
-    def _read_role_power_w(self, role: str, default: float) -> float:
+    def _read_role_power_w(self, role: str, default: float) -> float | None:
         """Read a power role in Watts, summing across planes when the
         source exposes more than one (#838). Single otherwise."""
         group = self._entity_groups.get(role)
@@ -1123,8 +1124,8 @@ class ForecastReader:
         return self._read_power_w(self._entities.get(role), default)
 
     @staticmethod
-    def _role_ids(groups: Dict[str, list], fallback: Dict[str, str],
-                  role: str) -> list:
+    def _role_ids(groups: Dict[str, list[Any]], fallback: Dict[str, str],
+                  role: str) -> list[Any]:
         """Registry group for a role, or the hardcoded fallback's single id
         (#822)."""
         found = groups.get(role) or []
@@ -1175,7 +1176,7 @@ class ForecastReader:
             out[name] = entry
         return out
 
-    def plane_breakdown(self) -> list:
+    def plane_breakdown(self) -> list[Any]:
         """(#841) Today's forecast per PLANE, for the card.
 
         #838 made the TOTAL right. The total is what SEM plans on, but it is
@@ -1201,7 +1202,7 @@ class ForecastReader:
                 value = finite_float(state.state)
             except (ValueError, TypeError):
                 continue
-            name = (state.attributes or {}).get("friendly_name") or entity_id
+            name = (state.attributes or cast("dict[str, Any]", {})).get("friendly_name") or entity_id
             for suffix in (" Energy production today",
                            " Estimated energy production - today",
                            " Energy day 1"):  # Helios (#1050)
@@ -1245,7 +1246,7 @@ class ForecastReader:
                 peaks.append(value)
         return max(peaks) if peaks else default
 
-    def _sum_floats(self, entity_ids: list, default: float) -> float:
+    def _sum_floats(self, entity_ids: list[Any], default: float | None) -> Any:
         """Sum the numeric states of several entities (#838).
 
         Unavailable/non-numeric planes contribute nothing; if EVERY plane
@@ -1267,7 +1268,7 @@ class ForecastReader:
                     pass
         return total if any_available else default
 
-    def _sum_power_w(self, entity_ids: list, default: float) -> float:
+    def _sum_power_w(self, entity_ids: list[Any], default: float) -> float:
         """Sum several power sensors, each normalized to Watts off its
         declared unit (see _read_power_w), keeping the unit-conversion
         counter accurate across planes (#838)."""
@@ -1297,7 +1298,7 @@ class ForecastReader:
                 pass
         return default
 
-    def _read_power_w(self, entity_id: Optional[str], default):
+    def _read_power_w(self, entity_id: Optional[str], default: float | None) -> float | None:
         """Read a forecast power sensor and normalize it to Watts.
 
         Solcast (``UnitOfPower.WATT``) and Forecast.Solar both publish their
@@ -1326,8 +1327,23 @@ class ForecastReader:
         return watts
 
     def _remaining_day_fraction(self) -> float:
-        """Estimate fraction of daylight remaining (rough)."""
+        """The share of today's sun still to come, for a forecast that gives
+        no "left today" figure.
+
+        (#1533) On today's real sunrise and sunset and the curve the plan
+        uses. It was a straight line from 06:00 to 20:00 all year: on a
+        December afternoon that named 36 % of the day as left when 10 % was,
+        and the plan put it all before a sunset at 16:50. The straight line
+        stays only for when the sun's times cannot be had."""
         now = dt_util.now()
+        span = self._todays_daylight(now)
+        if span is not None:
+            from .day_ledger import rest_of_day_fraction
+            try:
+                return min(1.0, max(0.0, rest_of_day_fraction(
+                    now, sunrise=span[0], sunset=span[1])))
+            except (TypeError, ValueError):  # naive against aware times
+                pass
         # Assume daylight 06:00-20:00
         sunrise_hour = 6
         sunset_hour = 20
@@ -1341,6 +1357,31 @@ class ForecastReader:
         else:
             remaining = sunset_hour - current_hour
             return remaining / total_hours
+
+    def _todays_daylight(self, now: datetime) -> tuple[datetime, datetime] | None:
+        """``(sunrise, sunset + 10 min)`` of ``now``'s day from Home
+        Assistant's own sun maths (the place SEM is set up at), or ``None``.
+        The ten minutes are the plan's (``get_sunset_plus_10_time``)."""
+        try:
+            cfg = self.hass.config
+            # a real place only: anything else (no place set, a test double)
+            # would give sun times for nowhere
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                       for v in (cfg.latitude, cfg.longitude)):
+                return None
+            from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
+            from homeassistant.helpers.sun import get_astral_event_date
+            day = now.date()
+            sunrise = get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day)
+            sunset = get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day)
+        except Exception:  # noqa: BLE001 — no place, a polar day, a test double
+            return None
+        if not isinstance(sunrise, datetime) or not isinstance(sunset, datetime):
+            return None
+        sunset = sunset + timedelta(minutes=10)
+        if sunset <= sunrise:
+            return None
+        return sunrise, sunset
 
     def get_charging_recommendation(
         self,

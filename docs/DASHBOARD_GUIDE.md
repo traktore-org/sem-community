@@ -41,17 +41,19 @@ hardware you have. For daily use and settings, see the [User Guide](USER_GUIDE.m
 
 What SEM is doing right now, and why.
 
-- **Setup checklist**: at the top until setup is done. See [sem-setup-checklist-card](#sem-setup-checklist-card).
-- **Power flow**: sources above, uses below. Tap for the numbers. The panel that
+- **Get SEM working**: the setup checklist, at the top until setup is done. See [sem-setup-checklist-card](#sem-setup-checklist-card).
+- **Power now**: sources above, uses below. Tap the bar for the numbers. The panel that
   opens has **List** and **Flow**. The list names each source and today's kWh.
   The diagram is the illustrated flow: panels, house, battery, grid and car
   ([sem-system-diagram-card](#sem-system-diagram-card)). SEM keeps your choice in
   this browser.
-- **Today**: totals with hourly sparklines.
-- **Devices**: one line per device, with its reason.
-- **Money**: the price now, and the next cheap window.
-- **Signals**: tip, peak, CO₂, score and weather.
-- A chip per device opens **Devices ›**.
+- **So far today**: solar, house, car and grid in kWh, with a small chart, and the
+  two shares **Self-use** and **Own supply**.
+- **Coming up**: what the plan does next.
+- **Your devices**: one chip per device. A tap opens **Devices**.
+- **Why now**: one line per device, with its reason.
+- **Money**: bought and saved, the price now, and the next cheap window.
+- **Signals**: tip, peak, CO₂ and weather.
 
 A sensor that is missing leaves its row out.
 
@@ -61,7 +63,7 @@ A sensor that is missing leaves its row out.
 
 ![Plan screen](images/sem_next_plan.png)
 
-The next 24 hours as one timeline.
+The plan as one timeline. Pick **Today**, **Next 24 h** or **Tomorrow**.
 
 - The price line shows cheap and dear hours, in 15-minute steps if your tariff
   has them. The scale starts just below the cheapest price, so small steps show.
@@ -69,18 +71,19 @@ The next 24 hours as one timeline.
   taxes and fees.
 - The sun forecast is a curve. Its label shows what your panels made today and
   the forecast, each with its own word.
-- Blocks show planned runs. Solid blocks are running. Dashed blocks are planned.
-  Tap a block for its reason.
+- Each device has its own line. Blocks show planned runs. A dashed block is a first
+  look at tomorrow and can still change. Tap a block for its reason.
 - Past hours show what was measured, one bar per hour: battery charge, battery
   to the house, power bought from the grid, and each car. A taller bar is more
   kWh. An empty dashed block is what was planned for that time.
-- **Show timeline per device** opens one lane per charger and load.
 - **Why this plan**: one line per planned device.
-- **Per device**: **Skip** and **Charge now** for a car (full power until the
-  plan's next block), **Back to plan** while one runs, and **Sell** for the battery.
+- **Per device**: **Skip this run**, **Charge now** (full power until the plan's next
+  block) and **Charge by** for a car, **Back to plan** while a change runs, and
+  **Sell** for the battery.
 - **Expected**: cost, savings, and the battery level at the end of the plan.
+  **Plan drives devices** lets SEM follow the plan. **Replan** makes a new plan.
 - **Decisions today**: the log with a device filter. Each charge start has its own
-  row and time. **Replan** runs the planner again.
+  row and time.
 
 On a phone the timeline fits the width. It never scrolls sideways.
 
@@ -92,10 +95,12 @@ On a phone the timeline fits the width. It never scrolls sideways.
 
 Every charger, battery and load, in priority order.
 
-- Each card shows rank, name, state, live kW and a configure button.
+- Each card shows rank, name, state, live kW and, for a load, a configure button.
 - **Reorder** moves cards by drag or with the arrows. **Done** saves the order.
 - Above the list: surplus, active devices, the 15-minute peak, the limit
-  (**Limit grid draw to**), the month peak and what SEM can shed.
+  (**Peak limit** and **Peak limit level**), the month peak and what SEM can switch off.
+- **Add a device** adds a load. Devices listed in Home Assistant's Energy settings
+  under **Individual devices** appear by themselves.
 
 When the app still runs a card from before an update, every screen shows
 **SEM was updated. Reload this page to use the new version.** with a **Reload** button.
@@ -107,14 +112,19 @@ when the spare sun needed is 0), and for **Now** its end (the plan, a time, or u
 Then the target bar (**At least**, **Up to**). It counts this charger's energy
 today, the same number SEM uses for what is left, and says it in words: "6.8 of
 at least 10 kWh · 3.2 kWh to go". The bar runs up to the **Up to** the card shows.
-Then **Charge by**, **Pause charging**, sessions and lifetime. **Battery**: mode, what it does now and next, the three levels, and the help levels under "Used when a charger allows battery help."
-**Load**: one mode control and **Boost for**. A load does nothing until you set
+Then **Charge by**, **Pause**, sessions and lifetime. 
+**Battery**: mode, what it does now and next, the three levels, and the help levels under "Used when a charger allows battery help."
+
+**Load**: one mode control and **Boost for**. With **Off** or **Peak only**, SEM does not
+use the goals you set, and the card says so. A load does nothing until you set
 its mode; new loads start at **Off**. Until then its card reads **Not controlled —
 turn on**. Security devices (camera, alarm, door lock, siren) are never listed or
-offered. **Heater**: the four questions. See
+offered.
+
+**Heater**: the four questions. See
 [A heater's four questions](USER_GUIDE.md#a-heaters-four-questions).
 
-Every card starts folded on a phone. The pill is the one-line summary.
+Every card starts folded on a phone. The state label is the one-line summary.
 
 ---
 
@@ -132,22 +142,51 @@ How it went.
   named it. Its id is in the last column, `charger_id`.
 - **Replay** runs the simulation. See the [User Guide](USER_GUIDE.md#replay-simulation).
 
+### Where the numbers come from
+
+SEM decides, Home Assistant measures. The screens read the energy numbers from
+Home Assistant: the counters in **Settings → Dashboards → Energy** and their statistics.
+SEM can steer without those settings. The screens cannot show these numbers without them.
+
+| Number | Source |
+|---|---|
+| kWh of solar, grid import, grid export, battery in and out (today, month, year) | Home Assistant's counters. Today is live: the counter now less its value at midnight. The running hour is in it. Home Assistant's own Energy dashboard shows finished hours only, so it can read a little lower. |
+| Bought and earned | Home Assistant's cost and compensation, when the Energy settings have a price. Else kWh × the price of the hour. |
+| House use, energy by source, self-use, own supply, saved, CO2 | Worked out on the screen, hour by hour, from those counters. |
+| The price of an hour | The price entity of the Energy settings. Else SEM's price sensor. Before those began: what Home Assistant booked per bought kWh. |
+| Car kWh, car energy by source, charging sessions | SEM. Only SEM knows why the car charged when it did. |
+| Lifetime savings, payback | SEM. The prices from before SEM ran are not in Home Assistant. |
+| kg CO2 per kWh | SEM: the fixed value, or your live sensor. |
+| Power in watts, the plan, reasons, modes | SEM. |
+
+A counter that is missing in the Energy settings leaves its rows empty. The screen then
+shows **Set up in System › Setup check**; the **Energy dashboard** block there adds it.
+When a cost or a saving has no price at the start of a period, the screen says from which day it counts.
+The first time, the year's figures take a moment. Your browser then keeps each closed day for up to 30 days.
+The last seven days are always read again.
+More than 100 kWh for each hour since the last reading, or a counter that falls, is a jump in Home Assistant's data. The screens leave that hour out and name the day.
+Flows and savings are worked out per hour, so they can differ a little from older values.
+
 ---
 
 ## System
 
 ![System screen](images/sem_next_system.png)
 
-Is everything connected, and every setting as a row.
+Is everything connected, and where to change a setting.
 
-- **Health**: a tile for each source with its value and age. Each tile shows the entity SEM reads.
+- **Health**: a row for each source that needs a check, with its value and age. Tap
+  **sources OK** to see the others.
   The **watch only** switch is here. **Copy diagnostics** and **Diagnose** are here too.
-- **Setup check**: the grid and battery signs, and what is unavailable.
-- **Detected hardware**: what SEM found, and what it could not map.
-- What SEM held back.
-- Seven groups of settings. Each group is a sentence and then rows. See the
+- **Setup check**: what is set up, what SEM reads right now in watts, and buttons to
+  turn a wrong grid or battery direction around.
+  Its **Energy dashboard** block lists what SEM knows that Home Assistant's Energy settings do not have yet.
+  **Add** (admins only) shows what will be written and asks first. SEM only adds; it never changes or removes an entry.
+- **Hardware**: tap it for **Detected hardware**: what SEM found, and what it could not map.
+- **What SEM held back**. In watch only it is **What SEM would do**.
+- Seven groups of settings. Each group is a short text and then rows. See the
   [User Guide](USER_GUIDE.md#settings).
-- **All settings** shows the rest.
+- **All settings**, the switch at the top, shows the rest.
 - Changes collect. **Apply** at the bottom saves them together.
 
 ---
@@ -188,7 +227,7 @@ the list in this browser.
 #### sem-simulation-card
 
 The Replay tab on **Insights**. See the [User Guide](USER_GUIDE.md#replay-simulation).
-It appears when **simulation tab** is on, under **System > All settings**.
+It appears when **Simulation tab** is on, under **System > Notifications and more**.
 
 #### sem-system-diagram-card
 
@@ -202,7 +241,7 @@ browser.
 - The car shows its charge beside its state ("Connected · 64 %"). With more than
   one charger it shows none, because no single car is "the" car. SEM models one
   car per charger, so if two cars share one charger the figure can belong to the
-  other car (see [One vehicle per charger](KNOWN_LIMITATIONS.md#one-vehicle-per-charger)).
+  other car (see [the limits for chargers](KNOWN_LIMITATIONS.md#chargers)).
   Set `show_ev_soc: false` to hide it.
 - A sensor that is missing shows "—", never an error card.
 - Tap a node for that sensor's history.
@@ -242,7 +281,7 @@ A card of the classic dashboard, placed on your own dashboard, shows one line:
 ## Phone
 
 - Layout works at phone width with no sideways scrolling.
-- Cards start folded. The state pill is the summary.
+- Device cards start folded. The state label is the summary.
 - The Plan timeline fits the screen width.
 - Long choice lists become one chip. Tap it to open a picker.
 - The Replay days sit in one row. Swipe them sideways.
@@ -294,6 +333,7 @@ The service `solar_energy_management.generate_dashboard` still takes
 | "Custom element doesn't exist" | Restart Home Assistant, then hard-refresh |
 | A card says it was retired | Remove the card, or open the SEM dashboard from its link |
 | Blank screen after an update | Hard-refresh (Ctrl+Shift+R). On the Companion app, clear its frontend cache |
+| A kWh or money value is empty | Home Assistant's Energy settings lack it. Open **System > Setup check** |
 | Entity not found | Wait for the first cycle (about 10 seconds after a restart), then refresh |
 | Cards show old behaviour | Hard-refresh. SEM adds `?v={version}` to each card URL |
 | Mixed languages | System language and profile language differ. Set both to the same language and build the dashboard again |

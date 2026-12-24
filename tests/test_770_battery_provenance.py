@@ -467,92 +467,32 @@ class TestAutarkyStopsCountingBoughtEnergyAsOwn:
 
 
 # ───────────────────────────────────────────────────────────────────────
-# 4b. an empty pool has no opinion
-# ───────────────────────────────────────────────────────────────────────
-
-class TestAnEmptyPoolHasNoOpinion:
-    """The .175 soak caught the arc violating its own contract: a freshly
-    restarted install published ``battery_stored_grid_share = 0.0`` — "none
-    of the stored energy was bought" — off a pool that had never watched a
-    single charge arrive. Silence is not a measurement of zero (#755
-    contract 1). The share is only a number once the pool holds energy whose
-    origin SEM actually attributed; until then the published value is
-    ``None`` and the sensor reads unknown."""
-
-    def test_an_empty_pool_reports_unknown(self) -> None:
-        assert BatteryProvenance().fleet_grid_share_measured() is None
-
-    def test_a_pool_of_pure_soc_pin_is_still_unknown(self) -> None:
-        """The SOC pin parks unseen energy as UNKNOWN — real energy, origin
-        never observed. grid/total would say 0 % bought with the same
-        confidence as a measured 0, which is the lie one step later."""
-        p = BatteryProvenance()
-        p.reconcile_fleet_to_stored(8.0)
-        assert p.fleet_grid_share_measured() is None
-
-    def test_attributed_content_reports_the_fraction(self) -> None:
-        """Once any origin is attributed the share is grid/total — the
-        unknown part counts as not-bought, mirroring the savings math
-        (unknown keeps the legacy full-rate credit)."""
-        p = BatteryProvenance()
-        p.charge("fleet", solar_kwh=2.0, grid_kwh=2.0, import_rate=0.30)
-        assert p.fleet_grid_share_measured() == pytest.approx(0.5)
-        p.reconcile_fleet_to_stored(8.0)  # 4 attributed + 4 unknown
-        assert p.fleet_grid_share_measured() == pytest.approx(0.25)
-
-    def test_the_published_share_degrades_to_unknown(self) -> None:
-        """calculate_performance must publish None, not round(0.0)."""
-        from custom_components.solar_energy_management.coordinator.types import (
-            EnergyTotals,
-        )
-        c = _calc()
-        m = c.calculate_performance(MagicMock(), EnergyTotals(), None)
-        assert m.battery_stored_grid_share is None
-
-    def test_the_published_share_is_a_number_once_measured(self) -> None:
-        from custom_components.solar_energy_management.coordinator.types import (
-            EnergyTotals,
-        )
-        c = _calc()
-        c._battery_provenance.charge(
-            "fleet", solar_kwh=3.0, grid_kwh=1.0, import_rate=0.30)
-        m = c.calculate_performance(MagicMock(), EnergyTotals(), None)
-        assert m.battery_stored_grid_share == pytest.approx(25.0)
-
-
-# ───────────────────────────────────────────────────────────────────────
 # 5. the surface
 # ───────────────────────────────────────────────────────────────────────
 
 class TestTheRowSurfaces:
+    # (#1522) The stored grid share and the day's grid charge cost had a
+    # sensor each and no reader in SEM: both are gone. The two kWh rows stay.
     KEYS = (
         "daily_battery_charge_solar",
         "daily_battery_charge_grid",
-        "battery_stored_grid_share",
-        "daily_battery_grid_cost",
     )
 
     def test_the_keys_are_published(self) -> None:
-        """The four keys the user sees. Note where each one lives: the two
-        kWh rows are energy, the money is a cost and the share is a
-        performance figure. The published NAMES are the contract — the
-        dataclass a field sits on is not, and moving one must not rename an
-        entity out from under an install."""
+        """The two keys the user sees. The published NAMES are the
+        contract — the dataclass a field sits on is not, and moving one
+        must not rename an entity out from under an install."""
         from custom_components.solar_energy_management.coordinator.types import (
-            CostData, EnergyTotals, PerformanceMetrics, SEMData,
+            EnergyTotals, SEMData,
         )
         data = SEMData()
         data.energy = EnergyTotals(
             daily_battery_charge_solar=3.0,
             daily_battery_charge_grid=1.0,
         )
-        data.costs = CostData(daily_battery_grid_cost=0.11)
-        data.performance = PerformanceMetrics(battery_stored_grid_share=25.0)
         d = data.to_dict()
         assert d["daily_battery_charge_solar"] == 3.0
         assert d["daily_battery_charge_grid"] == 1.0
-        assert d["battery_stored_grid_share"] == 25.0
-        assert d["daily_battery_grid_cost"] == 0.11
 
     def test_every_key_has_an_entity(self) -> None:
         from custom_components.solar_energy_management import sensor as sensor_mod
@@ -623,24 +563,6 @@ class TestTheCycleFilesTheSplit:
             "cost_batt_savings_2026-08-14", 0.0
         )
 
-    # The money and the stored-share are published by the builders that own
-    # those types, not by ``calculate_energy`` (#666: a currency in the
-    # ``daily_*`` energy namespace passes the accumulator sweep vacuously).
-    # Both read the same accumulators the cycle just wrote.
-
-    @staticmethod
-    def _grid_cost(calc, energy):
-        return calc.calculate_costs(energy).daily_battery_grid_cost
-
-    @staticmethod
-    def _stored_share(calc, energy):
-        from custom_components.solar_energy_management.coordinator.types import (
-            PowerReadings,
-        )
-        return calc.calculate_performance(
-            PowerReadings(), energy,
-        ).battery_stored_grid_share
-
     @patch(_DT)
     def test_the_charge_is_filed_by_origin(self, mock_dt) -> None:
         c = self._calc(mock_dt)
@@ -651,16 +573,6 @@ class TestTheCycleFilesTheSplit:
         )
         assert e.daily_battery_charge_solar == pytest.approx(0.05, abs=0.002)
         assert e.daily_battery_charge_grid == pytest.approx(0.05, abs=0.002)
-
-    @patch(_DT)
-    def test_what_the_bought_part_cost_is_recorded(self, mock_dt) -> None:
-        c = self._calc(mock_dt)
-        e = self._run(
-            c, mock_dt, 2,
-            battery_charge_power=3000.0, battery_soc=1.0,
-            grid_to_battery=3000.0,
-        )
-        assert self._grid_cost(c, e) == pytest.approx(0.03, abs=0.002)
 
     @patch(_DT)
     def test_a_grid_charged_discharge_does_not_save_the_full_price(
@@ -697,16 +609,6 @@ class TestTheCycleFilesTheSplit:
             battery_discharge_power=3000.0, battery_soc=1.0,
         )
         assert self._savings(c) - before == pytest.approx(0.03, abs=0.002)
-
-    @patch(_DT)
-    def test_the_stored_share_reaches_the_row(self, mock_dt) -> None:
-        c = self._calc(mock_dt)
-        e = self._run(
-            c, mock_dt, 2,
-            battery_charge_power=3000.0, battery_soc=1.0,
-            grid_to_battery=3000.0,
-        )
-        assert self._stored_share(c, e) == pytest.approx(100.0, abs=0.5)
 
     @patch(_DT)
     def test_a_silent_soc_sensor_does_not_reconcile(self, mock_dt) -> None:
@@ -752,12 +654,6 @@ class TestTheCycleFilesTheSplit:
             charged.daily_battery_charge_grid
         assert skipped.daily_battery_charge_solar == \
             charged.daily_battery_charge_solar
-        # The money and the share come from builders that run every cycle
-        # regardless of the gap, so they are steady by construction — pinned
-        # here anyway, because that is the property the user experiences.
-        assert self._grid_cost(c, skipped) == self._grid_cost(c, charged)
-        assert self._stored_share(c, skipped) == \
-            self._stored_share(c, charged)
 
     @patch(_DT)
     def test_the_cost_basis_survives_a_restart(self, mock_dt) -> None:

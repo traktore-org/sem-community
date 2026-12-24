@@ -104,7 +104,7 @@ class TestLabelRegistry667:
         would be worthless. Pin a floor well under the real count (224)."""
         keys = _entity_keys()
         assert len(keys) > 150, f"only found {len(keys)} entity keys — scan broke"
-        assert "monthly_solar_yield_energy" in keys
+        assert "monthly_grid_export_energy" in keys
 
     def test_no_new_orphan_labels(self):
         orphans = set(SENSOR_LABEL_MAPPING) - _entity_keys()

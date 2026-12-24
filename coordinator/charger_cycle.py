@@ -10,23 +10,28 @@ Names coordinator.py no longer uses itself are imported here.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast, Any
+from collections.abc import Mapping
 
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
 from .charging_control import ChargingContext
 from .ev_availability import operational_night_target
+from .ev_night_targets import NightLane, NightModeVote, read_night_lane
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
-    from typing import Any, Dict, Optional
+    from typing import Dict, Optional
 
-    from .types import EVIntelligenceData, PowerReadings
+    from .types import EVIntelligenceData, PowerReadings, PowerFlows, EnergyTotals
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class ChargerCycleMixin:
+class ChargerCycleMixin(_TypedHost):
     """The charger half of the cycle; mixed into ``SEMCoordinator``."""
 
-    def _track_charger_sessions(self, power, book_flows) -> None:
+    def _track_charger_sessions(self, power: PowerReadings, book_flows: PowerFlows) -> None:
         """Step 4.5: each charger's session — energy, cost, source and its
         record (#112, #1024). (#1462) One charger at a time, with THAT
         charger's device, session and plug state passed in; nothing on the
@@ -95,6 +100,7 @@ class ChargerCycleMixin:
                 # left behind if a step raises. (#1405) No car level is set
                 # here: nothing in session tracking reads one.
                 ev_chargers_cfg = self.config.get("ev_chargers", [])
+                charger_cfg: dict[str, Any]
                 charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
                 # (#846) the device's way back to the coordinator, so the
                 # adapter's amps↔watts conversions can consult the
@@ -330,9 +336,6 @@ class ChargerCycleMixin:
             hardware_max_a=self._primary_hardware_max_a(_primary_cfg),
         )
         _primary_decision = _decide(_primary_view)
-        from .vpp_dispatch import vpp_pause_override as _vpp_pause
-        _primary_decision = _vpp_pause(
-            _primary_decision, getattr(self, "_vpp_ev_override", None) == "pause")
         strategy = _primary_decision.intent.value
         reason = _primary_decision.reason
 
@@ -405,9 +408,10 @@ class ChargerCycleMixin:
         # 4140 W to start a 1380 W charge; the amps below were always read
         # on 3 × 230; and the flat ``ev_max_current`` is not mirrored from
         # the charger (#255), so a 16 A charger's Now cap read 32 A.
+        _vc: Mapping[str, Any]
         _vc = _primary_view.config
 
-        def _num(key, default):
+        def _num(key: str, default: int) -> float:
             try:
                 val = float(_vc.get(key) or 0)
             except (TypeError, ValueError):
@@ -499,8 +503,21 @@ class ChargerCycleMixin:
             night_departure_floor=bool(getattr(night_plan, "to_departure", False)) if night_plan else False,
         )
 
+    def _read_night_lane(self, context: ChargingContext) -> NightLane:
+        """(#1530) This cycle's night lane, from the night clock and the
+        charging context. Read ONCE per cycle, after the context: every
+        read counts toward the two-cycle vote (#290)."""
+        vote = getattr(self, "_night_mode_vote", None)
+        if not isinstance(vote, NightModeVote):
+            vote = self._night_mode_vote = NightModeVote()
+        return read_night_lane(
+            night=bool(self.time_manager.is_night_mode()),
+            context=context, vote=vote,
+            config=self.config, hass=cast(Any, getattr(self, "hass", None)),
+        )
+
     def _update_ev_intelligence(
-        self, power: PowerReadings, energy,
+        self, power: PowerReadings, energy: EnergyTotals,
     ) -> "EVIntelligenceData":
         """Update EV taper detection, virtual SOC, and charge skip logic (#106).
 
@@ -511,7 +528,7 @@ class ChargerCycleMixin:
         from .types import EVIntelligenceData, EVTaperData
 
         now = _c.dt_util.now()
-        interval_hours = self.update_interval.total_seconds() / 3600
+        interval_hours = cast(Any, self.update_interval).total_seconds() / 3600
 
         # #589 (EV W2/W3): the PRIMARY charger's own per-charger taper result,
         # captured in the loop below so the fleet-sum re-update is not needed.
@@ -565,6 +582,7 @@ class ChargerCycleMixin:
                 # 81.5 kWh "Vandaag" on a charger that wasn't even connected,
                 # while the correctly-resetting fleet total showed 0). Only the
                 # INCREMENT is gated on power; the date check / reset is not.
+                cfg_for_cid: dict[str, Any]
                 cfg_for_cid = (
                     next((c for c in (self.config.get("ev_chargers") or [])
                           if c.get("id") == cid), {})
@@ -819,7 +837,7 @@ class ChargerCycleMixin:
             ev_battery_health_pct=self._ev_taper_detector.battery_health_pct,
         )
 
-    def _build_per_charger_intelligence(self) -> dict:
+    def _build_per_charger_intelligence(self) -> dict[str, Any]:
         """Build per-charger intelligence data from per-charger taper detectors (#193)."""
         if not self._ev_taper_detectors:
             return {}
@@ -830,6 +848,7 @@ class ChargerCycleMixin:
             # Per-charger vehicle SOC pass-through (#193): without this, every
             # detector starts at _energy_since_full=0 and reports 100% forever
             # — even when the user configured a real vehicle_soc_entity.
+            charger_cfg: dict[str, Any]
             charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
             per_charger_soc_entity = charger_cfg.get("vehicle_soc_entity", "")
             per_charger_vehicle_soc: Optional[float] = None

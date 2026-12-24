@@ -123,7 +123,9 @@ test('2: "not everything fits" names who is short and by how much', (tc) => {
 });
 
 test('3: the sun bubble reads the figures the Now screen reads, with its day named', () => {
-    const el = mount('sem-next-plan-card', { 'sensor.sem_daily_solar_energy': S(3.2), 'sensor.sem_forecast_today_kwh': S(10.4), 'sensor.sem_forecast_tomorrow_kwh': S(14.5) });
+    // (#1527) made today: Home Assistant's solar counter, the figure Now reads too
+    const el = mount('sem-next-plan-card', { 'sensor.sem_forecast_today_kwh': S(10.4), 'sensor.sem_forecast_tomorrow_kwh': S(14.5) });
+    el._feed = { status: 'ok', want() {}, ids: () => [], missing: () => [], view: () => ({ total: { solar: 3.2 } }) };
     el._tf = (k, p) => `${k}|${p.kwh}|${p.day}`;
     const noon = Date.parse('2026-11-18T12:00:00+01:00');
     const today = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon - 18e5, e: noon + 18e5 });

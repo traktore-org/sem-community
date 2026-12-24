@@ -29,6 +29,9 @@ adapter commands):
 """
 from __future__ import annotations
 
+from typing import Any
+from collections.abc import Mapping
+
 # Order matters: it's the order shown in the HA select UI.
 # NOTE: ``allow_arbitrage`` is intentionally absent in v1.7.3 — automatic
 # battery→grid arbitrage is deactivated for the stable release (#533, returns
@@ -50,7 +53,7 @@ DEFAULT_BATTERY_MODE: str = "auto"
 DEFAULT_BATTERY_RESERVE_SOC: float = 20.0
 
 
-def reserve_soc_of(cfg) -> float:
+def reserve_soc_of(cfg: dict[str, Any] | Mapping[str, Any]) -> float:
     """(#1071) The reserve floor a battery's config asks for.
 
     UNSET (missing, None, "") is ``DEFAULT_BATTERY_RESERVE_SOC`` — the value
@@ -62,7 +65,7 @@ def reserve_soc_of(cfg) -> float:
     return float(value)
 
 
-def _pack_reserves(cfg, count: int = 0) -> "list[float | None]":
+def _pack_reserves(cfg: dict[str, Any], count: int = 0) -> "list[float | None]":
     """(#1362) Each pack's own reserve slot, ``None`` where none is set. As
     long as the packs are many (``count``): a slot the list does not have is
     an unset one, as ``_per_battery_config`` reads it."""
@@ -81,7 +84,7 @@ def _pack_reserves(cfg, count: int = 0) -> "list[float | None]":
     return out
 
 
-def fleet_reserve_soc_of(cfg, per_battery: bool = False,
+def fleet_reserve_soc_of(cfg: dict[str, Any], per_battery: bool = False,
                          count: int = 0) -> float:
     """(#1362) The reserve the FLEET stops at: the highest pack's own.
 
@@ -102,7 +105,7 @@ def fleet_reserve_soc_of(cfg, per_battery: bool = False,
     return reserve_soc_of(cfg)
 
 
-def lowest_set_reserve_of(cfg, per_battery: bool = False,
+def lowest_set_reserve_of(cfg: dict[str, Any], per_battery: bool = False,
                           count: int = 0) -> "float | None":
     """(#1362) The lowest reserve the USER set for a pack, or ``None``.
 
@@ -127,7 +130,7 @@ def lowest_set_reserve_of(cfg, per_battery: bool = False,
         return None
 
 
-def battery_floor_of(cfg, discharge_end=None, per_battery: bool = False,
+def battery_floor_of(cfg: dict[str, Any], discharge_end: float | None = None, per_battery: bool = False,
                      count: int = 0) -> "tuple[float, str]":
     """(#1358) The lowest level the pack really discharges to, and why.
 
@@ -154,7 +157,7 @@ def battery_floor_of(cfg, discharge_end=None, per_battery: bool = False,
 
 
 def arbitrage_allowed_for_mode(
-    mode: str, global_enabled: bool, permissions: dict = None,
+    mode: str, global_enabled: bool, permissions: dict[str, Any] | None = None,
 ) -> bool:
     """Whether a battery in ``mode`` may act on a DISCHARGING_ARBITRAGE
     verdict this cycle.

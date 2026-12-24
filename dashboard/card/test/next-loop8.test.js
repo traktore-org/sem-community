@@ -126,7 +126,7 @@ test('L: a heading about the car charge is not repeated by a "Next:" line', () =
 test('9: the morning check reads as a check with its window, not as a pause', () => {
     const states = { 'switch.sem_ev_morning_window_enabled': S('off'), 'number.sem_ev_morning_window_hours': S(2, { min: 1, max: 6, step: 0.5, unit_of_measurement: 'h' }),
         'switch.sem_observer_mode': S('off') };
-    const tt = (k) => ({ next_misc_morning: 'morning check {on}, window {hours}', next_misc_hints: 'Hints {hints}' }[k] || k);
+    const tt = (k) => ({ next_misc_morning: 'morning check {on}, window {hours}' }[k] || k);
     const g = groups(states, tt, { options: {}, currency: 'CHF', chargers: [], labels: {} }).find((x) => x.key === 'misc');
     const out = sentenceText(g.sentence, tt, states);
     assert.match(out, /Morning check next_off, window 2/);

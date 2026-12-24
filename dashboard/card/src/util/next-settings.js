@@ -386,8 +386,7 @@ const ROW_LABEL = {
     'number.sem_hot_water_solar_target': 'next_row_hw_target',
     'number.sem_legionella_target_temp': 'next_row_legionella_temp',
     'number.sem_legionella_interval_hours': 'next_row_legionella_interval',
-    'select.sem_hints': 'next_row_hints',
-    mobile_notification_service: 'next_row_hints_to',
+    mobile_notification_service: 'next_row_notify_to',
     'number.sem_update_interval': 'next_row_update_every',
     'switch.sem_ev_morning_window_enabled': 'next_row_morning',
     'number.sem_ev_morning_window_hours': 'next_row_morning_hours',
@@ -486,7 +485,7 @@ const CLASS_MODES = [
     { value: 'percentile', labelKey: 'next_class_percentile' },
     { value: 'static', labelKey: 'next_class_static' },
 ];
-const FEE_MODELS = ['none', 'per_kwh', 'tiered', 'fixed_monthly'].map((v) => ({ value: v, labelKey: 'config_fee_model_' + v }));
+const FEE_MODELS = ['none', 'per_kwh', 'tiered'].map((v) => ({ value: v, labelKey: 'config_fee_model_' + v }));
 const PRICE_BASIS = ['all_in', 'spot_incl_vat', 'spot'].map((v) => ({ value: v, labelKey: 'config_price_basis_' + v }));
 const PRESETS = ['none', 'nl_2027', 'custom'].map((v) => ({ value: v, labelKey: 'config_value_preset_' + v }));
 const EXT_MODES = ['none', 'yield', 'observe'].map((v) => ({ value: v, labelKey: 'config_ext_ctrl_mode_' + v }));
@@ -496,7 +495,6 @@ const FORECAST_SOURCES = [
     { value: 'solcast', label: 'Solcast' }, { value: 'forecast_solar', label: 'Forecast.Solar' },
     { value: 'open_meteo', label: 'Open-Meteo' }, { value: 'helios', label: 'Helios' },
 ];
-const HINT_LABEL = (v) => ({ off: 'off', weekly: 'weekly', all: 'all' }[v] || null);
 const HP_STEP_DOWN = ['off', 'setpoint', 'block'].map((v) => ({ value: v, labelKey: 'config_hp_step_down_' + v }));
 const SETPOINT_MODELS = ['signed', 'inverted', 'direction_select'].map((v) => ({ value: v, labelKey: 'config_setpoint_model_' + v }));
 
@@ -524,7 +522,6 @@ export const ENTITY_FIELDS = {
     battery_force_discharge_control_entity: { domain: 'number', labelKey: 'config_force_discharge_entity' },
     battery_strategy_control_entity: { domain: 'select', labelKey: 'config_strategy_entity' },
     battery_power_direction_entity: { domain: 'select', labelKey: 'config_direction_entity' },
-    battery_charge_power_limit_entity: { domain: 'number', labelKey: 'config_charge_power_limit_entity' },
     deye_system_work_mode_entity: { domain: 'select', labelKey: 'config_deye_system_work_mode_entity' },
     dynamic_tariff_entity: { domain: 'sensor', labelKey: 'config_dynamic_tariff_entity' },
     dynamic_forecast_entity: { domain: 'sensor', labelKey: 'config_dynamic_forecast_entity' },
@@ -548,10 +545,6 @@ export const ENTITY_FIELDS = {
     hot_water_power_sensor: { domain: 'sensor', deviceClass: 'power', labelKey: 'config_hw_power_sensor' },
     hot_water_energy_sensor: { domain: 'sensor', deviceClass: 'energy', labelKey: 'config_hw_energy_sensor' },
     shed_signal_entity: { domain: ['binary_sensor', 'input_boolean'], labelKey: 'config_shed_signal_entity' },
-    vpp_event_active_entity: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_vpp_event_entity' },
-    vpp_direction_entity: { domain: ['sensor', 'select', 'input_select'], labelKey: 'config_vpp_direction_entity' },
-    vpp_event_end_entity: { domain: 'sensor', deviceClass: 'timestamp', labelKey: 'config_vpp_event_end_entity' },
-    vpp_pre_event_entity: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_vpp_pre_event_entity' },
 };
 export const CHARGER_ENTITY_FIELDS = {
     ev_connected_sensor: { domain: ['binary_sensor', 'sensor'], labelKey: 'config_ev_connected_sensor' },
@@ -689,7 +682,6 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
             ['config_direction_val_charge', optTextPh(o, 'battery_direction_charge_value', 'charge')],
         );
     }
-    items.push(e('battery_charge_power_limit_entity'));
     if (o.battery_charge_platform === 'deye') {
         items.push(
             ['config_deye_system_work_mode', optSwitch(o, 'deye_system_work_mode_control', false)],
@@ -805,6 +797,8 @@ export function groups(states, t, ctx = {}) {
         const basis = modeV === 'dynamic' ? optSelect(o, 'tariff_classification_mode', CLASS_MODES, 'percentile') : null;
         const provider = text(labels.provider);
         const feeModel = optSelect(o, 'feed_in_fee_model', FEE_MODELS, 'none');
+        // (#1529) a saved choice that is gone (the fixed monthly fee) is no fee
+        if (feeModel && !FEE_MODELS.some((m) => m.value === feeModel.value)) feeModel.value = 'none';
         const feeV = feeModel ? feeModel.value : 'none';
         // (#1354) only what changes the price: an all-in price takes no VAT,
         // markup or tax; the grid fee is added by the dynamic tariff only
@@ -837,8 +831,8 @@ export function groups(states, t, ctx = {}) {
                 || optNum(o, 'demand_charge_rate', { min: 0, max: 100000, step: 0.01, unit: `${cur}/kW`, default: 4.32 })],
             ['next_more_off_peak', modeV === 'calendar' || modeV === 'dynamic' ? null : offPeak],
             ['next_more_fee_model', feeModel],
-            ['next_more_fee_amount', feeV === 'per_kwh' || feeV === 'fixed_monthly'
-                ? optNum(o, 'feed_in_fee', { min: 0, max: 100000, step: 0.0001, unit: feeV === 'fixed_monthly' ? `${cur}/${t('next_month_short')}` : perKwh, default: 0 }) : null],
+            ['next_more_fee_amount', feeV === 'per_kwh'
+                ? optNum(o, 'feed_in_fee', { min: 0, max: 100000, step: 0.0001, unit: perKwh, default: 0 }) : null],
             ['next_more_fee_tiers', feeV === 'tiered' ? optText(o, 'feed_in_fee_tiers') : null],
             ['next_more_price_basis', basisSel],
             ['next_more_markup', adds.markup ? markup : null],
@@ -886,20 +880,13 @@ export function groups(states, t, ctx = {}) {
             ['next_more_engage', numSlot(states, 'number.sem_export_guard_engage_s')],
             ['next_more_release', numSlot(states, 'number.sem_export_guard_release_s')],
             ['next_more_override_external', switchSlot(states, 'switch.sem_export_guard_override_external')],
-            ['config_vpp_enabled', optSwitch(o, 'vpp_enabled', false)],
-            ...(o && o.vpp_enabled ? [
-                ['config_vpp_observer', optSwitch(o, 'vpp_observer_mode', true)],
-                ...['vpp_event_active_entity', 'vpp_direction_entity', 'vpp_event_end_entity', 'vpp_pre_event_entity']
-                    .map((k) => [ENTITY_FIELDS[k].labelKey, optEntity(o, k)]),
-                ['config_vpp_reserve_soc', optNum(o, 'vpp_reserve_soc', { min: 5, max: 80, step: 5, unit: '%', default: 20 })],
-            ] : []),
         ]);
         out.push({ key: 'may', titleKey: 'next_g_may', diagnoseSection: DIAGNOSE.may, sentence, more: m.parts, count: m.count, rows: rowsFor(sentence, m.items, t) });
     }
 
     // 3 · Battery rules (only with a battery)
     if (hasBattery(states)) {
-        // (#1354) The levels, help, pacing, selling and reserves are asked in ONE
+        // (#1354) The levels, help, selling and reserves are asked in ONE
         // place: the battery on the Devices screen (as the classic card asks
         // them on its Battery tab). Here they are read back, with a link there.
         const lv = batteryLevels(states);
@@ -1099,14 +1086,13 @@ export function groups(states, t, ctx = {}) {
 
     // 7 · Notifications and more
     {
-        const hints = selectSlot(states, 'select.sem_hints', HINT_LABEL);
         const services = ctx.notifyServices || [];
         const service = services.length
             ? optSelect(o, 'mobile_notification_service', [{ value: '', labelKey: 'config_notif_none' }, ...services], '')
             : (o && o.mobile_notification_service ? text(o.mobile_notification_service) : null);
         const sentence = join(
-            // no service picked: "hints Off", never "hints Off to None"
-            clause([(o && o.mobile_notification_service ? frag(t, 'next_misc_hints_to', { hints, service }) : null) || frag(t, 'next_misc_hints', { hints })]),
+            // no service picked: no clause, never "sent to None"
+            clause([o && o.mobile_notification_service ? frag(t, 'next_misc_notify_to', { service }) : null]),
             clause([frag(t, 'next_misc_interval', { interval: numSlot(states, 'number.sem_update_interval') })]),
             clause([frag(t, 'next_misc_morning', { on: switchSlot(states, 'switch.sem_ev_morning_window_enabled'),
                                                    hours: numSlot(states, 'number.sem_ev_morning_window_hours') })]),

@@ -10,7 +10,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 # silently join the reload-per-tweak set again.
 LM_LIVE = {"target_peak_limit", "warning_peak_level", "emergency_peak_level"}
 LIVE_CONFIG = {"hot_water_minimum_temperature", "hot_water_legionella_target",
-               "heat_pump_max_setpoint", "vpp_reserve_soc",
+               "heat_pump_max_setpoint",
                "mobile_notification_service",
                # (#819) Construction-time by nature — the ForecastReader
                # takes it in __init__ — but the coordinator re-applies it

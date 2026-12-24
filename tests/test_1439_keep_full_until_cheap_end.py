@@ -159,7 +159,7 @@ def _verdicts(level, *, keep_full, house_sink=False):
         export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=house_sink, morning_window_enabled=False,
         departure=None, morning_hours=2.0, forecast_refills_pack=False,
-        pacing_horizon_end=None, keep_full=keep_full)
+        keep_full=keep_full)
 
 
 def _sched(state=SchedulerState.TARGET_REACHED, target=100.0):
@@ -221,8 +221,7 @@ class TestTheRule:
                     export_rate=None, export_rate_known=False,
                     export_guard_enabled=False, house_sink_enabled=sink,
                     morning_window_enabled=False, departure=None,
-                    morning_hours=2.0, forecast_refills_pack=False,
-                    pacing_horizon_end=None)
+                    morning_hours=2.0, forecast_refills_pack=False)
                 new = _verdicts(level, keep_full=False, house_sink=sink)
                 assert old == new
                 assert old["house"].reason_code == new["house"].reason_code

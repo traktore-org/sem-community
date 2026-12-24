@@ -20,18 +20,23 @@ from __future__ import annotations
 from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import time
+from typing import Any, TYPE_CHECKING
 
 from .charger_adapters.base import ChargerAdapter
 from . import reason_codes as RC
 from .charger_types import ChargerDecision, ChargerPower, commanded_power_w, rewrite
-from .decision_log import log_of
+from .decision_log import KIND_CHARGER, log_of, note_command
 from ..utils.log_gate import log_on_change
+
+if TYPE_CHECKING:
+    from .charger_reconciler import ChargerReconciler
+    from .surplus_controller import SurplusController
 
 _LOGGER = logging.getLogger(__name__)
 
 
 def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
-             controller=None) -> None:
+             controller: SurplusController | None = None) -> None:
     """OBSERVER mode = the layer-3 intercept for chargers, in one place.
 
     Exactly the cut loads already had in
@@ -50,20 +55,22 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
         voltage=float(getattr(adapter, "voltage", 230.0) or 230.0),
         max_current_a=float(getattr(adapter, "max_current_a", 32.0) or 32.0),
     )
-    if controller is not None:
-        try:
-            controller.publish_observer_decision(
-                key=f"ev:{decision.charger_id}",
-                name=str(decision.charger_id),
-                action=decision.intent.value,
-                power_w=watts,
-                source=decision.mode,
-                reason=decision.reason,
-                kind="charger",
-                amps=int(decision.commanded_amps or 0),
-            )
-        except Exception:  # noqa: BLE001 — the surface must never break the seam
-            pass
+    # (#1530) the one record: here the watch-only row only. The log's row
+    # is written where the write leaves (the reconciler's apply loop), from
+    # the same decision.
+    note_command(
+        controller, kind=KIND_CHARGER, device_id=str(decision.charger_id),
+        verb=decision.intent.value, text=decision.reason, observer=True,
+        sends=False,
+        would=dict(
+            key=f"ev:{decision.charger_id}",
+            name=str(decision.charger_id),
+            action=decision.intent.value,
+            power_w=watts,
+            source=decision.mode,
+            kind="charger",
+            amps=int(decision.commanded_amps or 0),
+        ))
     # (#762) transition-gated: a WOULD that has not changed is not news.
     log_on_change(
         _LOGGER, f"observer:ev:{decision.charger_id}", logging.INFO,
@@ -73,7 +80,7 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
     )
 
 
-def _owed_ids(dev) -> set:
+def _owed_ids(dev: Any) -> set[int]:
     """(#1420) The ledger entries the guard's stop left owed, by identity
     (read only: ``take_owed`` is the hand-back's)."""
     book = getattr(dev, "command_ledger", None)
@@ -86,10 +93,10 @@ async def actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
     power: ChargerPower,
-    reconciler,
+    reconciler: ChargerReconciler,
     *,
     observer: bool = False,
-    controller=None,
+    controller: SurplusController | None = None,
     yielded: bool = False,
     phase_override: str = "",
 ) -> None:
@@ -114,10 +121,10 @@ async def _actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
     power: ChargerPower,
-    reconciler,
+    reconciler: ChargerReconciler,
     *,
     observer: bool = False,
-    controller=None,
+    controller: SurplusController | None = None,
     yielded: bool = False,
     phase_override: str = "",
 ) -> None:

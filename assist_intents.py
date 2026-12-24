@@ -9,8 +9,8 @@ one-off, self-expiring mechanism #1085 built, not
 ``set_charger_departure`` (the persistent weekly table #1085's own issue
 exists to stop misusing for a one-night ask). Scoped down from the
 plan's own example ("charge to 80% before 07:00"): ``plan_override``'s
-``force`` action is CHARGE_MAX, the same unconditional command #580's
-VPP import-boost already uses — it does not respect a target SOC, so a
+``force`` action is CHARGE_MAX, an unconditional command — it does not
+respect a target SOC, so a
 voice command promising "to 80%" would overshoot. "Charge the car to
 80%" (a STANDING preference, matching the dashboard slider) is
 ``SetChargerTargetSocIntent`` below; "charge the car now, for an hour"
@@ -44,7 +44,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -57,6 +57,10 @@ from .coordinator.units import finite_float
 from .coordinator.decision_log import (
     KIND_BATTERY, KIND_CHARGER, DecisionLog, current)
 from .plain_reasons import DATA_KEY as PLAIN_REASONS_DATA_KEY, plain_sentence
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.helpers.intent import IntentResponse
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,7 +92,7 @@ def _coordinator_for(hass: HomeAssistant) -> Optional[SEMCoordinator]:
     for entry in hass.config_entries.async_entries(DOMAIN):
         coordinator = getattr(entry, "runtime_data", None)
         if coordinator is not None:
-            return coordinator
+            return cast("Optional[SEMCoordinator]", coordinator)
     return None
 
 
@@ -115,10 +119,10 @@ def _first_charger_id(coordinator: SEMCoordinator, name: Optional[str],
         hits = [c for c in chargers
                if needle in str(c.get("name") or c.get("id") or "").lower()]
         return hits[0].get("id") if len(hits) == 1 else None
-    return chargers[0].get("id")
+    return cast("Optional[str]", chargers[0].get("id"))
 
 
-def _entry_for(hass: HomeAssistant, coordinator: SEMCoordinator):
+def _entry_for(hass: HomeAssistant, coordinator: SEMCoordinator) -> ConfigEntry | None:
     """The config entry THIS coordinator's own runtime_data points at —
     needed by any write, since ``persist_per_charger_option`` takes the
     entry, not the coordinator alone."""
@@ -135,6 +139,7 @@ def _minutes_until_departure(coordinator: SEMCoordinator, charger_id: str) -> in
     try:
         from homeassistant.util import dt as dt_util
         from .coordinator.departure import departure_for
+        charger_cfg: dict[str, Any]
         charger_cfg = next(
             (c for c in (coordinator.config.get("ev_chargers") or [])
              if str(c.get("id")) == charger_id), {})
@@ -375,8 +380,8 @@ class SkipChargerTonightIntent(intent.IntentHandler):
 
 class ForceChargeNowIntent(intent.IntentHandler):
     """(#1086 Part B) "Charge the car now" — a one-off
-    ``plan_override(action="force")``, the same unconditional CHARGE_MAX
-    #580's VPP import-boost already uses. Does not target a specific
+    ``plan_override(action="force")``, an unconditional CHARGE_MAX.
+    Does not target a specific
     SOC — see the module docstring for why "to 80%" is a different
     intent (``SetChargerTargetSocIntent``), not this one."""
 
@@ -499,7 +504,7 @@ _PERIOD_WORDS = {
 }
 
 
-def _charge_mode_select(hass: HomeAssistant, charger_id: str):
+def _charge_mode_select(hass: HomeAssistant, charger_id: str) -> Any | None:
     """(#1431) The charger's charge-mode select ENTITY. A voice change goes
     through its own ``async_select_option`` — the one write path that holds
     the old-name aliases, the same-mode idempotency, the battery switch and
@@ -555,7 +560,7 @@ def _wall_exists(at: datetime) -> bool:
     return back.timetuple()[:5] == at.timetuple()[:5]
 
 
-def _which_charger_or_say(response, coordinator, name) -> Optional[str]:
+def _which_charger_or_say(response: IntentResponse, coordinator: Any, name: str) -> Optional[str]:
     charger_id = _first_charger_id(coordinator, name, write=True)
     if charger_id is None:
         response.async_set_speech(
@@ -706,8 +711,9 @@ class SolarSavingsIntent(intent.IntentHandler):
         word = str(slots.get("period", {}).get("value") or "today").strip().lower()
         period = _PERIOD_WORDS.get(word, "today")
         sun_key, batt_key = _SAVINGS[period]
-        values, unit = [], ""
+        values, unit = cast("tuple[list[float | None], str]", ([], ""))
         for key in (sun_key, batt_key):
+            state: Any
             state = hass.states.get(f"sensor.sem_{key}")
             try:
                 values.append(finite_float(state.state))

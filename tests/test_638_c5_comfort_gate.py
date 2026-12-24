@@ -160,7 +160,6 @@ def _comfort_dev(*, willing=True, active=False):
     dev.has_runtime_deficit = False
     dev.daily_max_runtime_reached = False
     dev.stop_condition_met = False
-    dev.is_deadline_approaching = False
     dev.daily_targets_met = False
     dev.battery_eligible_overnight = False
     # (#1102) a Keep at run is bought only with the grid allowed

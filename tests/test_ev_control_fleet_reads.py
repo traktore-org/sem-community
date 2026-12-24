@@ -39,7 +39,6 @@ SCANNED_FILES = [
     EV_CONTROL_PY,
     _COORD / "watts_per_amp.py",
     _COORD / "wpa_replay.py",
-    _COORD / "charge_pacing.py",
     _COORD / "charger_reconciler.py",
 ]
 

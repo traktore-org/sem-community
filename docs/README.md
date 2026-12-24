@@ -1,44 +1,46 @@
-# SEM Documentation Index
+# SEM documentation
 
-All SEM documentation lives in this directory. Start here.
+SEM decides, Home Assistant measures. Start with the first table.
 
-## Getting started (users)
+## Getting started
 
-| Doc | What it covers |
-|-----|----------------|
-| [QUICK_START.md](QUICK_START.md) | Install → configure → dashboard in 15 minutes |
-| [SETUP_GUIDE.md](SETUP_GUIDE.md) | Every setting explained — the backend for the in-dashboard help links |
-| [USER_GUIDE.md](USER_GUIDE.md) | Day-to-day usage and the full configuration-options reference |
-| [DASHBOARD_GUIDE.md](DASHBOARD_GUIDE.md) | The 8-tab dashboard: cards, languages, customization |
-| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common issues and their fixes |
-| [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | What SEM deliberately does not do (and why) |
-| [COMPARISON.md](COMPARISON.md) | SEM, evcc, EMHASS and openWB: where each one fits |
+| Page | What it covers |
+|---|---|
+| [Quick Start](QUICK_START.md) | Install, set up and open the dashboard in about 10 minutes |
+| [Setup Guide](SETUP_GUIDE.md) | Each setup step, and where each setting lives |
+| [AI assistants](AI_ASSISTANTS.md) | What an AI assistant can do with SEM, and how to turn it on |
+| [Dashboard Guide](DASHBOARD_GUIDE.md) | The five screens, and where their numbers come from |
+| [User Guide](USER_GUIDE.md) | Daily use, sensors, actions and examples |
+| [Troubleshooting](TROUBLESHOOTING.md) | Problems, Repairs and their fixes. Also what was removed, and what to use instead |
+| [Known limitations](KNOWN_LIMITATIONS.md) | What SEM does not do, and the way around it |
 
-## Feature guides (users)
+## More for users
 
-| Doc | What it covers |
-|-----|----------------|
-| [EV_CHARGING_LOGIC.md](EV_CHARGING_LOGIC.md) | How the five charge modes decide — the canonical EV reference |
-| [MULTI_DEVICE_GUIDE.md](MULTI_DEVICE_GUIDE.md) | Multiple chargers, inverters and batteries |
-| [LOAD_PRIORITY.md](LOAD_PRIORITY.md) | The single device-priority list (loads, chargers, battery) |
-| [ENERGY_PLANNER.md](ENERGY_PLANNER.md) | The joint energy plan: one schedule for EV + loads + comfort + battery, day and night |
-| [HARDWARE_SENSORS.md](HARDWARE_SENSORS.md) | Wiring sensors: power, energy counters, per-brand notes |
-| [PV_STRINGS.md](PV_STRINGS.md) | Per-string PV monitoring |
-| [GRID_VPP.md](GRID_VPP.md) | Grid/VPP event dispatch (observer-first) |
-| [BATTERY_EXPORT_ARBITRAGE.md](BATTERY_EXPORT_ARBITRAGE.md) | Selling stored energy on price peaks (wired through the energy plan; off by default) |
-| [KEBA_FAILSAFE.md](KEBA_FAILSAFE.md) | KEBA-specific failsafe behavior |
+| Page | What it covers |
+|---|---|
+| [EV charging](EV_CHARGING_LOGIC.md) | How each charge mode decides |
+| [Energy planner](ENERGY_PLANNER.md) | How SEM plans the car, the loads and the battery |
+| [Tariff models](TARIFF_MODELS.md) | Prices, taxes, fees, and a tariff for one device |
+| [Battery export](BATTERY_EXPORT_ARBITRAGE.md) | Selling stored energy at a high price. Off by default |
+| [Loads and priority](LOAD_PRIORITY.md) | Who gets the sun and the battery first |
+| [Multi-device setup](MULTI_DEVICE_GUIDE.md) | A second charger or a second load |
+| [Supported hardware](SUPPORTED_HARDWARE.md) | The status of each brand |
+| [Sensors SEM needs](HARDWARE_SENSORS.md) | Unit and direction of each sensor, and how to pick another |
+| [PV strings](PV_STRINGS.md) | Power and energy for each roof side |
+| [KEBA failsafe](KEBA_FAILSAFE.md) | The KEBA wallbox's own fallback current |
+| [Configure dialog](OPTIONS_REFERENCE.md) | Every field of the Configure dialog, one line each |
+| [Comparison](COMPARISON.md) | SEM, evcc, EMHASS and openWB |
 
-## Developer / internals
+## For developers
 
-| Doc | What it covers |
-|-----|----------------|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Coordinator pipeline, module map, design decisions |
-| [MULTI_CHARGER.md](MULTI_CHARGER.md) | Per-charger correctness: the retired swap surface, adapters, status classification |
-| [BUG_CLASSES.md](BUG_CLASSES.md) | The recurring-bug-class ledger and its guards |
-| [SEM_TRACE.md](SEM_TRACE.md) | The cycle-trace / perception observability layer |
-| [SIMULATION.md](SIMULATION.md) | Exercising plans and loads in observer mode, without actuating hardware |
-| [UI_PATTERNS.md](UI_PATTERNS.md) | Card design language (the EV card is the reference) |
-| [AUDIT_PLAYBOOK.md](AUDIT_PLAYBOOK.md) / [AUDIT_BACKLOG.md](AUDIT_BACKLOG.md) | Audit program process + backlog |
-| [adr/](adr/) | Architecture decision records |
-
-PDFs: `SEM_Manual_EN/DE.pdf`, `SEM_Brochure_EN/DE.pdf` (marketing/manual exports).
+| Page | What it covers |
+|---|---|
+| [Architecture](ARCHITECTURE.md) | How the parts of SEM work together |
+| [Multi-charger rules](MULTI_CHARGER.md) | Rules for code that handles more than one charger |
+| [Bug classes](BUG_CLASSES.md) | Bugs that came back, and the tests that catch them |
+| [Trace](SEM_TRACE.md) | What SEM records about each update |
+| [Replay](REPLAY.md) | Running a change against recorded days |
+| [Simulation](SIMULATION.md) | Testing plans and loads without switching hardware |
+| [UI patterns](UI_PATTERNS.md) | How SEM's cards look and behave |
+| [Audit playbook](AUDIT_PLAYBOOK.md), [audit backlog](AUDIT_BACKLOG.md) | How SEM's code is audited |
+| [Decision records](adr/) | Why the structure is as it is |

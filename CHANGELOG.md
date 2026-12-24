@@ -13,9 +13,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ⚠️ **With several chargers, each in Sun now buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
+- ⚠️ **One charger in Sun with "At least" never set follows the night plan** (#1539). It gets its 10 kWh in the planned hours.
+- ⚠️ **A charger with "At least" never set no longer copies the first charger's** (#1539). It uses the number on its card, usually 10 kWh.
+- ✨ **An air conditioner's mode has its row again on Devices** (#1323): Heat, Cool or By outdoor forecast.
+- 🐛 **"Watch only" stays on after a restart on Home Assistant 2026.12** (#1523). Before, a few homes could start with SEM in control.
+- 🐛 **A home without a charger no longer keeps 10 kWh of tomorrow's sun for a car** (#1539).
+- 🐛 **The hours between Legionella runs show what SEM does** (#1521). Never set, the screen showed 72 hours; SEM heats every 168.
+- 🐛 **SEM keeps the battery size it measured over the winter** (#1540). Before, it fell back to the size typed at setup.
+- 🐛 **SEM keeps the car's charge level over a restart** (#1509). It charged a sleeping car at the high rate, or past its target.
+- 🐛 **A restart no longer stops a car that charges** (#1538). It keeps its current until sensors and plan are ready, ten minutes at most.
+- 🌍 **Two notices use the names on the screen** (#1521): "Never colder than", and what works without a solar forecast.
+- 📝 **README and user docs match the screens again** (#1521). They say which numbers need Home Assistant's Energy settings.
+
+# [2.4.0-beta.16] — 23.12.2026
+
+- ✨ **SEM's screens now read their energy numbers from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
+- ⚠️ **28 more sensors that only repeated those numbers are gone** (#1527). Troubleshooting lists each one and what to use instead.
+
+- ✨ **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before. A Repair says when kWh counters disagree.
+
+- 🐛 **Picking another battery or grid sensor no longer keeps the old sensor's direction** (#1520). SEM learns the new one.
+- 🔧 **New installs start with 8 rarely used diagnostic sensors switched off** (#1523). Existing installs keep theirs. Switch one on under Settings → Entities.
+- ✨ **An AI assistant can walk you through SEM's setup** (#1535). It shows each open step and changes a setting only after your yes.
+- ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
+- ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.
+- ⚠️ **Battery charge pacing is removed** (#1529). It was off by default. A charge limit it set is put back.
+- 📣 **A Repair tells you when SEM could not put the battery's charge limit back** (#1529). It names the entity to set by hand.
+- ⚠️ **The "Fixed per month" feed-in fee can no longer be chosen** (#1529). SEM counted it nowhere. A saved one reads as no fee.
+- ⚠️ **VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default. A Home Assistant automation can follow grid events.
+- ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
+- ⚠️ **The "Start current" field is gone from the charger pages** (#1528). SEM had stopped reading it. Charging starts as before.
+
+- ✨ **A device now says when its Mode ignores the goals you set** (#1536). With Off or Peak only, SEM does not use them.
+- 🐛 **The setup list no longer shows a solved problem after a restart** (#1535). It stood there as a code.
+- 🐛 **Insights shows one number for the car** (#1527). "Where the energy went" could show less than the car's own total.
+- 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
+- 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
+- 🐛 **A car waits for cheap hours once it reports its charge level** (#1509). A car asleep since a restart charged at the high rate.
+
+- 📝 **SEM's device now shows as a service** (#1523). Its maker reads traktore-org, not Home Assistant. Entities and history stay as they are.
+
+# [2.4.0-beta.15] — 22.12.2026
+
+- ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.
+
+- 📝 **SEM no longer calls itself "platinum" on Home Assistant's quality scale** (#1523). It reaches no tier yet; the checklist now says what is missing.
+
+- 🐛 **The day plan now counts all the sun that is left** (#1533). After the morning it expected about half of it.
+
+- 📣 **SEM tells you one release ahead when a sensor you use will go** (#1522). A Repair names it and where it is used.
+- 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
+- 🧹 **370 dashboard texts that no screen used are gone** (#1522). The language files are smaller.
+
+# [2.4.0-beta.14] — 21.12.2026
+
 - 🐛 **A heat pump you also list in the Energy settings now shows once** (#1409). SEM knows it by its Home Assistant device, not one sensor.
 - 🐛 **SEM no longer stops a stopped charger every minute** (#1515). A car's "Charging" sensor read on, and each stop woke the Tesla.
 - 🐛 **A slow cloud no longer flips the battery mode every minute during a grid charge** (#1362). SEM tries again; the charge stays planned.
+- 🐛 **A cloud's "no" on a battery's grid-charge permit no longer cancels the charge for a day** (#1516). SEM waits, then tries again.
 
 # [2.4.0-beta.13] — 18.12.2026
 

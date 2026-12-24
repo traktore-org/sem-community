@@ -9,17 +9,22 @@ stay the same.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast, Any
+from datetime import datetime
 
 from . import coordinator as _c
+from ..consts.ev_charge_modes import at_least_kwh
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
-    from typing import Any, Optional
+    from typing import Optional
 
-    from .types import PowerReadings
+    from .types import PowerReadings, ForecastSensorData
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class AnalyticsCycleMixin:
+class AnalyticsCycleMixin(_TypedHost):
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
     async def _update_analytics_phases(
@@ -29,7 +34,7 @@ class AnalyticsCycleMixin:
         energy_flows: Any,
         performance: Any,
         available_power: float,
-    ) -> tuple:
+    ) -> tuple[Any, ...]:
         """Run analytics phases: forecast, tariff, surplus, PV, assistant (#29).
 
         Extracted from _async_update_data to reduce cyclomatic complexity.
@@ -67,7 +72,9 @@ class AnalyticsCycleMixin:
                 forecast_data.forecast_sources_available = list(
                     getattr(forecast, "sources_available", []) or [])
                 forecast_data.forecast_available = forecast.available
-                daily_ev_target = self.config.get("daily_ev_target", 10)
+                # (#1539) the first charger's, as before
+                daily_ev_target = at_least_kwh(
+                    self.config, next(iter(self.config.get("ev_chargers") or []), None))
                 forecast_data.charging_recommendation = self._forecast_reader.get_charging_recommendation(
                     daily_ev_target, energy.daily_ev,
                 )
@@ -82,26 +89,17 @@ class AnalyticsCycleMixin:
             # Dynamic weather entity detection — find any weather.* entity,
             # skip forecast_* subentities (HA auto-generated, unusable)
             weather_state = None
+            state: Any
             for state in self.hass.states.async_all("weather"):
                 if state.entity_id.startswith("weather.forecast_"):
                     continue
                 weather_state = state
                 break
             weather_condition = weather_state.state if weather_state else _c.STATE_UNKNOWN
-            # (#743, 1.8 half) a day the probe CONFIRMED curtailed teaches
-            # nothing: measured solar is clamped to consumption, and learning
-            # from it sinks the dampening factor — every dampened consumer
-            # (fleet remaining-solar, forecast night target) then under-plans
-            # exactly the hidden kilowatts the probe reveals.
-            if getattr(self, "_curtailment_day", None) == _c.dt_util.now().date():
-                _c._LOGGER.debug(
-                    "Forecast tracker: skipping today's sample — curtailment "
-                    "confirmed, measured solar is not the sky's answer (#743)")
-            else:
-                self._forecast_tracker.update(
-                    forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
-                    day_counts=self._solar_day_counts(power),
-                )
+            self._forecast_tracker.update(
+                forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
+                day_counts=self._solar_day_counts(power),
+            )
             tracker_data = self._forecast_tracker.get_data()
             # (#544) forecast_corrected_tomorrow removed — dead sensor.
 
@@ -176,7 +174,7 @@ class AnalyticsCycleMixin:
             tariff = self._tariff_provider.get_tariff_data()
             tariff_data.tariff_current_import_rate = tariff.current_import_rate
             tariff_data.tariff_current_export_rate = tariff.current_export_rate
-            # (#1077) the tiered fee's position, for the fees sensor
+            # (#1077) the tiered fee's position, for the diagnose action
             _ytd = getattr(tariff, "export_ytd_kwh", 0.0)
             _fee = getattr(tariff, "feed_in_fee_rate", 0.0)
             tariff_data.tariff_export_ytd_kwh = (
@@ -280,10 +278,14 @@ class AnalyticsCycleMixin:
             # draw of the same two minutes; none on a dark meter. A charger
             # leaves a running load above it its sun (#885).
             if not hasattr(self, "_loads_import_window"):
+                self._loads_import_window: dict[str, Any]
                 self._loads_import_window = {}
+                self._loads_car_start: dict[str, Any]
                 self._loads_car_start = {}
+                self._loads_car_window: dict[str, Any]
                 self._loads_car_window = {}
             if not hasattr(self, "_loads_discharge_window"):
+                self._loads_discharge_window: dict[str, Any]
                 self._loads_discharge_window = {}
             # FLEET-READ: every charger's grid draw is its own, not the loads'
             ev_live_w = float(getattr(power, "ev_power", 0.0) or 0.0)
@@ -365,9 +367,9 @@ class AnalyticsCycleMixin:
                 surplus_w=true_surplus_w,
                 solar_w=getattr(power, "solar_power", None),
             )
-            # (#625) per-cycle registry priority sync + peak posture — both
-            # extracted; see UnifiedDeviceRegistry.sync_cycle_priorities and
-            # surplus_controller.effective_peak_state for the full rationale.
+            # (#625) per-cycle registry priority sync — extracted; see
+            # UnifiedDeviceRegistry.sync_cycle_priorities for the rationale.
+            # The peak posture is the load manager's own state.
             _reg = getattr(self, "_device_registry", None)
             battery_priority = (
                 _reg.sync_cycle_priorities(
@@ -375,9 +377,8 @@ class AnalyticsCycleMixin:
                     self._charger_priority_rows(),
                 ) if _reg is not None else None
             )
-            peak_state = _c.effective_peak_state(
-                self._load_manager.get_state() if self._load_manager else None,
-                bool(getattr(self, "_vpp_shed_loads", False)),
+            peak_state = (
+                self._load_manager.get_state() if self._load_manager else None
             )
             # (#576) stash the priority-walk inputs for the 3-layer trace so
             # "why did the pool pump stop early?" is answerable: the battery's
@@ -423,20 +424,6 @@ class AnalyticsCycleMixin:
                 # (#1114) a load above the battery reads the charger's gate
                 reclaim_w=reclaim_w,
             )
-            # (#653) Tick the appliance scheduler BEFORE allocation.
-            #
-            # ``schedule_appliance`` registers a ``ScheduleDevice`` with the
-            # surplus controller and the deadline force-start works, but the
-            # lifecycle half was never called from anywhere — so a dishwasher
-            # that finished at 15:00 stayed ``_started`` for the rest of the
-            # day. That is not merely a stale status: ``ScheduleDevice``
-            # refuses to deactivate while ``_started`` and ``adjust_power``
-            # keeps returning ``rated_power``, so the finished appliance held
-            # its full allocation against every lower-priority load until the
-            # next restart. Ticking here (before ``update``) means a run that
-            # completed this cycle has already released its claim by the time
-            # the controller allocates.
-            self._tick_appliance_scheduler()
             allocation = await self._surplus_controller.update(
                 true_surplus_w,
                 price_level=tariff_data.tariff_price_level,
@@ -812,6 +799,7 @@ class AnalyticsCycleMixin:
         # the registered controller (if any) into a sensor dataclass
         # so the Diagnose modal + future UI surfaces show concrete
         # decision branches instead of black-box state.
+        hw_controller: Any
         hw_controller = None
         hw_entity_cfg = self.config.get("hot_water_entity") or None
         if hasattr(self, "_surplus_controller"):
@@ -983,6 +971,7 @@ class AnalyticsCycleMixin:
             from . import repair_issues as _ri
             _now_mono = _ri_time.monotonic()
             if not hasattr(self, "_heat_pump_relay_unavailable_since"):
+                self._heat_pump_relay_unavailable_since: dict[str, Any]
                 self._heat_pump_relay_unavailable_since = {}
             tracked = self._heat_pump_relay_unavailable_since
             # v1.7.2-beta.5 (2026-06-08): one-time orphan sweep per
@@ -1021,7 +1010,7 @@ class AnalyticsCycleMixin:
                     )
                     continue
                 key = f"{slot}:{eid}"
-                is_bad = state in (None, "unavailable", "unknown", "entity_missing")
+                is_bad = cast(Any, state) in (None, "unavailable", "unknown", "entity_missing")
                 if is_bad:
                     if key not in tracked:
                         tracked[key] = _now_mono
@@ -1090,6 +1079,7 @@ class AnalyticsCycleMixin:
             from . import repair_issues as _ri
             _now_mono = _ri_time.monotonic()
             if not hasattr(self, "_hot_water_unavailable_since"):
+                self._hot_water_unavailable_since: dict[str, Any]
                 self._hot_water_unavailable_since = {}
             tracked_hw = self._hot_water_unavailable_since
             # One-time orphan sweep per coordinator instance (catches
@@ -1173,7 +1163,7 @@ class AnalyticsCycleMixin:
             hot_water_data,
         )
 
-    def _warn_empty_forecast(self, forecast_data, today_s) -> None:
+    def _warn_empty_forecast(self, forecast_data: ForecastSensorData, today_s: str) -> None:
         """(#1502, class 86) Say once a day that the day's forecast could
         not be recorded — not while the forecast is still loading.
 
@@ -1196,12 +1186,13 @@ class AnalyticsCycleMixin:
             getattr(forecast_data, "forecast_d2_kwh", None),
         )
         waited = None
-        if ha_is_running(getattr(self, "hass", None)):
+        if ha_is_running(cast(Any, getattr(self, "hass", None))):
             now = _c.time.monotonic()
             since = getattr(self, "_forecast_empty_since", None)
             # Each day waits on its own: a source that is back a minute
             # after midnight has not failed the new day.
             if since is None or since[0] != today_s:
+                self._forecast_empty_since: tuple[str, float] | None
                 since = self._forecast_empty_since = (today_s, now)
             waited = now - since[1]
         else:
@@ -1221,7 +1212,7 @@ class AnalyticsCycleMixin:
             today_s, _ri.UNAVAILABLE_REPAIR_THRESHOLD_S // 60, *values)
 
     def _record_forecast_horizons(
-        self, forecast_data, energy, now_time, power=None,
+        self, forecast_data: ForecastSensorData, energy: Any, now_time: datetime, power: PowerReadings | None = None,
     ) -> None:
         """(#778) Keep the per-horizon forecast ledger up to date.
 
@@ -1326,7 +1317,7 @@ class AnalyticsCycleMixin:
         # quantities honestly computable today; the spendable budget itself
         # waits for the day ledger's refill term (phase 3), because publishing
         # it from a raw forecast would systematically over-promise.
-        def _round_or_none(value, digits):
+        def _round_or_none(value: float | None, digits: int) -> Any:
             """Round for publication, preserving an honest None."""
             return None if value is None else round(float(value), digits)
 
@@ -1344,8 +1335,7 @@ class AnalyticsCycleMixin:
             # never saw them. Spotted from the dashboard, 30.08.
             _recs = None
             if tracker is not None:
-                _recs = (tracker.sealed() if callable(tracker.sealed)
-                         else tracker.sealed)
+                _recs = tracker.capacity_records()
             cap = measured_capacity(_recs)
         except (AttributeError, TypeError, ValueError) as err:
             # NARROWED and LOUD (audit, 30.08). The bug above was caught by
@@ -1364,6 +1354,7 @@ class AnalyticsCycleMixin:
             )
             cap = None
 
+        nameplate: Any
         nameplate = self.config.get("battery_capacity_kwh")
         drift = None if cap is None else cap.drift_vs(nameplate)
 
@@ -1408,8 +1399,7 @@ class AnalyticsCycleMixin:
         # It fails safe numerically — the reserve always exceeds a stored
         # zero, so the answer is 0.0 either way — but a number a user
         # cannot explain is one they will not trust, which is the module's
-        # own rule 5. `_run_charge_pacing` sixty lines away already asks
-        # this question correctly.
+        # own rule 5.
         soc_now = (
             None if getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — spendable rule 4, an unknown input spends nothing; a blink costs one cycle's budget (#934, decision)
             else getattr(power, "battery_soc", None))
@@ -1446,11 +1436,11 @@ class AnalyticsCycleMixin:
             # Pass the absence through and let spendable_budget name what
             # silence means, in one place.
             static_floor_pct=_c._fleet_reserve_or(   # (#1362) the packs' own
-                self, self.config.get("battery_reserve_soc")),
+                self, cast(Any, self.config.get("battery_reserve_soc"))),
             # Absences pass through; spendable_budget names what silence
             # means, in one place, for all three tunables.
-            pessimism=self.config.get("forecast_pessimism"),
-            discharge_efficiency=self.config.get("battery_discharge_efficiency"),
+            pessimism=cast(Any, self.config.get("forecast_pessimism")),
+            discharge_efficiency=cast(Any, self.config.get("battery_discharge_efficiency")),
             # (Build 0) measured trust on the refill relaxes the default
             # pessimism to 1.0 — the p20 measurement does that job now.
             refill_trusted=bool(getattr(refill, "trusted", False)),
@@ -1477,9 +1467,9 @@ class AnalyticsCycleMixin:
                     overnight_need_kwh=_r.get("drain_kwh"),
                     expected_refill_kwh=1e9,
                     static_floor_pct=_c._fleet_reserve_or(   # (#1362)
-                        self, self.config.get("battery_reserve_soc")),
+                        self, cast(Any, self.config.get("battery_reserve_soc"))),
                     pessimism=1.0,
-                    discharge_efficiency=self.config.get(
+                    discharge_efficiency=self.config.get(  # type: ignore[arg-type]  # the budget reads None as its own default
                         "battery_discharge_efficiency"),
                     refill_trusted=True,
                 )
@@ -1530,7 +1520,7 @@ class AnalyticsCycleMixin:
             "battery_capacity_kwh_per_pct": None if cap is None else cap.kwh_per_pct,
             # (#778) progress counts what already qualifies — the verdict
             # is None below MIN_SAMPLES and must not drag the count to 0
-            "battery_capacity_samples": capacity_progress(sealed),
+            "battery_capacity_samples": capacity_progress(_recs),
             "battery_capacity_drift_pct": (
                 None if drift is None else round(drift * 100.0, 1)),
             "battery_capacity_reason": (

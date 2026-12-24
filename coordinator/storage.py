@@ -12,7 +12,7 @@ import math
 import re
 import time
 from datetime import datetime
-from typing import Dict, Any, Optional, Callable
+from typing import Dict, Any, Optional, Callable, cast
 
 from homeassistant.core import HomeAssistant, Event
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
@@ -74,6 +74,16 @@ ACCUMULATOR_ROW_BOUNDS: Dict[str, Optional[float]] = {
     "daily_cost_accumulators": None,
     "monthly_cost_accumulators": None,
     "yearly_cost_accumulators": None,
+}
+
+# (#1522) What an older version wrote to the daily store and nothing reads
+# now: the two totals behind the removed lifetime grid cost, and the lifetime
+# row of the removed "exported at a negative price" counter. An old file
+# still loads; these are dropped at load, so the next save leaves them out.
+RETIRED_DAILY_KEYS: tuple[str, ...] = (
+    "accumulated_cost", "accumulated_grid_import_kwh")
+RETIRED_ACCUMULATOR_ROWS: Dict[str, tuple[str, ...]] = {
+    "lifetime_accumulators": ("lifetime_grid_export_negative",),
 }
 
 # (#668) The keys of ``EnergyCalculator.get_state()`` that this layer carries.
@@ -146,9 +156,7 @@ CALCULATOR_STATE_KEYS: tuple[str, ...] = (
     # why it was never reported.
     "accumulated_savings",
     "accumulated_battery_savings",
-    "accumulated_cost",
     "accumulated_export_revenue",
-    "accumulated_grid_import_kwh",
     "accumulated_self_consumed_kwh",
     "accumulated_export_kwh",
     # (#668) the 7-day rate window those estimates are built from, and the
@@ -195,15 +203,17 @@ def _copy_value(value: Any) -> Any:
 class SEMStorage:
     """Handles persistence of SEM data."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str):
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialize storage handler."""
         self.hass = hass
         self._entry_id = entry_id
 
         # Storage stores
+        self._energy_store: Store[dict[str, Any]]
         self._energy_store = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_energy"
         )
+        self._daily_store: Store[dict[str, Any]]
         self._daily_store = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_daily"
         )
@@ -214,7 +224,7 @@ class SEMStorage:
 
         # State tracking
         self._loaded = False
-        self._shutdown_listener: Optional[Callable] = None
+        self._shutdown_listener: Optional[Callable[..., Any]] = None
         # monotonic, for the throttles. "Never saved" is minus infinity, not
         # 0: time.monotonic() counts from the host's boot, so 0 read as "saved
         # at boot" and refused every save in the first minutes of uptime.
@@ -234,6 +244,9 @@ class SEMStorage:
         self._loaded = True
         self._register_shutdown_listener()
 
+    #: (#1525) this entry never saved energy data, nor a sign: a new install
+    no_energy_file = False
+
     async def _load_energy_data(self) -> None:
         """Load energy totals from storage."""
         try:
@@ -250,6 +263,7 @@ class SEMStorage:
                         len(stored.get("accumulators", {})),
                     )
             else:
+                self.no_energy_file = True
                 _LOGGER.info("No persisted energy data found, starting fresh")
                 self._energy_data = self._get_default_energy_data()
         except (OSError, ValueError, TypeError) as e:
@@ -272,6 +286,7 @@ class SEMStorage:
                     _LOGGER.warning("Daily data failed validation, starting fresh")
                     self._daily_data = self._get_default_daily_data()
                 else:
+                    self._drop_retired(stored)
                     self._daily_data = stored
                     _LOGGER.info(
                         "Loaded daily data: %d baselines",
@@ -285,7 +300,17 @@ class SEMStorage:
             self._daily_data = self._get_default_daily_data()
 
     @staticmethod
-    def _validate_energy_data(data: Dict[str, Any]) -> bool:
+    def _drop_retired(data: Dict[str, Any]) -> None:
+        """(#1522) Take out what an older version stored and nothing reads."""
+        for key in RETIRED_DAILY_KEYS:
+            data.pop(key, None)
+        for row, names in RETIRED_ACCUMULATOR_ROWS.items():
+            if isinstance(data.get(row), dict):
+                for name in names:
+                    data[row].pop(name, None)
+
+    @staticmethod
+    def _validate_energy_data(data: Any) -> bool:
         """Validate + repair restored energy data (#37, #563).
 
         Catches corrupted storage (partial writes, disk errors) before
@@ -316,7 +341,7 @@ class SEMStorage:
         return True
 
     @staticmethod
-    def _validate_daily_data(data: Dict[str, Any]) -> bool:
+    def _validate_daily_data(data: Any) -> bool:
         """Validate + repair the daily store (#563).
 
         This store holds the calculator's real accumulators; same
@@ -398,7 +423,7 @@ class SEMStorage:
     # Energy data accessors
     def get_accumulator(self, key: str) -> float:
         """Get energy accumulator value."""
-        return self._energy_data.get("accumulators", {}).get(key, 0.0)
+        return cast(float, self._energy_data.get("accumulators", {}).get(key, 0.0))
 
     def set_accumulator(self, key: str, value: float) -> None:
         """Set energy accumulator value."""
@@ -408,7 +433,7 @@ class SEMStorage:
 
     def get_previous_value(self, key: str) -> Optional[float]:
         """Get previous power value for delta calculations."""
-        return self._energy_data.get("previous_values", {}).get(key)
+        return cast("Optional[float]", self._energy_data.get("previous_values", {}).get(key))
 
     def set_previous_value(self, key: str, value: float) -> None:
         """Set previous power value."""
@@ -426,7 +451,7 @@ class SEMStorage:
     # Daily data accessors
     def get_baseline(self, key: str) -> float:
         """Get daily baseline value."""
-        return self._daily_data.get("baselines", {}).get(key, 0.0)
+        return cast(float, self._daily_data.get("baselines", {}).get(key, 0.0))
 
     def set_baseline(self, key: str, value: float) -> None:
         """Set daily baseline value."""
@@ -436,7 +461,7 @@ class SEMStorage:
 
     def get_flow_accumulator(self, key: str) -> float:
         """Get flow accumulator value."""
-        return self._daily_data.get("flow_accumulators", {}).get(key, 0.0)
+        return cast(float, self._daily_data.get("flow_accumulators", {}).get(key, 0.0))
 
     def set_flow_accumulator(self, key: str, value: float) -> None:
         """Set flow accumulator value."""
@@ -446,7 +471,7 @@ class SEMStorage:
 
     def get_daily_accumulator(self, key: str) -> float:
         """Get daily energy accumulator."""
-        return self._daily_data.get("daily_accumulators", {}).get(key, 0.0)
+        return cast(float, self._daily_data.get("daily_accumulators", {}).get(key, 0.0))
 
     def set_daily_accumulator(self, key: str, value: float) -> None:
         """Set daily energy accumulator."""
@@ -456,7 +481,7 @@ class SEMStorage:
 
     def get_monthly_accumulator(self, key: str) -> float:
         """Get monthly energy accumulator."""
-        return self._daily_data.get("monthly_accumulators", {}).get(key, 0.0)
+        return cast(float, self._daily_data.get("monthly_accumulators", {}).get(key, 0.0))
 
     def set_monthly_accumulator(self, key: str, value: float) -> None:
         """Set monthly energy accumulator."""
@@ -465,9 +490,9 @@ class SEMStorage:
         self._daily_data["monthly_accumulators"][key] = value
 
     # Device runtime persistence
-    def get_device_runtimes(self) -> Dict[str, Dict]:
+    def get_device_runtimes(self) -> Dict[str, Dict[str, Any]]:
         """Get all persisted device runtimes."""
-        return self._daily_data.get("device_runtimes", {})
+        return cast("Dict[str, Dict[str, Any]]", self._daily_data.get("device_runtimes", {}))
 
     def set_device_runtime(
         self, device_id: str, accumulated_sec: float, meter_day: str,
@@ -512,14 +537,14 @@ class SEMStorage:
     # Lifetime EV statistics (never reset)
     def get_lifetime_ev_stats(self) -> Dict[str, float]:
         """Get lifetime EV charging statistics."""
-        return self._energy_data.get("lifetime_ev", {
+        return cast("Dict[str, float]", self._energy_data.get("lifetime_ev", {
             "total_energy_kwh": 0.0,
             "total_solar_kwh": 0.0,
             "total_grid_kwh": 0.0,
             "total_battery_kwh": 0.0,
             "total_cost": 0.0,
             "total_sessions": 0,
-        })
+        }))
 
     def update_lifetime_ev_stats(self, session_energy: float, solar_energy: float,
                                   grid_energy: float, battery_energy: float,
@@ -537,7 +562,7 @@ class SEMStorage:
     # EV session state persistence
     def get_ev_session_state(self) -> Dict[str, Any]:
         """Get persisted EV session state for restart recovery."""
-        return self._daily_data.get("ev_session", {})
+        return cast("Dict[str, Any]", self._daily_data.get("ev_session", {}))
 
     def set_ev_session_state(self, state: Dict[str, Any]) -> None:
         """Persist EV session state (survives restarts)."""
@@ -551,13 +576,13 @@ class SEMStorage:
 
     def set_battery_session_state(self, state: Dict[str, Any]) -> None:
         """Rides the daily store with ``ev_session``. Lost, a restart cut
-        the session to 0 and Home Assistant booked the fall as use."""
+        the session to 0."""
         self._daily_data["battery_session"] = dict(state)
 
     # (#1069) The current 15-minute peak slot — a restart resumes it spent.
     def get_peak_slot_state(self) -> Dict[str, Any]:
         """The slot tracker's saved state (``PeakSlotTracker.to_state``)."""
-        return self._daily_data.get("peak_slot", {})
+        return cast("Dict[str, Any]", self._daily_data.get("peak_slot", {}))
 
     def set_peak_slot_state(self, state: Dict[str, Any]) -> None:
         """Rides the daily store: written on a clean stop and every two
@@ -574,7 +599,7 @@ class SEMStorage:
         which is why the verdict read 0.0 on systems with years of
         production.
         """
-        return self._energy_data.get("pv_performance", {})
+        return cast("Dict[str, Any]", self._energy_data.get("pv_performance", {}))
 
     def set_pv_performance_state(self, state: Dict[str, Any]) -> None:
         """Store the PV analyzer's monthly history.
@@ -587,13 +612,13 @@ class SEMStorage:
 
     def get_ev_intelligence_state(self) -> Dict[str, Any]:
         """Get persisted EV intelligence state (taper, SOC, health)."""
-        return self._energy_data.get("ev_intelligence", {
+        return cast("Dict[str, Any]", self._energy_data.get("ev_intelligence", {
             "last_full_charge": None,
             "energy_since_full": 0.0,
             "ev_consumption_profile": {},
             "session_history": [],
             "battery_health_samples": [],
-        })
+        }))
 
     def set_ev_intelligence_state(self, state: Dict[str, Any]) -> None:
         """Store the PRIMARY detector's state. (#635) MERGES over the existing
@@ -645,8 +670,8 @@ class SEMStorage:
         ``overnight_plan`` is the same state under the planner's old name.
         An upgrade at 23:50 is still a reboot mid-night, and the whole point
         of persisting the stamp is that such a reboot changes nothing."""
-        return (self._energy_data.get("energy_plan")
-                or self._energy_data.get("overnight_plan", {}))
+        return (cast("Dict[str, Any]", self._energy_data.get("energy_plan")
+                or self._energy_data.get("overnight_plan", {})))
 
     def set_energy_plan_state(self, state: Dict[str, Any]) -> None:
         """(#638) Persist the stamp; saved by the normal delayed-save
@@ -664,7 +689,7 @@ class SEMStorage:
         ``PlanOverride`` records). Nobody re-sets a "don't charge
         tonight" at 2am, so this must survive a restart same as the
         energy plan stamp above."""
-        return self._energy_data.get("plan_overrides", {})
+        return cast("Dict[str, Any]", self._energy_data.get("plan_overrides", {}))
 
     def set_plan_overrides(self, state: Dict[str, Any]) -> None:
         """(#1085 Part B) Persist the override set; saved by the same
@@ -678,7 +703,7 @@ class SEMStorage:
     # boot a slow, silent regression rather than a visible one.
     def get_demand_outcome_state(self) -> Dict[str, Any]:
         """(#755) The open night's per-demand record plus night history."""
-        return self._energy_data.get("demand_outcomes", {})
+        return cast("Dict[str, Any]", self._energy_data.get("demand_outcomes", {}))
 
     def set_demand_outcome_state(self, state: Dict[str, Any]) -> None:
         """(#755) Persist the outcome record; delayed-save like the stamp."""
@@ -689,7 +714,7 @@ class SEMStorage:
     # demand outcomes: a night spans midnight, and this is a training
     # set whose loss at boot would be a slow silent regression.
     def get_battery_night_state(self) -> Dict[str, Any]:
-        return self._energy_data.get("battery_nights", {})
+        return cast("Dict[str, Any]", self._energy_data.get("battery_nights", {}))
 
     def set_battery_night_state(self, state: Dict[str, Any]) -> None:
         self._energy_data["battery_nights"] = dict(state)
@@ -707,41 +732,32 @@ class SEMStorage:
     # training set that takes a season to build, and losing it at boot would be
     # a slow silent regression back to trusting every horizon equally.
     def get_forecast_ledger_state(self) -> Dict[str, Any]:
-        return self._energy_data.get("forecast_ledger", {})
+        return cast("Dict[str, Any]", self._energy_data.get("forecast_ledger", {}))
 
     def set_forecast_ledger_state(self, state: Dict[str, Any]) -> None:
         self._energy_data["forecast_ledger"] = dict(state)
 
     def get_source_ledgers_state(self) -> Dict[str, Any]:
         """(#822) One forecast ledger per INSTALLED source, keyed by name."""
-        return self._energy_data.get("forecast_source_ledgers", {})
+        return cast("Dict[str, Any]", self._energy_data.get("forecast_source_ledgers", {}))
 
     def set_source_ledgers_state(self, state: Dict[str, Any]) -> None:
         self._energy_data["forecast_source_ledgers"] = dict(state)
 
     def get_ev_wpa_state(self) -> Dict[str, float]:
         """Get the persisted per-charger measured-W/A EMA."""
-        return self._energy_data.get("ev_wpa_ema", {})
+        return cast("Dict[str, float]", self._energy_data.get("ev_wpa_ema", {}))
 
     def set_ev_wpa_state(self, state: Dict[str, float]) -> None:
         """Persist the per-charger measured-W/A EMA."""
         self._energy_data["ev_wpa_ema"] = dict(state)
-
-    # (#1019) The hint engine's small state: what fired (so a restart
-    # repeats nothing), past nights' load, the last days' totals.
-    def get_hints_state(self) -> Dict[str, Any]:
-        state = self._energy_data.get("hints")
-        return dict(state) if isinstance(state, dict) else {}
-
-    def set_hints_state(self, state: Dict[str, Any]) -> None:
-        self._energy_data["hints"] = dict(state)
 
     # Sign-detection persistence (#476 item 5) — locked grid/battery
     # sign flags survive restarts so the autodetect can't re-learn a
     # wrong sign from ambiguous post-reboot samples.
     def get_sign_state(self) -> Dict[str, Any]:
         """Get persisted sign-detection lock state."""
-        return self._energy_data.get("sign_state", {})
+        return cast("Dict[str, Any]", self._energy_data.get("sign_state", {}))
 
     def set_sign_state(self, state: Dict[str, Any]) -> None:
         """Persist sign-detection lock state."""
@@ -756,17 +772,6 @@ class SEMStorage:
 
     def set_battery_sign_basis(self, basis: Dict[str, Any]) -> None:
         self._energy_data["battery_sign_basis"] = dict(basis)
-
-    # VPP event history persistence (#580) — per-event energy accounting
-    # for payment reconciliation (bounded to ~20 records by VppDispatcher).
-    def get_vpp_events(self) -> list:
-        """Get persisted VPP event records."""
-        events = self._energy_data.get("vpp_events", [])
-        return events if isinstance(events, list) else []
-
-    def set_vpp_events(self, events: list) -> None:
-        """Persist VPP event records."""
-        self._energy_data["vpp_events"] = list(events or [])
 
     # Legionella timestamp persistence (#508 I2) — without this, driving
     # the legionella cycle (#508 C1) would force a disinfection run on
@@ -884,22 +889,22 @@ class SEMStorage:
         state["session_history"] = history
         self._energy_data["ev_intelligence"] = state
 
-    def get_session_history(self) -> list:
+    def get_session_history(self) -> list[Any]:
         """Get EV session history (bounded to ``SESSION_HISTORY_MAX``)."""
         state = self.get_ev_intelligence_state()
-        return state.get("session_history", [])
+        return cast("list[Any]", state.get("session_history", []))
 
-    def unit_ids_used(self, kind: str) -> set:
+    def unit_ids_used(self, kind: str) -> set[str]:
         """(#1421) Every id ``kind`` (``ev_chargers``, ``heat_pumps``) had:
         the ids noted at setup, and the ids this store keeps data under —
         so a unit removed before the note existed counts too. A new unit
         must not get one of them (``unit_ids.next_unit_id``). Each part is
         read on its own: a bad one adds nothing and hides no other."""
-        def _dict(store, key):
+        def _dict(store: dict[str, Any], key: str) -> dict[str, Any]:
             value = store.get(key) if isinstance(store, dict) else None
             return value if isinstance(value, dict) else {}
 
-        out: set = set()
+        out: set[str] = set()
         noted = _dict(self._energy_data, "unit_ids_used").get(kind)
         if isinstance(noted, list):
             out |= {str(i) for i in noted if isinstance(i, str) and i}
@@ -929,12 +934,13 @@ class SEMStorage:
             out |= {str(k) for k in keys if re.fullmatch(r"heat_pump_\d+", str(k))}
         return out
 
-    def note_unit_ids(self, kind: str, ids) -> bool:
+    def note_unit_ids(self, kind: str, ids: Any) -> bool:
         """(#1421) Add ``ids`` to the ids ``kind`` had. True when new; the
         next energy save writes it."""
         record = self._energy_data.get("unit_ids_used")
         if not isinstance(record, dict):
             record = {}
+        before: Any
         before = record.get(kind) if isinstance(record.get(kind), list) else []
         merged = sorted({str(i) for i in before if i} | {str(i) for i in ids or () if i})
         if merged == before:
@@ -943,7 +949,7 @@ class SEMStorage:
         self._energy_data["unit_ids_used"] = record
         return True
 
-    def get_day_tags(self) -> list:
+    def get_day_tags(self) -> list[Any]:
         """(#1083) The stored day tags, oldest first."""
         tags = self._daily_data.get("day_tags")
         return list(tags) if isinstance(tags, list) else []
@@ -960,7 +966,7 @@ class SEMStorage:
         tags.sort(key=lambda t: str(t.get("date")))
         self._daily_data["day_tags"] = tags[-DAY_TAGS_MAX:]
 
-    def get_simulation_runs(self) -> list:
+    def get_simulation_runs(self) -> list[Any]:
         """(#1083) The stored Simulation runs, oldest first."""
         runs = self._daily_data.get("simulation_runs")
         return [r for r in runs if isinstance(r, dict)] if isinstance(runs, list) else []
@@ -1136,7 +1142,7 @@ class SEMStorage:
         # new write on this store while the one below waits for the disk.
         self._closed = True
         if getattr(self, "_shutdown_listener", None) is not None:
-            self._shutdown_listener()
+            self._shutdown_listener()  # type: ignore[misc]  # asked on the line above
             self._shutdown_listener = None
         if getattr(self, "_loaded", False):   # never write the empty containers of a failed load
             # also drops a queued write and its final-write hook (HA Store)

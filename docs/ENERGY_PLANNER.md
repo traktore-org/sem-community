@@ -136,6 +136,8 @@ The plan does not turn off the safety rules. These stay active:
 - The peak limit: a peak shed wins over any planned window.
 - Minimum run and pause times.
 
-The plan is trusted only when all of these are true: the plan is new, the
-switch is on, the current time is inside the plan's night, and the need
-has the verdict `fits`. Otherwise the device uses its own rules.
+The plan is trusted only when all of these are true: the plan is at most 24
+hours old, the switch is on, the current time is inside the hours the plan
+covers, and the need has the status `fits`. A battery charge may also run in
+its block when only part of it fits (`partial`). Otherwise the device uses its
+own rules.

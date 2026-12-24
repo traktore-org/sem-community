@@ -89,7 +89,7 @@ def _verdicts(level, *, now=None, house_sink=True, keep_full=False, **kw):
         export_rate=None, export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=house_sink, morning_window_enabled=False,
         departure=None, morning_hours=2.0, forecast_refills_pack=False,
-        pacing_horizon_end=None, keep_full=keep_full, **kw)["house"]
+        keep_full=keep_full, **kw)["house"]
 
 
 # ── the rule ──────────────────────────────────────────────────────────────

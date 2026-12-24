@@ -139,3 +139,6 @@ graphify-out/
 sem-replay-corpus/
 *.json.gz
 !tests/fixtures/replay/**/*.json.gz
+
+# pytest-homeassistant writes this folder during a test run (#1509)
+tests/testing_config/

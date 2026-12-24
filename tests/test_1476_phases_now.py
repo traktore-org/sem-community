@@ -9,7 +9,7 @@ A charger that changes phases runs on what SEM set or measured
    stalled;
 2. the canonical budget (``available_power`` / ``calculated_current``):
    the Min floor and the Now cap, and amps always read on 3 × 230 V;
-3. the floor of the curtailment probe and the closed-meter grant
+3. the floor of the closed-meter grant
    (4140 W, not 1380 W);
 4. the credit one charger takes from the next (sun, peak, night): the
    "left open" line of class 194.
@@ -100,7 +100,6 @@ def _trace_coord(believed=1, switching=True):
     c._phase_capable = {"wb": True}
     c.time_manager = MagicMock()
     c.time_manager.is_night_mode.return_value = False
-    c._curtailment_last = None
     return c
 
 
@@ -178,7 +177,7 @@ class TestTheBudget:
         assert res["calculated_current"] == 16
 
 
-# ── 3. the curtailment and closed-meter floor ─────────────────────────
+# ── 3. the closed-meter floor ─────────────────────────────────────────
 
 class TestTheFloor:
 
@@ -227,11 +226,11 @@ class TestTheFloor:
         h._phase_believed = {"wb": 3}
         assert h._absorb_grant_w(power) == 4140.0 - 2500.0
 
-    def test_both_coordinator_calls_pass_the_phases(self):
+    def test_the_coordinator_call_passes_the_phases(self):
         tree = ast.parse(textwrap.dedent(inspect.getsource(SEMCoordinator)))
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and getattr(n.func, "id", "") == "solar_mode_floor"]
-        assert len(calls) == 2
+        assert len(calls) == 1
         assert all("phases_for" in {k.arg for k in c.keywords} for c in calls)
 
 

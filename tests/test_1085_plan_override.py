@@ -134,7 +134,7 @@ def test_battery_no_override_passes_config_through_unchanged():
     cfg_in = {"battery_mode": "auto", "battery_max_charge_power_w": 4000}
     cfg_out = po.apply_to_battery_config({}, "battery1", cfg_in, NOW)
     assert cfg_out == cfg_in
-    assert cfg_out is not cfg_in  # a new dict, per the VPP precedent it mirrors
+    assert cfg_out is not cfg_in  # a new dict
 
 
 def test_battery_standing_off_outranks_a_one_off_force():
@@ -352,7 +352,7 @@ class TestAcrossAClockChange:
 
 @pytest.mark.asyncio
 async def test_skip_on_a_keba_stops_by_the_normal_stop_never_authorize():
-    # skip is a DISABLE like the VPP pause and the phase switch; on a KEBA
+    # skip is a DISABLE like the phase switch; on a KEBA
     # that is the one stop every other stop uses (#1085, #1163).
     from unittest.mock import AsyncMock, MagicMock
     from custom_components.solar_energy_management.coordinator.charger_adapters.keba import (

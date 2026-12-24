@@ -47,9 +47,6 @@ class Module(Enum):
     SOLAR_FORECAST = "solar_forecast"
     PV_SIZE = "pv_size"
     INVESTMENT = "investment"
-    # (#1077) Tax, VAT, markup or a feed-in fee set: a bought and a sold
-    # kWh are different money, and the value rows have something to say.
-    VALUE_TARIFF = "value_tariff"
 
 
 class Presence(Enum):
@@ -89,7 +86,6 @@ BATTERY_WIRING_KEYS: tuple[str, ...] = (
     # select, and watched every cycle by the #845 BatteryModeWatch — a battery
     # SEM can watch but not yet drive is still a battery.
     "battery_operating_mode_entity",
-    "battery_charge_power_limit_entity",
     "battery_discharge_control_entity",
     "battery_discharge_control_entities",
     "battery_force_discharge_control_entity",
@@ -171,9 +167,6 @@ CAPABILITY_KEYS: tuple[str, ...] = (
     "dynamic_forecast_entity", "solar_forecast_source",
     "system_size_kwp",
     "system_investment_cost",
-    # (#1077) the value fields
-    "import_markup", "import_energy_tax", "import_vat_percent",
-    "feed_in_fee_model",
 )
 
 # Every key the oracle reads. Setting one through set_option must reload the
@@ -318,17 +311,7 @@ def module_verdict(
             _runtime_answer(runtime, "solar_forecast")),
         Module.PV_SIZE: _config_only(_positive(config.get("system_size_kwp"))),
         Module.INVESTMENT: _config_only(_positive(config.get("system_investment_cost"))),
-        Module.VALUE_TARIFF: _config_only(_value_tariff_set(config)),
     }
-
-
-def _value_tariff_set(config: Mapping[str, Any]) -> bool:
-    """(#1077) Any value field set. Read the way the provider reads them,
-    so the rows exist exactly when the books run."""
-    model = str(config.get("feed_in_fee_model") or "none").strip().lower()
-    return (any(_positive(config.get(k)) for k in (
-        "import_markup", "import_energy_tax", "import_vat_percent"))
-        or model in ("per_kwh", "tiered", "fixed_monthly"))
 
 
 _B = frozenset({Module.BATTERY})
@@ -343,17 +326,16 @@ _F = frozenset({Module.SOLAR_FORECAST})
 _BF = frozenset({Module.BATTERY, Module.SOLAR_FORECAST})
 _P = frozenset({Module.PV_SIZE})
 _I = frozenset({Module.INVESTMENT})
-_V = frozenset({Module.VALUE_TARIFF})
 
 
-def _rows(platform: str, modules: frozenset, keys: tuple[str, ...]) -> dict:
+def _rows(platform: str, modules: frozenset[Module], keys: tuple[str, ...]) -> dict[tuple[str, str], frozenset[Module]]:
     return {(platform, key): modules for key in keys}
 
 
-def _table(*groups: Mapping[tuple[str, str], frozenset]) -> dict:
+def _table(*groups: Mapping[tuple[str, str], frozenset[Module]]) -> dict[tuple[str, str], frozenset[Module]]:
     """Merge row groups; a (platform, key) defined twice is a bug, not an
     override."""
-    table: dict = {}
+    table: dict[tuple[str, str], frozenset[Module]] = {}
     for group in groups:
         for row, modules in group.items():
             if row in table:
@@ -378,21 +360,17 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "battery_priority_status", "battery_scheduler_deficit_kwh",
         "battery_scheduler_reason", "battery_scheduler_state",
         "battery_scheduler_target_soc", "battery_session_avg_power",
-        "battery_session_cost", "battery_session_duration",
-        "battery_session_energy", "battery_session_savings",
-        "battery_session_solar_share", "battery_session_type", "battery_soc",
-        "battery_status", "battery_stored_grid_share",
+        "battery_soc", "battery_status",
         "battery_temperature", "daily_battery_charge_energy",
         "daily_battery_charge_grid", "daily_battery_charge_solar",
-        "daily_battery_discharge_energy", "daily_battery_grid_cost",
+        "daily_battery_discharge_energy",
         "daily_battery_savings", "diag_battery_capacity", "diag_battery_sign",
         "flow_battery_to_grid_energy", "flow_battery_to_grid_power",
-        "flow_battery_to_home_energy", "flow_battery_to_home_power",
-        "flow_grid_to_battery_energy", "flow_grid_to_battery_power",
-        "flow_solar_to_battery_energy", "flow_solar_to_battery_power",
-        "monthly_battery_charge_energy", "monthly_battery_discharge_energy",
-        "monthly_battery_savings", "yearly_battery_charge_energy",
-        "yearly_battery_discharge_energy", "yearly_battery_savings",
+        "flow_battery_to_home_power",
+        "flow_grid_to_battery_power",
+        "flow_solar_to_battery_power",
+        "monthly_battery_savings",
+        "yearly_battery_savings",
     )),
     _rows("number", _B, (
         "battery_morning_drain_floor_soc",   # arc #921 (#892): the pack's floor
@@ -406,14 +384,14 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "battery_keep_full_to_cheap_end",   # (#1439)
         "battery_day_cheap_charge",   # (#1362)
     )),
-    # (#996) Spending and pacing plan the battery against the forecast:
-    # ``battery_spendable_kwh`` is the forecast budget, pacing runs only
-    # while ``forecast_trust_d1`` exists. No forecast, no plan to switch on.
+    # (#996) Spending plans the battery against the forecast:
+    # ``battery_spendable_kwh`` is the forecast budget. No forecast, no
+    # plan to switch on.
     _rows("switch", _BF, (
-        "battery_charge_pacing_enabled", "forecast_spending_enabled",
+        "forecast_spending_enabled",
     )),
     _rows("sensor", _BF, (
-        "battery_charge_pacing", "battery_dynamic_floor_pct", "battery_spendable_kwh",
+        "battery_dynamic_floor_pct", "battery_spendable_kwh",
     )),
     _rows("binary_sensor", _B, (
         "battery_charging", "battery_discharging",
@@ -444,9 +422,9 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
         "flow_solar_to_ev_energy", "flow_solar_to_ev_power", "lifetime_ev_cost",
         "lifetime_ev_energy", "lifetime_ev_grid_share", "lifetime_ev_sessions",
         "lifetime_ev_solar", "lifetime_ev_solar_share",
-        "monthly_ev_consumption_energy", "night_charging_status", "session_cost",
+        "night_charging_status", "session_cost",
         "session_duration", "session_energy", "session_solar_share",
-        "solar_charging_status", "vehicle_soc", "yearly_ev_energy",
+        "solar_charging_status", "vehicle_soc",
     )),
     _rows("number", _E, (
         "ev_disable_delay_seconds", "ev_enable_delay_seconds",
@@ -517,14 +495,7 @@ ENTITY_MODULES: Mapping[tuple[str, str], frozenset[Module]] = _table(
     )),
     # (#996) ROI divides by the investment; zero investment, no ROI.
     _rows("sensor", _I, (
-        "roi_annual_savings", "roi_payback_years", "roi_percentage",
-    )),
-    # (#1077) The value books exist once a value field is set; on every
-    # other install they would be 0 or a copy of the export revenue.
-    _rows("sensor", _V, (
-        "daily_self_consumption_value", "yearly_self_consumption_value",
-        "daily_export_value", "yearly_export_value",
-        "daily_feed_in_fees", "yearly_feed_in_fees",
+        "roi_payback_years", "roi_percentage",
     )),
 )
 
@@ -543,9 +514,6 @@ CORE_BY_DECISION: Mapping[tuple[str, str], str] = {
     # (#996) Every control chooses a side (tests/test_996_every_control_
     # has_a_need.py). These act on every install.
     ("number", "update_interval"): "how often SEM reads its inputs, on every install",
-    ("select", "hints"): (
-        "plain-word hints and a weekly note; they read what every install has, "
-        "off by default"),
     ("number", "minimum_solar_power"): "the solar floor below which SEM counts no surplus",
     ("number", "surplus_event_threshold"): "the surplus event fires for user automations on every install",
     ("number", "electricity_import_rate"): "the flat import price — the tariff a static house has",
@@ -572,8 +540,6 @@ CORE_BY_DECISION: Mapping[tuple[str, str], str] = {
     ("sensor", "tariff_price_level"): "reads 'no_prices' on a flat tariff (#994) — honest, not inert",
     ("sensor", "tariff_current_import_rate"): "the flat import rate is a real price",
     ("sensor", "tariff_current_export_rate"): "the flat export rate is a real price",
-    ("sensor", "daily_grid_export_negative_kwh"): "a negative export rate can be static too (#871)",
-    ("sensor", "daily_grid_export_negative_cost"): "a negative export rate can be static too (#871)",
 }
 
 
@@ -593,7 +559,7 @@ def entity_kept(platform: str, key: str, presence: Mapping[Module, Presence]) ->
 
 def kept_descriptions(
     platform: str, descriptions: Iterable[Any], presence: Mapping[Module, Presence],
-) -> list:
+) -> list[Any]:
     """The static descriptions a platform creates for this install. The SAME
     list must feed the platform's stale-entity sweep: that sweep is what
     removes an ABSENT module's leftover registry entries (spec §6)."""
@@ -614,6 +580,7 @@ def presence_of(coordinator: Any) -> dict[Module, Presence]:
     when there is neither: no coordinator, a failed verdict, or a test
     double."""
     for attr in ("setup_presence", "boot_presence"):
+        presence: Any
         presence = getattr(coordinator, attr, None)
         if _verdict(presence):
             return {**all_unknown(), **presence}

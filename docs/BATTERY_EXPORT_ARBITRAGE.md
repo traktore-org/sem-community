@@ -23,14 +23,15 @@ to the grid. On a restricted contract, the energy should stay at zero.
 
 ## When SEM sells
 
-SEM checks these four rules every cycle. All four must be true:
+SEM checks these rules every cycle. All must be true:
 
 1. The energy plan has a sell window open now. See
    [Energy planner](ENERGY_PLANNER.md).
 2. The export price is at least the minimum export price. Default
    0.20 per kWh.
-3. The battery charge is above both reserves. The higher reserve applies:
-   the battery reserve, or the arbitrage reserve (default 50 %). If the
+3. The battery charge is above every reserve. The highest one applies: the
+   battery reserve, the arbitrage reserve (default 50 %), or the level tonight's
+   house use needs. If the
    charge level is unknown, SEM does not sell.
 4. Selling now pays more than buying back later. The check is:
    `export price > cheapest later import ÷ round-trip efficiency + cycle cost`.
@@ -38,19 +39,23 @@ SEM checks these four rules every cycle. All four must be true:
 
 If one rule is false, the battery uses its normal mode.
 
+SEM can also sell battery energy that tomorrow's sun will refill. That is a
+separate switch, **Spend forecast solar**, also off by default. See
+[Forecast-led spending](USER_GUIDE.md#forecast-led-spending).
+
 ## Settings
 
 | Setting | Where | Default |
 |---|---|---|
-| Global switch `battery_grid_arbitrage_enabled` | No screen row. Set it with the `solar_energy_management.set_option` service. | Off |
-| May the battery sell to the grid? | Devices › battery | Off |
+| Global switch `battery_grid_arbitrage_enabled` | No screen row. Set it with the action `solar_energy_management.set_option`. | Off |
+| May the battery sell to the grid? | Devices › battery › More | Off |
 | Battery mode: Auto, Self-consumption only, Force charge, Force discharge, Off | Devices › battery | Auto |
 | SEM sells down to no lower than (battery reserve) | Devices › battery | 20 % |
-| Arbitrage reserve `battery_arbitrage_reserve_soc` | `set_option` service | 50 % |
-| Minimum export price `battery_arbitrage_min_export_price` | `set_option` service | 0.20 per kWh |
-| Round-trip efficiency `battery_roundtrip_efficiency` | System › Battery rules › More | 0.92 |
-| Cycle cost (battery wear per kWh) | System › Battery rules › More | The field shows 0.02. Save it once; until then SEM uses 0 |
-| Battery scheduler (must be on) | System › Battery rules › More › scheduler | Off |
+| Arbitrage reserve `battery_arbitrage_reserve_soc` | `set_option` action | 50 % |
+| Minimum export price `battery_arbitrage_min_export_price` | `set_option` action | 0.20 per kWh |
+| Round-trip efficiency `battery_roundtrip_efficiency` | System › Battery rules (All settings) | 0.92 |
+| Cycle cost (battery wear per kWh) | System › Battery rules (All settings) | The field shows 0.02. Save it once; until then SEM uses 0 |
+| Battery scheduler (must be on) | System › Battery rules (All settings) › Scheduler | Off |
 
 Battery modes:
 
@@ -64,10 +69,11 @@ Battery modes:
 ## Battery brands
 
 - **Huawei SUN2000 with LUNA2000**: SEM uses the `forcible_discharge_soc`
-  service of the `huawei_solar` integration. The service discharges to the
+  action of the `huawei_solar` integration. The action discharges to the
   reserve. The integration must be installed. SEM finds it automatically.
 - **Other brands**: SEM writes the discharge power to a discharge control
-  entity. Set this entity in the setup flow. Without it, SEM does not sell.
+  entity. Set it as **Forcible-discharge power entity** in System › Battery
+  rules, with All settings on. Without it, SEM does not sell.
 
 ## Turn it off
 

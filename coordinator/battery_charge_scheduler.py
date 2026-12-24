@@ -24,12 +24,16 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple, Any, TYPE_CHECKING
+from collections.abc import Sequence
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ..tariff.value_layer import export_not_worth
+
+if TYPE_CHECKING:
+    from ..tariff.tariff_provider import TariffProvider
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,7 +115,7 @@ class SchedulerDecision:
         return self.state in (SchedulerState.SCHEDULED, SchedulerState.WAITING_FOR_SLOT, SchedulerState.CHARGING)
 
 
-def _num(value, default: float) -> float:
+def _num(value: Any, default: float) -> float:
     """A config number, or its documented default when the key holds null.
 
     ``None`` is an absence, not a zero: ``dict.get(key, default)`` hands the
@@ -132,7 +136,7 @@ def _num(value, default: float) -> float:
 STALE_FORECAST_HOURS_DEFAULT = 6
 
 
-def stale_forecast_hours(config) -> float:
+def stale_forecast_hours(config: dict[str, Any]) -> float:
     """(arch audit) THE read of ``battery_stale_forecast_hours``: the
     scheduler's own staleness setting, also the age limit of the last good
     forecast in ``available_forecast()`` — past it every reader sees none."""
@@ -144,20 +148,13 @@ def stale_forecast_hours(config) -> float:
         return STALE_FORECAST_HOURS_DEFAULT
 
 
-def _half_cycle_cost(config) -> float:
+def _half_cycle_cost(config: dict[str, Any]) -> float:
     """(arch audit) THE read of the battery wear setting (per half cycle).
-    ``battery_cycle_cost`` is the setting; an old ``battery_cycle_cost_per_kwh``
-    (per stored kWh, read only by the arbitrage advice) is carried over as
-    half of it, so nothing a user saved is lost."""
+    ``battery_cycle_cost`` is the one name. (#1528) A value saved under the
+    old per-kWh name is moved to it, halved, by the 18.3 entry migration."""
     raw = config.get("battery_cycle_cost")
     if raw is None or raw == "":
-        legacy = config.get("battery_cycle_cost_per_kwh")
-        if legacy is None or legacy == "":
-            return 0.0
-        try:
-            return max(0.0, float(legacy)) / 2
-        except (TypeError, ValueError):
-            return 0.0
+        return 0.0
     try:
         return max(0.0, float(raw))
     except (TypeError, ValueError):
@@ -258,10 +255,14 @@ class SchedulerConfig:
     # no cap. Defaults to the configured grid export limit (max_export_power).
 
     @classmethod
-    def from_config(cls, config: dict) -> "SchedulerConfig":
+    def from_config(cls, config: dict[str, Any]) -> "SchedulerConfig":
         """Create from HA config entry options."""
         return cls(
             enabled=config.get("battery_charge_scheduler_enabled", False),
+            # (#1528) 10 is a placeholder, not the default a home gets: each
+            # cycle the coordinator hands in the size it uses (saved, else
+            # detected, else 15) through ``set_fleet_capacity_kwh``. The 10
+            # stays in force only while SEM sees no battery.
             battery_capacity_kwh=config.get("battery_capacity_kwh", 10.0),
             battery_usable_capacity_kwh=(
                 float(config["battery_usable_capacity_kwh"])
@@ -396,7 +397,7 @@ class BatteryChargeScheduler:
         expected_consumption_kwh: float,
         off_peak_rate: Optional[float],
         peak_rate: Optional[float],
-        tariff_provider=None,
+        tariff_provider: TariffProvider | None = None,
         correction_factor: float = 1.0,
         forecast_available: bool = True,
         current_price: float = 0.0,
@@ -675,7 +676,7 @@ class BatteryChargeScheduler:
         wear = self._config.wear_per_kwh
         return float((peak_rate - wear) * self._config.roundtrip_efficiency)
 
-    def _bridge_kwh(self, slots, off_peak_rate: Optional[float]) -> float:
+    def _bridge_kwh(self, slots: list[tuple[float | None, float]] | None, off_peak_rate: Optional[float]) -> float:
         """(#1377) kWh of the hours a charge beats: the ones priced above
         what a stored kWh costs. Unknown price = not counted, so a missing
         price never buys energy."""
@@ -720,7 +721,7 @@ class BatteryChargeScheduler:
         # Every verdict from this method carries from_arbitrage=True (#533) so
         # decide_battery routes a non-firing stop to STOP_FORCE_DISCHARGE (not
         # the night scheduler's STOP_FORCE_CHARGE).
-        def _v(**kw) -> SchedulerDecision:
+        def _v(**kw: Any) -> SchedulerDecision:
             return SchedulerDecision(from_arbitrage=True, evaluated_at=now, **kw)
 
         # ``enabled_override`` lets the coordinator run the economic check
@@ -1022,7 +1023,7 @@ def bridge_slots(
     consumption_w: List[float],
     solar_w: List[float],
     price_at: Optional[Callable[[datetime], Optional[float]]],
-    edges=(),
+    edges: Sequence[Any] = (),
     *,
     through_sun: bool = False,
     stop_price: Optional[float] = None,
@@ -1085,7 +1086,7 @@ def next_cheap_window(
     t = now.replace(second=0, microsecond=0)
     t -= timedelta(minutes=t.minute % step_min)
 
-    def cheap(ts):
+    def cheap(ts: datetime) -> bool:
         try:
             p = price_at(ts)
         except Exception:  # noqa: BLE001 — no price, no cheap hour
@@ -1147,12 +1148,11 @@ def forecast_sun_w(
     left of today spread over the rest of today's sine (the shape the day
     ledger uses), tomorrow's total over tomorrow's. The same hours the
     house draw list covers."""
-    from .day_ledger import expected_solar_kwh_between
+    from .day_ledger import day_total_for_rest, expected_solar_kwh_between
     day = timedelta(days=1)
     # what the whole day must hold for ``left_today_kwh`` to be its rest
-    done = expected_solar_kwh_between(sunrise, max(now, sunrise), day_kwh=1.0,
-                                      sunrise=sunrise, sunset=sunset)
-    today_kwh = (left_today_kwh / (1.0 - done)) if done < 0.999 else 0.0
+    today_kwh = day_total_for_rest(left_today_kwh, now,
+                                   sunrise=sunrise, sunset=sunset)
     out: List[float] = []
     for i in range(max(0, hours)):
         t0 = start + timedelta(hours=i)
@@ -1167,7 +1167,7 @@ def forecast_sun_w(
     return out
 
 
-def schedule_view_from_plan(plan, now) -> dict:
+def schedule_view_from_plan(plan: Any, now: datetime) -> dict[str, Any]:
     """The ``battery_scheduler_schedule`` entity payload, read from the
     stamped joint plan's ``battery`` blocks.
 
@@ -1223,7 +1223,7 @@ def schedule_view_from_plan(plan, now) -> dict:
     }
 
 
-def serialize_battery_verdict(decision) -> Optional[dict]:
+def serialize_battery_verdict(decision: Any) -> Optional[dict[str, Any]]:
     """The WHAT half of a SCHEDULED night, shaped for the plan stash.
 
     Only a SCHEDULED verdict is worth persisting — a reboot mid-block
@@ -1256,7 +1256,7 @@ def serialize_battery_verdict(decision) -> Optional[dict]:
     }
 
 
-def _price_or_none(value) -> Optional[float]:
+def _price_or_none(value: float | None) -> Optional[float]:
     """(#1362) A finite number as a float, anything else None (no limit)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -1264,7 +1264,7 @@ def _price_or_none(value) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def restore_battery_verdict(scheduler, payload) -> None:
+def restore_battery_verdict(scheduler: Any, payload: Any) -> None:
     """Re-seat a persisted SCHEDULED verdict on the scheduler at boot.
 
     Per-entry repair (the #563 rule): junk restores to nothing rather

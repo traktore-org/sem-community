@@ -13,7 +13,7 @@ car?** Default: **Sun + tariff**, battery help on.
 
 | Mode | Grid | What it does |
 |---|---|---|
-| **Sun** | Never by day. At night only with an *At least* floor you set on this charger | Spare sun only. Idles at night unless you set a floor. |
+| **Sun** | Never by day. At night up to *At least* (10 kWh if never set) | Spare sun only. Idles at night with *At least* at 0. |
 | **Sun + tariff** | Up to the floor, when it costs least | Spare sun by day. Grid by day when tonight is too short to reach *At least*, in a cheap hour, or with thin sun when that costs less than the cheapest hour to come. No grid start in a peak hour. |
 | **Now** | Whatever it takes | Full speed until the car's next plan block, a time you pick, or until full. Stops at *Up to*. |
 | **Off** | None | Hands-off. Switching to Off stops a running charge once, whoever started it. Then SEM sends nothing: no start, no stop, no current. SEM still reads the power and counts the energy. |
@@ -40,9 +40,9 @@ overnight charge in every mode except **Now**.
 
 - **Units.** A kWh target goes from 0 to 200 kWh. A car charge % target goes
   from 0 to 100 %.
-- **Sun.** The floor counts only when you set it on that charger. A
-  global default in the setup does not opt a Sun charger in. Sun + tariff
-  follows the global default.
+- **Not set.** The card shows the default, 10 kWh, and SEM buys it at night,
+  in Sun and in Sun + tariff, on every charger. A car charge % target counts
+  in Sun only when you set it on that charger.
 - **Solar from sun only, never grid at night.** Set *At least* to 0 % and
   *Up to* to 100 %. Daytime surplus then charges up to the ceiling, and nothing
   tops up overnight.
@@ -57,7 +57,7 @@ overnight charge in every mode except **Now**.
 | Finish by departure | *finish by departure* (More) | Off by default. After the night end, the floor keeps charging from grid at the day price, at the current that makes the *Charge by* time. When the plan covers the car, it charges in the plan's blocks instead. It waits for a block only with no peak limit, no grid operator relay, no phase guard that acts and one charger, and only while the even floor could still make the time from the block's start at 80 % of the car's measured draw (#1415). Sun still wins when it offers more |
 | Current range | *Lowest charge current* / *Highest charge current* | Lowest 6 to 16 A. Highest 6 to 80 A |
 | Hardware | *Start/stop entity*, *Current control entity*, *Charge-mode / force-state select* | How SEM starts, stops and sets the current. Without a start/stop control, a charger that takes only a current may not stop |
-| Battery may charge the car | *Battery may charge the car* | Per charger, on by default. It can only restrict, never override a battery you have declared off-limits to cars |
+| Battery may help this charger | *Battery may assist this charger* (SEM's options, charger page) | On by default. Off: the battery never helps this car. It cannot override a battery you set to never help cars |
 
 Limits: SEM never goes above the charger's own rating. A current limit may
 ask for less than the hardware allows, never for more.
@@ -89,7 +89,11 @@ the charger still says it charges.
 
 ## Night planner
 
-Every 10 seconds in the night window, for each charger:
+The night charge is on when it is night, a car is plugged in, a charger's mode
+charges at night, and the first charger still needs energy for its *At least*.
+When the first charger has its *At least*, the night charge ends for all.
+
+While it is on, every 10 seconds, for each charger whose mode charges at night:
 
 1. If the minimum is reached, the charger idles. It only tops up from surplus.
 2. Required current = remaining kWh ÷ hours left ÷ watts per amp, clamped to
@@ -99,7 +103,7 @@ Every 10 seconds in the night window, for each charger:
 4. If the energy plan covers the car tonight, SEM charges inside the plan's
    block and waits outside it.
 5. If no fresh plan exists, SEM charges at the deadline current. It does not
-   wait. The strategy sensor says *reactive, no plan yet*.
+   wait.
 
 Example: Sun + tariff, 8.5 kWh owed, deadline 07:00, plugged in at 22:00. The
 need is about 1.4 A, so SEM offers the 6 A minimum. The car finishes around
@@ -111,14 +115,16 @@ The home battery can feed the car when solar is not enough.
 
 | Setting | Visible name | Effect |
 |---|---|---|
-| Buffer SOC | *Buffer SOC* | The battery helps the car only above this level. Below it the battery is off-limits to the car |
-| Spare sun before the battery helps | *Spare sun before the battery helps* | The real surplus (solar minus house) needed before the battery helps, in every mode. Default 1200 W. Set 0 to allow it at any time, also at night |
-| Battery → EV assist limit | *Battery → EV assist limit* | The most the battery may give the cars. One allowance for the whole house |
+| Buffer SOC | *From this the battery may help the car* | The battery helps the car only above this level. Below it the battery is off-limits to the car. Default 70 % |
+| Full help level | *From this it may help fully* | From here the battery may give its whole share. Between the two levels the share grows from half to all of it. Default 90 % |
+| Spare sun needed | *Spare sun the battery needs to help the car* | The real surplus (solar minus house) needed before the battery helps, in every mode. Default 1200 W. Set 0 to allow it at any time, also at night |
+| Most power | *The battery gives the car at most* | The most the battery may give the cars. One allowance for the whole house. Default 4500 W |
 
-- With the battery at or above the Buffer SOC and the surplus past the Solar
-  Gate, SEM offers the full assist. The inverter then discharges the battery
-  into the car, down to the Buffer SOC. Below the Buffer SOC the assist
-  tapers to zero.
+You find them on the **Devices** screen, in the battery's card.
+
+- With the battery above the Buffer SOC and enough spare sun, SEM offers the
+  car more current. The inverter then discharges the battery into the car,
+  down to the Buffer SOC. Below it the battery gives the car nothing.
 - SEM sends no battery command. Only the amps change.
 - **Who spends it first.** The device list order decides. A load above the
   charger gets its share first. A load set to *Finish overnight from: Battery*
@@ -145,13 +151,13 @@ redirect in the budget turn the redirect off for the rest of the plug-in.
 | Sun + tariff | Day | Tops up the floor from grid at cheap, very cheap or negative prices. Solar surplus wins when it offers more. A static tariff (no live price level) never triggers it |
 | Sun + tariff | Day, thin sun | Charges at the minimum on spare sun plus grid when that blend costs less than the cheapest hour to come. Needs an export price and a forecast. See below |
 | Sun + tariff | Day, tonight too short | Charges at the minimum by day when tonight cannot reach *At least*. This wins over a peak hour |
+| Sun + tariff | Day, waiting gains nothing | Charges at the minimum now when the plan finds no cheaper hour before *Charge by*. The home battery stays for the house |
 | Sun + tariff | Day, peak hour | Starts no grid charge. Spare sun still charges |
 | Any tariff mode | Night | Waits for the energy plan's charge block |
 | Sun, Now, Off | Any | No effect on price |
 
 The thresholds *Cheap below* and *Expensive above* set the price levels when no
 dynamic tariff gives them. See [ENERGY_PLANNER.md](ENERGY_PLANNER.md) for the plan.
-
 
 ### Thin sun plus grid
 
@@ -163,7 +169,7 @@ grid, for the floor only. One sum decides, in `coordinator/thin_sun.py`:
 blended = (sun × export + (min − sun) × import now) / min
 ```
 
-The invariant: it fires only when `blended` is at least 10 % below the
+It fires only when `blended` is at least 10 % below the
 cheapest hour without spare sun that the car may still use before its
 deadline (5 % to keep a running session). On a one-price tariff that
 reduces to "export below import":
@@ -315,25 +321,6 @@ the wallbox refuses a switch, SEM tries again after 10, 20 and 40 minutes. Then
 it stops, and a Repair says so.
 
 *Phase switching* is off by default.
-
-## Curtailment probe
-
-Some inverters cap grid export, for example at negative prices. Solar then
-stays hidden: the measured surplus reads about 0 W while the array could give
-more. The probe starts the car at minimum amps to make the hidden power show.
-
-Set it in the integration options, step **EV Charging & Solar**: *Curtailment
-probe (harvest limited solar)*. It is off by default. The optional *Export-limit
-entity* is auto-detected for many brands. A forecast integration (Solcast,
-Forecast.Solar or Open-Meteo) is required.
-
-1. **Suspect.** The forecast says much more solar than the array makes, export
-   is near 0 W, and production is about equal to consumption.
-2. **Probe.** SEM starts the car at minimum amps. If production rises within
-   2 minutes, the limit was real. If not, the probe stops and waits 15 minutes
-   before it tries again.
-3. **Harvest.** When production follows, SEM raises the amps one step at a
-   time. Each step must be followed by a rise in production.
 
 ## Troubleshooting
 

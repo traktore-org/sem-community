@@ -67,6 +67,15 @@ class TestTheLedgerShrinks:
         # (#1304) the ledger file itself may not have been loosened quietly
         assert_not_loosened(BASELINE, lambda d: d["total"], "causal claims")
 
+    def test_the_total_is_the_sum_of_its_entries(self):
+        """(#1529) ``total`` said 66 while the files summed to 63: removals
+        took entries out and left the number, and ``total <= base`` let
+        three new claims pass unseen. The number is the entries."""
+        base = json.loads(BASELINE.read_text(encoding="utf-8"))
+        assert base["total"] == sum(base["per_file"].values()), (
+            f"causal_claim_baseline.json: total {base['total']} is not the "
+            "sum of per_file. Regenerate with tests/regen_causal_baseline.py.")
+
     def test_the_ratchet_is_measuring_something(self):
         """A ratchet over an empty set holds forever and means nothing —
         the same vacuity this whole arc is about. If the enumerator stops

@@ -11,7 +11,7 @@ serves NORMAL / LIMIT_DISCHARGE (the reactive protection only).
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import (
@@ -24,6 +24,10 @@ from .hold_select import SETTLING, SelectHold, hold_setup
 from ...utils.answered_call import async_call_answered
 from ...utils.select_option import listed_option
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from .force_charge import ChargeStatus, GenericChargeAdapter
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -34,21 +38,21 @@ class _StrategyOption:
     for ``api``) would otherwise never be read as landed, and the user's own
     mode would be captured as the "prior" to restore."""
 
-    def __set_name__(self, owner, name) -> None:
+    def __set_name__(self, owner: Any, name: str) -> None:
         self._raw = f"{name}_raw"
 
-    def __get__(self, obj, objtype=None):
+    def __get__(self, obj: GenericBatteryAdapter | None, objtype: type[GenericBatteryAdapter] | None = None) -> Any:
         if obj is None:
             return self
         return listed_option(getattr(obj, "_hass", None),
                              getattr(obj, "_strategy_entity", ""),
                              getattr(obj, self._raw, None))
 
-    def __set__(self, obj, value) -> None:
+    def __set__(self, obj: GenericBatteryAdapter, value: Any) -> None:
         setattr(obj, self._raw, value)
 
 
-def _charge_message(what: str, status) -> str:
+def _charge_message(what: str, status: ChargeStatus) -> str:
     """(#1377) The charge path's last answer, for the diagnostics."""
     try:
         return f"{what}: {status.status.value} — {status.message}"
@@ -62,7 +66,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
     _strategy_self_consume = _StrategyOption()
     _strategy_off = _StrategyOption()
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         self._discharge_control_entity = config.get(
             "battery_discharge_control_entity", "",
@@ -93,16 +97,20 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._strategy_off = config.get("battery_strategy_off_value", "idle")
         #: the strategy the select was last SEEN at (#978) — never what SEM
         #: last sent. A flip is cached only once the entity reads it.
+        self._last_strategy: str | None
         self._last_strategy = None
         #: value → monotonic of the last SEND the select has not been seen to
         #: take. Per value, so an interleaved NORMAL (the select already reads
         #: ``nom``) cannot erase the evidence that ``api`` never landed — the
         #: reviewer's repro: a flap every cycle re-sent ``api`` forever and
         #: counted nothing (#978 challenge record).
+        self._strategy_sent: dict[str, Any]
         self._strategy_sent = {}
         #: (value, seen) of the last miss said aloud — say each once
+        self._strategy_miss_said: tuple[str, str] | None
         self._strategy_miss_said = None
         #: a miss / a landing not yet turned into a #915 verdict
+        self._strategy_verdict: bool | None
         self._strategy_verdict = None
         #: (wanted, seen) of the miss in ``_strategy_verdict`` — (#1124) the
         #: limit's own verdict can re-point the ledger before it is reported
@@ -133,6 +141,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         # Lazy import for delegate
         try:
             from .force_charge import GenericChargeAdapter
+            self._charge_adapter: GenericChargeAdapter | None
             self._charge_adapter = GenericChargeAdapter(hass, config)
         except Exception:  # noqa: BLE001
             self._charge_adapter = None
@@ -237,6 +246,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self.last_unverified_entity = self._strategy_entity
         self.last_unverified_wanted = value
         self.last_unverified_seen = seen
+        self._last_error: str | None
         self._last_error = (
             f"power strategy not taken by {self._strategy_entity}: "
             f"wanted {value}, reads {seen}")
@@ -314,7 +324,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         gate it, or the select reads the active value."""
         if not self._strategy_entity:
             return True
-        return self._read_strategy() == self._strategy_active
+        return cast(bool, self._read_strategy() == self._strategy_active)
 
     def _setpoint_is_inert(self) -> bool:
         """(#1005) The strategy select READS a mode that ignores the setpoint.
@@ -349,7 +359,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         cur = self._read_strategy()
         return cur is not None and cur in self._inert_strategy_values()
 
-    def _inert_strategy_values(self) -> set:
+    def _inert_strategy_values(self) -> set[str]:
         """The modes SEM KNOWS ignore the power setpoint: the self-consumption,
         idle and off values it sets itself on release. Never the active value,
         however the user has configured these."""
@@ -376,7 +386,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 self._strategy_entity, seen, self._strategy_active, what,
             )
 
-    def verify_pending_write(self):
+    def verify_pending_write(self) -> bool | None:
         """(#915) The setpoint's verdict — and, when nothing is pending
         there, the strategy select's (#978): a miss and a landing each speak
         once through the same channel, so the same Repair covers both."""
@@ -448,7 +458,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
 
     @property
     def max_discharge_power_w(self) -> float:
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     @property
     def charge_refused(self) -> bool:
@@ -487,7 +497,8 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if getattr(self, "_export_prior", None) is None:
             st = self._hass.states.get(ent)
             try:
-                self._export_prior = float(getattr(st, "state", None))
+                self._export_prior: float | None
+                self._export_prior = float(getattr(st, "state", None))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 raise NotImplementedError(
                     f"{ent} is unreadable — nothing to restore to") from None
@@ -507,7 +518,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         ent = str(self._config.get("export_limit_entity", "") or "")
         return ent.startswith("number.")
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> dict[str, Any] | None:
         ent = str(self._config.get("export_limit_entity", "") or "")
         prior = getattr(self, "_export_prior", None)
         if not ent or prior is None:
@@ -515,7 +526,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         return {"domain": "number", "service": "set_value",
                 "data": {"entity_id": ent, "value": float(prior)}}
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         try:
             self._export_prior = float((recipe or {}).get("data", {}).get("value"))
         except (TypeError, ValueError):
@@ -536,7 +547,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) The number write that WOULD happen — see the base class."""
         ent = str(self._config.get("export_limit_entity", "") or "")
         if not ent:
@@ -547,7 +558,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         prior = getattr(self, "_export_prior", None)
         if prior is None:
             try:
-                prior = float(getattr(self._hass.states.get(ent), "state", None))
+                prior = float(getattr(self._hass.states.get(ent), "state", None))  # type: ignore[arg-type]  # a None raises and is caught below
             except (TypeError, ValueError):
                 return {"service": None, "data": None,
                         "why": f"{ent} is unreadable — nothing to restore to"}
@@ -641,7 +652,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 return self.NO_PARTIAL_HOLD_ERROR
             if self.hold_refused:
                 return (f"{self.HOLD_ERROR}: "
-                        f"{self._hold.refused_text(hold_setup(self._config)[0])}")
+                        f"{self._hold.refused_text(hold_setup(self._config)[0])}")  # type: ignore[index]  # a wired hold has its setup
             return None
         return super().discharge_limit_gap(watts)
 
@@ -762,10 +773,13 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if status.status is ChargeCommandStatus.FAILED:
             self._last_error = f"start_forced_charge failed: {status.message}"
             # _last_intent intentionally NOT updated — retry next cycle (#589)
-            if (select_setup(self._config)
+            if ((select_setup(self._config)
+                    or getattr(self._charge_adapter, "owes_stop", False) is True)
                     and not self._charge_adapter.is_active):
                 # (#1346) a select that refused or flipped back: an earlier
-                # write left FORCE_CHARGE here, and nothing may count it
+                # write left FORCE_CHARGE here, and nothing may count it.
+                # (#1516) A switch start the integration refused may still
+                # have landed: a STOP of an earlier cycle must not latch
                 self._last_intent = None
             await self._give_back_charge_hold()        # (#1362)
         else:
@@ -794,14 +808,14 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         if not self._hold_wired():
             return False
         try:
-            why = await self._charge_adapter.start_blocked()
+            why = await self._charge_adapter.start_blocked()  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — the start reads it again itself
             _LOGGER.debug("charge start pre-check failed", exc_info=True)
             return False
         if not isinstance(why, str) or not why:
             return False
         self._last_error = f"start_forced_charge failed: {why}"
-        if select_setup(self._config) and not self._charge_adapter.is_active:
+        if select_setup(self._config) and not self._charge_adapter.is_active:  # type: ignore[union-attr]  # a select setup makes the charge adapter
             self._last_intent = None
         await self._give_back_charge_hold()
         return True
@@ -839,7 +853,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 # a charge that was running loses its mode: stop it, so the
                 # charge source goes back and nothing counts a charge
                 try:
-                    await self._charge_adapter.stop_forced_charge()
+                    await self._charge_adapter.stop_forced_charge()  # type: ignore[union-attr]  # a None raises and is caught below
                 except Exception:  # noqa: BLE001 — best effort, said below
                     _LOGGER.debug("charge stop after a lost mode", exc_info=True)
                 self._last_intent = None

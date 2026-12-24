@@ -42,7 +42,6 @@ pytestmark = pytest.mark.skipif(
     reason="no Home Assistant test plugin installed; CI runs these",
 )
 
-from custom_components.solar_energy_management.const import DOMAIN  # noqa: E402
 
 _PKG = Path(__file__).resolve().parent.parent
 
@@ -124,7 +123,7 @@ async def test_setup_reads_the_recorder_not_once(
         f"setup read the recorder {len(reads)} time(s): {reads} — "
         "that is the budget @alexmc1510's install ran out of"
     )
-    assert sem_config_entry.entry_id in hass.data[DOMAIN]
+    assert sem_config_entry.runtime_data is not None
 
 
 @pytest.mark.asyncio
@@ -148,7 +147,7 @@ async def test_the_reads_still_happen_once_home_assistant_has_started(
     # Name the two switches as well. The read above could come from any one
     # caller; these say that EVERY deferred seed was handed its turn — and
     # they are what goes red if the hand-over is deleted rather than moved.
-    coordinator = hass.data[DOMAIN][sem_config_entry.entry_id]
+    coordinator = sem_config_entry.runtime_data
     assert coordinator._recorder_seeds_ready is True, (
         "the coordinator never got its turn — the EV history seed, the "
         "install date and the yearly totals are gone, not deferred"

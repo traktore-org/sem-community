@@ -123,7 +123,6 @@ class TestStaticTariffROI:
         costs = calc.calculate_costs(energy)
 
         assert costs.roi_payback_years > 0
-        assert costs.roi_annual_savings > 0
 
     def test_static_unchanged_by_accumulation(self):
         """With no rate history, static ROI uses current rate (same result)."""
@@ -143,7 +142,6 @@ class TestStaticTariffROI:
         calc._accumulated_export_revenue = 10.0
         calc._accumulated_self_consumed_kwh = 200.0
         calc._accumulated_export_kwh = 100.0
-        calc._accumulated_grid_import_kwh = 50.0
 
         costs2 = calc.calculate_costs(energy)
 
@@ -235,7 +233,6 @@ class TestDynamicTariffROI:
             calc._accumulated_export_revenue += 1.0
             calc._accumulated_self_consumed_kwh += 20.0
             calc._accumulated_export_kwh += 5.0
-            calc._accumulated_grid_import_kwh += 10.0
 
         assert calc._accumulated_savings == 35.0
         assert calc._accumulated_export_revenue == 7.0
@@ -255,7 +252,6 @@ class TestDynamicTariffROI:
         calc._accumulated_export_revenue = 4.0  # 50kWh × 0.08
         calc._accumulated_self_consumed_kwh = 200.0
         calc._accumulated_export_kwh = 50.0
-        calc._accumulated_grid_import_kwh = 100.0
 
         # 7-day avg rate
         for i in range(7):
@@ -344,7 +340,6 @@ class TestRateHistory:
             "export_rate": 0.07,
         })
         calc._accumulated_savings = 150.0
-        calc._accumulated_cost = 80.0
 
         state = calc.get_state()
         assert len(state["rate_history"]) == 1
@@ -357,7 +352,6 @@ class TestRateHistory:
         assert len(calc2._rate_history) == 1
         assert calc2._rate_history[0]["import_rate"] == 0.28
         assert calc2._accumulated_savings == 150.0
-        assert calc2._accumulated_cost == 80.0
 
 
 # ════════════════════════════════════════════
@@ -406,7 +400,6 @@ class TestAccumulatedSavings:
 
         calc._snapshot_daily_costs(yesterday)
 
-        assert calc._accumulated_grid_import_kwh == 5.0
         assert calc._accumulated_export_kwh == 8.0
         assert calc._accumulated_self_consumed_kwh == 12.0  # 20 - 8
 
@@ -414,9 +407,7 @@ class TestAccumulatedSavings:
         """Save state, restore, verify totals preserved."""
         calc = _make_calculator()
         calc._accumulated_savings = 500.0
-        calc._accumulated_cost = 200.0
         calc._accumulated_export_revenue = 50.0
-        calc._accumulated_grid_import_kwh = 700.0
         calc._accumulated_self_consumed_kwh = 3000.0
         calc._accumulated_export_kwh = 800.0
 
@@ -426,9 +417,7 @@ class TestAccumulatedSavings:
         calc2.restore_state(state)
 
         assert calc2._accumulated_savings == 500.0
-        assert calc2._accumulated_cost == 200.0
         assert calc2._accumulated_export_revenue == 50.0
-        assert calc2._accumulated_grid_import_kwh == 700.0
         assert calc2._accumulated_self_consumed_kwh == 3000.0
         assert calc2._accumulated_export_kwh == 800.0
 
@@ -495,7 +484,6 @@ class TestBatterySavingsROI:
         calc._accumulated_export_revenue = 4.0
         calc._accumulated_self_consumed_kwh = 200.0
         calc._accumulated_export_kwh = 50.0
-        calc._accumulated_grid_import_kwh = 100.0
 
         energy = _make_energy()
         costs = calc.calculate_costs(energy)
@@ -635,7 +623,6 @@ class TestEnergyBalance:
         calc._accumulated_export_revenue = 60.0  # 750 × 0.08
         calc._accumulated_self_consumed_kwh = 1750.0
         calc._accumulated_export_kwh = 750.0
-        calc._accumulated_grid_import_kwh = 1000.0
 
         energy = _make_energy()
         costs = calc.calculate_costs(energy)
@@ -657,7 +644,6 @@ class TestEnergyBalance:
         # Accumulated more than lifetime (e.g. energy counter was reset)
         calc._accumulated_self_consumed_kwh = 2000.0
         calc._accumulated_export_kwh = 1000.0
-        calc._accumulated_grid_import_kwh = 800.0
         calc._accumulated_savings = 600.0
         calc._accumulated_export_revenue = 80.0
 

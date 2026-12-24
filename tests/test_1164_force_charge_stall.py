@@ -175,7 +175,6 @@ def _adapter(landed=True, asked_w=5000.0):
 
 
 def _coordinator(hass, entry, slugs, ids):
-    from custom_components.solar_energy_management.const import DOMAIN
     coordinator = MagicMock()
     coordinator.last_update_success = True
     coordinator.config_entry = entry
@@ -187,14 +186,10 @@ def _coordinator(hass, entry, slugs, ids):
     coordinator._manual_charge_stalls = {}
     coordinator._observer_mode = False
     coordinator._battery_adapters = {bid: _adapter() for bid in ids}
-    coordinator._vpp_battery_override = None
     coordinator._sensor_reader._energy_dashboard_config.battery_power_list = []
     coordinator._per_battery_config = (
         lambda i, c=1: SEMCoordinator._per_battery_config(coordinator, i, c))
-    coordinator._vpp_apply_battery_override = (
-        lambda pbc: SEMCoordinator._vpp_apply_battery_override(coordinator, pbc))
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 
@@ -625,7 +620,7 @@ async def _pipeline(monkeypatch, power):
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
 
     def _finish(items, soc_read, count, power_read=None, site=None):
         seen["soc_read"] = soc_read

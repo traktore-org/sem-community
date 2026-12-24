@@ -54,7 +54,6 @@ def _power(ev_power=11000):
 def _run(coord):
     coord.time_manager = MagicMock()
     coord.time_manager.is_night_mode.return_value = False
-    coord._curtailment_last = None
     t = _Trace()
     coord._trace_ev(t, _sem_data(), _power())
     return t.subs["ev"].process.data
@@ -116,7 +115,6 @@ def test_the_off_mode_case_from_the_report_reads_zero():
     coord = _coord(devices={"ev_charger": SimpleNamespace(_current_setpoint=0)})
     coord.time_manager = MagicMock()
     coord.time_manager.is_night_mode.return_value = False
-    coord._curtailment_last = None
     t = _Trace()
     coord._trace_ev(
         t,
@@ -134,7 +132,6 @@ def test_the_off_mode_case_from_the_report_reads_zero():
 def _run_full(coord, sem=None, power=None):
     coord.time_manager = MagicMock()
     coord.time_manager.is_night_mode.return_value = False
-    coord._curtailment_last = None
     t = _Trace()
     coord._trace_ev(t, sem or _sem_data(), power or _power())
     return t.subs["ev"]

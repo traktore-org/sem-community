@@ -334,28 +334,25 @@ class TestTheMonthEstimate:
         energy = {**MARCH, GRID_EXPORT_BATTERY_CATEGORY: {3: 40.0}}
         # solar used on site: 100 − (60 − 40) − 20 = 60 kWh (old: 20)
         assert calc._estimate_month_cost(
-            "cost_savings", 3, energy, 0.30, 0.08) == pytest.approx(18.0)
+            "cost_savings", 3, energy, 0.30) == pytest.approx(18.0)
         # the pack delivered 50 − 40 = 10 kWh at home (old: all 50)
         assert calc._estimate_month_cost(
-            "cost_batt_savings", 3, energy, 0.30, 0.08) == pytest.approx(3.0)
-        # the export itself earns as before
-        assert calc._estimate_month_cost(
-            "cost_export", 3, energy, 0.30, 0.08) == pytest.approx(4.8)
+            "cost_batt_savings", 3, energy, 0.30) == pytest.approx(3.0)
 
     def test_without_a_recorded_split_as_before(self, calc):
         assert calc._estimate_month_cost(
-            "cost_savings", 3, MARCH, 0.30, 0.08) == pytest.approx(6.0)
+            "cost_savings", 3, MARCH, 0.30) == pytest.approx(6.0)
         assert calc._estimate_month_cost(
-            "cost_batt_savings", 3, MARCH, 0.30, 0.08) == pytest.approx(15.0)
+            "cost_batt_savings", 3, MARCH, 0.30) == pytest.approx(15.0)
 
     def test_the_sale_is_never_more_than_the_export(self, calc):
         energy = {**MARCH, "battery_discharge": {3: 80.0},
                   GRID_EXPORT_BATTERY_CATEGORY: {3: 70.0}}
         # sold = 60 (the whole export): 100 − 0 − 20 = 80; 80 − 60 = 20
         assert calc._estimate_month_cost(
-            "cost_savings", 3, energy, 0.30, 0.08) == pytest.approx(24.0)
+            "cost_savings", 3, energy, 0.30) == pytest.approx(24.0)
         assert calc._estimate_month_cost(
-            "cost_batt_savings", 3, energy, 0.30, 0.08) == pytest.approx(6.0)
+            "cost_batt_savings", 3, energy, 0.30) == pytest.approx(6.0)
 
 
 class _Registry:
@@ -476,7 +473,6 @@ class TestTheYearlyFallback:
         # 1000 − (600 − 150) − 200 = 350 kWh; the pack 350 − 150 = 200 kWh
         assert ca[f"cost_savings_{YEAR}"] == pytest.approx(105.0)
         assert ca[f"cost_batt_savings_{YEAR}"] == pytest.approx(60.0)
-        assert ca[f"cost_export_{YEAR}"] == pytest.approx(48.0)
 
     def test_without_the_row_as_before(self, calc):
         _year(calc)

@@ -95,7 +95,16 @@ class TestTheStopNeverReadsTheSpeculativeEstimate:
                    if isinstance(n, ast.FunctionDef)
                    and n.name == "_calculate_remaining_need"), None)
         assert fn is not None, "premise: the need function exists"
-        calls = {getattr(c.func, "attr", None) for c in ast.walk(fn)
+        # (#1509) the % branch moved to ``_soc_need``, which the plan's ask
+        # signature reads too: walk both, so the wall follows the code
+        branch = next((n for n in ast.walk(tree)
+                       if isinstance(n, ast.FunctionDef)
+                       and n.name == "_soc_need"), None)
+        assert branch is not None, "premise: the % branch helper exists"
+        assert "_soc_need" in {getattr(c.func, "attr", None)
+                               for c in ast.walk(fn) if isinstance(c, ast.Call)}
+        calls = {getattr(c.func, "attr", None) or getattr(c.func, "id", None)
+                 for f in (fn, branch) for c in ast.walk(f)
                  if isinstance(c, ast.Call)}
         assert "get_virtual_soc" not in calls, (
             "the stop path reads the speculative estimate — #446 wall breached"

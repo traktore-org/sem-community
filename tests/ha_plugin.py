@@ -1,17 +1,15 @@
 """One door to Home Assistant's test helpers (#1313).
 
-Home Assistant ships its own test plugin, ``pytest-homeassistant``, from
-2026.12 on, one release per HA version. The older HA versions SEM still
-supports are reached through ``pytest-homeassistant-custom-component``,
-which is retired (last release: HA 2026.10.4). A venv holds exactly one
-of the two. Tests import helpers from here, never from a plugin by name:
+Home Assistant ships its own test plugin, ``pytest-homeassistant``, one
+release per HA version. Tests import helpers from here, never from the
+plugin by name:
 
     from custom_components.solar_energy_management.tests.ha_plugin import (
         MockConfigEntry,
     )
 
-When the last rung on the retired plugin goes, delete ``_OLD`` here; no
-test changes.
+(#1531) The retired ``pytest-homeassistant-custom-component`` went when the
+floor rose to 2026.12.
 """
 from __future__ import annotations
 
@@ -20,9 +18,8 @@ import importlib.util
 from typing import Any
 
 _NEW = "pytest_homeassistant"
-_OLD = "pytest_homeassistant_custom_component"
 
-#: Where helpers live inside either plugin, in lookup order.
+#: Where helpers live inside the plugin, in lookup order.
 _HELPER_MODULES = ("common", "components.recorder.common")
 
 
@@ -33,8 +30,8 @@ def _installed(name: str):
         return None
 
 
-#: The installed plugin's spec, or None when the venv has neither.
-SPEC = _installed(_NEW) or _installed(_OLD)
+#: The installed plugin's spec, or None when the venv has none.
+SPEC = _installed(_NEW)
 #: Its import name ("pytest_homeassistant" on HA 2026.12 and newer).
 NAME = SPEC.name if SPEC is not None else None
 HAS_PLUGIN = SPEC is not None

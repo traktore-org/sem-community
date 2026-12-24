@@ -206,7 +206,6 @@
         "data": {
           "update_interval": "更新间隔 (秒)",
           "battery_priority_soc": "蓄电池优先电量 (SOC %)",
-          "min_solar_power": "最低太阳能功率 — 原始光伏发电量 (W)",
           "daily_ev_target": "至少保证 (kWh)",
           "battery_assist_max_power": "蓄电池辅助最大功率 (W)",
           "battery_assist_min_surplus": "蓄电池辅助最低太阳能富余量 (W)",
@@ -237,7 +236,6 @@
           "battery_priority_soc": "区域 1 → 区域 2 的边界。低于此电量 (SOC) 时，所有太阳能都将优先供给蓄电池，且电动汽车充电将被锁定。默认值为 30%。四区域策略（见架构文档）需要将此值设为低位 (5–60%) —— 请勿与旧版 3 区域含义混淆（旧版中此值是一个高目标值）。",
           "battery_buffer_soc": "区域 2 → 区域 3 的边界。高于此电量 (SOC) 时，蓄电池可以放电以弥补太阳能不足，从而为电动汽车充电。默认值为 70%。",
           "battery_auto_start_soc": "区域 3 → 区域 4 的边界。从此电量 (SOC) 起，电池可全力协助汽车，但仍需有足够的富余光伏。默认值为 90%。",
-          "min_solar_power": "原始光伏发电底线 —— 低于该面板输出功率时，“太阳能可用”状态将转为 false：仅太阳能充电模式不会启动，且深度亏电保护会将其视作黑夜（因此充电会迅速停止，而不会转由电网支撑）。注意这是原始发电量，而不是富余量 —— 区别于“蓄电池辅助最低太阳能富余量”（光伏减去家庭用电），后者决定了家用蓄电池何时可以介入协助。默认值为 1000 W；请保持在电动汽车充电桩的硬件最低功率以下（三相约为 4140 W，单相约为 1380 W）。",
           "daily_ev_target": "SEM 会在夜间从电网补充，使车辆在早晨至少有这么多电量。这是下限而非上限——阳光可以充得更多。0 = 从不使用电网。",
           "battery_assist_max_power": "在区域 3/4 中，家用蓄电池可以放电协助电动汽车充电的最大功率。默认值为 4500 W。",
           "battery_assist_min_surplus": "在任何充电模式下，家用蓄电池获准协助电动汽车充电前的最低实际太阳能富余量。低于此值时，蓄电池的电量将保留供家庭使用（汽车从电网 + 太阳能抽电）。默认值为 1200 W。设置为 0 可让蓄电池在任何情况下（包括通宵）都支持电动汽车。",
@@ -277,15 +275,13 @@
           "daily_ev_target": "至少保证 (kWh)",
           "observer_mode": "观察者模式（只读，无硬件控制）",
           "minimum_solar_power": "启动电动汽车充电的最低太阳能功率 (W)",
-          "curtailment_probe_enabled": "限发探测(利用被限制的光伏)",
           "export_limit_entity": "输出限制实体(可选)"
         },
         "data_description": {
           "daily_ev_target": "SEM 会在夜间从电网补充，使车辆在早晨至少有这么多电量。这是下限而非上限——阳光可以充得更多。0 = 从不使用电网。",
           "observer_mode": "启用时，SEM 将监控所有数据，但绝不向硬件发送指令。",
           "minimum_solar_power": "SEM 启动太阳能电动汽车充电所需的最低富余太阳能功率 (W)。",
-          "curtailment_probe_enabled": "当逆变器限制并网输出(如负电价时),发电量被钳制在消耗水平,真实的光伏潜力不可见。选择启用后:SEM 以最小电流短暂启动电动车充电,仅当发电量随之上升时才继续。",
-          "export_limit_entity": "逆变器的输出限制实体(留空时对华为、GoodWe、SolaX、Victron 等自动检测)。可提高检测精度并避免不必要的探测。"
+          "export_limit_entity": "逆变器的输出限制实体。出口守护会写入它，因此请选择 number 实体。SEM 不会替您选择。"
         }
       },
       "settings_tariff": {
@@ -342,8 +338,8 @@
           "import_markup": "供应商对每度购电的加价，不含增值税。",
           "import_energy_tax": "每度购电的能源税，不含增值税。",
           "import_vat_percent": "购电的增值税，百分比。",
-          "feed_in_fee_model": "供应商对送入电网的电收取的费用：按度、按今年送出度数分阶梯，或每月固定金额。",
-          "feed_in_fee": "按度：每度费用。每月固定：每月金额。",
+          "feed_in_fee_model": "供应商对送入电网的电收取的费用：按度，或按今年送出度数分阶梯。",
+          "feed_in_fee": "按度：每度费用。",
           "feed_in_fee_tiers": "仅用于阶梯。今年送出度数 : 每度费用，例如 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "售出每 kWh 的价值低于此值时，SEM 停止出口：电池和负载优先使用太阳能。0 = 仅低于零时。需要开启“出口守护”开关。"
         }
@@ -393,15 +389,13 @@
           "battery_charge_platform": "电池充电平台",
           "battery_replan_interval_min": "重新规划间隔 (min)",
           "battery_prefer_consecutive_window": "优先选择连续的充电时段",
-          "battery_charge_power_limit_entity": "蓄电池充电功率限制实体（用于配速）",
           "inverter_ac_limit_w": "逆变器 AC 输出限制"
         },
         "data_description": {
           "battery_charge_platform": "SEM 用于计划电网充电的逆变器。选择 Deye 可显示 Deye 接线步骤。",
           "battery_replan_interval_min": "根据最新预测和电价重新计算充电计划的频率。",
           "battery_prefer_consecutive_window": "开启：将便宜时段集中为一整块（减少启停次数）；关闭：即使分散也选择单独最便宜的小时。",
-          "battery_charge_power_limit_entity": "逆变器的最大充电功率数值实体，充电配速会写入该实体（例如华为的 'Maximum charging power'）。留空则配速仅作为参考、不实际写入。",
-          "inverter_ac_limit_w": "您逆变器的最大 AC 输出功率（瓦）。当太阳能发电会超过此值时，充电配速会打开上限，从而捕获被削波的太阳能。0 = 未设置。"
+          "inverter_ac_limit_w": "您逆变器的最大 AC 输出功率（瓦）。0 = 未设置。"
         }
       },
       "notifications": {
@@ -451,7 +445,6 @@
           "departure_calendar_entity": "出发日历",
           "ev_target_soc": "达到此值视为充满 (%)",
           "ev_battery_capacity_kwh": "电动汽车电池容量 (kWh)",
-          "initial_current": "起始电流 (A)",
           "ev_min_current": "最小充电电流 (A)",
           "vehicle_min_current": "车辆最小电流 (A)",
           "ev_phase_switch_entity": "相位切换实体（可选）",
@@ -483,7 +476,6 @@
           "ev_kwh_per_100km": "在未配置续航里程传感器时，用于估算行驶续航里程。",
           "ev_target_soc": "达到此值后 SEM 视车辆为已充满。这是对\"充满\"的定义，不是充电上限。",
           "ev_battery_capacity_kwh": "电动汽车电池的总可用容量 (kWh)。用于估算剩余电量 (SOC) 和充电时间。",
-          "initial_current": "SEM 开始充电时使用的电流，之后再按可用余量调整。",
           "ev_min_current": "低于此值时，SEM 会暂停充电，而不是继续降低电流。",
           "vehicle_min_current": "每辆车的电流下限。实际最小值取此值与充电器最小电流中的较大者。",
           "ev_phase_switch_entity": "在单相与三相充电之间切换充电桩的 select/number/switch 实体（go-e 'psm'、KEBA X 系列、openWB）。目前 SEM 仅观察和验证该实体——自动切换将在后续版本中提供。",
@@ -520,7 +512,6 @@
           "departure_calendar_entity": "出发日历",
           "ev_target_soc": "达到此值视为充满 (%)",
           "ev_battery_capacity_kwh": "电动汽车电池容量 (kWh)",
-          "initial_current": "起始电流 (A)",
           "ev_min_current": "最小充电电流 (A)",
           "ev_phase_switch_entity": "相位切换实体（可选）",
           "ev_phase_switch_value_1p": "相位切换：单相值（可选）",
@@ -551,7 +542,6 @@
           "ev_kwh_per_100km": "在未配置续航里程传感器时，用于估算行驶续航里程。",
           "ev_target_soc": "达到此值后 SEM 视车辆为已充满。这是对\"充满\"的定义，不是充电上限。",
           "ev_battery_capacity_kwh": "电动汽车电池的总可用容量 (kWh)。用于估算剩余电量 (SOC) 和充电时间。",
-          "initial_current": "SEM 开始充电时使用的电流，之后再按可用余量调整。",
           "ev_min_current": "低于此值时，SEM 会暂停充电，而不是继续降低电流。",
           "ev_phase_switch_entity": "在单相与三相充电之间切换充电桩的 select/number/switch 实体（go-e 'psm'、KEBA X 系列、openWB）。目前 SEM 仅观察和验证该实体——自动切换将在后续版本中提供。",
           "ev_phase_switch_value_1p": "单相充电时写入相位切换实体的值——select 的选项名、number 的数值或 on/off。select 实体必填；number 默认 1，switch 默认 off。",
@@ -816,9 +806,6 @@
       "battery_capacity_drift_pct": {
         "name": "容量偏差"
       },
-      "battery_charge_pacing": {
-        "name": "蓄电池充电配速"
-      },
       "battery_charge_power": {
         "name": "蓄电池充电功率"
       },
@@ -858,24 +845,6 @@
       "battery_session_avg_power": {
         "name": "蓄电池单次循环平均功率"
       },
-      "battery_session_cost": {
-        "name": "蓄电池单次循环成本"
-      },
-      "battery_session_duration": {
-        "name": "蓄电池单次循环时长"
-      },
-      "battery_session_energy": {
-        "name": "蓄电池循环能量"
-      },
-      "battery_session_savings": {
-        "name": "蓄电池单次循环收益"
-      },
-      "battery_session_solar_share": {
-        "name": "蓄电池单次充电太阳能占比"
-      },
-      "battery_session_type": {
-        "name": "蓄电池循环类型"
-      },
       "battery_soc": {
         "name": "蓄电池电量 (SOC)"
       },
@@ -884,9 +853,6 @@
       },
       "battery_status": {
         "name": "蓄电池状态"
-      },
-      "battery_stored_grid_share": {
-        "name": "来自电网的储存电量"
       },
       "battery_temperature": {
         "name": "蓄电池温度"
@@ -927,32 +893,17 @@
       "daily_battery_discharge_energy": {
         "name": "今日蓄电池放电量"
       },
-      "daily_battery_grid_cost": {
-        "name": "今日电网充电成本"
-      },
       "daily_battery_savings": {
         "name": "今日蓄电池节省电费"
       },
       "daily_co2_avoided": {
         "name": "今日减排 CO2"
       },
-      "daily_costs": {
-        "name": "今日电费支出"
-      },
       "daily_ev_energy": {
         "name": "今日电动汽车充电量"
       },
-      "daily_export_revenue": {
-        "name": "今日上网收益"
-      },
       "daily_grid_export_energy": {
         "name": "今日电网供电/上网量"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "负电价期间的出口电量"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "负电价出口成本"
       },
       "export_guard_state": {
         "name": "出口守护"
@@ -962,9 +913,6 @@
       },
       "daily_home_energy": {
         "name": "今日家庭用电量"
-      },
-      "daily_net_cost": {
-        "name": "今日净电费电开支"
       },
       "daily_savings": {
         "name": "今日节省电费"
@@ -1101,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "蓄电池至电网功率"
       },
-      "flow_battery_to_home_energy": {
-        "name": "蓄电池至家庭电量"
-      },
       "flow_battery_to_home_power": {
         "name": "蓄电池至家庭功率"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "电网至蓄电池电量"
       },
       "flow_grid_to_battery_power": {
         "name": "电网至蓄电池功率"
@@ -1119,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "电网至电动汽车功率"
       },
-      "flow_grid_to_home_energy": {
-        "name": "电网至家庭电量（购电）"
-      },
       "flow_grid_to_home_power": {
         "name": "电网至家庭功率"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "太阳能至蓄电池电量"
       },
       "flow_solar_to_battery_power": {
         "name": "太阳能至蓄电池功率"
@@ -1137,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "太阳能至电动汽车功率"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "太阳能至电网电量（上网）"
-      },
       "flow_solar_to_grid_power": {
         "name": "太阳能至电网功率"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "太阳能至家庭电量"
       },
       "flow_solar_to_home_power": {
         "name": "太阳能至家庭功率"
@@ -1239,9 +1169,6 @@
       "inverter_temperature": {
         "name": "逆变器温度"
       },
-      "lifetime_co2_avoided": {
-        "name": "累计减排 CO2"
-      },
       "lifetime_ev_battery_share": {
         "name": "累计车充电池占比"
       },
@@ -1263,17 +1190,11 @@
       "lifetime_ev_solar_share": {
         "name": "累计车充太阳能平均占比"
       },
-      "lifetime_grid_cost": {
-        "name": "累计电网电费支出"
-      },
       "lifetime_solar_yield_energy": {
         "name": "累计太阳能总发电量"
       },
       "lifetime_total_savings": {
         "name": "累计总节省电费"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "累计等效植树"
       },
       "load_management_recommendation": {
         "name": "负荷控制建议"
@@ -1284,44 +1205,17 @@
       "loads_currently_shed": {
         "name": "当前已减载负荷数"
       },
-      "monthly_battery_charge_energy": {
-        "name": "本月蓄电池充电量"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "本月蓄电池放电量"
-      },
       "monthly_battery_savings": {
         "name": "本月蓄电池节省电费"
       },
       "monthly_consecutive_peak": {
         "name": "本月峰值功率"
       },
-      "monthly_costs": {
-        "name": "本月电费支出"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "本月电动汽车充电量"
-      },
-      "monthly_export_revenue": {
-        "name": "本月上网收益"
-      },
       "monthly_grid_export_energy": {
         "name": "本月电网供电/上网量"
       },
-      "monthly_grid_import_energy": {
-        "name": "本月电网购电量"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "本月家庭用电量"
-      },
-      "monthly_net_cost": {
-        "name": "本月净电费开支"
-      },
       "monthly_savings": {
         "name": "本月节省电费"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "本月太阳能发电量"
       },
       "night_charging_status": {
         "name": "夜间谷电充电"
@@ -1361,9 +1255,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "实际发电对比预测偏差"
-      },
-      "roi_annual_savings": {
-        "name": "年均节省金额 (ROI)"
       },
       "roi_payback_years": {
         "name": "投资回收年限"
@@ -1434,50 +1325,14 @@
       "vehicle_soc": {
         "name": "车辆电量 (SOC)"
       },
-      "vpp_event": {
-        "name": "VPP 事件"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "今年蓄电池充电量"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "今年蓄电池放电量"
-      },
       "yearly_battery_savings": {
         "name": "今年蓄电池节省电费"
-      },
-      "yearly_co2_avoided": {
-        "name": "今年减排 CO2"
-      },
-      "yearly_costs": {
-        "name": "今年电费支出"
-      },
-      "yearly_ev_energy": {
-        "name": "今年电动汽车充电量"
-      },
-      "yearly_export_revenue": {
-        "name": "今年上网收益"
       },
       "yearly_grid_export_energy": {
         "name": "今年电网供电/上网量"
       },
-      "yearly_grid_import_energy": {
-        "name": "今年电网购电量"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "今年家庭用电量"
-      },
-      "yearly_net_cost": {
-        "name": "今年净电费开支"
-      },
       "yearly_savings": {
         "name": "今年节省电费"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "今年太阳能发电量"
-      },
-      "yearly_trees_equivalent": {
-        "name": "今年等效植树"
       },
       "house_meter_power": {
         "name": "房屋电表"
@@ -1545,26 +1400,20 @@
       "per_charger_vehicle_soc": {
         "name": "{charger} 车辆电量"
       },
-      "daily_self_consumption_value": {
-        "name": "今日自用价值"
-      },
-      "yearly_self_consumption_value": {
-        "name": "今年自用价值"
-      },
-      "daily_export_value": {
-        "name": "今日上网价值"
-      },
-      "yearly_export_value": {
-        "name": "今年上网价值"
-      },
-      "daily_feed_in_fees": {
-        "name": "今日上网费用"
-      },
-      "yearly_feed_in_fees": {
-        "name": "今年上网费用"
-      },
       "per_device_tariff_cost": {
         "name": "{device} 今日电价费用"
+      },
+      "per_battery_power": {
+        "name": "蓄电池功率 {battery}"
+      },
+      "per_battery_soc": {
+        "name": "蓄电池电量 (SOC) {battery}"
+      },
+      "per_battery_status": {
+        "name": "蓄电池状态 {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "蓄电池容量 {battery}"
       }
     },
     "binary_sensor": {
@@ -1620,9 +1469,6 @@
       },
       "forecast_spending_enabled": {
         "name": "基于预报的支出"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "蓄电池充电配速"
       },
       "export_guard_enabled": {
         "name": "出口守护"
@@ -1783,7 +1629,10 @@
         "name": "{charger}相数"
       },
       "battery_unit_capacity": {
-        "name": "蓄电池容量"
+        "name": "容量"
+      },
+      "battery_reserve_soc": {
+        "name": "储备 SOC"
       }
     },
     "select": {
@@ -1827,13 +1676,8 @@
           "12_hours": "12 小时"
         }
       },
-      "hints": {
-        "name": "提示",
-        "state": {
-          "off": "关闭",
-          "weekly": "每周摘要",
-          "all": "全部提示"
-        }
+      "battery_mode": {
+        "name": "模式"
       }
     },
     "button": {
@@ -1872,9 +1716,6 @@
     "device_named_elsewhere": {
       "message": "无法在此为“{device_id}”命名。充电桩在其自身设置中命名；电池没有可设置的名称。"
     },
-    "invalid_deadline_format": {
-      "message": "无效的时间截止格式：“{deadline}”。请使用 ISO 8601 格式，例如 2026-05-27T07:00:00。"
-    },
     "set_option_invalid_payload": {
       "message": "set_option 需要一个 options 字典，用于将配置键映射到新的值。"
     },
@@ -1883,9 +1724,6 @@
     },
     "set_option_no_entry": {
       "message": "未找到 SEM ConfigEntry —— 请先通过 设置 → 设备与服务 安装 SEM。"
-    },
-    "unknown_appliance_schedule": {
-      "message": "未找到 {device_id} 的设备计划。请检查您在 schedule_appliance 服务中使用的设备 ID。"
     },
     "load_management_disabled": {
       "message": "负载管理已关闭，因此没有可更新的卸载设备列表。请在 SEM 仪表盘的 系统 → 负载管理 中开启后重试。"
@@ -1916,6 +1754,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} 属于安防设备（摄像头、警报、门锁或警笛）。SEM 从不控制安防设备。"
+    },
+    "energy_setup_nothing_named": {
+      "message": "请至少指定一个要添加的项目。运行检查可查看项目。"
+    },
+    "energy_setup_not_open": {
+      "message": "这些项目已不再待处理：{ids}。请重新运行检查。"
+    },
+    "energy_setup_not_possible": {
+      "message": "这些项目无法添加：{ids}。它们的传感器用一个数值测量两个方向。Home Assistant 需要每个方向各一个 kWh 计数器。"
+    },
+    "energy_setup_unknown_entry": {
+      "message": "没有 id 为 {entry_id} 的 SEM 条目。"
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistant 的能源设置未通过它自己的检查：{error}。未做任何更改。请打开能源设置，修正该条目并保存。"
+    },
+    "energy_setup_changed": {
+      "message": "能源设置在检查之后已更改。未写入任何内容。请重新运行检查。已创建的计数器：{helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "无法为 {sensor} 创建 kWh 计数器：{error}。未写入任何内容。已创建的计数器：{helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant 未接受新条目：{error}。未写入任何内容。已创建的计数器：{helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM 未在运行。请在 设置 → 设备与服务 中检查，然后重试。"
+    },
+    "backfill_no_battery": {
+      "message": "此住宅没有电池，因此没有可读取的电池夜间记录。"
+    },
+    "backfill_not_ready": {
+      "message": "SEM 尚未完成第一个周期。请一分钟后重试。"
+    },
+    "backfill_failed": {
+      "message": "无法从历史记录中读取电池夜间记录：{error}"
+    },
+    "backfill_blocked": {
+      "message": "无法读取电池夜间记录：缺少 {missing}。修复项会说明需要添加什么。"
+    },
+    "battery_flip_name_one": {
+      "message": "此住宅有多个电池。请在“battery”中指明要翻转的电池：{batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}”无法翻转。可以翻转的电池：{batteries}"
+    },
+    "plan_override_refused": {
+      "message": "此一次性操作未启动：{reason}"
+    },
+    "setup_failed": {
+      "message": "SEM 无法启动：{error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM 无法读取首批数据。请检查它读取的传感器是否存在：{error}"
+    },
+    "update_failed": {
+      "message": "SEM 无法更新：{error}"
     }
   },
   "issues": {
@@ -1947,7 +1842,7 @@
     },
     "no_forecast_integration": {
       "title": "未检测到太阳能发电预测集成",
-      "description": "SEM 在启动后的一小时内尝试寻找太阳能预测集成（如 Forecast.Solar、Solcast PV Solar 或自定义预测传感器）但未找到。在安装相应集成之前，结合预测的高级智能功能（如最佳富余时段建议、智能夜间谷电充电、预测阻尼系数调整）将保持非激活状态。当 SEM 检测到预测集成后，此问题将自动清除。"
+      "description": "SEM 在启动后的一小时内尝试寻找太阳能预测集成（如 Forecast.Solar、Solcast PV Solar 或自定义预测传感器）但未找到。在安装相应集成之前，结合预测的高级智能功能（如最佳富余时段建议、车辆与电池的计划、预测阻尼系数调整）将保持非激活状态。当 SEM 检测到预测集成后，此问题将自动清除。"
     },
     "no_recorder": {
       "title": "Recorder 历史记录集成不可用",
@@ -2105,6 +2000,26 @@
       "title": "SEM 没有读到你的全部光伏或电池功率",
       "description": "能源看板以 kWh 统计 **{energy_entity}**，它的计数器仍在增长。但 SEM 读取的功率 (**{power_entity}**) 不包含它，所以 SEM 显示的光伏或电池功率偏低。SEM 不会从已读取的设备再取第二个功率传感器，因为可能把同一功率算两次。修复方法：在能源看板中为这一项添加功率传感器。"
     },
+    "sign_declared_disagrees": {
+      "title": "{sensor} 的方向与其 kWh 计数器不符",
+      "description": "Home Assistant 的能源设置规定了 **{sensor}** 的计数方向，SEM 按它读取。但它的 kWh 计数器几个小时以来显示的正好相反。\n\nSEM 不会自行更改。如果 SEM 把这个功率显示反了，请在 **Home Assistant 的能源设置** 中更改方向（编辑该条目，选择标准或反向）。如果 SEM 显示正确，那么那里的两个 kWh 计数器填反了。\n\n传感器与计数器一致后，此消息会消失。"
+    },
+    "sign_counters_win": {
+      "title": "能源设置中 {sensor} 的方向不对",
+      "description": "Home Assistant 能源设置中 **{sensor}** 的方向与其 kWh 计数器不符。SEM 仍像以前一样按计数器读取，因此 SEM 的数值是正确的。\n\n要修正，请在 **Home Assistant 的能源设置** 中编辑该条目：选择标准而不是反向。\n\n方向改正后，此消息会消失。"
+    },
+    "sign_sensors_swapped": {
+      "title": "电池的两个功率传感器填反了",
+      "description": "这块电池在 Home Assistant 的能源设置中是按方向设置的。Home Assistant 用这些传感器生成 **{sensor}**，几个小时以来它与电池的 kWh 计数器相反。\n\n两个传感器填反了：在 **Home Assistant 的能源设置** 中，把充电传感器放到放电传感器的位置，反之亦然。SEM 不会自行更改。\n\n传感器与计数器一致后，此消息会消失。"
+    },
+    "sign_declared_turned": {
+      "title": "{sensor} 的方向在两处设置",
+      "description": "Home Assistant 的能源设置规定了 **{sensor}** 的计数方向。你还在 SEM 中用 **翻转符号** 把它反了过来。SEM 按你的操作读取，因此与能源设置相反。\n\n只保留一处设置：在 **Home Assistant 的能源设置** 中改正该条目，然后在 系统 › SEM 读取的内容 下再点一次 **翻转符号** 将其关闭。"
+    },
+    "sign_learned_unsure": {
+      "title": "kWh 计数器与 {sensor} 不一致",
+      "description": "几个小时以来，kWh 计数器显示的与 **{sensor}** 说的相反。SEM 不会自行更改。\n\n请在 **Home Assistant 的能源设置** 中检查两个 kWh 计数器是否填反。如果 SEM 把这个功率显示反了，请在 系统 › SEM 读取的内容 下点 **翻转符号**。\n\n传感器与计数器一致后，此消息会消失。"
+    },
     "charger_device_gone": {
       "title": "充电桩 {name}：设备已不存在",
       "description": "Home Assistant 中已找不到充电桩 {name} 的设备。SEM 无法控制它。请在 SEM 中移除该充电桩，或重新添加设备。"
@@ -2195,6 +2110,30 @@
     "battery_hold_would_charge": {
       "title": "SEM 未保持电池：它会从电网充电",
       "description": "SEM 通过 {hold_entity} 保持电池。在该模式下，如果充电来源 {entity_id} 允许，逆变器也会从电网给电池充电；它当前显示“{state}”。SEM 在其中找不到确定不使用电网的选项，因此不保持电池。请将 {entity_id} 设为从不从电网充电的选项，或关闭“住宅作为电池去向”。"
+    },
+    "sensors_going_away": {
+      "title": "您使用的传感器将被移除",
+      "description": "这些传感器将在 SEM {version} 中移除。您仍在自动化、脚本、仪表板、辅助元素或能源面板中使用它们：\n\n{uses}\n\n请在这些位置改用其他传感器。如果您仍需要此传感器，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "sensors_going_away_more": {
+      "title": "您使用的传感器将被移除",
+      "description": "这些传感器将在 SEM {version} 中移除。您仍在自动化、脚本、仪表板、辅助元素或能源面板中使用它们：\n\n{uses}\n\n另有 {more} 个。请在这些位置改用其他传感器。如果您仍需要此传感器，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "features_going_away": {
+      "title": "您使用的功能将被移除",
+      "description": "这些 SEM 功能在此处已开启，并将在 SEM {version} 中移除：\n\n{uses}\n\n它们默认关闭。如果您仍需要其中某项，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "actions_going_away": {
+      "title": "您使用的动作将被移除",
+      "description": "这些 SEM 动作将在 SEM {version} 中移除。您仍在自动化、脚本或仪表板中调用它们：\n\n{uses}\n\n如果您仍需要其中某项，请在此之前到 GitHub 提交 issue 告诉我们。"
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "电池充电限值未能恢复",
+      "description": "SEM 不再放慢电池充电。该功能曾调低充电限值 **{entity}**，而 SEM 无法将其恢复：该实体无法读取，或未接受该值。其最后已知值为 {current} W。请手动将其设为 {target} W，或设为您想要的值。SEM 会继续尝试。限值恢复后此提示消失。"
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "电池充电限值未能恢复",
+      "description": "SEM 不再放慢电池充电。该功能曾调低充电限值 **{entity}**，而 SEM 无法将其恢复：该实体无法读取，或未接受该值。请手动将其设为 {target} W，或设为您想要的值。SEM 会继续尝试。限值恢复后此提示消失。"
     }
   },
   "selector": {
@@ -2260,8 +2199,7 @@
       "options": {
         "none": "无",
         "per_kwh": "按度",
-        "tiered": "按年度度数分阶梯",
-        "fixed_monthly": "每月固定"
+        "tiered": "按年度度数分阶梯"
       }
     },
     "setup_grid_answer": {

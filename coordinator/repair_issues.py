@@ -35,6 +35,18 @@ Issues filed today:
   * ``unseen_power_row_<kind>`` — a second inverter or battery whose counter
     SEM set aside gained kWh that the power SEM reads does not explain
     (#1236). Cleared when no counter is set aside any more.
+  * ``sensors_going_away`` — an automation, script, dashboard or helper of
+    this home, or its Energy dashboard, uses a sensor the next release
+    removes (#1522). Cleared when none does, and when SEM is unloaded.
+  * ``features_going_away`` — a feature the next release removes is
+    switched on here (#1529). Cleared when none is, and at unload.
+  * ``actions_going_away`` — an automation, script or dashboard of this
+    home calls an action the next release removes (#1529). Cleared when
+    none does, and at unload.
+  * ``battery_charge_limit_not_put_back`` — the removed charge pacing left
+    its cap on the battery's charge limit and SEM could not put the limit
+    back within an hour (#1529). Cleared when the put-back is taken or the
+    value is seen back.
 
 The legacy log-channel feedback ("the solar_energy_management
 component should handle unavailability gracefully instead of
@@ -45,7 +57,7 @@ from __future__ import annotations
 import logging
 import re
 import urllib.parse
-from typing import Optional
+from typing import Optional, Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -205,7 +217,7 @@ def raise_charger_actuation_failed(
                     brand=str(name or ""), **_versions(hass)),
                 # The flow step renders the diagnosis now, so it needs the
                 # same placeholders the issue carries (#831 follow-up).
-                "placeholders": {"name": name, "error": error},
+                "placeholders": {"name": name, "error": error},  # type: ignore[dict-item]  # Home Assistant keeps it as JSON
             },
             learn_more_url=next_step_url(
                 "report", "charger_actuation_failed",
@@ -243,6 +255,9 @@ _REPO_URL = "https://github.com/traktore-org/sem-community"
 _ENTITY_ID_RE = re.compile(
     r"\b(?:sensor|binary_sensor|number|switch|select|button|input_\w+|climate|"
     r"water_heater|light|cover)\.[a-z0-9_]+")
+
+_GOING_AWAY_ANCHOR = "sem-tells-you-before-it-removes-something-you-use"
+_SIGN_DIRECTION_ANCHOR = "the-direction-of-a-power-sensor-is-in-doubt"
 
 #: docs-side repair key → TROUBLESHOOTING.md anchor. Pinned by
 #: tests/test_831_repair_next_step.py — every anchor must resolve to a real
@@ -336,6 +351,24 @@ _DOCS_ANCHORS = {
     "old_found_loads_removed": "sem-no-longer-uses-old-automatically-found-devices",
     # (#1419) A device SEM knew is a security device and left alone now.
     "security_devices_not_used": "sem-leaves-security-devices-alone",
+    # (#1522, #1529) a sensor, a feature or an action the home uses goes in
+    # the next release: one section for the three. The page keeps the three
+    # older anchors, which a Repair raised by an older version links to.
+    "sensors_going_away": _GOING_AWAY_ANCHOR,
+    "sensors_going_away_more": _GOING_AWAY_ANCHOR,
+    "features_going_away": _GOING_AWAY_ANCHOR,
+    "actions_going_away": _GOING_AWAY_ANCHOR,
+    # (#1529) the removed charge pacing's cap could not be put back
+    "battery_charge_limit_not_put_back":
+        "the-batterys-charge-limit-was-not-put-back",
+    "battery_charge_limit_not_put_back_unread":
+        "the-batterys-charge-limit-was-not-put-back",
+    # (#1525) the direction of a grid or battery power sensor is in doubt
+    "sign_declared_disagrees": _SIGN_DIRECTION_ANCHOR,
+    "sign_counters_win": _SIGN_DIRECTION_ANCHOR,
+    "sign_sensors_swapped": _SIGN_DIRECTION_ANCHOR,
+    "sign_declared_turned": _SIGN_DIRECTION_ANCHOR,
+    "sign_learned_unsure": _SIGN_DIRECTION_ANCHOR,
 }
 
 
@@ -398,7 +431,7 @@ def next_step_url(kind: str, key: str, *, reason: str = "",
     return f"{_REPO_URL}/issues/new?{q}"
 
 
-def _versions(hass: HomeAssistant) -> dict:
+def _versions(hass: HomeAssistant) -> dict[str, Any]:
     """SEM + HA versions for the report prefill, resolved in one place."""
     sem = ""
     try:
@@ -416,11 +449,11 @@ def _versions(hass: HomeAssistant) -> dict:
     try:
         from homeassistant.const import __version__ as ha_ver
     except Exception:  # noqa: BLE001
-        ha_ver = ""
+        ha_ver = ""  # type: ignore[misc]  # only when Home Assistant has no version to import
     return {"sem_version": sem, "ha_version": ha_ver if isinstance(ha_ver, str) else ""}
 
 
-def raise_split_grid_guessed(hass: HomeAssistant, *, import_entity, export_entity) -> None:
+def raise_split_grid_guessed(hass: HomeAssistant, *, import_entity: Any, export_entity: Any) -> None:
     """(#911) The grid meters were adopted by entity-name pattern with no
     device evidence. One persistent Repair naming both picks; cleared by a
     same-device pair, an explicit pair, or a rediscovery.
@@ -451,7 +484,7 @@ def raise_split_grid_guessed(hass: HomeAssistant, *, import_entity, export_entit
         _LOGGER.debug("issue_registry.create (split_grid_guessed) failed: %s", e)
 
 
-def raise_split_grid_rejected(hass: HomeAssistant, *, import_entity, export_entity) -> None:
+def raise_split_grid_rejected(hass: HomeAssistant, *, import_entity: Any, export_entity: Any) -> None:
     """(#947) The counters have answered: these name-matched sensors do not
     track the grid energy counters, so they are not the meters and SEM is
     reporting NO grid power rather than a wrong one.
@@ -483,7 +516,7 @@ def raise_split_grid_rejected(hass: HomeAssistant, *, import_entity, export_enti
         _LOGGER.debug("issue_registry.create (split_grid_rejected) failed: %s", e)
 
 
-def raise_half_grid_pair(hass: HomeAssistant, *, import_entity, export_entity) -> None:
+def raise_half_grid_pair(hass: HomeAssistant, *, import_entity: str, export_entity: Any) -> None:
     """(#1238) Only the grid IMPORT power sensor is set, so export reads 0 W,
     and the export counter shows that power went to the grid. Non-persistent:
     the reader proves it again after every start."""
@@ -518,7 +551,7 @@ def _unseen_row_issue_id(kind: str) -> str:
 
 
 def raise_unseen_power_row(hass: HomeAssistant, kind: str, *,
-                           energy_entity, power_entity) -> None:
+                           energy_entity: str, power_entity: str) -> None:
     """(#1236) A counter SEM set aside (its device is read already, or a link
     SEM cannot place may hold it) gained kWh that the power SEM reads does
     not explain. Said, not fixed: a second power sensor could count the same
@@ -551,6 +584,87 @@ def clear_unseen_power_row(hass: HomeAssistant, kind: str) -> None:
                       kind, e)
 
 
+#: (#1525) The four stories one sign Repair can tell.
+SIGN_DECLARED_DISAGREES = "sign_declared_disagrees"
+SIGN_DECLARED_TURNED = "sign_declared_turned"
+SIGN_LEARNED_UNSURE = "sign_learned_unsure"
+SIGN_COUNTERS_WIN = "sign_counters_win"
+SIGN_SENSORS_SWAPPED = "sign_sensors_swapped"
+_SIGN_ISSUE_PREFIX = "sign_direction_"
+
+
+def _sign_issue_id(unit: str) -> str:
+    """``unit``: ``grid``, ``battery`` (the one battery) or ``battery_b<N>``."""
+    return f"{_SIGN_ISSUE_PREFIX}{unit}"
+
+
+def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
+                         sensor: Any) -> None:
+    """(#1525) The direction of a grid or battery power sensor is in doubt.
+    One Repair per unit; ``story`` picks its text. SEM turns nothing:
+
+    * ``SIGN_DECLARED_DISAGREES``: read as the Energy settings say, and the
+      kWh counters show the opposite;
+    * ``SIGN_COUNTERS_WIN``: read as the counters show, and the Energy
+      settings say the opposite;
+    * ``SIGN_SENSORS_SWAPPED``: either, for a battery set up per direction;
+    * ``SIGN_DECLARED_TURNED``: the user turned it in SEM, against them;
+    * ``SIGN_LEARNED_UNSURE``: nothing fixed is declared, and the counters
+      contradict the sign in use.
+
+    Not persistent: the reader saves the counters' answer and says it again
+    after a start."""
+    if story == SIGN_DECLARED_DISAGREES:
+        _key = "sign_declared_disagrees"
+    elif story == SIGN_SENSORS_SWAPPED:
+        _key = "sign_sensors_swapped"
+    elif story == SIGN_COUNTERS_WIN:
+        _key = "sign_counters_win"
+    elif story == SIGN_DECLARED_TURNED:
+        _key = "sign_declared_turned"
+    else:
+        _key = "sign_learned_unsure"
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id=_sign_issue_id(unit),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=_key,
+            learn_more_url=next_step_url("docs", _key, **_versions(hass)),
+            translation_placeholders={
+                "sensor": str(sensor or "—"),
+            },
+        )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("issue_registry.create (sign_direction_%s) failed: %s",
+                      unit, e)
+
+
+def clear_sign_direction(hass: HomeAssistant, unit: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _sign_issue_id(unit))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete (sign_direction_%s) failed: %s",
+                      unit, e)
+
+
+def clear_other_sign_directions(hass: HomeAssistant, keep: dict[str, tuple[Any, ...]]) -> None:
+    """(#1525, class 84) Clear every sign Repair but those of the units in
+    ``keep``: a reader's first look drops what the one before it left."""
+    keep_ids = {_sign_issue_id(u) for u in keep}
+    try:
+        gone = [issue_id for (domain, issue_id) in list(ir.async_get(hass).issues)
+                if domain == DOMAIN and issue_id.startswith(_SIGN_ISSUE_PREFIX)
+                and issue_id not in keep_ids]
+        for issue_id in gone:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("sign Repair sweep failed: %s", e)
+
+
 def clear_split_grid_guessed(hass: HomeAssistant) -> None:
     """Retire BOTH grid-guess notices — the question is settled."""
     for issue_id in ("split_grid_guessed", "split_grid_rejected"):
@@ -570,8 +684,8 @@ def _power_not_found_issue_id(source: str) -> str:
 
 
 def raise_power_sensor_not_found(hass: HomeAssistant, source: str, *,
-                                 energy_entity, beside: bool = False,
-                                 rows=None) -> bool:
+                                 energy_entity: str, beside: bool = False,
+                                 rows: Any = None) -> bool:
     """(#1188) The Energy Dashboard counts this source in kWh, and SEM found
     no power sensor for it, so the source reads 0 W. Until now one log line
     said so. Non-persistent: the reader asks again after every start.
@@ -591,6 +705,7 @@ def raise_power_sensor_not_found(hass: HomeAssistant, source: str, *,
         tr_key = "power_sensor_not_found_unit"
     fixable = bool(rows) and any(r.get("editable") for r in rows)
     placeholders = {"energy_entity": str(energy_entity or "—")}
+    data: Any
     data = None
     if fixable:
         tr_key = "power_sensor_not_found_fixable"
@@ -625,8 +740,8 @@ def clear_power_sensor_not_found(hass: HomeAssistant, source: str) -> None:
                       "failed: %s", source, e)
 
 
-def raise_soc_zones_out_of_order(hass: HomeAssistant, *, priority, buffer,
-                                  auto_start) -> None:
+def raise_soc_zones_out_of_order(hass: HomeAssistant, *, priority: float, buffer: float,
+                                  auto_start: float) -> None:
     """(#870) The three battery SOC zones are not in ascending order.
 
     Since #870 all three are settable anywhere in 5..100, because the old
@@ -1049,7 +1164,7 @@ def raise_charger_stop_unenforceable(
                     "charger_stop_unenforceable",
                     reason=f"stop unenforceable at {power_w:.0f} W",
                     brand=str(name or ""), **_versions(hass)),
-                "placeholders": {
+                "placeholders": {  # type: ignore[dict-item]  # Home Assistant keeps it as JSON
                     "name": name,
                     "power": f"{power_w:.0f}",
                     "entity": entity,
@@ -1231,7 +1346,7 @@ def raise_soc_cap_unenforceable(
                     "soc_cap_unenforceable",
                     reason=f"SOC cap {target_soc:.0f}% unenforceable",
                     brand=str(name or ""), **_versions(hass)),
-                "placeholders": {
+                "placeholders": {  # type: ignore[dict-item]  # Home Assistant keeps it as JSON
                     "name": name,
                     "target": f"{target_soc:.0f}",
                 },
@@ -1296,7 +1411,7 @@ def clear_load_shed_futile(hass: HomeAssistant) -> None:
         _LOGGER.debug("issue_registry.delete load_shed_futile failed: %s", e)
 
 
-def raise_old_found_loads_removed(hass: HomeAssistant, names: list) -> None:
+def raise_old_found_loads_removed(hass: HomeAssistant, names: list[Any]) -> None:
     """(#1419) Old builds found loads by name (any ``switch.*`` next to a
     power sensor) and stored them. Nobody could see or set them, and the peak
     shed switched them off — a camera's "enabled" switch among them. They
@@ -1318,7 +1433,7 @@ def raise_old_found_loads_removed(hass: HomeAssistant, names: list) -> None:
         _LOGGER.debug("issue_registry.create old_found_loads_removed failed: %s", e)
 
 
-def raise_security_devices_not_used(hass: HomeAssistant, names: list) -> None:
+def raise_security_devices_not_used(hass: HomeAssistant, names: list[Any]) -> None:
     """(#1419) Devices SEM listed or controlled before are security devices
     (a camera, alarm panel, siren or the device's own lock). SEM leaves them
     alone now; this names them so nothing disappears silently."""
@@ -1336,6 +1451,156 @@ def raise_security_devices_not_used(hass: HomeAssistant, names: list) -> None:
         )
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.create security_devices_not_used failed: %s", e)
+
+
+#: (#1522) the going-away notice lists this many sensors, then counts the rest
+GOING_AWAY_MAX_LINES: int = 10
+
+
+def raise_sensors_going_away(hass: HomeAssistant, *, version: str, uses: list[Any]) -> None:
+    """(#1522) Sensors this home uses will be removed in SEM ``version``.
+    ``uses``: ``(entity_id, places)`` rows, ``places`` naming where the
+    sensor is used ("automation", "script", "dashboard", "energy",
+    "helper: <name>"). One Repair for all of them; a long list is cut and
+    the rest counted. Non-persistent: the check runs again after every start
+    (``going_away.py``)."""
+    tr_key = "sensors_going_away"
+    rows = list(uses)
+    shown, more = rows[:GOING_AWAY_MAX_LINES], len(rows[GOING_AWAY_MAX_LINES:])
+    placeholders = {
+        "version": str(version),
+        "uses": "\n".join(f"- {entity_id} ({', '.join(places)})"
+                          for entity_id, places in shown),
+    }
+    if more:
+        tr_key = "sensors_going_away_more"
+        placeholders["more"] = str(more)
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="sensors_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=tr_key,
+            learn_more_url=next_step_url("docs", tr_key, **_versions(hass)),
+            translation_placeholders=placeholders,
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create sensors_going_away failed: %s", e)
+
+
+def clear_sensors_going_away(hass: HomeAssistant) -> None:
+    """(#1522) Nothing in this home uses a sensor that will go."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "sensors_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete sensors_going_away failed: %s", e)
+
+
+def raise_features_going_away(hass: HomeAssistant, *, version: str, names: list[Any]) -> None:
+    """(#1529) Features that are switched on in this home will be removed
+    in SEM ``version``. ``names``: each feature by the name SEM shows for
+    it. One Repair for all of them. Non-persistent, like the sensors' one."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="features_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="features_going_away",
+            learn_more_url=next_step_url("docs", "features_going_away", **_versions(hass)),
+            translation_placeholders={
+                "version": str(version),
+                "uses": "\n".join(f"- {name}" for name in names),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create features_going_away failed: %s", e)
+
+
+def clear_features_going_away(hass: HomeAssistant) -> None:
+    """(#1529) No feature that will go is switched on here."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "features_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete features_going_away failed: %s", e)
+
+
+def raise_actions_going_away(hass: HomeAssistant, *, version: str, uses: list[Any]) -> None:
+    """(#1529) Actions this home calls will be removed in SEM ``version``.
+    ``uses``: ``(action, places)`` rows, ``places`` naming where the action
+    is called ("automation", "script", "dashboard"). One Repair for all of
+    them. Non-persistent, like the sensors' one."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="actions_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="actions_going_away",
+            learn_more_url=next_step_url("docs", "actions_going_away", **_versions(hass)),
+            translation_placeholders={
+                "version": str(version),
+                "uses": "\n".join(f"- {action} ({', '.join(places)})"
+                                  for action, places in uses),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create actions_going_away failed: %s", e)
+
+
+def clear_actions_going_away(hass: HomeAssistant) -> None:
+    """(#1529) Nothing in this home calls an action that will go."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "actions_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete actions_going_away failed: %s", e)
+
+
+def raise_battery_charge_limit_not_put_back(
+        hass: HomeAssistant, *, entity_id: str, target_w: float,
+        current_w: Optional[float] = None) -> None:
+    """(#1529) Charge pacing is removed and its cap is still on the
+    battery's charge limit: SEM could not put the limit back within an hour
+    (``retired_charge_cap.py``). Names the entity to set by hand, the value
+    SEM tries to set, and the last known value when there is one.
+    Non-persistent: after a start the hour runs again."""
+    tr_key = "battery_charge_limit_not_put_back"
+    placeholders = {"entity": str(entity_id), "target": f"{float(target_w):.0f}"}
+    if current_w is None:
+        tr_key = "battery_charge_limit_not_put_back_unread"
+    else:
+        placeholders["current"] = f"{float(current_w):.0f}"
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="battery_charge_limit_not_put_back",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=tr_key,
+            learn_more_url=next_step_url("docs", tr_key, **_versions(hass)),
+            translation_placeholders=placeholders,
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug(
+            "issue_registry.create battery_charge_limit_not_put_back failed: %s", e)
+
+
+def clear_battery_charge_limit_not_put_back(hass: HomeAssistant) -> None:
+    """(#1529) The limit is back, or no cap was left."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "battery_charge_limit_not_put_back")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug(
+            "issue_registry.delete battery_charge_limit_not_put_back failed: %s", e)
 
 
 def raise_no_forecast_integration(hass: HomeAssistant) -> None:
@@ -1714,8 +1979,8 @@ def raise_heat_pump_partial_sg_ready(hass: HomeAssistant) -> None:
         )
 
 
-def raise_heat_pump_contact_values_missing(hass: HomeAssistant, *, contact,
-                                           entity_id, missing) -> None:
+def raise_heat_pump_contact_values_missing(hass: HomeAssistant, *, contact: str,
+                                           entity_id: Any, missing: str) -> None:
     """(#801) A SG-Ready contact points at a text/number/select entity but
     one of the two values SEM must write is not set.
 
@@ -1748,7 +2013,7 @@ def raise_heat_pump_contact_values_missing(hass: HomeAssistant, *, contact,
         )
 
 
-def clear_heat_pump_contact_values_missing(hass: HomeAssistant, *, contact) -> None:
+def clear_heat_pump_contact_values_missing(hass: HomeAssistant, *, contact: str) -> None:
     try:
         ir.async_delete_issue(
             hass, DOMAIN, f"heat_pump_contact_values_missing_{contact}")
@@ -1995,8 +2260,8 @@ _CHARGER_ONLY_ISSUE_IDS = (
 def clear_orphan_charger_repairs(
     hass: HomeAssistant,
     *,
-    charger_ids,
-    control_entities,
+    charger_ids: set[str],
+    control_entities: set[tuple[str, str]],
 ) -> int:
     """(#1139) Delete every per-charger Repair no configured charger owns.
 
@@ -2059,9 +2324,9 @@ _ORPHAN_SWEPT_ISSUE_IDS = {
 def clear_orphan_repairs(
     hass: HomeAssistant,
     *,
-    read_entities=None,
-    battery_entities=None,
-    device_ids=None,
+    read_entities: frozenset[str] | None = None,
+    battery_entities: set[str] | None = None,
+    device_ids: set[str] | None = None,
 ) -> int:
     """(#1140) Delete the Repairs of a sensor, battery entity or device SEM
     no longer uses.

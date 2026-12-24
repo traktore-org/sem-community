@@ -492,15 +492,15 @@ async def test_set_option_for_a_knob_this_house_lacks_is_stored_without_reload(
 
 
 @pytest.mark.asyncio
-async def test_diagnose_battery_carries_the_pacing_register(
+async def test_diagnose_battery_carries_a_refusal_from_another_log(
     sem_real_hass, sem_config_entry,
 ) -> None:
-    """(#820) The battery Diagnose button carries the charge-limit register
-    and another integration's refusal that names it — the user never has to
+    """(#820) The battery Diagnose button carries another integration's
+    refusal that names an entity SEM writes to — the user never has to
     find Home Assistant's own log."""
     import logging as _logging
 
-    limit = "number.test_battery_max_charge_power"
+    limit = "number.test_battery_charge_target"
     sem_real_hass.states.async_set(
         limit, "1560", {"min": 10, "max": 9720, "step": 100,
                         "unit_of_measurement": "W"})
@@ -508,7 +508,7 @@ async def test_diagnose_battery_carries_the_pacing_register(
     sem_config_entry.add_to_hass(sem_real_hass)
     sem_real_hass.config_entries.async_update_entry(
         sem_config_entry, options={**sem_config_entry.options,
-                                   "battery_charge_power_limit_entity": limit})
+                                   "battery_target_soc_entity": limit})
     assert await sem_real_hass.config_entries.async_setup(
         sem_config_entry.entry_id)
     await sem_real_hass.async_block_till_done()
@@ -522,12 +522,9 @@ async def test_diagnose_battery_carries_the_pacing_register(
         blocking=True,
         return_response=True,
     )
-    pacing = response["payload"]["pacing_actuation"]
-    assert pacing["register"]["entity"] == limit
-    assert pacing["register"]["state"] == "1560"
-    assert pacing["register"]["step"] == 100
+    assert "pacing_actuation" not in response["payload"]     # (#1529)
     assert any(limit in line and "FOREIGN" in line
-               for line in pacing["foreign_log"])
+               for line in response["payload"]["foreign_log"])
 
 
 # ---------------------------------------------------------------------------

@@ -81,7 +81,7 @@ class TestTheStartFollowsTheSun:
         assert tm.get_diagnostics()["sunset_source"] == "fallback_default"
 
     def test_sunset_plus_10_is_still_the_sun_frame(self):
-        """The day ledger, pacing and daylight code read sunset + 10; the
+        """The day ledger and daylight code read sunset + 10; the
         offset must not move that frame."""
         tm = _tm(_local(17, 0), night_start_offset_min=120)
         assert tm.get_sunset_plus_10_time() == "17:10"

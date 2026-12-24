@@ -62,7 +62,7 @@ def hold_published_flows(flows: EnergyFlows, published: Optional[Dict[str, Any]]
     """
     day = None if day is None else str(day)
     same_day = isinstance(published, dict) and published.get("day") == day
-    held = dict(published.get("cells") or {}) if same_day else {}
+    held = dict(published.get("cells") or {}) if same_day else {}  # type: ignore[union-attr]  # same_day says published is a record
     cells: Dict[str, float] = {}
     lifted: Dict[str, float] = {}
     for attr in _FLOW_CELLS.values():
@@ -268,7 +268,7 @@ class EVBudget:
     net_w: float
     current_a: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         # Defensive: protect downstream from negative leaks.
         if self.net_w < 0:
             self.net_w = 0.0
@@ -339,7 +339,7 @@ def battery_redirect_w(
         return 0
 
 
-def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc) -> float:
+def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc: float | None) -> float:
     """(#878) The deeper of the two floors, fail-closed.
 
     ``dynamic_floor_soc`` is the level tonight's own measured need says the
@@ -369,7 +369,7 @@ def battery_assist_potential_w(
     battery_buffer_soc: float,
     battery_auto_start_soc: float,
     battery_assist_max_power_w: float,
-    dynamic_floor_soc=None,
+    dynamic_floor_soc: float | None = None,
 ) -> float:
     """SOC-based POTENTIAL battery-assist power for the EV (#501).
 
@@ -427,7 +427,7 @@ def battery_assist_potential_w(
 class FlowCalculator:
     """Calculates power and energy flows using proportional allocation."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize flow calculator."""
         # Accumulators for energy flows (reset daily)
         self._flow_accumulators: Dict[str, float] = {}
@@ -791,7 +791,7 @@ class FlowCalculator:
 
         return flows
 
-    def get_flow_accumulator_state(self) -> dict:
+    def get_flow_accumulator_state(self) -> dict[str, Any]:
         """Snapshot for persistence (#282). Keys + date so restore can
         detect a stale snapshot from a previous day.
 
@@ -815,7 +815,7 @@ class FlowCalculator:
             }
         return snap
 
-    def restore_flow_accumulator_state(self, state: dict) -> None:
+    def restore_flow_accumulator_state(self, state: Any) -> None:
         """Restore on coordinator startup so an HA restart mid-day doesn't
         reset the daily flow counters back to 0 (#282)."""
         if not isinstance(state, dict):
@@ -918,7 +918,7 @@ class FlowCalculator:
         battery_auto_start_soc: float = 90.0,
         battery_buffer_soc: float = 70.0,
         #: (#878) None = no budget computed -> buffer alone. Never 0.0.
-        dynamic_floor_pct=None,
+        dynamic_floor_pct: float | None = None,
         battery_assist_max_power_w: float = 4500.0,
         battery_assist_min_surplus_w: float = 1200.0,
         min_power_floor_w: float = 0.0,
@@ -1144,7 +1144,7 @@ class FlowCalculator:
         battery_auto_start_soc: float,
         battery_buffer_soc: float,
         battery_assist_max_power_w: float,
-        dynamic_floor_pct=None,
+        dynamic_floor_pct: float | None = None,
     ) -> float:
         """How much battery power to attribute to EV in battery_assist mode.
 

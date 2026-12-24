@@ -206,7 +206,6 @@
         "data": {
           "update_interval": "Uppdateringsintervall (sekunder)",
           "battery_priority_soc": "Batteriprioritets-SOC (%)",
-          "min_solar_power": "Minsta soleffekt — rå PV-produktion (W)",
           "daily_ev_target": "Garantera minst (kWh)",
           "battery_assist_max_power": "Batteristöd max effekt (W)",
           "battery_capacity_kwh": "Batterikapacitet (kWh)",
@@ -237,7 +236,6 @@
           "battery_priority_soc": "Gräns mellan zon 1 → zon 2. Under denna SOC går all sol till batteriet och elbilen blockeras. Standard 30 %. Fyrzonsstrategin (arkitekturdokumentationen) kräver att detta är LÅGT (5–60 %) — förväxla INTE med den äldre 3-zonsbetydelsen där detta var ett högt mål.",
           "battery_buffer_soc": "Gräns mellan zon 2 → zon 3. Över denna SOC får batteriet laddas ur för att överbrygga solunderskott medan elbilen laddas. Standard 70 %.",
           "battery_auto_start_soc": "Gräns mellan zon 3 → zon 4. Från denna SOC får batteriet hjälpa bilen fullt ut, fortfarande bara med tillräckligt solöverskott. Standard 90 %.",
-          "min_solar_power": "Golv för rå PV-produktion — paneleffekten under vilken ”solen är aktiv” är falskt: solar_only startar inte och skyddet mot djupt underskott behandlar det som mörker (laddningen stoppas alltså snabbt i stället för att överbrygga via elnätet). Detta är RÅ produktion, INTE överskott — till skillnad från ”Batteristöd – min. solöverskott” (sol − hem), som avgör när hembatteriet får hjälpa till. Standard 1000 W; håll det under laddarens hårdvaruminimum (~4140 W vid 3-fas, ~1380 W vid 1-fas).",
           "daily_ev_target": "SEM fyller på från nätet över natten så att bilen har minst så här mycket på morgonen. Detta är ett golv, inte en gräns — solen kan lägga till mer. 0 = använd aldrig nätet.",
           "battery_assist_max_power": "Maximal effekt som husbatteriet får ladda ur för att hjälpa elbilen i zon 3/4. Standard 4500 W.",
           "battery_capacity_kwh": "Total användbar kapacitet i husbatteriet (INTE elbilens batteri — det är ett separat fält i EV-steget). Används av den prognosstyrda laddningsstrategin.",
@@ -277,15 +275,13 @@
           "daily_ev_target": "Garantera minst (kWh)",
           "observer_mode": "Observatörsläge (skrivskyddat, ingen hårdvarustyrning)",
           "minimum_solar_power": "Minsta soleffekt för att starta EV-laddning (W)",
-          "curtailment_probe_enabled": "Begränsningssond (skörda begränsad solel)",
           "export_limit_entity": "Exportgräns-entitet (valfritt)"
         },
         "data_description": {
           "daily_ev_target": "SEM fyller på från nätet över natten så att bilen har minst så här mycket på morgonen. Detta är ett golv, inte en gräns — solen kan lägga till mer. 0 = använd aldrig nätet.",
           "observer_mode": "När detta är PÅ övervakar SEM allt men skickar aldrig kommandon till hårdvaran.",
           "minimum_solar_power": "Minsta solöverskott (W) som krävs innan SEM startar solladdning av elbilen.",
-          "curtailment_probe_enabled": "När växelriktaren begränsar nätexporten (t.ex. vid negativa priser) låses produktionen till förbrukningen och verklig solel förblir osynlig. Opt-in: SEM startar bilen kort på minsta ström och fortsätter bara om produktionen följer med.",
-          "export_limit_entity": "Växelriktarens exportgräns-entitet (autodetekteras för Huawei, GoodWe, SolaX, Victron m.fl. om tom). Skärper detekteringen och förhindrar onödiga sonder."
+          "export_limit_entity": "Växelriktarens exportgräns-entitet. Exportvakten skriver till den, så välj en number-entitet. SEM väljer ingen åt dig."
         }
       },
       "settings_tariff": {
@@ -342,8 +338,8 @@
           "import_markup": "Vad leverantören lägger på per köpt kWh, exkl. moms.",
           "import_energy_tax": "Energiskatt per köpt kWh, exkl. moms.",
           "import_vat_percent": "Moms på köpt kWh, i procent.",
-          "feed_in_fee_model": "Vad leverantören tar för el du skickar ut på nätet: per kWh, i steg efter kWh i år, eller ett fast belopp per månad.",
-          "feed_in_fee": "Per kWh: avgiften per kWh. Fast per månad: beloppet per månad.",
+          "feed_in_fee_model": "Vad leverantören tar för el du skickar ut på nätet: per kWh, eller i steg efter kWh i år.",
+          "feed_in_fee": "Per kWh: avgiften per kWh.",
           "feed_in_fee_tiers": "Bara för steg. kWh utskickat i år : avgift per kWh, till exempel 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Är en såld kWh värd mindre stoppar SEM exporten: batteri och laster tar solen först. 0 = bara under noll. Kräver brytaren Exportvakt."
         }
@@ -413,15 +409,13 @@
           "battery_charge_platform": "Batteriets laddplattform",
           "battery_replan_interval_min": "Omplaneringsintervall (min)",
           "battery_prefer_consecutive_window": "Föredra ett sammanhängande laddfönster",
-          "battery_charge_power_limit_entity": "Entitet för batteriets laddeffektgräns (för dämpning)",
           "inverter_ac_limit_w": "Växelriktarens AC-uteffektgräns"
         },
         "data_description": {
           "battery_charge_platform": "Vilken växelriktare SEM styr för schemalagd nätladdning. Välj Deye för att visa Deye-kopplingssteget.",
           "battery_replan_interval_min": "Hur ofta laddschemat räknas om utifrån senaste prognos och priser.",
           "battery_prefer_consecutive_window": "På: de billiga timmarna i ett block (färre start/stopp-cykler); av: de enskilt billigaste timmarna, även utspridda.",
-          "battery_charge_power_limit_entity": "Växelriktarens number-entitet för max laddeffekt som laddningsdämpningen skriver till (t.ex. Huaweis 'Maximum charging power'). Lämna tom för att hålla dämpningen enbart rådgivande.",
-          "inverter_ac_limit_w": "Din växelriktares maximala AC-uteffekt i watt. Laddningsdämpningen öppnar sitt tak där solen annars skulle överstiga detta, så att klippt sol fångas upp. 0 = ej inställt."
+          "inverter_ac_limit_w": "Din växelriktares maximala AC-uteffekt i watt. 0 = ej inställt."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +445,6 @@
           "departure_calendar_entity": "Avgångskalender",
           "ev_target_soc": "Betrakta som full vid (%)",
           "ev_battery_capacity_kwh": "EV batterikapacitet (kWh)",
-          "initial_current": "Startström (A)",
           "ev_min_current": "Minsta laddström (A)",
           "vehicle_min_current": "Fordonets minsta ström (A)",
           "ev_phase_switch_entity": "Fasväxlingsentitet (valfritt)",
@@ -483,7 +476,6 @@
           "ev_kwh_per_100km": "Används för att uppskatta räckvidden när ingen räckviddssensor är konfigurerad.",
           "ev_target_soc": "Härifrån betraktar SEM bilen som laddad. Det är en definition av \"full\", inte en laddgräns.",
           "ev_battery_capacity_kwh": "Total användbar kapacitet i elbilens batteri i kWh. Används för att uppskatta SOC och laddningstid.",
-          "initial_current": "Laddström som SEM startar med innan den justeras till tillgängligt överskott.",
           "ev_min_current": "Under detta pausar SEM laddningen i stället för att sänka strömmen ytterligare.",
           "vehicle_min_current": "Strömgolv per fordon. Det effektiva minimet är det högsta av detta och laddarens minsta ström.",
           "ev_phase_switch_entity": "Select/number/switch som växlar laddaren mellan 1- och 3-fasladdning (go-e 'psm', KEBA X-serien, openWB). SEM observerar och validerar tills vidare bara — automatisk växling kommer i en senare version.",
@@ -520,7 +512,6 @@
           "departure_calendar_entity": "Avgångskalender",
           "ev_target_soc": "Betrakta som full vid (%)",
           "ev_battery_capacity_kwh": "EV batterikapacitet (kWh)",
-          "initial_current": "Startström (A)",
           "ev_min_current": "Minsta laddström (A)",
           "ev_phase_switch_entity": "Fasväxlingsentitet (valfritt)",
           "ev_phase_switch_value_1p": "Fasväxling: värde för 1-fas (valfritt)",
@@ -551,7 +542,6 @@
           "ev_kwh_per_100km": "Används för att uppskatta räckvidden när ingen räckviddssensor är konfigurerad.",
           "ev_target_soc": "Härifrån betraktar SEM bilen som laddad. Det är en definition av \"full\", inte en laddgräns.",
           "ev_battery_capacity_kwh": "Total användbar kapacitet i elbilens batteri i kWh. Används för att uppskatta SOC och laddningstid.",
-          "initial_current": "Laddström som SEM startar med innan den justeras till tillgängligt överskott.",
           "ev_min_current": "Under detta pausar SEM laddningen i stället för att sänka strömmen ytterligare.",
           "ev_phase_switch_entity": "Select/number/switch som växlar laddaren mellan 1- och 3-fasladdning (go-e 'psm', KEBA X-serien, openWB). SEM observerar och validerar tills vidare bara — automatisk växling kommer i en senare version.",
           "ev_phase_switch_value_1p": "Vad som skrivs till växlingsentiteten för 1-fasladdning — ett selects alternativnamn, ett numbers värde eller on/off. Krävs för select-entiteter; number-standard 1, switch-standard off.",
@@ -816,9 +806,6 @@
       "battery_capacity_drift_pct": {
         "name": "Kapacitetsavvikelse"
       },
-      "battery_charge_pacing": {
-        "name": "Batteriets laddningstakt"
-      },
       "battery_charge_power": {
         "name": "Batteriets laddeffekt"
       },
@@ -858,24 +845,6 @@
       "battery_session_avg_power": {
         "name": "Batterisession medeleffekt"
       },
-      "battery_session_cost": {
-        "name": "Batterisession kostnad"
-      },
-      "battery_session_duration": {
-        "name": "Batterisession längd"
-      },
-      "battery_session_energy": {
-        "name": "Batterisession energi"
-      },
-      "battery_session_savings": {
-        "name": "Batterisession besparing"
-      },
-      "battery_session_solar_share": {
-        "name": "Batterisession solandel"
-      },
-      "battery_session_type": {
-        "name": "Batterisession typ"
-      },
       "battery_soc": {
         "name": "Batteri-SOC"
       },
@@ -884,9 +853,6 @@
       },
       "battery_status": {
         "name": "Batteristatus"
-      },
-      "battery_stored_grid_share": {
-        "name": "Lagrad energi från nät"
       },
       "battery_temperature": {
         "name": "Batteritemperatur"
@@ -927,32 +893,17 @@
       "daily_battery_discharge_energy": {
         "name": "Urladdat idag"
       },
-      "daily_battery_grid_cost": {
-        "name": "Idag kostnad nätladdning"
-      },
       "daily_battery_savings": {
         "name": "Batteribesparing dagligen"
       },
       "daily_co2_avoided": {
         "name": "Undviken CO2 idag"
       },
-      "daily_costs": {
-        "name": "Kostnader dagligen"
-      },
       "daily_ev_energy": {
         "name": "EV idag"
       },
-      "daily_export_revenue": {
-        "name": "Exportintäkt dagligen"
-      },
       "daily_grid_export_energy": {
         "name": "Export idag"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exporterat vid negativt pris"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Kostnad för export vid negativt pris"
       },
       "export_guard_state": {
         "name": "Exportvakt"
@@ -962,9 +913,6 @@
       },
       "daily_home_energy": {
         "name": "Hem idag"
-      },
-      "daily_net_cost": {
-        "name": "Nettokostnad dagligen"
       },
       "daily_savings": {
         "name": "Besparing idag"
@@ -1101,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "Batteri till nät"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Batteri till hem energi"
-      },
       "flow_battery_to_home_power": {
         "name": "Batteri till hem"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Nät till batteri energi"
       },
       "flow_grid_to_battery_power": {
         "name": "Nät till batteri"
@@ -1119,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "Nät till EV"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Nät till hem energi"
-      },
       "flow_grid_to_home_power": {
         "name": "Nät till hem"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Sol till batteri energi"
       },
       "flow_solar_to_battery_power": {
         "name": "Sol till batteri"
@@ -1137,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "Sol till EV"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Sol till nät energi"
-      },
       "flow_solar_to_grid_power": {
         "name": "Sol till nät"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Sol till hem energi"
       },
       "flow_solar_to_home_power": {
         "name": "Sol till hem"
@@ -1239,9 +1169,6 @@
       "inverter_temperature": {
         "name": "Växelriktartemperatur"
       },
-      "lifetime_co2_avoided": {
-        "name": "Undviken CO2 totalt"
-      },
       "lifetime_ev_battery_share": {
         "name": "EV batteriandel totalt"
       },
@@ -1263,17 +1190,11 @@
       "lifetime_ev_solar_share": {
         "name": "EV solandel totalt"
       },
-      "lifetime_grid_cost": {
-        "name": "Nätkostnad totalt"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Total solproduktion"
       },
       "lifetime_total_savings": {
         "name": "Total besparing"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Trädmotsvarighet totalt"
       },
       "load_management_recommendation": {
         "name": "Lastrekommendation"
@@ -1284,44 +1205,17 @@
       "loads_currently_shed": {
         "name": "Bortkopplade laster"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Laddat denna månad"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Urladdat denna månad"
-      },
       "monthly_battery_savings": {
         "name": "Batteribesparing månadsvis"
       },
       "monthly_consecutive_peak": {
         "name": "Månadens effekttopp"
       },
-      "monthly_costs": {
-        "name": "Kostnader månadsvis"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "EV denna månad"
-      },
-      "monthly_export_revenue": {
-        "name": "Exportintäkt månadsvis"
-      },
       "monthly_grid_export_energy": {
         "name": "Export denna månad"
       },
-      "monthly_grid_import_energy": {
-        "name": "Import denna månad"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Hem denna månad"
-      },
-      "monthly_net_cost": {
-        "name": "Nettokostnad månadsvis"
-      },
       "monthly_savings": {
         "name": "Besparing denna månad"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Sol denna månad"
       },
       "night_charging_status": {
         "name": "Nattladdning"
@@ -1361,9 +1255,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV mot prognos"
-      },
-      "roi_annual_savings": {
-        "name": "ROI årlig besparing"
       },
       "roi_payback_years": {
         "name": "ROI återbetalningstid (år)"
@@ -1434,50 +1325,14 @@
       "vehicle_soc": {
         "name": "Fordonets SOC"
       },
-      "vpp_event": {
-        "name": "VPP-händelse"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Batteriladdning i år"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Batteriurladdning i år"
-      },
       "yearly_battery_savings": {
         "name": "Batteribesparing i år"
-      },
-      "yearly_co2_avoided": {
-        "name": "Undviken CO2 i år"
-      },
-      "yearly_costs": {
-        "name": "Kostnader i år"
-      },
-      "yearly_ev_energy": {
-        "name": "EV-energi i år"
-      },
-      "yearly_export_revenue": {
-        "name": "Exportintäkt i år"
       },
       "yearly_grid_export_energy": {
         "name": "Nätexport i år"
       },
-      "yearly_grid_import_energy": {
-        "name": "Nätimport i år"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Hemförbrukning i år"
-      },
-      "yearly_net_cost": {
-        "name": "Nettokostnad i år"
-      },
       "yearly_savings": {
         "name": "Besparing i år"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Sol i år"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Trädmotsvarighet i år"
       },
       "house_meter_power": {
         "name": "Husmätare"
@@ -1545,26 +1400,20 @@
       "per_charger_vehicle_soc": {
         "name": "{charger} Bilens SOC"
       },
-      "daily_self_consumption_value": {
-        "name": "Värde egen förbrukning idag"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Värde egen förbrukning i år"
-      },
-      "daily_export_value": {
-        "name": "Värde export idag"
-      },
-      "yearly_export_value": {
-        "name": "Värde export i år"
-      },
-      "daily_feed_in_fees": {
-        "name": "Inmatningsavgifter idag"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Inmatningsavgifter i år"
-      },
       "per_device_tariff_cost": {
         "name": "{device} tariffkostnad idag"
+      },
+      "per_battery_power": {
+        "name": "Batterieffekt {battery}"
+      },
+      "per_battery_soc": {
+        "name": "Batteri-SOC {battery}"
+      },
+      "per_battery_status": {
+        "name": "Batteristatus {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Batterikapacitet {battery}"
       }
     },
     "binary_sensor": {
@@ -1620,9 +1469,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Prognosstyrd förbrukning"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Batteriets laddningstakt"
       },
       "export_guard_enabled": {
         "name": "Exportvakt"
@@ -1783,7 +1629,10 @@
         "name": "{charger} Faser"
       },
       "battery_unit_capacity": {
-        "name": "Batterikapacitet"
+        "name": "Kapacitet"
+      },
+      "battery_reserve_soc": {
+        "name": "Reserv-SOC"
       }
     },
     "select": {
@@ -1827,13 +1676,8 @@
           "12_hours": "12 timmar"
         }
       },
-      "hints": {
-        "name": "Tips",
-        "state": {
-          "off": "Av",
-          "weekly": "Veckonotis",
-          "all": "Alla tips"
-        }
+      "battery_mode": {
+        "name": "Läge"
       }
     },
     "button": {
@@ -1872,9 +1716,6 @@
     "device_named_elsewhere": {
       "message": "”{device_id}” kan inte namnges här. En laddare namnges i sin egen inställning; batteriet har inget namn."
     },
-    "invalid_deadline_format": {
-      "message": "Ogiltigt deadlineformat: ”{deadline}”. Använd ISO 8601-format, till exempel 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option kräver en 'options'-dict som mappar konfigurationsnycklar till nya värden."
     },
@@ -1883,9 +1724,6 @@
     },
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry hittades — installera SEM via Inställningar → Enheter och tjänster först."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Ingen apparatschemaläggning hittades för {device_id}. Kontrollera det enhets-ID du använde med tjänsten schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Lasthantering är avstängd, så det finns ingen frånkopplingslista att uppdatera. Slå på den under System → Lasthantering på SEM-panelen och försök igen."
@@ -1916,6 +1754,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hör till en säkerhetsenhet (kamera, larm, lås eller siren). SEM styr aldrig säkerhetsenheter."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Ange minst en post att lägga till. Kontrollen visar posterna."
+    },
+    "energy_setup_not_open": {
+      "message": "De här posterna är inte längre öppna: {ids}. Kör kontrollen igen."
+    },
+    "energy_setup_not_possible": {
+      "message": "De här posterna kan inte läggas till: {ids}. Deras sensor mäter båda riktningarna i ett tal. Home Assistant behöver en kWh-räknare för varje riktning."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Ingen SEM-post har id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistants energiinställningar klarar inte dess egen kontroll: {error}. Inget ändrades. Öppna energiinställningarna, rätta den posten och spara."
+    },
+    "energy_setup_changed": {
+      "message": "Energiinställningarna har ändrats sedan kontrollen. Inget skrevs. Kör kontrollen igen. Skapade räknare: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "kWh-räknaren för {sensor} kunde inte skapas: {error}. Inget skrevs. Skapade räknare: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant tog inte emot de nya posterna: {error}. Inget skrevs. Skapade räknare: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM körs inte. Kontrollera det under Inställningar → Enheter och tjänster och försök igen."
+    },
+    "backfill_no_battery": {
+      "message": "Det här hemmet har inget batteri, så det finns inga batterinätter att läsa."
+    },
+    "backfill_not_ready": {
+      "message": "SEM har inte avslutat sin första cykel än. Försök igen om en minut."
+    },
+    "backfill_failed": {
+      "message": "Batterinätterna kunde inte läsas från din historik: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Batterinätterna kunde inte läsas: {missing} saknas. En reparation säger vad som ska läggas till."
+    },
+    "battery_flip_name_one": {
+      "message": "Det här hemmet har flera batterier. Ange i ”battery” vilket som ska vändas: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "”{battery}” kan inte vändas. Dessa batterier kan: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Den här engångsåtgärden startades inte: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM kunde inte starta: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM kunde inte läsa sina första data. Kontrollera att sensorerna det läser finns: {error}"
+    },
+    "update_failed": {
+      "message": "SEM kunde inte uppdatera: {error}"
     }
   },
   "issues": {
@@ -1951,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Ingen integration för solprognos upptäckt",
-      "description": "SEM letade efter en integration för solprognos (Forecast.Solar, Solcast PV Solar eller en egen prognossensor) under en timme efter uppstart och hittade ingen. Prognosbaserade funktioner (tips om bästa överskottsfönster, smart nattladdning, prognosdämpning) är inaktiva tills du installerar en. Problemet försvinner automatiskt när SEM upptäcker en prognosintegration."
+      "description": "SEM letade efter en integration för solprognos (Forecast.Solar, Solcast PV Solar eller en egen prognossensor) under en timme efter uppstart och hittade ingen. Prognosbaserade funktioner (tips om bästa överskottsfönster, planen för bil och batteri, prognosdämpning) är inaktiva tills du installerar en. Problemet försvinner automatiskt när SEM upptäcker en prognosintegration."
     },
     "no_recorder": {
       "title": "Recorder-integrationen är otillgänglig",
@@ -2105,6 +2000,26 @@
       "title": "SEM ser inte all din sol- eller batterieffekt",
       "description": "Energi-instrumentpanelen räknar **{energy_entity}** i kWh, och dess räknare stiger fortfarande. Men effekten som SEM läser (**{power_entity}**) innehåller den inte, så SEM visar för lite sol- eller batterieffekt. SEM tar ingen andra effektsensor från en enhet som den redan läser, eftersom den kunde räkna samma effekt två gånger. Åtgärda det genom att lägga till en effektsensor för denna post i Energi-instrumentpanelen."
     },
+    "sign_declared_disagrees": {
+      "title": "Riktningen för {sensor} stämmer inte med kWh-räknarna",
+      "description": "Home Assistants Energi-inställningar anger åt vilket håll **{sensor}** räknar, och SEM följer dem. Men kWh-räknarna har visat det motsatta i timmar.\n\nSEM ändrar inget själv. Visar SEM den här effekten åt fel håll, ändra riktningen i **Home Assistants Energi-inställningar** (redigera posten och välj Standard eller Inverterad). Visar SEM den rätt är de två kWh-räknarna omkastade där.\n\nMeddelandet försvinner när sensorn och räknarna stämmer överens."
+    },
+    "sign_counters_win": {
+      "title": "Energi-inställningarna har fel riktning för {sensor}",
+      "description": "Riktningen för **{sensor}** i Home Assistants Energi-inställningar stämmer inte med kWh-räknarna. SEM läser sensorn efter dess räknare som förut, så värdena i SEM är rätt.\n\nRätta det genom att redigera posten i **Home Assistants Energi-inställningar**: välj Standard i stället för Inverterad.\n\nMeddelandet försvinner när riktningen är rättad."
+    },
+    "sign_sensors_swapped": {
+      "title": "De två effektsensorerna för ett batteri är omkastade",
+      "description": "Det här batteriet är inställt per riktning i Home Assistants Energi-inställningar. Home Assistant skapar **{sensor}** av de sensorerna, och den har i timmar sagt det motsatta mot batteriets kWh-räknare.\n\nDe två sensorerna är omkastade: sätt laddningssensorn där urladdningssensorn är i **Home Assistants Energi-inställningar**, och tvärtom. SEM ändrar inget själv.\n\nMeddelandet försvinner när sensorn och räknarna stämmer överens."
+    },
+    "sign_declared_turned": {
+      "title": "Riktningen för {sensor} är satt på två ställen",
+      "description": "Home Assistants Energi-inställningar anger åt vilket håll **{sensor}** räknar. Du har också vänt den i SEM med **vänd tecken**. SEM följer ditt val och läser därför det motsatta mot Energi-inställningarna.\n\nFör bara en inställning: rätta posten i **Home Assistants Energi-inställningar** och tryck sedan igen på **vänd tecken** under System › Vad SEM läser för att stänga av det."
+    },
+    "sign_learned_unsure": {
+      "title": "kWh-räknarna säger emot {sensor}",
+      "description": "I timmar har kWh-räknarna visat det motsatta mot vad **{sensor}** säger. SEM ändrar inget själv.\n\nKontrollera i **Home Assistants Energi-inställningar** att de två kWh-räknarna inte är omkastade. Visar SEM den här effekten åt fel håll, tryck på **vänd tecken** under System › Vad SEM läser.\n\nMeddelandet försvinner när sensorn och räknarna stämmer överens."
+    },
     "charger_device_gone": {
       "title": "Laddare {name}: enheten saknas",
       "description": "Home Assistant har inte längre enheten bakom laddaren {name}. SEM kan inte styra den. Ta bort laddaren i SEM eller lägg till enheten igen."
@@ -2195,6 +2110,30 @@
     "battery_hold_would_charge": {
       "title": "SEM håller inte batteriet: det skulle laddas från nätet",
       "description": "SEM håller batteriet med {hold_entity}. I det läget laddar växelriktaren också batteriet från nätet om laddkällan {entity_id} tillåter det; den visar ”{state}”. SEM hittade inget alternativ där som säkert inte använder nätet, så det håller inte. Ställ {entity_id} på ett alternativ som aldrig laddar från nätet, eller stäng av Huset som batterisänka."
+    },
+    "sensors_going_away": {
+      "title": "Sensorer du använder tas bort",
+      "description": "De här sensorerna tas bort i SEM {version}. Du använder dem fortfarande i en automation, ett skript, en panel, en hjälpare eller Energipanelen:\n\n{uses}\n\nAnvänd en annan sensor där. Behöver du fortfarande den här sensorn, säg till oss i ett issue på GitHub innan dess."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensorer du använder tas bort",
+      "description": "De här sensorerna tas bort i SEM {version}. Du använder dem fortfarande i en automation, ett skript, en panel, en hjälpare eller Energipanelen:\n\n{uses}\n\nOch {more} till. Använd en annan sensor där. Behöver du fortfarande den här sensorn, säg till oss i ett issue på GitHub innan dess."
+    },
+    "features_going_away": {
+      "title": "Funktioner du använder tas bort",
+      "description": "De här SEM-funktionerna är påslagna här och tas bort i SEM {version}:\n\n{uses}\n\nDe är av som standard. Behöver du fortfarande någon av dem, säg till oss i ett issue på GitHub innan dess."
+    },
+    "actions_going_away": {
+      "title": "Åtgärder du använder tas bort",
+      "description": "De här SEM-åtgärderna tas bort i SEM {version}. Du anropar dem fortfarande i en automation, ett skript eller en panel:\n\n{uses}\n\nBehöver du fortfarande någon av dem, säg till oss i ett issue på GitHub innan dess."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Batteriets laddgräns återställdes inte",
+      "description": "SEM bromsar inte längre laddningen av batteriet. Funktionen hade sänkt laddgränsen **{entity}**, och SEM kunde inte återställa den: entiteten går inte att läsa eller tog inte emot värdet. Det senast kända värdet är {current} W. Ställ in den för hand på {target} W, eller på det värde du vill ha. SEM fortsätter att försöka. Försvinner när gränsen är återställd."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Batteriets laddgräns återställdes inte",
+      "description": "SEM bromsar inte längre laddningen av batteriet. Funktionen hade sänkt laddgränsen **{entity}**, och SEM kunde inte återställa den: entiteten går inte att läsa eller tog inte emot värdet. Ställ in den för hand på {target} W, eller på det värde du vill ha. SEM fortsätter att försöka. Försvinner när gränsen är återställd."
     }
   },
   "selector": {
@@ -2260,8 +2199,7 @@
       "options": {
         "none": "Ingen",
         "per_kwh": "Per kWh",
-        "tiered": "Steg efter kWh per år",
-        "fixed_monthly": "Fast per månad"
+        "tiered": "Steg efter kWh per år"
       }
     },
     "setup_grid_answer": {

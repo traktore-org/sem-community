@@ -5,13 +5,11 @@ Use **Watch only** so that no device receives a command.
 
 ## Watch only
 
-Watch only is the one name for observer mode. Its switch is
-`switch.sem_observer_mode`.
+Watch only is observer mode. Its switch is `switch.sem_observer_mode`. A new install starts with it on.
 
 - Turn it on or off on **System › Health › Watch only**.
-- With Watch only on, SEM runs in full. It reads the sensors, makes
-  plans and makes decisions. Only the last step, the command to the
-  device, is not sent.
+- With Watch only on, SEM runs in full. It reads the sensors, plans, decides
+  and prepares each command. Only the last step, sending it, is left out.
 - SEM's own settings stay editable. Device actions are blocked.
 - The setting is saved, so it holds from the first cycle after a restart.
 
@@ -105,8 +103,9 @@ tab** is on.
 
 1. Open **Insights › Replay**.
 2. Pick a period, or a day type such as sunny or car charged.
-3. Set a **What if** value: battery size, battery reserve, peak limit,
-   import price or export value. Or pick a scenario.
+3. Set a **What if** value: battery size, power, reserve or mode, more solar,
+   the car's charge mode, peak limit, import price or export value. Or pick a
+   scenario.
 4. Run the simulation and read the difference.
 
 SEM tags each day after midnight. Results after a changed decision are
@@ -116,5 +115,5 @@ estimates, not measurements.
 
 The last part of the device path is not simulated: the brand adapter
 against real firmware, Modbus behaviour, contactor timing and the car's
-battery system. A live soak test covers this. Use Watch only on a live
+battery system. A live test over some days covers this. Use Watch only on a live
 system until that test is done.

@@ -27,25 +27,13 @@ import { avgPriceFor } from '../util/plan-why.js';
 import { flowBars } from '../util/next-flows.js';
 import './sem-simulation-card.js';
 
-const PERIODS = {
-    day: {
-        solar: 'daily_solar_energy', grid_in: 'daily_grid_import_energy', grid_out: 'daily_grid_export_energy',
-        battery: 'daily_battery_discharge_energy', batt_in: 'daily_battery_charge_energy', car: 'daily_ev_energy', house: 'daily_home_energy',
-        cost: 'daily_costs', saved: 'daily_savings', batt_saved: 'daily_battery_savings', export_rev: 'daily_export_revenue',
-        co2: 'daily_co2_avoided', forecast: 'forecast_today_kwh',
-    },
-    month: {
-        solar: 'monthly_solar_yield_energy', grid_in: 'monthly_grid_import_energy', grid_out: 'monthly_grid_export_energy',
-        battery: 'monthly_battery_discharge_energy', batt_in: 'monthly_battery_charge_energy', car: 'monthly_ev_consumption_energy', house: 'monthly_home_consumption_energy',
-        cost: 'monthly_costs', saved: 'monthly_savings', batt_saved: 'monthly_battery_savings', export_rev: 'monthly_export_revenue',
-    },
-    year: {
-        solar: 'yearly_solar_yield_energy', grid_in: 'yearly_grid_import_energy', grid_out: 'yearly_grid_export_energy',
-        battery: 'yearly_battery_discharge_energy', batt_in: 'yearly_battery_charge_energy', car: 'yearly_ev_energy', house: 'yearly_home_consumption_energy',
-        cost: 'yearly_costs', saved: 'yearly_savings', batt_saved: 'yearly_battery_savings', export_rev: 'yearly_export_revenue',
-        co2: 'yearly_co2_avoided', lifetime: 'lifetime_total_savings',
-    },
-};
+// (#1527) A period total by its name on this screen → its name in util/ha-energy.js:
+// Home Assistant's counters and what is worked out from them per hour.
+const TOTALS = { solar: 'solar', grid_in: 'gridIn', grid_out: 'gridOut', battery: 'battOut', batt_in: 'battIn', house: 'house',
+                 cost: 'cost', saved: 'saved', batt_saved: 'battSaved', export_rev: 'income' };
+// The ids the optional sankey chart knows today's totals by.
+const SANKEY_IDS = { solar: 'daily_solar_energy', grid_in: 'daily_grid_import_energy', battery: 'daily_battery_discharge_energy',
+                     house: 'daily_home_energy', batt_in: 'daily_battery_charge_energy', grid_out: 'daily_grid_export_energy' };
 const PERIOD_KEYS = [['day', 'next_period_day'], ['yesterday', 'next_period_yesterday'], ['week', 'next_period_week'],
                      ['month', 'next_period_month'], ['year', 'next_period_year']];
 const TABS = [['energy', 'next_tab_energy'], ['power', 'next_tab_power'], ['battery', 'next_tab_battery'], ['car', 'next_tab_car'],
@@ -58,13 +46,13 @@ const SRC_KEY = { solar: 'next_from_sun', battery: 'next_from_battery', grid: 'n
 const SRC_COLOR = { solar: C.solar, battery: C.battery_out, grid: C.grid };
 const CHARGER_COLORS = [C.ev, C.battery_out, C.grid, C.export, C.battery_in, C.home];
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const SOLAR_IDS = ['monthly_solar_yield_energy', 'yearly_solar_yield_energy', 'pv_daily_specific_yield', 'pv_estimated_annual_degradation',
-                   'pv_health', 'best_surplus_window', 'self_consumption_rate', 'autarky_rate', 'lifetime_co2_avoided', 'lifetime_trees_equivalent',
-                   'yearly_trees_equivalent', 'roi_payback_years', 'roi_percentage', 'monthly_consecutive_peak', 'power_charge_cost',
+const SOLAR_IDS = ['daily_ev_energy', 'forecast_today_kwh', 'lifetime_total_savings', 'pv_daily_specific_yield', 'pv_estimated_annual_degradation',
+                   'pv_health', 'best_surplus_window', 'roi_payback_years', 'roi_percentage', 'monthly_consecutive_peak', 'power_charge_cost',
                    'tariff_provider', 'tariff_price_level', 'tariff_current_import_rate', 'tariff_current_export_rate',
                    'lifetime_ev_energy', 'lifetime_ev_cost', 'lifetime_ev_solar_share', 'lifetime_ev_battery_share', 'lifetime_ev_grid_share',
                    'lifetime_ev_sessions', 'forecast_tomorrow_kwh', 'forecast_source', 'forecast_trust_d1', 'forecast_trust_d2',
                    'pv_performance_vs_forecast', 'battery_dynamic_floor_pct', 'battery_soc'];
+// (#1527) SEM's own flow counters: the car's energy by source. The other flows come from util/ha-energy.js.
 const flowId = (src, sink) => `${S}flow_${src}_to_${sink}_energy`;
 
 /** (#1321) The Insights tab is remembered per user, like the Plan range. */
@@ -140,11 +128,19 @@ class SEMNextInsightsCard extends SEMNextBase {
         super.disconnectedCallback();
     }
 
+    /** (#1527) Today and this month first. The year only while one of its figures is on this tab:
+     *  its counters alone, or all of it for what is worked out per hour. */
+    _energyNeeds() {
+        // the car's counter starts again every day: its year comes from its hours too
+        const split = this._tab === 'energy' || this._tab === 'money' || (this._tab === 'car' && this._period === 'year');
+        const year = split ? 'all' : (this._period === 'year' ? 'sources' : '');
+        return { span: 'month', lifetime: true, year };
+    }
+
     _watchIds() {
         const ids = [];
-        for (const p of Object.values(PERIODS)) for (const k of Object.values(p)) ids.push(S + k);
         for (const k of SOLAR_IDS) ids.push(S + k);
-        for (const [, , , srcs] of SINKS) for (const s of srcs) ids.push(flowId(s, 'home'));
+        for (const s of ['solar', 'battery', 'grid']) ids.push(flowId(s, 'ev'));
         for (const cid of this._chargers) ids.push(`${S}charger_${cid}_daily_energy`);
         ids.push('switch.sem_simulation_tab', 'number.sem_system_investment_cost', 'number.sem_demand_charge_rate', S + 'average_purchase_price');
         return [...super._watchIds(), ...ids];
@@ -175,30 +171,23 @@ class SEMNextInsightsCard extends SEMNextBase {
     // ── data ──
     _chartW() { return Math.max(280, (this._w || 640) - 48); }
     _hourly() { return this._period === 'day' || this._period === 'yesterday'; }
-    _live() { return this._period === 'day' || this._period === 'month' || this._period === 'year'; }
 
     /** Which statistics this tab and period need: { total: [ids], mean: [ids] }, existing entities only. */
     _needs() {
         const T = new Set(), M = new Set(), D = new Set();
-        if (!this._live()) {
-            for (const k of ['house', 'solar', 'cost', 'saved', 'batt_saved', 'export_rev', 'car', 'batt_in', 'battery', 'co2']) T.add(S + PERIODS.day[k]);
-            T.add(flowId('solar', 'home'));
-        }
+        // (#1527) counted kWh and money are not asked for here: util/ha-energy.js holds them.
+        // Only SEM's own sensors: the car by source, each charger, power and forecast.
         if (this._tab === 'energy') {
-            for (const [, , , srcs] of SINKS) for (const s of srcs) T.add(flowId(s, 'home'));
-            if (this._period !== 'day') for (const [sink, , , srcs] of SINKS) for (const s of srcs) T.add(flowId(s, sink));
+            if (this._period !== 'day') for (const s of ['solar', 'battery', 'grid']) T.add(flowId(s, 'ev'));
         } else if (this._tab === 'power') {
             for (const k of ['solar_power', 'home_consumption_power', 'grid_power', 'battery_power']) M.add(S + k);
         } else if (this._tab === 'battery') {
             M.add(S + 'battery_power'); M.add(S + 'battery_soc');
-            T.add(S + PERIODS.day.batt_in); T.add(S + PERIODS.day.battery);
         } else if (this._tab === 'car') {
             for (const cid of this._chargers) T.add(`${S}charger_${cid}_daily_energy`);
-        } else if (this._tab === 'money') {
-            for (const k of ['cost', 'saved', 'batt_saved', 'export_rev']) T.add(S + PERIODS.day[k]);
         } else if (this._tab === 'forecast') {
             if (this._hourly()) { M.add(S + 'solar_power'); M.add(S + 'forecast_power_now_w'); }
-            else { T.add(S + 'daily_solar_energy'); D.add(S + 'forecast_today_kwh'); }
+            else D.add(S + 'forecast_today_kwh');
         }
         return { total: [...T].filter((id) => this._has(id)), mean: [...M].filter((id) => this._has(id)), daysum: [...D].filter((id) => this._has(id)) };
     }
@@ -227,29 +216,33 @@ class SEMNextInsightsCard extends SEMNextBase {
     _sum(id) { const s = this._series(id); return s ? s.reduce((a, v) => a + (v || 0), 0) : null; }
     _buckets() { return this._hist?.buckets || bucketsFor(this._period, new Date(), { tz: this._hass?.config?.time_zone, lang: this._hass?.language }); }
 
-    /** A period total: the live sensor today, this month and this year; the summed statistics otherwise. */
+    /**
+     * A period total. (#1527) From Home Assistant's counters (util/ha-energy.js), live today.
+     * The car is SEM's own: its kWh today on the car's day, its statistics for the other periods.
+     */
     _pt(name) {
-        if (this._live()) {
-            const key = PERIODS[this._period === 'day' ? 'day' : this._period][name];
-            return key ? this._num(S + key) : null;
-        }
-        const key = PERIODS.day[name];
-        return key ? this._sum(S + key) : null;
+        if (name === 'car') return this._period === 'day' ? this._num(S + 'daily_ev_energy') : this._et('car', this._period);
+        return TOTALS[name] ? this._et(TOTALS[name], this._period) : null;
     }
+    /** (#1527) One number per bucket of the period, from Home Assistant's data; null when there is none. */
+    _es(name) { return this._ev(this._period)?.series?.[name] || null; }
     _periodLabel() { return this._t((PERIOD_KEYS.find(([k]) => k === this._period) || PERIOD_KEYS[0])[1]); }
 
     _lead() {
         const house = this._pt('house'), cost = this._pt('cost');
+        if (this._energyLoading(this._period)) return this._t('next_loading');
         const sunSaved = this._pt('saved'), battSaved = this._pt('batt_saved');
         const saved = sunSaved === null && battSaved === null ? null : (sunSaved || 0) + (battSaved || 0);
         // One basis with the Shares ring: SEM's own-supply rate, which does not
         // count battery energy that came from the grid. It is a daily figure.
-        const own = this._period === 'day' ? this._num(S + 'autarky_rate') : null;
+        const own = this._period === 'day' ? (this._ev('day')?.shares?.ownSupply ?? null) : null;
         const cur = this._currency();
         const period = this._periodLabel();
         if (own !== null && cost !== null) {
             return this._tf('next_ins_lead_own', { period, pct: Math.round(Math.max(0, Math.min(100, own))), cost: this._fmt(cost, 2), saved: this._fmt(saved ?? 0, 2), cur });
         }
+        // the counters alone: what was bought is known, what was saved is not asked for on this tab
+        if (cost !== null && saved === null) return `${period}: ${this._money(cost)} ${this._t('next_bought')}.`;
         if (cost !== null) return this._tf('next_ins_lead_money', { period, cost: this._fmt(cost, 2), saved: this._fmt(saved ?? 0, 2), cur });
         const solar = this._pt('solar');
         if (house !== null && solar !== null) return this._tf('next_ins_lead_energy', { period, house: this._fmt(house, 1), solar: this._fmt(solar, 1) });
@@ -269,9 +262,11 @@ class SEMNextInsightsCard extends SEMNextBase {
         if (e.key === 'Escape') this._hover = -1;
     }
     _hint(key) { return html`<p class="help">${this._t(key || 'next_no_history')}</p>`; }
+    /** (#1527) A chart of Home Assistant's counters without data: on its way, or none. */
+    _noData() { return this._hint(this._energyLoading(this._period) ? 'next_loading' : ''); }
 
     _stack(model, label) {
-        if (model.empty) return this._hint();
+        if (model.empty) return this._noData();
         const n = model.slots.length;
         const hov = model.slots[this._hover];
         return html`<svg class="chart" viewBox="0 0 ${model.w} ${model.h}" role="img" aria-label="${label}" tabindex="0"
@@ -315,30 +310,33 @@ class SEMNextInsightsCard extends SEMNextBase {
     _energyTab() {
         const b = this._buckets();
         const w = this._chartW();
-        const layers = HOME_FLOWS.filter(([src]) => this._series(flowId(src, 'home')));
-        const model = stackModel(layers.map(([src]) => this._series(flowId(src, 'home'))), layers.map(([, c]) => c), b.labels, w, 150, b.highlightIndex, { unit: 'kWh' });
+        // (#1527) the house by source, per hour from Home Assistant's counters
+        const layers = HOME_FLOWS.filter(([src]) => this._es(src + '_home'));
+        const model = stackModel(layers.map(([src]) => this._es(src + '_home')), layers.map(([, c]) => c), b.labels, w, 150, b.highlightIndex, { unit: 'kWh' });
         // (#1321) the total is the house's own meter, the figure the lead and the Now screen
         // show; the per-source flow sums only split it
         const housePt = this._pt('house');
         const total = housePt !== null ? housePt : model.sums.reduce((a, v) => a + v, 0);
         // the parts come from the same daily counters as the total and are fitted to it
         // (#1321) within 10 % the parts are scaled to it; further apart they are shown raw with the gap named
-        const split = splitParts(layers.map(([src]) => this._flowValue(src, 'home') ?? this._sum(flowId(src, 'home'))), total, 1);
+        const split = splitParts(layers.map(([src]) => this._flowValue(src, 'home')), total, 1);
         const parts = split.parts;
         const splitNote = split.empty ? this._t('next_no_split') : split.mismatch === null ? ''
             : this._tf('next_split_mismatch', { kwh: this._fmt(split.mismatch, 1) });
         const i = this._hover;
         const sum = i >= 0 && i < b.n
-            ? html`<div class="sumrow"><span><b>${this._hoverLabel(b)}</b></span>${this._legend(layers.map(([src, c, k]) => [c, this._t(k), this._kwh(this._series(flowId(src, 'home'))[i] || 0)]))}</div>`
+            ? html`<div class="sumrow"><span><b>${this._hoverLabel(b)}</b></span>${this._legend(layers.map(([src, c, k]) => [c, this._t(k), this._kwh(this._es(src + '_home')[i] || 0)]))}</div>`
             : html`<div class="sumrow"><span><b>${this._kwh(total)}</b> ${this._t('next_used')}</span>
                 ${split.empty ? nothing : this._legend(layers.map(([, c, k], j) => [c, this._t(k), this._kwh(parts[j])]))}
                 ${splitNote ? html`<span class="muted">${splitNote}</span>` : nothing}</div>`;
         const main = this._sec(`${this._t('next_house_by_source')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_house_by_source')) : this._hint()}${model.empty ? nothing : sum}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_house_by_source')) : this._noData()}${model.empty ? nothing : sum}${this._energyHint(this._period, { cost: true })}`, { cls: 'span2' });
         return html`${main}${this._flowsCard()}${this._solarCard()}${this._sharesCard()}`;
     }
 
+    /** (#1527) A flow of the period: the car's from SEM's own counters, every other one from Home Assistant's data. */
     _flowValue(src, sink) {
+        if (sink !== 'ev') return this._et(src + '_' + sink, this._period);
         const id = flowId(src, sink);
         if (!this._has(id)) return null;
         return this._period === 'day' ? this._num(id) : this._sum(id);
@@ -347,7 +345,9 @@ class SEMNextInsightsCard extends SEMNextBase {
         const rows = SINKS.map(([sink, icon, key, srcs]) => {
             const raw = srcs.map((s) => [s, this._flowValue(s, sink)]).filter(([, v]) => v !== null);
             // (#1487) the house row is the figure "House by source" shows above it: one number on the tab
-            const parts = sink === 'home' ? fitPairs(raw, this._pt('house'), 1) : raw;
+            // (#1527) the car the same: SEM's split of it can miss hours, its total does not
+            const whole = { home: 'house', ev: 'car' }[sink];
+            const parts = whole ? fitPairs(raw, this._pt(whole), 1) : raw;
             const total = parts.reduce((a, [, v]) => a + Math.max(0, v), 0);
             return parts.length ? { sink, icon, key, parts, total } : null;
         }).filter(Boolean);
@@ -369,7 +369,28 @@ class SEMNextInsightsCard extends SEMNextBase {
         if (!this._showSankey) return html`<div style="margin-top:8px">${this._link(this._t('next_show_sankey'), () => { this._showSankey = true; })}</div>`;
         return html`<div style="margin-top:10px"><sankey-chart></sankey-chart></div>`;
     }
-    _sankeyConfig() {
+    /**
+     * (#1527) The chart draws from entities. The day's totals and flows are
+     * worked out here from Home Assistant's counters, so it gets them as
+     * states of this page only; the car's own are SEM's sensors.
+     */
+    _sankeyStates() {
+        const states = { ...this._hass?.states };
+        const put = (id, v, name) => {
+            if (v === null) { delete states[id]; return; }
+            states[id] = { entity_id: id, state: String(Math.round(v * 100) / 100),
+                attributes: { unit_of_measurement: 'kWh', device_class: 'energy', friendly_name: name } };
+        };
+        const names = { solar: 'next_src_solar', grid_in: 'next_src_grid', battery: 'next_src_battery', house: 'next_src_house', batt_in: 'next_battery_in', grid_out: 'next_export' };
+        for (const [k, id] of Object.entries(SANKEY_IDS)) put(S + id, this._et(TOTALS[k], 'day'), this._t(names[k]));
+        for (const [sink, , key, srcs] of SINKS) {
+            if (sink === 'ev') continue;
+            for (const src of srcs) put(flowId(src, sink), this._et(src + '_' + sink, 'day'), `${this._t(SRC_KEY[src])} · ${this._t(key)}`);
+        }
+        return states;
+    }
+    _sankeyConfig(states = this._sankeyStates()) {
+        const has = (id) => !!states[id];
         const sec1 = [['daily_solar_energy', C.solar, this._t('next_src_solar'), ['home', 'ev', 'battery', 'grid'].map((k) => flowId('solar', k))],
                       ['daily_grid_import_energy', C.grid, this._t('next_src_grid'), ['home', 'ev', 'battery'].map((k) => flowId('grid', k))],
                       ['daily_battery_discharge_energy', C.battery_out, this._t('next_src_battery'), ['home', 'ev', 'grid'].map((k) => flowId('battery', k))]];
@@ -377,18 +398,18 @@ class SEMNextInsightsCard extends SEMNextBase {
         const sec2 = [];
         for (const [src, c] of [['solar', C.solar], ['grid', C.grid], ['battery', C.battery_out]]) {
             for (const [k, s] of Object.entries(sink)) {
-                if (src === k || !this._has(flowId(src, k))) continue;
+                if (src === k || !has(flowId(src, k))) continue;
                 sec2.push({ entity_id: flowId(src, k), color: c, children: [S + sink[k]] });
             }
         }
-        const sec3 = Object.entries(sink).filter(([, s]) => this._has(S + s)).map(([, s]) => ({ entity_id: S + s }));
+        const sec3 = Object.entries(sink).filter(([, s]) => has(S + s)).map(([, s]) => ({ entity_id: S + s }));
         return { type: 'custom:sankey-chart', show_names: true, show_icons: true, show_states: true, wide: true, height: 220, unit_prefix: 'k', round: 2,
-            sections: [{ entities: sec1.filter(([s]) => this._has(S + s)).map(([s, color, name, children]) => ({ entity_id: S + s, color, name, children: children.filter((id) => this._has(id)) })) },
+            sections: [{ entities: sec1.filter(([s]) => has(S + s)).map(([s, color, name, children]) => ({ entity_id: S + s, color, name, children: children.filter((id) => has(id)) })) },
                        { entities: sec2 }, { entities: sec3 }] };
     }
 
     _solarCard() {
-        const today = this._num(S + 'daily_solar_energy'), month = this._num(S + 'monthly_solar_yield_energy'), year = this._num(S + 'yearly_solar_yield_energy');
+        const today = this._et('solar', 'day'), month = this._et('solar', 'month'), year = this._et('solar', 'year');
         const spec = this._num(S + 'pv_daily_specific_yield'), fc = this._num(S + 'forecast_today_kwh');
         const deg = this._num(S + 'pv_estimated_annual_degradation');
         const tiles = [];
@@ -398,7 +419,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         if (month !== null || year !== null) {
             tiles.push({ label: this._t('next_month_year'), value: month === null ? '—' : (month >= 100 ? this._int(month) : this._fmt(month, 1)),
-                unit: year === null ? 'kWh' : `kWh · ${this._int(year)} kWh`,
+                unit: year === null ? (this._energyLoading('year') ? 'kWh · …' : 'kWh') : `kWh · ${this._int(year)} kWh`,
                 sub: deg !== null && deg !== 0 ? html`${this._icon(deg > 0 ? 'mdi:trending-down' : 'mdi:trending-up', 's')} ${this._tf('next_per_year', { pct: this._fmt(Math.abs(deg), 1) })}` : '' });
         }
         const rows = [];
@@ -423,15 +444,15 @@ class SEMNextInsightsCard extends SEMNextBase {
     }
 
     _sharesCard() {
-        const self = this._num(S + 'self_consumption_rate'), aut = this._num(S + 'autarky_rate');
-        const co2d = this._num(S + 'daily_co2_avoided'), co2y = this._num(S + 'yearly_co2_avoided'), co2l = this._num(S + 'lifetime_co2_avoided');
-        const trees = this._num(S + 'lifetime_trees_equivalent') ?? this._num(S + 'yearly_trees_equivalent');
-        const unit = this._kgUnit('daily_co2_avoided');
+        // (#1527) both shares and the CO2 from Home Assistant's counters; the shares are today's
+        const shares = this._ev('day')?.shares || null;
+        const self = shares ? shares.selfUse : null, aut = shares ? shares.ownSupply : null;
+        const { day: co2d, year: co2y, life: co2l, trees, unit } = this._co2();
         const ring = (pct, color, key, subKey) => html`<div class="tile ring">${this._ring(pct, color, 52, this._t(key))}<div><span class="lbl">${this._t(key)}</span><div class="xs dim">${this._t(subKey)}</div></div></div>`;
         const tiles = [self !== null ? ring(self, C.solar, 'next_self_use', 'next_self_use_sub') : null, aut !== null ? ring(aut, C.home, 'next_own_supply', 'next_own_supply_sub') : null].filter(Boolean);
         const rows = [];
         if (co2d !== null || co2y !== null || co2l !== null) {
-            const sub = [co2y !== null ? `${this._int(co2y)} ${unit} ${this._t('next_this_year')}` : '', co2l !== null ? `${this._co2Text(co2l, unit)} ${this._t('next_in_total')}` : '',
+            const sub = [co2y !== null ? `${this._int(co2y)} ${unit} ${this._t('next_this_year')}` : (this._energyLoading('year') ? `… ${this._t('next_this_year')}` : ''), co2l !== null ? `${this._co2Text(co2l, unit)} ${this._t('next_in_total')}` : '',
                          trees !== null ? this._tf('next_trees', { n: Math.round(trees) }) : ''].filter(Boolean).join(' · ');
             rows.push(this._row('mdi:leaf', this._t('next_co2_avoided'), co2d === null ? '—' : `${this._fmt(co2d, 1)} ${unit} ${this._t('next_today').toLowerCase()}`, sub, { onClick: () => this._moreInfo(S + 'daily_co2_avoided') }));
         }
@@ -453,7 +474,7 @@ class SEMNextInsightsCard extends SEMNextBase {
             ? [[null, this._hoverLabel(b)], ...series.map((s) => [s.color, this._t(s.key), this._fmt(s.v[i], 1) + ' kW'])]
             : [...series.map((s) => [s.color, this._t(s.key)]), [null, this._t('next_hover_hint')]];
         return this._sec(`${this._t('next_power')} · ${this._periodLabel()}`,
-            html`${series.length ? this._line(model, this._t('next_power')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(legend)}</div>`}`, { cls: 'span2' });
+            html`${series.length ? this._line(model, this._t('next_power')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(legend)}</div>`}${this._energyHint(this._period, { cost: true })}`, { cls: 'span2' });
     }
 
     // ── Battery ──
@@ -475,7 +496,7 @@ class SEMNextInsightsCard extends SEMNextBase {
             : [[null, this._t('next_charge')], floor !== null ? [null, this._t('next_floor'), this._pct(floor)] : null, tonight !== null ? [null, this._t('next_tonight'), this._pct(tonight)] : null].filter(Boolean);
         return this._sec(`${this._t('next_tab_battery')} · ${this._periodLabel()}`, html`
             ${p ? this._line(pm, this._t('next_power')) : this._hint()}${pm.empty ? nothing : html`<div class="sumrow">${this._legend(pSum)}</div>`}
-            ${soc ? html`${this._line(sm, this._t('next_charge'))}${sm.empty ? nothing : html`<div class="sumrow">${this._legend(sSum)}</div>`}` : nothing}`, { cls: 'span2' });
+            ${soc ? html`${this._line(sm, this._t('next_charge'))}${sm.empty ? nothing : html`<div class="sumrow">${this._legend(sSum)}</div>`}` : nothing}${this._energyHint(this._period, { cost: true })}`, { cls: 'span2' });
     }
 
     // ── Car ──
@@ -497,7 +518,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                perKwh !== null ? [null, `${this._fmt(perKwh, 2)} ${this._currency()}/kWh`, per100 ? `· ${this._fmt(perKwh * per100, 2)} ${this._currency()}/100 km` : ''] : null,
                layers.length > 1 ? [null, ''] : null, ...(layers.length > 1 ? layers.map((l) => [l.color, this._chargerName(l.cid)]) : [])].filter(Boolean);
         const main = this._sec(`${this._t('next_src_car')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_src_car')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_src_car')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._energyHint(this._period, { cost: true })}`, { cls: 'span2' });
         return html`${main}${this._sessionsCard()}${this._progressCard()}`;
     }
 
@@ -573,7 +594,7 @@ class SEMNextInsightsCard extends SEMNextBase {
     _moneyTab() {
         const b = this._buckets(), w = this._chartW(), cur = this._currency();
         const defs = [['cost', C.grid, 'next_bought'], ['saved', C.good, 'next_saved'], ['batt_saved', C.battery_out, 'next_batt_saved']];
-        const layers = defs.map(([k, color, key]) => ({ key, color, v: this._series(S + PERIODS.day[k]) })).filter((l) => l.v);
+        const layers = defs.map(([k, color, key]) => ({ key, color, v: this._es(TOTALS[k]) })).filter((l) => l.v);
         const model = stackModel(layers.map((l) => l.v), layers.map((l) => l.color), b.labels, w, 150, b.highlightIndex, { unit: cur });
         const bought = this._pt('cost'), saved = this._pt('saved'), bs = this._pt('batt_saved'), earned = this._pt('export_rev');
         const i = this._hover;
@@ -583,14 +604,15 @@ class SEMNextInsightsCard extends SEMNextBase {
                earned !== null ? [C.export, this._t('next_earned'), this._money(earned)] : null,
                bought !== null && earned !== null ? [null, this._t('next_net'), this._money(bought - earned)] : null].filter(Boolean);
         const main = this._sec(`${this._t('next_cost_savings')} · ${this._periodLabel()}`,
-            html`${layers.length ? this._stack(model, this._t('next_cost_savings')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}`, { cls: 'span2' });
+            html`${layers.length ? this._stack(model, this._t('next_cost_savings')) : this._noData()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._savedHint(this._period)}${this._energyHint(this._period, { cost: true })}`, { cls: 'span2' });
         return html`${main}${this._moneyCard()}`;
     }
     _moneyCard() {
         const cur = this._currency();
-        const ys = this._num(S + 'yearly_savings'), yb = this._num(S + 'yearly_battery_savings');
+        const ys = this._et('saved', 'year'), yb = this._et('battSaved', 'year');
         const pay = this._num(S + 'roi_payback_years'), roi = this._num(S + 'roi_percentage'), inv = this._num('number.sem_system_investment_cost');
         const tiles = [];
+        if (ys === null && this._energyLoading('year')) tiles.push({ label: this._t('next_saved_year'), value: '…', unit: cur, sub: '' });
         if (ys !== null) tiles.push({ label: this._t('next_saved_year'), value: this._int(ys + (yb || 0)), unit: cur, valueColor: C.good,
             sub: `${this._t('next_src_sun')} ${this._int(ys)}${yb !== null ? ` · ${this._t('next_src_battery').toLowerCase()} ${this._int(yb)}` : ''}` });
         if (pay !== null || inv !== null) tiles.push({ label: this._t('next_payback'), value: pay !== null && pay > 0 ? this._fmt(pay, 1) : '—', unit: this._t('next_years'),
@@ -623,7 +645,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         // (#1321) what SEM paid per bought kWh against the hours' own average
         // price — the engine sends both only on a dynamic tariff
-        const avg = avgPriceFor(this._hass?.states, this._period);
+        const avg = avgPriceFor(this._hass?.states, this._period, this._ev(this._period));
         if (avg) {
             rows.push(this._row('mdi:scale-balance', this._t('next_avg_purchase'), `${this._fmt(avg.paid, 3)} ${cur}/kWh`,
                 avg.hours !== null ? this._tf('next_avg_vs_market', { price: `${this._fmt(avg.hours, 3)} ${cur}/kWh` }) : '',
@@ -631,19 +653,20 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         const life = this._num(S + 'lifetime_total_savings');
         if (life !== null) {
-            const co2 = this._num(S + 'lifetime_co2_avoided'), trees = this._num(S + 'lifetime_trees_equivalent');
+            const { life: co2, trees, unit: co2Unit } = this._co2();
             rows.push(this._row('mdi:forest', this._t('next_lifetime'), `${this._int(life)} ${cur} ${this._t('next_saved').toLowerCase()}`,
-                [co2 !== null ? `${this._co2Text(co2, this._kgUnit('lifetime_co2_avoided'))} CO₂` : '', trees !== null ? this._tf('next_trees', { n: Math.round(trees) }) : ''].filter(Boolean).join(' · '), { more: true }));
+                [co2 !== null ? `${this._co2Text(co2, co2Unit)} CO₂` : '', trees !== null ? this._tf('next_trees', { n: Math.round(trees) }) : ''].filter(Boolean).join(' · '), { more: true }));
         }
         if (!tiles.length && !rows.length) return nothing;
-        return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles) : nothing}${rows.length ? html`<div class="rows" style="margin-top:6px">${rows}</div>` : nothing}`);
+        return this._sec(this._t('next_money'), html`${tiles.length ? this._tiles(tiles) : nothing}${this._period === 'year' ? nothing : this._savedHint('year')}${rows.length ? html`<div class="rows" style="margin-top:6px">${rows}</div>` : nothing}`);
     }
 
     // ── Forecast ──
     _forecastTab() {
         const b = this._buckets(), w = this._chartW();
         const hourly = this._hourly();
-        let actual = this._series(S + (hourly ? 'solar_power' : 'daily_solar_energy'));
+        // (#1527) days and months: Home Assistant's solar counter; hours: the power curve
+        let actual = hourly ? this._series(S + 'solar_power') : this._es('solar');
         let expected = this._series(S + (hourly ? 'forecast_power_now_w' : 'forecast_today_kwh'));
         const fc = this._num(S + 'forecast_today_kwh');
         if (hourly) {
@@ -653,7 +676,7 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         const series = [actual ? { v: actual, color: C.solar, area: true } : null, expected ? { v: expected, color: C.solar, dash: true } : null].filter(Boolean);
         const model = lineModel(series, w, 150, { labels: b.labels, unit: hourly ? 'kW' : 'kWh', hover: this._hover });
-        const today = this._num(S + 'daily_solar_energy'), tom = this._num(S + 'forecast_tomorrow_kwh');
+        const today = this._et('solar', 'day'), tom = this._num(S + 'forecast_tomorrow_kwh');
         const src = providerName(this._str(S + 'forecast_source'));
         const t1 = this._num(S + 'forecast_trust_d1'), t2 = this._num(S + 'forecast_trust_d2');
         const i = this._hover;
@@ -663,7 +686,7 @@ class SEMNextInsightsCard extends SEMNextBase {
                tom !== null ? [null, this._t('next_tomorrow').toLowerCase(), this._kwh(tom)] : null,
                src || t1 !== null ? [null, [src || '', t1 !== null ? `${this._tf('next_trusted', { pct: Math.round(t1 * 100) })}${t2 !== null ? ` / ${this._pct(t2 * 100)}` : ''}` : ''].filter(Boolean).join(' · ')] : null].filter(Boolean);
         const main = this._sec(`${this._t('next_src_solar')} · ${this._t('next_forecast_actual')}`,
-            html`${series.length ? this._line(model, this._t('next_forecast_actual')) : this._hint()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}`, { cls: 'span2' });
+            html`${series.length ? this._line(model, this._t('next_forecast_actual')) : this._noData()}${model.empty ? nothing : html`<div class="sumrow">${this._legend(sum)}</div>`}${this._energyHint(this._period, { cost: true })}`, { cls: 'span2' });
         return html`${main}${this._accuracyCard()}`;
     }
     _accuracyCard() {
@@ -705,19 +728,22 @@ class SEMNextInsightsCard extends SEMNextBase {
         }
         const sk = this.renderRoot?.querySelector('sankey-chart');
         if (sk) {
-            if (!sk._semNextConfigured) {
+            const states = this._sankeyStates();
+            // wait for the day's numbers: a config without its flows would stay empty
+            if (!sk._semNextConfigured && this._ev('day')) {
                 sk._semNextConfigured = true;
-                try { sk.setConfig(this._sankeyConfig()); } catch (_e) { /* the HACS card refused the config; the bars stay */ }
+                try { sk.setConfig(this._sankeyConfig(states)); } catch (_e) { /* the HACS card refused the config; the bars stay */ }
             }
-            sk.hass = this._hass;
+            if (sk._semNextConfigured) sk.hass = { ...this._hass, states };
         }
     }
 
-    _pick(period) { this._period = period; this._hover = -1; this._load(); }
+    _pick(period) { this._period = period; this._hover = -1; this._wantEnergy(); this._load(); }
     _pickTab(tab) {
         this._tab = tab; this._hover = -1;
         writeInsightsTab(tab);
         try { window.history.replaceState(null, '', '#' + tab); } catch (_e) { /* no history */ }
+        this._wantEnergy();
         this._load();
     }
 

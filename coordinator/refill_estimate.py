@@ -25,7 +25,11 @@ starts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any, cast
+from collections.abc import Mapping
+
+from ..consts.ev_charge_modes import at_least_kwh
+from .install_modules import EV_WIRING_KEYS, _wired
 
 #: Applied when no measured trust exists for the horizon yet. Deliberately
 #: pessimistic: an over-promising forecast on an untested install is how a
@@ -47,7 +51,7 @@ class RefillEstimate:
     reason: str
 
 
-def _f(value) -> Optional[float]:
+def _f(value: float | None) -> Optional[float]:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -62,7 +66,7 @@ def _f(value) -> Optional[float]:
 _MIN_CLAIM_KWH = 0.05
 
 
-def committed_ev_demand_kwh(config) -> float:
+def committed_ev_demand_kwh(config: Mapping[str, Any]) -> float:
     """How much of tomorrow's sun the CARS have already claimed.
 
     (#778) ``estimate_refill`` must count the refill AFTER tomorrow's claims
@@ -78,9 +82,9 @@ def committed_ev_demand_kwh(config) -> float:
     the dangerous direction, spending energy tomorrow will not put back.
 
     The precedence here is deliberately the SAME as
-    ``_compose_tomorrow_preview``'s (a charger's own target, else the global)
-    because the two are reading one fact, and one fact read two ways is the
-    drift this arc keeps closing.
+    ``_compose_tomorrow_preview``'s (a charger's own target, else the global,
+    else 10: ``at_least_kwh``, #1539) because the two are reading one fact,
+    and one fact read two ways is the drift this arc keeps closing.
 
     Found by mutation testing: replacing the argument with a hardcoded 0.0
     left all 408 tests of this arc green, because no fixture in the suite had
@@ -91,24 +95,26 @@ def committed_ev_demand_kwh(config) -> float:
         chargers = list(cfg.get("ev_chargers") or [])
     except (AttributeError, TypeError):
         return 0.0
-    fallback = _f(cfg.get("daily_ev_target")) or 0.0
+    if not cfg:
+        return 0.0      # nothing configured at all
+    if not chargers and not _wired(cfg, EV_WIRING_KEYS):
+        return 0.0      # (#1539) no charger, no car to keep sun for
     if not chargers:
-        # A legacy single-charger install has no list at all.
-        return max(0.0, fallback) if fallback > _MIN_CLAIM_KWH else 0.0
+        # A legacy single-charger install has no list at all: its one
+        # charger is one that set nothing of its own.
+        chargers = [{}]
     total = 0.0
     for entry in chargers:
         if not isinstance(entry, dict):
             continue
-        target = _f(entry.get("daily_ev_target"))
-        if target is None:
-            target = fallback
-        if target is not None and target > _MIN_CLAIM_KWH:
+        target = at_least_kwh(cfg, entry)   # (#1539) the one answer
+        if target > _MIN_CLAIM_KWH:
             total += target
     return round(total, 3)
 
 
-def dawn_headroom_kwh(usable_capacity_kwh, soc_pct,
-                      overnight_need_kwh=None) -> Optional[float]:
+def dawn_headroom_kwh(usable_capacity_kwh: float | None, soc_pct: Any,
+                      overnight_need_kwh: float | None = None) -> Optional[float]:
     """How much tomorrow's sun the pack can actually absorb.
 
     The refill question is "will tomorrow put back what I spend tonight",
@@ -159,10 +165,10 @@ def dawn_headroom_kwh(usable_capacity_kwh, soc_pct,
 
 
 def estimate_refill(
-    forecast_tomorrow_kwh,
-    house_tomorrow_kwh,
-    committed_demand_kwh=0.0,
-    pack_headroom_kwh=None,
+    forecast_tomorrow_kwh: Any,
+    house_tomorrow_kwh: float | None,
+    committed_demand_kwh: float = 0.0,
+    pack_headroom_kwh: float | None = None,
     trust: Optional[float] = None,
 ) -> RefillEstimate:
     """How much of tomorrow's sun actually reaches the pack.
@@ -184,7 +190,7 @@ def estimate_refill(
     trusted = t is not None and 0.0 <= t <= 1.0
     factor = t if trusted else UNTRUSTED_FACTOR
 
-    surplus = max(0.0, fc * factor - house - committed)
+    surplus = max(0.0, fc * cast(float, factor) - house - committed)
 
     headroom = _f(pack_headroom_kwh)
     if headroom is None or headroom < 0:

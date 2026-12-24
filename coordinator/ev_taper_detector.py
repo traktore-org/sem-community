@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT
+from .level_memory import PlugFacts, SavedLevel, judge
 from .types import EVTaperData
 
 if TYPE_CHECKING:
@@ -37,7 +39,7 @@ from .units import finite_float
 _LOGGER = logging.getLogger(__name__)
 
 
-def _sem_said_no_taper(records, start, end) -> bool:
+def _sem_said_no_taper(records: list[dict[str, Any]] | None, start: Any, end: Any) -> bool:
     """(#1470) SEM's own session record for a plug-in that covers this charge
     says the live detector saw NO taper (``taper_detected: false``) — so the
     stop was not the car being full (often SEM's own "target reached"). The
@@ -182,12 +184,12 @@ class EVTaperDetector:
         full_detected: True when a full charge was detected this session.
     """
 
-    def __init__(self, config: Dict[str, Any], charger_id: Optional[str] = None):
+    def __init__(self, config: Dict[str, Any], charger_id: Optional[str] = None) -> None:
         self._config = config
         # (#1127) The charger whose car this detector tracks. None is the
         # primary (ev_chargers[0]) — the default detector and a bare install.
         self._charger_id = charger_id
-        self._buffer: deque = deque(maxlen=BUFFER_SIZE)
+        self._buffer: deque[Any] = deque(maxlen=BUFFER_SIZE)
 
         # Session state
         self._session_peak_w: float = 0.0
@@ -212,7 +214,7 @@ class EVTaperDetector:
         self._last_full_timestamp: Optional[str] = None
         self._energy_since_full: float = 0.0
         self._estimated_soc: float = 0.0
-        self._battery_health_samples: List[Dict] = []
+        self._battery_health_samples: List[Dict[str, Any]] = []
         self._battery_health_pct: float = 0.0
         # SOC anchor: set True after first reliable SOC reference point
         # (taper detection, car API calibration, or first session bootstrap)
@@ -243,11 +245,23 @@ class EVTaperDetector:
         # sensor updates the pack can only be FULLER than the anchor by what
         # we measurably delivered — that bound is the overshoot guard for
         # slow/polled SOC sensors (OnStar: 30-min poll ⇒ 7 % overshoot at
-        # 11.5 kW). Session-scoped: cleared on disconnect, never persisted —
-        # after a restart the ceiling stays inactive until the next anchor,
-        # which is the pre-#708 behaviour (fail-open to the known state).
+        # 11.5 kW). Session-scoped: cleared on disconnect. (#1509) Saved with
+        # what tells the plug-in apart; after a restart it counts again only
+        # when the plug-in is the same one (``level_memory.judge``).
         self._soc_anchor_value: Optional[float] = None
         self._soc_anchor_session_kwh: Optional[float] = None
+        # (#1509) The saved level, until it is known whose plug-in this is.
+        self._saved_level: Optional[SavedLevel] = None
+        # (#1509) The anchor above came from the store and no sensor has
+        # spoken since: it is the measured ceiling's reference and nothing
+        # else — no reading, no "full", no way into the virtual estimate.
+        self._level_remembered: bool = False
+        # (#1509) this cycle's facts on the plug-in, saved with the level
+        self._plug_facts: Optional[PlugFacts] = None
+        # (#1509) The plug's last real answer, and whether the store on disk
+        # tells of a plug-in that is over (``level_write_due``).
+        self._plug_answer: Optional[bool] = None
+        self.level_write_due: bool = False
         # #708 — session latch: the estimate (not the sensor) ended a charge.
         # Read by the notification layer; cleared on resume or disconnect.
         # (#939) It holds WHICH bound ("min"/"max") the estimate stopped at,
@@ -310,7 +324,7 @@ class EVTaperDetector:
     # Public API — called each coordinator cycle
     # ------------------------------------------------------------------
 
-    def diagnostics_view(self) -> dict:
+    def diagnostics_view(self) -> dict[str, Any]:
         """(#708) The stop-decision internals for the diagnostics download.
 
         Every report of the taper family needed someone reading the source
@@ -323,6 +337,8 @@ class EVTaperDetector:
             "soc_anchored": bool(self._soc_anchored),
             "soc_anchor_value": self._soc_anchor_value,
             "soc_anchor_session_kwh": self._soc_anchor_session_kwh,
+            "level_remembered": self._level_remembered,          # (#1509)
+            "saved_level_waiting": self._saved_level is not None,
             "last_full_at": self._last_full_timestamp,
             "estimated_soc": self._estimated_soc,
             "energy_since_full_kwh": round(
@@ -702,6 +718,13 @@ class EVTaperDetector:
         capacity = self.capacity_kwh
 
         if vehicle_soc is not None:
+            # (#1509) the sensor speaks: a level other than the saved one
+            # ends it. The same number again is the old message once more
+            # (a retained one, a restored state) as far as anyone can tell.
+            if self._saved_level is not None and vehicle_soc != self._saved_level.level:
+                self._saved_level = None
+            heard_again = self._level_remembered and vehicle_soc == self._soc_anchor_value
+            self._level_remembered = False
             # Calibrate: sync internal state to real SOC so virtual
             # continues accurately when car API goes offline
             # Real readings can advance in half-point (or smaller) steps.
@@ -736,6 +759,8 @@ class EVTaperDetector:
                 self._soc_anchor_session_kwh = self._current_session_energy_kwh
                 self._anchor_kind = "sensor"                          # (#1011)
                 self._anchor_at = _now_iso()
+            if heard_again:
+                self._set_deficit_from_measured()
             self._last_real_soc = vehicle_soc
             self._soc_anchored = True
             self._energy_over_anchor_kwh = 0.0  # fresh reference (#774)
@@ -759,14 +784,105 @@ class EVTaperDetector:
         )
         return self._estimated_soc
 
+    # ------------------------------------------------------------------
+    # (#1509) the level of this plug-in over a restart
+    # ------------------------------------------------------------------
+
+    @property
+    def level_remembered(self) -> bool:
+        """(#1509) The level comes from before a restart; no sensor has said
+        it since. Good for the measured ceiling only."""
+        return self._level_remembered
+
+    def note_plug_facts(self, facts: PlugFacts, now: datetime,
+                        level_now: Optional[float] = None) -> None:
+        """(#1509) Once per cycle, before anything reads the level: what
+        this charger's own sensors say about the plug-in. Kept for the next
+        save, and the answer to whether a saved level is this plug-in's."""
+        self._plug_facts = facts
+        if facts.connected is not None:
+            if self._plug_answer not in (None, facts.connected):
+                self.level_write_due = True       # an unplug or a plug-in
+            self._plug_answer = facts.connected
+        saved = self._saved_level
+        if saved is None:
+            return
+        if level_now is not None and level_now != saved.level:
+            self._saved_level = None          # a new reading wins at once
+            self.level_write_due = True
+            return
+        verdict = judge(saved, facts, now, self._max_kw())
+        if verdict.same is None:
+            return
+        self._saved_level = None
+        if not verdict.same:
+            self.level_write_due = True           # it must not come back
+            _LOGGER.info("The car's level from before the restart is not used: %s",
+                         verdict.why)
+            return
+        # The counter covers the whole time since the save, so it already
+        # holds what SEM integrated since the restart: the larger of the two.
+        since = saved.kwh_since + max(verdict.counted_kwh,
+                                      self._current_session_energy_kwh)
+        read_since = self._soc_anchor_value is not None   # the same number again
+        self._soc_anchor_value = saved.level
+        self._soc_anchor_session_kwh = self._current_session_energy_kwh - since
+        self._last_real_soc = saved.level
+        self._level_remembered = not read_since
+        if read_since:
+            self._set_deficit_from_measured()
+        _LOGGER.info(
+            "The car's level from before the restart counts on: %.1f%%, "
+            "%.2f kWh charged since (%s)", saved.level, since, verdict.why)
+
+    def _max_kw(self) -> float:
+        """The most this charger can deliver, from its own settings."""
+        try:
+            kw = (float(self.car_setting(
+                "ev_max_current", DEFAULT_MAX_CHARGING_CURRENT))
+                  * float(self.car_setting("ev_phases", 3))
+                  * float(self.car_setting("ev_voltage", 230)) / 1000.0)
+        except (TypeError, ValueError):
+            return 22.0
+        return kw if kw > 0 else 22.0
+
+    def _set_deficit_from_measured(self) -> None:
+        """(#1509) A level heard again after a restart: the estimate stands
+        on that level plus the measured kWh, not on what was restored."""
+        soc = self.energy_accounted_soc()
+        if soc is not None:
+            self._estimated_soc = soc
+            self._energy_since_full = (100.0 - soc) / 100.0 * self.capacity_kwh
+
+    def _level_state(self) -> Optional[dict[str, Any]]:
+        """(#1509) What the store keeps of this plug-in's level. Nothing
+        when no plug sensor says a car is there. A level still waiting for
+        its answer is saved as it was, with its own time."""
+        if self._saved_level is not None:
+            return self._saved_level.as_state()
+        facts = self._plug_facts
+        if (facts is None or not facts.connected
+                or self._soc_anchor_value is None
+                or self._soc_anchor_session_kwh is None):
+            return None
+        return SavedLevel(
+            level=self._soc_anchor_value,
+            kwh_since=max(0.0, self._current_session_energy_kwh
+                          - self._soc_anchor_session_kwh),
+            saved_at=datetime.fromisoformat(_now_iso()),
+            session_kwh=facts.session_kwh, lifetime_kwh=facts.lifetime_kwh,
+            sources=facts.sources,
+        ).as_state()
+
     def energy_accounted_soc(self) -> Optional[float]:
         """The pack cannot be emptier than the last reading plus what we
         measurably delivered since — the #708 overshoot guard.
 
         ``anchor + delivered_since_anchor × CHARGE_EFFICIENCY / capacity``,
         capped at 100. Returns ``None`` when no anchor exists (no sensor
-        reading this session, capacity unconfigured, or just after a
-        restart) — callers fall back to pre-#708 behaviour.
+        reading this session, or capacity unconfigured) — callers fall back
+        to pre-#708 behaviour. After a restart the anchor is the saved one
+        when the plug-in is the same (#1509, ``note_plug_facts``).
 
         This is deliberately NOT the virtual SOC: ``get_virtual_soc``
         carries speculative terms (daily driving decay, temperature,
@@ -895,6 +1011,12 @@ class EVTaperDetector:
         # re-arms it from the first reading of the next session.
         self._soc_anchor_value = None
         self._soc_anchor_session_kwh = None
+        # (#1509) ...and so is one from before a restart; no sensor said it
+        # in this lifetime, so it is no "last reading" either
+        self._saved_level = None
+        if self._level_remembered:
+            self._level_remembered = False
+            self._last_real_soc = None
         self._estimate_stop_bound = None
         # #438 — reset session-energy accumulator + integration state
         self._current_session_energy_kwh = 0.0
@@ -978,6 +1100,9 @@ class EVTaperDetector:
             "plugin_full_detected": bool(self._full_detected),
             "plugin_declined_at": self._start_declined_at,
             "plugin_saved_at": _now_iso(),
+            # (#1509) an older SEM ignores this key; a store without it
+            # reads as before
+            "plugin_level": self._level_state(),
         }
 
     def restore_state(self, state: Dict[str, Any]) -> None:
@@ -1008,6 +1133,8 @@ class EVTaperDetector:
             declined = state.get("plugin_declined_at")
             if declined:
                 self.note_declined_start(str(declined))
+        # (#1509) not used before the plug-in has answered (``note_plug_facts``)
+        self._saved_level = SavedLevel.from_state(state.get("plugin_level"))
 
     # ------------------------------------------------------------------
     # History seeding — bootstrap from recorder on startup
@@ -1087,12 +1214,13 @@ class EVTaperDetector:
         # Detect sessions: power > 0.5 kW sustained > 5 minutes
         sessions = []
         in_session = False
+        session_start: Any
         session_start = None
         peak_kw = 0.0
         energy_kwh = 0.0
         prev_time = None
         prev_val = 0.0
-        tail: list = []  # (#1470) this session's charging points, for the taper shape
+        tail: list[Any] = []  # (#1470) this session's charging points, for the taper shape
 
         for ts, val in readings:
             if val > 0.5 and not in_session:
@@ -1283,6 +1411,8 @@ class EVTaperDetector:
         if self._full_detected:
             return True
         if not (self._soc_anchor_value is not None and self._anchor_kind == "sensor"):
+            return False
+        if self._level_remembered:      # (#1509) no reading in this lifetime
             return False
         return bool(self._soc_anchored) and float(self._energy_since_full) < 0.1
 

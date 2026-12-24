@@ -25,7 +25,8 @@ nothing. What is NOT by construction is a cross-producer invariant — e.g. the
 per-string sensors versus the inverter total — and that's what remains here.
 """
 import logging
-from typing import Iterable, Mapping, Optional
+from typing import Iterable, Mapping, Optional, Any
+from collections.abc import Callable
 
 from .types import (
     CostData, EnergyFlows, EnergyTotals, PowerFlows, PowerReadings, shown_w,
@@ -34,7 +35,7 @@ from .types import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def sem_ev_chargers(coordinator) -> list:
+def sem_ev_chargers(coordinator: Any) -> list[Any]:
     """(#1044) SEM's own EV chargers — both discovery shapes, deduped by
     identity.
 
@@ -51,7 +52,7 @@ def sem_ev_chargers(coordinator) -> list:
     return devs
 
 
-def chargers_outside_home(chargers, power) -> list:
+def chargers_outside_home(chargers: list[Any], power: PowerReadings) -> list[Any]:
     """(#1044) The chargers whose draw this cycle's ``ev_power`` holds.
 
     ``home`` takes ``ev_power`` out, so these are already out of it. A
@@ -69,7 +70,7 @@ def chargers_outside_home(chargers, power) -> list:
             if c is not None and getattr(c, "power_entity_id", None) in read]
 
 
-def home_members(devices, chargers) -> list:
+def home_members(devices: Any, chargers: list[Any]) -> list[Any]:
     """(#1044) The devices whose draw is INSIDE the home row.
 
     The one answer for every reader that adds devices up against ``home``:
@@ -93,7 +94,7 @@ def home_members(devices, chargers) -> list:
     return [d for d in (devices or ()) if id(d) not in outside]
 
 
-def home_member_totals(devices, chargers, day_rows) -> dict:
+def home_member_totals(devices: Any, chargers: list[Any], day_rows: dict[str, float]) -> dict[str, Any]:
     """(#872) The controlled loads that are genuinely members of the HOME row.
 
     EV chargers are not — see ``home_members``, which decides it. Counting a
@@ -129,7 +130,7 @@ def home_member_totals(devices, chargers, day_rows) -> dict:
     return out
 
 
-def home_member_evidence(devices) -> dict:
+def home_member_evidence(devices: Any) -> dict[str, Any]:
     """(#979) For each home member, WHERE its daily number came from.
 
     ``home_member_totals`` answers "how much"; when the reconciler below says
@@ -169,7 +170,7 @@ def home_member_evidence(devices) -> dict:
     return out
 
 
-def power_terms(power) -> str:
+def power_terms(power: PowerReadings) -> str:
     """(#979) The six readings the home residual is computed FROM.
 
     ``PowerReadings.calculate_derived`` builds the residual out of these and
@@ -191,7 +192,7 @@ def power_terms(power) -> str:
     )
 
 
-def largest_demand_term(power) -> str:
+def largest_demand_term(power: PowerReadings) -> str:
     """(#979) The demand term to suspect first when the residual goes negative.
 
     A negative residual means the demand side outweighs everything coming in,
@@ -210,7 +211,7 @@ def largest_demand_term(power) -> str:
     return f"{name}={value:.0f}W"
 
 
-def balance_tolerance_w(power) -> float:
+def balance_tolerance_w(power: PowerReadings) -> float:
     """(#1234) Two meters never agree to the watt: 50 W, or 2 % of the largest
     demand term when that is more. A real sign error is thousands of watts."""
     # FLEET-READ: fleet demand terms sized against the whole-house balance.
@@ -705,7 +706,7 @@ class HealthCheck:
     _BASELOAD_EST_TOL_KWH = 0.5
 
     def check_baseload_drift(
-        self, history: list, charger_ids: Iterable[str] = (),
+        self, history: list[Any], charger_ids: Iterable[str] | None = (),
     ) -> list[str]:
         """(#773) Does the leftover behave like a house?
 
@@ -738,7 +739,7 @@ class HealthCheck:
             return []
         chargers = {str(c) for c in (charger_ids or ())}
 
-        def _usable(r) -> bool:
+        def _usable(r: Any) -> bool:
             if not isinstance(r, dict) or r.get("baseload_kwh") is None:
                 return False
             if chargers and not r.get("home_members_only"):
@@ -772,7 +773,7 @@ class HealthCheck:
         # over the reference days. ``home`` is a term like any device — a
         # step that arrives through the home row means a METERED row (or
         # the balance) moved, not a device.
-        def _term_median(rows, key_fn) -> float:
+        def _term_median(rows: list[Any], key_fn: Callable[[Any], float]) -> float:
             vals = sorted(key_fn(r) for r in rows)
             return vals[len(vals) // 2]
 
@@ -795,7 +796,7 @@ class HealthCheck:
             movers[did] = float(
                 (latest.get("devices") or {}).get(did, 0.0) or 0.0
             ) - _term_median(
-                same, lambda r, d=did: float(
+                same, lambda r, d=did: float(  # type: ignore[misc]  # the default binds the loop's value
                     (r.get("devices") or {}).get(d, 0.0) or 0.0)
             )
         suspect, moved = max(movers.items(), key=lambda kv: abs(kv[1]))
@@ -933,7 +934,7 @@ class HealthCheck:
         live_charger_ids: Iterable[str] | None = None,
         per_device_daily: Mapping[str, float] | None = None,
         per_device_evidence: Mapping[str, str] | None = None,
-        baseload_history: list | None = None,
+        baseload_history: list[Any] | None = None,
         charger_ids: Iterable[str] | None = None,
         set_reserve: float | None = None,
     ) -> list[str]:

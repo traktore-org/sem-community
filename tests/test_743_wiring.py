@@ -1,4 +1,4 @@
-"""#743 wiring — the probe's grant reaches decide() through the one seam.
+"""(#1080) wiring — a grant reaches decide() through the one seam.
 
 FleetCycleState.curtailment_grant_w → build_charger_view → FleetContext
 → self_consumption_surplus_w. One field, one thread, and the surplus

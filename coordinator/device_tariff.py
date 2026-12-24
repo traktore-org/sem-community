@@ -36,7 +36,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, Optional, cast
 
 from ..tariff.tariff_provider import (
     DynamicTariffProvider, PriceLevel, StaticTariffProvider,
@@ -188,14 +188,14 @@ class DeviceCycle:
     #: (``device_id`` = ``meter:<entity>``), booked through the same path as
     #: one device's own meter (#1228 hold, #1230 spread); ``members`` = each
     #: device's id and draw now (W), what its booked kWh are split by.
-    members: tuple = ()
+    members: tuple[Any, ...] = ()
     #: (#1449) ``(device id, charger id)`` of each device here that is a
     #: charger: its use came from its own slice of the EV flows, not from
     #: the house's (``use_sources``).
-    chargers: tuple = ()
+    chargers: tuple[Any, ...] = ()
 
 
-def _charger_pairs(device: Any) -> tuple:
+def _charger_pairs(device: Any) -> tuple[Any, ...]:
     """(#1449) ``((device id, charger id),)`` when the device is a charger."""
     cid = getattr(device, "charger_id", "")
     if not isinstance(cid, str) or not cid:
@@ -278,14 +278,14 @@ class PlanTariff:
         self.provider = provider
         self.rate = rate
 
-    def price_at(self, when) -> Optional[float]:
+    def price_at(self, when: datetime) -> Optional[float]:
         from .day_ledger import tariff_price_at
         price = tariff_price_at(self.provider, when)
         if price is not None:
             return price
         return self.rate or None
 
-    def cheap_at(self, when) -> bool:
+    def cheap_at(self, when: datetime) -> bool:
         # (#1372) the live rule asked about a later hour, as it always was
         return PriceView(self.provider).cheap_seen_from_now(when)
 
@@ -298,11 +298,11 @@ class DeviceTariffs:
         #: The house import rate, the noise floor of a device curve's
         #: classifier (see ``DynamicTariffProvider.fallback_price``).
         self.house_rate: Optional[float] = None
-        self._providers: Dict[str, tuple] = {}
+        self._providers: Dict[str, tuple[Any, ...]] = {}
 
     # ── price and level ───────────────────────────────────────────────
 
-    def provider_for(self, device: Any):
+    def provider_for(self, device: Any) -> Any | None:
         """The tariff provider over a device's own tariff, or None."""
         tariff = tariff_of(device)
         did = str(getattr(device, "device_id", "") or "")
@@ -353,7 +353,7 @@ class DeviceTariffs:
             if self._entity_price(tariff.entity) is None:
                 return tariff.rate or None
             try:
-                return float(self.provider_for(device).get_current_import_rate())
+                return float(self.provider_for(device).get_current_import_rate())  # type: ignore[union-attr]  # any failure is caught below
             except Exception:  # noqa: BLE001 — a provider that cannot answer
                 return tariff.rate or None
         return tariff.rate
@@ -376,7 +376,7 @@ class DeviceTariffs:
         # behind it. A fixed rate is one flat price, so this is None for it.
         lvl = PriceView(provider).compared_level()  # (#1372)
         if lvl is not None:
-            return lvl.value
+            return cast("Optional[str]", lvl.value)
         if not tariff_of(device).entity:
             return LEVEL_FIXED
         return absence_word(provider)
@@ -390,7 +390,7 @@ class DeviceTariffs:
         return PlanTariff(provider, tariff_of(device).rate)
 
     def cycle(self, devices: Iterable[Any], store: Dict[str, Any],
-              now: datetime) -> list:
+              now: datetime) -> list[Any]:
         """(#812) This cycle's own-tariff devices for the import booking.
 
         (#1417) A meter named by more than one device (the heat pump and the
@@ -420,8 +420,8 @@ class DeviceTariffs:
                 chargers=_charger_pairs(device)))
         return out
 
-    def _shared_cycle(self, meter: str, group: list, store: Dict[str, Any],
-                      now: datetime) -> list:
+    def _shared_cycle(self, meter: str, group: list[Any], store: Dict[str, Any],
+                      now: datetime) -> list[Any]:
         """(#1417) A meter several devices share, as ONE own-meter entry.
 
         The meter is read once (its baseline under ``meter:<entity>``) and
@@ -445,7 +445,7 @@ class DeviceTariffs:
             baseline=baseline, members=members,
             chargers=tuple(p for d in group for p in _charger_pairs(d)))]
 
-    def group_price(self, group: list) -> Optional[float]:
+    def group_price(self, group: list[Any]) -> Optional[float]:
         """(#1417) A shared meter's one price: its first device's."""
         return self.price_now(group[0]) if group else None
 
@@ -467,15 +467,15 @@ class DeviceTariffs:
         return self.price_now(device)
 
     @staticmethod
-    def mixed_prices(group: list) -> bool:
+    def mixed_prices(group: list[Any]) -> bool:
         """(#1417) Do the devices that name one meter carry different
         tariffs? One meter has one price: the first device's is used."""
         return len({(tariff_of(d).rate, tariff_of(d).entity) for d in group}) > 1
 
-    def shared_groups(self, devices: Iterable[Any]) -> Dict[str, list]:
+    def shared_groups(self, devices: Iterable[Any]) -> Dict[str, list[Any]]:
         """(#1417) meter entity → the configured devices that name it, for
         every meter named more than once (in device order)."""
-        by_meter: Dict[str, list] = {}
+        by_meter: Dict[str, list[Any]] = {}
         for device in devices:
             t = tariff_of(device)
             if t.configured and t.meter:

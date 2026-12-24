@@ -12,7 +12,7 @@ the answer is a dedicated adapter subclass, not a flag on this one.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Any
 
 from ..charger_types import ChargerIntent, ChargerPower
 from .base import ChargerAdapter
@@ -173,7 +173,7 @@ class GenericAdapter(ChargerAdapter):
         # unknown / no status sensor → power-based fallback (unchanged).
         return power.power_w > self.handshake_power_w
 
-    def enable_state(self):
+    def enable_state(self) -> tuple[Any, ...]:
         """App/cloud/schedule-locked brands (Eco-Smart, Easee smart-start,
         Ohme pending-approval, OCPP unavailable, Alfen in-operative) report
         uncontrollable so the reconciler surfaces it instead of fighting a

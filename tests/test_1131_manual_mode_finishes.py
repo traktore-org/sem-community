@@ -15,8 +15,7 @@ Three links, each driven for real:
   when every battery it drives is done; the done state must hold three reads
   in a row, so one bad read ends nothing;
 * ``_run_battery_pipeline`` — hands it every battery with its level and
-  whether that level is a reading, BEFORE the VPP override is laid over the
-  user's mode and before the cycle decides.
+  whether that level is a reading, before the cycle decides.
 """
 from __future__ import annotations
 
@@ -124,8 +123,7 @@ def _entry(hass, options):
 
 def _coordinator(hass, entry, slugs):
     """A coordinator double with the captured battery controls and the REAL
-    ``_per_battery_config`` and VPP override."""
-    from custom_components.solar_energy_management.const import DOMAIN
+    ``_per_battery_config``."""
     coordinator = MagicMock()
     coordinator.last_update_success = True
     coordinator.config_entry = entry
@@ -134,14 +132,10 @@ def _coordinator(hass, entry, slugs):
     coordinator.config = {**entry.data, **entry.options}
     coordinator.battery_control_slugs = slugs
     coordinator._manual_done_streaks = {}
-    coordinator._vpp_battery_override = None
     coordinator._sensor_reader._energy_dashboard_config.battery_power_list = []
     coordinator._per_battery_config = (
         lambda i, c=1: SEMCoordinator._per_battery_config(coordinator, i, c))
-    coordinator._vpp_apply_battery_override = (
-        lambda pbc: SEMCoordinator._vpp_apply_battery_override(coordinator, pbc))
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 
@@ -283,22 +277,6 @@ class TestTheModeGoesBackToAuto:
         assert entry.options["battery_modes"] == ["force_charge", "force_charge"]
 
     @pytest.mark.asyncio
-    async def test_a_grid_event_force_charge_never_moves_the_select(self, hass):
-        # The VPP override lays force_charge over an Auto battery for the
-        # event (the real override is bound on the double). Full or not, the
-        # user's mode is Auto and is not written.
-        entry = _entry(hass, {"battery_mode": "auto"})
-        coordinator = _coordinator(hass, entry, ())
-        coordinator._vpp_battery_override = {"battery_mode": "force_charge"}
-        assert coordinator._vpp_apply_battery_override(
-            coordinator._per_battery_config(0, 1))["battery_mode"] == "force_charge"
-        writes = []
-        hass.config_entries.async_update_entry = (
-            lambda *a, **kw: writes.append(kw))
-        _cycles(coordinator, {"primary": 100.0}, reads=10)
-        assert writes == []
-
-    @pytest.mark.asyncio
     async def test_the_select_follows_a_mode_written_anywhere(self, hass):
         # The set_option service writes the scalar the same way.
         from custom_components.solar_energy_management import persist_global_option
@@ -335,8 +313,7 @@ async def _run_pipeline(monkeypatch, power):
         lambda items, soc_read, count, power_read=False, site=None: order.append((
             "finish", [(bid, rt.last_known_soc) for bid, rt in items],
             dict(soc_read), count)))
-    stub._vpp_apply_battery_override = (
-        lambda pbc: order.append(("vpp",)) or {})
+    stub._per_battery_config = lambda *a, **k: {}
 
     def _decide(view):
         order.append(("decide", view.runtime.battery_id))
@@ -361,9 +338,8 @@ class TestThePipelineAsksFirst:
     async def test_a_full_battery_is_asked_before_the_cycle_decides(self, monkeypatch):
         order = await _run_pipeline(monkeypatch, _single())
         assert order[0] == ("finish", [("primary", 100.0)], {"primary": True}, 1)
-        assert [o[0] for o in order] == ["finish", "vpp", "decide"], (
-            "the mode must be finished before the VPP override is laid over "
-            "it and before the cycle decides")
+        assert [o[0] for o in order] == ["finish", "decide"], (
+            "the mode must be finished before the cycle decides")
 
     async def test_a_failed_mode_write_does_not_end_the_cycle(self, monkeypatch):
         from custom_components.solar_energy_management.coordinator import (
@@ -372,7 +348,7 @@ class TestThePipelineAsksFirst:
         stub = _pipeline_stub()
         stub._finish_manual_battery_modes = MagicMock(
             side_effect=RuntimeError("entry gone"))
-        stub._vpp_apply_battery_override = lambda pbc: {}
+        stub._per_battery_config = lambda *a, **k: {}
         decided = []
 
         def _decide(view):

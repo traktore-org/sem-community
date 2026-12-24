@@ -12,9 +12,8 @@ Names coordinator.py no longer uses itself are imported here.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
-from ..utils.helpers import solar_share_pct
 from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
 
@@ -22,15 +21,19 @@ if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Dict
 
     from .battery_adapters.base import BatteryControlAdapter
-    from .types import PowerFlows, PowerReadings
+    from .types import PowerReadings, EnergyTotals
+    from .charger_types import BatteryRuntime
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 
-class BatteryCycleMixin:
+class BatteryCycleMixin(_TypedHost):
     """The battery half of the cycle; mixed into ``SEMCoordinator``."""
 
     def _finish_manual_battery_modes(
-        self, battery_items, soc_read: dict, count: int,
-        power_read: "dict | None" = None, site=None,
+        self, battery_items: list[tuple[str, BatteryRuntime]], soc_read: dict[str, Any], count: int,
+        power_read: 'dict[str, Any] | None' = None, site: tuple[float, float] | None = None,
     ) -> None:
         """(#1131) Put a battery back on Auto when its manual job is done.
 
@@ -41,10 +44,8 @@ class BatteryCycleMixin:
 
         A mode write, not a command — the same as picking Auto by hand, so the
         cycle that follows decides as Auto and stops the forced op SEM
-        started (#1066). It reads the user's mode, before the VPP override is
-        laid over it: a grid event's force charge is the event's, and never
-        moves the select. The store written is the one ``_per_battery_config``
-        reads, so the control on screen shows it.
+        started (#1066). It reads the user's mode. The store written is the
+        one ``_per_battery_config`` reads, so the control on screen shows it.
 
         One control, one job: with a per-battery select each battery ends its
         own mode; the one shared select ends only when EVERY battery it drives
@@ -81,11 +82,14 @@ class BatteryCycleMixin:
         )
         from ..consts.core import BATTERY_SOC_STEP_CONFIRM_READS
         if self.config_entry is None or not battery_items:
+            self._manual_charge_stalls: dict[str, Any]
             self._manual_charge_stalls = {}
+            self._manual_sale_stalls: dict[str, Any]
             self._manual_sale_stalls = {}
             return          # too early to persist anything
         streaks = getattr(self, "_manual_done_streaks", None)
         if not isinstance(streaks, dict):
+            self._manual_done_streaks: dict[Any, Any]
             streaks = self._manual_done_streaks = {}
         per_battery = _c.has_per_battery_controls(self, count)
         if per_battery and count < 2:
@@ -110,19 +114,19 @@ class BatteryCycleMixin:
         _ov_now = _c.dt_util.now()
         _ovs = getattr(self, "_plan_overrides", None)
         _ovs = _ovs if isinstance(_ovs, dict) else {}
-        new_stalls: dict = {}
-        new_sales: dict = {}
-        stalled_ids: set = set()
-        done: list = []
+        new_stalls: dict[str, Any] = {}
+        new_sales: dict[str, Any] = {}
+        stalled_ids: set[str] = set()
+        done: list[Any] = []
 
-        def _asked(adapter, attr):
+        def _asked(adapter: Any, attr: str) -> float:
             # What actuate_battery last SENT this battery (0 when it sent a
             # stop, held one, or sent anything else).
             w = getattr(adapter, attr, 0.0)
             return (0.0 if isinstance(w, bool) or not isinstance(w, (int, float))
                     else w)
 
-        def _own_limit(adapter):
+        def _own_limit(adapter: Any) -> float:
             # (#1165 review) The discharge limit SEM last wrote (-1: none).
             # A value that is no number may be a limit: read it as 0 W.
             # One entity for both the limit and the sale power the adapter
@@ -242,7 +246,7 @@ class BatteryCycleMixin:
                 self._manual_charge_stalls.pop(battery_items[i][0], None)
                 self._manual_sale_stalls.pop(battery_items[i][0], None)
 
-    async def _run_battery_pipeline(self, power, energy, charging_state) -> None:
+    async def _run_battery_pipeline(self, power: PowerReadings, energy: EnergyTotals, charging_state: str) -> None:
         """Per-cycle battery control via decide_battery + actuate_battery.
 
         Replaces the legacy 7.5c + 7.5d hooks
@@ -280,6 +284,7 @@ class BatteryCycleMixin:
         # "limit discharge 0 W, SoC unknown", seen live on .175 with the
         # battery removed. PRESENT and UNKNOWN run exactly as before.
         if _c.presence_of(self).get(_c.Module.BATTERY) is _c.Presence.ABSENT:
+            self._last_battery_decisions: dict[str, Any]
             self._last_battery_decisions = {}
             # (#1498) A cut saved before the battery went away is still put
             # back; before, the release was never sent and the store stayed
@@ -583,6 +588,7 @@ class BatteryCycleMixin:
                           .get("forecast_sell") or {}).get("blocks") or []
             if _sell_status is None and _fs_blocks:
                 _sell_status = "scheduled"
+            self._forecast_sell_status: dict[str, str | Any | float | None] | None
             self._forecast_sell_status = {
                 "state": _sell_status,
                 "until": (_fs_blocks[0].get("end") if _fs_blocks else None),
@@ -777,7 +783,7 @@ class BatteryCycleMixin:
         # (#1178) Every battery decides before any command goes out: two
         # batteries on one discharge limit entity need ONE writer, and the
         # rule needs both decisions (battery_shared_limit).
-        _cycle_rows: list = []
+        _cycle_rows: list[Any] = []
         # (#1362) every pack's own power, for the hold check: one select
         # holds them all, so one pack's discharge counts only up to their sum
         _packs_w = tuple(
@@ -803,6 +809,7 @@ class BatteryCycleMixin:
                 # stop_forcible_charge per device on restart (#532).
                 if hasattr(adapter, "_orphan_guard"):
                     if not hasattr(self, "_battery_orphan_guard"):
+                        self._battery_orphan_guard: dict[str, Any]
                         self._battery_orphan_guard = {}
                     adapter._orphan_guard = self._battery_orphan_guard
                 self._battery_adapters[battery_id] = adapter
@@ -883,8 +890,7 @@ class BatteryCycleMixin:
                 pass
             _forced = ((False, False) if self._observer_mode
                        else forced_ops(adapter))
-            _battery_cfg = self._vpp_apply_battery_override(
-                self._per_battery_config(batt_idx, _bat_count))
+            _battery_cfg = self._per_battery_config(batt_idx, _bat_count)
             try:
                 from . import plan_override as _po
                 _battery_cfg = _po.apply_to_battery_config(
@@ -1004,7 +1010,7 @@ class BatteryCycleMixin:
         # (#1178) One writer per shared discharge limit entity.
         _degraded = bool(getattr(power, "inputs_degraded", False))
 
-        async def _send(decision, adapter):
+        async def _send(decision: Any, adapter: Any) -> None:
             await actuate_battery(
                 decision, adapter,
                 observer=self._observer_mode,
@@ -1017,7 +1023,7 @@ class BatteryCycleMixin:
 
         if getattr(self, "_battery_reload_pending", False) is True:
             return          # (#1195) see above: an adapter may await
-        _sale_writers: dict = {}
+        _sale_writers: dict[str, Any] = {}
         _writers = await actuate_batteries(
             _cycle_rows, _send, observer=self._observer_mode,
             inputs_degraded=_degraded, sale_writers=_sale_writers,
@@ -1052,10 +1058,8 @@ class BatteryCycleMixin:
             # like health (#925).
             self._publish_export_guard_state()
 
-    def _update_battery_session_tracking(
-        self, power: PowerReadings, power_flows: PowerFlows
-    ) -> None:
-        """Track battery charge/discharge sessions with source attribution.
+    def _update_battery_session_tracking(self, power: PowerReadings) -> None:
+        """Track battery charge/discharge sessions, for their average power.
 
         Hysteresis on three axes so the session reflects the
         user-visible continuous flow, not the inverter's micro-
@@ -1139,7 +1143,7 @@ class BatteryCycleMixin:
         # DataUpdateCoordinator base may throttle this under HA load —
         # config["update_interval"] is the REQUESTED interval, not the
         # observed one). #351 L1.
-        interval_s = self.update_interval.total_seconds()
+        interval_s = cast(Any, self.update_interval).total_seconds()
         hours = interval_s / 3600.0
 
         # Start new session. (#1155) This cycle books one whole interval of
@@ -1158,27 +1162,9 @@ class BatteryCycleMixin:
             _c._LOGGER.debug("Battery session started: %s", current_type)
 
         if session.session_type == "charge":
-            total_increment = (power.battery_charge_power * hours) / 1000.0
-            solar_increment = (power_flows.solar_to_battery * hours) / 1000.0
-            grid_increment = (power_flows.grid_to_battery * hours) / 1000.0
-            session.energy_kwh += total_increment
-            session.solar_energy_kwh += solar_increment
-            session.grid_energy_kwh += grid_increment
-            # (#1046) the split of the flows, not solar over the measured
-            # charge: a cycle the flows leave unassigned (dark inverter) is
-            # in energy_kwh but in neither flow, and read as "not solar".
-            share = solar_share_pct(session.solar_energy_kwh, session.grid_energy_kwh)
-            if share is not None:
-                session.solar_share_pct = share
-            # Use live dynamic tariff rate instead of static config value (#223)
-            import_rate = self._energy_calculator._import_rate
-            session.cost += grid_increment * import_rate
+            session.energy_kwh += (power.battery_charge_power * hours) / 1000.0
         else:  # discharge
-            discharge_increment = (power.battery_discharge_power * hours) / 1000.0
-            session.energy_kwh += discharge_increment
-            # Use live dynamic tariff rate instead of static config value (#223)
-            import_rate = self._energy_calculator._import_rate
-            session.savings += discharge_increment * import_rate
+            session.energy_kwh += (power.battery_discharge_power * hours) / 1000.0
 
         # Update duration and average power
         if session.start_time:

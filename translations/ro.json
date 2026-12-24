@@ -206,7 +206,6 @@
         "data": {
           "update_interval": "Interval de actualizare (secunde)",
           "battery_priority_soc": "SOC de prioritate a bateriei (%)",
-          "min_solar_power": "Putere solară minimă — producție FV brută (W)",
           "daily_ev_target": "Garantează cel puțin (kWh)",
           "battery_assist_max_power": "Asistență baterie – putere max. (W)",
           "battery_capacity_kwh": "Capacitatea bateriei (kWh)",
@@ -237,7 +236,6 @@
           "battery_priority_soc": "Limita dintre zona 1 și zona 2. Sub acest SOC, tot solarul merge către baterie, iar VE este blocat. Implicit 30 %. Strategia cu patru zone (documentația Architecture) are nevoie ca această valoare să fie MICĂ (5–60 %) — nu o confundați cu vechea semnificație din strategia cu 3 zone, unde era o țintă ridicată.",
           "battery_buffer_soc": "Limita dintre zona 2 și zona 3. Peste acest SOC, bateria poate să se descarce pentru a acoperi deficitele solare în timpul încărcării VE. Implicit 70 %.",
           "battery_auto_start_soc": "Limita dintre zona 3 și zona 4. De la acest SOC bateria poate ajuta mașina pe deplin, tot doar cu destul surplus solar. Implicit 90 %.",
-          "min_solar_power": "Prag minim al producției FV brute — puterea panourilor sub care „solarul este activ” este fals: solar_only nu pornește, iar protecția împotriva deficitului profund o tratează ca pe întuneric (încărcarea se oprește astfel rapid în loc să fie suplinită din rețea). Aceasta este producția BRUTĂ, NU surplusul — spre deosebire de „Asistență baterie – surplus solar min.” (solar − casă), care decide când poate ajuta bateria casnică. Implicit 1000 W; păstrați-l sub minimul hardware al încărcătorului EV (~4140 W la 3 faze, ~1380 W la 1 fază).",
           "daily_ev_target": "SEM completează din rețea peste noapte ca mașina să aibă cel puțin atât dimineața. Este un prag minim, nu o limită — soarele poate adăuga mai mult. 0 = nu folosi niciodată rețeaua.",
           "battery_assist_max_power": "Puterea maximă pe care bateria casei o poate descărca pentru a ajuta VE în zonele 3/4. Implicit 4500 W.",
           "battery_capacity_kwh": "Capacitatea utilizabilă totală a bateriei casnice (NU bateria VE — aceasta are un câmp separat la pasul EV). Folosită de strategia de încărcare bazată pe prognoză.",
@@ -277,15 +275,13 @@
           "daily_ev_target": "Garantează cel puțin (kWh)",
           "observer_mode": "Mod observator (doar citire, fără control hardware)",
           "minimum_solar_power": "Putere solară minimă pentru a începe încărcarea EV (W)",
-          "curtailment_probe_enabled": "Sondă de limitare (valorifică solarul limitat)",
           "export_limit_entity": "Entitatea limitei de export (opțional)"
         },
         "data_description": {
           "daily_ev_target": "SEM completează din rețea peste noapte ca mașina să aibă cel puțin atât dimineața. Este un prag minim, nu o limită — soarele poate adăuga mai mult. 0 = nu folosi niciodată rețeaua.",
           "observer_mode": "Când este ACTIV, SEM monitorizează totul, dar nu trimite niciodată comenzi către hardware.",
           "minimum_solar_power": "Puterea solară minimă de surplus (W) necesară înainte ca SEM să înceapă încărcarea solară a VE.",
-          "curtailment_probe_enabled": "Când invertorul limitează exportul în rețea (de ex. la prețuri negative), producția se fixează pe consum, iar solarul real rămâne invizibil. Opt-in: SEM pornește scurt EV-ul la curent minim și continuă doar dacă producția crește.",
-          "export_limit_entity": "Entitatea limitei de export a invertorului (autodetectată pentru Huawei, GoodWe, SolaX, Victron și altele dacă e goală). Rafinează detecția și previne sondele inutile."
+          "export_limit_entity": "Entitatea limitei de export a invertorului. Garda de export scrie în ea, deci alegeți o entitate number. SEM nu alege una pentru dvs."
         }
       },
       "settings_tariff": {
@@ -342,8 +338,8 @@
           "import_markup": "Cât adaugă furnizorul pe kWh cumpărat, fără TVA.",
           "import_energy_tax": "Acciza pe kWh cumpărat, fără TVA.",
           "import_vat_percent": "TVA pe kWh cumpărat, în procente.",
-          "feed_in_fee_model": "Cât cere furnizorul pentru energia injectată în rețea: pe kWh, pe praguri după kWh din acest an, sau o sumă fixă pe lună.",
-          "feed_in_fee": "Pe kWh: taxa pe kWh. Fix pe lună: suma pe lună.",
+          "feed_in_fee_model": "Cât cere furnizorul pentru energia injectată în rețea: pe kWh, sau pe praguri după kWh din acest an.",
+          "feed_in_fee": "Pe kWh: taxa pe kWh.",
           "feed_in_fee_tiers": "Doar pentru praguri. kWh injectați anul acesta : taxă pe kWh, de exemplu 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Dacă un kWh vândut valorează mai puțin, SEM oprește exportul: bateria și consumatorii iau întâi soarele. 0 = doar sub zero. Necesită comutatorul Gardă de export."
         }
@@ -413,15 +409,13 @@
           "battery_charge_platform": "Platformă de încărcare a bateriei",
           "battery_replan_interval_min": "Interval de replanificare (min)",
           "battery_prefer_consecutive_window": "Preferă o fereastră de încărcare consecutivă",
-          "battery_charge_power_limit_entity": "Entitate limită putere încărcare baterie (pentru ritmare)",
           "inverter_ac_limit_w": "Limită putere AC invertor"
         },
         "data_description": {
           "battery_charge_platform": "Ce invertor comandă SEM pentru încărcarea programată din rețea. Alege Deye pentru a afișa pasul de cablare Deye.",
           "battery_replan_interval_min": "Cât de des este recalculat planul de încărcare pe baza celei mai recente prognoze și prețuri.",
           "battery_prefer_consecutive_window": "Pornit: orele ieftine într-un singur bloc (mai puține cicluri pornire/oprire); oprit: cele mai ieftine ore individuale, chiar dacă sunt dispersate.",
-          "battery_charge_power_limit_entity": "Numărul de putere maximă de încărcare al invertorului pe care ritmarea încărcării îl scrie (de ex. „Maximum charging power” la Huawei). Lăsați gol pentru a păstra ritmarea doar consultativă.",
-          "inverter_ac_limit_w": "Puterea maximă AC a invertorului dvs. în wați. Ritmarea încărcării își ridică plafonul oriunde solarul ar depăși această valoare, pentru a capta soarele tăiat. 0 = nesetat."
+          "inverter_ac_limit_w": "Puterea maximă AC a invertorului dvs. 0 = nesetat."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +445,6 @@
           "departure_calendar_entity": "Calendar de plecare",
           "ev_target_soc": "Consideră plin la (%)",
           "ev_battery_capacity_kwh": "Capacitatea bateriei VE (kWh)",
-          "initial_current": "Curent inițial (A)",
           "ev_min_current": "Curent minim de încărcare (A)",
           "vehicle_min_current": "Curent minim al vehiculului (A)",
           "ev_phase_switch_entity": "Entitate de comutare a fazelor (opțional)",
@@ -483,7 +476,6 @@
           "ev_kwh_per_100km": "Folosit pentru a estima autonomia când nu este configurat un senzor de autonomie.",
           "ev_target_soc": "De aici SEM consideră mașina încărcată. Este o definiție a lui \"plin\", nu o limită de încărcare.",
           "ev_battery_capacity_kwh": "Capacitatea utilizabilă totală a bateriei VE, în kWh. Folosită pentru a estima SOC-ul și durata de încărcare.",
-          "initial_current": "Curentul de încărcare cu care începe SEM înainte de a se ajusta la surplusul disponibil.",
           "ev_min_current": "Sub această valoare SEM întrerupe încărcarea în loc să scadă curentul mai mult.",
           "vehicle_min_current": "Prag minim de curent pe vehicul. Minimul efectiv este cel mai mare dintre acesta și curentul minim al încărcătorului.",
           "ev_phase_switch_entity": "Select/number/switch care comută încărcătorul între încărcare mono și trifazată (go-e 'psm', KEBA seria X, openWB). Deocamdată SEM doar observă și validează — comutarea automată vine într-o versiune viitoare.",
@@ -520,7 +512,6 @@
           "departure_calendar_entity": "Calendar de plecare",
           "ev_target_soc": "Consideră plin la (%)",
           "ev_battery_capacity_kwh": "Capacitatea bateriei VE (kWh)",
-          "initial_current": "Curent inițial (A)",
           "ev_min_current": "Curent minim de încărcare (A)",
           "ev_phase_switch_entity": "Entitate de comutare a fazelor (opțional)",
           "ev_phase_switch_value_1p": "Comutare faze: valoare monofazat (opțional)",
@@ -551,7 +542,6 @@
           "ev_kwh_per_100km": "Folosit pentru a estima autonomia când nu este configurat un senzor de autonomie.",
           "ev_target_soc": "De aici SEM consideră mașina încărcată. Este o definiție a lui \"plin\", nu o limită de încărcare.",
           "ev_battery_capacity_kwh": "Capacitatea utilizabilă totală a bateriei VE, în kWh. Folosită pentru a estima SOC-ul și durata de încărcare.",
-          "initial_current": "Curentul de încărcare cu care începe SEM înainte de a se ajusta la surplusul disponibil.",
           "ev_min_current": "Sub această valoare SEM întrerupe încărcarea în loc să scadă curentul mai mult.",
           "ev_phase_switch_entity": "Select/number/switch care comută încărcătorul între încărcare mono și trifazată (go-e 'psm', KEBA seria X, openWB). Deocamdată SEM doar observă și validează — comutarea automată vine într-o versiune viitoare.",
           "ev_phase_switch_value_1p": "Ce se scrie în entitatea de comutare pentru încărcare monofazată — numele opțiunii unui select, valoarea unui number sau on/off. Obligatoriu pentru entități select; implicit number 1, switch off.",
@@ -816,9 +806,6 @@
       "battery_capacity_drift_pct": {
         "name": "Abatere de capacitate"
       },
-      "battery_charge_pacing": {
-        "name": "Ritmare încărcare baterie"
-      },
       "battery_charge_power": {
         "name": "Putere de încărcare baterie"
       },
@@ -858,24 +845,6 @@
       "battery_session_avg_power": {
         "name": "Putere medie sesiune baterie"
       },
-      "battery_session_cost": {
-        "name": "Cost sesiune baterie"
-      },
-      "battery_session_duration": {
-        "name": "Durată sesiune baterie"
-      },
-      "battery_session_energy": {
-        "name": "Energie sesiune baterie"
-      },
-      "battery_session_savings": {
-        "name": "Economii sesiune baterie"
-      },
-      "battery_session_solar_share": {
-        "name": "Cotă solară sesiune baterie"
-      },
-      "battery_session_type": {
-        "name": "Tip sesiune baterie"
-      },
       "battery_soc": {
         "name": "SOC baterie"
       },
@@ -884,9 +853,6 @@
       },
       "battery_status": {
         "name": "Stare baterie"
-      },
-      "battery_stored_grid_share": {
-        "name": "Energie stocată din rețea"
       },
       "battery_temperature": {
         "name": "Temperatura bateriei"
@@ -927,32 +893,17 @@
       "daily_battery_discharge_energy": {
         "name": "Descărcare azi"
       },
-      "daily_battery_grid_cost": {
-        "name": "Azi cost încărcare din rețea"
-      },
       "daily_battery_savings": {
         "name": "Economii baterie zilnice"
       },
       "daily_co2_avoided": {
         "name": "CO2 evitat azi"
       },
-      "daily_costs": {
-        "name": "Costuri zilnice"
-      },
       "daily_ev_energy": {
         "name": "VE azi"
       },
-      "daily_export_revenue": {
-        "name": "Venit din export zilnic"
-      },
       "daily_grid_export_energy": {
         "name": "Export azi"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exportat la preț negativ"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Costul exportului la preț negativ"
       },
       "export_guard_state": {
         "name": "Gardă de export"
@@ -962,9 +913,6 @@
       },
       "daily_home_energy": {
         "name": "Casă azi"
-      },
-      "daily_net_cost": {
-        "name": "Cost net zilnic"
       },
       "daily_savings": {
         "name": "Economii azi"
@@ -1101,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "Baterie către rețea"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Energie baterie către casă"
-      },
       "flow_battery_to_home_power": {
         "name": "Baterie către casă"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Energie rețea către baterie"
       },
       "flow_grid_to_battery_power": {
         "name": "Rețea către baterie"
@@ -1119,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "Rețea către VE"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Energie rețea către casă"
-      },
       "flow_grid_to_home_power": {
         "name": "Rețea către casă"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Energie solar către baterie"
       },
       "flow_solar_to_battery_power": {
         "name": "Solar către baterie"
@@ -1137,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "Solar către VE"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Energie solar către rețea"
-      },
       "flow_solar_to_grid_power": {
         "name": "Solar către rețea"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Energie solar către casă"
       },
       "flow_solar_to_home_power": {
         "name": "Solar către casă"
@@ -1239,9 +1169,6 @@
       "inverter_temperature": {
         "name": "Temperatura invertorului"
       },
-      "lifetime_co2_avoided": {
-        "name": "CO2 evitat total"
-      },
       "lifetime_ev_battery_share": {
         "name": "Cotă baterie VE totală"
       },
@@ -1263,17 +1190,11 @@
       "lifetime_ev_solar_share": {
         "name": "Cotă solară VE totală"
       },
-      "lifetime_grid_cost": {
-        "name": "Cost rețea total"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Producție solară totală"
       },
       "lifetime_total_savings": {
         "name": "Economii totale"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Echivalent copaci total"
       },
       "load_management_recommendation": {
         "name": "Recomandare sarcină"
@@ -1284,44 +1205,17 @@
       "loads_currently_shed": {
         "name": "Sarcini delestate"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Încărcare lunară"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Descărcare lunară"
-      },
       "monthly_battery_savings": {
         "name": "Economii baterie lunare"
       },
       "monthly_consecutive_peak": {
         "name": "Vârf lunar"
       },
-      "monthly_costs": {
-        "name": "Costuri lunare"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "VE lunar"
-      },
-      "monthly_export_revenue": {
-        "name": "Venit din export lunar"
-      },
       "monthly_grid_export_energy": {
         "name": "Export lunar"
       },
-      "monthly_grid_import_energy": {
-        "name": "Import lunar"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Casă lunar"
-      },
-      "monthly_net_cost": {
-        "name": "Cost net lunar"
-      },
       "monthly_savings": {
         "name": "Economii lunare"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Solar lunar"
       },
       "night_charging_status": {
         "name": "Încărcare de noapte"
@@ -1361,9 +1255,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV față de prognoză"
-      },
-      "roi_annual_savings": {
-        "name": "Economii anuale ROI"
       },
       "roi_payback_years": {
         "name": "Ani până la amortizare ROI"
@@ -1434,50 +1325,14 @@
       "vehicle_soc": {
         "name": "SOC vehicul"
       },
-      "vpp_event": {
-        "name": "Eveniment VPP"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Încărcare baterie anuală"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Descărcare baterie anuală"
-      },
       "yearly_battery_savings": {
         "name": "Economii baterie anuale"
-      },
-      "yearly_co2_avoided": {
-        "name": "CO2 evitat anul acesta"
-      },
-      "yearly_costs": {
-        "name": "Costuri anuale"
-      },
-      "yearly_ev_energy": {
-        "name": "Energie VE anuală"
-      },
-      "yearly_export_revenue": {
-        "name": "Venit din export anual"
       },
       "yearly_grid_export_energy": {
         "name": "Export în rețea anual"
       },
-      "yearly_grid_import_energy": {
-        "name": "Import din rețea anual"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Consum casnic anual"
-      },
-      "yearly_net_cost": {
-        "name": "Cost net anual"
-      },
       "yearly_savings": {
         "name": "Economii anuale"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Solar anual"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Echivalent copaci anul acesta"
       },
       "house_meter_power": {
         "name": "Contor casă"
@@ -1545,26 +1400,20 @@
       "per_charger_vehicle_soc": {
         "name": "{charger} SOC vehicul"
       },
-      "daily_self_consumption_value": {
-        "name": "Valoarea autoconsumului azi"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Valoarea autoconsumului anul acesta"
-      },
-      "daily_export_value": {
-        "name": "Valoarea injecției azi"
-      },
-      "yearly_export_value": {
-        "name": "Valoarea injecției anul acesta"
-      },
-      "daily_feed_in_fees": {
-        "name": "Taxe de injecție azi"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Taxe de injecție anul acesta"
-      },
       "per_device_tariff_cost": {
         "name": "{device} cost tarif azi"
+      },
+      "per_battery_power": {
+        "name": "Putere baterie {battery}"
+      },
+      "per_battery_soc": {
+        "name": "SOC baterie {battery}"
+      },
+      "per_battery_status": {
+        "name": "Stare baterie {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Capacitatea bateriei {battery}"
       }
     },
     "binary_sensor": {
@@ -1620,9 +1469,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Cheltuire ghidată de prognoză"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Ritmare încărcare baterie"
       },
       "export_guard_enabled": {
         "name": "Gardă de export"
@@ -1783,7 +1629,10 @@
         "name": "{charger} Faze"
       },
       "battery_unit_capacity": {
-        "name": "Capacitatea bateriei"
+        "name": "Capacitate"
+      },
+      "battery_reserve_soc": {
+        "name": "SOC rezervă"
       }
     },
     "select": {
@@ -1827,13 +1676,8 @@
           "12_hours": "12 ore"
         }
       },
-      "hints": {
-        "name": "Indicii",
-        "state": {
-          "off": "Oprit",
-          "weekly": "Notă săptămânală",
-          "all": "Toate indiciile"
-        }
+      "battery_mode": {
+        "name": "Mod"
       }
     },
     "button": {
@@ -1872,9 +1716,6 @@
     "device_named_elsewhere": {
       "message": "„{device_id}” nu poate fi denumit aici. Un încărcător se denumește în propria configurare; bateria nu are nume."
     },
-    "invalid_deadline_format": {
-      "message": "Format de termen invalid: „{deadline}”. Folosiți formatul ISO 8601, de exemplu 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option necesită un dicționar „options” care asociază chei de configurare cu valori noi."
     },
@@ -1883,9 +1724,6 @@
     },
     "set_option_no_entry": {
       "message": "Nu a fost găsită nicio ConfigEntry SEM — instalați mai întâi SEM din Setări → Dispozitive și servicii."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Nu a fost găsită nicio programare de aparat pentru {device_id}. Verificați ID-ul dispozitivului folosit cu serviciul schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Gestionarea sarcinilor este oprită, deci nu există o listă de deconectare de actualizat. Porniți-o din Sistem → Gestionarea sarcinilor pe panoul SEM și încercați din nou."
@@ -1916,6 +1754,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} aparține unui dispozitiv de securitate (cameră, alarmă, încuietoare sau sirenă). SEM nu comută niciodată dispozitive de securitate."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Numește cel puțin un element de adăugat. Verificarea arată elementele."
+    },
+    "energy_setup_not_open": {
+      "message": "Aceste elemente nu mai sunt deschise: {ids}. Rulează din nou verificarea."
+    },
+    "energy_setup_not_possible": {
+      "message": "Aceste elemente nu pot fi adăugate: {ids}. Senzorul lor măsoară ambele direcții într-un singur număr. Home Assistant are nevoie de un contor kWh pentru fiecare direcție."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Nicio intrare SEM nu are id-ul {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Setările de energie din Home Assistant nu trec propria lui verificare: {error}. Nu s-a schimbat nimic. Deschide setările de energie, corectează acea intrare și salvează."
+    },
+    "energy_setup_changed": {
+      "message": "Setările de energie s-au schimbat de la verificare. Nu s-a scris nimic. Rulează din nou verificarea. Contoare create: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Contorul kWh pentru {sensor} nu a putut fi creat: {error}. Nu s-a scris nimic. Contoare create: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant nu a acceptat noile intrări: {error}. Nu s-a scris nimic. Contoare create: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM nu rulează. Verificați-l în Setări → Dispozitive și servicii, apoi încercați din nou."
+    },
+    "backfill_no_battery": {
+      "message": "Această casă nu are baterie, deci nu există nopți ale bateriei de citit."
+    },
+    "backfill_not_ready": {
+      "message": "SEM nu și-a terminat încă primul ciclu. Încercați din nou peste un minut."
+    },
+    "backfill_failed": {
+      "message": "Nopțile bateriei nu au putut fi citite din istoric: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Nopțile bateriei nu au putut fi citite: lipsește {missing}. O reparație spune ce trebuie adăugat."
+    },
+    "battery_flip_name_one": {
+      "message": "Această casă are mai multe baterii. Indicați în „battery” pe care să o inversați: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}” nu poate fi inversată. Bateriile care pot: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Această acțiune unică nu a fost pornită: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM nu a putut porni: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM nu și-a putut citi primele date. Verificați că senzorii pe care îi citește există: {error}"
+    },
+    "update_failed": {
+      "message": "SEM nu s-a putut actualiza: {error}"
     }
   },
   "issues": {
@@ -1951,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Nu a fost detectată nicio integrare de prognoză solară",
-      "description": "SEM a căutat o integrare de prognoză solară (Forecast.Solar, Solcast PV Solar sau un senzor de prognoză personalizat) timp de o oră după pornire și nu a găsit niciuna. Funcțiile bazate pe prognoză (sfaturi privind cea mai bună fereastră de surplus, încărcare inteligentă pe timp de noapte, atenuarea prognozei) sunt inactive până când instalați una. Problema se șterge automat când SEM detectează o integrare de prognoză."
+      "description": "SEM a căutat o integrare de prognoză solară (Forecast.Solar, Solcast PV Solar sau un senzor de prognoză personalizat) timp de o oră după pornire și nu a găsit niciuna. Funcțiile bazate pe prognoză (sfaturi privind cea mai bună fereastră de surplus, planul pentru mașină și baterie, atenuarea prognozei) sunt inactive până când instalați una. Problema se șterge automat când SEM detectează o integrare de prognoză."
     },
     "no_recorder": {
       "title": "Integrarea Recorder este indisponibilă",
@@ -2105,6 +2000,26 @@
       "title": "SEM nu vede toată puterea solară sau a bateriei",
       "description": "Panoul Energie numără **{energy_entity}** în kWh, iar contorul lui continuă să crească. Dar puterea pe care o citește SEM (**{power_entity}**) nu îl include, deci SEM arată prea puțină putere solară sau a bateriei. SEM nu ia un al doilea senzor de putere de la un dispozitiv pe care îl citește deja, pentru că ar putea număra aceeași putere de două ori. Pentru a remedia, adăugați un senzor de putere pentru această intrare din panoul Energie."
     },
+    "sign_declared_disagrees": {
+      "title": "Sensul lui {sensor} nu se potrivește cu contoarele sale kWh",
+      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**, iar SEM le urmează. Dar contoarele sale kWh arată contrariul de ore întregi.\n\nSEM nu schimbă nimic singur. Dacă SEM arată această putere invers, schimbă sensul în **setările Energie din Home Assistant** (editează intrarea și alege Standard sau Inversat). Dacă SEM o arată corect, cele două contoare kWh sunt inversate acolo.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
+    },
+    "sign_counters_win": {
+      "title": "Setările Energie au sensul greșit pentru {sensor}",
+      "description": "Sensul lui **{sensor}** în setările Energie din Home Assistant nu se potrivește cu contoarele sale kWh. SEM îl citește după contoare, ca înainte, deci valorile din SEM sunt corecte.\n\nPentru a corecta, editează această intrare în **setările Energie din Home Assistant**: alege Standard în loc de Inversat.\n\nAcest mesaj dispare după ce sensul este corectat."
+    },
+    "sign_sensors_swapped": {
+      "title": "Cei doi senzori de putere ai unei baterii sunt inversați",
+      "description": "Această baterie este configurată pe direcții în setările Energie din Home Assistant. Home Assistant face **{sensor}** din acei senzori, iar de ore întregi el spune contrariul contoarelor kWh ale bateriei.\n\nCei doi senzori sunt inversați: în **setările Energie din Home Assistant**, pune senzorul de încărcare în locul celui de descărcare și invers. SEM nu schimbă nimic singur.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
+    },
+    "sign_declared_turned": {
+      "title": "Sensul lui {sensor} este setat în două locuri",
+      "description": "Setările Energie din Home Assistant spun în ce sens numără **{sensor}**. L-ai întors și în SEM cu **inversează semnul**. SEM urmează alegerea ta, deci citește contrariul setărilor Energie.\n\nPentru o singură setare: corectează această intrare în **setările Energie din Home Assistant**, apoi atinge din nou **inversează semnul** în Sistem › Ce citește SEM ca să îl oprești."
+    },
+    "sign_learned_unsure": {
+      "title": "Contoarele kWh contrazic {sensor}",
+      "description": "De ore întregi, contoarele kWh arată contrariul a ceea ce spune **{sensor}**. SEM nu schimbă nimic singur.\n\nVerifică în **setările Energie din Home Assistant** că cele două contoare kWh nu sunt inversate. Dacă SEM arată această putere invers, atinge **inversează semnul** în Sistem › Ce citește SEM.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
+    },
     "charger_device_gone": {
       "title": "Încărcătorul {name}: dispozitivul lipsește",
       "description": "Home Assistant nu mai are dispozitivul încărcătorului {name}. SEM nu îl poate comanda. Șterge încărcătorul din SEM sau adaugă din nou dispozitivul."
@@ -2195,6 +2110,30 @@
     "battery_hold_would_charge": {
       "title": "SEM nu reține bateria: s-ar încărca din rețea",
       "description": "SEM reține bateria cu {hold_entity}. În acest mod invertorul încarcă bateria și din rețea dacă sursa de încărcare {entity_id} permite; arată „{state}”. SEM nu a găsit acolo nicio opțiune sigur fără rețea, deci nu reține. Setați {entity_id} pe o opțiune care nu încarcă niciodată din rețea sau dezactivați Casa ca destinație a bateriei."
+    },
+    "sensors_going_away": {
+      "title": "Senzori pe care îi folosești vor fi eliminați",
+      "description": "Acești senzori vor fi eliminați în SEM {version}. Încă îi folosești într-o automatizare, un script, un panou, un ajutor (helper) sau în tabloul de bord Energie:\n\n{uses}\n\nFolosește acolo alt senzor. Dacă mai ai nevoie de acest senzor, spune-ne înainte într-un issue pe GitHub."
+    },
+    "sensors_going_away_more": {
+      "title": "Senzori pe care îi folosești vor fi eliminați",
+      "description": "Acești senzori vor fi eliminați în SEM {version}. Încă îi folosești într-o automatizare, un script, un panou, un ajutor (helper) sau în tabloul de bord Energie:\n\n{uses}\n\nȘi încă {more}. Folosește acolo alt senzor. Dacă mai ai nevoie de acest senzor, spune-ne înainte într-un issue pe GitHub."
+    },
+    "features_going_away": {
+      "title": "Funcții pe care le folosești vor fi eliminate",
+      "description": "Aceste funcții SEM sunt pornite aici și vor fi eliminate în SEM {version}:\n\n{uses}\n\nSunt oprite în mod implicit. Dacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
+    },
+    "actions_going_away": {
+      "title": "Acțiuni pe care le folosești vor fi eliminate",
+      "description": "Aceste acțiuni SEM vor fi eliminate în SEM {version}. Încă le apelezi într-o automatizare, un script sau un panou:\n\n{uses}\n\nDacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Limita de încărcare a bateriei nu a fost restabilită",
+      "description": "SEM nu mai încetinește încărcarea bateriei. Această funcție coborâse limita de încărcare **{entity}**, iar SEM nu a putut-o restabili: entitatea nu poate fi citită sau nu a acceptat valoarea. Ultima valoare cunoscută este {current} W. Setați-o manual la {target} W sau la valoarea dorită. SEM încearcă în continuare. Dispare când limita este restabilită."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Limita de încărcare a bateriei nu a fost restabilită",
+      "description": "SEM nu mai încetinește încărcarea bateriei. Această funcție coborâse limita de încărcare **{entity}**, iar SEM nu a putut-o restabili: entitatea nu poate fi citită sau nu a acceptat valoarea. Setați-o manual la {target} W sau la valoarea dorită. SEM încearcă în continuare. Dispare când limita este restabilită."
     }
   },
   "selector": {
@@ -2260,8 +2199,7 @@
       "options": {
         "none": "Niciuna",
         "per_kwh": "Pe kWh",
-        "tiered": "Praguri după kWh pe an",
-        "fixed_monthly": "Fix pe lună"
+        "tiered": "Praguri după kWh pe an"
       }
     },
     "setup_grid_answer": {

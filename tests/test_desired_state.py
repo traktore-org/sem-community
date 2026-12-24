@@ -377,7 +377,6 @@ class _PDev:
         self.start_reserve_w = float(kw.get("start_reserve_w", 0.0))
         self._phase_hold = kw.get("phase_hold")
         self._phase_shed = False
-        self.is_deadline_approaching = kw.get("deadline", False)
         if "comfort" in kw:
             # (state, reading °C, keep-at °C) — a heater band
             state, reading, keep_at = kw["comfort"]
@@ -662,16 +661,6 @@ _D_SCENARIOS = {
          dict(device_id="heat_pump", priority=2, min_power=800, is_active=True)],
         [dict(available_power_w=900.0)] * 2,
     ),
-    # D7 — a deadline beats the peak, not a fuse (#1048; old was right).
-    "d7_deadline_waits_for_a_phase_hold": (
-        [dict(device_id="dishwasher", priority=1, min_power=1800, deadline=True,
-              phase_hold="L1")],
-        [dict(available_power_w=0.0)] * 2,
-    ),
-    "d7_deadline_without_a_hold_starts": (
-        [dict(device_id="dishwasher", priority=1, min_power=1800, deadline=True)],
-        [dict(available_power_w=0.0)],
-    ),
     # D8 — a watt setpoint starts at the free power (old was right).
     "d8_setpoint_starts_at_free_power": (
         [dict(device_id="heater", priority=1, min_power=500, kind="setpoint")],
@@ -750,8 +739,6 @@ async def test_d_items_say_what_they_pin():
     assert first["boiler"][4] == "dependency"
     # next cycle the pump alone fits again; the boiler waits for it
     assert second["heat_pump"][0] and not second["boiler"][0]
-    assert not (await last("d7_deadline_waits_for_a_phase_hold"))["dishwasher"][0]
-    assert (await last("d7_deadline_without_a_hold_starts"))["dishwasher"][0]
     assert (await last("d8_setpoint_starts_at_free_power"))["heater"][:2] == (True, 2500)
     r = await last("d9_paid_run_takes_the_sun_left")
     assert r["pool"][:3] == (True, 2000, True) and not r["fan"][0]
@@ -779,13 +766,6 @@ async def test_update_observer_computes_but_never_actuates(caplog):
 
 
 # ── ruflo B1/H2 fixes ─────────────────────────────────────────────────────
-def test_deadline_force_ignores_surplus():
-    d = _dev(min_power_threshold=800, rated_power=800)
-    d.is_deadline_approaching = True
-    i = compute_load_intent(d, remaining_surplus_w=0)   # no surplus at all…
-    assert i.on is True and "deadline" in i.reason      # …still force-started
-
-
 @pytest.mark.asyncio
 async def test_reconcile_resets_debounce_when_idle_no_source():
     d = _rec_dev(is_active=False)

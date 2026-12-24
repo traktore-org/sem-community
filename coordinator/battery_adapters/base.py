@@ -21,16 +21,19 @@ from __future__ import annotations
 import copy
 import logging
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import entity_max_watts
 from ...utils.select_option import listed_option
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
 _LOGGER = logging.getLogger(__name__)
 
 
-def export_recipe_well_formed(recipe) -> bool:
+def export_recipe_well_formed(recipe: dict[str, Any]) -> bool:
     """(#1498) A saved export put-back that can be sent as it is:
     ``{"domain": str, "service": str, "data": dict}``."""
     return (isinstance(recipe, dict)
@@ -39,7 +42,7 @@ def export_recipe_well_formed(recipe) -> bool:
             and isinstance(recipe.get("data", {}), dict))
 
 
-def another_holds_export_cut(adapters, battery_id) -> bool:
+def another_holds_export_cut(adapters: dict[str, Any] | None, battery_id: str) -> bool:
     """(#1498) Does an adapter other than ``battery_id``'s hold SEM's cut?
 
     One cut is made through one adapter. A saved put-back offered while
@@ -57,7 +60,7 @@ def another_holds_export_cut(adapters, battery_id) -> bool:
     return False
 
 
-def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
+def unload_release_reason(adapter: Any, was_observer: bool) -> Optional[str]:
     """(#936) Why THIS adapter must be commanded once more on unload — or
     ``None``: leave the battery exactly as found.
 
@@ -107,7 +110,7 @@ def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
     return None
 
 
-async def async_release_batteries_on_unload(coordinator) -> dict:
+async def async_release_batteries_on_unload(coordinator: Any) -> dict[str, Any]:
     """(#936 — rule, 08.09.2026: *"on uninstall SEM should go to observation
     mode on and then uninstall"*.) Flip the coordinator to observer mode
     FIRST, so no cycle still in flight commands anything, then hand back only
@@ -121,7 +124,7 @@ async def async_release_batteries_on_unload(coordinator) -> dict:
         coordinator._observer_mode = True
     except Exception:  # noqa: BLE001 — a read-only stand-in in tests
         pass
-    outcome: dict = {}
+    outcome: dict[str, Any] = {}
     adapters = getattr(coordinator, "_battery_adapters", {}) or {}
     hass = getattr(coordinator, "hass", None)
     if adapters and hass is not None and not was_observer:
@@ -169,19 +172,19 @@ class _OwnCeiling:
     smaller one refused the bigger value and was never returned to normal.
     Reads the entity each time; no entity or no ``max`` keeps the setting."""
 
-    def __set_name__(self, owner, name) -> None:
+    def __set_name__(self, owner: Any, name: str) -> None:
         self._raw = f"{name}_raw"
 
-    def __get__(self, obj, objtype=None):
+    def __get__(self, obj: Any, objtype: Any = None) -> Any:
         if obj is None:
             return self
         raw = getattr(obj, self._raw, 0.0)
-        own = entity_max_watts(getattr(obj, "_hass", None),
+        own = entity_max_watts(cast(Any, getattr(obj, "_hass", None)),
                                getattr(obj, "_discharge_control_entity", ""),
                                percent_of_w=getattr(obj, "_percent_base_w", None))
         return raw if own is None else min(raw, own)
 
-    def __set__(self, obj, value) -> None:
+    def __set__(self, obj: Any, value: Any) -> None:
         setattr(obj, self._raw, value)
 
 
@@ -212,7 +215,7 @@ class BatteryControlAdapter(ABC):
     FORCE_DISCHARGE_RETRY_S: float = 600.0
 
     @classmethod
-    def expected_operating_modes(cls):
+    def expected_operating_modes(cls) -> set[str] | None:
         """(#845) The inverter operating-policy states SEM's model assumes,
         or ``None`` when this brand has no known expectation (the watch then
         publishes the mode and never judges it). Observe-only: nothing in
@@ -267,7 +270,7 @@ class BatteryControlAdapter(ABC):
     _limit_writer: "Optional[str]" = None
     #: (#1178) The ``(watts, force)`` of the limit write held back this
     #: cycle — sent after all if the writer's sale did not go out.
-    _limit_withheld: "Optional[tuple]" = None
+    _limit_withheld: 'Optional[tuple[Any, ...]]' = None
     #: (#1178) This cycle's command sent a stop that the device must not
     #: get a write right after (Huawei's one write per cycle). Reset by the
     #: pipeline each cycle.
@@ -332,10 +335,11 @@ class BatteryControlAdapter(ABC):
             return
         # monotonic for the grace, wall-clock to compare with HA's
         # ``last_reported`` (a datetime); both taken at the same instant
+        self._pending_write: tuple[str, float, float, float] | None
         self._pending_write = (entity_id, float(watts), _time.monotonic(),
                                _time.time())
 
-    def verify_pending_write(self):
+    def verify_pending_write(self) -> bool | None:
         import time as _time
         pending = getattr(self, "_pending_write", None)
         if not pending:
@@ -580,12 +584,12 @@ class BatteryControlAdapter(ABC):
 
     _max_discharge_w = _OwnCeiling()
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         self._hass = hass
         self._config = config
         self._last_intent: "Optional[BatteryIntent]" = None
-        self._last_error: "Optional[str]" = None
-        self._last_discharge_limit_w: float = -1.0
+        self._last_error = None
+        self._last_discharge_limit_w = -1.0
         """Last applied discharge limit — used by command_limit_discharge
         to de-dup consecutive same-value writes. Mirrors today's
         100 W hysteresis (formerly BatteryProtectionMixin)
@@ -750,16 +754,16 @@ class BatteryControlAdapter(ABC):
         target_soc: float,
         charge_power_w: float,
         duration_min: int,
-    ) -> None:
+    ) -> Any:
         """Start a forced grid → battery charge."""
 
     @abstractmethod
-    async def command_stop_force_charge(self) -> None:
+    async def command_stop_force_charge(self) -> Any:
         """Cancel an active forced charge."""
 
     async def command_force_discharge(
         self, power_w: float, floor_soc: float,
-    ) -> None:
+    ) -> Any:
         """Sell to grid: set the configured forcible-discharge power
         (#523), clamped to the brand's max discharge. Brand-agnostic —
         any battery with a discharge-power number entity can use it.
@@ -831,7 +835,7 @@ class BatteryControlAdapter(ABC):
         else:
             self._last_error = "write_force_discharge failed"
 
-    async def command_stop_force_discharge(self) -> None:
+    async def command_stop_force_discharge(self) -> Any:
         """Stop selling — zero the forcible-discharge power and restore
         the brand default discharge limit.
 
@@ -871,6 +875,7 @@ class BatteryControlAdapter(ABC):
 
     #: (#1496) Set by the coordinator before a cut: saves the cut and its
     #: put-back in the store. Awaited by ``_export_cut_leaves``.
+    _export_before_send: Any
     _export_before_send = None
 
     async def _export_cut_leaves(self) -> None:
@@ -887,7 +892,7 @@ class BatteryControlAdapter(ABC):
         except Exception:  # noqa: BLE001 — a store never costs the cut
             _LOGGER.debug("export cut not saved before it was sent", exc_info=True)
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> dict[str, Any] | None:
         """(#955) How to undo THIS adapter's export cut without the adapter —
         ``{"domain","service","data"}`` — persisted so a restart can adopt the
         cut and a removal can replay the release. None = nothing to undo."""
@@ -897,9 +902,12 @@ class BatteryControlAdapter(ABC):
     #: ONLY record of what that lifetime found, so it outranks anything this
     #: one can read back — by the time we adopt, the inverter is already
     #: showing SEM's own cut.
+    _adopted_recipe: Any
     _adopted_recipe = None
+    _last_error: Optional[str]
+    _last_discharge_limit_w: float
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         """(#955) A previous lifetime engaged the cut; take over its prior so
         ``command_release_export`` restores what SEM originally found.
 
@@ -914,7 +922,7 @@ class BatteryControlAdapter(ABC):
         if isinstance(recipe, dict) and recipe.get("service"):
             self._adopted_recipe = dict(recipe)
 
-    def replays_export_prior(self, recipe) -> bool:
+    def replays_export_prior(self, recipe: dict[str, Any]) -> bool:
         """(#1498) Would this adapter's release send exactly ``recipe``?
 
         A saved put-back belongs to an adapter only if so. Asked on a copy,
@@ -958,7 +966,7 @@ class BatteryControlAdapter(ABC):
         """
         return self._last_export_intent is ExportIntent.LIMIT
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) What the export verb WOULD send this cycle, without sending.
 
         The export axis's half of #855: an observer rig is judged on what
@@ -1054,7 +1062,7 @@ class BatteryControlAdapter(ABC):
             _LOGGER.debug("forced charge not adopted", exc_info=True)
 
     @staticmethod
-    async def _adopted_kind(charge) -> bool:
+    async def _adopted_kind(charge: Any) -> bool:
         """(#1465) The kind of a charge adopted after a restart, as the
         record saved it. The keep-full hold may take over only its own
         charge or one that reached its target: the select path writes no
@@ -1199,6 +1207,7 @@ class BatteryControlAdapter(ABC):
             return True
         sent = getattr(self, "_direction_sent", None)
         if sent is None:
+            self._direction_sent: dict[Any, Any]
             sent = self._direction_sent = {}
         if sent.get(ent) != want:
             try:
@@ -1340,7 +1349,7 @@ class BatteryControlAdapter(ABC):
                 "[%s, %s] — check battery_max_charge/discharge_power vs the "
                 "unit's rating",
                 _requested, watts, self._force_discharge_entity,
-                attrs.get("min"), attrs.get("max"),
+                attrs.get("min"), attrs.get("max"),  # type: ignore[union-attr]  # a clamp needs the entity's range
             )
         # (#840) The device has refused enough times to settle the question.
         # Ask again only occasionally, and silently: a firmware update or a

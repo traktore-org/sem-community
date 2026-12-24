@@ -206,7 +206,6 @@
         "data": {
           "update_interval": "Update-interval (seconden)",
           "battery_priority_soc": "Batterij prioriteit SOC (%)",
-          "min_solar_power": "Minimaal zonnevermogen — ruwe PV-productie (W)",
           "daily_ev_target": "Minimaal garanderen (kWh)",
           "battery_assist_max_power": "Maximaal batterij-ondersteuningsvermogen (W)",
           "battery_assist_min_surplus": "Min. zonne-overschot voor batterij-ondersteuning (W)",
@@ -237,7 +236,6 @@
           "battery_priority_soc": "Grens tussen zone 1 en zone 2. Onder deze SOC gaat alle zonne-energie naar de batterij en wordt de EV geblokkeerd. Standaard 30%. De vierzone-strategie vereist dat deze waarde LAAG is (5–60%) — verwar dit niet met de oude 3-zonebetekenis waarbij dit een hoge doelwaarde was.",
           "battery_buffer_soc": "Grens tussen zone 2 en zone 3. Boven deze SOC mag de batterij ontladen om tekorten in zonne-energie op te vangen terwijl de EV wordt geladen. Standaard 70%.",
           "battery_auto_start_soc": "Grens tussen zone 3 en zone 4. Vanaf deze SOC mag de accu de auto volledig helpen, nog steeds alleen met genoeg zonne-overschot. Standaard 90 %.",
-          "min_solar_power": "Ondergrens voor ruwe PV-productie — het paneelvermogen waaronder 'zon is actief' onwaar is: solar_only start niet en de diepe-tekort-bewaking behandelt het als duisternis (laden stopt dus snel in plaats van te overbruggen op het net). Dit is RUWE productie, GEEN overschot — in tegenstelling tot 'Min. zonne-overschot voor batterij-ondersteuning' (zon − huis), dat bepaalt wanneer de thuisbatterij mag helpen. Standaard 1000 W; houd dit onder het hardware-minimum van de EV-lader (~4140 W bij 3-fase, ~1380 W bij 1-fase).",
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "battery_assist_max_power": "Maximaal vermogen dat de thuisbatterij kan ontladen om de EV te ondersteunen in zone 3/4. Standaard 4500 W.",
           "battery_assist_min_surplus": "Minimaal echt zonne-overschot voordat de thuisbatterij de EV mag helpen laden — in elke laadmodus. Daaronder blijft de batterij voor het huis (de auto laadt uit net + zon). Standaard 1200 W. Zet op 0 om de batterij de EV overal te laten ondersteunen, ook 's nachts.",
@@ -277,15 +275,13 @@
           "daily_ev_target": "Minimaal garanderen (kWh)",
           "observer_mode": "Observatiemodus (alleen lezen, geen hardwarebesturing)",
           "minimum_solar_power": "Minimaal zonnevermogen om EV-laden te starten (W)",
-          "curtailment_probe_enabled": "Curtailment-sonde (begrensde zonne-energie benutten)",
           "export_limit_entity": "Exportlimiet-entiteit (optioneel)"
         },
         "data_description": {
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "observer_mode": "Wanneer AAN, bewaakt SEM alles maar stuurt nooit opdrachten naar hardware.",
           "minimum_solar_power": "Minimaal zonne-energieoverschot (W) dat vereist is voordat SEM begint met zonneladen voor de EV.",
-          "curtailment_probe_enabled": "Als de omvormer de netexport begrenst (bijv. bij negatieve prijzen), wordt de productie op het verbruik vastgezet en blijft echte zonne-energie onzichtbaar. Opt-in: SEM start de EV kort op minimale stroom en laadt alleen door als de productie meestijgt.",
-          "export_limit_entity": "De exportlimiet-entiteit van je omvormer (automatisch gedetecteerd voor Huawei, GoodWe, SolaX, Victron e.a. indien leeg). Verscherpt de detectie en voorkomt onnodige sondes."
+          "export_limit_entity": "De exportlimiet-entiteit van je omvormer. De exportwaker schrijft ernaar, kies dus een number-entiteit. SEM kiest er geen voor je."
         }
       },
       "settings_tariff": {
@@ -342,8 +338,8 @@
           "import_markup": "Wat uw leverancier per gekochte kWh rekent, excl. btw.",
           "import_energy_tax": "Energiebelasting per gekochte kWh, excl. btw.",
           "import_vat_percent": "Btw op de gekochte kWh, in procent.",
-          "feed_in_fee_model": "Wat uw leverancier rekent voor stroom die u teruglevert: per kWh, in staffels naar kWh dit jaar, of een vast bedrag per maand.",
-          "feed_in_fee": "Per kWh: de kosten per kWh. Vast per maand: het bedrag per maand.",
+          "feed_in_fee_model": "Wat uw leverancier rekent voor stroom die u teruglevert: per kWh, of in staffels naar kWh dit jaar.",
+          "feed_in_fee": "Per kWh: de kosten per kWh.",
           "feed_in_fee_tiers": "Alleen voor staffels. kWh teruggeleverd dit jaar : kosten per kWh, bijvoorbeeld 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Is een verkochte kWh minder waard, dan stopt SEM met terugleveren: accu en verbruikers nemen eerst de zon. 0 = alleen onder nul. Vereist de schakelaar Exportwaker."
         }
@@ -413,15 +409,13 @@
           "battery_charge_platform": "Batterij-laadplatform",
           "battery_replan_interval_min": "Herplan-interval (min)",
           "battery_prefer_consecutive_window": "Aaneengesloten laadvenster verkiezen",
-          "battery_charge_power_limit_entity": "Batterij-laadvermogenslimiet-entiteit (voor spreiden)",
           "inverter_ac_limit_w": "AC-uitgangslimiet omvormer"
         },
         "data_description": {
           "battery_charge_platform": "Welke omvormer SEM aanstuurt voor geplande netladen. Kies Deye om de Deye-bedradingsstap te tonen.",
           "battery_replan_interval_min": "Hoe vaak het laadschema opnieuw wordt berekend op basis van de nieuwste voorspelling en prijzen.",
           "battery_prefer_consecutive_window": "Aan: goedkope uren in één blok (minder start/stop-cycli); uit: de afzonderlijk goedkoopste uren, ook verspreid.",
-          "battery_charge_power_limit_entity": "Het max-laadvermogen-nummer van de omvormer waarnaar het spreiden van het laden schrijft (bijv. Huawei's 'Maximum charging power'). Laat leeg om spreiden alleen adviserend te houden.",
-          "inverter_ac_limit_w": "Het maximale AC-uitgangsvermogen van je omvormer in watt. Laden spreiden verruimt zijn grens zodra zon dit zou overschrijden, zodat afgetopte zon alsnog wordt benut. 0 = niet ingesteld."
+          "inverter_ac_limit_w": "Het maximale AC-uitgangsvermogen van je omvormer in watt. 0 = niet ingesteld."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +445,6 @@
           "departure_calendar_entity": "Vertrekkalender",
           "ev_target_soc": "Beschouw als vol bij (%)",
           "ev_battery_capacity_kwh": "EV-batterijcapaciteit (kWh)",
-          "initial_current": "Startstroom (A)",
           "ev_min_current": "Minimale laadstroom (A)",
           "vehicle_min_current": "Voertuig minimale stroom (A)",
           "ev_phase_switch_entity": "Faseomschakelings-entiteit (optioneel)",
@@ -483,7 +476,6 @@
           "ev_kwh_per_100km": "Gebruikt om het rijbereik te schatten wanneer er geen bereiksensor is geconfigureerd.",
           "ev_target_soc": "Vanaf hier beschouwt SEM de auto als geladen. Dit is een definitie van \"vol\", geen laadlimiet.",
           "ev_battery_capacity_kwh": "Totale bruikbare capaciteit van de EV-accu in kWh. Wordt gebruikt om het laadniveau en de laadtijd te schatten.",
-          "initial_current": "Laadstroom waarmee SEM begint voordat het opregelt naar het beschikbare overschot.",
           "ev_min_current": "Hieronder pauzeert SEM het laden in plaats van de stroom verder te verlagen.",
           "vehicle_min_current": "Stroomdrempel per voertuig. Het effectieve minimum is de hoogste van deze en de minimale laadstroom.",
           "ev_phase_switch_entity": "Select/number/switch die de lader tussen 1- en 3-fasig laden omschakelt (go-e 'psm', KEBA X-serie, openWB). SEM observeert en valideert voorlopig alleen — automatisch omschakelen volgt in een latere release.",
@@ -520,7 +512,6 @@
           "departure_calendar_entity": "Vertrekkalender",
           "ev_target_soc": "Beschouw als vol bij (%)",
           "ev_battery_capacity_kwh": "EV-batterijcapaciteit (kWh)",
-          "initial_current": "Startstroom (A)",
           "ev_min_current": "Minimale laadstroom (A)",
           "ev_phase_switch_entity": "Faseomschakelings-entiteit (optioneel)",
           "ev_phase_switch_value_1p": "Faseomschakeling: waarde voor 1-fase (optioneel)",
@@ -551,7 +542,6 @@
           "ev_kwh_per_100km": "Gebruikt om het rijbereik te schatten wanneer er geen bereiksensor is geconfigureerd.",
           "ev_target_soc": "Vanaf hier beschouwt SEM de auto als geladen. Dit is een definitie van \"vol\", geen laadlimiet.",
           "ev_battery_capacity_kwh": "Totale bruikbare capaciteit van de EV-accu in kWh. Wordt gebruikt om het laadniveau en de laadtijd te schatten.",
-          "initial_current": "Laadstroom waarmee SEM begint voordat het opregelt naar het beschikbare overschot.",
           "ev_min_current": "Hieronder pauzeert SEM het laden in plaats van de stroom verder te verlagen.",
           "ev_phase_switch_entity": "Select/number/switch die de lader tussen 1- en 3-fasig laden omschakelt (go-e 'psm', KEBA X-serie, openWB). SEM observeert en valideert voorlopig alleen — automatisch omschakelen volgt in een latere release.",
           "ev_phase_switch_value_1p": "Wat voor 1-fasig laden naar de omschakel-entiteit wordt geschreven — een select-optienaam, een getal of on/off. Vereist voor select-entiteiten; number-standaard is 1, switch-standaard off.",
@@ -816,9 +806,6 @@
       "battery_capacity_drift_pct": {
         "name": "Capaciteitsafwijking"
       },
-      "battery_charge_pacing": {
-        "name": "Laden spreiden"
-      },
       "battery_charge_power": {
         "name": "Batterij Laadvermogen"
       },
@@ -858,24 +845,6 @@
       "battery_session_avg_power": {
         "name": "Batterij Sessie Gemiddeld Vermogen"
       },
-      "battery_session_cost": {
-        "name": "Batterij Sessie Kosten"
-      },
-      "battery_session_duration": {
-        "name": "Batterij Sessie Duur"
-      },
-      "battery_session_energy": {
-        "name": "Batterij Sessie Energie"
-      },
-      "battery_session_savings": {
-        "name": "Batterij Sessie Besparing"
-      },
-      "battery_session_solar_share": {
-        "name": "Batterij Sessie Zon Aandeel"
-      },
-      "battery_session_type": {
-        "name": "Batterij Sessie Type"
-      },
       "battery_soc": {
         "name": "Batterij SOC"
       },
@@ -884,9 +853,6 @@
       },
       "battery_status": {
         "name": "Batterijstatus"
-      },
-      "battery_stored_grid_share": {
-        "name": "Opgeslagen energie uit net"
       },
       "battery_temperature": {
         "name": "Batterijtemperatuur"
@@ -927,32 +893,17 @@
       "daily_battery_discharge_energy": {
         "name": "Vandaag Ontladen"
       },
-      "daily_battery_grid_cost": {
-        "name": "Vandaag kosten netladen"
-      },
       "daily_battery_savings": {
         "name": "Batterijbesparing Dagelijks"
       },
       "daily_co2_avoided": {
         "name": "CO2 Vermeden Vandaag"
       },
-      "daily_costs": {
-        "name": "Kosten Dagelijks"
-      },
       "daily_ev_energy": {
         "name": "Vandaag EV"
       },
-      "daily_export_revenue": {
-        "name": "Exportopbrengst Dagelijks"
-      },
       "daily_grid_export_energy": {
         "name": "Vandaag Export"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Geëxporteerd bij negatieve prijs"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Kosten van export bij negatieve prijs"
       },
       "export_guard_state": {
         "name": "Exportwaker"
@@ -962,9 +913,6 @@
       },
       "daily_home_energy": {
         "name": "Vandaag Huis"
-      },
-      "daily_net_cost": {
-        "name": "Nettokosten Dagelijks"
       },
       "daily_savings": {
         "name": "Besparing Vandaag"
@@ -1101,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "Batterij naar Net"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Batterij naar Huis Energie"
-      },
       "flow_battery_to_home_power": {
         "name": "Batterij naar Huis"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Net naar Batterij Energie"
       },
       "flow_grid_to_battery_power": {
         "name": "Net naar Batterij"
@@ -1119,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "Net naar EV"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Net naar Huis Energie"
-      },
       "flow_grid_to_home_power": {
         "name": "Net naar Huis"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Zon naar Batterij Energie"
       },
       "flow_solar_to_battery_power": {
         "name": "Zon naar Batterij"
@@ -1137,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "Zon naar EV"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Zon naar Net Energie"
-      },
       "flow_solar_to_grid_power": {
         "name": "Zon naar Net"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Zon naar Huis Energie"
       },
       "flow_solar_to_home_power": {
         "name": "Zon naar Huis"
@@ -1239,9 +1169,6 @@
       "inverter_temperature": {
         "name": "Omvormertemperatuur"
       },
-      "lifetime_co2_avoided": {
-        "name": "CO2 Vermeden Totaal"
-      },
       "lifetime_ev_battery_share": {
         "name": "Totaal EV Batterij Aandeel"
       },
@@ -1263,17 +1190,11 @@
       "lifetime_ev_solar_share": {
         "name": "Totaal EV Zonne Aandeel"
       },
-      "lifetime_grid_cost": {
-        "name": "Totale Netkosten"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Totale zonneproductie"
       },
       "lifetime_total_savings": {
         "name": "Totale Besparing"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Bomen Equivalent Totaal"
       },
       "load_management_recommendation": {
         "name": "Lastaanbeveling"
@@ -1284,44 +1205,17 @@
       "loads_currently_shed": {
         "name": "Afgeschakelde Lasten"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Maandelijks Laden"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Maandelijks Ontladen"
-      },
       "monthly_battery_savings": {
         "name": "Batterijbesparing Maandelijks"
       },
       "monthly_consecutive_peak": {
         "name": "Maandelijkse Piek"
       },
-      "monthly_costs": {
-        "name": "Kosten Maandelijks"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "Maandelijks EV"
-      },
-      "monthly_export_revenue": {
-        "name": "Exportopbrengst Maandelijks"
-      },
       "monthly_grid_export_energy": {
         "name": "Maandelijks Export"
       },
-      "monthly_grid_import_energy": {
-        "name": "Maandelijks Import"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Maandelijks Huis"
-      },
-      "monthly_net_cost": {
-        "name": "Nettokosten Maandelijks"
-      },
       "monthly_savings": {
         "name": "Maandelijkse Besparing"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Maandelijks Zon"
       },
       "night_charging_status": {
         "name": "Nachtladen"
@@ -1361,9 +1255,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs Voorspelling"
-      },
-      "roi_annual_savings": {
-        "name": "ROI Jaarlijkse Besparing"
       },
       "roi_payback_years": {
         "name": "ROI Terugverdientijd"
@@ -1434,50 +1325,14 @@
       "vehicle_soc": {
         "name": "Voertuig SOC"
       },
-      "vpp_event": {
-        "name": "VPP-gebeurtenis"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Jaarlijks Batterij Laden"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Jaarlijks Batterij Ontladen"
-      },
       "yearly_battery_savings": {
         "name": "Jaarlijkse Batterijbesparing"
-      },
-      "yearly_co2_avoided": {
-        "name": "CO2 Vermeden Dit Jaar"
-      },
-      "yearly_costs": {
-        "name": "Jaarlijkse Kosten"
-      },
-      "yearly_ev_energy": {
-        "name": "Jaarlijks EV-energie"
-      },
-      "yearly_export_revenue": {
-        "name": "Jaarlijkse Exportopbrengst"
       },
       "yearly_grid_export_energy": {
         "name": "Jaarlijks Netexport"
       },
-      "yearly_grid_import_energy": {
-        "name": "Jaarlijks Netimport"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Jaarlijks Huisverbruik"
-      },
-      "yearly_net_cost": {
-        "name": "Jaarlijkse Nettokosten"
-      },
       "yearly_savings": {
         "name": "Jaarlijkse Besparing"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Jaarlijks Zon"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Bomen Equivalent Dit Jaar"
       },
       "house_meter_power": {
         "name": "Huismeter"
@@ -1545,26 +1400,20 @@
       "per_charger_vehicle_soc": {
         "name": "{charger} Voertuig SOC"
       },
-      "daily_self_consumption_value": {
-        "name": "Waarde eigen verbruik vandaag"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Waarde eigen verbruik dit jaar"
-      },
-      "daily_export_value": {
-        "name": "Waarde teruglevering vandaag"
-      },
-      "yearly_export_value": {
-        "name": "Waarde teruglevering dit jaar"
-      },
-      "daily_feed_in_fees": {
-        "name": "Terugleverkosten vandaag"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Terugleverkosten dit jaar"
-      },
       "per_device_tariff_cost": {
         "name": "{device} tariefkosten vandaag"
+      },
+      "per_battery_power": {
+        "name": "Batterijvermogen {battery}"
+      },
+      "per_battery_soc": {
+        "name": "Batterij SOC {battery}"
+      },
+      "per_battery_status": {
+        "name": "Batterijstatus {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Batterijcapaciteit {battery}"
       }
     },
     "binary_sensor": {
@@ -1620,9 +1469,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Voorspellinggestuurd besteden"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Laden spreiden"
       },
       "export_guard_enabled": {
         "name": "Exportwaker"
@@ -1783,7 +1629,10 @@
         "name": "{charger} Fasen"
       },
       "battery_unit_capacity": {
-        "name": "Batterijcapaciteit"
+        "name": "Capaciteit"
+      },
+      "battery_reserve_soc": {
+        "name": "Reserve-SOC"
       }
     },
     "select": {
@@ -1827,13 +1676,8 @@
           "12_hours": "12 uur"
         }
       },
-      "hints": {
-        "name": "Hints",
-        "state": {
-          "off": "Uit",
-          "weekly": "Weekbericht",
-          "all": "Alle hints"
-        }
+      "battery_mode": {
+        "name": "Modus"
       }
     },
     "button": {
@@ -1872,9 +1716,6 @@
     "device_named_elsewhere": {
       "message": "\"{device_id}\" kan hier geen naam krijgen. Een laadpaal krijgt zijn naam in zijn eigen instellingen; de batterij heeft geen naam."
     },
-    "invalid_deadline_format": {
-      "message": "Ongeldig deadlineformaat: “{deadline}”. Gebruik de ISO 8601-notatie, bijvoorbeeld 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option vereist een 'options'-dict die configuratiesleutels aan nieuwe waarden koppelt."
     },
@@ -1883,9 +1724,6 @@
     },
     "set_option_no_entry": {
       "message": "Geen SEM ConfigEntry gevonden — installeer SEM eerst via Instellingen → Apparaten en diensten."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Geen apparaatschema gevonden voor {device_id}. Controleer de apparaat-ID die je bij de service schedule_appliance hebt gebruikt."
     },
     "load_management_disabled": {
       "message": "Lastbeheer staat uit, dus er is geen afschakellijst om bij te werken. Zet het aan via Systeem → Lastbeheer op het SEM-dashboard en probeer het opnieuw."
@@ -1916,6 +1754,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hoort bij een beveiligingsapparaat (camera, alarm, slot of sirene). SEM schakelt beveiligingsapparaten nooit."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Noem minstens één item om toe te voegen. De controle toont de items."
+    },
+    "energy_setup_not_open": {
+      "message": "Deze items staan niet meer open: {ids}. Voer de controle opnieuw uit."
+    },
+    "energy_setup_not_possible": {
+      "message": "Deze items kunnen niet worden toegevoegd: {ids}. Hun sensor meet beide richtingen in één getal. Home Assistant heeft één kWh-teller per richting nodig."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Geen SEM-item heeft de id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "De energie-instellingen van Home Assistant doorstaan zijn eigen controle niet: {error}. Er is niets gewijzigd. Open de energie-instellingen, herstel dat item en sla op."
+    },
+    "energy_setup_changed": {
+      "message": "De energie-instellingen zijn sinds de controle gewijzigd. Er is niets geschreven. Voer de controle opnieuw uit. Gemaakte tellers: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "De kWh-teller voor {sensor} kon niet worden gemaakt: {error}. Er is niets geschreven. Gemaakte tellers: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant heeft de nieuwe items niet aangenomen: {error}. Er is niets geschreven. Gemaakte tellers: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM draait niet. Controleer het onder Instellingen → Apparaten en diensten en probeer het opnieuw."
+    },
+    "backfill_no_battery": {
+      "message": "Dit huis heeft geen batterij, dus er zijn geen batterijnachten om te lezen."
+    },
+    "backfill_not_ready": {
+      "message": "SEM heeft zijn eerste cyclus nog niet afgerond. Probeer het over een minuut opnieuw."
+    },
+    "backfill_failed": {
+      "message": "De batterijnachten konden niet uit je geschiedenis worden gelezen: {error}"
+    },
+    "backfill_blocked": {
+      "message": "De batterijnachten konden niet worden gelezen: {missing} ontbreekt. Een reparatie zegt wat je moet toevoegen."
+    },
+    "battery_flip_name_one": {
+      "message": "Dit huis heeft meerdere batterijen. Noem in “battery” welke moet worden omgedraaid: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}” kan niet worden omgedraaid. Deze batterijen wel: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Deze eenmalige actie is niet gestart: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM kon niet starten: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM kon zijn eerste gegevens niet lezen. Controleer of de sensoren die het leest bestaan: {error}"
+    },
+    "update_failed": {
+      "message": "SEM kon niet bijwerken: {error}"
     }
   },
   "issues": {
@@ -1951,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Geen zonneprognose-integratie gevonden",
-      "description": "SEM heeft na het opstarten een uur lang gezocht naar een zonneprognose-integratie (Forecast.Solar, Solcast PV Solar of een aangepaste prognose-sensor), maar niets gevonden. Prognose-afhankelijke functies (tips voor het beste overschotvenster, slim nachtladen, prognose-demping) zijn inactief totdat u er een installeert. De melding verdwijnt automatisch zodra SEM een prognose-integratie detecteert."
+      "description": "SEM heeft na het opstarten een uur lang gezocht naar een zonneprognose-integratie (Forecast.Solar, Solcast PV Solar of een aangepaste prognose-sensor), maar niets gevonden. Prognose-afhankelijke functies (tips voor het beste overschotvenster, het plan voor auto en batterij, prognose-demping) zijn inactief totdat u er een installeert. De melding verdwijnt automatisch zodra SEM een prognose-integratie detecteert."
     },
     "no_recorder": {
       "title": "Recorder-integratie niet beschikbaar",
@@ -2105,6 +2000,26 @@
       "title": "SEM ziet niet al je zonne- of batterijvermogen",
       "description": "Het Energiedashboard telt **{energy_entity}** in kWh, en de teller blijft stijgen. Maar het vermogen dat SEM leest (**{power_entity}**) bevat hem niet, dus SEM toont te weinig zonne- of batterijvermogen. SEM neemt geen tweede vermogenssensor van een apparaat dat het al leest, omdat het hetzelfde vermogen dubbel zou kunnen tellen. Voeg om dit te herstellen een vermogenssensor toe voor deze regel in het Energiedashboard."
     },
+    "sign_declared_disagrees": {
+      "title": "De richting van {sensor} past niet bij de kWh-tellers",
+      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt, en SEM volgt ze. Maar de kWh-tellers tonen al uren het tegenovergestelde.\n\nSEM verandert zelf niets. Toont SEM dit vermogen verkeerd om, wijzig dan de richting in de **Energie-instellingen van Home Assistant** (bewerk de invoer en kies Standaard of Omgekeerd). Toont SEM het goed, dan zijn daar de twee kWh-tellers verwisseld.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
+    "sign_counters_win": {
+      "title": "De Energie-instellingen hebben de verkeerde richting voor {sensor}",
+      "description": "De richting van **{sensor}** in de Energie-instellingen van Home Assistant past niet bij de kWh-tellers. SEM leest de sensor zoals voorheen volgens zijn tellers, dus de waarden in SEM kloppen.\n\nZo los je het op: bewerk deze invoer in de **Energie-instellingen van Home Assistant** en kies Standaard in plaats van Omgekeerd.\n\nDeze melding verdwijnt zodra de richting is gecorrigeerd."
+    },
+    "sign_sensors_swapped": {
+      "title": "De twee vermogenssensoren van een batterij zijn verwisseld",
+      "description": "Deze batterij is in de Energie-instellingen van Home Assistant per richting ingesteld. Home Assistant maakt **{sensor}** uit die sensoren, en die zegt al uren het tegenovergestelde van de kWh-tellers van de batterij.\n\nDe twee sensoren zijn verwisseld: zet in de **Energie-instellingen van Home Assistant** de laadsensor op de plaats van de ontlaadsensor en omgekeerd. SEM verandert zelf niets.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
+    "sign_declared_turned": {
+      "title": "De richting van {sensor} is op twee plaatsen ingesteld",
+      "description": "De Energie-instellingen van Home Assistant bepalen in welke richting **{sensor}** telt. Je hebt hem ook in SEM omgedraaid met **teken omkeren**. SEM volgt jouw keuze en leest dus het tegenovergestelde van de Energie-instellingen.\n\nVoor één instelling: verbeter deze invoer in de **Energie-instellingen van Home Assistant** en tik daarna onder Systeem › Wat SEM leest opnieuw op **teken omkeren** om het uit te zetten."
+    },
+    "sign_learned_unsure": {
+      "title": "De kWh-tellers spreken {sensor} tegen",
+      "description": "Al uren tonen de kWh-tellers het tegenovergestelde van wat **{sensor}** zegt. SEM verandert zelf niets.\n\nControleer in de **Energie-instellingen van Home Assistant** of de twee kWh-tellers niet verwisseld zijn. Toont SEM dit vermogen verkeerd om, tik dan onder Systeem › Wat SEM leest op **teken omkeren**.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
     "charger_device_gone": {
       "title": "Lader {name}: apparaat ontbreekt",
       "description": "Home Assistant heeft het apparaat achter lader {name} niet meer. SEM kan hem niet aansturen. Verwijder de lader in SEM of voeg het apparaat opnieuw toe."
@@ -2195,6 +2110,30 @@
     "battery_hold_would_charge": {
       "title": "SEM houdt de batterij niet vast: die zou van het net laden",
       "description": "SEM houdt de batterij vast met {hold_entity}. In die stand laadt de omvormer de batterij ook van het net als de laadbron {entity_id} dat toestaat; die toont “{state}”. SEM vond daar geen optie die zeker geen net gebruikt, dus houdt hij niet vast. Zet {entity_id} op een optie die nooit van het net laadt, of zet Huis als batterij-afnemer uit."
+    },
+    "sensors_going_away": {
+      "title": "Sensoren die je gebruikt worden verwijderd",
+      "description": "Deze sensoren worden verwijderd in SEM {version}. Je gebruikt ze nog in een automatisering, een script, een dashboard, een helper of het Energiedashboard:\n\n{uses}\n\nGebruik daar een andere sensor. Heb je deze sensor nog nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensoren die je gebruikt worden verwijderd",
+      "description": "Deze sensoren worden verwijderd in SEM {version}. Je gebruikt ze nog in een automatisering, een script, een dashboard, een helper of het Energiedashboard:\n\n{uses}\n\nEn nog {more}. Gebruik daar een andere sensor. Heb je deze sensor nog nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "features_going_away": {
+      "title": "Functies die je gebruikt worden verwijderd",
+      "description": "Deze SEM-functies staan hier aan en worden verwijderd in SEM {version}:\n\n{uses}\n\nZe staan standaard uit. Heb je er nog een nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "actions_going_away": {
+      "title": "Acties die je gebruikt worden verwijderd",
+      "description": "Deze SEM-acties worden verwijderd in SEM {version}. Je roept ze nog aan in een automatisering, een script of een dashboard:\n\n{uses}\n\nHeb je er nog een nodig, meld het ons dan vóór die tijd in een issue op GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "De laadlimiet van de batterij is niet teruggezet",
+      "description": "SEM remt het laden van de batterij niet meer af. Die functie had de laadlimiet **{entity}** verlaagd, en SEM kon die niet terugzetten: de entiteit is niet te lezen of nam de waarde niet aan. De laatst bekende waarde is {current} W. Zet de limiet met de hand op {target} W, of op de waarde die je wilt. SEM blijft het proberen. Verdwijnt zodra de limiet terug is."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "De laadlimiet van de batterij is niet teruggezet",
+      "description": "SEM remt het laden van de batterij niet meer af. Die functie had de laadlimiet **{entity}** verlaagd, en SEM kon die niet terugzetten: de entiteit is niet te lezen of nam de waarde niet aan. Zet de limiet met de hand op {target} W, of op de waarde die je wilt. SEM blijft het proberen. Verdwijnt zodra de limiet terug is."
     }
   },
   "selector": {
@@ -2260,8 +2199,7 @@
       "options": {
         "none": "Geen",
         "per_kwh": "Per kWh",
-        "tiered": "Staffel naar kWh per jaar",
-        "fixed_monthly": "Vast per maand"
+        "tiered": "Staffel naar kWh per jaar"
       }
     },
     "setup_grid_answer": {

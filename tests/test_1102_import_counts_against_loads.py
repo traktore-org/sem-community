@@ -235,7 +235,6 @@ def _boiler():
     d.status = MagicMock()
     d.control_mode = DeviceControlMode.SURPLUS
     d._sem_owned = True
-    d.is_deadline_approaching = False
     d._offpeak_forced = False
     d._offpeak_forced_date = None
     d._batt_overnight_forced = False
@@ -952,12 +951,12 @@ class TestAPaidRunIsNotSteeredBySun:
 
 def _stuck(device_id, draw, priority, *, refuses_stop):
     """A running load the deficit pass cannot end this cycle:
-    ``refuses_stop`` — a started appliance run (``ScheduleDevice`` ignores
-    ``deactivate``); otherwise its minimum run time is not over."""
+    ``refuses_stop`` — a load that ignores ``deactivate``; otherwise its
+    minimum run time is not over."""
     d = _load(device_id, draw, priority)
     if refuses_stop:
         d.deactivate = AsyncMock()          # stays on
-        # (#1335) …and says so where the walk asks, as ScheduleDevice does
+        # (#1335) …and says so where the walk asks
         d.can_deactivate = MagicMock(return_value=False)
     else:
         d.can_deactivate = MagicMock(return_value=False)

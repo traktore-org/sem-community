@@ -19,52 +19,31 @@ sustained change does flip after 2 cycles" property.
 from unittest.mock import MagicMock
 
 
-from custom_components.solar_energy_management.coordinator.charging_control import (
-    ChargingStateMachine,
+from custom_components.solar_energy_management.coordinator.ev_night_targets import (
+    NightModeVote,
+    any_mode_charges_at_night,
 )
 
 
 def _build_state_machine(switch_returns):
-    """Build a state machine whose ``_read_night_enabled_raw`` returns
-    a controllable sequence of bool values, one per call.
+    """The two-cycle vote, fed a controllable sequence of raw answers, one
+    per call. (#1530) The vote left the state machine with the night gate
+    it feeds; the object returned keeps the old method name so every test
+    below asks what it asked before.
 
-    Post-#277 Phase C the resolver reads ``charger_cfg["charge_mode"]``
-    directly — no switch reads, no derivation. The cycle-vs-call ratio
-    is no longer a concern (one read per call). We drive the boolean
-    by mutating the charger's ``charge_mode`` per cycle:
-      - True  → ``min_plus_solar`` (in MODE_NIGHT_ALLOWED)
-      - False → ``solar_only``     (not in MODE_NIGHT_ALLOWED)
-
-    The scaffold uses a closure that advances the iterator each call;
-    if exhausted, repeats the last value (matches the pre-Phase-C
-    semantic).
-
-    Pre-Phase-C scaffold history: this stubbed
-    ``hass.states.is_state`` and filtered by entity_id to handle the
-    Phase B resolver's multi-call pattern (night + tariff). That whole
-    layer is gone in Phase C — the resolver is a pure
-    ``charger_cfg["charge_mode"]`` lookup.
+    The raw answer is the real resolver over a charger whose
+    ``charge_mode`` is changed per cycle:
+      - True  → ``min_plus_solar`` (charges at night)
+      - False → ``solar_only``     (does not: its "At least" is 0)
+    If the sequence runs out, the last value repeats.
     """
     seq = iter(switch_returns)
     last = [switch_returns[0]]
-    charger = {"id": "ev_charger", "charge_mode": (
+    charger = {"id": "ev_charger", "daily_ev_target": 0, "charge_mode": (
         "min_plus_solar" if switch_returns[0] else "solar_only"
     )}
-
-    # Subclass ChargingStateMachine to flip the charger's mode each
-    # call to _read_night_enabled_raw (one read per "cycle"). Keeps
-    # the production resolver path untouched; only the test's notion
-    # of "what does the charger look like this cycle?" is the variable.
-    sm = ChargingStateMachine(
-        hass=MagicMock(),
-        config={
-            "ev_chargers": [charger],
-            "current_delta": 1,
-        },
-        time_manager=MagicMock(),
-    )
-
-    original_read = sm._read_night_enabled_raw
+    config = {"ev_chargers": [charger], "current_delta": 1}
+    hass, vote = MagicMock(), NightModeVote()
 
     def _advance_then_read():
         try:
@@ -75,10 +54,18 @@ def _build_state_machine(switch_returns):
         charger["charge_mode"] = (
             "min_plus_solar" if v else "solar_only"
         )
-        return original_read()
+        return any_mode_charges_at_night(config, hass)
 
-    sm._read_night_enabled_raw = _advance_then_read
-    return sm
+    class _Asked:
+        """The vote under the names these tests have always used."""
+        _night_enabled_cached = property(lambda self: vote._cached)
+        _night_enabled_pending_cycles = property(
+            lambda self: vote._pending_cycles)
+
+        def _any_night_charging_enabled(self):
+            return vote.read(_advance_then_read())
+
+    return _Asked()
 
 
 # ──────────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 # Multi-device setup
 
 Add a second EV charger, or a second load such as a pool pump or heat pump.
-Read [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) first for what does not work.
+See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) first for what does not work.
 
 ## Where things are
 
@@ -15,7 +15,7 @@ Read [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) first for what does not work.
 ## Add a second charger
 
 1. Open **System**, then **Chargers**. Tap **Add charger**. SEM adds a row named *New charger*.
-2. Tap the row. Set the fields:
+2. Turn on **All settings**. Set the charger's rows:
 
    | Field | Use |
    |---|---|
@@ -26,10 +26,12 @@ Read [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) first for what does not work.
    | Car charge level sensor | Optional. Gives the real car SOC. |
    | Phase switch entity | Optional. Only for a charger that can switch 1 and 3 phases. |
 
-3. Set the charger's phases and current limits. The row shows them as *N phases* and *min to max*.
-4. Set *Target unit* to **kWh** or **car charge %**. Use kWh if two cars share the charger.
+3. Set **Phases**, **Lowest charge current** and **Highest charge current**.
+4. Set **Target unit** to **kWh** or **car charge %**. Use kWh if two cars share the charger.
 
-To remove a charger, tap **Remove** on its name, then confirm.
+5. Press **Apply** at the bottom. To rename the charger, tap **Name in SEM** on its card on **Devices**.
+
+To remove a charger, turn on **All settings**, tap **Remove** with its name, then confirm.
 
 Each charger also gets its own entities. `<id>` is the charger's id:
 
@@ -57,8 +59,6 @@ Use this for a switch, relay or plug: pool pump, boiler, dumb EV socket.
 
    | Field | Use |
    |---|---|
-   | Field | Use |
-   |---|---|
    | Name | Any name |
    | Switch SEM turns on and off | A switch entity |
    | Power sensor (optional) | Shows the watts |
@@ -74,9 +74,11 @@ Devices SEM can see but cannot switch are listed above the form, under *Measured
 | Mode | What SEM does |
 |---|---|
 | **Off** | Watches only. Never switches the load. |
-| **Peak only** | Your own automations run the load. SEM sheds it at a grid peak. |
+| **Peak only** | Your own automations run the load. SEM pauses it at a grid peak. |
 | **SEM runs it** | SEM starts and stops the load on solar surplus. |
 | **SEM runs it, battery may help** | As above. By day the house battery may also help. |
+
+With **Off** or **Peak only**, SEM does not use the goals below. The device says so.
 
 ### Goals for a SEM-run load
 
@@ -84,15 +86,15 @@ On a SEM-run device, set a goal:
 
 - **At least** (`daily_min_runtime_min`): a daily floor, in minutes.
 - **Up to** (`daily_max_runtime_min`): the daily cap, in minutes.
-- **Stop when** (`stop_entity` and `stop_at`): a sensor and a value, for example a car SOC of 80.
+- **Stop when** and **Stop at** (`stop_entity` and `stop_at`): a sensor and a value, for example a car SOC of 80.
 
 On a dark day a load does not reach its floor. It draws grid power only if you allow it: **May SEM buy power for it?** or **Finish overnight from: Grid**.
 
 ### Order and dependencies
 
 - Drag a device to change its order. The top device gets the surplus first.
-- **Requires** on a device makes it wait for another device. The child starts only when its parent runs. Children stay under their parent and cannot be dragged out.
-- Chain example: pump, then heater, then lights. Stopping the pump stops the children.
+- **Requires** on a device makes it wait for another device. It starts only when the other device runs. It stays under that device in the list.
+- Chain example: pump, then heater, then lights. When the pump stops, the other two stop.
 
 ## Use the surplus signal in your own automation
 
@@ -115,12 +117,12 @@ automation:
 
 Set the load's mode to **Peak only** so SEM does not also switch it.
 
-## Register a load with a service
+## Register a load with an action
 
 Use this to set up a load in a script or from YAML. It does the same as **Add a device**.
 
 ```yaml
-service: solar_energy_management.register_surplus_device
+action: solar_energy_management.register_surplus_device
 data:
   device_id: pool_pump
   entity_id: switch.pool_pump
@@ -143,10 +145,10 @@ data:
 | `priority` | Only the starting slot. A drag on **Devices** wins later. |
 | `control_mode` | `off`, `peak_only` or `surplus` |
 
-To set a parent later:
+To set **Requires** with an action:
 
 ```yaml
-service: solar_energy_management.update_device_config
+action: solar_energy_management.update_device_config
 data:
   device_id: pool_heater
   property: depends_on

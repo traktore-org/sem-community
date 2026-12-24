@@ -36,7 +36,8 @@ the charger does cannot hold two opinions.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Any, cast
+from datetime import datetime
 
 #: A blend this close to the bar is not "below" it: a rounding tie must not
 #: start a grid charge (and a re-plan must not flip on it).
@@ -266,7 +267,7 @@ def thin_sun_verdict(t: Optional[ThinSun], *, sun_w: float, min_w: float,
                      grid_room_w: Optional[float] = None,
                      running: bool = False,
                      pack_could_pay: bool = False,
-                     hard: Optional[str] = None) -> tuple:
+                     hard: Optional[str] = None) -> tuple[Any, ...]:
     """The live gate's answer → ``(fires, why)``.
 
     ``why`` is a short machine word for the reason text and the tests:
@@ -317,7 +318,7 @@ def thin_sun_verdict(t: Optional[ThinSun], *, sun_w: float, min_w: float,
             # the window's word, not this cycle's: one dark cycle in a sunny
             # window is nothing, one bright cycle in a dark one is nothing
             return (False, "sun_gone")
-        if float(t.session_s) < float(t.min_block_s):
+        if float(cast(float, t.session_s)) < float(t.min_block_s):
             return (True, "held")
     if not (t.in_block or (run and t.block_near)):
         return (False, "no_plan_block")
@@ -375,27 +376,27 @@ class ThinSunRefs:
     hour whose spare sun reaches the charger's minimum power.
     """
 
-    dark: tuple = ()
-    strong: tuple = ()
+    dark: tuple[Any, ...] = ()
+    strong: tuple[Any, ...] = ()
     #: (#1469) ``end`` of every dark hour WITHOUT a published price (a
     #: dynamic tariff's tomorrow before it is out). "No cheaper hour" can
     #: only be said when this is empty from now on.
-    dark_unpriced: tuple = ()
+    dark_unpriced: tuple[Any, ...] = ()
     #: The stamped plan had at least one sun hour — a forecast existed and
     #: said "spare sun". Without one the plan cannot show a thin sun block,
     #: and the live rule does not act on a forecast it cannot ask.
     forecast_known: bool = False
 
-    def cheapest_after(self, now) -> Optional[float]:
+    def cheapest_after(self, now: datetime) -> Optional[float]:
         """The cheapest dark hour that has not ended yet; None = none left."""
         ps = [float(p) for end, p in self.dark if end > now]
         return min(ps) if ps else None
 
-    def prices_known_after(self, now) -> bool:
+    def prices_known_after(self, now: datetime) -> bool:
         """(#1469) Has every dark hour still to come a published price?"""
         return not any(end > now for end in self.dark_unpriced)
 
-    def strong_kwh_after(self, now) -> float:
+    def strong_kwh_after(self, now: datetime) -> float:
         """Strong-sun energy still to come; a running hour counts for the
         part of it that is left."""
         total = 0.0
@@ -409,7 +410,7 @@ class ThinSunRefs:
         return total
 
 
-def refs_from_ledger(ledger, *, deadline, min_w: float,
+def refs_from_ledger(ledger: list[Any], *, deadline: datetime | None, min_w: float,
                      max_w: float) -> ThinSunRefs:
     """Read the two reference lists off the plan's ledger for a demand with
     this deadline and these power bounds — the hours the packer itself
@@ -434,6 +435,36 @@ def refs_from_ledger(ledger, *, deadline, min_w: float,
                            min(float(cap), float(max_w)) * hours / 1000.0))
     return ThinSunRefs(dark=tuple(dark), strong=tuple(strong),
                        forecast_known=any_sun, dark_unpriced=tuple(unpriced))
+
+
+def refs_to_store(refs: Any) -> Optional[dict[str, Any]]:
+    """(#1538) The reference hours of every charger, saved beside the plan
+    they were read from. None = none known."""
+    if not isinstance(refs, dict):
+        return None
+    return {str(cid): {
+        "dark": [[end.isoformat(), price] for end, price in r.dark],
+        "strong": [[a.isoformat(), b.isoformat(), kwh] for a, b, kwh in r.strong],
+        "dark_unpriced": [end.isoformat() for end in r.dark_unpriced],
+        "forecast_known": bool(r.forecast_known),
+    } for cid, r in refs.items() if isinstance(r, ThinSunRefs)}
+
+
+def refs_from_store(saved: Any) -> Optional[dict[str, ThinSunRefs]]:
+    """(#1538) Read them back; None when they were never saved or do not
+    read — unknown, never "no hours"."""
+    if not isinstance(saved, dict):
+        return None
+    at = datetime.fromisoformat
+    try:
+        return {str(cid): ThinSunRefs(
+            dark=tuple((at(end), float(p)) for end, p in r["dark"]),
+            strong=tuple((at(a), at(b), float(kwh)) for a, b, kwh in r["strong"]),
+            dark_unpriced=tuple(at(end) for end in r["dark_unpriced"]),
+            forecast_known=bool(r["forecast_known"]),
+        ) for cid, r in saved.items()}
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 # ── (#1469) No cheaper hour: charge now when waiting gains nothing ──────
@@ -468,7 +499,7 @@ def waiting_gains_nothing(*, import_now: Optional[float],
 def no_cheaper_hour_verdict(t: Optional[ThinSun], *, need_kwh: Optional[float],
                             running: bool = False,
                             pack_could_pay: bool = False,
-                            hard: Optional[str] = None) -> tuple:
+                            hard: Optional[str] = None) -> tuple[Any, ...]:
     """The live "no cheaper hour" step → ``(fires, why)``.
 
     Sun + tariff by day, battery help off (the plan books such a block only
@@ -490,7 +521,7 @@ def no_cheaper_hour_verdict(t: Optional[ThinSun], *, need_kwh: Optional[float],
     run = bool(running and t.session_s is not None)
     if hard == "peak_limit":
         return (False, hard)
-    if run and float(t.session_s) < float(t.min_block_s):
+    if run and float(cast(float, t.session_s)) < float(t.min_block_s):
         # held for the minimum block: a pack the battery rule is still
         # clamping (``decide_battery``: help off holds it to the house for
         # every plugged-in car) does not stop and restart the car each cycle

@@ -137,7 +137,20 @@ function card(tag, hass) {
     el.hass = hass;
     return el;
 }
-const draw = (tag, state) => words(text(card(tag, hassWith(state)).render()));
+// (#1527) The day's kWh and money come from Home Assistant's counters
+// (util/ha-energy.js). A reading there is a number in every total; out is no view.
+const ENERGY_NAMES = ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car', 'house', 'cost', 'income', 'saved', 'battSaved'];
+function energyOf(state) {
+    const v = Number(state);
+    const view = state !== undefined && state !== '' && Number.isFinite(v)
+        ? { total: Object.fromEntries(ENERGY_NAMES.map((k) => [k, v])), series: {}, shares: null, co2: null, devices: {} } : null;
+    return { status: 'ok', span: 'day', data: { sources: {} }, want() {}, ids: () => [], missing: () => [], lifetime: () => null, view: () => view };
+}
+const draw = (tag, state) => {
+    const el = card(tag, hassWith(state));
+    if ('_feed' in el) { el._feed = energyOf(state); if ('_lastDiagKey' in el) { el._lastDiagKey = ''; el.hass = el._hass; } }
+    return words(text(el.render()));
+};
 const dashes = (s) => s.split('—').length - 1;
 
 // The numbers a card may print with every SEM sensor out: settings shown with

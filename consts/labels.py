@@ -43,7 +43,7 @@ SEM_LABELS: Final[Dict[str, str]] = {
 }
 
 # Mapping of sensor keys to their labels
-SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
+SENSOR_LABEL_MAPPING: Final[Dict[str, set[str]]] = {
     # Core power sensors
     "solar_power": {"sem_power", "sem_solar", "sem_core", "sem_realtime", "sem_mobile"},
     "grid_power": {"sem_power", "sem_grid", "sem_core", "sem_realtime", "sem_mobile"},
@@ -104,14 +104,9 @@ SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
     "daily_grid_export_energy": {"sem_energy", "sem_grid", "sem_daily", "sem_primary", "sem_graph"},
     "daily_battery_charge_energy": {"sem_energy", "sem_battery", "sem_daily", "sem_primary"},
     "daily_battery_discharge_energy": {"sem_energy", "sem_battery", "sem_daily", "sem_primary"},
-    # (#770) The same charge, told apart by origin — plus what the bought
-    # part cost and how much of what is stored right now was bought. The
-    # cost row carries sem_energy like every other money sensor here; no
-    # sem_cost token exists and inventing one fails the #670 both-ways check.
+    # (#770) The same charge, told apart by origin.
     "daily_battery_charge_solar": {"sem_energy", "sem_battery", "sem_daily", "sem_secondary"},
     "daily_battery_charge_grid": {"sem_energy", "sem_battery", "sem_daily", "sem_secondary"},
-    "daily_battery_grid_cost": {"sem_energy", "sem_battery", "sem_daily", "sem_secondary"},
-    "battery_stored_grid_share": {"sem_battery", "sem_secondary"},
     # (#773) The audited residual — the home the devices don't explain.
     "true_baseload_power": {"sem_power", "sem_home", "sem_secondary"},
     "daily_true_baseload_energy": {"sem_energy", "sem_home", "sem_daily", "sem_secondary"},
@@ -120,13 +115,7 @@ SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
     # Both are labelled above — repointing would have double-labelled them.
 
     # Monthly energy sensors
-    "monthly_solar_yield_energy": {"sem_energy", "sem_solar", "sem_monthly", "sem_secondary"},
-    "monthly_home_consumption_energy": {"sem_energy", "sem_home", "sem_monthly", "sem_secondary"},
-    "monthly_ev_consumption_energy": {"sem_energy", "sem_ev", "sem_monthly", "sem_secondary"},
-    "monthly_grid_import_energy": {"sem_energy", "sem_grid", "sem_monthly", "sem_secondary"},
     "monthly_grid_export_energy": {"sem_energy", "sem_grid", "sem_monthly", "sem_secondary"},
-    "monthly_battery_charge_energy": {"sem_energy", "sem_battery", "sem_monthly", "sem_secondary"},
-    "monthly_battery_discharge_energy": {"sem_energy", "sem_battery", "sem_monthly", "sem_secondary"},
 
     # Load management
     "target_peak_limit": {"sem_config", "sem_primary", "sem_realtime"},
@@ -162,10 +151,6 @@ SENSOR_LABEL_MAPPING: Final[Dict[str, set]] = {
     # Cost and savings
     "daily_savings": {"sem_energy", "sem_daily", "sem_secondary"},
     "monthly_savings": {"sem_energy", "sem_monthly", "sem_secondary"},
-    "daily_costs": {"sem_energy", "sem_daily", "sem_secondary"},
-    "monthly_costs": {"sem_energy", "sem_monthly", "sem_secondary"},
-    "daily_export_revenue": {"sem_energy", "sem_grid", "sem_daily", "sem_secondary"},
-    "monthly_export_revenue": {"sem_energy", "sem_grid", "sem_monthly", "sem_secondary"},
 
     # Tariff sensors
     "consecutive_peak_15min": {"sem_status", "sem_grid", "sem_secondary"},

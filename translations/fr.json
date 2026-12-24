@@ -206,7 +206,6 @@
         "data": {
           "update_interval": "Intervalle de Mise à Jour (secondes)",
           "battery_priority_soc": "SOC Prioritaire Batterie (%)",
-          "min_solar_power": "Puissance solaire minimale — production PV brute (W)",
           "daily_ev_target": "Garantir au moins (kWh)",
           "battery_assist_max_power": "Puissance Max. Assistance Batterie (W)",
           "battery_capacity_kwh": "Capacité Batterie (kWh)",
@@ -237,7 +236,6 @@
           "battery_priority_soc": "Limite Zone 1 → Zone 2. En dessous de ce SOC, tout le solaire va à la batterie et le VE est bloqué. Par défaut 30 %. La stratégie à quatre zones (documentation Architecture) nécessite une valeur BASSE (5–60 %) — à ne PAS confondre avec l'ancienne logique à 3 zones où il s'agissait d'une cible élevée.",
           "battery_buffer_soc": "Limite Zone 2 → Zone 3. Au-dessus de ce SOC, la batterie peut se décharger pour compenser les déficits solaires pendant la charge du VE. Par défaut 70 %.",
           "battery_auto_start_soc": "Limite Zone 3 → Zone 4. À partir de ce SOC, la batterie peut aider pleinement la voiture, toujours seulement avec assez de surplus solaire. Par défaut 90 %.",
-          "min_solar_power": "Plancher de production PV brute — la puissance des panneaux en dessous de laquelle « le solaire est actif » est faux : solar_only ne démarre pas et la protection contre le déficit profond traite cela comme l'obscurité (la charge s'arrête donc rapidement au lieu de compenser sur le réseau). Il s'agit de la production BRUTE, PAS du surplus — à distinguer de « Assistance batterie – surplus solaire min. » (solaire − maison), qui détermine quand la batterie domestique peut aider. Par défaut 1000 W ; gardez-le sous le minimum matériel du chargeur VE (~4140 W en triphasé, ~1380 W en monophasé).",
           "daily_ev_target": "SEM complète depuis le réseau la nuit pour que la voiture ait au moins cela au matin. C'est un plancher, pas une limite — le soleil peut ajouter plus. 0 = ne jamais utiliser le réseau.",
           "battery_assist_max_power": "Puissance maximale que la batterie domestique peut décharger pour assister le VE en Zone 3/4. Par défaut 4500 W.",
           "battery_capacity_kwh": "Capacité utile totale de la batterie domestique (PAS la batterie du VE — c'est un champ distinct à l'étape VE). Utilisée par la stratégie de charge pilotée par les prévisions.",
@@ -277,15 +275,13 @@
           "daily_ev_target": "Garantir au moins (kWh)",
           "observer_mode": "Mode observation (lecture seule, pas de contrôle matériel)",
           "minimum_solar_power": "Puissance solaire minimale pour démarrer la charge VE (W)",
-          "curtailment_probe_enabled": "Sonde d'écrêtage (récolter le solaire limité)",
           "export_limit_entity": "Entité de limite d'export (optionnel)"
         },
         "data_description": {
           "daily_ev_target": "SEM complète depuis le réseau la nuit pour que la voiture ait au moins cela au matin. C'est un plancher, pas une limite — le soleil peut ajouter plus. 0 = ne jamais utiliser le réseau.",
           "observer_mode": "Lorsque cette option est ACTIVÉE, SEM surveille tout mais n'envoie jamais de commandes au matériel.",
           "minimum_solar_power": "Surplus solaire minimal (W) requis avant que SEM ne démarre la charge solaire du VE.",
-          "curtailment_probe_enabled": "Quand l'onduleur limite l'export réseau (p. ex. prix négatifs), la production se cale sur la consommation et le solaire réel reste invisible. Opt-in : SEM démarre brièvement le VE au courant minimal et ne poursuit que si la production suit.",
-          "export_limit_entity": "L'entité de limite d'export de l'onduleur (auto-détectée pour Huawei, GoodWe, SolaX, Victron, etc. si vide). Affine la détection et évite les sondes inutiles."
+          "export_limit_entity": "L'entité de limite d'export de l'onduleur. La garde d'export y écrit : choisissez une entité number. SEM n'en choisit pas pour vous."
         }
       },
       "settings_tariff": {
@@ -342,8 +338,8 @@
           "import_markup": "Ce que votre fournisseur ajoute par kWh acheté, hors TVA.",
           "import_energy_tax": "Taxe sur l'énergie par kWh acheté, hors TVA.",
           "import_vat_percent": "TVA sur le kWh acheté, en pour cent.",
-          "feed_in_fee_model": "Ce que votre fournisseur facture pour l'énergie injectée : par kWh, par paliers selon les kWh de l'année, ou un montant fixe par mois.",
-          "feed_in_fee": "Par kWh : les frais par kWh. Fixe par mois : le montant par mois.",
+          "feed_in_fee_model": "Ce que votre fournisseur facture pour l'énergie injectée : par kWh, ou par paliers selon les kWh de l'année.",
+          "feed_in_fee": "Par kWh : les frais par kWh.",
           "feed_in_fee_tiers": "Pour les paliers seulement. kWh injectés cette année : frais par kWh, par exemple 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Si un kWh vendu vaut moins, SEM arrête l'export : la batterie et les charges prennent d'abord le soleil. 0 = seulement sous zéro. Nécessite l'interrupteur Garde d'export."
         }
@@ -413,15 +409,13 @@
           "battery_charge_platform": "Plateforme de charge de la batterie",
           "battery_replan_interval_min": "Intervalle de replanification (min)",
           "battery_prefer_consecutive_window": "Préférer une fenêtre de charge continue",
-          "battery_charge_power_limit_entity": "Entité de limite de puissance de charge batterie (pour le lissage)",
           "inverter_ac_limit_w": "Limite de sortie AC de l'onduleur"
         },
         "data_description": {
           "battery_charge_platform": "Onduleur que SEM pilote pour la charge réseau planifiée. Choisissez Deye pour afficher l'étape de câblage Deye.",
           "battery_replan_interval_min": "Fréquence de recalcul du plan de charge selon les dernières prévisions et prix.",
           "battery_prefer_consecutive_window": "Activé : heures bon marché en un seul bloc (moins de cycles marche/arrêt) ; désactivé : les heures les moins chères même dispersées.",
-          "battery_charge_power_limit_entity": "Le nombre de puissance de charge max. de l'onduleur sur lequel le lissage de charge écrit (par exemple 'Maximum charging power' chez Huawei). Laissez vide pour garder le lissage purement indicatif.",
-          "inverter_ac_limit_w": "La sortie AC maximale de votre onduleur en watts. Le lissage de charge ouvre son plafond partout où le solaire dépasserait ce niveau, afin de capter le soleil écrêté. 0 = non défini."
+          "inverter_ac_limit_w": "La sortie AC maximale de votre onduleur en watts. 0 = non défini."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +445,6 @@
           "departure_calendar_entity": "Calendrier de départ",
           "ev_target_soc": "Considérer plein à (%)",
           "ev_battery_capacity_kwh": "Capacité batterie VE (kWh)",
-          "initial_current": "Courant de démarrage (A)",
           "ev_min_current": "Courant de charge minimal (A)",
           "vehicle_min_current": "Courant minimal du véhicule (A)",
           "ev_phase_switch_entity": "Entité de commutation de phases (optionnel)",
@@ -483,7 +476,6 @@
           "ev_kwh_per_100km": "Utilisé pour estimer l’autonomie lorsqu’aucun capteur d’autonomie n’est configuré.",
           "ev_target_soc": "À partir de là, SEM considère la voiture comme chargée. C'est une définition de \"plein\", pas une limite de charge.",
           "ev_battery_capacity_kwh": "Capacité utile totale de la batterie du VE en kWh. Utilisée pour estimer le SOC et le temps de charge.",
-          "initial_current": "Courant de charge initial de SEM avant de s'ajuster au surplus disponible.",
           "ev_min_current": "En dessous, SEM met la charge en pause au lieu de baisser encore le courant.",
           "vehicle_min_current": "Plancher de courant par véhicule. Le minimum effectif est le plus élevé entre celui-ci et le courant minimal du chargeur.",
           "ev_phase_switch_entity": "Select/number/switch qui fait passer la borne entre charge mono- et triphasée (go-e « psm », KEBA série X, openWB). SEM se contente pour l'instant d'observer et de valider — la commutation automatique viendra dans une version ultérieure.",
@@ -520,7 +512,6 @@
           "departure_calendar_entity": "Calendrier de départ",
           "ev_target_soc": "Considérer plein à (%)",
           "ev_battery_capacity_kwh": "Capacité batterie VE (kWh)",
-          "initial_current": "Courant de démarrage (A)",
           "ev_min_current": "Courant de charge minimal (A)",
           "ev_phase_switch_entity": "Entité de commutation de phases (optionnel)",
           "ev_phase_switch_value_1p": "Commutation de phases : valeur monophasé (optionnel)",
@@ -551,7 +542,6 @@
           "ev_kwh_per_100km": "Utilisé pour estimer l’autonomie lorsqu’aucun capteur d’autonomie n’est configuré.",
           "ev_target_soc": "À partir de là, SEM considère la voiture comme chargée. C'est une définition de \"plein\", pas une limite de charge.",
           "ev_battery_capacity_kwh": "Capacité utile totale de la batterie du VE en kWh. Utilisée pour estimer le SOC et le temps de charge.",
-          "initial_current": "Courant de charge initial de SEM avant de s'ajuster au surplus disponible.",
           "ev_min_current": "En dessous, SEM met la charge en pause au lieu de baisser encore le courant.",
           "ev_phase_switch_entity": "Select/number/switch qui fait passer la borne entre charge mono- et triphasée (go-e « psm », KEBA série X, openWB). SEM se contente pour l'instant d'observer et de valider — la commutation automatique viendra dans une version ultérieure.",
           "ev_phase_switch_value_1p": "Ce qui est écrit dans l'entité de commutation pour la charge monophasée — nom d'option d'un select, valeur d'un number, ou on/off. Requis pour les entités select ; number par défaut 1, switch par défaut off.",
@@ -816,9 +806,6 @@
       "battery_capacity_drift_pct": {
         "name": "Dérive de capacité"
       },
-      "battery_charge_pacing": {
-        "name": "Lissage de charge batterie"
-      },
       "battery_charge_power": {
         "name": "Puissance charge batterie"
       },
@@ -858,24 +845,6 @@
       "battery_session_avg_power": {
         "name": "Puissance Moyenne Session Batterie"
       },
-      "battery_session_cost": {
-        "name": "Coût Session Batterie"
-      },
-      "battery_session_duration": {
-        "name": "Durée Session Batterie"
-      },
-      "battery_session_energy": {
-        "name": "Énergie Session Batterie"
-      },
-      "battery_session_savings": {
-        "name": "Économies Session Batterie"
-      },
-      "battery_session_solar_share": {
-        "name": "Part Solaire Session Batterie"
-      },
-      "battery_session_type": {
-        "name": "Type Session Batterie"
-      },
       "battery_soc": {
         "name": "SOC batterie"
       },
@@ -884,9 +853,6 @@
       },
       "battery_status": {
         "name": "État batterie"
-      },
-      "battery_stored_grid_share": {
-        "name": "Énergie stockée issue du réseau"
       },
       "battery_temperature": {
         "name": "Température batterie"
@@ -927,32 +893,17 @@
       "daily_battery_discharge_energy": {
         "name": "Aujourd'hui Décharge"
       },
-      "daily_battery_grid_cost": {
-        "name": "Coût de charge réseau aujourd'hui"
-      },
       "daily_battery_savings": {
         "name": "Économies Batterie Jour"
       },
       "daily_co2_avoided": {
         "name": "CO2 Évité Aujourd'hui"
       },
-      "daily_costs": {
-        "name": "Coûts Jour"
-      },
       "daily_ev_energy": {
         "name": "Aujourd'hui VE"
       },
-      "daily_export_revenue": {
-        "name": "Revenu Export Jour"
-      },
       "daily_grid_export_energy": {
         "name": "Aujourd'hui Export"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exporté à prix négatif"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Coût de l'export à prix négatif"
       },
       "export_guard_state": {
         "name": "Garde d'export"
@@ -962,9 +913,6 @@
       },
       "daily_home_energy": {
         "name": "Aujourd'hui Maison"
-      },
-      "daily_net_cost": {
-        "name": "Coût Net Jour"
       },
       "daily_savings": {
         "name": "Économies Aujourd'hui"
@@ -1101,14 +1049,8 @@
       "flow_battery_to_grid_power": {
         "name": "Batterie vers Réseau"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Batterie vers Maison Énergie"
-      },
       "flow_battery_to_home_power": {
         "name": "Batterie vers Maison"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Réseau vers Batterie Énergie"
       },
       "flow_grid_to_battery_power": {
         "name": "Réseau vers Batterie"
@@ -1119,14 +1061,8 @@
       "flow_grid_to_ev_power": {
         "name": "Réseau vers VE"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Réseau vers Maison Énergie"
-      },
       "flow_grid_to_home_power": {
         "name": "Réseau vers Maison"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Solaire vers Batterie Énergie"
       },
       "flow_solar_to_battery_power": {
         "name": "Solaire vers Batterie"
@@ -1137,14 +1073,8 @@
       "flow_solar_to_ev_power": {
         "name": "Solaire vers VE"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Solaire vers Réseau Énergie"
-      },
       "flow_solar_to_grid_power": {
         "name": "Solaire vers Réseau"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Solaire vers Maison Énergie"
       },
       "flow_solar_to_home_power": {
         "name": "Solaire vers Maison"
@@ -1239,9 +1169,6 @@
       "inverter_temperature": {
         "name": "Température de l'onduleur"
       },
-      "lifetime_co2_avoided": {
-        "name": "CO2 Évité Cumulé"
-      },
       "lifetime_ev_battery_share": {
         "name": "Part Batterie VE Cumulée"
       },
@@ -1263,17 +1190,11 @@
       "lifetime_ev_solar_share": {
         "name": "Part Solaire VE Cumulée"
       },
-      "lifetime_grid_cost": {
-        "name": "Coût Réseau Cumulé"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Production solaire totale"
       },
       "lifetime_total_savings": {
         "name": "Économies Cumulées"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Équivalent Arbres Cumulé"
       },
       "load_management_recommendation": {
         "name": "Recommandation Charge"
@@ -1284,44 +1205,17 @@
       "loads_currently_shed": {
         "name": "Charges Délestées"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Mensuel Charge"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Mensuel Décharge"
-      },
       "monthly_battery_savings": {
         "name": "Économies Batterie Mois"
       },
       "monthly_consecutive_peak": {
         "name": "Pointe Mensuelle"
       },
-      "monthly_costs": {
-        "name": "Coûts Mensuels"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "Mensuel VE"
-      },
-      "monthly_export_revenue": {
-        "name": "Revenu Export Mois"
-      },
       "monthly_grid_export_energy": {
         "name": "Mensuel Export"
       },
-      "monthly_grid_import_energy": {
-        "name": "Mensuel Import"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Mensuel Maison"
-      },
-      "monthly_net_cost": {
-        "name": "Coût Net Mensuel"
-      },
       "monthly_savings": {
         "name": "Économies Mensuelles"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Mensuel Solaire"
       },
       "night_charging_status": {
         "name": "Charge nocturne"
@@ -1361,9 +1255,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs Prévision"
-      },
-      "roi_annual_savings": {
-        "name": "ROI Économies Annuelles"
       },
       "roi_payback_years": {
         "name": "ROI Années Amortissement"
@@ -1434,50 +1325,14 @@
       "vehicle_soc": {
         "name": "SOC Véhicule"
       },
-      "vpp_event": {
-        "name": "Événement VPP"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Annuel Charge Batterie"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Annuel Décharge Batterie"
-      },
       "yearly_battery_savings": {
         "name": "Économies Batterie Annuelles"
-      },
-      "yearly_co2_avoided": {
-        "name": "CO2 Évité Cette Année"
-      },
-      "yearly_costs": {
-        "name": "Coûts Annuels"
-      },
-      "yearly_ev_energy": {
-        "name": "Annuel Énergie VE"
-      },
-      "yearly_export_revenue": {
-        "name": "Revenu Export Annuel"
       },
       "yearly_grid_export_energy": {
         "name": "Annuel Export Réseau"
       },
-      "yearly_grid_import_energy": {
-        "name": "Annuel Import Réseau"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Annuel Consommation"
-      },
-      "yearly_net_cost": {
-        "name": "Coût Net Annuel"
-      },
       "yearly_savings": {
         "name": "Économies Annuelles"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Annuel Solaire"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Équivalent Arbres Cette Année"
       },
       "house_meter_power": {
         "name": "Compteur maison"
@@ -1545,26 +1400,20 @@
       "per_charger_vehicle_soc": {
         "name": "{charger} SOC du véhicule"
       },
-      "daily_self_consumption_value": {
-        "name": "Valeur autoconsommation aujourd'hui"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Valeur autoconsommation cette année"
-      },
-      "daily_export_value": {
-        "name": "Valeur injection aujourd'hui"
-      },
-      "yearly_export_value": {
-        "name": "Valeur injection cette année"
-      },
-      "daily_feed_in_fees": {
-        "name": "Frais d'injection aujourd'hui"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Frais d'injection cette année"
-      },
       "per_device_tariff_cost": {
         "name": "{device} coût du tarif aujourd'hui"
+      },
+      "per_battery_power": {
+        "name": "Puissance batterie {battery}"
+      },
+      "per_battery_soc": {
+        "name": "SOC batterie {battery}"
+      },
+      "per_battery_status": {
+        "name": "État batterie {battery}"
+      },
+      "per_battery_capacity": {
+        "name": "Capacité Batterie {battery}"
       }
     },
     "binary_sensor": {
@@ -1620,9 +1469,6 @@
       },
       "forecast_spending_enabled": {
         "name": "Dépense guidée par les prévisions"
-      },
-      "battery_charge_pacing_enabled": {
-        "name": "Lissage de charge batterie"
       },
       "export_guard_enabled": {
         "name": "Garde d'export"
@@ -1783,7 +1629,10 @@
         "name": "{charger} Phases"
       },
       "battery_unit_capacity": {
-        "name": "Capacité Batterie"
+        "name": "Capacité"
+      },
+      "battery_reserve_soc": {
+        "name": "SOC de réserve"
       }
     },
     "select": {
@@ -1827,13 +1676,8 @@
           "12_hours": "12 heures"
         }
       },
-      "hints": {
-        "name": "Indices",
-        "state": {
-          "off": "Désactivé",
-          "weekly": "Note hebdomadaire",
-          "all": "Tous les indices"
-        }
+      "battery_mode": {
+        "name": "Mode"
       }
     },
     "button": {
@@ -1872,9 +1716,6 @@
     "device_named_elsewhere": {
       "message": "« {device_id} » ne peut pas être nommé ici. Une borne se nomme dans sa propre configuration ; la batterie n'a pas de nom."
     },
-    "invalid_deadline_format": {
-      "message": "Format d’échéance invalide : « {deadline} ». Utilisez le format ISO 8601, par exemple 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option nécessite un dictionnaire 'options' associant des clés de configuration à de nouvelles valeurs."
     },
@@ -1883,9 +1724,6 @@
     },
     "set_option_no_entry": {
       "message": "Aucune ConfigEntry SEM trouvée — installez d'abord SEM via Paramètres → Appareils et services."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Aucune programmation d’appareil trouvée pour {device_id}. Vérifiez l’ID d’appareil que vous avez utilisé avec le service schedule_appliance."
     },
     "load_management_disabled": {
       "message": "La gestion de charge est désactivée, il n'y a donc aucune liste de délestage à mettre à jour. Activez-la sous Système → Gestion de charge sur le tableau de bord SEM, puis réessayez."
@@ -1916,6 +1754,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} appartient à un appareil de sécurité (caméra, alarme, serrure ou sirène). SEM ne commande jamais les appareils de sécurité."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Indiquez au moins un élément à ajouter. La vérification montre les éléments."
+    },
+    "energy_setup_not_open": {
+      "message": "Ces éléments ne sont plus ouverts : {ids}. Relancez la vérification."
+    },
+    "energy_setup_not_possible": {
+      "message": "Ces éléments ne peuvent pas être ajoutés : {ids}. Leur capteur mesure les deux sens en un seul nombre. Home Assistant a besoin d'un compteur kWh par sens."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Aucune entrée SEM n'a l'identifiant {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Les réglages Énergie de Home Assistant ne passent pas sa propre vérification : {error}. Rien n'a été modifié. Ouvrez les réglages Énergie, corrigez cette entrée et enregistrez."
+    },
+    "energy_setup_changed": {
+      "message": "Les réglages Énergie ont changé depuis la vérification. Rien n'a été écrit. Relancez la vérification. Compteurs créés : {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Le compteur kWh pour {sensor} n'a pas pu être créé : {error}. Rien n'a été écrit. Compteurs créés : {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant n'a pas accepté les nouvelles entrées : {error}. Rien n'a été écrit. Compteurs créés : {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM ne fonctionne pas. Vérifiez-le dans Paramètres → Appareils et services, puis réessayez."
+    },
+    "backfill_no_battery": {
+      "message": "Cette maison n'a pas de batterie : il n'y a donc aucune nuit de batterie à lire."
+    },
+    "backfill_not_ready": {
+      "message": "SEM n'a pas encore terminé son premier cycle. Réessayez dans une minute."
+    },
+    "backfill_failed": {
+      "message": "Les nuits de batterie n'ont pas pu être lues dans votre historique : {error}"
+    },
+    "backfill_blocked": {
+      "message": "Les nuits de batterie n'ont pas pu être lues : {missing} manque. Une réparation indique quoi ajouter."
+    },
+    "battery_flip_name_one": {
+      "message": "Cette maison a plusieurs batteries. Indiquez dans « battery » celle à inverser : {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "« {battery} » ne peut pas être inversée. Les batteries qui le peuvent : {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Cette action ponctuelle n'a pas été lancée : {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM n'a pas pu démarrer : {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM n'a pas pu lire ses premières données. Vérifiez que les capteurs qu'il lit existent : {error}"
+    },
+    "update_failed": {
+      "message": "SEM n'a pas pu se mettre à jour : {error}"
     }
   },
   "issues": {
@@ -1951,7 +1846,7 @@
     },
     "no_forecast_integration": {
       "title": "Aucune intégration de prévision solaire détectée",
-      "description": "SEM a cherché une intégration de prévision solaire (Forecast.Solar, Solcast PV Solar, ou un capteur de prévision personnalisé) pendant une heure après le démarrage, sans en trouver. Les fonctions liées aux prévisions (conseils sur le meilleur créneau de surplus, charge nocturne intelligente, atténuation des prévisions) restent inactives tant que vous n'en installez pas une. Ce problème disparaît automatiquement dès que SEM détecte une intégration de prévision."
+      "description": "SEM a cherché une intégration de prévision solaire (Forecast.Solar, Solcast PV Solar, ou un capteur de prévision personnalisé) pendant une heure après le démarrage, sans en trouver. Les fonctions liées aux prévisions (conseils sur le meilleur créneau de surplus, plan pour la voiture et la batterie, atténuation des prévisions) restent inactives tant que vous n'en installez pas une. Ce problème disparaît automatiquement dès que SEM détecte une intégration de prévision."
     },
     "no_recorder": {
       "title": "Intégration Recorder indisponible",
@@ -2105,6 +2000,26 @@
       "title": "SEM ne voit pas toute votre puissance solaire ou batterie",
       "description": "Le tableau de bord Énergie compte **{energy_entity}** en kWh, et son compteur continue de monter. Mais la puissance que SEM lit (**{power_entity}**) ne l'inclut pas, donc SEM affiche trop peu de puissance solaire ou batterie. SEM ne prend pas de second capteur de puissance sur un appareil qu'il lit déjà, car il pourrait compter deux fois la même puissance. Pour corriger, ajoutez un capteur de puissance pour cette entrée du tableau de bord Énergie."
     },
+    "sign_declared_disagrees": {
+      "title": "Le sens de {sensor} ne correspond pas à ses compteurs kWh",
+      "description": "Les réglages Énergie de Home Assistant indiquent dans quel sens **{sensor}** compte, et SEM les suit. Mais ses compteurs kWh montrent le contraire depuis des heures.\n\nSEM ne change rien de lui-même. Si SEM affiche cette puissance à l'envers, changez le sens dans les **réglages Énergie de Home Assistant** (modifiez l'entrée et choisissez Standard ou Inversé). Si SEM l'affiche correctement, les deux compteurs kWh y sont échangés.\n\nCe message disparaît quand le capteur et les compteurs sont d'accord."
+    },
+    "sign_counters_win": {
+      "title": "Les réglages Énergie ont le mauvais sens pour {sensor}",
+      "description": "Le sens de **{sensor}** dans les réglages Énergie de Home Assistant ne correspond pas à ses compteurs kWh. SEM le lit d'après ses compteurs, comme avant : les valeurs de SEM sont donc justes.\n\nPour corriger, modifiez cette entrée dans les **réglages Énergie de Home Assistant** : choisissez Standard au lieu d'Inversé.\n\nCe message disparaît une fois le sens corrigé."
+    },
+    "sign_sensors_swapped": {
+      "title": "Les deux capteurs de puissance d'une batterie sont échangés",
+      "description": "Cette batterie est réglée par sens dans les réglages Énergie de Home Assistant. Home Assistant crée **{sensor}** à partir de ces capteurs, et il dit depuis des heures le contraire des compteurs kWh de la batterie.\n\nLes deux capteurs sont échangés : dans les **réglages Énergie de Home Assistant**, mettez le capteur de charge à la place de celui de décharge, et inversement. SEM ne change rien de lui-même.\n\nCe message disparaît quand le capteur et les compteurs sont d'accord."
+    },
+    "sign_declared_turned": {
+      "title": "Le sens de {sensor} est réglé à deux endroits",
+      "description": "Les réglages Énergie de Home Assistant indiquent dans quel sens **{sensor}** compte. Vous l'avez aussi inversé dans SEM avec **inverser le signe**. SEM suit votre choix et lit donc le contraire des réglages Énergie.\n\nPour garder un seul réglage : corrigez cette entrée dans les **réglages Énergie de Home Assistant**, puis touchez de nouveau **inverser le signe** sous Système › Ce que SEM lit pour le désactiver."
+    },
+    "sign_learned_unsure": {
+      "title": "Les compteurs kWh contredisent {sensor}",
+      "description": "Depuis des heures, les compteurs kWh montrent le contraire de ce que dit **{sensor}**. SEM ne change rien de lui-même.\n\nVérifiez dans les **réglages Énergie de Home Assistant** que les deux compteurs kWh ne sont pas échangés. Si SEM affiche cette puissance à l'envers, touchez **inverser le signe** sous Système › Ce que SEM lit.\n\nCe message disparaît quand le capteur et les compteurs sont d'accord."
+    },
     "charger_device_gone": {
       "title": "Borne {name} : appareil introuvable",
       "description": "Home Assistant ne connaît plus l'appareil de la borne {name}. SEM ne peut pas la piloter. Supprimez la borne dans SEM ou ajoutez de nouveau l'appareil."
@@ -2195,6 +2110,30 @@
     "battery_hold_would_charge": {
       "title": "SEM ne retient pas la batterie : elle se chargerait sur le réseau",
       "description": "SEM retient la batterie avec {hold_entity}. Dans ce mode, l’onduleur charge aussi la batterie sur le réseau si la source de charge {entity_id} le permet ; elle affiche « {state} ». SEM n’y a trouvé aucune option sûrement sans réseau, il ne retient donc pas. Réglez {entity_id} sur une option qui ne charge jamais sur le réseau, ou désactivez Maison comme puits de batterie."
+    },
+    "sensors_going_away": {
+      "title": "Des capteurs que vous utilisez seront supprimés",
+      "description": "Ces capteurs seront supprimés dans SEM {version}. Vous les utilisez encore dans une automatisation, un script, un tableau de bord, une entrée (helper) ou le tableau de bord Énergie :\n\n{uses}\n\nUtilisez-y un autre capteur. Si vous avez encore besoin de ce capteur, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "sensors_going_away_more": {
+      "title": "Des capteurs que vous utilisez seront supprimés",
+      "description": "Ces capteurs seront supprimés dans SEM {version}. Vous les utilisez encore dans une automatisation, un script, un tableau de bord, une entrée (helper) ou le tableau de bord Énergie :\n\n{uses}\n\nEt {more} autres. Utilisez-y un autre capteur. Si vous avez encore besoin de ce capteur, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "features_going_away": {
+      "title": "Des fonctions que vous utilisez seront supprimées",
+      "description": "Ces fonctions de SEM sont activées ici et seront supprimées dans SEM {version} :\n\n{uses}\n\nElles sont désactivées par défaut. Si vous avez encore besoin de l'une d'elles, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "actions_going_away": {
+      "title": "Des actions que vous utilisez seront supprimées",
+      "description": "Ces actions de SEM seront supprimées dans SEM {version}. Vous les appelez encore dans une automatisation, un script ou un tableau de bord :\n\n{uses}\n\nSi vous avez encore besoin de l'une d'elles, dites-le-nous avant dans une issue sur GitHub."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "La limite de charge de la batterie n'a pas été rétablie",
+      "description": "SEM ne ralentit plus la charge de la batterie. Cette fonction avait abaissé la limite de charge **{entity}**, et SEM n'a pas pu la rétablir : l'entité est illisible ou n'a pas accepté la valeur. Sa dernière valeur connue est {current} W. Réglez-la à la main sur {target} W, ou sur la valeur de votre choix. SEM continue d'essayer. Disparaît quand la limite est rétablie."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "La limite de charge de la batterie n'a pas été rétablie",
+      "description": "SEM ne ralentit plus la charge de la batterie. Cette fonction avait abaissé la limite de charge **{entity}**, et SEM n'a pas pu la rétablir : l'entité est illisible ou n'a pas accepté la valeur. Réglez-la à la main sur {target} W, ou sur la valeur de votre choix. SEM continue d'essayer. Disparaît quand la limite est rétablie."
     }
   },
   "selector": {
@@ -2260,8 +2199,7 @@
       "options": {
         "none": "Aucun",
         "per_kwh": "Par kWh",
-        "tiered": "Paliers selon kWh par an",
-        "fixed_monthly": "Fixe par mois"
+        "tiered": "Paliers selon kWh par an"
       }
     },
     "setup_grid_answer": {

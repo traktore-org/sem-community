@@ -6,6 +6,11 @@
  * 'hardware' and listens for 'sem-next-close' (detail.goto names the setup
  * item the user wants to set up next, when they picked one).
  *
+ * (#1526) The Setup check also holds the Energy dashboard block: what SEM
+ * knows that Home Assistant's Energy settings do not hold, with a button to
+ * add it. energy_setup answers the check (when the check opens and after
+ * each add, never on a state update) and does the add, after a confirm.
+ *
  * Not a dashboard card: registered with customElements.define only.
  */
 import { codeText } from '../util/code-text.js';
@@ -15,6 +20,7 @@ import { sourceCheckRows, fmtWatts } from '../util/source-check.js';
 import {
     chargerAddPlan, detectRowLabelKey, nearMissAction, proposalWrite, watchOnlyHelpKey, writeIsSaved,
 } from '../util/detect-rows.js';
+import { ENERGY_ACTION, actionMissing, energyModel, errorText } from '../util/energy-setup.js';
 
 const DOMAIN = 'solar_energy_management';
 const REPORT = 'sensor.sem_diag_charger_control';
@@ -178,6 +184,8 @@ const panelCss = css`
     .prop { padding: 6px 0; border-top: 1px solid var(--n-line); }
     .prop:first-child { border-top: 0; }
     .prop .k { font-weight: 500; font-size: 13px; }
+    .erow .k { align-items: flex-start; }
+    .erow .k .t, .erow .hlp { overflow-wrap: anywhere; }
 `;
 
 class SEMNextSetupPanel extends SEMNextBase {
@@ -186,6 +194,7 @@ class SEMNextSetupPanel extends SEMNextBase {
             kind: { type: String },
             _options: { state: true }, _status: { state: true }, _err: { state: true },
             _msg: { state: true }, _busy: { state: true },
+            _energy: { state: true }, _energyBusy: { state: true }, _energyMsg: { state: true }, _energyErr: { state: true },
         };
     }
     static get styles() { return [nextCss, panelCss]; }
@@ -199,6 +208,12 @@ class SEMNextSetupPanel extends SEMNextBase {
         this._err = '';
         this._msg = '';
         this._busy = false;
+        // (#1526) the Energy dashboard block: null until the first check answered
+        this._energy = null;
+        this._energyAsked = false;
+        this._energyBusy = false;
+        this._energyMsg = '';
+        this._energyErr = '';
     }
 
     _watchIds() {
@@ -290,6 +305,77 @@ class SEMNextSetupPanel extends SEMNextBase {
         }
     }
 
+    // ── (#1526) the Energy dashboard block ──
+
+    /** Home Assistant's Energy settings are an admin's; a hass without a user is taken as one. */
+    _isAdmin() { return this._hass?.user?.is_admin !== false; }
+
+    _energyData(more) { return { ...more, ...(this._entryId ? { entry_id: this._entryId } : {}) }; }
+
+    /**
+     * Ask what is missing. The action answers with a response, like get_config.
+     * It writes Home Assistant's settings and moves no device, so it is not in
+     * the base's list of actions refused in watch-only mode.
+     */
+    async _energyCheck() {
+        if (!this._hass) return;
+        // (#1535) an older backend has no such action: the block is not drawn
+        if (actionMissing(this._hass, DOMAIN)) { this._energy = { gaps: [], absent: true }; return; }
+        try {
+            const resp = await this._call(DOMAIN, ENERGY_ACTION, this._energyData({ action: 'check' }), undefined, false, true);
+            const gaps = resp?.response?.gaps;
+            // no list is no answer: never "everything is there" on a guess
+            if (!Array.isArray(gaps)) throw new Error(this._t('why_load_error'));
+            this._energy = { gaps };
+        } catch (err) {
+            if (actionMissing(this._hass, DOMAIN, err)) { this._energy = { gaps: [], absent: true }; return; }
+            // the check is an admin's too: anyone else gets one line, no error
+            this._energy = this._isAdmin() ? { gaps: [], failed: await errorText(this._hass, err, this._t('why_load_error')) } : { gaps: [], refused: true };
+        }
+    }
+
+    /** A press only asks: the dialog lists what is written, its Add button adds. */
+    _askAdd(rows) {
+        const list = rows.map((r) => [this._say(r.write), ...r.writeNotes.map((n) => this._say(n))].join(' · '));
+        this._confirmDo({ title: this._t('next_energy_confirm_title'), list, body: this._t('next_energy_only_adds'),
+            okLabel: this._t('next_add_btn'), run: () => this._energyAdd(rows.map((r) => r.id)) });
+    }
+
+    async _energyAdd(ids) {
+        if (this._energyBusy || !this._hass || !ids.length) return;
+        this._energyBusy = true;
+        this._energyErr = '';
+        this._energyMsg = '';
+        try {
+            await this._call(DOMAIN, ENERGY_ACTION, this._energyData({ action: 'apply', gaps: ids }), undefined, false, true);
+            this._energyMsg = this._t('next_energy_added');
+        } catch (err) {
+            this._energyErr = await errorText(this._hass, err, this._t('next_apply_failed'));
+        }
+        try { await this._energyCheck(); } finally { this._energyBusy = false; }
+    }
+
+    _energyBlock() {
+        const t = (k) => this._t(k);
+        // (a button that waits for the answer is no watch-only refusal: no such hint on it)
+        // asked once, when the check is drawn first; a state update asks nothing
+        if (!this._energyAsked) { this._energyAsked = true; this._energyCheck(); }
+        const e = this._energy;
+        if (e && e.absent) return nothing;
+        const m = energyModel(e ? e.gaps : [], this._isAdmin(), (v) => this._fmt(v, 1));
+        const row = (r) => this._row(r.status === 'not_possible' ? 'mdi:minus-circle-outline' : 'mdi:circle-outline', this._say(r.text),
+            m.addable.includes(r) ? this._btn(t('next_add_btn'), () => this._askAdd([r]), { small: true, disabled: this._energyBusy, title: '' }) : '',
+            r.notes.map((n) => this._say(n)).join(' · '), { help: true, cls: 'erow' });
+        const quiet = !e ? t('next_loading') : e.refused ? t('next_energy_admin_only') : (!e.failed && !m.rows.length ? t('next_energy_all_there') : '');
+        return this._sec(t('next_energy_title'), html`
+            ${this._energyErr || (e && e.failed) ? html`<div class="err" role="alert">${this._energyErr || e.failed}</div>` : nothing}
+            ${this._energyMsg ? html`<div class="msg" role="status">${this._energyMsg}</div>` : nothing}
+            ${quiet ? html`<p class="help">${quiet}</p>` : nothing}
+            ${m.addAll ? html`<div class="acts">${this._btn(t('next_energy_add_all'), () => this._askAdd(m.addable), { small: true, icon: 'mdi:plus', disabled: this._energyBusy, title: '' })}</div>` : nothing}
+            ${m.rows.length ? html`<div class="rows">${m.rows.map(row)}</div>` : nothing}
+            ${m.needsAdmin ? html`<p class="help">${t('next_energy_admin')}</p>` : nothing}`);
+    }
+
     _close(goto = '') {
         this.dispatchEvent(new CustomEvent('sem-next-close', { detail: goto ? { goto } : {}, bubbles: true, composed: true }));
     }
@@ -349,7 +435,8 @@ class SEMNextSetupPanel extends SEMNextBase {
                     ${this._btn(t('config_check_grid_wrong'), () => this._askFlip('grid'), { small: true, icon: 'mdi:swap-vertical-bold', disabled: this._busy })}
                     ${m.hasBattery ? this._btn(t('config_check_battery_wrong'), () => this._askFlip('battery'), { small: true, icon: 'mdi:swap-vertical-bold', disabled: this._busy }) : nothing}
                 </div>
-                <p class="help">${t('config_check_wrong_sensor')}</p>`)}`;
+                <p class="help">${t('config_check_wrong_sensor')}</p>`)}
+            ${this._energyBlock()}`;
     }
 
     _useBtn(write, field) {

@@ -205,7 +205,7 @@ def test_min_on_holds_a_discretionary_stop():
 def test_an_explicit_off_never_waits():
     """Every producer of ``ChargerIntent.DISABLE`` in the tree is a DEMAND —
     the #804 phase switch (never switch under load), the active phase
-    guard's conductor protection, the VPP export pause. OFF already gets no
+    guard's conductor protection. OFF already gets no
     flicker grace for the same reason; it gets no #940 floor either."""
     rec = _rec()
     t = 0.0
@@ -322,7 +322,7 @@ def test_a_safety_stop_bypasses_the_minimum_on():
                         _obs(charging=True, power=9000.0, enabled=True), t,
                         safety_stop=True)
     assert ActionKind.DISABLE in _kinds(out), (
-        "a peak emergency / VPP pause opens the relay this cycle")
+        "a peak emergency opens the relay this cycle")
 
 
 def test_release_and_park_off_bypass_the_minimum_on():
@@ -585,23 +585,6 @@ def test_observe_defaults_false_when_the_device_cannot_say():
     assert observe(adapter, power).contactor_surface is False
 
 
-# ── the safety producers actually set the flag ────────────────────────
-
-def test_peak_emergency_and_vpp_pause_declare_themselves_safety_stops():
-    from custom_components.solar_energy_management.coordinator.charger_types import (
-        ChargerDecision, ChargerIntent,
-    )
-    from custom_components.solar_energy_management.coordinator.vpp_dispatch import (
-        vpp_pause_override,
-    )
-
-    base = ChargerDecision(charger_id="ev", mode="solar",
-                           intent=ChargerIntent.CHARGE_AT_AMPS,
-                           commanded_amps=16, reason="solar")
-    assert base.safety_stop is False
-    paused = vpp_pause_override(base, paused=True)
-    assert paused.intent is ChargerIntent.DISABLE and paused.safety_stop is True
-    assert vpp_pause_override(base, paused=False).safety_stop is False
 
 
 def test_the_peak_emergency_shed_bypasses_the_contactor_floor():
@@ -615,7 +598,7 @@ def test_the_peak_emergency_shed_bypasses_the_contactor_floor():
 
     from custom_components.solar_energy_management.coordinator import decide as _decide
 
-    tree = ast.parse(inspect.getsource(_decide.decide))
+    tree = ast.parse(inspect.getsource(_decide.peak_limits))
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -633,7 +616,7 @@ def test_the_peak_emergency_shed_bypasses_the_contactor_floor():
         assert isinstance(safety, ast.Constant) and safety.value is True, (
             "the peak EMERGENCY shed must bypass the #940 contactor floor")
     assert len(found) == 1, (
-        f"expected exactly one peak-EMERGENCY clamp in decide(), found "
+        f"expected exactly one peak-EMERGENCY clamp in peak_limits(), found "
         f"{len(found)} — if the branch moved, move this pin with it")
 
 
