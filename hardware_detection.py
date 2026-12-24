@@ -1862,6 +1862,11 @@ KNOWN_INVERTER_DOMAINS = frozenset({
     "kostal_plenticore", "sonnen", "sonnenbatterie", "victron",
     "victron_gx", "deye", "solarman", "sun2000", "saj_modbus",
     "solis", "solis_modbus", "eg4_web_monitor",
+    # ViperRNMC/marstek_venus_modbus: native battery integration declaring
+    # battery_power/battery_soc plus the charge/discharge limits (roster
+    # roles, #1547). Keeps the coverage ratchet from counting a brand SEM
+    # now names and binds as unnamed.
+    "marstek_modbus",
 })
 
 #: Domains that are infrastructure, never hardware brands.
