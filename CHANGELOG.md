@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ✨ **SEM finds the Marstek Venus battery's sensors and limits by itself** (#1549), with the Marstek Venus Modbus integration. Thanks to ViperRNMC.
+
 # [2.4.0-beta.17] — 24.12.2026
 
 - ⚠️ **With several chargers, each in Sun now buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.

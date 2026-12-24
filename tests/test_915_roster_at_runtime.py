@@ -527,6 +527,18 @@ class TestEveryConsumerUsesTheOneMatcher:
         out, rung = self._run([seed, decoy], "sensor.m_battery_power")
         assert not (out == "number.m_decoy" and rung == "translation_key"), (out, rung)
 
+    def test_a_forced_discharge_setpoint_is_not_the_limit(self):
+        """#1544: the setpoint of a forced discharge beside the real limit."""
+        seed = _ent("sensor.v_battery_power", "marstek_modbus")
+        forced = _ent("number.v_forced", "marstek_modbus",
+                      translation_key="set_discharge_power")
+        limit = _ent("number.v_limit", "marstek_modbus",
+                     translation_key="max_discharge_power")
+        out, _rung = self._run([seed, forced, limit], "sensor.v_battery_power")
+        assert out == "number.v_limit"
+        out, _rung = self._run([seed, forced], "sensor.v_battery_power")
+        assert out != "number.v_forced"
+
     def test_the_matcher_itself(self):
         keys = ("max_discharge_power", "system_max_discharge_power")
         by_uid = _ent("number.a", "x", unique_id="m1_system_max_discharge_power")
