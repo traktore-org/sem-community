@@ -11,6 +11,8 @@ owning it.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from custom_components.solar_energy_management.coordinator.actuate_battery import (
@@ -24,6 +26,9 @@ from custom_components.solar_energy_management.tests.test_1362_mode_flip_on_refu
     _cycles, _slow_cycles, _SlowCloud, clock, hold_select, slow_clock,
 )
 
+from custom_components.solar_energy_management.coordinator.battery_adapters.generic import (
+    GenericBatteryAdapter,
+)
 from custom_components.solar_energy_management.coordinator.charger_types import (
     BatteryDecision,
     BatteryIntent,
@@ -97,7 +102,6 @@ async def test_the_watch_lets_go_after_its_time(clock):
 
 async def test_a_choice_made_by_hand_during_the_watch_is_kept(clock):
     """The user picks a third option during the watch: never written over."""
-    from types import SimpleNamespace
     hass = _Hass()
     hass._states[SOURCE] = SimpleNamespace(
         state=SOLAR_ONLY, attributes={"options": [SOLAR_ONLY, MAINS, "Solar first"]})
@@ -234,4 +238,56 @@ async def test_a_put_back_that_raises_after_off_is_asked_again(clock, monkeypatc
     await a.command_off()                    # raised out of here before
     monkeypatch.setattr(a._charge_adapter, "stop_forced_charge", real)
     await a.command_off()
+    assert hass.read(SOURCE) == SOLAR_ONLY
+
+
+async def test_a_reload_during_the_watch_blocks_no_other_pack(clock):
+    """After a reload the first pack's name is still on the record; what it
+    did is not known. The second pack writes its own start."""
+    hass, a, b = await _a_watches(clock)
+    record = a._charge_adapter.charge_record
+    record.wrote.clear()                     # what a new lifetime knows
+    record.start_waits.clear()
+    a, b = (GenericBatteryAdapter(hass, dict(x._config)) for x in (a, b))
+    for i in range(20):
+        await actuate_battery(_normal("b1"), a)
+        await actuate_battery(_charge("b2"), b)
+        clock += 30.0
+        assert hass.read(SOURCE) == MAINS, f"cycle {i}"
+    await _cycles(clock, a, b, _normal, 4)
+    assert hass.read(SOURCE) == SOLAR_ONLY
+
+
+class _HassWithNumbers(_Hass):
+    async def _call(self, domain, service, data, blocking=False, **kw):
+        if service == "set_value":
+            self.calls.append(((data["entity_id"], data["value"]), blocking))
+            self.put(data["entity_id"], str(data["value"]))
+            return None
+        return await super()._call(domain, service, data, blocking, **kw)
+
+
+async def test_a_landing_during_a_real_sale_is_put_back(clock):
+    """Through ``actuate_battery``, on a battery that can sell."""
+    power = "number.sale_power"
+    hass = _HassWithNumbers()
+    hass._states[power] = SimpleNamespace(
+        state="0", attributes={"min": 0, "max": 5000, "unit_of_measurement": "W"})
+    a, b = _home(hass)
+    a = GenericBatteryAdapter(
+        hass, {**a._config, "battery_force_discharge_control_entity": power})
+    hass.refuse[(SOURCE, MAINS)] = 99
+    await _cycles(clock, a, b, _charge, 1)
+    await _cycles(clock, a, b, _normal, 2)
+    assert a._charge_adapter.owes_stop is True
+    sale = BatteryDecision(battery_id="b1", intent=BatteryIntent.FORCE_DISCHARGE,
+                           discharge_power_w=2000.0, floor_soc=20.0)
+    for i in range(8):
+        if i == 3:
+            hass.put(SOURCE, MAINS)
+        await actuate_battery(sale, a)
+        clock += 30.0
+        assert a.last_intent is BatteryIntent.FORCE_DISCHARGE, f"cycle {i}"
+    sent = hass.sent(power)
+    assert 0.0 not in sent[sent.index(2000.0):], f"the sale goes on: {sent}"
     assert hass.read(SOURCE) == SOLAR_ONLY

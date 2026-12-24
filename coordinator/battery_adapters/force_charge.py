@@ -1495,7 +1495,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         """(#1362) Another pack's charge on ``entity`` set ``wanted`` less
         than ``SHOW_WITHIN_S`` ago: a read may not show it yet."""
         try:
-            if not await self.charge_record.others_charge(entity, self._battery()):
+            if not await self.charge_record.others(entity, self._battery()):
                 return False
             if await self.charge_record.prior_of(entity) is None:
                 return False
@@ -1508,6 +1508,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             if (taken_at is not None
                     and 0.0 <= time.monotonic() - taken_at < self.JOIN_WITHIN_S):
                 return True
+            if not await self.charge_record.others_wrote(entity, self._battery()):
+                return False                # (#1362) it only watches
             age = await self.charge_record.age_h(entity)
             return age is not None and age * 3600.0 < self.JOIN_WITHIN_S
         except Exception:  # noqa: BLE001 — no join is the old way
@@ -1653,7 +1655,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             return self._select_failed(wait.why)
         await self.charge_record.forget_put_back(entity)   # (#1426) SEM's again
         self.charge_record.start_waits.pop(entity, None)   # (#1362) taken
-        self.charge_record.watching.discard((entity, self._battery()))
+        self.charge_record.wrote.add((entity, self._battery()))
         self._sel_owed = False
         self._sel_writes += 1
         self._sel_wrote_at = time.monotonic()          # (#1377)
@@ -1916,7 +1918,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         since is the user's and is never written over. A select that other
         packs still charge through goes back with the last of them."""
         entity, option = cast("tuple[Any, ...]", select_setup(self.config))
-        self.charge_record.watching.discard((entity, self._battery()))
+        self.charge_record.wrote.discard((entity, self._battery()))
         for part in self._start_parts():
             if part and write_out(self.hass, part):
                 # (#1362) SEM's start write has had no answer yet and may
@@ -1944,6 +1946,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         failed = await self._put_permit_back() or failed
         if failed is not None:
             return failed
+        self._clear_stuck_repair(entity)    # it is back, watched or not (#933)
         if (may_land and not shared
                 and self._since_write() < self.LATE_LAND_WATCH_S
                 and read_select(self.hass, entity)[0] == prior):
@@ -1955,7 +1958,6 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             self._sel_late = False
             self._sel_owed = True
             self._active, self._target_soc = False, 0.0
-            self.charge_record.watching.add((entity, self._battery()))
             log_on_change(_LOGGER, f"select_watch:{self.charge_actuator()}",
                           logging.INFO, "Battery: %s reads its old option; SEM "
                           "watches it for %d min for its start write that may "
@@ -1968,7 +1970,6 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                                 "watches for its start write that may still land")
         self._active, self._target_soc = False, 0.0
         self._forget_attempt()
-        self._clear_stuck_repair(entity)
         if shared:      # another pack still charges: its name keeps the prior
             await self.charge_record.left(entity, self._battery())
         else:
