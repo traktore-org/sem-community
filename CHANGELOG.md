@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ **One charger in Sun with "At least" never set follows the night plan** (#1539). It gets its 10 kWh in the planned hours.
 - ⚠️ **A charger with "At least" never set no longer copies the first charger's** (#1539). It uses the number on its card, usually 10 kWh.
 - ✨ **An air conditioner's mode has its row again on Devices** (#1323): Heat, Cool or By outdoor forecast.
+- 🐛 **A slow cloud can no longer leave a battery charging from the grid** (#1362). SEM undoes its own late start command for 30 minutes.
 - 🐛 **"Watch only" stays on after a restart on Home Assistant 2026.12** (#1523). Before, a few homes could start with SEM in control.
 - 🐛 **A home without a charger no longer keeps 10 kWh of tomorrow's sun for a car** (#1539).
 - 🐛 **The hours between Legionella runs show what SEM does** (#1521). Never set, the screen showed 72 hours; SEM heats every 168.

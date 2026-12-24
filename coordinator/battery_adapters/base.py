@@ -980,6 +980,15 @@ class BatteryControlAdapter(ABC):
         return {"service": None, "data": None,
                 "why": "this battery adapter has no export control"}
 
+    async def _undo_late_start(self) -> None:
+        """(#1362) After Off SEM sends one thing only: the put-back of its
+        own start write, when a slow cloud did it after the stop."""
+        if getattr(getattr(self, "_charge_adapter", None), "owes_stop", False) is True:
+            try:
+                await self._stop_own_charge()
+            except Exception as err:  # noqa: BLE001 — asked again next cycle
+                _LOGGER.debug("the late start's put-back after Off: %s", err)
+
     async def command_off(self) -> None:
         """#523 (RienduPre): SEM hands-off this battery.
 
@@ -994,6 +1003,7 @@ class BatteryControlAdapter(ABC):
         If the internal ``command_normal`` fails, OFF is NOT recorded so
         the next cycle retries the clean handoff."""
         if self._last_intent is BatteryIntent.OFF:
+            await self._undo_late_start()
             return  # already handed off — stay completely silent
         await self.command_normal()
         # Only record OFF if command_normal succeeded (it sets NORMAL on

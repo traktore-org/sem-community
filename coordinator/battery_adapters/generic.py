@@ -612,6 +612,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         non-AC-coupled battery (no strategy entity) has no native idle — defer
         to the base hands-off behaviour."""
         if self._last_intent is BatteryIntent.OFF:
+            await self._undo_late_start()
             return
         if not self._strategy_entity:
             await super().command_off()

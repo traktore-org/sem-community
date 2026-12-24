@@ -1060,6 +1060,10 @@ class GenericChargeAdapter(BatteryChargeAdapter):
     #: whether the permit showed on at all and the old option went out again
     AWAY_FOR_S = AWAY_FOR_S
     SHOW_WITHIN_S = SHOW_WITHIN_S
+    #: (#1362, review 3) After a stop, how long SEM still owns a start write
+    #: the cloud refused or answered late: if it lands in this time, the stop
+    #: puts the select back. Counted from the write.
+    LATE_LAND_WATCH_S = 30 * 60.0
     _sel_wrote_at: "float | None" = None
     _sel_away_since: "float | None" = None
     _permit_away_since: "float | None" = None
@@ -1308,7 +1312,13 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         it already is not changed by it. A value set since (neither SEM's
         nor the old one) is the user's and is never written over, nor is a
         select another pack still charges through. Never raises."""
-        if self._sel_prior_sent or not (self._sel_writes or self._sel_owed):
+        # (#1362, review 3) a start write whose answer came late counts too:
+        # at a block end the stop waits for that answer, and a late "no"
+        # left neither a write nor a debt, so the old option was not sent,
+        # no put-back was watched, and a write that landed after all left
+        # the charge on with no record
+        if self._sel_prior_sent or not (self._sel_writes or self._sel_owed
+                                        or self._sel_late):
             return
         try:
             prior = await self.charge_record.prior_of(entity)
@@ -1477,6 +1487,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         self._sel_late = False
         self._active, self._target_soc = False, 0.0
         self._sel_owed = True
+        if self._sel_wrote_at is None:      # (#1362, review 3) the watch's clock
+            self._sel_wrote_at = time.monotonic()
         return self._select_failed(wait.why)
 
     async def _another_pack_just_wrote(self, entity: str, wanted: str) -> bool:
@@ -1496,6 +1508,8 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             if (taken_at is not None
                     and 0.0 <= time.monotonic() - taken_at < self.JOIN_WITHIN_S):
                 return True
+            if not await self.charge_record.others_wrote(entity, self._battery()):
+                return False                # (#1362) it only watches
             age = await self.charge_record.age_h(entity)
             return age is not None and age * 3600.0 < self.JOIN_WITHIN_S
         except Exception:  # noqa: BLE001 — no join is the old way
@@ -1641,6 +1655,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             return self._select_failed(wait.why)
         await self.charge_record.forget_put_back(entity)   # (#1426) SEM's again
         self.charge_record.start_waits.pop(entity, None)   # (#1362) taken
+        self.charge_record.wrote.add((entity, self._battery()))
         self._sel_owed = False
         self._sel_writes += 1
         self._sel_wrote_at = time.monotonic()          # (#1377)
@@ -1903,6 +1918,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         since is the user's and is never written over. A select that other
         packs still charge through goes back with the last of them."""
         entity, option = cast("tuple[Any, ...]", select_setup(self.config))
+        self.charge_record.wrote.discard((entity, self._battery()))
         for part in self._start_parts():
             if part and write_out(self.hass, part):
                 # (#1362) SEM's start write has had no answer yet and may
@@ -1925,13 +1941,35 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                 return failed
             return _say_nothing_to_stop(self, f"SEM changed no option of {entity}")
         shared = await self.charge_record.others(entity, self._battery())
+        may_land = self._sel_late or self._sel_owed
         failed = await self._put_mode_back(entity, option, prior, shared)
         failed = await self._put_permit_back() or failed
         if failed is not None:
             return failed
+        self._clear_stuck_repair(entity)    # it is back, watched or not (#933)
+        if (may_land and not shared
+                and self._since_write() < self.LATE_LAND_WATCH_S
+                and read_select(self.hass, entity)[0] == prior):
+            # (#1362, review 3) the select reads its old option, but the
+            # cloud refused SEM's start or answered it late: that write may
+            # still land. SEM keeps its record and its debt (``owes_stop``),
+            # so each cycle asks this stop again and puts the select back if
+            # the charge option shows up. After LATE_LAND_WATCH_S it lets go.
+            self._sel_late = False
+            self._sel_owed = True
+            self._active, self._target_soc = False, 0.0
+            log_on_change(_LOGGER, f"select_watch:{self.charge_actuator()}",
+                          logging.INFO, "Battery: %s reads its old option; SEM "
+                          "watches it for %d min for its start write that may "
+                          "still land (#1362)", entity,
+                          int(self.LATE_LAND_WATCH_S // 60))
+            # Stopped, as far as anyone can read: "failed" here kept a sale
+            # and Off back for the whole watch. ``owes_stop`` keeps asking.
+            return ChargeStatus(status=ChargeCommandStatus.IDLE,
+                                message=f"{entity} reads its old option — SEM "
+                                "watches for its start write that may still land")
         self._active, self._target_soc = False, 0.0
         self._forget_attempt()
-        self._clear_stuck_repair(entity)
         if shared:      # another pack still charges: its name keeps the prior
             await self.charge_record.left(entity, self._battery())
         else:
