@@ -1951,6 +1951,18 @@
       "title": "Zapis sterowania baterią nie został przyjęty: {entity_id}",
       "description": "SEM ustawił **`{entity_id}`** na **{wanted}**; w kolejnych cyklach nadal odczytywał **{seen}**, {strikes} razy z rzędu. Wywołanie nie zakończyło się błędem — rejestr po prostu nie zachował wartości. **Rozwiązanie:** ustaw encję ręcznie w Narzędzia deweloperskie → Stany. Jeśli wartość nie zostaje, to niewłaściwa encja dla tej roli: wybierz inną w **System → Zasady baterii**. Jeśli ręcznie zostaje, a dla SEM nie, podaj nam markę i encję. Znika, gdy zapis zostanie odzwierciedlony."
     },
+    "battery_option_not_listed": {
+      "title": "Lista baterii nie ma tej opcji: {entity_id}",
+      "description": "SEM potrzebuje w **`{entity_id}`** opcji **{wanted}**. Lista jej nie ma, więc SEM nic nie wysyła. Ma: **{options}**. **Rozwiązanie:** w **System → Zasady baterii** ustaw opcję z tej listy albo wybierz inną listę. Znika, gdy pasuje."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM nie może wstrzymać baterii: „{option}” ją rozładowuje lub ładuje",
+      "description": "Opcja „{option}” w **`{entity_id}`** rozładowuje lub ładuje baterię. To jej nie wstrzymuje, więc SEM jej nie używa. **Rozwiązanie:** w **System → Zasady baterii** wybierz opcję, która zatrzymuje rozładowanie, albo wyczyść pole."
+    },
+    "battery_limit_not_followed": {
+      "title": "Bateria nie trzyma się limitu rozładowania: {entity_id}",
+      "description": "SEM ustawił **`{entity_id}`** na **{limit}**. Wartość tam jest, ale bateria oddawała **{power}** przez kilka minut. To pewnie moc wymuszonego rozładowania, a nie limit. **Rozwiązanie:** w **System → Zasady baterii** wybierz encję **największej mocy rozładowania** (często „max discharge power”). Jeśli jej nie ma, wyczyść pole. Przy kilku bateriach może ograniczać tylko jedną."
+    },
     "soc_zones_out_of_order": {
       "title": "Strefy SOC baterii są w złej kolejności",
       "description": "Twoje strefy baterii odczytują **Priorytet {priority}% · Bufor {buffer}% · Autostart {auto_start}%**, ale SEM oczekuje, że będą rosnąć w tej kolejności: Priorytet to rezerwa, której nigdy nie wydajesz, Bufor to miejsce, w którym wsparcie baterii się zatrzymuje, a Autostart to miejsce, w którym pakiet jest wystarczająco pełny, aby oddawać swobodnie.\n\nSEM używa **{used}** jako granic — te same trzy liczby, posortowane — więc żadna strefa nie jest pomijana i nic nie zachowuje się nieprzewidywalnie. Informuje Cię o tym, ponieważ układ, który wpisałeś, niemal na pewno nie jest tym, co miałeś na myśli.\n\nNapraw to w **System → Zasady baterii**. Dowolne wartości są dozwolone, o ile rosną; szerokie strefy są w porządku — 20 / 30 / 50 to całkiem dobry układ przy dużym pakiecie."

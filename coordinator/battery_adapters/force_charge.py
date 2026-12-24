@@ -26,7 +26,7 @@ from .charge_record import ForcedChargeRecord
 from .charge_select import (
     AWAY_FOR_S, SHOW_WITHIN_S, PutBackWait, charge_option, permit_switch,
     read_select, select_setup)
-from ...utils.select_option import listed_option
+from ...utils.select_option import listed_option, unlisted_options
 from .charge_target import ChargeTargetHold
 from ..units import finite_float
 
@@ -699,6 +699,19 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
     def _charging_state(self, state: str) -> bool:
         return state == "Eco Charge"
 
+    def _mode_unlisted(self, entity: str, mode: str) -> ChargeStatus | None:
+        """(#1544) FAILED when the select does not list ``mode`` as SEM
+        writes it: Home Assistant refuses it on every try, so nothing is
+        sent. None: it may go out, or nobody can say."""
+        options = unlisted_options(self.hass, entity, mode, exact=True)
+        if options is None:
+            return None
+        why = (f"{entity} does not list '{mode}' "
+               f"(it lists: {', '.join(options)})")
+        log_on_change(_LOGGER, f"work_mode_unlisted:{entity}:{mode}",
+                      logging.WARNING, "Battery: %s — not sent (#1544)", why)
+        return ChargeStatus(status=ChargeCommandStatus.FAILED, message=why)
+
     async def start_forced_charge(self, command: ChargeCommand) -> ChargeStatus:
         """Start forced charge by setting work mode and SOC target."""
         work_mode_entity = self.config.get("inverter_work_mode_entity", "")
@@ -709,6 +722,9 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
                 status=ChargeCommandStatus.FAILED,
                 message="No inverter_work_mode_entity configured",
             )
+        unlisted = self._mode_unlisted(work_mode_entity, "Eco Charge")
+        if unlisted is not None:                    # (#1544)
+            return unlisted
         waits = (self._start_write_out(work_mode_entity, soc_target_entity)
                  or await self._late_start_no(work_mode_entity)   # (review 2)
                  or self._start_call_waits())        # (#1516)
@@ -792,6 +808,9 @@ class GoodWeChargeAdapter(BatteryChargeAdapter):
             return _say_nothing_to_stop(
                 self, "no inverter_work_mode_entity configured")
 
+        unlisted = self._mode_unlisted(work_mode_entity, normal_mode)
+        if unlisted is not None:                    # (#1544)
+            return unlisted
         readable = self.actuator_charging() is not None   # (#1181)
         waits = (self._stop_write_out(work_mode_entity, self.config.get(
             "battery_target_soc_entity", "")) or self._stop_waits())

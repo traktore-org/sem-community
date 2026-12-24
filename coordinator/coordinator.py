@@ -7659,6 +7659,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 self._verify_battery_writes(result)
             except Exception:  # noqa: BLE001
                 pass
+            # (#1544) …and do the battery entities the user picked fit?
+            try:
+                self._check_battery_picks()
+            except Exception:  # noqa: BLE001 — a check never costs a cycle
+                _LOGGER.debug("battery picks not checked", exc_info=True)
             # (#827) a brand whose discharge rate SEM cannot set says so.
             try:
                 _cav = self._battery_discharge_rate_caveat()
@@ -8339,6 +8344,99 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             else True if any(v is True for v in verdicts) else None)
         result["battery_control_write_strikes"] = strikes
 
+    def _check_battery_picks(self) -> None:
+        """(#1544) Three things a battery entity the user picked can get
+        wrong, each told once as a Repair and cleared once it fits. Reads
+        only: no command changes here.
+
+        * a select that does not list the option SEM needs (held back by the
+          adapter, ``select_misfits``);
+        * a hold option whose own words order a discharge or a charge;
+        * a discharge limit the entity shows and the battery ignores
+          (``limit_ignored``), in a home with one battery."""
+        from . import repair_issues as _ri
+        from .battery_adapters.hold_select import refused_hold_option
+        told: dict[str, Any]
+        told = self.__dict__.setdefault("_battery_picks_told", {})
+
+        def _tell(key: str, story: Any, raise_: Any, clear: Any) -> None:
+            """Raise on a new story, clear once per lifetime and on the edge
+            (the Repair of the last lifetime outlives a reload)."""
+            if story != told.get(key, "?"):
+                told[key] = story
+                if story is None:
+                    clear()
+                else:
+                    raise_()
+
+        refused = refused_hold_option(self.config)
+        _tell("hold", refused,
+              lambda: _ri.raise_battery_hold_option_wrong(
+                  self.hass, entity_id=refused[0], option=refused[1]),  # type: ignore[index]  # raised only with a story
+              lambda: _ri.clear_battery_hold_option_wrong(self.hass))
+
+        misfits: dict[str, Any] = {}
+        ignoring: Any = None
+        for _bid, ad in self._live_battery_adapters():
+            ask = getattr(ad, "select_misfits", None)
+            found = ask() if callable(ask) else None
+            if isinstance(found, dict):
+                misfits.update(found)
+            ask = getattr(ad, "limit_ignored", None)
+            if callable(ask) and ask() is True:
+                ignoring = ad
+
+        for ent in self._battery_repair_entities() | set(misfits):
+            if ent.split(".", 1)[0] not in ("select", "input_select"):
+                continue
+            fit: Any = misfits.get(ent)
+            if fit is not None and fit != told.get(f"option:{ent}"):
+                # one Repair per fault: nothing is written any more
+                _ri.clear_battery_control_write_not_taken(self.hass, ent)
+            _tell(f"option:{ent}", fit,
+                  lambda e=ent, f=fit: _ri.raise_battery_option_not_listed(
+                      self.hass, e, wanted=", ".join(f[0]),
+                      options=", ".join(f[1])),
+                  lambda e=ent: _ri.clear_battery_option_not_listed(self.hass, e))
+
+        if ignoring is not None and not self._one_battery_home():
+            ignoring = None
+        limit_ent = str(getattr(ignoring, "_discharge_control_entity", "") or "")
+        _tell("limit", limit_ent or None,
+              lambda: _ri.raise_battery_limit_not_followed(
+                  self.hass, limit_ent,
+                  limit=f"{ignoring.last_discharge_limit_w:.0f} W",
+                  power=f"{abs(ignoring._pack_w or 0.0):.0f} W"),
+              lambda: _ri.clear_battery_limit_not_followed(self.hass))
+
+    def _one_battery_home(self) -> bool:
+        """(#1544) Is there one battery, as far as SEM can tell?
+
+        With several, one power sensor may add up what a limit holds one by
+        one (two at 1000 W each read 2000 W). No reading says that a sensor
+        does so, so a home that shows any sign of a second battery is not
+        judged: two batteries read, two battery rows in the Energy
+        Dashboard, or a battery sensor that is a group of several (Home
+        Assistant's sum helper names its members in ``entity_id``). One
+        template sensor over several, in one row, shows none of these."""
+        from ..ha_energy_reader import battery_units
+        if len(self._live_battery_adapters()) != 1:
+            return False
+        ed = getattr(getattr(self, "_sensor_reader", None),
+                     "_energy_dashboard_config", None)
+        units = battery_units(ed)
+        rows = [getattr(ed, key, None) for key in (
+            "battery_charge_energy_list", "battery_discharge_energy_list")]
+        if any(isinstance(r, (list, tuple)) and len(r) > 1
+               for r in (units, *rows)):
+            return False
+        for eid in (*units, self.config.get("battery_power_sensor")):
+            state = self.hass.states.get(eid) if isinstance(eid, str) and eid else None
+            members = getattr(state, "attributes", {}).get("entity_id")
+            if isinstance(members, (list, tuple)) and len(members) > 1:
+                return False
+        return True
+
     def _battery_discharge_rate_caveat(self) -> Any | None:
         """(#827) The note of a battery whose discharge rate the inverter
         sets, not SEM (a Deye in Selling First) — (#1124) whichever battery
@@ -8480,6 +8578,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         "deye_system_work_mode_entity",
         "battery_charge_select_entity",       # (#1346)
         "battery_hold_select_entity",         # (#1362)
+        "battery_power_direction_entity",     # (#1544)
     )
 
     def _sweep_orphan_repairs(self) -> None:

@@ -314,6 +314,10 @@ _DOCS_ANCHORS = {
     "charger_control_entity_broken": "a-charger-control-entity-is-broken",
     # (#915) a battery control SEM wrote never reflected the value
     "battery_control_write_not_taken": "a-battery-control-write-is-not-taken",
+    # (#1544) battery entities the user picked that do not do what SEM needs
+    "battery_option_not_listed": "a-battery-setting-does-not-fit",
+    "battery_hold_option_wrong": "a-battery-setting-does-not-fit",
+    "battery_limit_not_followed": "a-battery-setting-does-not-fit",
     # (#1346) the grid-charge select cannot be put back: its old option is gone
     "charge_select_stuck": "the-grid-charge-select-is-still-on",
     # KEBA has a dedicated deep-dive doc — richer than a troubleshooting
@@ -2196,6 +2200,103 @@ def clear_battery_control_write_not_taken(hass: HomeAssistant, entity_id: str) -
         _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
 
 
+def _battery_option_issue_id(entity_id: str) -> str:
+    return f"battery_option_not_listed_{entity_id}"
+
+
+def raise_battery_option_not_listed(
+    hass: HomeAssistant, entity_id: str, *, wanted: str, options: str,
+) -> None:
+    """(#1544) SEM needs an option this battery select does not list, so it
+    sends nothing: Home Assistant refuses such a write on every try. The
+    user picks an option from the list, or another select."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN,
+            issue_id=_battery_option_issue_id(entity_id),
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="battery_option_not_listed",
+            translation_placeholders={
+                "entity_id": entity_id, "wanted": wanted, "options": options},
+            learn_more_url=next_step_url(
+                "docs", "battery_option_not_listed", **_versions(hass)),
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create failed for %s: %s", entity_id, e)
+
+
+def clear_battery_option_not_listed(hass: HomeAssistant, entity_id: str) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _battery_option_issue_id(entity_id))
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
+
+
+_HOLD_OPTION_ISSUE_ID = "battery_hold_option_wrong"
+
+
+def raise_battery_hold_option_wrong(hass: HomeAssistant, *, entity_id: str,
+                                    option: str) -> None:
+    """(#1544) The hold option the user picked orders a discharge or a
+    charge: SEM does not hold with it."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id=_HOLD_OPTION_ISSUE_ID,
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="battery_hold_option_wrong",
+            translation_placeholders={"entity_id": entity_id, "option": option},
+            learn_more_url=next_step_url(
+                "docs", "battery_hold_option_wrong", **_versions(hass)),
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create failed for %s: %s", entity_id, e)
+
+
+def clear_battery_hold_option_wrong(hass: HomeAssistant) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, _HOLD_OPTION_ISSUE_ID)
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed: %s", e)
+
+
+def _battery_limit_issue_id(entity_id: str) -> str:
+    return f"battery_limit_not_followed_{entity_id}"
+
+
+def raise_battery_limit_not_followed(
+    hass: HomeAssistant, entity_id: str, *, limit: str, power: str,
+) -> None:
+    """(#1544) The entity shows SEM's discharge limit and the battery goes on
+    discharging clearly above it: probably a setpoint, not a limit."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN,
+            issue_id=_battery_limit_issue_id(entity_id),
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="battery_limit_not_followed",
+            translation_placeholders={
+                "entity_id": entity_id, "limit": limit, "power": power},
+            learn_more_url=next_step_url(
+                "docs", "battery_limit_not_followed", **_versions(hass)),
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create failed for %s: %s", entity_id, e)
+
+
+def clear_battery_limit_not_followed(hass: HomeAssistant) -> None:
+    """Whichever entity it names: the user may have picked another since."""
+    try:
+        for domain, issue_id in list(ir.async_get(hass).issues):
+            if (domain == DOMAIN
+                    and issue_id.startswith(_battery_limit_issue_id(""))):
+                ir.async_delete_issue(hass, DOMAIN, issue_id)
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed: %s", e)
+
+
 def _charge_select_issue_id(entity_id: str) -> str:
     return f"charge_select_stuck_{entity_id}"
 
@@ -2311,6 +2412,8 @@ _ORPHAN_SWEPT_ISSUE_IDS = {
     "read": (_sensor_issue_id, _stale_issue_id),
     "battery": (
         _battery_write_issue_id,
+        _battery_option_issue_id,    # (#1544)
+        _battery_limit_issue_id,     # (#1544)
         _charge_select_issue_id,
         _battery_force_discharge_issue_id,
         _operating_mode_issue_id,

@@ -242,3 +242,20 @@ test('(#1371) a number typed outside its range is saved at the range end', () =>
     const ch = { option: 'ev_chargers', charger: 'keba', key: 'ev_max_current', kind: 'number', min: 6, max: 32 };
     assert.equal(applyPlan({ b: { slot: ch, value: '80' } }, {}).options.ev_chargers[0].ev_max_current, 32);
 });
+
+test('(#1544) a hold option SEM refuses says why on its row, any other says nothing', () => {
+    const KEY = 'config_hold_select_orders';
+    const tt = (k) => (k === KEY ? '“{option}” is no hold' : t(k));
+    const rows = (option, refused) => {
+        const st = states();
+        st['select.force'] = { state: 'standby', attributes: { options: ['standby', 'discharge'] } };
+        st['sensor.sem_diag_charger_control'] = { state: 'ok', attributes: {
+            setup_checklist: { items: [], ...(refused ? { hold_option_refused: refused } : {}) } } };
+        const opts = { ...OPTS, battery_hold_select_entity: 'select.force', battery_hold_select_option: option };
+        return groups(st, tt, { ...CTX, options: opts }).flatMap((g) => [...g.sentence, ...g.more])
+            .filter((s) => s && String(s.value).includes('is no hold'));
+    };
+    assert.deepEqual(rows('discharge', 'discharge').map((s) => s.value), ['“discharge” is no hold']);
+    assert.equal(rows('standby', null).length, 0);
+    assert.equal(rows('standby', 'discharge').length, 0);
+});

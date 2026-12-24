@@ -78,6 +78,10 @@ KEYED = {
     "raise_sensor_stale": "#1140 sweep: the entities the reader reads",
     "raise_battery_control_write_not_taken":
         "#1140 sweep: the battery entities the config names",
+    "raise_battery_option_not_listed":
+        "#1140 sweep: the battery entities the config names (non-persistent)",
+    "raise_battery_limit_not_followed":
+        "#1140 sweep: the battery entities the config names (non-persistent)",
     "raise_battery_force_discharge_unsupported":
         "#1140 sweep: the battery entities the config names",
     "raise_charge_select_stuck":
@@ -143,6 +147,11 @@ RAISE = {
     "raise_battery_control_write_not_taken": ("battery", lambda h, x: (
         ri.raise_battery_control_write_not_taken(
             h, entity_id=x, wanted="1 W", seen="0 W", strikes=3))),
+    "raise_battery_option_not_listed": ("battery", lambda h, x: (
+        ri.raise_battery_option_not_listed(h, x, wanted="a", options="b"))),
+    "raise_battery_limit_not_followed": ("battery", lambda h, x: (
+        ri.raise_battery_limit_not_followed(
+            h, x, limit="250 W", power="780 W"))),
     "raise_battery_force_discharge_unsupported": ("battery", lambda h, x: (
         ri.raise_battery_force_discharge_unsupported(h, x, error="e"))),
     "raise_charge_select_stuck": ("battery", lambda h, x: (

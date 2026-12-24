@@ -29,7 +29,7 @@ import { PEAK_KW, PEAK_TEXT, peakQuestion, peakWrites } from './peak-questions.j
 import { BATTERY_QUESTIONS, batteryLevels } from './battery-questions.js';
 import { fmtNum } from './next-number.js';
 import { capacityUnset } from './charger-questions.js';
-import { sibling } from './setup-checklist.js';
+import { readChecklist, sibling } from './setup-checklist.js';
 import { hasCharger } from './next-battery-line.js';
 
 // (#528) option keys that reload the entry when written — a subset of
@@ -735,6 +735,10 @@ function holdFields(o, states, t) {
     if (hasSel !== hasOpt) {
         items.push([hasSel ? 'config_hold_select_option' : 'config_hold_select_entity',
             text(t(hasSel ? 'config_hold_select_need_option' : 'config_hold_select_need_select'))]);
+    } else if (hasOpt && readChecklist(states)?.hold_option_refused === o.battery_hold_select_option) {
+        // (#1544) SEM's own answer: its words order a discharge or a charge
+        items.push(['config_hold_select_option',
+            text(t('config_hold_select_orders').replace('{option}', o.battery_hold_select_option))]);
     }
     return items;
 }

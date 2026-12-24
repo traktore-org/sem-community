@@ -1951,6 +1951,18 @@
       "title": "En batteristyringsskrivning tages ikke: {entity_id}",
       "description": "SEM satte **`{entity_id}`** til **{wanted}**; i de følgende cyklusser læste den stadig **{seen}**, {strikes} gange i træk. Kaldet fejlede ikke — registret beholdt bare ikke værdien. **Løsning:** sæt entiteten i hånden i Udviklerværktøjer → Tilstande. Holder den ikke, er det den forkerte entitet til rollen: vælg en anden under **System → Batteriregler**. Holder den i hånden, men ikke for SEM, så fortæl os mærke og entitet. Forsvinder, så snart en skrivning afspejles."
     },
+    "battery_option_not_listed": {
+      "title": "Batteriets valgliste har ikke valget: {entity_id}",
+      "description": "SEM skal bruge valget **{wanted}** på **`{entity_id}`**. Valglisten har det ikke, så SEM sender intet. Den har: **{options}**. **Løsning:** sæt et valg fra listen under **System → Batteriregler**, eller vælg en anden valgliste. Forsvinder, når det passer."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM kan ikke holde batteriet tilbage: “{option}” aflader eller lader det",
+      "description": "Valget “{option}” på **`{entity_id}`** får batteriet til at aflade eller lade. Det holder det ikke tilbage, så SEM bruger det ikke. **Løsning:** vælg under **System → Batteriregler** det valg, der stopper afladningen, eller ryd feltet."
+    },
+    "battery_limit_not_followed": {
+      "title": "Batteriet følger ikke afladegrænsen: {entity_id}",
+      "description": "SEM satte **`{entity_id}`** til **{limit}**. Det står der også, men batteriet gav **{power}** i flere minutter. Det er nok effekten for en tvungen afladning, ikke en grænse. **Løsning:** vælg under **System → Batteriregler** entiteten for den **største afladeeffekt** (ofte “max discharge power”). Findes den ikke, så ryd feltet. Med flere batterier begrænser den måske kun ét."
+    },
     "soc_zones_out_of_order": {
       "title": "Batteriets SOC-zoner er i forkert rækkefølge",
       "description": "Dine batterizoner læser **Prioritet {priority}% · Buffer {buffer}% · Autostart {auto_start}%**, men SEM forventer, at de stiger i den rækkefølge: Prioritet er reserven, du aldrig bruger, Buffer er der, hvor batteriassistance stopper, og Autostart er der, hvor batteriet er fuldt nok til at give frit.\n\nSEM bruger **{used}** som grænser — de samme tre tal, sorteret — så ingen zone springes over, og intet opfører sig uforudsigeligt. Den fortæller dig det, fordi den rækkefølge, du har indtastet, næsten helt sikkert ikke er den, du mente.\n\nRet det i **System → Batteriregler**. Alle værdier er tilladt, så længe de stiger; brede zoner er fine — 20/30/50 er en helt fin opsætning på en stor pakke."

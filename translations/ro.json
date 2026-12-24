@@ -1951,6 +1951,18 @@
       "title": "O scriere de control al bateriei nu este preluată: {entity_id}",
       "description": "SEM a setat **`{entity_id}`** la **{wanted}**; în ciclurile următoare citea în continuare **{seen}**, de {strikes} ori la rând. Apelul nu a eșuat — registrul pur și simplu nu a păstrat valoarea. **Rezolvare:** setează entitatea manual în Unelte pentru dezvoltatori → Stări. Dacă nu se păstrează, e entitatea greșită pentru acest rol: alege alta în **Sistem → Reguli baterie**. Dacă se păstrează manual, dar nu pentru SEM, spune-ne marca și entitatea. Dispare de îndată ce o scriere este reflectată."
     },
+    "battery_option_not_listed": {
+      "title": "Lista bateriei nu are această opțiune: {entity_id}",
+      "description": "SEM are nevoie de opțiunea **{wanted}** la **`{entity_id}`**. Lista nu o are, deci SEM nu trimite nimic. Are: **{options}**. **Rezolvare:** în **Sistem → Reguli baterie** pune o opțiune din această listă sau alege altă listă. Dispare când se potrivește."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM nu poate reține bateria: „{option}” o descarcă sau o încarcă",
+      "description": "Opțiunea „{option}” de la **`{entity_id}`** descarcă sau încarcă bateria. Asta nu o reține, deci SEM nu o folosește. **Rezolvare:** în **Sistem → Reguli baterie** alege opțiunea care oprește descărcarea sau golește câmpul."
+    },
+    "battery_limit_not_followed": {
+      "title": "Bateria nu respectă limita de descărcare: {entity_id}",
+      "description": "SEM a setat **`{entity_id}`** la **{limit}**. Valoarea este acolo, dar bateria a dat **{power}** timp de minute. Probabil este puterea unei descărcări forțate, nu o limită. **Rezolvare:** în **Sistem → Reguli baterie** alege entitatea pentru **cea mai mare putere de descărcare** (adesea „max discharge power”). Dacă nu există, golește câmpul. La mai multe baterii, poate limitează doar una."
+    },
     "soc_zones_out_of_order": {
       "title": "Zonele SOC ale bateriei sunt în ordine greșită",
       "description": "Zonele bateriei dvs. citesc **Prioritate {priority}% · Tampon {buffer}% · Pornire automată {auto_start}%**, dar SEM se așteaptă ca ele să crească în această ordine: Prioritate este rezerva pe care n-o cheltuiți niciodată, Tampon este unde se oprește asistența bateriei, iar Pornire automată este unde bateria e suficient de plină ca să cedeze liber.\n\nSEM folosește **{used}** ca limite — aceleași trei numere, sortate — astfel încât nicio zonă nu este omisă și nimic nu se comportă imprevizibil. Vă anunță pentru că aranjamentul introdus aproape sigur nu este cel dorit.\n\nCorectați în **Sistem → Reguli baterie**. Sunt permise orice valori atât timp cât sunt crescătoare; zonele largi sunt în regulă — 20 / 30 / 50 este un aranjament perfect valid pe o baterie mare."

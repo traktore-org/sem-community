@@ -1951,6 +1951,18 @@
       "title": "A battery control write is not taken: {entity_id}",
       "description": "SEM set **`{entity_id}`** to **{wanted}**; on the next cycles it still read **{seen}**, {strikes} times running. The call did not fail — the register did not keep the value. **Fix:** set the entity by hand in Developer Tools → States. If it does not hold, it is the wrong entity for this role: pick another under **System → Battery rules**. If it holds by hand but not for SEM, tell us the brand and the entity. Clears once a write is reflected."
     },
+    "battery_option_not_listed": {
+      "title": "Battery select has no such option: {entity_id}",
+      "description": "SEM needs the option **{wanted}** on **`{entity_id}`**. The select does not have it, so SEM sends nothing. It has: **{options}**. **Fix:** under **System → Battery rules** set an option from this list, or pick another select. Clears once it fits."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM cannot hold the battery: “{option}” makes it discharge or charge",
+      "description": "The option “{option}” of **`{entity_id}`** makes the battery discharge or charge. That does not hold it, so SEM does not use it. **Fix:** under **System → Battery rules** pick the option that stops the battery discharging, or clear the field."
+    },
+    "battery_limit_not_followed": {
+      "title": "The battery ignores the discharge limit: {entity_id}",
+      "description": "SEM set **`{entity_id}`** to **{limit}**. It shows that, but the battery gave **{power}** for minutes. It is probably the power of a forced discharge, not a limit. **Fix:** under **System → Battery rules** pick the entity for the **largest discharge power** (often “max discharge power”). None there? Clear the field. With several batteries, it may limit only one."
+    },
     "soc_zones_out_of_order": {
       "title": "Battery SOC zones are out of order",
       "description": "Your battery zones read **Priority {priority}% · Buffer {buffer}% · Auto-start {auto_start}%**, but SEM expects them to rise in that order: Priority is the reserve you never spend, Buffer is where battery assist stops, and Auto-start is where the pack is full enough to give freely.\n\nSEM is using **{used}** as the boundaries — the same three numbers, sorted — so no zone is skipped and nothing behaves unpredictably. It is telling you because the layout you typed is almost certainly not the one you meant.\n\nFix it in **System → Battery rules**. Any values are allowed as long as they ascend; wide zones are fine — 20 / 30 / 50 is a perfectly good layout on a large pack."

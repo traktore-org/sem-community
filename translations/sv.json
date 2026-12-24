@@ -1951,6 +1951,18 @@
       "title": "En batteristyrningsskrivning tas inte emot: {entity_id}",
       "description": "SEM satte **`{entity_id}`** till **{wanted}**; på följande cykler lästes fortfarande **{seen}**, {strikes} gånger i rad. Anropet misslyckades inte — registret behöll bara inte värdet. **Lösning:** sätt entiteten för hand i Utvecklarverktyg → Tillstånd. Håller den inte är det fel entitet för rollen: välj en annan under **System → Batteriregler**. Håller den för hand men inte för SEM, berätta märke och entitet för oss. Försvinner så snart en skrivning speglas."
     },
+    "battery_option_not_listed": {
+      "title": "Batteriets väljare saknar alternativet: {entity_id}",
+      "description": "SEM behöver alternativet **{wanted}** på **`{entity_id}`**. Väljaren har det inte, så SEM skickar ingenting. Den har: **{options}**. **Lösning:** ange ett alternativ från listan under **System → Batteriregler**, eller välj en annan väljare. Försvinner när det passar."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM kan inte hålla batteriet: ”{option}” laddar ur eller laddar det",
+      "description": "Alternativet ”{option}” på **`{entity_id}`** får batteriet att laddas ur eller laddas. Det håller det inte, så SEM använder det inte. **Lösning:** välj under **System → Batteriregler** alternativet som stoppar urladdningen, eller töm fältet."
+    },
+    "battery_limit_not_followed": {
+      "title": "Batteriet följer inte urladdningsgränsen: {entity_id}",
+      "description": "SEM satte **`{entity_id}`** till **{limit}**. Det står där också, men batteriet gav **{power}** i flera minuter. Det är troligen effekten för en tvingad urladdning, inte en gräns. **Lösning:** välj under **System → Batteriregler** entiteten för den **största urladdningseffekten** (ofta ”max discharge power”). Finns den inte, töm fältet. Med flera batterier begränsar den kanske bara ett."
+    },
     "soc_zones_out_of_order": {
       "title": "Batteriets SOC-zoner ligger i fel ordning",
       "description": "Dina batterizoner läser **Prioritet {priority}% · Buffert {buffer}% · Autostart {auto_start}%**, men SEM förväntar sig att de stiger i den ordningen: Prioritet är reserven du aldrig spenderar, Buffert är där batteristödet slutar, och Autostart är där paketet är fullt nog för att ge fritt.\n\nSEM använder **{used}** som gränser — samma tre tal, sorterade — så att ingen zon hoppas över och inget beter sig oförutsägbart. Den berättar detta för dig eftersom layouten du skrev nästan säkert inte är den du menade.\n\nFixa det i **System → Batteriregler**. Alla värden är tillåtna så länge de stiger; breda zoner är bra — 20 / 30 / 50 är en fullt godtagbar layout på ett stort batteri."

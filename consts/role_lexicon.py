@@ -981,6 +981,38 @@ def _hold_option(options: list[str]) -> str | None:
                  and not _battery_mode(option_tokens(o))), None)
 
 
+# (#1544) A hold option is refused only when EVERY word of it is one of these
+# and one of them is the order. A word SEM does not know ("no discharge",
+# "discharge off", "charge from PV") may turn the meaning round, so it is
+# accepted, as is an option that names both directions.
+_DISCHARGE_ORDER: Final = frozenset({
+    "discharge", "discharging", "entladen", "entladung", "ontladen",
+    "decharge", "décharge", "decharger", "décharger", "descarga", "descargar",
+    "scarica", "scaricare"})
+_CHARGE_ORDER: Final = frozenset({
+    "charge", "charging", "laden", "ladung", "aufladen", "opladen",
+    "recharge", "recharger", "carga", "cargar", "carica", "caricare"})
+_ORDER_FILLER: Final = _BATTERY_WORDS | _GRID_WORDS | frozenset({
+    "force", "forced", "forcible", "forcibly", "manual", "manually", "mode",
+    "fast", "quick", "rapid", "max", "maximum", "full", "now", "start", "on",
+    "to", "from", "the", "batterie", "netz", "modus"})
+
+
+def hold_option_order(option: Any) -> str | None:
+    """(#1544) What a hold option orders by its own words: ``"discharge"``,
+    ``"charge"``, or None when it orders neither or SEM is not sure."""
+    # the words of any script: "[a-z0-9]" would drop a "no" it cannot read
+    text = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(option))
+    text = _re.sub(r"\bdis[\s_-]+(?=charg)", "dis", text.lower())
+    if _re.search(r"[^\w\s\-/.()]", text):
+        return None                     # "!discharge", "discharge = 0"
+    words = set(_re.findall(r"[^\W_]+", text))
+    out, into = bool(words & _DISCHARGE_ORDER), bool(words & _CHARGE_ORDER)
+    if out == into or words - _DISCHARGE_ORDER - _CHARGE_ORDER - _ORDER_FILLER:
+        return None
+    return "discharge" if out else "charge"
+
+
 def hold_charge_source(options: Any, state: str, charge_option: str) -> tuple[Any, ...]:
     """(#1362) What a charge-source select should show while SEM holds the
     battery through a mode select. The hold mode runs the house from the

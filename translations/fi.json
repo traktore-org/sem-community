@@ -1951,6 +1951,18 @@
       "title": "Akun ohjauskirjoitus ei jää voimaan: {entity_id}",
       "description": "SEM asetti kohteen **`{entity_id}`** arvoon **{wanted}**; seuraavilla jaksoilla se luki yhä **{seen}**, {strikes} kertaa peräkkäin. Kutsu ei epäonnistunut — rekisteri ei vain pitänyt arvoa. **Korjaus:** aseta entiteetti käsin kohdassa Kehittäjätyökalut → Tilat. Jos arvo ei pysy, se on väärä entiteetti tähän rooliin: valitse toinen kohdasta **Järjestelmä → Akun säännöt**. Jos se pysyy käsin mutta ei SEM:lle, kerro meille merkki ja entiteetti. Katoaa heti, kun kirjoitus näkyy."
     },
+    "battery_option_not_listed": {
+      "title": "Akun valinnassa ei ole tätä vaihtoehtoa: {entity_id}",
+      "description": "SEM tarvitsee kohteessa **`{entity_id}`** vaihtoehdon **{wanted}**. Valinnassa ei ole sitä, joten SEM ei lähetä mitään. Siinä on: **{options}**. **Korjaus:** aseta kohdassa **Järjestelmä → Akun säännöt** vaihtoehto tästä luettelosta tai valitse toinen valinta. Katoaa, kun se sopii."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM ei voi pidättää akkua: ”{option}” purkaa tai lataa sen",
+      "description": "Kohteen **`{entity_id}`** vaihtoehto ”{option}” saa akun purkautumaan tai latautumaan. Se ei pidätä akkua, joten SEM ei käytä sitä. **Korjaus:** valitse kohdassa **Järjestelmä → Akun säännöt** vaihtoehto, joka pysäyttää purkamisen, tai tyhjennä kenttä."
+    },
+    "battery_limit_not_followed": {
+      "title": "Akku ei noudata purkurajaa: {entity_id}",
+      "description": "SEM asetti kohteen **`{entity_id}`** arvoon **{limit}**. Arvo näkyy siinä, mutta akku antoi **{power}** minuuttien ajan. Se on luultavasti pakotetun purkamisen teho, ei raja. **Korjaus:** valitse kohdassa **Järjestelmä → Akun säännöt** **suurimman purkutehon** entiteetti (usein ”max discharge power”). Jos sitä ei ole, tyhjennä kenttä. Jos akkuja on useita, se rajoittaa ehkä vain yhtä."
+    },
     "soc_zones_out_of_order": {
       "title": "Akun SOC-vyöhykkeet ovat väärässä järjestyksessä",
       "description": "Akkusi vyöhykkeet lukevat **Prioriteetti {priority}% · Puskuri {buffer}% · Autokäynnistys {auto_start}%**, mutta SEM odottaa niiden nousevan tässä järjestyksessä: Prioriteetti on reservi, jota et koskaan kuluta, Puskuri on raja, jossa akkutuki päättyy, ja Autokäynnistys on raja, jossa akku on tarpeeksi täynnä antaakseen vapaasti.\n\nSEM käyttää arvoja **{used}** rajoina — samat kolme lukua, järjestettynä — jotta mikään vyöhyke ei jää väliin eikä mikään käyttäydy arvaamattomasti. Se kertoo tästä, koska kirjoittamasi järjestys ei lähes varmasti ole se, mitä tarkoitit.\n\nKorjaa se kohdassa **Järjestelmä → Akun säännöt**. Mikä tahansa arvo käy, kunhan ne nousevat; leveät vyöhykkeet ovat ihan hyviä — 20 / 30 / 50 on täysin toimiva järjestys suurelle akulle."

@@ -54,6 +54,11 @@ DECLARED: dict[str, str] = {
     "coordinator/coordinator.py::SEMCoordinator._check_shared_meter_prices":
         "the Repair is non-persistent, so a restart or reload drops it; the "
         "memo only stops a second raise in one lifetime (#1417)",
+    "coordinator/coordinator.py::SEMCoordinator._check_battery_picks":
+        "the memo starts at '?', which is no verdict, so a fresh coordinator "
+        "clears once for each select that fits, for the hold option and for "
+        "the limit, whichever entity its Repair names; all three are "
+        "non-persistent, so a restart drops them (#1544)",
     "coordinator/ev_control.py::EVControlMixin._phase_switch_tick":
         "the first phase switch that goes out in each lifetime clears the "
         "phase_switch_refused Repair once (_phase_refused_cleared_once, "

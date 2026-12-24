@@ -1951,6 +1951,18 @@
       "title": "Ein Batterie-Steuerwert wird nicht übernommen: {entity_id}",
       "description": "SEM hat **`{entity_id}`** auf **{wanted}** gesetzt; in den folgenden Zyklen stand dort weiter **{seen}**, {strikes} Mal in Folge. Der Aufruf schlug nicht fehl — das Register hat den Wert nur nicht behalten. **Lösung:** setze die Entität von Hand unter Entwicklerwerkzeuge → Zustände. Hält der Wert nicht, ist es die falsche Entität für diese Rolle: wähle unter **System → Batterieregeln** eine andere. Hält er von Hand, aber nicht für SEM, nenne uns Marke und Entität. Verschwindet, sobald ein Schreibvorgang übernommen wird."
     },
+    "battery_option_not_listed": {
+      "title": "Batterie-Auswahl kennt diese Option nicht: {entity_id}",
+      "description": "SEM braucht bei **`{entity_id}`** die Option **{wanted}**. Die Auswahl hat sie nicht, deshalb sendet SEM nichts. Sie hat: **{options}**. **Lösung:** trage unter **System → Batterieregeln** eine Option aus dieser Liste ein, oder wähle eine andere Auswahl. Verschwindet, sobald es passt."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM kann die Batterie nicht halten: „{option}“ entlädt oder lädt sie",
+      "description": "Die Option „{option}“ von **`{entity_id}`** lässt die Batterie entladen oder laden. Das hält sie nicht, deshalb benutzt SEM sie nicht. **Lösung:** wähle unter **System → Batterieregeln** die Option, die das Entladen stoppt, oder leere das Feld."
+    },
+    "battery_limit_not_followed": {
+      "title": "Die Batterie folgt der Entladegrenze nicht: {entity_id}",
+      "description": "SEM hat **`{entity_id}`** auf **{limit}** gesetzt. Das steht dort auch, aber die Batterie gab minutenlang **{power}** ab. Vermutlich ist es die Leistung einer erzwungenen Entladung, keine Grenze. **Lösung:** wähle unter **System → Batterieregeln** die Entität für die **grösste Entladeleistung** (oft „max discharge power“). Gibt es keine, leere das Feld. Bei mehreren Batterien begrenzt sie vielleicht nur eine."
+    },
     "soc_zones_out_of_order": {
       "title": "Batterie-SOC-Zonen sind nicht in der richtigen Reihenfolge",
       "description": "Ihre Batteriezonen zeigen **Priorität {priority}% · Puffer {buffer}% · Auto-Start {auto_start}%**, aber SEM erwartet, dass sie in dieser Reihenfolge ansteigen: Priorität ist die Reserve, die Sie nie verbrauchen, Puffer ist dort, wo die Batterieunterstützung endet, und Auto-Start ist dort, wo der Speicher voll genug ist, um frei abzugeben.\n\nSEM verwendet **{used}** als Grenzwerte — dieselben drei Zahlen, sortiert —, sodass keine Zone übersprungen wird und nichts unvorhersehbar reagiert. SEM zeigt dies an, weil die eingegebene Reihenfolge mit ziemlicher Sicherheit nicht die gemeinte ist.\n\nBeheben Sie es unter **System → Batterieregeln**. Jeder Wert ist erlaubt, solange sie aufsteigend sind; breite Zonen sind in Ordnung — 20 / 30 / 50 ist bei einem großen Speicher eine völlig taugliche Aufteilung."

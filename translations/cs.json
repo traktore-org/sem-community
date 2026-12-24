@@ -1951,6 +1951,18 @@
       "title": "Zápis řízení baterie se neujal: {entity_id}",
       "description": "SEM nastavil **`{entity_id}`** na **{wanted}**; v následujících cyklech stále četl **{seen}**, {strikes}krát za sebou. Volání neselhalo — registr hodnotu prostě nepodržel. **Řešení:** nastav entitu ručně v Nástroje pro vývojáře → Stavy. Pokud nedrží, je to špatná entita pro tuto roli: vyber jinou v **Systém → Pravidla baterie**. Pokud drží ručně, ale ne pro SEM, napiš nám značku a entitu. Zmizí, jakmile se zápis projeví."
     },
+    "battery_option_not_listed": {
+      "title": "Volba baterie nemá tuto možnost: {entity_id}",
+      "description": "SEM potřebuje u **`{entity_id}`** možnost **{wanted}**. Volba ji nemá, proto SEM nic neposílá. Má: **{options}**. **Řešení:** v **Systém → Pravidla baterie** nastav možnost z tohoto seznamu, nebo vyber jinou volbu. Zmizí, jakmile to sedí."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM nemůže baterii zadržet: „{option}“ ji vybíjí nebo nabíjí",
+      "description": "Možnost „{option}“ u **`{entity_id}`** baterii vybíjí nebo nabíjí. Tím ji nezadrží, proto ji SEM nepoužívá. **Řešení:** v **Systém → Pravidla baterie** vyber možnost, která zastaví vybíjení, nebo pole vymaž."
+    },
+    "battery_limit_not_followed": {
+      "title": "Baterie nedodržuje limit vybíjení: {entity_id}",
+      "description": "SEM nastavil **`{entity_id}`** na **{limit}**. Hodnota tam je, ale baterie dávala několik minut **{power}**. Nejspíš je to výkon vynuceného vybíjení, ne limit. **Řešení:** v **Systém → Pravidla baterie** vyber entitu pro **největší vybíjecí výkon** (často „max discharge power“). Pokud není, pole vymaž. U více baterií možná omezuje jen jednu."
+    },
     "soc_zones_out_of_order": {
       "title": "Zóny SOC baterie jsou v nesprávném pořadí",
       "description": "Vaše zóny baterie čtou **Priorita {priority}% · Vyrovnávací {buffer}% · Automatický start {auto_start}%**, ale SEM očekává, že porostou v tomto pořadí: Priorita je rezerva, kterou nikdy neutratíte, Vyrovnávací je bod, kde podpora baterie končí, a Automatický start je bod, kdy je pack dost plný, aby dával energii volně.\n\nSEM používá jako hranice **{used}** — stejná tři čísla, seřazená — takže žádná zóna se nepřeskočí a nic se nechová nepředvídatelně. Upozorňuje vás proto, že rozložení, které jste zadali, téměř jistě není to, co jste chtěli.\n\nOpravte to v **Systém → Pravidla baterie**. Libovolné hodnoty jsou v pořádku, pokud rostou; široké zóny nevadí — 20 / 30 / 50 je naprosto dobré rozložení u velkého packu."

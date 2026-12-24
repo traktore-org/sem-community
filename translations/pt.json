@@ -1951,6 +1951,18 @@
       "title": "Uma escrita de controlo da bateria não é aceite: {entity_id}",
       "description": "O SEM pôs **`{entity_id}`** em **{wanted}**; nos ciclos seguintes continuava a ler **{seen}**, {strikes} vezes seguidas. A chamada não falhou — o registo não guardou o valor. **Solução:** define a entidade à mão em Ferramentas de programador → Estados. Se não se mantiver, é a entidade errada para este papel: escolhe outra em **Sistema → Regras da bateria**. Se se mantiver à mão mas não para o SEM, diz-nos a marca e a entidade. Desaparece assim que uma escrita for refletida."
     },
+    "battery_option_not_listed": {
+      "title": "O seletor da bateria não tem esta opção: {entity_id}",
+      "description": "O SEM precisa da opção **{wanted}** em **`{entity_id}`**. O seletor não a tem, por isso o SEM não envia nada. Tem: **{options}**. **Solução:** em **Sistema → Regras da bateria** põe uma opção desta lista ou escolhe outro seletor. Desaparece quando servir."
+    },
+    "battery_hold_option_wrong": {
+      "title": "O SEM não pode reter a bateria: “{option}” descarrega-a ou carrega-a",
+      "description": "A opção “{option}” de **`{entity_id}`** faz a bateria descarregar ou carregar. Isso não a retém, por isso o SEM não a usa. **Solução:** em **Sistema → Regras da bateria** escolhe a opção que para a descarga, ou deixa o campo vazio."
+    },
+    "battery_limit_not_followed": {
+      "title": "A bateria não segue o limite de descarga: {entity_id}",
+      "description": "O SEM pôs **`{entity_id}`** em **{limit}**. O valor está lá, mas a bateria deu **{power}** durante minutos. É provavelmente a potência de uma descarga forçada, não um limite. **Solução:** em **Sistema → Regras da bateria** escolhe a entidade da **maior potência de descarga** (muitas vezes “max discharge power”). Se não houver, deixa o campo vazio. Com várias baterias, talvez limite só uma."
+    },
     "soc_zones_out_of_order": {
       "title": "As zonas de SOC da bateria estão fora de ordem",
       "description": "As suas zonas de bateria marcam **Prioridade {priority}% · Buffer {buffer}% · Auto-início {auto_start}%**, mas o SEM espera que subam por essa ordem: Prioridade é a reserva que nunca gasta, Buffer é onde a assistência da bateria para, e Auto-início é onde a bateria está suficientemente cheia para ceder livremente.\n\nO SEM está a usar **{used}** como limites — os mesmos três números, ordenados — para que nenhuma zona seja saltada e nada se comporte de forma imprevisível. Está a avisá-lo porque a disposição que escreveu quase de certeza não é a que pretendia.\n\nCorrija-o em **Sistema → Regras da bateria**. Qualquer valor é permitido desde que sejam ascendentes; zonas largas não há problema — 20 / 30 / 50 é uma disposição perfeitamente válida numa bateria grande."
