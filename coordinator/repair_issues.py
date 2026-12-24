@@ -2286,11 +2286,15 @@ def raise_battery_limit_not_followed(
         _LOGGER.debug("issue_registry.create failed for %s: %s", entity_id, e)
 
 
-def clear_battery_limit_not_followed(hass: HomeAssistant, entity_id: str) -> None:
+def clear_battery_limit_not_followed(hass: HomeAssistant) -> None:
+    """Whichever entity it names: the user may have picked another since."""
     try:
-        ir.async_delete_issue(hass, DOMAIN, _battery_limit_issue_id(entity_id))
+        for domain, issue_id in list(ir.async_get(hass).issues):
+            if (domain == DOMAIN
+                    and issue_id.startswith(_battery_limit_issue_id(""))):
+                ir.async_delete_issue(hass, DOMAIN, issue_id)
     except Exception as e:  # noqa: BLE001
-        _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
+        _LOGGER.debug("issue_registry.delete failed: %s", e)
 
 
 def _charge_select_issue_id(entity_id: str) -> str:

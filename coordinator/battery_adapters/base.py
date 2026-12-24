@@ -386,12 +386,13 @@ class BatteryControlAdapter(ABC):
     #: how far the shown value may be from the one SEM sent, in W
     LIMIT_SHOWN_WITHIN_W: float = 50.0
 
-    def limit_followed(self, import_w: "Optional[float]" = None) -> "Optional[bool]":
-        """(#1544) False: the entity shows SEM's discharge limit and the
-        battery gives clearly more, for minutes. True: the limit holds it.
-        None: no limit to ask about, or not known. Reads only.
+    def limit_ignored(self) -> bool:
+        """(#1544) True: the entity shows SEM's discharge limit and the
+        battery has given clearly more, for minutes. False once the limit is
+        lifted or raised, or the battery gives no more than it for as long.
+        Reads only.
 
-        Asked only while a limit of SEM's is in force, written and shown in
+        Judged only while a limit of SEM's is in force, live, and shown in
         watts: not in a sale, in watch-only, for a limit in percent (its
         watts rest on a typed rating) or in amps, and not while the #915
         read-back still waits for the entity."""
@@ -399,22 +400,26 @@ class BatteryControlAdapter(ABC):
         watch = getattr(self, "_limit_watch", None)
         if not isinstance(watch, LimitWatch):
             watch = self._limit_watch = LimitWatch()
-        limit_w = self._shown_limit_w()
-        if limit_w is None:
-            watch.stop()
-            return None
-        return watch.step(limit_w, self._pack_w, import_w)
+        if (not self._limit_live
+                or not getattr(self, "_discharge_control_entity", "")
+                or self._last_intent is not BatteryIntent.LIMIT_DISCHARGE
+                or self._sem_forced_discharge is True):
+            watch.lifted()
+        elif not getattr(self, "_pending_write", None):
+            limit_w = self._shown_limit_w()
+            if limit_w is None:
+                watch.forget()              # another value: not judged
+            else:
+                watch.step(limit_w, self._pack_w)
+        return watch.ignored
 
     def _shown_limit_w(self) -> "Optional[float]":
+        """SEM's limit as the entity shows it, or None when it does not."""
         from ..power_control import is_percent_control
         from ..units import power_state_to_watts
         entity = getattr(self, "_discharge_control_entity", "")
         sent = self.last_discharge_limit_w
-        if (not self._limit_live or not entity or sent < 0
-                or self._last_intent is not BatteryIntent.LIMIT_DISCHARGE
-                or self._sem_forced_discharge is True
-                or getattr(self, "_pending_write", None)
-                or is_percent_control(self._hass, entity)):
+        if sent < 0 or is_percent_control(self._hass, entity):
             return None
         shown = power_state_to_watts(self._hass.states.get(entity))
         if shown is None or abs(shown - sent) > self.LIMIT_SHOWN_WITHIN_W:

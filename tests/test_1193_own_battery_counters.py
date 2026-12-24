@@ -549,6 +549,8 @@ async def test_the_diagnostics_dump_holds_each_batterys_counters():
 DECLARED_COUNTER_LIST_READERS = {
     ("ha_energy_reader.py", "_extract_battery_config"):
         "the parser that fills them",
+    ("coordinator/coordinator.py", "_one_battery_home"):
+        "counts the battery rows, never judges one battery by them (#1544)",
     ("coordinator/sensor_reader.py", "battery_sign_diagnostics"):
         "the sign payload lists every counter",
     ("coordinator/sensor_reader.py", "_audit_battery_sign_lock"):

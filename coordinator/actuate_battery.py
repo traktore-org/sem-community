@@ -668,6 +668,9 @@ async def _dispatch_battery(
             "flipping to %s on a blind cycle",
             decision.battery_id, h.last_intent, decision.intent,
         )
+        # (#1544) the command in force stays: a limit is not lifted by it
+        _set(adapter, "_limit_live", not observer
+             and h.last_intent is BatteryIntent.LIMIT_DISCHARGE)
         if observer:
             _observe_standing(h, controller)
         return

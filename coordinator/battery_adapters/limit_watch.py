@@ -19,60 +19,80 @@ from . import hold_select
 ABOVE_LIMIT_W = 300.0
 #: … which grow with the power
 ABOVE_LIMIT_SHARE = 0.25
+#: a limit near 0 W still lets a backup output be served from the battery
+NEAR_ZERO_W = 100.0
+ABOVE_NEAR_ZERO_W = 500.0
 #: the reading must have moved this often while above: a cloud reading that
 #: stands still for minutes is one old number, not minutes of discharge
 READINGS = 3
-#: a battery AT its limit while the house buys this much is held by it. A
-#: smaller limit (0 W) proves nothing: an empty battery gives nothing either
-PROOF_IMPORT_W = 300.0
-PROOF_LIMIT_W = 250.0
-PROOF_NEAR_W = 100.0
+#: a discharge this much lower at the end of the watch than at its start
+#: (each the mean of a minute) is on its way down to the limit: a ramp
+FALLING_W = 50.0
+EDGE_S = 60.0
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values)
 
 
 class LimitWatch:
-    """One battery's limit, asked once per cycle."""
+    """One battery's limit, asked once per cycle. ``ignored`` is the answer.
+
+    It turns True at most once from the moment a limit is in force until it
+    is lifted, so the notice cannot blink."""
 
     def __init__(self) -> None:
+        self.ignored = False
+        self._said = False                  # …already, under this limit
         self._limit: Optional[float] = None
-        self._forget()
+        self.forget()
 
-    def _forget(self) -> None:
-        self._kind: Optional[bool] = None
+    def forget(self) -> None:
+        """Begin the watch again."""
+        self._above: Optional[bool] = None
         self._since = 0.0
-        self._last: Optional[float] = None
-        self._moved = 0
+        #: (time, W given), one per reading that moved
+        self._gave: list[tuple[float, float]] = []
 
-    def stop(self) -> None:
-        """No limit of SEM's is in force and shown: nothing to ask."""
+    def lifted(self) -> None:
+        """No limit of SEM's is in force: nothing to ignore."""
+        self.ignored = self._said = False
         self._limit = None
-        self._forget()
+        self.forget()
 
-    def step(self, limit_w: float, pack_w: Optional[float],
-             import_w: Optional[float] = None) -> Optional[bool]:
+    def step(self, limit_w: float, pack_w: Optional[float]) -> None:
         """``limit_w`` in force and shown; ``pack_w`` this battery's power
-        (below 0 is discharge). False: it gives clearly more, long enough.
-        True: the limit holds it. None: not known (yet)."""
-        if self._limit is not None and limit_w < self._limit - 1.0:
-            self._forget()                  # a new, lower limit: a ramp
+        (below 0 is discharge), None when it was not read."""
+        if self._limit is not None:
+            if limit_w < self._limit - 1.0:
+                self.forget()               # a new, lower limit: a ramp
+            elif limit_w > self._limit + 1.0:
+                self.ignored = False        # the limit it ignored is gone
         self._limit = limit_w
         if pack_w is None:
-            return None                     # no reading keeps the count
+            return                          # no reading keeps the count
         gives = -pack_w
-        kind: Optional[bool] = None
-        if gives > limit_w + max(ABOVE_LIMIT_W, ABOVE_LIMIT_SHARE * limit_w):
-            kind = False
-        elif (limit_w >= PROOF_LIMIT_W and import_w is not None
-              and import_w > PROOF_IMPORT_W
-              and abs(gives - limit_w) <= PROOF_NEAR_W):
-            kind = True
+        margin = (ABOVE_NEAR_ZERO_W if limit_w < NEAR_ZERO_W
+                  else max(ABOVE_LIMIT_W, ABOVE_LIMIT_SHARE * limit_w))
+        above = gives > limit_w + margin
         now = time.monotonic()
-        if kind is None or kind is not self._kind:
-            self._forget()
-            self._kind, self._since, self._last = kind, now, pack_w
-            return None
-        if pack_w != self._last:
-            self._moved, self._last = self._moved + 1, pack_w
-        if (now - self._since < hold_select.DISCHARGE_REFUSE_S
-                or self._moved < READINGS):
-            return None
-        return kind
+        if above is not self._above:
+            self.forget()
+            self._above, self._since = above, now
+        if not self._gave or gives != self._gave[-1][1]:
+            self._gave.append((now, gives))
+        if now - self._since < hold_select.DISCHARGE_REFUSE_S:
+            return
+        if not above:                       # idle, charging or obeying
+            self.ignored = False
+            self.forget()
+            return
+        if len(self._gave) <= READINGS:
+            return
+        first = _mean([w for t, w in self._gave
+                       if t <= self._gave[0][0] + EDGE_S])
+        last = _mean([w for t, w in self._gave
+                      if t >= self._gave[-1][0] - EDGE_S])
+        if first - last < FALLING_W and not self._said:
+            self.ignored = self._said = True
+        self.forget()                       # a ramp, or said: watch on

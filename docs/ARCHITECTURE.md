@@ -608,6 +608,7 @@ See [Charger command owner](#charger-command-owner-1381) and [MULTI_CHARGER.md](
 | `coordinator/battery_adapters/charge_select.py` | A grid charge started by a select (#1346) |
 | `coordinator/battery_adapters/charge_target.py` | The pack's charge-target number, put back after a charge (#1180) |
 | `coordinator/battery_adapters/hold_select.py` | A battery held by a select (#1362) |
+| `coordinator/battery_adapters/limit_watch.py` | Whether the battery follows the discharge limit SEM wrote (#1544) |
 
 ### Loads: all three layers
 

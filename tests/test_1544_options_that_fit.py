@@ -114,13 +114,13 @@ class Home:
         return [w for w in self.writes if w[0].startswith("select.")]
 
     async def cycle(self, intent=BatteryIntent.LIMIT_DISCHARGE, limit=250.0,
-                    pack=None, import_w=0.0, **kw):
+                    pack=None, **kw):
         for bid, ad in self.adapters.items():
             await actuate_battery(BatteryDecision(
                 battery_id=bid, intent=intent, discharge_limit_w=limit,
                 discharge_power_w=2000.0, pack_w=pack), ad, **kw)
         self.coord._verify_battery_writes({})
-        self.coord._check_battery_picks(import_w)
+        self.coord._check_battery_picks()
 
     def issues(self):
         return {i.translation_key: i.translation_placeholders
@@ -315,6 +315,39 @@ async def test_sem_holds_only_with_a_hold(hass, option, held):
         assert f"orders a {option}" in gap and gap == home.ad.last_error
 
 
+async def test_a_hold_in_force_with_a_refused_option_is_put_back(hass, monkeypatch):
+    """The build before held with it: after the update SEM takes it back."""
+    from custom_components.solar_energy_management.coordinator.battery_adapters import (
+        hold_select,
+    )
+    from custom_components.solar_energy_management.coordinator.battery_adapters.charge_record import (
+        ForcedChargeRecord,
+    )
+
+    class Store:
+        raw = None
+
+        async def async_load(self):
+            return self.raw and json.loads(self.raw)
+
+        async def async_save(self, data):
+            self.raw = json.dumps(data)
+
+    store = Store()
+    cfg = {"battery_hold_select_entity": FORCE,
+           "battery_hold_select_option": "discharge"}
+    home = Home(hass, {**cfg, "battery_hold_record": ForcedChargeRecord(store)})
+    with monkeypatch.context() as old:
+        old.setattr(hold_select, "refused_hold_option", lambda config: None)
+        await home.ad.command_limit_discharge(0.0)
+    assert hass.states.get(FORCE).state == "discharge"
+    new = GenericBatteryAdapter(hass, {
+        **cfg, "battery_id": "b1", "battery_hold_record": ForcedChargeRecord(store)})
+    await new.async_adopt_running_charge()
+    await new.async_adopt_running_charge()
+    assert home.selects() == [(FORCE, "discharge"), (FORCE, "standby")]
+
+
 async def test_a_better_hold_option_clears_the_notice(hass):
     home = Home(hass, REPORTED)
     await home.cycle()
@@ -334,31 +367,87 @@ def _alarm(home):
     return "battery_limit_not_followed" in home.issues()
 
 
-async def test_it_is_said_once_after_minutes(hass, clock, monkeypatch):
+@pytest.fixture
+def raises(monkeypatch):
     from custom_components.solar_energy_management.coordinator import repair_issues
     raised = []
     real = repair_issues.raise_battery_limit_not_followed
     monkeypatch.setattr(repair_issues, "raise_battery_limit_not_followed",
                         lambda *a, **k: (raised.append(a[1]), real(*a, **k)))
+    return raised
+
+
+async def test_it_is_said_once_after_minutes(hass, clock, raises):
     home = Home(hass, LIMIT_ONLY)
     await _run(home, clock, 4.5, 780)
     assert not _alarm(home)
     await _run(home, clock, 20, 780)
-    assert _alarm(home) and raised == [SETPOINT]
+    assert _alarm(home) and raises == [SETPOINT]
     assert home.writes == [(SETPOINT, 250.0)]           # it changes no command
 
 
-async def test_a_battery_that_keeps_a_limit_clears_it(hass, clock):
+@pytest.mark.parametrize("name, minutes, watts, kw", [
+    ("the limit is lifted", 0.2, 780, {"intent": BatteryIntent.NORMAL}),
+    ("the limit is raised", 0.2, 780, {"limit": 1000.0}),
+    ("the limit is obeyed", 5.5, 245, {}),
+    ("the battery idles", 5.5, 0, {"jitter": False}),
+    ("the battery charges", 5.5, -900, {}),
+    ("SEM only watches", 0.2, 780, {"observer": True}),
+])
+async def test_it_goes_with_its_reason(hass, clock, name, minutes, watts, kw):
     home = Home(hass, LIMIT_ONLY)
     await _run(home, clock, 8, 780)
     assert _alarm(home)
-    await _run(home, clock, 8, 245, import_w=900.0)     # the house wants more
+    await _run(home, clock, minutes, watts, **kw)
+    assert not _alarm(home), name
+
+
+async def test_it_goes_when_another_entity_is_picked(hass, clock):
+    home = Home(hass, LIMIT_ONLY)
+    await _run(home, clock, 8, 780)
+    again = Home(hass, {**LIMIT_ONLY, "battery_discharge_control_entity": LARGEST})
+    await again.cycle(pack=-200.0)
+    assert not _alarm(again)
+
+
+async def test_it_comes_once_per_limit(hass, clock, raises):
+    home = Home(hass, LIMIT_ONLY)
+    for _ in range(4):                      # one evening, on and off
+        await _run(home, clock, 8, 780)
+        await _run(home, clock, 8, 0)
+    for limit in (1000.0, 250.0) * 3:       # a limit that follows the house
+        await _run(home, clock, 8, 1500, limit=limit)
+    assert len(raises) == 1
+    # a blind cycle that holds the limit does not lift it
+    await home.cycle(BatteryIntent.NORMAL, pack=-780.0, inputs_degraded=True)
+    await _run(home, clock, 8, 780)
+    assert len(raises) == 1
+    await home.cycle(BatteryIntent.NORMAL)
+    await _run(home, clock, 8, 780)
+    assert len(raises) == 2                 # the next limit
+
+
+async def test_a_slow_ramp_is_no_fault_and_a_stop_above_is(hass, clock):
+    home = Home(hass, LIMIT_ONLY)
+    for i in range(120):                    # 2000 W to 800 W in 20 minutes
+        await home.cycle(pack=-(2000.0 - 10 * i))
+        clock.t += 10
     assert not _alarm(home)
+    await _run(home, clock, 11, 800)
+    assert _alarm(home)
+
+
+async def test_a_rising_discharge_is_a_fault(hass, clock):
+    home = Home(hass, LIMIT_ONLY)
+    for i in range(40):
+        await home.cycle(pack=-(780.0 + 10 * i))
+        clock.t += 10
+    assert _alarm(home)
 
 
 @pytest.mark.parametrize("name, watts, kw", [
     ("under the limit", 240, {}),
-    ("a least power", 200, {"limit": 0.0}),
+    ("a backup output at limit 0", 450, {"limit": 0.0}),
     ("meter and inverter losses", 2350, {"limit": 2000.0}),
     ("a reading that stands still", 780, {"jitter": False}),
     ("watch only", 780, {"observer": True}),
@@ -406,12 +495,29 @@ async def test_an_entity_that_shows_another_value_is_not_judged(hass, clock):
     assert not _alarm(home)
 
 
-async def test_two_batteries_on_one_entity_each_count_their_own(hass, clock):
-    home = Home(hass, LIMIT_ONLY, ids=("b1", "b2"))
-    await _run(home, clock, 10, 500)                    # 1000 W together
-    assert not _alarm(home)
-    await _run(home, clock, 10, 780)
+async def test_a_limit_of_zero_that_is_ignored_is_said(hass, clock):
+    home = Home(hass, LIMIT_ONLY)
+    await _run(home, clock, 8, 780, limit=0.0)
     assert _alarm(home)
+
+
+POWER = "sensor.bat_power"
+
+
+@pytest.mark.parametrize("sign", ["two read", "two rows", "a sum helper", None])
+async def test_one_sensor_over_several_batteries_raises_nothing(hass, clock, sign):
+    """Two batteries, each kept to 1000 W, read 2000 W on one sensor."""
+    home = Home(hass, LIMIT_ONLY, ids=("b1", "b2") if sign == "two read" else ("b1",))
+    hass.states.async_set(POWER, "-2000", {
+        "entity_id": ["sensor.a", "sensor.b"] if sign == "a sum helper" else ["sensor.a"]})
+    rows = ["sensor.e1", "sensor.e2"] if sign == "two rows" else ["sensor.e1"]
+    home.coord._sensor_reader = SimpleNamespace(
+        _energy_dashboard_config=SimpleNamespace(
+            battery_power_list=[POWER], battery_power_pairs=[],
+            battery_charge_energy_list=rows,
+            battery_discharge_energy_list=rows))
+    await _run(home, clock, 10, 2000, limit=1000.0)
+    assert _alarm(home) is (sign is None)
 
 
 async def test_no_reading_keeps_the_count_and_adds_none(hass, clock):
@@ -445,5 +551,5 @@ def test_every_language_names_what_is_wrong(path):
 
 
 def test_every_adapter_has_the_checks():
-    for name in ("select_misfits", "limit_followed"):
+    for name in ("select_misfits", "limit_ignored"):
         assert callable(getattr(BatteryControlAdapter, name))
