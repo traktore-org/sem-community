@@ -10,7 +10,7 @@
 
 import { codeText } from './code-text.js';
 import { html, nothing } from '../base/sem-next-base.js';
-import { antiCyclePlaceholder, antiCycleBounds, antiCycleValue } from './load-sections.js';
+import { antiCyclePlaceholder, antiCycleBounds, antiCycleValue, HVAC_MODE_LABELS, hvacModeOptions } from './load-sections.js';
 import { startCode, startLine } from './why-rows.js';
 import { goalPct, modeWrites, overnightSource, overnightWrites, isTemperature, statePill, modeHelpKey, runningNow, ratedKey } from './next-devices.js';
 import { noAskKey } from './plan-no-ask.js';
@@ -181,6 +181,15 @@ export function loadBody(card, row) {
                 (k) => { for (const w of buyWrites(k)) send(w.property, w.value); }, { disabled: dis, small: true }),
             tf(q.buySubKey, { keep: band ? q.keep + ' ' + tUnit : '' })
                 + (band && q.buySubBatteryKey ? ' ' + tf(q.buySubBatteryKey, { keep: q.keep + ' ' + tUnit }) : ''));
+        // (#1323) an air conditioner's mode, "by outdoor forecast" among them;
+        // a load that has no such mode publishes none. The row was lost with
+        // the old dashboard's load editor.
+        if (g.hvac_mode) {
+            const hvacLabel = (m) => (HVAC_MODE_LABELS[m] ? t(HVAC_MODE_LABELS[m]) : m);
+            rows.push(srow(t('comfort_hvac_mode'), hvacLabel(g.hvac_mode), card._selEdit('hvac:' + id, {
+                value: g.hvac_mode, options: hvacModeOptions(g.hvac_mode).map((m) => ({ key: m, label: hvacLabel(m) })),
+                onCommit: (m) => send('hvac_mode', m) }), { help: t('comfort_hvac_hint') }));
+        }
         if (band) {
             // (#1369) the band decides the tank's top alone: the Solar target
             // is not copied any more. Its range still bounds what is typed.

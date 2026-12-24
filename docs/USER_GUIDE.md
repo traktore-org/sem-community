@@ -697,9 +697,8 @@ Extra notes:
 - **COP used**: **Fixed COP** or **Learned**.
 - **Heat meter**: a kWh total meter. SEM learns the COP from it.
 - **Heat or cool by the outdoor forecast**, for an air conditioner: SEM picks heat or
-  cool from the next day's forecast. There is no row for it. Run the action
-  `solar_energy_management.update_device_config` with `property: hvac_mode` and
-  `value: by_forecast`.
+  cool from the next day's forecast. Open the device on **Devices**, set its mode to
+  **SEM runs it** and tap **Heats or cools**.
 
 ---
 
