@@ -530,6 +530,28 @@ async def test_no_reading_keeps_the_count_and_adds_none(hass, clock):
     assert _alarm(home)
 
 
+@pytest.mark.parametrize("gone", ["the entity shows another value", "no battery reading"])
+async def test_it_goes_when_nobody_can_say_any_more(hass, clock, raises, gone):
+    home = Home(hass, LIMIT_ONLY)
+    await _run(home, clock, 8, 780)
+    assert _alarm(home)
+
+    async def _blind(minutes):
+        for _ in range(int(minutes * 6)):
+            if gone.startswith("the entity"):
+                hass.states.async_set(SETPOINT, "900",
+                                      hass.states.get(SETPOINT).attributes)
+                await home.cycle(pack=-780.0)
+            else:
+                await home.cycle(pack=None)
+            clock.t += 10
+    await _blind(1)
+    assert _alarm(home), "a short gap says nothing"
+    await _blind(6)
+    assert not _alarm(home)
+    assert len(raises) == 1
+
+
 # ── the words ────────────────────────────────────────────────────────────
 
 ROOT = Path(__file__).resolve().parents[1]

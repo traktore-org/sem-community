@@ -45,6 +45,7 @@ class LimitWatch:
         self.ignored = False
         self._said = False                  # …already, under this limit
         self._limit: Optional[float] = None
+        self._blind_since: Optional[float] = None
         self.forget()
 
     def forget(self) -> None:
@@ -57,8 +58,18 @@ class LimitWatch:
     def lifted(self) -> None:
         """No limit of SEM's is in force: nothing to ignore."""
         self.ignored = self._said = False
-        self._limit = None
+        self._limit = self._blind_since = None
         self.forget()
+
+    def not_judged(self) -> None:
+        """The entity shows another value, or the battery was not read. For
+        as long as the watch itself: what the notice says is no longer known,
+        so it goes."""
+        now = time.monotonic()
+        if self._blind_since is None:
+            self._blind_since = now
+        elif now - self._blind_since >= hold_select.DISCHARGE_REFUSE_S:
+            self.ignored = False
 
     def step(self, limit_w: float, pack_w: Optional[float]) -> None:
         """``limit_w`` in force and shown; ``pack_w`` this battery's power
@@ -70,7 +81,9 @@ class LimitWatch:
                 self.ignored = False        # the limit it ignored is gone
         self._limit = limit_w
         if pack_w is None:
+            self.not_judged()
             return                          # no reading keeps the count
+        self._blind_since = None
         gives = -pack_w
         margin = (ABOVE_NEAR_ZERO_W if limit_w < NEAR_ZERO_W
                   else max(ABOVE_LIMIT_W, ABOVE_LIMIT_SHARE * limit_w))

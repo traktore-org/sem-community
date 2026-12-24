@@ -409,6 +409,7 @@ class BatteryControlAdapter(ABC):
             limit_w = self._shown_limit_w()
             if limit_w is None:
                 watch.forget()              # another value: not judged
+                watch.not_judged()
             else:
                 watch.step(limit_w, self._pack_w)
         return watch.ignored
