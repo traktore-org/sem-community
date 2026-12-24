@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.solar_energy_management.coordinator.actuate_battery import (
+    actuate_battery,
+)
 from custom_components.solar_energy_management.coordinator.battery_adapters.force_charge import (
     GenericChargeAdapter,
 )
@@ -22,6 +25,7 @@ from custom_components.solar_energy_management.tests.test_1362_mode_flip_on_refu
 )
 
 from custom_components.solar_energy_management.coordinator.charger_types import (
+    BatteryDecision,
     BatteryIntent,
 )
 from custom_components.solar_energy_management.utils.answered_call import write_out
@@ -175,3 +179,59 @@ async def test_off_stays_silent_when_nothing_lands(clock):
         await a.command_off()
     assert (len(hass.sent(SOURCE)), len(hass.sent(MODE))) == before
     assert a._charge_adapter.owes_stop is False, "the watch ended"
+
+
+async def _a_watches(clock):
+    """The first pack's start was refused, the block is over, it watches."""
+    hass = _Hass()
+    a, b = _home(hass)
+    hass.refuse[(SOURCE, MAINS)] = 1
+    await actuate_battery(_charge("b1"), a)
+    clock += 30.0
+    await _cycles(clock, a, b, _normal, 3)
+    assert a._charge_adapter.owes_stop is True
+    return hass, a, b
+
+
+@pytest.mark.parametrize("a_then", [BatteryIntent.NORMAL, BatteryIntent.OFF])
+@pytest.mark.parametrize("a_lands", [False, True])
+async def test_the_other_pack_charges_while_one_only_watches(clock, a_then, a_lands):
+    """Two packs, one select. The second took the first one's name on the
+    record for a charge to join, wrote nothing, and never charged."""
+    hass, a, b = await _a_watches(clock)
+    rest = BatteryDecision(battery_id="b1", intent=a_then)
+    for i in range(20):
+        if a_lands and i == 5:
+            hass.put(SOURCE, MAINS)          # the first pack's write, at last
+        await actuate_battery(rest, a)
+        await actuate_battery(_charge("b2"), b)
+        clock += 30.0
+        assert hass.read(SOURCE) == MAINS, f"cycle {i}: the second pack charges"
+    assert a._charge_adapter.owes_stop is False, "the second pack owns it now"
+    for _ in range(4):                       # its block ends too
+        await actuate_battery(rest, a)
+        await actuate_battery(_normal("b2"), b)
+        clock += 30.0
+    assert hass.read(SOURCE) == SOLAR_ONLY
+    assert hass.sent(SOURCE).count(MAINS) == 2, "one start each, no storm"
+
+
+async def test_a_put_back_that_raises_after_off_is_asked_again(clock, monkeypatch):
+    hass = _Hass()
+    a, b = _home(hass)
+    hass.refuse[(SOURCE, MAINS)] = 99
+    await _cycles(clock, a, b, _charge, 1)
+    await _cycles(clock, a, b, _normal, 2)
+    await a.command_off()
+    assert a.last_intent is BatteryIntent.OFF
+    assert a._charge_adapter.owes_stop is True
+    real = a._charge_adapter.stop_forced_charge
+
+    async def _raises():
+        raise RuntimeError("the cloud is gone")
+    monkeypatch.setattr(a._charge_adapter, "stop_forced_charge", _raises)
+    hass.put(SOURCE, MAINS)
+    await a.command_off()                    # raised out of here before
+    monkeypatch.setattr(a._charge_adapter, "stop_forced_charge", real)
+    await a.command_off()
+    assert hass.read(SOURCE) == SOLAR_ONLY

@@ -984,7 +984,10 @@ class BatteryControlAdapter(ABC):
         """(#1362) After Off SEM sends one thing only: the put-back of its
         own start write, when a slow cloud did it after the stop."""
         if getattr(getattr(self, "_charge_adapter", None), "owes_stop", False) is True:
-            await self._stop_own_charge()
+            try:
+                await self._stop_own_charge()
+            except Exception as err:  # noqa: BLE001 — asked again next cycle
+                _LOGGER.debug("the late start's put-back after Off: %s", err)
 
     async def command_off(self) -> None:
         """#523 (RienduPre): SEM hands-off this battery.

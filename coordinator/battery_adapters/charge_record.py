@@ -94,6 +94,9 @@ class ForcedChargeRecord:
         self._loaded = store is None
         self._readable = store is not None
         self._lock = asyncio.Lock()
+        #: (#1362) ``(entity, battery)`` that charge no more and only watch
+        #: for their own late start write: a name on the record, no charge
+        self.watching: set[tuple[str, str]] = set()
 
     async def started(self, entity_id: str, battery_id: str = "",
                       prior: "str | None" = None,
@@ -280,6 +283,15 @@ class ForcedChargeRecord:
             await self._load()
             owners = self._running.get(str(entity_id or ""), set())
             return bool(owners - {str(battery_id or "")})
+
+    async def others_charge(self, entity_id: str, battery_id: str) -> bool:
+        """(#1362) ``others`` without the batteries that only watch: is
+        there a charge to join, or must this battery write its own start?"""
+        entity_id = str(entity_id or "")
+        async with self._lock:
+            await self._load()
+            owners = self._running.get(entity_id, set()) - {str(battery_id or "")}
+            return any((entity_id, o) not in self.watching for o in owners)
 
     async def left(self, entity_id: str, battery_id: str) -> None:
         """(#1346) This battery's charge on ``entity_id`` is over. Its name

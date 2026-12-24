@@ -1495,7 +1495,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         """(#1362) Another pack's charge on ``entity`` set ``wanted`` less
         than ``SHOW_WITHIN_S`` ago: a read may not show it yet."""
         try:
-            if not await self.charge_record.others(entity, self._battery()):
+            if not await self.charge_record.others_charge(entity, self._battery()):
                 return False
             if await self.charge_record.prior_of(entity) is None:
                 return False
@@ -1653,6 +1653,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             return self._select_failed(wait.why)
         await self.charge_record.forget_put_back(entity)   # (#1426) SEM's again
         self.charge_record.start_waits.pop(entity, None)   # (#1362) taken
+        self.charge_record.watching.discard((entity, self._battery()))
         self._sel_owed = False
         self._sel_writes += 1
         self._sel_wrote_at = time.monotonic()          # (#1377)
@@ -1915,6 +1916,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
         since is the user's and is never written over. A select that other
         packs still charge through goes back with the last of them."""
         entity, option = cast("tuple[Any, ...]", select_setup(self.config))
+        self.charge_record.watching.discard((entity, self._battery()))
         for part in self._start_parts():
             if part and write_out(self.hass, part):
                 # (#1362) SEM's start write has had no answer yet and may
@@ -1953,6 +1955,7 @@ class GenericChargeAdapter(BatteryChargeAdapter):
             self._sel_late = False
             self._sel_owed = True
             self._active, self._target_soc = False, 0.0
+            self.charge_record.watching.add((entity, self._battery()))
             log_on_change(_LOGGER, f"select_watch:{self.charge_actuator()}",
                           logging.INFO, "Battery: %s reads its old option; SEM "
                           "watches it for %d min for its start write that may "
