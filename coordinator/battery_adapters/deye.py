@@ -58,6 +58,7 @@ from uuid import uuid4
 from homeassistant.util import dt as dt_util
 
 from ..charger_types import BatteryIntent, ExportIntent
+from ...utils.select_option import unlisted_options
 from .base import BatteryControlAdapter
 from .deye_schedule import (
     DeyeScheduleError,
@@ -1111,6 +1112,11 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             data: dict[str, Any]
             data = {"entity_id": entity_id}
         elif kind == "select":
+            if unlisted_options(self._hass, entity_id, value, exact=True):
+                # (#1544) refused on every try: not sent. The setup check
+                # names it in its own Repair (deye_system_work_mode_invalid)
+                self._last_error = f"{entity_id} does not list '{value}'"
+                return False
             service = "select_option"
             data = {"entity_id": entity_id, "option": value}
         elif kind == "time":

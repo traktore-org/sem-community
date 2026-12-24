@@ -78,6 +78,10 @@ DOCS_SIDE = {
     "charger_control_entity_broken", "keba_failsafe_active",
     # (#915) the write landed nowhere — the register, not SEM, is the next step
     "battery_control_write_not_taken",
+    # (#1544) a battery entity or option the user picked does not fit: the
+    # next step is another pick, the docs say which
+    "battery_option_not_listed", "battery_hold_option_wrong",
+    "battery_limit_not_followed",
     # (#1346) the select is the user's to set back; the docs say how
     "charge_select_stuck",
     "charger_failsafe_suspected", "battery_force_discharge_unsupported",

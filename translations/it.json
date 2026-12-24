@@ -1951,6 +1951,18 @@
       "title": "Una scrittura di controllo batteria non viene accettata: {entity_id}",
       "description": "SEM ha impostato **`{entity_id}`** a **{wanted}**; nei cicli successivi leggeva ancora **{seen}**, {strikes} volte di fila. La chiamata non è fallita — il registro non ha trattenuto il valore. **Soluzione:** imposta l’entità a mano in Strumenti per sviluppatori → Stati. Se non regge, è l’entità sbagliata per questo ruolo: scegline un’altra in **Sistema → Regole batteria**. Se regge a mano ma non per SEM, dicci marca ed entità. Sparisce appena una scrittura viene riflessa."
     },
+    "battery_option_not_listed": {
+      "title": "Il selettore della batteria non ha questa opzione: {entity_id}",
+      "description": "SEM ha bisogno dell’opzione **{wanted}** su **`{entity_id}`**. Il selettore non la ha, quindi SEM non invia nulla. Ha: **{options}**. **Soluzione:** in **Sistema → Regole batteria** imposta un’opzione di questo elenco o scegli un altro selettore. Sparisce quando va bene."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM non può trattenere la batteria: “{option}” la scarica o la carica",
+      "description": "L’opzione “{option}” di **`{entity_id}`** fa scaricare o caricare la batteria. Così non la trattiene, quindi SEM non la usa. **Soluzione:** in **Sistema → Regole batteria** scegli l’opzione che ferma la scarica, o svuota il campo."
+    },
+    "battery_limit_not_followed": {
+      "title": "La batteria non segue il limite di scarica: {entity_id}",
+      "description": "SEM ha impostato **`{entity_id}`** a **{limit}**. Il valore c’è, ma la batteria ha dato **{power}** per minuti. Probabilmente è la potenza di una scarica forzata, non un limite. **Soluzione:** in **Sistema → Regole batteria** scegli l’entità della **massima potenza di scarica** (spesso “max discharge power”). Se non c’è, svuota il campo. Con più batterie, forse ne limita solo una."
+    },
     "soc_zones_out_of_order": {
       "title": "Le zone SOC della batteria sono in disordine",
       "description": "Le tue zone di batteria indicano **Priorità {priority}% · Buffer {buffer}% · Avvio auto {auto_start}%**, ma SEM si aspetta che salgano in quest'ordine: Priorità è la riserva che non spendi mai, Buffer è il punto in cui l'assistenza della batteria si ferma, e Avvio auto è il punto in cui il pacco è abbastanza pieno da dare liberamente.\n\nSEM sta usando **{used}** come confini — gli stessi tre numeri, ordinati — così nessuna zona viene saltata e nulla si comporta in modo imprevedibile. Te lo segnala perché la disposizione che hai digitato quasi certamente non è quella che intendevi.\n\nCorreggila in **Sistema → Regole batteria**. Sono ammessi tutti i valori purché crescano; zone ampie vanno benissimo — 20 / 30 / 50 è una disposizione perfettamente valida su un pacco grande."

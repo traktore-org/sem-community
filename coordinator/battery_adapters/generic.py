@@ -20,7 +20,13 @@ from ..power_control import (
 )
 from .base import BatteryControlAdapter
 from .charge_select import select_setup
-from .hold_select import SETTLING, SelectHold, hold_setup
+from .hold_select import (
+    SETTLING,
+    SelectHold,
+    hold_option_text,
+    hold_setup,
+    refused_hold_option,
+)
 from ...utils.answered_call import async_call_answered
 from ...utils.select_option import listed_option
 
@@ -285,6 +291,9 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         import time as _time
         if self._read_strategy() == value:
             self._strategy_landed(value)
+            return
+        if not self._select_takes(self._strategy_entity, value):   # (#1544)
+            self._strategy_sent.pop(value, None)
             return
         now = _time.monotonic()
         sent_at = self._strategy_sent.get(value)
@@ -635,6 +644,8 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             await self._limit_by_hold(watts)
             return
         if self._discharge_limit_unwritable():          # (#1066)
+            self._last_error = (self._hold_option_refused()     # (#1544)
+                                or self._last_error)
             self._last_intent = BatteryIntent.LIMIT_DISCHARGE
             return
         watts = max(0.0, min(watts, self._max_discharge_w))
@@ -655,7 +666,27 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 return (f"{self.HOLD_ERROR}: "
                         f"{self._hold.refused_text(hold_setup(self._config)[0])}")  # type: ignore[index]  # a wired hold has its setup
             return None
-        return super().discharge_limit_gap(watts)
+        return self._hold_option_refused() or super().discharge_limit_gap(watts)
+
+    def _hold_option_refused(self) -> "Optional[str]":
+        """(#1544) No limit entity, and the hold option is no hold: why."""
+        refused = refused_hold_option(self._config)
+        if self._discharge_control_entity or refused is None:
+            return None
+        return hold_option_text(refused)
+
+    def _picked_options(self) -> list[tuple[str, str]]:
+        """(#1544) The charge and the hold select check their option before
+        a write themselves; here it is only named for the Repair."""
+        picked = []
+        charge = select_setup(self._config)
+        if charge and not (self._setpoint_bidirectional
+                           and self._force_discharge_entity):
+            picked.append((str(charge[0]), str(charge[1])))
+        hold = hold_setup(self._config) if self._hold_wired() else None
+        if hold:
+            picked.append((str(hold[0]), str(hold[1])))
+        return picked
 
     # ── (#1362) a hold through a select ──────────────────────────────
     def _hold_wired(self) -> bool:

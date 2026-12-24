@@ -28,7 +28,7 @@ from ...utils.answered_call import AnswerLate, async_call_answered, write_out
 from ...utils.log_gate import log_on_change
 from ...utils.select_option import listed_option
 from .charge_record import ForcedChargeRecord
-from ...consts.role_lexicon import hold_charge_source
+from ...consts.role_lexicon import hold_charge_source, hold_option_order
 from .charge_select import (
     AWAY_FOR_S, PUT_BACK_MAX_WAIT_S, SELECT_KEY as CHARGE_SELECT_KEY,
     SHOW_WITHIN_S, PutBackWait, read_select,
@@ -102,16 +102,37 @@ def _failed(exc: BaseException) -> str:
     return f"failed: {_said(exc)}"
 
 
+def refused_hold_option(config: Any) -> Optional[tuple[str, str, str]]:
+    """(#1544) ``(select entity, option, order)`` when the hold option set by
+    the user orders a discharge or a charge by its own words, else None. It
+    would do the opposite of a hold, so SEM does not hold with it."""
+    config = config or {}
+    entity = str(config.get(HOLD_SELECT_KEY) or "").strip()
+    option = str(config.get(HOLD_OPTION_KEY) or "").strip()
+    order = hold_option_order(option) if entity and option else None
+    return (entity, option, order) if order else None
+
+
+def hold_option_text(refused: tuple[str, str, str]) -> str:
+    """(#1544) Why SEM does not hold with that option."""
+    entity, option, order = refused
+    return (f"the option '{option}' of {entity} orders a {order}, so SEM "
+            "does not hold the battery with it")
+
+
 def hold_setup(config: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     """``(select entity, hold option)`` when both are set, else None. The
     grid charge's own select is never the hold select: one entity, two
-    meanings, one record."""
+    meanings, one record. (#1544) Nor is an option that orders a discharge
+    or a charge ever a hold."""
     config = config or {}
     entity = str(config.get(HOLD_SELECT_KEY) or "").strip()
     option = str(config.get(HOLD_OPTION_KEY) or "").strip()
     if not entity or not option:
         return None
     if entity == str(config.get(CHARGE_SELECT_KEY) or "").strip():
+        return None
+    if refused_hold_option(config) is not None:
         return None
     return entity, option
 

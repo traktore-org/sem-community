@@ -1951,6 +1951,18 @@
       "title": "Une écriture de contrôle batterie n’est pas prise en compte : {entity_id}",
       "description": "SEM a mis **`{entity_id}`** à **{wanted}** ; aux cycles suivants elle lisait encore **{seen}**, {strikes} fois de suite. L’appel n’a pas échoué — le registre n’a pas gardé la valeur. **Solution :** réglez l’entité à la main dans Outils de développement → États. Si elle ne tient pas, c’est la mauvaise entité pour ce rôle : choisissez-en une autre dans **Système → Règles batterie**. Si elle tient à la main mais pas pour SEM, indiquez-nous la marque et l’entité. Disparaît dès qu’une écriture est reflétée."
     },
+    "battery_option_not_listed": {
+      "title": "La liste de la batterie n’a pas cette option : {entity_id}",
+      "description": "SEM a besoin de l’option **{wanted}** sur **`{entity_id}`**. La liste ne l’a pas, SEM n’envoie donc rien. Elle a : **{options}**. **Solution :** dans **Système → Règles batterie**, mettez une option de cette liste ou choisissez une autre liste. Disparaît dès que cela convient."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM ne peut retenir la batterie : « {option} » la décharge ou charge",
+      "description": "L’option « {option} » de **`{entity_id}`** fait décharger ou charger la batterie. Cela ne la retient pas, SEM ne l’utilise donc pas. **Solution :** dans **Système → Règles batterie**, choisissez l’option qui arrête la décharge, ou videz le champ."
+    },
+    "battery_limit_not_followed": {
+      "title": "La batterie ne suit pas la limite de décharge : {entity_id}",
+      "description": "SEM a mis **`{entity_id}`** à **{limit}**. La valeur est bien là, mais la batterie a donné **{power}** pendant plusieurs minutes. C’est sans doute la puissance d’une décharge forcée, pas une limite. **Solution :** dans **Système → Règles batterie**, choisissez l’entité de la **plus grande puissance de décharge** (souvent « max discharge power »). S’il n’y en a pas, videz le champ. Avec plusieurs batteries, elle n’en limite peut-être qu’une."
+    },
     "soc_zones_out_of_order": {
       "title": "Les zones SOC de la batterie sont dans le désordre",
       "description": "Vos zones de batterie indiquent **Priorité {priority}% · Tampon {buffer}% · Démarrage auto {auto_start}%**, mais SEM s'attend à ce qu'elles montent dans cet ordre : Priorité est la réserve que vous ne dépensez jamais, Tampon est le niveau où l'assistance batterie s'arrête, et Démarrage auto est le niveau où la batterie est assez pleine pour donner librement.\n\nSEM utilise **{used}** comme limites — les trois mêmes nombres, triés — afin qu'aucune zone ne soit sautée et que rien ne se comporte de façon imprévisible.\n\nCorrigez-la dans **Système → Règles batterie**. Toutes les valeurs sont autorisées tant qu'elles montent ; des zones larges conviennent très bien — 20 / 30 / 50 est une disposition tout à fait correcte sur un gros pack."

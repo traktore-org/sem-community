@@ -599,6 +599,9 @@ async def _dispatch_battery(
     _set(adapter, "_sem_charge_asked_w", 0.0)
     # (#1362) the pack's own power, for the check that a hold is kept
     _set(adapter, "_pack_w", getattr(decision, "pack_w", None))
+    # (#1544) …and that SEM asks for a limit now, live, for the same check
+    _set(adapter, "_limit_live", decision.intent is BatteryIntent.LIMIT_DISCHARGE
+         and not observer and not yielded)
     # (#1165) …and the same for a sale, set by the FORCE_DISCHARGE branch.
     _set(adapter, "_sem_discharge_asked_w", 0.0)
     if (decision.intent not in (BatteryIntent.FORCE_CHARGE,

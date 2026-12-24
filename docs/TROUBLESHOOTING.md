@@ -403,6 +403,12 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Pick another entity for that role in `System › Battery rules`. If the device holds the value by hand but not for SEM, check the entity's brand.
 
+### A battery setting does not fit
+
+**Symptom:** A Repair says a battery select has no such option, SEM cannot hold the battery, or the battery ignores the discharge limit.
+
+**Fix:** In `System › Battery rules`, pick an option the select lists, a hold option that stops the discharge, and as discharge limit the entity for the **largest** discharge power, not the power of a forced discharge.
+
 ### Your battery SOC zones are out of order
 
 **Fix:** On the battery card on **Devices**, set **Below this the battery fills first**, **From this the battery may help the car** and **From this it may help fully** to rise in that order. Any values work, as long as they rise.
@@ -646,6 +652,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `soc_zones_out_of_order` | The battery zones do not rise. See [Your battery SOC zones are out of order](#your-battery-soc-zones-are-out-of-order). |
 | `battery_charge_limit_not_put_back`, `battery_charge_limit_not_put_back_unread` | SEM could not put back a charge limit it had lowered. Set the entity by hand. See [The battery's charge limit was not put back](#the-batterys-charge-limit-was-not-put-back). |
 | `battery_control_write_not_taken` | The device does not take a value SEM wrote. See [A battery control write is not taken](#a-battery-control-write-is-not-taken). |
+| `battery_option_not_listed`, `battery_hold_option_wrong`, `battery_limit_not_followed` | A battery entity or option you picked does not do what SEM needs. See [A battery setting does not fit](#a-battery-setting-does-not-fit). |
 | `battery_force_discharge_unsupported` | The inverter refuses the power setpoint. See [The inverter refuses forced discharge](#the-inverter-refuses-forced-discharge). |
 | `battery_force_discharge_entity_unstable` | The power setpoint keeps going unavailable. See [The battery power setpoint keeps going unavailable](#the-battery-power-setpoint-keeps-going-unavailable). |
 | `battery_operating_mode_unexpected` | The battery is in a mode SEM does not expect. See [The battery is in a mode SEM does not expect](#the-battery-is-in-a-mode-sem-does-not-expect). |

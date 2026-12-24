@@ -1951,6 +1951,18 @@
       "title": "Egy akkumulátor-vezérlési írás nem érvényesül: {entity_id}",
       "description": "A SEM a(z) **`{entity_id}`** értékét **{wanted}**-ra állította; a következő ciklusokban továbbra is **{seen}** volt olvasható, {strikes} alkalommal egymás után. A hívás nem hiúsult meg — a regiszter egyszerűen nem tartotta meg az értéket. **Megoldás:** állítsd be az entitást kézzel a Fejlesztői eszközök → Állapotok alatt. Ha nem marad meg, rossz entitás ehhez a szerephez: válassz másikat itt: **Rendszer → Akku-szabályok**. Ha kézzel megmarad, de a SEM-nek nem, írd meg nekünk a márkát és az entitást. Eltűnik, amint egy írás tükröződik."
     },
+    "battery_option_not_listed": {
+      "title": "Az akku választólistájában nincs ilyen opció: {entity_id}",
+      "description": "A SEM-nek a(z) **`{entity_id}`** listában a(z) **{wanted}** opció kell. A lista nem tartalmazza, ezért a SEM nem küld semmit. Ezek vannak: **{options}**. **Megoldás:** itt: **Rendszer → Akku-szabályok** adj meg egy opciót ebből a listából, vagy válassz másik listát. Eltűnik, amint megfelel."
+    },
+    "battery_hold_option_wrong": {
+      "title": "A SEM nem tudja visszatartani az akkut: „{option}” kisüti vagy tölti",
+      "description": "A(z) **`{entity_id}`** „{option}” opciója kisüti vagy tölti az akkut. Ez nem tartja vissza, ezért a SEM nem használja. **Megoldás:** itt: **Rendszer → Akku-szabályok** válaszd azt az opciót, amely leállítja a kisütést, vagy ürítsd ki a mezőt."
+    },
+    "battery_limit_not_followed": {
+      "title": "Az akku nem követi a kisütési korlátot: {entity_id}",
+      "description": "A SEM a(z) **`{entity_id}`** értékét erre állította: **{limit}**. Ez ott is van, de az akku percekig **{power}** teljesítményt adott. Ez valószínűleg a kényszerített kisütés teljesítménye, nem korlát. **Megoldás:** itt: **Rendszer → Akku-szabályok** válaszd a **legnagyobb kisütési teljesítmény** entitását (gyakran „max discharge power”). Ha nincs ilyen, ürítsd ki a mezőt. Több akkunál lehet, hogy csak egyet korlátoz."
+    },
     "soc_zones_out_of_order": {
       "title": "Az akkumulátor SOC-zónák sorrendje hibás",
       "description": "Az akkumulátor-zónák így olvashatók: **Prioritás {priority}% · Puffer {buffer}% · Automatikus indítás {auto_start}%**, de a SEM azt várja, hogy ebben a sorrendben emelkedjenek: a Prioritás az a tartalék, amit sosem költ el, a Puffer az, ahol az akkumulátoros rásegítés leáll, az Automatikus indítás pedig az, ahol az akkumulátor elég teli ahhoz, hogy szabadon adjon.\n\nA SEM a **{used}** értékeket használja határként — ugyanaz a három szám, rendezve —, így egyetlen zóna sem marad ki, és semmi nem viselkedik kiszámíthatatlanul. Azért jelzi ezt, mert a begépelt elrendezés szinte biztosan nem az, amit szeretett volna.\n\nJavítsa a **Rendszer → Akku-szabályok** menüben. Bármilyen érték megengedett, amíg emelkedő sorrendben van; a széles zónák is rendben vannak — a 20 / 30 / 50 egy nagy akkumulátoron tökéletesen jó elrendezés."

@@ -25,7 +25,8 @@ from typing import Optional, Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import entity_max_watts
-from ...utils.select_option import listed_option
+from ...utils.log_gate import log_on_change
+from ...utils.select_option import listed_option, unlisted_options
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -323,6 +324,102 @@ class BatteryControlAdapter(ABC):
             return False
         return (self._last_discharge_limit_w >= 0
                 and abs(watts - self._last_discharge_limit_w) < 100.0)
+
+    # ── (#1544) an option the select does not list ───────────────────
+    def _select_takes(self, entity_id: str, wanted: Any) -> bool:
+        """(#1544) May ``wanted`` go to this select? False: the select lists
+        its options and this is none of them, so Home Assistant refuses it
+        on every try. Nothing is sent, ``last_error`` says so, and it is kept
+        for the Repair. Asked at every write, so a changed list or a new
+        choice works at once."""
+        options = unlisted_options(self._hass, entity_id, wanted)
+        kept = self._kept_misfits()
+        if options is None:
+            kept.pop((entity_id, wanted), None)
+            if str(self._last_error or "").startswith(f"{entity_id} does not list"):
+                self._last_error = None
+            return True
+        kept[(entity_id, wanted)] = tuple(options)
+        self._last_error = (f"{entity_id} does not list '{wanted}' "
+                            f"(it lists: {', '.join(options)})")
+        log_on_change(_LOGGER, f"option_unlisted:{entity_id}:{wanted}",
+                      logging.WARNING, "Battery: %s — not sent (#1544)",
+                      self._last_error)
+        return False
+
+    def _kept_misfits(self) -> dict[tuple[str, str], tuple[str, ...]]:
+        kept = getattr(self, "_select_misfits", None)
+        if not isinstance(kept, dict):
+            self._select_misfits: dict[tuple[str, str], tuple[str, ...]]
+            kept = self._select_misfits = {}
+        return kept
+
+    def _picked_options(self) -> list[tuple[str, str]]:
+        """(#1544) ``(select, option)`` pairs the user picked that this
+        adapter writes and checks itself. Default: none."""
+        return []
+
+    def select_misfits(self) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+        """(#1544) ``{select: (options SEM needs, options it lists)}`` for
+        every option SEM held back, read again now. A select that cannot be
+        read keeps its last answer. Reads only."""
+        kept = self._kept_misfits()
+        for pair in [*kept, *self._picked_options()]:
+            options = unlisted_options(self._hass, *pair)
+            if options is not None:
+                kept[pair] = tuple(options)
+            elif self._lists_options(pair[0]):
+                kept.pop(pair, None)
+        out: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+        for (entity, wanted), options_now in kept.items():
+            before = out.get(entity, ((), ()))[0]
+            out[entity] = (before + (wanted,), options_now)
+        return out
+
+    def _lists_options(self, entity_id: str) -> bool:
+        state = self._hass.states.get(entity_id)
+        return bool(getattr(state, "attributes", {}).get("options"))
+
+    # ── (#1544) a limit the battery does not follow ──────────────────
+    #: SEM asked for a limit this cycle, live (not watch-only, not yielded)
+    _limit_live: bool = False
+    #: how far the shown value may be from the one SEM sent, in W
+    LIMIT_SHOWN_WITHIN_W: float = 50.0
+
+    def limit_followed(self, import_w: "Optional[float]" = None) -> "Optional[bool]":
+        """(#1544) False: the entity shows SEM's discharge limit and the
+        battery gives clearly more, for minutes. True: the limit holds it.
+        None: no limit to ask about, or not known. Reads only.
+
+        Asked only while a limit of SEM's is in force, written and shown in
+        watts: not in a sale, in watch-only, for a limit in percent (its
+        watts rest on a typed rating) or in amps, and not while the #915
+        read-back still waits for the entity."""
+        from .limit_watch import LimitWatch
+        watch = getattr(self, "_limit_watch", None)
+        if not isinstance(watch, LimitWatch):
+            watch = self._limit_watch = LimitWatch()
+        limit_w = self._shown_limit_w()
+        if limit_w is None:
+            watch.stop()
+            return None
+        return watch.step(limit_w, self._pack_w, import_w)
+
+    def _shown_limit_w(self) -> "Optional[float]":
+        from ..power_control import is_percent_control
+        from ..units import power_state_to_watts
+        entity = getattr(self, "_discharge_control_entity", "")
+        sent = self.last_discharge_limit_w
+        if (not self._limit_live or not entity or sent < 0
+                or self._last_intent is not BatteryIntent.LIMIT_DISCHARGE
+                or self._sem_forced_discharge is True
+                or getattr(self, "_pending_write", None)
+                or is_percent_control(self._hass, entity)):
+            return None
+        shown = power_state_to_watts(self._hass.states.get(entity))
+        if shown is None or abs(shown - sent) > self.LIMIT_SHOWN_WITHIN_W:
+            return None
+        return max(shown, sent)
 
     def _note_pending_write(self, entity_id: str, watts: float) -> None:
         import time as _time
@@ -1219,6 +1316,8 @@ class BatteryControlAdapter(ABC):
         if sent is None:
             self._direction_sent: dict[Any, Any]
             sent = self._direction_sent = {}
+        if not self._select_takes(ent, want):           # (#1544)
+            return False
         if sent.get(ent) != want:
             try:
                 await self._hass.services.async_call(

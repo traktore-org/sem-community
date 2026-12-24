@@ -1951,6 +1951,18 @@
       "title": "Een batterij-stuurwaarde wordt niet overgenomen: {entity_id}",
       "description": "SEM zette **`{entity_id}`** op **{wanted}**; in de volgende cycli stond er nog **{seen}**, {strikes} keer op rij. De aanroep faalde niet — het register hield de waarde niet vast. **Oplossing:** zet de entiteit met de hand in Ontwikkelhulpmiddelen → Statussen. Houdt hij niet vast, dan is het de verkeerde entiteit voor deze rol: kies een andere onder **Systeem → Accuregels**. Houdt hij wel met de hand maar niet voor SEM, meld ons dan merk en entiteit. Verdwijnt zodra een schrijfactie wordt overgenomen."
     },
+    "battery_option_not_listed": {
+      "title": "Batterijkeuze heeft deze optie niet: {entity_id}",
+      "description": "SEM heeft bij **`{entity_id}`** de optie **{wanted}** nodig. De keuzelijst heeft die niet, dus stuurt SEM niets. Wel aanwezig: **{options}**. **Oplossing:** vul onder **Systeem → Accuregels** een optie uit deze lijst in, of kies een andere keuzelijst. Verdwijnt zodra het past."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM kan de batterij niet vasthouden: “{option}” ontlaadt of laadt haar",
+      "description": "De optie “{option}” van **`{entity_id}`** laat de batterij ontladen of laden. Dat houdt haar niet vast, dus gebruikt SEM die niet. **Oplossing:** kies onder **Systeem → Accuregels** de optie die het ontladen stopt, of maak het veld leeg."
+    },
+    "battery_limit_not_followed": {
+      "title": "De batterij volgt de ontlaadlimiet niet: {entity_id}",
+      "description": "SEM zette **`{entity_id}`** op **{limit}**. Dat staat er ook, maar de batterij gaf minutenlang **{power}**. Waarschijnlijk is het het vermogen van gedwongen ontladen, geen limiet. **Oplossing:** kies onder **Systeem → Accuregels** de entiteit voor het **grootste ontlaadvermogen** (vaak “max discharge power”). Is die er niet, maak het veld leeg. Bij meer batterijen begrenst ze er misschien maar één."
+    },
     "soc_zones_out_of_order": {
       "title": "Batterij-SOC-zones staan in de verkeerde volgorde",
       "description": "Je batterijzones tonen **Prioriteit {priority}% · Buffer {buffer}% · Auto-start {auto_start}%**, maar SEM verwacht dat ze in die volgorde oplopen: Prioriteit is de reserve die je nooit verbruikt, Buffer is waar batterijondersteuning stopt, en Auto-start is waar het pakket vol genoeg is om vrij te geven.\n\nSEM gebruikt **{used}** als grenzen — dezelfde drie getallen, gesorteerd — zodat geen zone wordt overgeslagen en niets onvoorspelbaar gedraagt. Dit wordt gemeld omdat de ingevoerde indeling vrijwel zeker niet de bedoelde is.\n\nLos het op via **Systeem → Accuregels**. Elke waarde is toegestaan zolang ze oplopen; brede zones zijn prima — 20 / 30 / 50 is bij een groot pakket een prima indeling."

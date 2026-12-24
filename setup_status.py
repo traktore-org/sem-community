@@ -197,6 +197,8 @@ async def build_setup_checklist(hass: HomeAssistant, coordinator: Any) -> dict[s
     detected = _detected_charger(coordinator)
     configured = len(facts["chargers"])
     titles = await issue_titles(hass, facts["issues"])
+    from .coordinator.battery_adapters.hold_select import refused_hold_option
+    refused = refused_hold_option(coordinator.config)
     items = [
         _item("hardware", bool(hardware), brands=hardware),
         _item("dashboard", True),
@@ -214,6 +216,8 @@ async def build_setup_checklist(hass: HomeAssistant, coordinator: Any) -> dict[s
         "must_open": bool(detected) and configured == 0,
         "repairs": {"count": len(titles), "first": titles[0] if titles else None,
                     "titles": titles},
+        # (#1544) the hold option SEM refuses: its settings row says why
+        **({"hold_option_refused": refused[1]} if refused else {}),
     }
 
 
