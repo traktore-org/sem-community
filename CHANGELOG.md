@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.17] — 24.12.2026
+
 - ⚠️ **With several chargers, each in Sun now buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
 - ⚠️ **One charger in Sun with "At least" never set follows the night plan** (#1539). It gets its 10 kWh in the planned hours.
 - ⚠️ **A charger with "At least" never set no longer copies the first charger's** (#1539). It uses the number on its card, usually 10 kWh.
