@@ -1,0 +1,70 @@
+from custom_components.solar_energy_management.utils.device_info import device_info_for_key
+
+
+class Coordinator:
+    def __init__(self):
+        self.hass = object()
+        self.device_info = {
+            "identifiers": {("solar_energy_management", "sem")},
+            "name": "SEM",
+        }
+        self.config = {
+            "ev_chargers": [{"id": "zaptec", "name": "Garage"}],
+        }
+
+    def _get_version(self):
+        return "test"
+
+
+def test_charger_entities_use_a_stable_charger_device():
+    info = device_info_for_key(Coordinator(), "charger_zaptec_power")
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "charger_zaptec")
+    }
+    assert info["name"] == "Garage"
+
+
+def test_unnamed_chargers_use_their_configured_position():
+    coordinator = Coordinator()
+    coordinator.config["ev_chargers"] = [{"id": "wallbox-a"}, {"id": "wallbox-b"}]
+
+    info = device_info_for_key(coordinator, "charger_wallbox-b_power")
+
+    assert info["name"] == "EV Charger 2"
+
+
+def test_charger_key_does_not_match_another_configured_id_prefix():
+    coordinator = Coordinator()
+    coordinator.config["ev_chargers"] = [{"id": "zap"}]
+
+    info = device_info_for_key(coordinator, "charger_zaptec_power")
+
+    assert info is coordinator.device_info
+
+
+def test_battery_entities_use_a_stable_battery_device():
+    info = device_info_for_key(Coordinator(), "battery_b2_soc")
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "battery_b2")
+    }
+    assert info["name"] == "Battery 2"
+
+
+def test_inverter_entities_use_a_stable_inverter_device():
+    info = device_info_for_key(Coordinator(), "solar_power")
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "inverter")
+    }
+    assert info["name"] == "Inverter"
+
+
+def test_other_entities_remain_on_the_sem_device():
+    info = device_info_for_key(Coordinator(), "charging_state")
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "sem")
+    }
+    assert info["name"] == "SEM"

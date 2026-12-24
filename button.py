@@ -7,43 +7,38 @@ the recovered-nights count make it exist for people who do not read logs.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .utils.device_names import charger_display_name  # (#1053)
 from .const import DOMAIN
-from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
-from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from .sensor import _fix_entity_ids
 
-type SEMConfigEntry = ConfigEntry[SEMCoordinator]
-
 _LOGGER = logging.getLogger(__name__)
-
-PARALLEL_UPDATES = 0  # Coordinator handles all updates
 
 BUTTONS: tuple[ButtonEntityDescription, ...] = (
     ButtonEntityDescription(
         key="backfill_battery_nights",
+        icon="mdi:database-clock",
         entity_category=EntityCategory.CONFIG,
     ),
 )
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: SEMConfigEntry, async_add_entities: AddEntitiesCallback,
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: SEMCoordinator = entry.runtime_data
+    coordinator = hass.data[DOMAIN][entry.entry_id]
     # (#923) The battery-night backfill is a battery entity.
     static_descriptions = kept_descriptions("button", BUTTONS, presence_of(coordinator))
-    entities: list[Any] = [SEMButton(coordinator, d) for d in static_descriptions]
+    entities: list = [SEMButton(coordinator, d) for d in static_descriptions]
 
     # (#980) One Pause button per charger. It applies the duration dropdown
     # beside it — which is how the same button also cancels.
@@ -56,6 +51,7 @@ async def async_setup_entry(
             coordinator,
             ButtonEntityDescription(
                 key=f"charger_{cid}_pause_charging",
+                icon="mdi:pause-octagon-outline",
                 entity_category=EntityCategory.CONFIG,
             ),
             entry, cid, charger_display_name(hass, charger_cfg, _cidx),
@@ -79,25 +75,29 @@ async def async_setup_entry(
     report_built_keys(hass, entry, "button", (d.key for d in all_descriptions))
 
 
-class SEMButton(SEMEntity, ButtonEntity):
-    _platform_domain = "button"
+class SEMButton(CoordinatorEntity, ButtonEntity):
+    _attr_has_entity_name = True
 
-    def __init__(self, coordinator: Any, description: ButtonEntityDescription) -> None:
-        super().__init__(coordinator, description)
+    def __init__(self, coordinator, description: ButtonEntityDescription) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
+        self._attr_device_info = coordinator.device_info
+        # Stable id like every other SEM entity (switch.sem_*, number.sem_*):
+        # without it HA derives the id from device + translated name
+        # ("button.garden_sem_rebuild_battery_night_history" on the rig),
+        # which no card, doc or automation can address.
+        self.entity_id = f"button.sem_{description.key}"
 
     async def async_press(self) -> None:
         if self.entity_description.key == "backfill_battery_nights":
-            # (review) blocking: the action raises when it cannot run (#1523),
-            # and only a call that is waited for brings that to the press —
-            # unwaited, it was a traceback in the log and a silent button.
             await self.hass.services.async_call(
-                DOMAIN, "backfill_battery_nights", {"days": 365}, blocking=True,
+                DOMAIN, "backfill_battery_nights", {"days": 365}, blocking=False,
             )
 
 
-class SEMChargerPauseButton(SEMEntity, ButtonEntity):
+class SEMChargerPauseButton(CoordinatorEntity, ButtonEntity):
     """(#980) "Pause charging" — for as long as the dropdown beside it says.
 
     @RienduPre wanted to stop a charger for a while without opening his
@@ -112,21 +112,24 @@ class SEMChargerPauseButton(SEMEntity, ButtonEntity):
     writes what it returns.
     """
 
-    _platform_domain = "button"
+    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, coordinator: Any, description: ButtonEntityDescription,
+    def __init__(self, coordinator, description: ButtonEntityDescription,
                  entry: ConfigEntry, charger_id: str,
                  charger_name: str = "EV Charger") -> None:
-        super().__init__(coordinator, description)
+        super().__init__(coordinator)
+        self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         # (#677) the BARE key translates; the charger rides a placeholder.
         self._attr_translation_key = "pause_charging"
         self._attr_translation_placeholders = {"charger": charger_name}
+        self._attr_device_info = coordinator.device_info
+        self.entity_id = f"button.sem_{description.key}"
         self._entry = entry
         self._charger_id = charger_id
 
-    def _charger_cfg(self) -> dict[str, Any]:
+    def _charger_cfg(self) -> dict:
         for c in (self.coordinator.config.get("ev_chargers") or []):
             if isinstance(c, dict) and (c.get("id") or "ev_charger") == self._charger_id:
                 return c
