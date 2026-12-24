@@ -138,7 +138,6 @@ KEPT_FOR_TESTS = {
     "dashboard/card/test/next-review-1118.test.js": (
         "next_batt_below_floor", "next_batt_above_floor",
     ),
-    "dashboard/card/test/hvac-mode-select.test.js": ("comfort_hvac_mode", "comfort_hvac_hint"),
     "dashboard/card/test/battery-questions.test.js": ("zone_help_autostart", "bq_levels_here"),
     "dashboard/card/test/heater-questions.test.js": ("hq_more",),
     "dashboard/card/test/next-settings-rows.test.js": ("bq_may_assist",),

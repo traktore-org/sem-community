@@ -863,3 +863,32 @@ test('a Mode that ignores the goals says so once, folded and open', async () => 
         assert.equal(count(shell('off', 'mode_off_goals', open, { has_control_handle: false })), 0);
     }
 });
+
+// ── (#1323) an air conditioner: heat, cool, or by the outdoor forecast ──
+function acStates(mode, more = {}) {
+    const st = heaterStates();
+    const devs = st['sensor.sem_controllable_devices_count'].attributes.devices;
+    devs.hot_water = { ...devs.hot_water, name: 'Bedroom AC', goals: { ...devs.hot_water.goals, hvac_mode: mode }, ...more };
+    return st;
+}
+
+test('an air conditioner shows its mode, and a tap sends the picked one', async () => {
+    const calls = [];
+    const el = makeCard(acStates('cool'));
+    el._hass.callService = async (domain, service, data) => { calls.push([service, data]); };
+    let spec = null;
+    const real = el._selEdit.bind(el);
+    el._selEdit = (key, o) => { if (key === 'hvac:hot_water') spec = o; return real(key, o); };
+    const { loadBody } = await import('../src/util/next-devices-load.js');
+    const out = text(loadBody(el, el._rowsNow().find((r) => r.id === 'hot_water')));
+    assert.match(out, /comfort_hvac_mode/); assert.match(out, /comfort_hvac_cool/); assert.match(out, /comfort_hvac_hint/);
+    assert.equal(spec.value, 'cool');
+    assert.deepEqual(spec.options.map((o) => o.key), ['heat', 'cool', 'by_forecast']);
+    await spec.onCommit('by_forecast');
+    assert.deepEqual(calls.pop(), ['update_device_config', { device_id: 'hot_water', property: 'hvac_mode', value: 'by_forecast' }]);
+});
+
+test('a unit on another mode keeps it in the list; a load without a mode has no row', () => {
+    assert.match(openHotWater(makeCard(acStates('dry'))), /comfort_hvac_mode.*dry/s);
+    assert.doesNotMatch(openHotWater(makeCard(heaterStates())), /comfort_hvac_mode/);
+});
