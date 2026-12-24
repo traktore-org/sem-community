@@ -11,6 +11,8 @@ owning it.
 """
 from __future__ import annotations
 
+import pytest
+
 from custom_components.solar_energy_management.coordinator.battery_adapters.force_charge import (
     GenericChargeAdapter,
 )
@@ -19,8 +21,12 @@ from custom_components.solar_energy_management.tests.test_1362_mode_flip_on_refu
     _cycles, _slow_cycles, _SlowCloud, clock, hold_select, slow_clock,
 )
 
-WATCH_S = 30 * 60.0
+from custom_components.solar_energy_management.coordinator.charger_types import (
+    BatteryIntent,
+)
 from custom_components.solar_energy_management.utils.answered_call import write_out
+
+WATCH_S = 30 * 60.0
 
 
 async def test_a_late_no_at_the_block_end_then_the_write_lands(slow_clock):
@@ -104,3 +110,68 @@ async def test_a_choice_made_by_hand_during_the_watch_is_kept(clock):
 
 def test_the_watch_is_thirty_minutes():
     assert GenericChargeAdapter.LATE_LAND_WATCH_S == WATCH_S
+
+
+async def test_it_still_lands_near_the_end_of_the_watch(clock):
+    """Many cycles say "normal" in between; the watch goes on through them."""
+    hass = _Hass()
+    a, b = _home(hass)
+    hass.refuse[(SOURCE, MAINS)] = 99
+    await _cycles(clock, a, b, _charge, 1)
+    await _cycles(clock, a, b, _normal, 27, every=60.0)
+    sent = len(hass.sent(SOURCE))
+    assert a._charge_adapter.owes_stop is True
+    hass.put(SOURCE, MAINS)
+    await _cycles(clock, a, b, _normal, 2)
+    assert hass.read(SOURCE) == SOLAR_ONLY
+    assert len(hass.sent(SOURCE)) - sent <= 2, "one put-back, not one a cycle"
+
+
+@pytest.mark.parametrize("command", ["sale", "off"])
+async def test_the_watch_holds_back_no_sale_and_no_off(clock, command):
+    """The select reads its old option: the stop is done. "Failed" here kept
+    a sale and Off back for the 30 minutes of the watch."""
+    hass = _Hass()
+    a, b = _home(hass)
+    hass.refuse[(SOURCE, MAINS)] = 99
+    await _cycles(clock, a, b, _charge, 1)
+    await _cycles(clock, a, b, _normal, 2)
+    assert a._charge_adapter.owes_stop is True, "the watch runs"
+    assert await a._stop_own_charge() is True
+    assert not str(a._last_error or "").startswith(a.STOP_OWN_CHARGE_FAILED)
+    sold = []
+
+    async def _sale(power_w):
+        sold.append(power_w)
+    a._send_sale = _sale
+    if command == "sale":
+        await a.command_force_discharge(2000.0, 20.0)
+        assert sold == [2000.0]
+    else:
+        await a.command_off()
+        assert a.last_intent is BatteryIntent.OFF
+    # and the late write is still put back, whatever was asked meanwhile
+    hass.put(SOURCE, MAINS)
+    for _ in range(3):
+        if command == "sale":
+            await a.command_force_discharge(2000.0, 20.0)
+        else:
+            await a.command_off()
+        clock += 30.0
+    assert hass.read(SOURCE) == SOLAR_ONLY
+
+
+async def test_off_stays_silent_when_nothing_lands(clock):
+    """Off is hands off: the watch alone sends nothing."""
+    hass = _Hass()
+    a, b = _home(hass)
+    hass.refuse[(SOURCE, MAINS)] = 99
+    await _cycles(clock, a, b, _charge, 1)
+    await _cycles(clock, a, b, _normal, 2)
+    await a.command_off()
+    before = (len(hass.sent(SOURCE)), len(hass.sent(MODE)))
+    for _ in range(40):
+        clock += 60.0
+        await a.command_off()
+    assert (len(hass.sent(SOURCE)), len(hass.sent(MODE))) == before
+    assert a._charge_adapter.owes_stop is False, "the watch ended"

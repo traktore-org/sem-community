@@ -1958,7 +1958,9 @@ class GenericChargeAdapter(BatteryChargeAdapter):
                           "watches it for %d min for its start write that may "
                           "still land (#1362)", entity,
                           int(self.LATE_LAND_WATCH_S // 60))
-            return ChargeStatus(status=ChargeCommandStatus.FAILED,
+            # Stopped, as far as anyone can read: "failed" here kept a sale
+            # and Off back for the whole watch. ``owes_stop`` keeps asking.
+            return ChargeStatus(status=ChargeCommandStatus.IDLE,
                                 message=f"{entity} reads its old option — SEM "
                                 "watches for its start write that may still land")
         self._active, self._target_soc = False, 0.0
