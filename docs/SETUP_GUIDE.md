@@ -144,14 +144,14 @@ After setup, change settings on the dashboard, not in the integration's options.
 | **How I pay** | Tariff mode, import and export rates, price sensors, taxes and fees. |
 | **What SEM may do** | Peak limit, load management, AC limit, export guard. |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler. |
-| **Chargers** | Each charger's charge mode, targets and sensors. Add or remove a charger. |
+| **Chargers** | Each charger's phases, current limits, target unit and sensors. Add or remove a charger. The charge mode is on **Devices**. |
 | **Heat pump and hot water** | SG-Ready contacts, boiler control, temperatures. |
 | **What SEM reads** | Sensors SEM uses for solar, grid, battery and the house. The solar forecast source. |
 | **Notifications and more** | Notifications, vacation mode, update interval, other options. |
 
-Option keys for the settings above, for automations and `set_option`:
+Option keys for the settings above, for automations and `set_option`. Three rows are entities, not options. Set those with `switch.turn_on` or `number.set_value`:
 
-| Row | Option key |
+| Row | Option key or entity |
 |---|---|
 | Watch only | `observer_mode` |
 | Update every | `update_interval` |
@@ -169,10 +169,10 @@ Option keys for the settings above, for automations and `set_option`:
 | From this the battery may help the car | `battery_buffer_soc` |
 | From this it may help fully | `battery_auto_start_soc` |
 | Spare sun the battery needs to help the car | `battery_assist_min_surplus` |
-| May the battery sell to the grid? | `battery_may_export` |
-| Min solar power | `minimum_solar_power` |
-| Legionella temperature | `legionella_target_temp` |
-| Legionella interval | `legionella_interval_hours` |
+| May the battery sell to the grid? | `switch.sem_battery_may_export` |
+| Min solar | `minimum_solar_power` |
+| Legionella temperature | `number.sem_legionella_target_temp` |
+| Legionella interval | `number.sem_legionella_interval_hours` |
 | Hot water solar target | `hot_water_solar_target` |
 
 ## 6. Devices
@@ -258,7 +258,7 @@ On the battery card on **Devices**, set the levels. **System › Battery rules**
 | Row | What it does |
 |---|---|
 | **Below this the battery fills first** | Priority level (default 30 %). All spare sun goes to the battery. The car waits. |
-| **From this the battery may help the car** | Below it the battery stays for the house. |
+| **From this the battery may help the car** | Buffer level (default 70 %). Below it the battery stays for the house. |
 | **From this it may help fully** | Auto-start level (default 90 %). Still only with enough spare sun. |
 | **Spare sun the battery needs to help the car** | Spare sun after the house before the battery helps (default 1200 W). 0 = it may also help at night. |
 
@@ -271,6 +271,8 @@ Each battery has a mode: **Auto**, **Self-consumption only**, **Force charge**, 
 The scheduler charges the battery from the grid in cheap hours, before a day with little sun. It runs only when the price makes it pay: the charge must cost less than the power it replaces, after losses.
 
 It is off by default. Turn it on under **System > Battery rules**: turn on **All settings**, then **Scheduler**. **Charge the battery in cheap day hours** needs it on too.
+
+The same list has **Keep the battery full until cheap hours end** and **Keep the battery for the peak limit**. Both are off by default. See the [User Guide](USER_GUIDE.md#battery).
 
 It needs price data and a battery that SEM can charge from the grid. Without a solar forecast, SEM counts solar as 0.
 
@@ -356,7 +358,7 @@ Open **How I pay** on **System**. Turn on **All settings** to see every row.
 | **Dynamic price entity** | A sensor whose state is the current price per kWh. |
 | **Feed-in entity** | A sensor with the export price. Optional. |
 | **Classification mode** | **by price range** (default): cheap and expensive are relative to today's prices. **fixed thresholds**: your own cheap and expensive limits. |
-| **Price basis** | **All-in**: the price already has taxes. **Spot incl. VAT** or **Spot**: SEM adds markup, tax and VAT. |
+| **Price basis** | **All-in (taxes included)**: the price already has taxes. **Spot price incl. VAT** or **Spot price (no taxes)**: SEM adds what is missing: markup, energy tax and VAT. |
 | **Preset** (taxes and fees) | **None**, **Netherlands from 2027**, or **Custom**. |
 | **Feed-in fee** | **None**, **Per kWh** or **Tiers by kWh per year**. |
 
@@ -375,7 +377,7 @@ SEM reads these four forecast integrations only. A forecast integration that is 
 
 ## 12. Load management
 
-**Load management** is a switch under **System › What SEM may do**. It is off by default. When it is on, SEM keeps the house under your grid peak limit. It pauses devices whose mode is not **Off**.
+**Load management** is a switch under **System › What SEM may do**, with **All settings** on. It is off by default. When it is on, SEM keeps the house under your grid peak limit. It pauses devices whose mode is not **Off**.
 
 If your grid operator switches devices off by a signal, connect that signal as the **Operator relay** under **System › What SEM may do**. For a device that the operator's relay switches itself, turn on **Behind the grid operator's relay** in that device's settings. SEM then does not plan that device.
 

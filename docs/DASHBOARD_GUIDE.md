@@ -53,7 +53,7 @@ What SEM is doing right now, and why.
 - **Your devices**: one chip per device. A tap opens **Devices**.
 - **Why now**: one line per device, with its reason.
 - **Money**: bought and saved, the price now, and the next cheap window.
-- **Signals**: tip, peak, CO₂ and weather.
+- **Signals**: tip, best surplus window, peak, CO₂ and weather.
 
 A sensor that is missing leaves its row out.
 
@@ -123,6 +123,7 @@ offered.
 
 **Heater**: the four questions. See
 [A heater's four questions](USER_GUIDE.md#a-heaters-four-questions).
+An air conditioner also has **Heats or cools**: Heat, Cool or By outdoor forecast.
 
 Every card starts folded on a phone. The state label is the one-line summary.
 
@@ -135,7 +136,8 @@ Every card starts folded on a phone. The state label is the one-line summary.
 How it went.
 
 - One period for every chart: **Today**, **Yesterday**, **Week**, **Month**, **Year**.
-- Tabs: **Energy**, **Power**, **Battery**, **Car**, **Money**, **Forecast** and **Replay**.
+- Tabs: **Energy**, **Power**, **Battery**, **Car**, **Money** and **Forecast**. **Replay** shows when
+  **Simulation tab** is on. It is off by default.
 - Tap or move across a chart to read one bar.
 - **Money** shows the average price paid, when the tariff gives it.
 - **Car** lists the charging sessions. **Download .xlsx** names each charger as you

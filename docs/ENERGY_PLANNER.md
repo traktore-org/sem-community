@@ -73,8 +73,8 @@ A device in **Off** or **Peak only** mode is not planned.
 - A new plan replaces the old one only when the answer changes. The field
   `computed_at` shows when the current answer was made.
 - A plan older than 24 hours does not steer devices.
-- You can make a new plan at once with the `solar_energy_management.replan`
-  service.
+- You can make a new plan with the action
+  `solar_energy_management.replan`, or with **Replan** on the Plan screen.
 
 ## Read the plan
 

@@ -30,8 +30,11 @@ change when **Sun + tariff** buys from the grid.
   after a restart, while the mode is Off.
 - **Now** also runs a charger set to Off or paused, and it waits for a car
   that is not plugged in yet. Unplugging the car ends it.
-- Sun with battery help: until the battery learner has gathered enough nights,
+- Sun with battery help: until SEM has seen five nights of battery use,
   the charger gets help from live spare sun only. The card says so.
+- A restart of Home Assistant does not stop a car that SEM charges. It keeps
+  its current until SEM has its sensors and its plan again, ten minutes at
+  most.
 
 ## Night charging: the At least floor
 
@@ -54,7 +57,7 @@ overnight charge in every mode except **Now**.
 |---|---|---|
 | Charge target | *At least* / *Up to* | The floor and the ceiling of the target (kWh or car charge %) |
 | Deadline | *Charge by* | The time the car must be ready. Earlier than the night end forces the charge. Later: the night still ends at its window end |
-| Finish by departure | *finish by departure* (More) | Off by default. After the night end, the floor keeps charging from grid at the day price, at the current that makes the *Charge by* time. When the plan covers the car, it charges in the plan's blocks instead. It waits for a block only with no peak limit, no grid operator relay, no phase guard that acts and one charger, and only while the even floor could still make the time from the block's start at 80 % of the car's measured draw (#1415). Sun still wins when it offers more |
+| Finish by departure | *finish by departure* (**System › Chargers**, **All settings**) | Off by default. After the night end, the floor keeps charging from grid at the day price, at the current that makes the *Charge by* time. When the plan covers the car, it charges in the plan's blocks instead. It waits for a block only with no peak limit, no grid operator relay, no phase guard that acts and one charger, and only while the even floor could still make the time from the block's start at 80 % of the car's measured draw. Sun still wins when it offers more |
 | Current range | *Lowest charge current* / *Highest charge current* | Lowest 6 to 16 A. Highest 6 to 80 A |
 | Hardware | *Start/stop entity*, *Current control entity*, *Charge-mode / force-state select* | How SEM starts, stops and sets the current. Without a start/stop control, a charger that takes only a current may not stop |
 | Battery may help this charger | *Battery may assist this charger* (SEM's options, charger page) | On by default. Off: the battery never helps this car. It cannot override a battery you set to never help cars |
@@ -163,7 +166,7 @@ dynamic tariff gives them. See [ENERGY_PLANNER.md](ENERGY_PLANNER.md) for the pl
 
 Spare sun below the charger's minimum power cannot charge the car alone.
 In **Sun + tariff** the car may charge at its minimum on that sun plus the
-grid, for the floor only. One sum decides, in `coordinator/thin_sun.py`:
+grid, for the floor only. One sum decides:
 
 ```
 blended = (sun × export + (min − sun) × import now) / min
@@ -190,21 +193,19 @@ It does not fire when no forecast is known, when strong sun later today
 covers the floor, when the battery charges from that sun or may feed the
 car, in an expensive hour, or when the peak limit has no room.
 
-Plan and charger: the planner asks the same functions
-(`energy_planner._sun_grid`) and books a **Spare sun plus grid** block.
-The charger acts only inside such a block of the stamped plan. With a home
-battery the plan books one only where its walk has the battery full, so
+Plan and charger: the plan uses the same sum and shows a **Spare sun plus
+grid** block. The charger acts only inside such a block. With a home
+battery the plan shows one only where it expects the battery full, so
 where the plan shows none the charger does not act.
 
 Steady: a started session holds for the charger's minimum block
-(`ev_min_block_minutes`) over soft conditions: a sun dip, a price between
-the two margins, a battery hovering at its veto, a block that moved. After
+(15 minutes) over soft conditions: a sun dip, a price between
+the two margins, a battery near its limit, a block that moved. After
 the block every soft condition has a start value and an easier "keep
 running" value. Strong sun in between keeps the session: the car charges
 on the sun alone, and back under the minimum it is the same session.
 
-Hard limits end a session at once, inside the minimum block too
-(`thin_sun.HARD_LIMITS`): the floor is met, the car is unplugged, the hour
+Hard limits end a session at once, inside the minimum block too: the floor is met, the car is unplugged, the hour
 turns expensive, the peak limit sheds, the home battery feeds the car or
 plainly charges from that sun, the export price is no longer below the
 alternative, the mean spare sun of the last three minutes is under the run
@@ -216,9 +217,9 @@ A session also ends with the charge mode, at night, with any charge the sun
 does not fund (a night block, a deadline, Start now), and one minimum block
 after the end of its plan block.
 
-A re-stamped plan may move the block: a running session keeps going when
-the plan still books thin sun now or in the next slot. A plan older than
-the planner's own limit (24 hours), or without a stamp time, books nothing.
+A new plan may move the block: a running session keeps going when
+the plan still shows thin sun now or in the next hour. A plan older than
+24 hours counts for nothing.
 
 Two things are accepted as they are. The plan's slot price and the live
 price can differ for up to one 15-minute slot; the 10 % margin covers it.
@@ -226,9 +227,9 @@ The export price is pre-filled with 0.075 at setup; the guide says it must
 be right for this mode, and the margin keeps a rough number from buying
 grid power for a small saving.
 
-After a restart the rule is off until the next plan is stamped (a new day,
-a plug-in, a changed need). That is safe: off means the mode's old
-behaviour, spare sun by day and the floor at night.
+After a restart the rule is off until the next plan is made (a new day,
+a plug-in, a changed need). Until then the mode works without it: spare
+sun by day and the floor at night.
 
 ## Daily energy counters
 
