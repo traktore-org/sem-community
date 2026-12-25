@@ -10,7 +10,7 @@ those differ per platform and must never change on an existing install.
 
 from __future__ import annotations
 
-from homeassistant.helpers.entity import DeviceInfo, EntityDescription
+from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import SEMCoordinator
