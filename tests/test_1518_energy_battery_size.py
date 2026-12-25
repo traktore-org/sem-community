@@ -71,6 +71,7 @@ def _ed(*sources):
 def _home(states=None, *sources, **config):
     """A reader and the coordinator's two answers over it."""
     states = {} if states is None else states
+    config = hbs.HomeConfig(config)                 # as the entry's setup builds it
     r = _reader(states, config)
     if sources:
         r.set_energy_dashboard_config(_ed(*sources))
@@ -191,7 +192,7 @@ def test_any_own_size_keeps_the_home_as_it_was(own):
     r, c, _ = _home(None, _battery(1, capacity=10), _battery(2, capacity=5),
                     battery_capacity_kwh=DEFAULT, battery_capacity_kwhs=own)
     assert _size(c) == DEFAULT
-    assert hbs.ENERGY_SIZE_KEY not in c.config
+    assert c.config.energy_battery_kwh is None
     with_energy = [r._unit_size_kwh(f"sensor.b{i + 1}", i) for i in range(2)]
     r.set_energy_dashboard_config(_ed(_battery(1), _battery(2)))
     assert with_energy == [r._unit_size_kwh(f"sensor.b{i + 1}", i) for i in range(2)]
@@ -369,12 +370,15 @@ def test_a_stand_in_gives_no_size():
     {"battery_capacity_kwh": 15}, {"battery_capacity_kwh": 15.0},
     {"battery_capacity_kwh": 12.5}, {"battery_capacity_kwh": "12"},
     {"battery_capacity_kwh": 15, "battery_capacity_kwhs": [8.0, 0]},
-    {"battery_capacity_kwh": 12.5, hbs.ENERGY_SIZE_KEY: 10.0},
-    {"battery_capacity_kwh": 15, "battery_capacity_kwhs": [0, 6],
-     hbs.ENERGY_SIZE_KEY: 10.0},
+    {"battery_capacity_kwh": 12.5, "energy": 10.0},
+    {"battery_capacity_kwh": 15, "battery_capacity_kwhs": [0, 6], "energy": 10.0},
 ])
 @pytest.mark.parametrize("default", [None, 0, 0.0, 10.0, 15])
 def test_without_an_energy_size_in_force_it_is_config_get(config, default):
+    config = dict(config)
+    energy = config.pop("energy", None)
+    if energy:
+        config = _noted(config, energy)
     got = hbs.saved_home_size(config, default)
     want = config.get("battery_capacity_kwh", default)
     assert got == want and type(got) is type(want)
@@ -385,7 +389,91 @@ def test_without_an_energy_size_in_force_it_is_config_get(config, default):
                                    {"battery_capacity_kwh": 15,
                                     "battery_capacity_kwhs": [0, 0]}])
 def test_the_energy_size_is_in_force_only_with_no_own_size(saved):
-    assert hbs.saved_home_size({**saved, hbs.ENERGY_SIZE_KEY: 10.0}, 15) == 10.0
+    assert hbs.saved_home_size(_noted(saved, 10.0), 15) == 10.0
+
+
+def _noted(config, kwh):
+    out = hbs.HomeConfig(config)
+    hbs.note_energy_size(out, kwh)
+    return out
+
+
+# ── the Energy size is beside the config, never in it ────────────────
+
+def test_the_noted_size_is_no_key_and_no_copy_carries_it():
+    import copy
+    import json
+    saved = {"battery_capacity_kwh": 15, "other": 1}
+    config = _noted(saved, 10.0)
+    assert hbs.saved_home_size(config) == 10.0
+    assert config == saved and list(config) == list(saved)
+    assert json.loads(json.dumps(config)) == saved
+    for plain in (dict(config), {**config}, config.copy(), copy.copy(dict(config)),
+                  {**config, "x": 1}, config | {}):
+        assert type(plain) is dict
+        assert hbs.saved_home_size(plain) == 15         # what a writer would save
+    # a plain dict cannot hold it at all
+    plain = dict(saved)
+    hbs.note_energy_size(plain, 10.0)
+    assert plain == saved and hbs.saved_home_size(plain) == 15
+    # only the what-if's baseline asks for a copy that keeps it
+    assert hbs.saved_home_size(hbs.with_energy_size(config)) == 10.0
+    assert hbs.with_energy_size(config) == saved
+
+
+def test_the_entry_setup_builds_the_config_that_can_hold_it():
+    import pathlib
+    root = pathlib.Path(her.__file__).resolve().parent
+    init = (root / "__init__.py").read_text(encoding="utf-8")
+    assert "full_config = HomeConfig({**entry.data, **entry.options})" in init
+    assert "SEMCoordinator(hass, full_config)" in init
+    for path in root.rglob("*.py"):
+        if "tests" in path.parts or "node_modules" in path.parts:
+            continue
+        assert "_energy_settings_battery_kwh" not in path.read_text(encoding="utf-8"), path
+
+
+# ── the night tracker asks the size when it uses it ──────────────────
+
+def test_the_night_tracker_gets_the_size_in_force_each_time():
+    r, c, states = _home({SIZE2: _state("unavailable", "kWh")},
+                         _battery(2, entity_capacity=SIZE2),
+                         battery_capacity_kwh=DEFAULT)
+    r.energy_settings_size_kwh()
+    # still waiting for the first good read: not the default, "cannot know"
+    assert co.night_tracker_size(c) is None
+    states[SIZE2] = _state(5, "kWh")
+    r.energy_settings_size_kwh()
+    assert co.night_tracker_size(c) == 5.0
+    # nothing in the Energy settings, or an own size: the saved one, as before
+    _, plain, _ = _home(None, _battery(1), battery_capacity_kwh=DEFAULT)
+    assert co.night_tracker_size(plain) == DEFAULT
+    _, own, _ = _home(None, _battery(1, capacity=10), battery_capacity_kwh=12.0)
+    assert co.night_tracker_size(own) == 12.0
+    assert co.night_tracker_size(NS(config={})) is None
+
+
+def test_the_tracker_is_handed_the_size_before_every_tick():
+    import inspect
+    src = inspect.getsource(SEMCoordinator._record_battery_night)
+    assert "capacity_kwh=night_tracker_size(self)" in src
+    assert src.index("tr.capacity_kwh = night_tracker_size(self)") < src.index("tr.tick(")
+
+
+def test_a_gap_while_the_size_is_waiting_is_not_bridged():
+    from custom_components.solar_energy_management.coordinator.battery_night import (
+        BatteryNightTracker,
+    )
+    def bridged(size):
+        tracker = BatteryNightTracker(reserve_soc=20, capacity_kwh=DEFAULT)
+        tracker._phase, tracker._soc_start = "night", 80.0
+        tracker.capacity_kwh = size                  # as before every tick
+        tracker._bridge_hole(3600.0, NS(soc=70.0, soc_available=True))
+        return tracker._bridge_failed, tracker._bridged_j
+
+    assert bridged(None) == (True, 0.0)              # the night stays refused
+    failed, joules = bridged(10.0)
+    assert failed is False and joules == pytest.approx(10.0 * 0.10 * 3.6e6)
 
 
 def test_the_readers_of_the_saved_size_get_the_one_in_force():
@@ -402,13 +490,16 @@ def test_the_readers_of_the_saved_size_get_the_one_in_force():
                     update_interval=10)
     assert _size(c) == 10.0
     config = c.config
-    assert config[hbs.ENERGY_SIZE_KEY] == 10.0
+    assert config.energy_battery_kwh == 10.0 and "energy_battery_kwh" not in config
     assert SchedulerConfig.from_config(config).battery_capacity_kwh == 10.0
     assert SchedulerConfig.from_config(config).battery_usable_capacity_kwh == pytest.approx(9.5)
     assert EnergyCalculator(config, MagicMock())._daily_ceiling("battery_charge") == 30.0
     params = battery_sim.SimParams.from_config(config)
     assert params.capacity_kwh == 10.0
     assert battery_sim.real_capacity_kwh(config, params) == 10.0
+    # the what-if's baseline is a copy that keeps the size in force
+    assert battery_sim.SimParams.from_config(
+        hbs.with_energy_size(config)).capacity_kwh == 10.0
     # a what-if of exactly the default is still the what-if's size
     what_if = battery_sim.sim_config(config, battery_sim.SimParams.from_config(
         config, capacity_kwh=DEFAULT))

@@ -8,9 +8,10 @@ Every reader of the saved size asks ``saved_home_size``:
 * the size from the Energy settings, while the user set NO size in SEM:
   neither the home's (the default is no pick) nor one battery's.
 
-The sensor reader works the Energy size out once per cycle and notes it in
-the config under ``ENERGY_SIZE_KEY``. That entry lives in memory only: it
-is no setting, is never saved, and is gone after a restart.
+The sensor reader works the Energy size out once per cycle and notes it ON
+the coordinator's config object (``HomeConfig.energy_battery_kwh``), never
+in it: it is no setting and no key, so nothing that saves, copies or lists
+the config can carry it. A plain dict has none and reads as saved.
 """
 from __future__ import annotations
 
@@ -21,8 +22,22 @@ from ..consts.core import DEFAULT_BATTERY_CAPACITY_KWH
 
 SIZE_KEY = "battery_capacity_kwh"
 PACK_SIZES_KEY = "battery_capacity_kwhs"
-#: In memory only: the home's size the reader took from the Energy settings.
-ENERGY_SIZE_KEY = "_energy_settings_battery_kwh"
+
+
+class HomeConfig(dict[str, Any]):
+    """The coordinator's config, with the home's size from the Energy
+    settings beside it as an attribute. ``dict(config)`` and every save
+    see the keys only."""
+
+    energy_battery_kwh: Optional[float] = None
+
+
+def with_energy_size(config: Any) -> dict[str, Any]:
+    """A copy that keeps the Energy size beside it (the what-if's baseline
+    is the install as it runs)."""
+    out = HomeConfig(config if isinstance(config, Mapping) else {})
+    out.energy_battery_kwh = getattr(config, "energy_battery_kwh", None)
+    return out
 
 
 def _number(value: Any) -> Optional[float]:
@@ -58,7 +73,7 @@ def energy_size_in_force(config: Any) -> Optional[float]:
     force, else None."""
     if not isinstance(config, Mapping):
         return None
-    size = _number(config.get(ENERGY_SIZE_KEY))
+    size = _number(getattr(config, "energy_battery_kwh", None))
     if size is None or size <= 0 or not no_own_size(config):
         return None
     return size
@@ -75,9 +90,6 @@ def saved_home_size(config: Any, default: Any = None) -> Any:
 
 def note_energy_size(config: Any, kwh: Optional[float]) -> None:
     """The reader's note of the Energy settings' size; None takes it away."""
-    if not isinstance(config, dict):
-        return
-    if kwh is not None and kwh > 0:
-        config[ENERGY_SIZE_KEY] = float(kwh)
-    else:
-        config.pop(ENERGY_SIZE_KEY, None)
+    if isinstance(config, HomeConfig):
+        config.energy_battery_kwh = (
+            float(kwh) if kwh is not None and kwh > 0 else None)

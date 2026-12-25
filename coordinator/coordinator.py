@@ -1090,6 +1090,22 @@ def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeSchedu
     return max(0.0, target - soc) / 100.0 * cap if cap > 0 else None
 
 
+def night_tracker_size(coordinator: Any) -> Optional[float]:
+    """(#1518) The size the night tracker bridges a sampling hole with: the
+    saved size in force. None while the size from the Energy settings still
+    waits for its first good read: the tracker then cannot know, bridges
+    nothing and leaves that night refused, as with no size at all."""
+    pending = getattr(getattr(coordinator, "_sensor_reader", None),
+                      "energy_size_pending", None)
+    if callable(pending) and pending() is True:
+        return None
+    size = saved_home_size(getattr(coordinator, "config", None) or {})
+    try:
+        return None if size is None else float(size)
+    except (TypeError, ValueError):
+        return None
+
+
 def battery_unseen(coordinator: Any) -> bool:
     """(#1063 round 2) No battery SEM can see — the one question every
     battery surface asks: the pack size, the plan, the tomorrow preview,
@@ -11849,7 +11865,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#800) The pack size, so a restart's sampling hole can be
                 # bridged from the battery's own SOC instead of writing the
                 # interval off. Users restart; a night must survive it.
-                capacity_kwh=saved_home_size(self.config),
+                capacity_kwh=night_tracker_size(self),
             )
             store = getattr(self, "_storage", None)
             if store is not None:
@@ -11882,6 +11898,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:  # noqa: BLE001
                 pass
         phase_before = tr.phase
+        # (#1518) asked when it is used: the size in force now, not the one
+        # at the first night of this run
+        tr.capacity_kwh = night_tracker_size(self)
         tr.tick(
             _time.time(), in_night,
             Sample(

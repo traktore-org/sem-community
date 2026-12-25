@@ -447,7 +447,7 @@ export function rowsFor(sentence, items, t, prefix = '') {
         const id = pendingKey(slot) || label;
         if (seen.has(id)) return;
         seen.add(id);
-        const hk = slot.option && ROW_HELP[slot.option];
+        const hk = slot.helpKey || (slot.option && ROW_HELP[slot.option]);
         out.push({ label: prefix ? `${prefix} · ${label}` : label, help: hk ? t(hk) : '', slot, more });
     };
     for (const p of sentence || []) {
@@ -748,8 +748,10 @@ function holdFields(o, states, t) {
 function batteryScheduler(o, cur, states, t) {
     // (#1518) nobody set SEM's own size and Home Assistant has one: that one is in use
     const inUse = sizeFromEnergy(states) ? batterySize(states).nominal : null;
+    const size = optNum(o, 'battery_capacity_kwh', { min: 1, max: 100, step: 0.5, unit: 'kWh', default: 10 });
     return [
-        ['config_bs_capacity', optNum(o, 'battery_capacity_kwh', { min: 1, max: 100, step: 0.5, unit: 'kWh', default: 10 })],
+        // the help sits in the row's dialog, where a size is typed
+        ['config_bs_capacity', inUse !== null && size ? { ...size, helpKey: 'config_bs_capacity_in_use_help' } : size],
         ...(inUse !== null ? [['config_bs_capacity_in_use', text(fmtNum(inUse, 1) + ' kWh, ' + t('next_batt_from_ha'))]] : []),
         ['config_bs_max_charge', optNum(o, 'battery_max_charge_power_w', { min: 500, max: 25000, step: 100, unit: 'W', default: 5000 })],
         ['config_bs_efficiency', optNum(o, 'battery_roundtrip_efficiency', { min: 0.7, max: 0.99, step: 0.01, unit: '', default: 0.92 })],

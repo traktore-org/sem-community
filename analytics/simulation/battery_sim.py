@@ -65,7 +65,7 @@ from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING, cas
 from ...consts.battery_modes import reserve_soc_of
 from ...consts.core import DEFAULT_NIGHT_LATEST_END
 from ...consts.ev_charge_modes import DEFAULT_EV_CHARGE_MODE
-from ...coordinator.home_battery_size import ENERGY_SIZE_KEY, saved_home_size
+from ...coordinator.home_battery_size import saved_home_size
 from ...coordinator.battery_charge_scheduler import (
     BatteryChargeScheduler,
     SchedulerConfig,
@@ -313,9 +313,8 @@ class DayResult:
 def sim_config(cfg: Mapping[str, Any], params: SimParams) -> Dict[str, Any]:
     """The install's config with the what-if laid over it."""
     out = dict(cfg)
+    # (#1518) a plain copy: the what-if's size below is the size
     old_cap = float(saved_home_size(cfg) or 0.0)
-    # (#1518) the what-if's size is the size: none from the Energy settings
-    out.pop(ENERGY_SIZE_KEY, None)
     usable = cfg.get("battery_usable_capacity_kwh")
     # Usable capacity keeps its share of the nameplate on a new size.
     share = (float(usable) / old_cap) if usable and old_cap > 0 else 0.95
