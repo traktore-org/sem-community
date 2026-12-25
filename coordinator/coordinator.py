@@ -1090,14 +1090,29 @@ def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeSchedu
     return max(0.0, target - soc) / 100.0 * cap if cap > 0 else None
 
 
-def night_tracker_size(coordinator: Any) -> Optional[float]:
-    """(#1518) The size the night tracker bridges a sampling hole with: the
-    saved size in force. None while the size from the Energy settings still
-    waits for its first good read: the tracker then cannot know, bridges
-    nothing and leaves that night refused, as with no size at all."""
+def energy_size_awaited(coordinator: Any) -> bool:
+    """(#1518) Is the battery's size from the Energy settings still awaited?
+
+    Its size sensor has given no good value yet AND the run is younger than
+    ten minutes. After that the saved size is the answer, as it was before:
+    a sensor that never reads well does not hold the plan or the night
+    tracker for the whole run. One rule for both.
+    """
     pending = getattr(getattr(coordinator, "_sensor_reader", None),
                       "energy_size_pending", None)
-    if callable(pending) and pending() is True:
+    boot = getattr(coordinator, "_boot_monotonic", None)
+    return bool(
+        callable(pending)
+        and isinstance(boot, (int, float)) and not isinstance(boot, bool)
+        and time.monotonic() - boot < 600.0 and pending() is True)
+
+
+def night_tracker_size(coordinator: Any) -> Optional[float]:
+    """(#1518) The size the night tracker bridges a sampling hole with: the
+    saved size in force. None while the size from the Energy settings is
+    still awaited: the tracker then cannot know, bridges nothing and leaves
+    that night refused, as with no size at all."""
+    if energy_size_awaited(coordinator):
         return None
     size = saved_home_size(getattr(coordinator, "config", None) or {})
     try:
@@ -1180,12 +1195,7 @@ def battery_soc_ready_for_plan(coordinator: Any, power: PowerReadings) -> bool:
                 coordinator, "_boot_monotonic", 0.0) >= 600.0))
     # (#1518) The battery's size sensor from the Energy settings still
     # loads: the same wait, so no plan is made on the default size first.
-    pending = getattr(getattr(coordinator, "_sensor_reader", None),
-                      "energy_size_pending", None)
-    boot = getattr(coordinator, "_boot_monotonic", None)
-    if (not no_pack and callable(pending)
-            and isinstance(boot, (int, float)) and not isinstance(boot, bool)
-            and time.monotonic() - boot < 600.0 and pending() is True):
+    if not no_pack and energy_size_awaited(coordinator):
         return False
     return (
         no_pack

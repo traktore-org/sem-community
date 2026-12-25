@@ -441,7 +441,13 @@ def test_the_night_tracker_gets_the_size_in_force_each_time():
                          battery_capacity_kwh=DEFAULT)
     r.energy_settings_size_kwh()
     # still waiting for the first good read: not the default, "cannot know"
+    c._boot_monotonic = co.time.monotonic()
     assert co.night_tracker_size(c) is None
+    # a sensor that never reads well holds it ten minutes, not the whole run
+    c._boot_monotonic = co.time.monotonic() - 601.0
+    assert r.energy_size_pending() is True
+    assert co.night_tracker_size(c) == DEFAULT
+    c._boot_monotonic = co.time.monotonic()
     states[SIZE2] = _state(5, "kWh")
     r.energy_settings_size_kwh()
     assert co.night_tracker_size(c) == 5.0
@@ -593,3 +599,11 @@ def test_the_home_meter_feeds_nothing_but_the_download():
         p.relative_to(root).as_posix() for p in root.rglob("*.py")
         if "tests" not in p.parts and "home_meter_power" in p.read_text(encoding="utf-8"))
     assert users == ["diagnostics.py", "ha_energy_reader.py"]
+
+
+def test_the_plan_and_the_night_tracker_share_one_wait():
+    import inspect
+    assert "energy_size_awaited(coordinator)" in inspect.getsource(co.battery_soc_ready_for_plan)
+    assert "energy_size_awaited(coordinator)" in inspect.getsource(co.night_tracker_size)
+    src = inspect.getsource(co)
+    assert src.count("energy_size_pending") == 1          # asked in one place only
