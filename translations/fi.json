@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "Vyöhykkeen 3 → vyöhykkeen 4 raja. Tästä varaustasosta akku saa auttaa autoa täysin, silti vain, kun aurinkoylijäämää on tarpeeksi. Oletus 90 %.",
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "battery_assist_max_power": "Suurin teho, jolla kotiakku saa purkautua avustaakseen sähköautoa vyöhykkeellä 3/4. Oletus 4500 W.",
-          "battery_capacity_kwh": "Kotiakun käytettävissä oleva kokonaiskapasiteetti (EI sähköauton akku — sille on oma kenttänsä EV-vaiheessa). Ennusteohjattu latausstrategia käyttää tätä.",
+          "battery_capacity_kwh": "Kotiakun käytettävissä oleva kokonaiskapasiteetti (EI sähköauton akku — sille on oma kenttänsä EV-vaiheessa). Ennusteohjattu latausstrategia käyttää tätä. Jos arvo on 15 kWh, SEM käyttää Home Assistantin energia-asetusten kapasiteettia, kun se on siellä annettu.",
           "battery_discharge_protection_enabled": "Kun tämä on PÄÄLLÄ, SEM rajoittaa invertterin purkutehoa sähköauton yölatauksen aikana, jotta kotiakku syöttää vain taloa (ei autoa).",
           "battery_max_discharge_power": "Ehdoton yläraja akun purkuteholle, jota suojaustoiminto valvoo.",
           "electricity_import_rate": "Päivä- tai kiinteä tariffi (CHF/kWh, sis. alv). Käytetään kustannusseurantaan.",

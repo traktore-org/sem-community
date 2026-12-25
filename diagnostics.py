@@ -16,6 +16,7 @@ from .utils.redact import collect_values, own_id_maps, scrub_payload, scrub_text
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import presence_of, presence_summary
 from .features.device_axes import has_control_handle, may_actuate, user_hands_off
+from .coordinator.units import power_state_to_watts
 from .ha_energy_reader import battery_units, unit_soc_sensor, unsourced_counters
 
 _LOGGER = logging.getLogger(__name__)
@@ -69,6 +70,29 @@ def _load_manager_diagnostics(coordinator: Any) -> dict[str, Any]:
 _LOG_TAIL_KB = 2048           # only read the last 2 MB of the log
 _LOG_MAX_LINES = 80           # return up to 80 matching lines
 _LOG_NEEDLE = "solar_energy_management"
+
+
+def _home_meter(hass: HomeAssistant, coordinator: Any,
+                data: dict[str, Any]) -> dict[str, Any] | None:
+    """(#1518) The whole-home meter of the Energy settings beside SEM's own
+    sum, to read only. SEM decides nothing on it: the meter counts the car
+    and, by its wiring, the battery; SEM's house value leaves the car out."""
+    meter = getattr(getattr(coordinator, "_ed_raw_config", None),
+                    "home_meter_power", None)
+    if not isinstance(meter, str) or not meter:
+        return None
+    home, ev = data.get("home_consumption_power"), data.get("ev_power")
+    known = all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                for v in (home, ev))
+    return {
+        "meter_sensor": meter,
+        "meter_w": power_state_to_watts(hass.states.get(meter)),
+        "sem_home_w": home,
+        "sem_ev_w": ev,
+        "sem_home_plus_ev_w": home + ev if known else None,   # type: ignore[operator]  # known says both are numbers
+        "note": ("The meter counts the car and, depending on the wiring, the "
+                 "battery's charge power. SEM's house value leaves the car out."),
+    }
 
 
 def _dict_or_none(value: Any) -> dict[str, Any] | None:
@@ -909,6 +933,7 @@ async def async_get_config_entry_diagnostics(
         "external_control": _safe(
             lambda: coordinator._external_control.rows()) or [],
         "energy_dashboard": ed_info,
+        "home_meter": _home_meter(hass, coordinator, data),   # (#1518)
         "grid_sign": async_redact_data(grid_sign_info, REDACT_GRID_SIGN_KEYS),
         "battery_sign": async_redact_data(
             battery_sign_info, REDACT_BATTERY_SIGN_KEYS),

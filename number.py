@@ -791,7 +791,11 @@ class SEMNumberEntity(SEMEntity, NumberEntity):
                 stored = float(stored) if stored not in (None, "") else None
             except (TypeError, ValueError):
                 stored = None
-            if stored is None or stored <= 0:
+            # (#1518) …and the one from Home Assistant's Energy settings,
+            # which counts while the stored size is the one nobody set
+            from_energy = getattr(self.coordinator, "energy_settings_battery_kwh", None)
+            if stored is None or stored <= 0 or (
+                    callable(from_energy) and isinstance(from_energy(), float)):
                 try:
                     used = float(getattr(self.coordinator, "battery_capacity_kwh", 0) or 0)
                 except (TypeError, ValueError):

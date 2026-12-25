@@ -3048,6 +3048,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         """
         if battery_unseen(self):
             return 0.0
+        # (#1518) Nobody set SEM's own size: Home Assistant's Energy
+        # settings have it, when every battery SEM reads has a size there.
+        # Asked on the class: a test double without the method reads as before.
+        from_energy = SEMCoordinator.energy_settings_battery_kwh(self)
+        if from_energy is not None:
+            return from_energy
         val = self.config.get("battery_capacity_kwh")
         if val is not None and val > 0:
             return float(val)
@@ -3057,6 +3063,20 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if self._detected_battery_capacity_kwh > 0:
             return self._detected_battery_capacity_kwh
         return float(DEFAULT_BATTERY_CAPACITY_KWH)
+
+    def energy_settings_battery_kwh(self) -> Optional[float]:
+        """(#1518) The home's battery size when it is the one from Home
+        Assistant's Energy settings, else None (the reader's
+        ``energy_settings_size_kwh`` owns the rule)."""
+        ask = getattr(getattr(self, "_sensor_reader", None),
+                      "energy_settings_size_kwh", None)
+        try:
+            size = ask() if callable(ask) else None
+        except Exception:  # noqa: BLE001 — a failed read is "not from there"
+            return None
+        if isinstance(size, bool) or not isinstance(size, (int, float)):
+            return None
+        return float(size) if size > 0 else None
 
     def fleet_battery_capacity_kwh(self, power: PowerReadings | None = None) -> float:
         """(#1306) The fleet's nameplate: with two or more packs read this

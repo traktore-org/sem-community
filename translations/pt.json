@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "Fronteira zona 3 → zona 4. A partir deste SOC a bateria pode ajudar totalmente o carro, sempre só com excedente solar suficiente. Predefinido 90 %.",
           "daily_ev_target": "O SEM carrega da rede durante a noite para o carro ter pelo menos isto de manhã. É um mínimo, não um limite — o sol pode acrescentar mais. 0 = nunca usar a rede.",
           "battery_assist_max_power": "Potência máxima que a bateria doméstica pode descarregar para ajudar o VE nas zonas 3/4. Predefinição 4500 W.",
-          "battery_capacity_kwh": "Capacidade total utilizável da bateria doméstica (NÃO a bateria do VE — essa é um campo separado no passo do VE). Usada pela estratégia de carregamento baseada na previsão.",
+          "battery_capacity_kwh": "Capacidade total utilizável da bateria doméstica (NÃO a bateria do VE — essa é um campo separado no passo do VE). Usada pela estratégia de carregamento baseada na previsão. Se ficar em 15 kWh, o SEM usa a capacidade das definições de Energia do Home Assistant, quando lá existe uma.",
           "battery_discharge_protection_enabled": "Quando LIGADO, o SEM limita a descarga do inversor durante o carregamento noturno do VE, para que a bateria doméstica alimente apenas a casa (e não o VE).",
           "battery_max_discharge_power": "Limite superior rígido da descarga da bateria imposto pela funcionalidade de proteção.",
           "electricity_import_rate": "Tarifa diurna / simples (CHF/kWh, com IVA). Usada para o acompanhamento de custos.",

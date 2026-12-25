@@ -331,7 +331,11 @@ class Known:
 
 def _picked_size(value: Any) -> Optional[float]:
     """A battery size the user set. The size every home starts with is no
-    pick: it cannot be told from one nobody typed."""
+    pick: it cannot be told from one nobody typed.
+
+    (#1518) The one rule for "nobody set it": the reader asks it too before
+    it takes a size from the Energy settings (``_home_size_unset``). Such a
+    size is never saved in SEM, so it is never offered back here."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if value <= 0 or float(value) == float(DEFAULT_BATTERY_CAPACITY_KWH):

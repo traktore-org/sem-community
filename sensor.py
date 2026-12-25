@@ -3481,6 +3481,11 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                         "tomorrow_by_pct")
             except Exception:  # noqa: BLE001
                 pass
+        elif self.entity_description.key == "diag_battery_capacity":
+            # (#1518) "energy_settings" when the size is Home Assistant's
+            ask = getattr(self.coordinator, "energy_settings_battery_kwh", None)
+            if callable(ask) and isinstance(ask(), float):
+                attrs["source"] = "energy_settings"
         elif self.entity_description.key == "diag_charger_control":
             # (#814 Pillar B) the detection evidence report rides the charger
             # control diag sensor — the Config tab's Detected-hardware section

@@ -239,7 +239,7 @@
           "daily_ev_target": "SEM laadt 's nachts bij uit het net zodat de auto 's ochtends minstens dit heeft. Dit is een ondergrens, geen limiet — de zon kan meer toevoegen. 0 = nooit het net gebruiken.",
           "battery_assist_max_power": "Maximaal vermogen dat de thuisbatterij kan ontladen om de EV te ondersteunen in zone 3/4. Standaard 4500 W.",
           "battery_assist_min_surplus": "Minimaal echt zonne-overschot voordat de thuisbatterij de EV mag helpen laden — in elke laadmodus. Daaronder blijft de batterij voor het huis (de auto laadt uit net + zon). Standaard 1200 W. Zet op 0 om de batterij de EV overal te laten ondersteunen, ook 's nachts.",
-          "battery_capacity_kwh": "Totale bruikbare capaciteit van de thuisbatterij (NIET de EV-batterij — dat is een aparte instelling). Wordt gebruikt voor forecast-gestuurd laden.",
+          "battery_capacity_kwh": "Totale bruikbare capaciteit van de thuisbatterij (NIET de EV-batterij — dat is een aparte instelling). Wordt gebruikt voor forecast-gestuurd laden. Blijft dit op 15 kWh staan, dan gebruikt SEM de capaciteit uit de energie-instellingen van Home Assistant als die daar is ingevuld.",
           "battery_discharge_protection_enabled": "Indien AAN, beperkt SEM het ontladingsvermogen van de omvormer tijdens nachtelijk EV-laden zodat de batterij alleen het huis voedt (niet de EV).",
           "battery_max_discharge_power": "Harde bovengrens voor batterijontlading die door de beschermingsfunctie wordt afgedwongen.",
           "electricity_import_rate": "Dag-/vlaktarief (Euro/kWh, incl. btw). Gebruikt voor kostenregistratie.",

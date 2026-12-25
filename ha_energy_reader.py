@@ -161,6 +161,17 @@ class EnergyDashboardConfig:
     #: to the power sensor it finds for that battery.
     battery_energy_only_soc: Dict[Tuple[Optional[str], Optional[str]], str] = field(
         default_factory=dict)
+    #: (#1518) Each battery's size from HA's battery dialog, by its
+    #: ``battery_units`` entry: ``capacity`` (kWh, a number) or
+    #: ``entity_capacity`` (a sensor's entity id). Read through ``unit_size``.
+    battery_unit_size: Dict[str, Any] = field(default_factory=dict)
+    #: (#1518) …and of a battery with counters and no power sensor, as
+    #: ``battery_energy_only_soc`` keeps its SOC.
+    battery_energy_only_size: Dict[Tuple[Optional[str], Optional[str]], Any] = field(
+        default_factory=dict)
+    #: (#1518) The power sensor of a whole-home meter (source type "home").
+    #: Shown in the diagnostics download only; SEM decides nothing on it.
+    home_meter_power: Optional[str] = None
 
     # Energy sensors (for cumulative tracking)
     solar_energy: Optional[str] = None
@@ -508,6 +519,7 @@ def yield_found_units_to_picks(ed_config: Any, *, solar_pick: Any = None,
             for unit in dropped:
                 ed_config.battery_unit_counters.pop(unit, None)
                 ed_config.battery_unit_soc.pop(unit, None)       # (#1373)
+                ed_config.battery_unit_size.pop(unit, None)      # (#1518)
                 found.pop(unit, None)
             if ed_config.battery_power in dropped:
                 ed_config.battery_power = (ed_config.battery_power_list[0]
@@ -572,6 +584,25 @@ def unit_soc_sensor(ed_config: Any, unit: Optional[str]) -> Optional[str]:
         return None
     soc = socs.get(unit)
     return soc if isinstance(soc, str) and soc else None
+
+
+def unit_size(ed_config: Any, unit: Optional[str]) -> float | str | None:
+    """(#1518) The size the user gave this battery in HA's battery dialog:
+    kWh as a number (``capacity``), a sensor's entity id
+    (``entity_capacity``), or None when it has none.
+
+    ``unit`` is the battery's ``battery_units`` entry. The parser records the
+    size of the dashboard source that gave the battery its power sensor, so
+    a battery never takes another battery's size."""
+    sizes = getattr(ed_config, "battery_unit_size", None)
+    if not unit or not isinstance(sizes, dict):
+        return None
+    size = sizes.get(unit)
+    if isinstance(size, bool):
+        return None
+    if isinstance(size, (int, float)):
+        return float(size)
+    return size if isinstance(size, str) and size else None
 
 
 def other_battery_socs(ed_config: Any, unit: Optional[str]) -> set[str]:
@@ -658,6 +689,9 @@ def _parse_prefs(
 
         elif source_type == "battery":
             _extract_battery_config(source, config)
+
+        elif source_type == "home" and isinstance(source.get("stat_rate"), str):
+            config.home_meter_power = source["stat_rate"]   # (#1518)
 
     # Extract device consumption (for EV charger)
     device_consumption = data.get("device_consumption", [])
@@ -1129,6 +1163,10 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
     # The same sensor listed twice is one battery; its first counters stay.
     unit = power or (pc.get("stat_rate_to") if isinstance(pc, dict)
                      and pc.get("stat_rate_from") else None)
+    # (#1518) the size from the same dialog: a number, else a sensor
+    size = source.get("capacity")
+    if isinstance(size, bool) or not isinstance(size, (int, float)):
+        size = source.get("entity_capacity")
     if unit:
         # (#1517, review) a side measured in parts is owned by its first
         # part. Each part moves only with its own direction, so it never
@@ -1140,6 +1178,8 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
         if soc:
             # (#1373) its own SOC, by the same entry
             config.battery_unit_soc.setdefault(unit, soc)
+        if size:
+            config.battery_unit_size.setdefault(unit, size)      # (#1518)
     elif charge_energy or discharge_energy:
         # (#1226) no power at all: the derive looks for one on its device
         config.battery_energy_only.append(
@@ -1147,6 +1187,9 @@ def _extract_battery_config(source: Dict[str, Any], config: EnergyDashboardConfi
         if soc:
             config.battery_energy_only_soc.setdefault(
                 (charge_energy or None, discharge_energy or None), soc)
+        if size:
+            config.battery_energy_only_size.setdefault(
+                (charge_energy or None, discharge_energy or None), size)
 
     config.has_battery = bool(
         config.battery_discharge_energy_list
@@ -1214,6 +1257,9 @@ def _derive_battery_power_if_unrepresented(hass: HomeAssistant, config: EnergyDa
         soc = config.battery_energy_only_soc.get((charge, discharge))
         if soc:
             config.battery_unit_soc.setdefault(found, soc)
+        size = config.battery_energy_only_size.get((charge, discharge))
+        if size:
+            config.battery_unit_size.setdefault(found, size)     # (#1518)
         _LOGGER.info(
             "Derived battery power sensor %s from energy device of %s "
             "(no stat_rate in Energy Dashboard)", found, charge or discharge,

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [2.4.0-beta.18] — 25.12.2026
 
 - ✨ **Ask your AI assistant why the heat pump, hot water or another load is on or off** (#1535). It reads what the Devices screen shows.
+- ✨ **SEM uses the battery size from Home Assistant's Energy settings** (#1518) while its own size is left at 15 kWh. A size you set stays.
 - ✨ **SEM finds the Marstek Venus battery's sensors and limits by itself** (#1549), with the Marstek Venus Modbus integration. Thanks to ViperRNMC.
 - 🐛 **"Step down when power is short" now also works when the heat pump's room is above its maximum** (#1536). Thanks to RienduPre.
 

@@ -44,13 +44,14 @@ from ..ha_energy_reader import (
     DECLARED_NONE, DECLARED_PER_DIRECTION, DECLARED_STANDARD,
     battery_declared_kind, battery_units, declared_sign, energy_counters,
     grid_declared_kind, left_alone_counters, one_battery_soc,
-    other_battery_socs, unit_energy_counters, unit_soc_sensor,
+    other_battery_socs, unit_energy_counters, unit_size, unit_soc_sensor,
     unpowered_battery_socs, unsourced_counters,
 )
 from ..utils.log_gate import log_on_change
 from ..utils.own_entity import is_sem_entity
 from ..utils.device_fields import device_only_field
 from ..consts.role_lexicon import role_for
+from ..consts.bounds import BOUNDS
 from ..consts.core import (
     EV_POWER_BLINK_HOLD_CYCLES,
     EV_POWER_BLINK_MIN_W,
@@ -590,6 +591,9 @@ class SensorReader:
         # (#1306) A pack's own capacity sensor, found once on the device of
         # its power sensor; ``None`` is remembered too, like the fleet detect.
         self._capacity_entity_by_power: Dict[str, Optional[str]] = {}
+        # (#1518) The last size each battery's Energy settings entry gave in
+        # this run: a size sensor that stops reading keeps it.
+        self._energy_size_last: Dict[str, float] = {}
         # v1.7.0 / #312: per-PV-string sensors discovered at config-
         # flow time. Empty dict in single-string setups (no discovery
         # hit), populated by ``set_pv_strings`` from
@@ -6781,6 +6785,10 @@ class SensorReader:
         (unknown → the plain average, and the scheduler's share of the
         global ``battery_capacity_kwh``).
 
+        (#1518) Between the two: the size of THIS battery in Home
+        Assistant's Energy settings, while nobody set SEM's own home size
+        (``_home_size_unset``).
+
         The device scan skips "remaining"/"available" sensors and finds
         nothing when one device holds two size sensors (a review found both
         cases taken as sizes)."""
@@ -6792,7 +6800,61 @@ class SensorReader:
                     return float(lst[slot])
             except (TypeError, ValueError):
                 pass
+        if self._home_size_unset():
+            from_energy = self._energy_size_kwh(power_entity)
+            if from_energy > 0:
+                return from_energy
         return self._unit_size_sensor_kwh(power_entity)
+
+    def _home_size_unset(self) -> bool:
+        """(#1518) Did nobody set SEM's own battery size? The rule is the
+        Energy setup's: the size every home starts with is no pick."""
+        from ..energy_setup import _picked_size
+        return _picked_size((getattr(self, "_raw_config", None) or {}).get(
+            "battery_capacity_kwh")) is None
+
+    def _energy_size_kwh(self, unit: str) -> float:
+        """(#1518) This battery's size from the Energy settings in kWh:
+        the number, or its size sensor converted. 0.0 when it has none
+        there, the sensor has no energy unit, or the size is outside the
+        range of SEM's own setting. A sensor that is not reading (unknown,
+        unavailable, not loaded yet) keeps its last size of this run."""
+        if not hasattr(self, "_energy_size_last"):
+            self._energy_size_last = {}
+        source = unit_size(getattr(self, "_energy_dashboard_config", None), unit)
+        kwh: Optional[float]
+        if isinstance(source, str):
+            state = self.hass.states.get(source)
+            kwh = energy_state_to_kwh(state)
+            if kwh is None:
+                return self._energy_size_last.get(unit, 0.0)
+            if state is None or not is_energy_unit(state):
+                kwh = None
+        else:
+            kwh = source
+        bounds = BOUNDS["battery_capacity_kwh"]
+        if kwh is None or not bounds.min <= kwh <= bounds.max:
+            self._energy_size_last.pop(unit, None)
+            return 0.0
+        self._energy_size_last[unit] = kwh
+        return kwh
+
+    def energy_settings_size_kwh(self) -> Optional[float]:
+        """(#1518) The home's battery size from the Energy settings: the sum
+        over the batteries SEM reads. None when SEM's own size is set (the
+        home's, or one battery's), when SEM reads no battery from there, or
+        when one of them has no size there (a part is not the home's size)."""
+        own = (getattr(self, "_raw_config", None) or {}).get("battery_capacity_kwhs")
+        if not self._home_size_unset() or (
+                isinstance(own, list) and any(
+                    isinstance(v, (int, float)) and v > 0 for v in own)):
+            return None
+        units = list(dict.fromkeys(battery_units(
+            getattr(self, "_energy_dashboard_config", None))))
+        sizes = [self._energy_size_kwh(unit) for unit in units]
+        if not sizes or not all(size > 0 for size in sizes):
+            return None
+        return sum(sizes)
 
     def _soc_by_size(self, levels: list[Any], sizes: list[Any]) -> float:
         """(#1373) The home's level of several batteries: each level counts
