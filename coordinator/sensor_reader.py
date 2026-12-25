@@ -397,6 +397,7 @@ PLATFORM_BATTERY_SIGN_INVERT: dict[str, bool] = {
     "powerwall": True,
     "enphase_envoy": True,
     "solax": True,
+    "marstek_modbus": True,
 }
 
 
