@@ -1326,6 +1326,46 @@ def override_may_force(device: "ControllableDevice") -> bool:
     return True
 
 
+def _step_down_intent(device: "ControllableDevice", *, active: bool,
+                      peak_freeze: bool, price_is_expensive: bool,
+                      buying_w: float, remaining_surplus_w: float,
+                      override: Optional[str]) -> Optional[LoadIntent]:
+    """(#1323) The step-down, or None. Only a load that can step down
+    (``step_down_ready``: the user switched it on, and its comfort band
+    reads inside its range, so "too cold" still leads) and that is not
+    running: a run is ended by its own reasons, never by this. Two causes,
+    both already known to the walk: the peak limit is near
+    (``peak_freeze``, the load manager's own state), or the house buys grid
+    power in an expensive hour. Stepping down lowers that import, so a load
+    already stepped down stays so while the hour is expensive and no sun is
+    left over — the cause is the expensive hour without sun, not the meter
+    reading its own effect.
+
+    (#1321) A one-off keeps only the PEAK step-down: a pause means SEM does
+    nothing, and a "run now" is never held back for the price.
+
+    (#1536) Layer 1 asks this before its "done" stops too — the daily cap
+    and the stop condition. Those say SEM will not run the load; the pump
+    still runs on its own, and a room above Keep at (``banked``) is where
+    holding it back costs the least. Asked after them, it was never reached
+    for a warm room."""
+    if active or getattr(device, "step_down_ready", False) is not True:
+        return None
+    if peak_freeze:
+        return LoadIntent(False, 0.0, None, "peak limit near — stepped down",
+                          RC.LOAD_STEP_DOWN_PEAK, step_down=True)
+    if override in LOAD_OVERRIDE_ACTIONS:
+        return None
+    stepped = getattr(device, "is_stepped_down", False) is True
+    if price_is_expensive and (
+            float(buying_w) > DEFAULT_MIN_SURPLUS_CHANGE
+            or (stepped and float(remaining_surplus_w) <= 0.0)):
+        return LoadIntent(False, 0.0, None,
+                          "expensive grid power — stepped down",
+                          RC.LOAD_STEP_DOWN_PRICE, step_down=True)
+    return None
+
+
 def _heater_claim(device: "ControllableDevice", active: bool, held: float) -> float:
     """(#1102) What a heater rung expects to draw: the measured draw while it
     runs and a power reading exists, else its rating. A tank without a power
@@ -1553,6 +1593,24 @@ def _compute_load_intent_core(
     #    free solar surplus may carry the load on up to the Maximum. Mirrors
     #    the EV floor/ceiling contract (#245) that this slider was built to
     #    mirror — treating Min as a stop made Max unreachable whenever Min > 0.
+    # (#1323) The step-down's own rule (clause 3f), one helper for all its
+    # callers.
+    def _step_down(override_now: Optional[str]) -> Optional[LoadIntent]:
+        return _step_down_intent(
+            device, active=active, peak_freeze=peak_freeze,
+            price_is_expensive=price_is_expensive, buying_w=buying_w,
+            remaining_surplus_w=remaining_surplus_w, override=override_now)
+
+    # (#1536) A shortfall step-down is asked BEFORE the two "done" stops:
+    # they say SEM will not run the load, not that the pump may run freely
+    # in a shortfall. A room above Keep at (``banked``) stopped here, so its
+    # pump was never blocked, and a block already sent was released.
+    done = (getattr(device, "daily_max_runtime_reached", False)
+            or getattr(device, "stop_condition_met", False))
+    if done:
+        stepped_down = _step_down(override)
+        if stepped_down is not None:
+            return stepped_down
     if getattr(device, "daily_max_runtime_reached", False):
         return LoadIntent(False, 0.0, None, "daily max cap reached",
                           RC.LOAD_DAILY_MAX)
@@ -1651,19 +1709,15 @@ def _compute_load_intent_core(
     #     and the walk books it only the sun that is left (#1335).
     #     When the override ends this clause is simply not taken: the walk
     #     below decides again, and with no sun it stops the run SEM started.
-    # (#1323) The peak limit near, on a load that can step down (clause 3f).
-    peak_step_down = (not active and peak_freeze
-                      and getattr(device, "step_down_ready", False) is True)
     if override == "skip":
-        if peak_step_down:
-            # (#1321/#1323) A pause must not undo a PEAK step-down: a plain
-            # off intent let layer 3 release it after its hold while the
-            # peak was still near. The peak's intent wins — the load is off
-            # either way, and the step-down is the peak's, so it says so.
-            # A PRICE step-down is not kept: a pause means SEM does nothing.
-            return LoadIntent(False, 0.0, None,
-                              "peak limit near — stepped down",
-                              RC.LOAD_STEP_DOWN_PEAK, step_down=True)
+        # (#1321/#1323) A pause must not undo a PEAK step-down: a plain off
+        # intent let layer 3 release it after its hold while the peak was
+        # still near. The peak's intent wins — the load is off either way,
+        # and the step-down is the peak's, so it says so. A PRICE step-down
+        # is not kept: a pause means SEM does nothing (the helper's rule).
+        peak_step_down = _step_down("skip")
+        if peak_step_down is not None:
+            return peak_step_down
         return LoadIntent(False, 0.0, None, "paused by you for now",
                           RC.LOAD_OVERRIDE_STOP)
     if (override == "force" and override_may_force(device)
@@ -1681,19 +1735,11 @@ def _compute_load_intent_core(
     #     hour. Stepping down lowers that import, so a load already stepped
     #     down stays so while the hour is expensive and no sun is left over —
     #     the cause is the expensive hour without sun, not the meter reading
-    #     its own effect.
-    if not active and getattr(device, "step_down_ready", False) is True:
-        if peak_step_down:
-            return LoadIntent(False, 0.0, None,
-                              "peak limit near — stepped down",
-                              RC.LOAD_STEP_DOWN_PEAK, step_down=True)
-        stepped = getattr(device, "is_stepped_down", False) is True
-        if price_is_expensive and (
-                float(buying_w) > DEFAULT_MIN_SURPLUS_CHANGE
-                or (stepped and float(remaining_surplus_w) <= 0.0)):
-            return LoadIntent(False, 0.0, None,
-                              "expensive grid power — stepped down",
-                              RC.LOAD_STEP_DOWN_PRICE, step_down=True)
+    #     its own effect. (#1536) The rule is ``_step_down_intent``; clause 3
+    #     asks it too, before its "done" stops.
+    stepped_down = _step_down(override)
+    if stepped_down is not None:
+        return stepped_down
 
     # 4. A source can power it. peak_freeze blocks *new* starts but keeps a
     #    running load on (only an explicit shed removes it, clause 2).
