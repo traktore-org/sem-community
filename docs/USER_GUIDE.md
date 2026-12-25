@@ -831,6 +831,7 @@ a price. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-
 - Questions (always on):
   - "why is the battery doing that"
   - "why is the car charging" / "why is the car not charging"
+  - "why is the heat pump off" (also hot water, or a load's own name)
   - "what will tonight cost"
   - "is now a good time to charge"
 - Changes (need Voice commands on):
@@ -878,6 +879,11 @@ intents:
       - sentences:
           - "why is the car (charging|not charging)"
           - "why is [the] {name} (charging|not charging)"
+  SemWhyLoad:
+    data:
+      - sentences:
+          - "why is [the] {load:name} (on|off|running|not running)"
+          - "why are (the|my) (loads|devices) (on|off|doing that)"
   SemTonightCost:
     data:
       - sentences:
@@ -922,6 +928,8 @@ intents:
       - sentences:
           - "how much did (solar|the sun) save [{period}]"
 lists:
+  load:
+    wildcard: true
   mode:
     values:
       - "off"

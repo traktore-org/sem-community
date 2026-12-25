@@ -98,6 +98,7 @@ PROMPT = (
 _INTENT_TITLES = {
     "SemWhyBattery": "Why the battery does this",
     "SemWhyCharger": "Why the charger does this",
+    "SemWhyLoad": "Why a heat pump or load does this",
     "SemTonightCost": "Cost of tonight's charging",
     "SemGoodToChargeNow": "Is now a cheap time to charge",
     "SemSolarSavings": "What solar saved",
