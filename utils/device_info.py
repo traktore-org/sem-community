@@ -65,4 +65,5 @@ def device_info_for_key(coordinator: Any, key: str) -> DeviceInfo:
             model="Solar Inverter",
         )
 
-    return coordinator.device_info
+    dev_info: DeviceInfo = coordinator.device_info
+    return dev_info

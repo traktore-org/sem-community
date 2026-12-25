@@ -10,7 +10,9 @@ those differ per platform and must never change on an existing install.
 
 from __future__ import annotations
 
-from homeassistant.helpers.entity import EntityDescription
+from typing import Any
+
+from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import SEMCoordinator
@@ -26,6 +28,6 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
     _platform_domain: str
 
     @property
-    def device_info(self) -> dict[str, Any]:
+    def device_info(self) -> DeviceInfo:
         """Return the device info for this entity."""
         return device_info_for_key(self.coordinator, self.entity_description.key)
