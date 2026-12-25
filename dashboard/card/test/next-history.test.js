@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    bucketsFor, fetchPeriodFor, bucketIndex, diffCumulative, bucketValues, sunCurve,
+    bucketsFor, fetchPeriodFor, bucketIndex, diffCumulative, bucketValues, sunCurve, forecastHours,
     smooth, stackModel, lineModel, fetchSeries, clearSeriesCache,
 } from '../src/util/next-history.js';
 
@@ -170,4 +170,31 @@ test('fetchSeries asks the recorder, falls back to history, and serves a repeat 
     await fetchSeries(old, ['sensor.a'], 's', 'e', 'day');
     assert.equal(calls.at(-1).type, 'history/statistics_during_period');
     assert.deepEqual(await fetchSeries({}, ['sensor.a'], 's', 'e', 'day'), {});
+});
+
+test('forecastHours puts the forecast on the hours of the whole day, in kW (#1557)', () => {
+    const b = bucketsFor('day', new Date('2026-12-25T10:20:00Z'), { tz: 'Europe/Zurich' });
+    const h = forecastHours({
+        '2026-12-25T08:00:00+01:00': 200,              // 08:00 local
+        '2026-12-25T12:00:00+00:00': 900,              // 13:00 local, after "now"
+        '2026-12-25T12:30:00+00:00': 300,              // a half-hour step adds up into 13:00
+        '2026-12-25T15:00:00+01:00': -5,               // never below zero
+        '2026-12-26T09:00:00+01:00': 700,              // tomorrow: not on this day
+        '2026-12-24T12:00:00+01:00': 700,              // yesterday: not on this day
+        'not a time': 5, '2026-12-25T10:00:00+01:00': 'x',
+    }, b.starts);
+    assert.equal(h.length, 24);
+    assert.equal(h[8], 0.2);
+    assert.equal(h[13], 1.2);
+    assert.equal(h[15], 0);
+    assert.equal(h[9], null);
+    assert.equal(h[10], null);
+    assert.equal(h.filter((v) => v !== null).length, 3);
+});
+
+test('forecastHours answers null with no hour of this day (#1557)', () => {
+    const b = bucketsFor('day', new Date('2026-12-25T10:20:00Z'), { tz: 'Europe/Zurich' });
+    assert.equal(forecastHours({}, b.starts), null);
+    assert.equal(forecastHours(null, b.starts), null);
+    assert.equal(forecastHours({ '2026-12-26T09:00:00+01:00': 700 }, b.starts), null);
 });

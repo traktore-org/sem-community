@@ -18,7 +18,8 @@ import { tariffKind } from '../util/price-level.js';
 import { SEMNextBase, html, svg, nothing, nextCss, NEXT_COLORS as C } from '../base/sem-next-base.js';
 import { semDefineCard, semDiscoverPVStrings } from '../base/sem-shared.js';
 import { splitParts, fitPairs } from '../util/next-split.js';
-import { bucketsFor, fetchSeries, fetchPeriodFor, bucketValues, stackModel, lineModel, sunCurve } from '../util/next-history.js';
+import { bucketsFor, fetchSeries, fetchPeriodFor, bucketValues, stackModel, lineModel, sunCurve, forecastHours } from '../util/next-history.js';
+import { WS_SOLAR_FORECAST } from './sem-next-plan-card.js';
 import { zonedDate, zonedYmd } from '../util/time-zone.js';
 import { monthTotals, rowsForMonth, sessionRowView, shiftMonth, sessionMonth } from '../util/sessions.js';
 import { downloadBase64 } from '../util/download.js';
@@ -67,7 +68,7 @@ function writeInsightsTab(tab) {
 class SEMNextInsightsCard extends SEMNextBase {
     static get properties() {
         return { _period: { state: true }, _tab: { state: true }, _hist: { state: true }, _hover: { state: true },
-                 _w: { state: true }, _sess: { state: true }, _sessCid: { state: true }, _showSankey: { state: true } };
+                 _w: { state: true }, _sess: { state: true }, _sessCid: { state: true }, _showSankey: { state: true }, _fc: { state: true } };
     }
     static get styles() { return nextCss; }
 
@@ -80,6 +81,8 @@ class SEMNextInsightsCard extends SEMNextBase {
         this._onLocation = () => this._tabFromHash();
         this._hist = null;
         this._histKey = '';
+        this._fc = null;           // (#1557) the hourly sun forecast { iso: Wh }; null = not read yet
+        this._fcAt = 0;
         this._hover = -1;
         this._w = 0;
         this._sess = {};
@@ -194,6 +197,7 @@ class SEMNextInsightsCard extends SEMNextBase {
 
     async _load() {
         if (!this._hass || this._tab === 'replay') return;
+        if (this._tab === 'forecast' && this._period === 'day') this._loadSun();
         const b = bucketsFor(this._period, new Date(), { tz: this._hass.config?.time_zone, lang: this._hass.language });
         const need = this._needs();
         const key = [this._period, b.start.getTime(), need.total.join(','), need.mean.join(','), need.daysum.join(',')].join('|');
@@ -210,6 +214,21 @@ class SEMNextInsightsCard extends SEMNextBase {
         } catch (_e) { /* the chart shows its hint line */ }
         if (key !== this._histKey) return;
         this._hist = { key, buckets: b, series };
+    }
+
+    /** (#1557) The hours of today's forecast, the ones the Plan screen draws; read again every half hour. */
+    async _loadSun() {
+        if (this._sunBusy || !this._hass?.callWS || Date.now() - this._fcAt < 30 * 60e3) return;
+        this._sunBusy = true;
+        try {
+            const r = await this._hass.callWS({ type: WS_SOLAR_FORECAST });
+            this._fc = r && typeof r.wh_hours === 'object' && r.wh_hours ? r.wh_hours : {};
+            this._fcAt = Date.now();
+        } catch (_err) {
+            this._fc = {};
+        } finally {
+            this._sunBusy = false;
+        }
     }
 
     _series(id) { return this._hist?.series?.[id] || null; }
@@ -673,6 +692,10 @@ class SEMNextInsightsCard extends SEMNextBase {
             actual = actual && actual.map((v) => (v === null ? null : v / 1000));
             if (expected) expected = expected.map((v) => (v === null ? null : v / 1000));
             else if (this._period === 'day' && fc) expected = sunCurve(fc, this._str(S + 'night_end_time'), this._str(S + 'night_start_time'));
+            // (#1557) today: the forecast's own hours, so the line runs to the evening;
+            // an hour it does not name keeps what was recorded, else no sun
+            const hours = this._period === 'day' ? forecastHours(this._fc, b.starts) : null;
+            if (hours) expected = hours.map((v, i) => (v === null ? (expected?.[i] ?? 0) : v));
         }
         const series = [actual ? { v: actual, color: C.solar, area: true } : null, expected ? { v: expected, color: C.solar, dash: true } : null].filter(Boolean);
         const model = lineModel(series, w, 150, { labels: b.labels, unit: hourly ? 'kW' : 'kWh', hover: this._hover });

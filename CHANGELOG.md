@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ✨ **Insights → Forecast shows the expected sun for the whole day** (#1557), not only up to now. Thanks to nuki47.
+
 # [2.4.0-beta.18] — 25.12.2026
 
 - ✨ **Ask your AI assistant why the heat pump, hot water or another load is on or off** (#1535). It reads what the Devices screen shows.
