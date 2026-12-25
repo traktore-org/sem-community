@@ -81,6 +81,12 @@ Restart Home Assistant. Then hard-refresh the browser.
 
 ## Setup and sensors
 
+### HACS offers no new SEM version
+
+**Cause:** SEM 2.4 needs Home Assistant 2026.12 or newer. On an older Home Assistant you keep the SEM you have.
+
+**Fix:** Update Home Assistant, then update SEM.
+
 ### A configured sensor is unavailable
 
 **Check:** `System › Health` lists the source. Open the sensor in `Developer tools › States`.
@@ -171,7 +177,8 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 | VPP dispatch (grid events from an aggregator) | An automation that sets the battery mode and the charge mode when an event starts and ends. |
 | Curtailment probe | Nothing. |
 | Hints | Nothing. |
-| Feed-in fee **Fixed per month** | Nothing. SEM counted it nowhere. |
+| Feed-in fee **Fixed per month** | Nothing. SEM counted it nowhere. A saved one reads as no fee. |
+| The **Start current** field on the charger pages | Nothing. SEM had stopped reading it. Charging starts as before. |
 
 | Action | Use instead |
 |---|---|
@@ -346,7 +353,7 @@ Money can differ when the Energy settings have no price. **Insights** then count
 
 **Fix:**
 - Charge mode **Off**: the charger may restart on its own. Look for [the wallbox undoes SEM's stop](#your-wallbox-undoes-sems-stop-on-a-timer).
-- The car charged overnight: its charge mode is **Sun + tariff**, and a target is not reached. To charge from solar only, set **Sun** and set **At least** to 0.
+- The car charged overnight: **Sun** and **Sun + tariff** both buy **At least** at night. An **At least** you never set is 10 kWh. To charge from solar only, set **Sun** and set **At least** to 0.
 - The battery charges the car: on **Devices**, open the charger and turn off **May the battery help the car?**.
 
 ### An automation can no longer set the charge mode

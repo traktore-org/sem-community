@@ -31,10 +31,11 @@
 - **One place controls each charger**, so SEM never sends it two opposite commands. A charger SEM stopped for safety goes back on when there is room.
 - **Loads act only when you turn them on.** A device SEM finds does nothing until you say so. Cameras, alarms and door locks are never loads.
 - **Own tariff per device.** A heat pump or charger can have its own price and meter, and several can share one meter.
-- **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** first.
+- **Listens to your voice and AI assistant.** Set the mode, charge until a time, set the peak limit, ask what solar saved. Turn on **Voice commands** on SEM's device page first.
 - **Leaves nothing behind.** A removed charger, battery or load loses its entities. Removing SEM clears its notifications and labels.
 - **Keeps charging sessions:** one list of the last 400 sessions for all chargers. Download it with **Download .xlsx** on **Insights**.
-- **250+ sensors and entities** for your own automations: SEM creates 170+ sensors for power, prices, forecasts, the plan and devices.
+- **Guards each phase.** When a phase goes over its fuse limit, SEM stops the chargers until there is room. Off until you set it up in the **Configure** dialog.
+- **About 240 entities** for your own automations in a home with a battery, one charger and a solar forecast. About 175 of them are sensors for power, prices, forecasts, the plan and devices. SEM creates only what your hardware needs: solar and a grid meter alone give about 110.
 - **Works with many brands.** See [Supported hardware](#supported-hardware).
 
 Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARISON.md).
@@ -96,7 +97,7 @@ The dashboard has 5 screens, one per question.
 | **Now** | What SEM does right now, and why. |
 | **Plan** | The day as a timeline: sun, price and each planned block. |
 | **Devices** | Battery, cars, heat pumps, tanks and loads. Each has its own settings. |
-| **Insights** | History, charging sessions, costs, forecast accuracy and a replay of past days. |
+| **Insights** | History, charging sessions, costs and forecast accuracy. A replay of past days, when you turn it on. |
 | **System** | Setup check, sources, watch-only switch, and settings as rows. |
 
 A setting is a row. Tap a row to change it. The dashboard is in 16 languages, in each user's Home Assistant language. See [Settings: where they live](docs/SETUP_GUIDE.md#5-settings-where-they-live).
@@ -123,15 +124,15 @@ The full list, with each brand's status, is in [Supported hardware](docs/SUPPORT
 
 **Solar inverters:** Huawei Solar, SolaX, DEYE/Sunsynk, Growatt, Sofar, Solis, Fronius, SMA, SolarEdge, Enphase, GoodWe, Tesla Powerwall, Kostal Plenticore, Sungrow, Victron, Sonnenbatterie, E3DC, GivEnergy, Fox ESS, Alpha ESS, Senec, RCT Power, KSTAR and FENECON Home. Any inverter with Home Assistant sensors can work. SEM detects the grid and battery sign conventions itself.
 
-**Batteries:** Any battery behind a supported inverter integration, and standalone systems. Sessy (NL), Huawei LUNA2000 and Sonnen work automatically and are tested live. Tesla Powerwall reads automatically; its grid charge needs a setup step ([Setup Guide](docs/SETUP_GUIDE.md#battery-charged-by-its-operating-mode-or-backup-reserve)). BYD and others: see the hardware list.
+**Batteries:** Any battery behind a supported inverter integration, and standalone systems. Sessy (NL), Huawei LUNA2000 and Sonnen work automatically and are tested live. Tesla Powerwall reads automatically; its grid charge needs a setup step ([Setup Guide](docs/SETUP_GUIDE.md#battery-charged-by-its-operating-mode-or-backup-reserve)). SEM also finds a Marstek Venus through the Marstek Venus Modbus integration; this is new and not yet confirmed on real hardware. BYD and others: see the hardware list.
 
 **Battery discharge control auto-detected for:** Huawei Solar, SolaX (solax-modbus), DEYE/Sunsynk (ha-solarman), Growatt, Sofar, Solis, GoodWe, SolarEdge (solaredge-modbus-multi), Enphase (IQ Battery), Tesla Powerwall, Victron, Kostal Plenticore, Sungrow
 
-**EV chargers:** KEBA P30, Wallbox (Pulsar and others), go-eCharger (HTTP and MQTT), Fronius/go-e Wattpilot, Easee, Zaptec, ChargePoint, Heidelberg Energy Control, OpenWB 2.x, OCPP chargers (ABB Terra, Vestel, Grizzl-E and others), Ohme, Peblar Rocksolid, V2C Trydan, Alfen Eve, Blue Current, OpenEVSE, NRGkick, GARO and JuiceBox 48. SEM also proposes a charger from its integration's own entities when the brand is not in this list.
+**EV chargers:** KEBA P30, Wallbox (Pulsar and others), go-eCharger (HTTP and MQTT), Fronius/go-e Wattpilot, Easee, Zaptec, ChargePoint, Heidelberg Energy Control, OpenWB 2.x, OCPP chargers (ABB Terra, Vestel, Grizzl-E and others), Ohme, Peblar Rocksolid, V2C Trydan, Alfen Eve, Blue Current, OpenEVSE, NRGkick, GARO, JuiceBox 48 and ABL eMH1. SEM also proposes a charger from its integration's own entities when the brand is not in this list.
 
-**Heat pumps:** SG-Ready heat pumps, and pumps with a climate entity for setpoint boost. **Hot water:** water heaters and boilers exposed as a switch, climate or water heater entity. **Meters:** Shelly EM and Pro, DSMR smart meters (NL and BE), and any Home Assistant meter with power sensors.
+**Heat pumps:** SG-Ready heat pumps, and pumps with a climate entity for setpoint boost. **Hot water:** water heaters and boilers exposed as a switch, climate or water heater entity. **Meters:** Shelly EM and PM, DSMR smart meters (NL and BE), HomeWizard P1, Tibber Pulse, and any Home Assistant meter with power sensors.
 
-> **Note:** Fronius and SMA core integrations are read-only for battery control. Discharge limits need the Modbus variant, for example `fronius_modbus`.
+> **Note:** SMA and Sonnen offer no discharge limit that SEM can set. Fronius offers one as a number entity. SEM can use it, but it is not yet confirmed on real hardware.
 
 > **Note:** KSTAR inverters work through [ha-solarman](https://github.com/davidrapan/ha-solarman) with KSTAR YAML profiles. Grid charging on KSTAR is not yet confirmed on real hardware.
 

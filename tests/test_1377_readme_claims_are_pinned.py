@@ -10,6 +10,7 @@ does not mark tested-live, fails here instead of reaching a user.
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -17,6 +18,11 @@ from pathlib import Path
 
 from custom_components.solar_energy_management.consts.core import (
     DEFAULT_UPDATE_INTERVAL,
+)
+from custom_components.solar_energy_management.coordinator.install_modules import (
+    Module,
+    Presence,
+    entity_kept,
 )
 from custom_components.solar_energy_management.coordinator.storage import (
     SESSION_HISTORY_MAX,
@@ -34,9 +40,53 @@ ENTITY_FILES = ("sensor.py", "number.py", "switch.py", "select.py", "time.py",
                 "button.py", "binary_sensor.py")
 
 
-def _entity_count(files=ENTITY_FILES) -> int:
-    return sum(len(re.findall(r'\bkey=f?"', (ROOT / f).read_text(encoding="utf-8")))
-               for f in files)
+#: The two selects each charger gets (charge mode, target unit): select.py
+#: builds their keys in variables, so no pattern below can count them.
+SELECTS_PER_CHARGER = 2
+#: One battery adds its mode select and its reserve number.
+ENTITIES_PER_BATTERY = 2
+#: The two house-meter sensors exist only with a house power sensor set.
+HOUSE_METER_SENSORS = 2
+#: "About N" in the README may be this far from the count.
+ABOUT = 5
+
+
+def _static_keys(name: str) -> list:
+    """Keys of the descriptions a platform file lists at module level."""
+    tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
+    return [kw.value.value
+            for node in tree.body if isinstance(node, (ast.Assign, ast.AnnAssign))
+            for call in ast.walk(node) if isinstance(call, ast.Call)
+            for kw in call.keywords
+            if kw.arg == "key" and isinstance(kw.value, ast.Constant)]
+
+
+def _per_charger(name: str) -> int:
+    """Entities one charger adds in a platform file. The flow split is left
+    out: it is built only with two or more chargers."""
+    text = (ROOT / name).read_text(encoding="utf-8")
+    return len(re.findall(r'key=f"charger_\{cid\}_(?!flow_)', text))
+
+
+def _home(modules=(), chargers: int = 0, battery: bool = False) -> tuple:
+    """(sensors, entities) SEM creates for a home with these modules."""
+    presence = {m: (Presence.PRESENT if m in modules else Presence.ABSENT) for m in Module}
+    sensors = total = 0
+    for name in ENTITY_FILES:
+        platform = name[:-3]
+        n = sum(entity_kept(platform, k, presence) for k in _static_keys(name))
+        n += chargers * _per_charger(name)
+        if platform == "sensor":
+            n -= HOUSE_METER_SENSORS
+            sensors = n
+        total += n
+    total += chargers * SELECTS_PER_CHARGER + (ENTITIES_PER_BATTERY if battery else 0)
+    return sensors, total
+
+
+#: The home the README counts: a battery, one charger and a solar forecast.
+TYPICAL = dict(modules=(Module.BATTERY, Module.EV, Module.SOLAR_FORECAST),
+               chargers=1, battery=True)
 
 
 def _rows(brand_token: str) -> list:
@@ -72,13 +122,18 @@ def _check_cloud(_m):
 
 
 def _check_entities(m):
-    n = _entity_count()
-    return n >= int(m.group(1).replace(",", "")), f"{n} entity descriptions"
+    n = _home(**TYPICAL)[1]
+    return abs(n - int(m.group(1))) <= ABOUT, f"that home gets {n} entities"
 
 
 def _check_sensors(m):
-    n = _entity_count(("sensor.py",))
-    return n >= int(m.group(1)), f"{n} sensor descriptions"
+    n = _home(**TYPICAL)[0]
+    return abs(n - int(m.group(1))) <= ABOUT, f"that home gets {n} sensors"
+
+
+def _check_smallest(m):
+    n = _home()[1]
+    return abs(n - int(m.group(1))) <= ABOUT, f"solar and grid alone give {n} entities"
 
 
 def _check_languages(m):
@@ -119,8 +174,9 @@ def _check_powerwall(_m):
 CLAIMS = (
     ("update interval", r"every (\d+) seconds", _check_updates),
     ("no cloud", r"No cloud, no subscription", _check_cloud),
-    ("entity count", r"\*\*([\d,]+)\+ sensors and entities\*\*", _check_entities),
-    ("sensor count", r"SEM creates (\d+)\+ sensors", _check_sensors),
+    ("entity count", r"\*\*About (\d+) entities\*\*", _check_entities),
+    ("sensor count", r"About (\d+) of them are sensors", _check_sensors),
+    ("smallest home", r"alone give about (\d+)", _check_smallest),
     ("languages", r"in (\d+) languages", _check_languages),
     ("dashboard screens", r"dashboard has (\d+) screens", _check_views),
     ("HA floor", r"\*\*Home Assistant (2026\.\d+\.\d+)\*\* or newer", _check_ha_floor),

@@ -42,11 +42,11 @@ Each charger also gets its own entities. `<id>` is the charger's id:
 | `sensor.sem_charger_<id>_session_solar_share` | Share of the session from solar (%) |
 | `sensor.sem_charger_<id>_daily_energy` | Energy today (kWh) |
 | `sensor.sem_charger_<id>_estimated_soc` | Estimated car SOC (%) |
-| `number.sem_charger_<id>_daily_ev_target` | Night target (kWh) |
-| `number.sem_charger_<id>_daily_ev_target_max` | Solar top-up ceiling (kWh) |
+| `number.sem_charger_<id>_daily_ev_target` | **At least** (kWh) |
+| `number.sem_charger_<id>_daily_ev_target_max` | **Up to** (kWh) |
 | `number.sem_charger_<id>_minimum_current` | Minimum current (A) |
 
-Each charger has its own charge mode and targets. See [EV_CHARGING_LOGIC.md](EV_CHARGING_LOGIC.md#charge-modes).
+Each charger has its own charge mode and targets. An **At least** you never set is 10 kWh, and each charger buys its own at night; set 0 for none. See [EV_CHARGING_LOGIC.md](EV_CHARGING_LOGIC.md#charge-modes).
 
 With two chargers, each one is its own row on **Devices**. Drag the rows to set the order. The top row gets the surplus first.
 

@@ -38,6 +38,8 @@ the money. SEM reads those numbers and decides what runs when.
 
 ## First setup
 
+SEM needs Home Assistant 2026.12 or newer.
+
 1. Install SEM with HACS, then restart Home Assistant.
 2. Go to **Settings > Devices & Services > Add integration > Solar Energy Management**.
 3. SEM finds your sensors and devices. Check each one. Fill in what it missed.
@@ -242,6 +244,9 @@ Notes:
 - The switch starts where your charger already was, so nothing changes on
   update. Now and Off remember it.
 - **Sun** with **At least** at 0 never takes grid power.
+- **At least** that you never set is 10 kWh. Set 0 for no grid power.
+- A restart of Home Assistant does not stop a car that charges. It keeps its
+  current until SEM has its sensors and its plan again, ten minutes at most.
 - **Now** from the **Plan** screen (**Charge now**) runs until this car's
   next block in the plan, or 2 hours when the plan has none, and never more
   than 8 hours. On the charger you can pick a time (up to 24 hours) or
@@ -341,7 +346,7 @@ by day, **At least** at night.
 
 | Setting | Meaning |
 |---|---|
-| **At least** (Min) | The energy that is always secured. Grid power tops it up at night. |
+| **At least** (Min) | The energy that is always secured. Grid power tops it up at night. Never set: 10 kWh. |
 | **Up to** (Max) | The limit for sun. Sun charges up to this, then stops. |
 
 - Units: kWh, or car charge % when the car reports its level.
@@ -405,6 +410,8 @@ by day, **At least** at night.
 
 - Add a second or third charger with **System > Chargers > Add charger**.
 - Priority decides which charger gets spare sun first.
+- Each charger has its own **At least**. At night each one buys its own, in
+  **Sun** too.
 - Phase switching (1 or 3 phases) is off by default. Turn it on per charger, in
   **System > Chargers**, when the wallbox supports it.
   With phase mode **Auto**, SEM starts an idle car on 1 phase when the spare sun
@@ -457,7 +464,7 @@ Set the mode per battery, on **Devices**.
 | **Self-consumption only** | As Auto, but never sells to the grid. | Keep the battery for the house |
 | **Force charge** | Charges to 100 % at the highest power, at any price. Goes back to Auto at 100 %. | You want a full battery now |
 | **Force discharge** | Sells at the highest power down to the reserve. Goes back to Auto when done. | Manual sale or backup |
-| **Off (SEM hands-off)** | Hands the battery to the inverter once. SEM sends nothing after that. | Manual control or testing |
+| **Off (hands-off)** | Hands the battery to the inverter once. SEM sends nothing after that. | Manual control or testing |
 
 Notes:
 
@@ -482,7 +489,9 @@ On **Devices** the battery shows three levels:
 | From this the battery may help the car | Buffer level (default 70 %) | Below it the battery stays for the house. |
 | From this it may help fully | Auto-start level (default 90 %) | Still only with enough spare sun. |
 
-- **Size (kWh)** sets how much energy the battery holds.
+- **Size (kWh)** sets how much energy the battery holds. SEM also measures the
+  size from your nights. With enough nights it plans with the measured size,
+  and keeps it over the winter.
 - **SEM sells down to no lower than** (the reserve) is the lowest level for sales.
 - **Spare sun the battery needs to help the car** is on the same card (see [Battery help for the car](#battery-help-for-the-car)).
 
@@ -674,8 +683,9 @@ Extra notes:
 ### Hot water
 
 - **Hot water solar target**: the top temperature for sun. With a thermometer band it is the same as **With spare sun, heat up to** on the hot water card on **Devices**.
-- **Legionella temperature** and **Legionella interval**: SEM must reach the
-  Legionella temperature on a set schedule. This cycle cannot be turned off.
+- **Legionella temperature** (60 to 80 °C) and **Legionella interval** (24 to
+  168 hours, never set: 168): SEM must reach the Legionella temperature on a
+  set schedule. This cycle cannot be turned off.
 - A run that the tank does not finish is not counted. SEM tries again after one full interval.
 
 ### Heat pump
@@ -696,8 +706,9 @@ Extra notes:
   once you set this curve.
 - **COP used**: **Fixed COP** or **Learned**.
 - **Heat meter**: a kWh total meter. SEM learns the COP from it.
-- **Heat or cool by the outdoor forecast**, for an air conditioner: SEM picks heat or
-  cool from the next day's forecast. Open the device on **Devices**, set its mode to
+- **Heats or cools**, for an air conditioner: **Heat**, **Cool** or **By outdoor
+  forecast**. By forecast, SEM heats when the next day is under 15 °C and cools
+  when it is over 22 °C. Open the device on **Devices**, set its mode to
   **SEM runs it** and tap **Heats or cools**.
 
 ---

@@ -207,6 +207,15 @@ INVERTERS = [
      "discharge_control": True, "status": "tested-live",
      "evidence": "#378/#523 (RienduPre) multi-battery and force-charge arcs; "
                  "2 x 5 kWh under SEM with a P1 dongle (disc. 103)"},
+    {"brand": "Marstek Venus", "domains": ['marstek_modbus'],
+     "integration": "marstek_modbus", "pattern": "ED",
+     # The integration declares battery power, level and the largest
+     # charge and discharge power; SEM binds them through the generic
+     # adapter. Its control entities are off until the user turns them on.
+     "discharge_control": "declared", "status": "implemented",
+     "evidence": "#1544 (ViperRNMC) Venus E on marstek_modbus: read and "
+                 "limited through the generic adapter; the hold over a "
+                 "night is not confirmed yet"},
     {"brand": "EG4 / Flexboss", "domains": ['eg4_web_monitor'],
      "integration": "eg4 (tbd)", "pattern": "-",
      "discharge_control": False, "status": "requested",

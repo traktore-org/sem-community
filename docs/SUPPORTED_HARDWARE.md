@@ -31,6 +31,7 @@
 | GivEnergy | `givenergy_local` | ED | — | 🧩 implemented | — |
 | Kostal Plenticore | `kostal_plenticore` | B | yes | 🧩 implemented | — |
 | KSTAR | `ha-solarman (KSTAR YAML profiles)` | ED | declared, unconfirmed | 🧩 implemented | #1158 (Mikail701) KKT Kolbe HKW10NVP3, stock kstar_hybrid profile — the entity list, no live write yet |
+| Marstek Venus | `marstek_modbus` | ED | declared, unconfirmed | 🧩 implemented | #1544 (ViperRNMC) Venus E on marstek_modbus: read and limited through the generic adapter; the hold over a night is not confirmed yet |
 | RCT Power | `rct_power` | ED | — | 🧩 implemented | — |
 | Senec | `senec` | ED | — | 🧩 implemented | — |
 | Sofar | `ha-solarman` | ED | yes | 🧩 implemented | — |
