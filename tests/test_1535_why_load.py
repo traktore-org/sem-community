@@ -302,3 +302,30 @@ async def test_a_loaded_sem_answers_from_its_real_device_map(sem_real_hass, sem_
     out = await _call({"name": "hot water"})
     assert "Tank is off. There is not enough spare sun, so it stays off." + watch in out
     assert "SEM has no device called kettle. It has: Tank." in await _call({"name": "kettle"})
+
+
+@pytest.mark.parametrize("code, says", [
+    (RC.LOAD_NO_SOURCE, "There is no spare sun or cheap power, so it stays off."),
+    (RC.LOAD_SURPLUS_SHORT, "There is not enough spare sun, so it stays off."),
+    (RC.LOAD_PEAK_SHED, "The house is over its power limit, so it stays off."),
+    (RC.LOAD_PHASE_SHED, "One phase is over its limit, so it stays off."),
+    # no "stays off" sentence for these: the cause alone
+    (RC.LOAD_TARGET_MET, "It ran long enough today."),
+    (RC.LOAD_DEPENDENCY, "The device it depends on stopped."),
+])
+async def test_a_load_that_is_off_never_hears_it_turns_off(hass, code, says):
+    rows = {"heat_pump": _row("Heat pump", kind="heat_pump", code=code)}
+    _load(hass, _coordinator(hass, rows))
+    assert await _ask(hass, "heat pump") == f"Heat pump is off. {says}"
+
+
+async def test_a_running_load_about_to_stop_keeps_the_turns_off_sentence(hass):
+    rows = {"a": _row("Pool pump", on=True, code=RC.LOAD_NO_SOURCE, wants_on=False)}
+    _load(hass, _coordinator(hass, rows))
+    assert (await _ask(hass)).endswith("so it turns off.")
+
+
+def test_the_shared_texts_the_cards_read_are_unchanged(hass):
+    en = hass.data[DATA_KEY]["en"]
+    assert en[RC.LOAD_NO_SOURCE] == "There is no spare sun or cheap power, so it turns off."
+    assert en[RC.LOAD_NO_SOURCE_HELD] == "There is no spare sun or cheap power, so it stays off."

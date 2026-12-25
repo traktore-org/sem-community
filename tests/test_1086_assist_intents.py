@@ -346,3 +346,30 @@ async def test_why_battery_never_commanded_reads_the_live_reason(hass):
     _add_entry(hass, coordinator)
     response = await intent.async_handle(hass, "test", INTENT_WHY_BATTERY, {})
     assert "holding for the evening" in response.speech["plain"]["speech"]
+
+
+# (#1535) the engine's own text starts with the stored mode key; a person
+# hears the name the screens show
+@pytest.mark.parametrize("key, name", [
+    ("min_plus_solar", "Sun + tariff"), ("solar_plus_cheap", "Sun + tariff"),
+    ("solar_only", "Sun"), ("solar_plus_battery", "Sun"),
+    ("always_max", "Now"), ("off", "Off"),
+])
+async def test_why_charger_says_the_screens_mode_name(hass, key, name):
+    from custom_components.solar_energy_management.consts.ev_charge_modes import USER_MODES
+    assert name in USER_MODES.values()
+    coordinator = _fake_coordinator(hass, ev_chargers=[{"id": "c1", "name": "Garage"}])
+    coordinator.data = {"charger_c1_strategy": f"{key}: no car plugged in",
+                        "charger_c1_commanded_current": 0, "charger_c1_power": 0}
+    _add_entry(hass, coordinator)
+    response = await intent.async_handle(hass, "test", INTENT_WHY_CHARGER, {})
+    assert response.speech["plain"]["speech"] == f"{name}: no car plugged in"
+
+
+async def test_why_charger_names_a_mode_key_inside_the_text_too(hass):
+    coordinator = _fake_coordinator(hass, ev_chargers=[{"id": "c1", "name": "Garage"}])
+    coordinator.data = {"charger_c1_strategy": "waits, min_plus_solar holds the car off"}
+    _add_entry(hass, coordinator)
+    response = await intent.async_handle(hass, "test", INTENT_WHY_CHARGER, {})
+    speech = response.speech["plain"]["speech"]
+    assert speech == "waits, Sun + tariff holds the car off"

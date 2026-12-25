@@ -51,6 +51,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, intent
 
 from .const import DOMAIN
+from .consts.ev_charge_modes import EV_CHARGE_MODES, USER_MODES, user_mode_of
 from .coordinator import SEMCoordinator
 from .coordinator.plan_override import MAX_OVERRIDE_MINUTES
 from .coordinator.units import finite_float
@@ -165,6 +166,28 @@ def _duration_words(minutes: int) -> str:
     return f"{hours} hour{'s' if hours != 1 else ''}"
 
 
+#: (#1535) a stored charge-mode key at the start of the engine's own text
+#: ("min_plus_solar: no car plugged in"), or one with an underscore inside it
+_MODE_KEY_FIRST = re.compile(
+    r"^\s*(" + "|".join(sorted(map(re.escape, EV_CHARGE_MODES), key=len, reverse=True))
+    + r")\s*:")
+_MODE_KEY_INSIDE = re.compile(
+    r"\b(" + "|".join(sorted((re.escape(k) for k in EV_CHARGE_MODES if "_" in k),
+                             key=len, reverse=True)) + r")\b")
+
+
+def _mode_name(key: str) -> str:
+    """The name the screens show for a stored charge mode (``USER_MODES``)."""
+    return USER_MODES[user_mode_of(key)]
+
+
+def _screen_words(text: str) -> str:
+    """(#1535) The engine's text with each stored charge-mode key said as
+    the screens name it: "Sun + tariff: no car plugged in"."""
+    text = _MODE_KEY_FIRST.sub(lambda m: _mode_name(m.group(1)) + ":", text, count=1)
+    return _MODE_KEY_INSIDE.sub(lambda m: _mode_name(m.group(1)), text)
+
+
 def _why_sentence(coordinator: SEMCoordinator, kind: str, device_id: str) -> str:
     log = getattr(coordinator, "decision_log", None)
     if not isinstance(log, DecisionLog) or not device_id:
@@ -177,7 +200,7 @@ def _why_sentence(coordinator: SEMCoordinator, kind: str, device_id: str) -> str
     lang = getattr(coordinator.hass.config, "language", "en")
     sentence = plain_sentence(catalogue, str(rec.get("reason_code") or ""),
                               rec.get("params"), lang)
-    return sentence or str(rec.get("text") or "").strip() or _NO_ANSWER
+    return sentence or _screen_words(str(rec.get("text") or "").strip()) or _NO_ANSWER
 
 
 class WhyBatteryIntent(intent.IntentHandler):
@@ -253,6 +276,9 @@ _MODE_SAYS = {
     "off": "Its mode is Off, so SEM does not steer it.",
     "peak_only": "Its mode is Peak only, so SEM only pauses it at a peak.",
 }
+#: the cards' rule: a phase pause that is only held reads as the guard's
+_HELD_CODE = {"phase_shed": "phase_guard"}
+_TURNS_OFF = re.compile(r", so it turns off( too)?\.$")
 #: how many names one answer lists
 _MAX_NAMES = 20
 
@@ -318,10 +344,19 @@ def _load_sentence(coordinator: SEMCoordinator, did: str, row: dict[str, Any]) -
     intent_rec: dict[str, Any] = rec if isinstance(rec, dict) else {}
     catalogue = coordinator.hass.data.get(PLAIN_REASONS_DATA_KEY, {})
     lang = getattr(coordinator.hass.config, "language", "en")
-    why = plain_sentence(catalogue, str(intent_rec.get("code") or ""), None, lang)
+    code = str(intent_rec.get("code") or "")
+    wants_on = intent_rec.get("on") is True
+    why = None
+    if not is_on and not wants_on:
+        # off and staying off: the cards' "stays off" sentence for this code
+        why = plain_sentence(catalogue, _HELD_CODE.get(code, code) + "_held", None, lang)
+    if not why:
+        why = plain_sentence(catalogue, code, None, lang)
+        if why and not is_on and not wants_on:
+            # no such sentence: keep the cause, drop "so it turns off"
+            why = _TURNS_OFF.sub(".", why)
     if not why:
         return f"{head} {_MODE_SAYS.get(str(row.get('control_mode') or ''), _NO_REASON)}"
-    wants_on = intent_rec.get("on") is True
     if wants_on != is_on:
         # the engine's sentence is about the switch it is about to make
         soon = "would turn" if getattr(coordinator, "_observer_mode", False) \
@@ -648,7 +683,6 @@ _MODE_WORDS = {
     "minimum plus solar": "min_plus_solar",
     "always max": "always_max", "always maximum": "always_max",
 }
-_MODE_LABEL = {"off": "Off", "sun": "Sun", "sun_tariff": "Sun + tariff", "now": "Now"}
 _WATCH_ONLY = " SEM is in watch-only mode, so nothing is sent to the charger yet."
 _PEAK_RANGE = (1.0, 80.0)
 
@@ -770,11 +804,9 @@ class SetChargeModeIntent(intent.IntentHandler):
             response.async_set_speech(_NO_ANSWER)
             return response
         await entity.async_select_option(mode)
-        from .consts.ev_charge_modes import user_mode_of
-        shown = mode if mode in _MODE_LABEL else user_mode_of(mode)
         response.response_type = intent.IntentResponseType.ACTION_DONE
         response.async_set_speech(
-            f"The charger is on {_MODE_LABEL.get(shown, shown)}." + _watch_only_note(coordinator))
+            f"The charger is on {_mode_name(mode)}." + _watch_only_note(coordinator))
         return response
 
 
