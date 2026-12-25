@@ -37,7 +37,7 @@ for each charger:
 - `decide(view)` is pure. One `ChargerDecision` per charger per cycle.
 - The order is the share. Each charger sees what the chargers before it took: `solar_committed_w`, `peak_committed_w` and `assist_committed_w` on its `FleetContext`. There is no other split of the sun. A load above the charger in the device list reserves its share first.
 - The energy split per charger follows the same priority. A charger that runs on sun does not get grid energy booked that another one took.
-- The night charge is one answer for the fleet: `NightLane` (`ev_night_targets.py`), built from the first charger. See [ARCHITECTURE.md](ARCHITECTURE.md#chargers).
+- The night charge is one answer for the fleet: `NightLane` (`ev_night_targets.py`). It is open while any charger that charges tonight still needs its own *At least* (`night_needs`); no charger is first there. See [ARCHITECTURE.md](ARCHITECTURE.md#chargers).
 - While the lane is open, a charger whose mode does not charge at night leaves the loop. `_police_opted_out_charger` keeps it stopped.
 
 Each charger has its own reconciler and adapter. The reconciler compares what SEM wants with what the charger shows and sends the fewest commands. It treats the on/off switch as something it observes, and switches it on again with a growing wait.

@@ -9,12 +9,14 @@ log-once inheritance notice (#259) tracked on the coordinator.
 fleet's night charge on this cycle", and this module answers "how much
 does each charger still need tonight". The gate used to be read back from
 the fleet state name (NIGHT_CHARGING_ACTIVE / TARIFF_WAITING_FOR_CHEAP,
-#247), a name made for the screen.
+#247), a name made for the screen. (#1553) It is open while ANY charger
+that charges tonight still needs its own "At least" (``night_needs``).
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any, Dict, Optional, TYPE_CHECKING
 
 from ..consts.ev_charge_modes import (
@@ -115,18 +117,30 @@ class NightLane:
     While ``open``, each charger gets its night target
     (``build_night_target_map``) and its night plan, and a charger whose
     mode does not charge at night is left out of the loop (the #193 gate,
-    with the #740 pass that keeps it stopped). While closed, a charger's
-    target is its own remaining "At least", it has no night plan, and the
-    *Finish by departure* plan may run by day.
+    with the #740 pass that keeps it stopped). A charger that has its own
+    "At least" idles there, and the others go on. While closed, a charger's
+    target is its own remaining "At least" and it has no night plan. By
+    day the lane is always closed: the *Finish by departure* plan is made
+    then.
 
-    It is a FLEET fact built from the first charger: ``car_connected`` is
-    "a car on any charger", ``target_kwh`` and ``tariff_wait`` are the
-    first charger's. So the first charger reaching its target closes the
-    lane for every charger. That is how the state machine's name always
-    worked; this object says it in the open and changes nothing.
+    It is a FLEET fact: ``car_connected`` is "a car on any charger",
+    ``mode_charges`` is "some charger's mode charges at night", and
+    ``target_kwh`` is the most any charger that charges tonight still needs
+    (``night_needs``). So the lane closes when the LAST of them has its
+    "At least".
+
+    (#1553) ``target_kwh`` used to be the first charger's. When that one
+    had its amount or wanted 0, the lane closed for all: the others lost
+    their night plan and charged at once,
+    at the lowest current and in the dear hours (``night_top_up_decision``
+    with no plan). With one charger nothing changes: the fleet facts are
+    that charger's, and its need is the one the charging context holds.
 
     The fleet state name is said FROM this
     (``ChargingStateMachine.update_state``), never the other way round.
+    ``tariff_wait`` is still the first charger's plan: with the first one
+    done and a later one waiting for a cheap hour the fleet name reads
+    "night charging active"; each charger's own name says what it does.
     """
 
     night: bool = False
@@ -135,7 +149,8 @@ class NightLane:
     #: some charger's mode charges at night (``NightModeVote``); asked only
     #: at night with a car connected
     mode_charges: bool = False
-    #: the first charger's remaining "At least", kWh
+    #: the most any charger that charges tonight still needs for its own
+    #: "At least", kWh (one charger: that charger's)
     target_kwh: float = 0.0
     #: the first charger's plan waits for a cheap hour (#247)
     tariff_wait: bool = False
@@ -151,10 +166,16 @@ class NightLane:
 
 
 def read_night_lane(*, night: bool, context: ChargingContext, vote: NightModeVote,
-                    config: dict[str, Any], hass: HomeAssistant) -> NightLane:
+                    config: dict[str, Any], hass: HomeAssistant,
+                    needs: Optional[Mapping[str, float]] = None) -> NightLane:
     """This cycle's ``NightLane``, from the night clock and the charging
     context. The vote is asked only at night with a car connected, as the
     state machine asked it (#290): each ask counts toward its two cycles.
+
+    ``needs`` (#1553) is what each charger that charges tonight still
+    needs (``night_needs``); the lane's target is the largest. Not given
+    (one charger, or a state machine used on its own): the need the
+    charging context holds, as before.
     """
     if not night:
         return NightLane()
@@ -164,9 +185,39 @@ def read_night_lane(*, night: bool, context: ChargingContext, vote: NightModeVot
         night=True,
         car_connected=True,
         mode_charges=vote.read(any_mode_charges_at_night(config, hass)),
-        target_kwh=context.night_target_kwh,
+        target_kwh=(context.night_target_kwh if needs is None
+                    else max(needs.values(), default=0.0)),
         tariff_wait=bool(context.night_tariff_wait),
     )
+
+
+def night_needs(coord: Any, energy: Any, power: Any) -> Dict[str, float]:
+    """(#1553) What each charger that charges tonight still needs for its
+    own "At least", in kWh: the lane's input for a home with several
+    chargers.
+
+    A charger is in while its mode charges at night
+    (``mode_allows_night_charging``, the per-charger gate's rule) and its
+    plug does not say "no car" (the rule of ``build_charger_view``: a
+    charger with no plug sensor cannot say, so it stays in). Its need is
+    the one the first charger's always was: the remaining floor
+    (``_calculate_remaining_need``, ``bound="min"``) on its own car level.
+
+    Every charger is asked the same way; none is first here.
+    """
+    from .ev_availability import charger_state, has_plug_sensor
+
+    out: Dict[str, float] = {}
+    for cid, dev in coord._ev_devices.items():
+        cfg = coord._charger_config_for(dev)
+        if not coord._mode_allows_night_charging(cfg):
+            continue
+        if (has_plug_sensor(cfg, coord.config)
+                and not charger_state(cid, power, coord.config, "connected")):
+            continue
+        out[cid] = float(coord._calculate_remaining_need(
+            energy, coord._own_vehicle_soc(cid), cfg, bound="min"))
+    return out
 
 
 def build_night_target_map(coord: Any, energy: Any) -> Dict[str, float]:

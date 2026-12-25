@@ -221,11 +221,12 @@ FleetCycleState ─► build_charger_view() ─► ChargerView
 
 Both ways to save a mode call `apply_user_mode_write`. The mode select's attributes carry `strategy`, `battery_help` and `now_until`.
 
-**The night lane (#1530).** `NightLane` answers one question for the whole house, once per cycle: is the night charge on? It is open when it is night, a car is connected, some charger's mode charges at night, and the first charger still needs energy for *At least*. The mode answer must hold for two cycles (`NightModeVote`).
+**The night lane (#1530).** `NightLane` answers one question for the whole house, once per cycle: is the night charge on? It is open when it is night, a car is connected, some charger's mode charges at night, and a charger that charges tonight still needs energy for its own *At least* (`night_needs`: its mode charges at night and its plug does not say "no car"). The mode answer must hold for two cycles (`NightModeVote`). With one charger the need is the one the charging context holds.
 
 - While it is open, each charger gets its night target (`build_night_target_map`) and its night plan.
-- While it is closed, a charger's target is what is left of its own *At least*. It has no night plan, unless *finish by departure* carries the charge on.
-- The first charger reaching its target closes the lane for all.
+- While it is closed, a charger's target is what is left of its own *At least*. It has no night plan. By day the lane is always closed; *finish by departure* makes its plan then.
+- A charger that has its *At least* idles in the open lane. The last one reaching its target closes it (#1553; before, the first charger's target closed it for all).
+- The fleet state name follows the lane. Its "waiting for a cheap hour" is still the first charger's plan; each charger's own state says what that charger does.
 - `ChargingStateMachine` (`charging_control.py`) only **names** the state for the screens. Nothing decides from that name.
 
 `tests/test_1530_one_deciding_path.py` pins this.
