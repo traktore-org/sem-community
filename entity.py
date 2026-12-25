@@ -31,12 +31,8 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
         """Take the description, the device and the stable entity id."""
         super().__init__(coordinator)
         self.entity_description = description
+        self._attr_device_info = device_info_for_key(coordinator, description.key)
         # A stable id in every language: without it Home Assistant builds
         # the id from the device and the translated name, which no card,
         # doc or automation can address.
         self.entity_id = f"{self._platform_domain}.sem_{description.key}"
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Return the device info for this entity."""
-        return device_info_for_key(self.coordinator, self.entity_description.key)
