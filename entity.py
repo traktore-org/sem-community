@@ -10,7 +10,7 @@ those differ per platform and must never change on an existing install.
 
 from __future__ import annotations
 
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.entity import DeviceInfo, EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import SEMCoordinator
@@ -24,6 +24,17 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
 
     #: The platform a subclass belongs to: "sensor", "number", …
     _platform_domain: str
+
+    def __init__(
+        self, coordinator: SEMCoordinator, description: EntityDescription,
+    ) -> None:
+        """Take the description, the device and the stable entity id."""
+        super().__init__(coordinator)
+        self.entity_description = description
+        # A stable id in every language: without it Home Assistant builds
+        # the id from the device and the translated name, which no card,
+        # doc or automation can address.
+        self.entity_id = f"{self._platform_domain}.sem_{description.key}"
 
     @property
     def device_info(self) -> DeviceInfo:
