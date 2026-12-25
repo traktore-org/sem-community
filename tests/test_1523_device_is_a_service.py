@@ -53,12 +53,12 @@ async def test_the_device_in_the_registry_is_a_service(
         f"https://github.com/{coordinator_module.SEM_MAKER}/")
 
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert len(devices) == 1                       # one device, as before
-    device = devices[0]
-    assert device.identifiers == {(DOMAIN, "sem")}
-    assert device.entry_type is dr.DeviceEntryType.SERVICE
-    assert device.manufacturer == coordinator_module.SEM_MAKER
-    assert device.name == "SEM"
+    # (#1547) Multi-device grouping adds separate devices for chargers, batteries, and inverter.
+    assert len(devices) >= 1
+    sem_device = next(d for d in devices if d.identifiers == {(DOMAIN, "sem")})
+    assert sem_device.entry_type is dr.DeviceEntryType.SERVICE
+    assert sem_device.manufacturer == coordinator_module.SEM_MAKER
+    assert sem_device.name == "SEM"
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
