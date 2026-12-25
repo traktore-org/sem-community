@@ -57,6 +57,7 @@ from .coordinator.units import finite_float
 from .coordinator.decision_log import (
     KIND_BATTERY, KIND_CHARGER, DecisionLog, current)
 from .plain_reasons import DATA_KEY as PLAIN_REASONS_DATA_KEY, plain_sentence
+from .setup_status import plain_text
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -66,6 +67,8 @@ _LOGGER = logging.getLogger(__name__)
 
 INTENT_WHY_BATTERY = "SemWhyBattery"
 INTENT_WHY_CHARGER = "SemWhyCharger"
+# (#1535) the same question for a heat pump, hot water and the other loads
+INTENT_WHY_LOAD = "SemWhyLoad"
 INTENT_TONIGHT_COST = "SemTonightCost"
 INTENT_GOOD_TO_CHARGE = "SemGoodToChargeNow"
 INTENT_SET_TARGET_SOC = "SemSetChargerTargetSoc"
@@ -231,6 +234,172 @@ class WhyChargerIntent(intent.IntentHandler):
             response.async_set_speech(_NO_ANSWER)
             return response
         response.async_set_speech(_why_sentence(coordinator, KIND_CHARGER, charger_id))
+        return response
+
+
+# ── (#1535) why a load does what it does ───────────────────────────────
+# One source: the device map the Devices screen reads
+# (``UnifiedDeviceRegistry.get_devices_for_sensor``). Each row holds what the
+# load engine decided this cycle (``intent``: on, code), the mode, a one-off's
+# end and the minimum pause's end. Nothing is decided or stored here.
+
+_NO_LOADS = "SEM has no loads set up."
+_STARTING = "SEM is still starting and has no data yet. Ask again in a minute."
+_NO_REASON = "SEM has no reason recorded for it."
+_NOT_STEERED = "SEM does not steer it."
+_WATCHES = " SEM only watches now, so it changes no device."
+#: the modes in which SEM never starts a load, in the row's own words
+_MODE_SAYS = {
+    "off": "Its mode is Off, so SEM does not steer it.",
+    "peak_only": "Its mode is Peak only, so SEM only pauses it at a peak.",
+}
+#: how many names one answer lists
+_MAX_NAMES = 20
+
+
+def _load_rows(coordinator: SEMCoordinator) -> Optional[dict[str, dict[str, Any]]]:
+    """The Devices screen's rows without the chargers and the battery.
+    ``None`` when the map cannot be read yet."""
+    from .const import BATTERY_SURPLUS_DEVICE_ID
+    registry = getattr(coordinator, "_device_registry", None)
+    ask = getattr(registry, "get_devices_for_sensor", None)
+    if not callable(ask):
+        return None
+    try:
+        rows = ask()
+    except Exception:  # noqa: BLE001 — a half-started SEM is "not yet"
+        return None
+    if not isinstance(rows, dict):
+        return None
+    return {str(did): row for did, row in rows.items()
+            if isinstance(row, dict) and did != BATTERY_SURPLUS_DEVICE_ID
+            and not row.get("is_ev") and row.get("device_type") != "ev_charger"}
+
+
+def _load_name(did: str, row: dict[str, Any]) -> str:
+    return plain_text(row.get("name") or did)
+
+
+def _words(value: Any) -> str:
+    return " ".join(str(value or "").replace("_", " ").lower().split())
+
+
+def _loads_named(rows: dict[str, dict[str, Any]], name: str) -> list[str]:
+    """Ids whose own name holds ``name``, or whose kind or id is ``name``
+    ("heat pump", "hot water")."""
+    needle = _words(name)
+    return [did for did, row in rows.items()
+            if needle and (needle in _words(row.get("name"))
+                           or needle in (_words(row.get("device_type")), _words(did)))]
+
+
+def _steered(row: dict[str, Any]) -> bool:
+    return row.get("is_controllable") is not False \
+        and row.get("has_control_handle") is not False \
+        and row.get("user_hands_off") is not True
+
+
+def _left_alone(row: dict[str, Any]) -> bool:
+    """SEM has no hand on it: nothing to switch it with, or its mode is Off
+    and the engine named no reason."""
+    rec = row.get("intent")
+    code = rec.get("code") if isinstance(rec, dict) else None
+    return not _steered(row) or (row.get("control_mode") == "off" and not code)
+
+
+def _load_sentence(coordinator: SEMCoordinator, did: str, row: dict[str, Any]) -> str:
+    """One load: on or off, why, and until when if the row says it."""
+    name = _load_name(did, row)
+    is_on = row.get("is_on") is True
+    head = f"{name} is {'on' if is_on else 'off'}."
+    if not _steered(row):
+        return f"{head} {_NOT_STEERED}"
+    rec = row.get("intent")
+    intent_rec: dict[str, Any] = rec if isinstance(rec, dict) else {}
+    catalogue = coordinator.hass.data.get(PLAIN_REASONS_DATA_KEY, {})
+    lang = getattr(coordinator.hass.config, "language", "en")
+    why = plain_sentence(catalogue, str(intent_rec.get("code") or ""), None, lang)
+    if not why:
+        return f"{head} {_MODE_SAYS.get(str(row.get('control_mode') or ''), _NO_REASON)}"
+    wants_on = intent_rec.get("on") is True
+    if wants_on != is_on:
+        # the engine's sentence is about the switch it is about to make
+        soon = "would turn" if getattr(coordinator, "_observer_mode", False) \
+            else "is about to turn"
+        why = f"SEM {soon} it {'on' if wants_on else 'off'}: {why}"
+    out = f"{head} {why}"
+    override = row.get("override")
+    until = override.get("until") if isinstance(override, dict) else None
+    if until:
+        out += f" That holds until {plain_text(until)}."
+    comfort = row.get("comfort")
+    pause = comfort.get("pause_until") if isinstance(comfort, dict) else None
+    if pause and not is_on:
+        out += f" Its minimum pause ends at {plain_text(pause)}."
+    return out
+
+
+def _name_list(rows: dict[str, dict[str, Any]], ids: list[str]) -> str:
+    names = [_load_name(did, rows[did]) for did in ids]
+    more = len(names) - _MAX_NAMES
+    return ", ".join(names[:_MAX_NAMES]) + (f" and {more} more" if more > 0 else "")
+
+
+def why_loads(coordinator: SEMCoordinator, name: Optional[str] = None) -> str:
+    """(#1535) Why the named load, or every load, is on or off now."""
+    rows = _load_rows(coordinator)
+    if rows is None or not getattr(coordinator, "data", None):
+        return _STARTING
+    if not rows:
+        return _NO_LOADS
+    # the Devices screen's order: by priority, then by name
+    ids = sorted(rows, key=lambda did: (
+        rows[did].get("priority") or 999, _load_name(did, rows[did]).lower()))
+    asked = str(name or "").strip()
+    if asked:
+        hits = set(_loads_named(rows, asked))
+        if not hits:
+            return (f"SEM has no device called {plain_text(asked)}. "
+                    f"It has: {_name_list(rows, ids)}.")
+        lines = [_load_sentence(coordinator, did, rows[did]) for did in ids if did in hits]
+    else:
+        # every load SEM steers in full; the rest in one line
+        lines = [_load_sentence(coordinator, did, rows[did])
+                 for did in ids if not _left_alone(rows[did])][:_MAX_NAMES]
+        rest = [did for did in ids if _left_alone(rows[did])]
+        if rest:
+            lines.append(f"SEM does not steer: {_name_list(rows, rest)}.")
+    return " ".join(lines) + _watch_only_loads(coordinator)
+
+
+def _watch_only_loads(coordinator: SEMCoordinator) -> str:
+    return _WATCHES if getattr(coordinator, "_observer_mode", False) else ""
+
+
+class WhyLoadIntent(intent.IntentHandler):
+    """(#1535) "Why is the heat pump off?" — the named load's decision of
+    this cycle, or every load's, from the Devices screen's own rows."""
+
+    intent_type = INTENT_WHY_LOAD
+    description = ("Explain why a heat pump, hot water or another load SEM runs "
+                   "is on or off right now. Optional name picks one: its own "
+                   "name, 'heat pump' or 'hot water'. No name: all of them.")
+    slot_schema = {vol.Optional("name"): cv.string}
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        response = intent_obj.create_response()
+        response.response_type = intent.IntentResponseType.QUERY_ANSWER
+        coordinator = _coordinator_for(intent_obj.hass)
+        if coordinator is None:
+            response.async_set_speech(_NO_ANSWER)
+            return response
+        slots = self.async_validate_slots(intent_obj.slots)
+        try:
+            speech = why_loads(coordinator, slots.get("name", {}).get("value"))
+        except Exception:  # noqa: BLE001 — a question never ends in a stack trace
+            _LOGGER.debug("(#1535) SemWhyLoad failed", exc_info=True)
+            speech = _NO_ANSWER
+        response.async_set_speech(speech)
         return response
 
 
@@ -734,8 +903,8 @@ class SolarSavingsIntent(intent.IntentHandler):
 
 
 EXPLAIN_HANDLERS = (
-    WhyBatteryIntent, WhyChargerIntent, TonightCostIntent, GoodToChargeNowIntent,
-    SolarSavingsIntent,
+    WhyBatteryIntent, WhyChargerIntent, WhyLoadIntent, TonightCostIntent,
+    GoodToChargeNowIntent, SolarSavingsIntent,
 )
 WRITE_HANDLERS = (
     SetChargerTargetSocIntent, SkipChargerTonightIntent,

@@ -692,6 +692,7 @@ SEM helps the user fill Home Assistant's Energy settings instead of keeping its 
 - `write_intents_enabled()` is the one check of the switch. It is read again at each call.
 - `SemSetSensor` works only in observer mode, and only with a sensor SEM's detection proposes for that part. It saves through the `set_option` action. If SEM does not start with the new sensor, the old one is put back.
 - No tool turns a direction around.
+- `SemWhyLoad` reads the Devices screen's device map (`get_devices_for_sensor`): each load's decision of this cycle. It decides nothing.
 - Every name in an answer goes through `plain_text`, so a device name cannot carry instructions.
 
 ## Dashboard and translations

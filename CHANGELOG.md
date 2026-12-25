@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ✨ **Ask your AI assistant why the heat pump, hot water or another load is on or off** (#1535). It reads what the Devices screen shows.
 - ✨ **SEM finds the Marstek Venus battery's sensors and limits by itself** (#1549), with the Marstek Venus Modbus integration. Thanks to ViperRNMC.
 
 # [2.4.0-beta.17] — 24.12.2026

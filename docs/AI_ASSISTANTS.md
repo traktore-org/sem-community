@@ -20,6 +20,7 @@ Each tool name starts with `solar_energy_management__`.
 | `SemSetupStatus` | A short summary of the setup. | Reads |
 | `SemDraftIssue` | Prepares a bug report. You post it. | Reads |
 | `SemWhyBattery`, `SemWhyCharger`, `SemTonightCost`, `SemGoodToChargeNow`, `SemSolarSavings` | Explain decisions, costs and savings. | Reads |
+| `SemWhyLoad` | Why a heat pump, hot water or another load is on or off. Name one, or ask for all. | Reads |
 | `SemEnergySetupApply` | Adds the items you agree to. It only adds. | Changes |
 | `SemSetSensor` | Sets the solar, grid or battery power sensor, or the battery charge level sensor. | Changes |
 | `SemSetChargeMode` and six more | Charge mode, targets and the peak limit. | Changes |
