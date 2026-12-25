@@ -41,16 +41,16 @@ from .test_1323_heat_pump_step_down import _served
 ROOM = "sensor.room"
 EXPENSIVE, NORMAL = "expensive", "normal"
 NEAR = LoadManagementState.WARNING
-STEP_CODES = (RC.LOAD_STEP_DOWN_PRICE, RC.LOAD_STEP_DOWN_PEAK)
 
 
-def _pump(hass, *, room, action="block"):
+def _pump(hass, *, room, action="block", climate=None):
     """The report's pump: Keep at 21 °C, offset 1, too cold at 20 °C."""
     hass.set("switch.sg1", "off")
     hass.set("switch.sg2", "off")
     hass.set(ROOM, room, unit_of_measurement="°C")
     hp = HeatPumpController(hass, relay1_entity_id="switch.sg1",
                             relay2_entity_id="switch.sg2",
+                            climate_entity_id=climate,
                             rated_power=2000.0, min_power_threshold=2000.0,
                             step_down=action)
     hp._boot_adoption_pending = False
@@ -61,11 +61,12 @@ def _pump(hass, *, room, action="block"):
     return sc, hp
 
 
-async def _cycle(sc, n=1, *, price=NORMAL, buying=0.0, peak=None, overrides=None):
+async def _cycle(sc, n=1, *, price=NORMAL, buying=0.0, peak=None, overrides=None,
+                 observer=False):
     for _ in range(n):
         await sc.update(0.0, price_level=price, peak_state=peak,
                         grid_import_w=buying, is_night=True,
-                        load_overrides=overrides)
+                        load_overrides=overrides, observer=observer)
 
 
 def _sg(hass):
@@ -99,6 +100,31 @@ class TestTheReportsTable:
         await _cycle(sc, peak=NEAR)
         assert hp.is_stepped_down and _sg(hass) == ("on", "off")
         assert sc.decision_log.records()[-1]["reason_code"] == RC.LOAD_STEP_DOWN_PEAK
+
+    async def test_the_setpoint_action_lowers_a_warm_room_and_puts_back(self):
+        hass = _Hass()
+        hass.set("climate.hp", "heat", temperature=21.0)
+        sc, hp = _pump(hass, room="22.3", action="setpoint", climate="climate.hp")
+        assert hp.comfort_state == "banked"
+        await _cycle(sc, price=EXPENSIVE, buying=1000.0)
+        assert hp.is_stepped_down and _sg(hass) == ("off", "off")
+        sent = hass.calls("set_temperature", "climate.hp")
+        assert [c.args[2]["temperature"] for c in sent] == [19.0]   # 21 − 2
+        _served(hp)
+        await _cycle(sc, price=NORMAL)
+        sent = hass.calls("set_temperature", "climate.hp")
+        assert [c.args[2]["temperature"] for c in sent] == [19.0, 21.0]
+        assert not hp.is_stepped_down
+
+    async def test_observer_says_it_and_sends_nothing(self):
+        hass = _Hass()
+        sc, hp = _pump(hass, room="22.3")
+        await _cycle(sc, price=EXPENSIVE, buying=1000.0, observer=True)
+        would = sc.observer_decisions[hp.device_id]
+        assert (would["action"], would["reason_code"]) == (
+            "step_down", RC.LOAD_STEP_DOWN_PRICE)
+        hass.services.async_call.assert_not_awaited()
+        assert not hp.is_stepped_down
 
     async def test_no_shortfall_still_says_its_stop(self):
         hass = _Hass()
@@ -137,6 +163,17 @@ class TestABlockAlreadySent:
         await _cycle(sc, 5, price=EXPENSIVE, buying=0.0)   # its own effect
         assert hp.is_stepped_down and _sg(hass) == ("on", "off")
         assert len(hass.calls("turn_on", "switch.sg1")) == 1
+
+    async def test_the_peak_gone_it_lets_go(self):
+        hass = _Hass()
+        sc, hp = _pump(hass, room="22.3")
+        await _cycle(sc, peak=NEAR)
+        assert hp.is_stepped_down
+        await _cycle(sc, 3)
+        assert hp.is_stepped_down, "inside its hold"
+        _served(hp)
+        await _cycle(sc)
+        assert not hp.is_stepped_down and _sg(hass) == ("off", "off")
 
     async def test_the_price_gone_it_lets_go(self):
         hass = _Hass()

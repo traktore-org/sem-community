@@ -1605,16 +1605,18 @@ def _compute_load_intent_core(
     # they say SEM will not run the load, not that the pump may run freely
     # in a shortfall. A room above Keep at (``banked``) stopped here, so its
     # pump was never blocked, and a block already sent was released.
-    done = (getattr(device, "daily_max_runtime_reached", False)
-            or getattr(device, "stop_condition_met", False))
-    if done:
+    # Each flag is read once, as before: a tank's stop getter keeps its own
+    # hold state, and the cap still skips it.
+    capped = bool(getattr(device, "daily_max_runtime_reached", False))
+    stop_met = not capped and bool(getattr(device, "stop_condition_met", False))
+    if capped or stop_met:
         stepped_down = _step_down(override)
         if stepped_down is not None:
             return stepped_down
-    if getattr(device, "daily_max_runtime_reached", False):
+    if capped:
         return LoadIntent(False, 0.0, None, "daily max cap reached",
                           RC.LOAD_DAILY_MAX)
-    if getattr(device, "stop_condition_met", False):
+    if stop_met:
         if not active and _is_heater(device):
             # (#1369) an idle tank at its stop simply does not start: one
             # code with the start margin's, no flip on sensor noise
