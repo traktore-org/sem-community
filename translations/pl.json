@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "Granica strefy 3 → strefy 4. Od tego SOC akumulator może w pełni pomagać autu, nadal tylko przy nadwyżce słonecznej. Domyślnie 90 %.",
           "daily_ev_target": "SEM doładowuje z sieci w nocy, aby rano samochód miał co najmniej tyle. To dolna granica, nie limit — słońce może dodać więcej. 0 = nigdy nie używaj sieci.",
           "battery_assist_max_power": "Maksymalna moc, jaką bateria domowa może oddać, wspierając ładowanie EV w strefie 3/4. Domyślnie 4500 W.",
-          "battery_capacity_kwh": "Całkowita użyteczna pojemność baterii domowej (NIE akumulatora EV — to osobne pole w kroku EV). Używana przez strategię ładowania opartą na prognozie. Jeśli zostanie 15 kWh, SEM użyje pojemności z ustawień energii w Home Assistant, gdy jest tam podana.",
+          "battery_capacity_kwh": "Całkowita użyteczna pojemność baterii domowej (NIE akumulatora EV — to osobne pole w kroku EV). Używana przez strategię ładowania opartą na prognozie. Jeśli zostanie 15 kWh, SEM użyje pojemności z ustawień energii w Home Assistant, gdy jest tam podana. Jeśli bateria naprawdę ma 15 kWh, wpisz 15 także tam.",
           "battery_discharge_protection_enabled": "Gdy WŁĄCZONE, SEM ogranicza limit rozładowania falownika podczas nocnego ładowania EV, tak aby bateria domowa zasilała wyłącznie dom (a nie pojazd).",
           "battery_max_discharge_power": "Twardy górny limit rozładowania baterii wymuszany przez funkcję ochrony.",
           "electricity_import_rate": "Taryfa dzienna / jednostrefowa (CHF/kWh, z VAT). Używana do śledzenia kosztów.",

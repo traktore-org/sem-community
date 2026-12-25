@@ -485,6 +485,7 @@ Reads Home Assistant and works out numbers. No decision, no write to a device.
 | `coordinator/battery_diag.py` | What each battery was told and what it did (#983) |
 | `coordinator/battery_provenance.py` | Where the energy in the battery came from and what it cost (#770) |
 | `coordinator/measured_capacity.py` | What one percent of this battery is worth, measured (#778) |
+| `coordinator/home_battery_size.py` | The home battery's saved size in force: SEM's own, else the Energy settings' (#1518) |
 | `coordinator/night_backfill.py` | Rebuilds the battery's night history from statistics (#815) |
 | `coordinator/sign_audit.py` | Compares a direction with the kWh counters over hours; reports, never turns (#589, #1525) |
 | `coordinator/cycle_trace.py` | The layered trace: cross-checks and health alarms |

@@ -42,6 +42,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry as er
 
+from .coordinator.home_battery_size import saved_home_size
 from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
@@ -3659,8 +3660,8 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                 "forecast_d2_path": d.get("forecast_d2_path"),
                 "capacity_samples": d.get("battery_capacity_samples"),
                 "capacity_drift_pct": d.get("battery_capacity_drift_pct"),
-                "nameplate_capacity_kwh": self.coordinator.config.get(
-                    "battery_capacity_kwh"),
+                "nameplate_capacity_kwh": saved_home_size(
+                    self.coordinator.config),
             })
         elif self.entity_description.key == "forecast_dampening_factor":
             # #416: mirror the #359 ``classifier_path`` pattern — expose

@@ -101,6 +101,7 @@ from ..ha_energy_reader import (
     battery_units_before_derive, energy_counters, one_battery_soc,
     unit_energy_counters, yield_found_units_to_picks,
 )
+from .home_battery_size import energy_size_in_force, saved_home_size
 from .install_modules import Module, Presence, module_reload_due, module_verdict, presence_of
 from .battery_controls import (  # (#1071, #1195)
     PER_BATTERY_ENTITY_LISTS, PER_BATTERY_SETTING_LISTS, align_battery_slots,
@@ -1161,9 +1162,18 @@ def battery_soc_ready_for_plan(coordinator: Any, power: PowerReadings) -> bool:
         or (battery_unseen(coordinator)
             and time.monotonic() - getattr(
                 coordinator, "_boot_monotonic", 0.0) >= 600.0))
+    # (#1518) The battery's size sensor from the Energy settings still
+    # loads: the same wait, so no plan is made on the default size first.
+    pending = getattr(getattr(coordinator, "_sensor_reader", None),
+                      "energy_size_pending", None)
+    boot = getattr(coordinator, "_boot_monotonic", None)
+    if (not no_pack and callable(pending)
+            and isinstance(boot, (int, float)) and not isinstance(boot, bool)
+            and time.monotonic() - boot < 600.0 and pending() is True):
+        return False
     return (
         no_pack
-        or float(coordinator.config.get("battery_capacity_kwh", 0) or 0) <= 0
+        or float(saved_home_size(coordinator.config, 0) or 0) <= 0
         or not getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: plan — a skipped plan retries next cycle
     )
 
@@ -3048,13 +3058,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         """
         if battery_unseen(self):
             return 0.0
-        # (#1518) Nobody set SEM's own size: Home Assistant's Energy
-        # settings have it, when every battery SEM reads has a size there.
-        # Asked on the class: a test double without the method reads as before.
-        from_energy = SEMCoordinator.energy_settings_battery_kwh(self)
-        if from_energy is not None:
-            return from_energy
-        val = self.config.get("battery_capacity_kwh")
+        # (#1518) the saved size in force: Home Assistant's Energy settings
+        # have it while the user set none in SEM
+        val = saved_home_size(self.config)
         if val is not None and val > 0:
             return float(val)
         if self._detected_battery_capacity_kwh is None:
@@ -3066,17 +3072,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
     def energy_settings_battery_kwh(self) -> Optional[float]:
         """(#1518) The home's battery size when it is the one from Home
-        Assistant's Energy settings, else None (the reader's
-        ``energy_settings_size_kwh`` owns the rule)."""
-        ask = getattr(getattr(self, "_sensor_reader", None),
-                      "energy_settings_size_kwh", None)
-        try:
-            size = ask() if callable(ask) else None
-        except Exception:  # noqa: BLE001 — a failed read is "not from there"
-            return None
-        if isinstance(size, bool) or not isinstance(size, (int, float)):
-            return None
-        return float(size) if size > 0 else None
+        Assistant's Energy settings, else None. For the screens that name
+        the source; the size itself is ``saved_home_size``."""
+        return energy_size_in_force(getattr(self, "config", None))
 
     def fleet_battery_capacity_kwh(self, power: PowerReadings | None = None) -> float:
         """(#1306) The fleet's nameplate: with two or more packs read this
@@ -7923,7 +7921,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _battery_empty_eta = None
                 try:
                     _bat_kw = (power.battery_power or 0.0) / 1000.0
-                    _bat_cap = self.config.get("battery_capacity_kwh", 15.0)
+                    _bat_cap = saved_home_size(self.config, 15.0)
                     _bat_soc = power.battery_soc if power.battery_soc is not None else None
                     # The battery-empty ETA references the real discharge
                     # floor — the reserve, where the inverter stops — not the
@@ -11851,7 +11849,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#800) The pack size, so a restart's sampling hole can be
                 # bridged from the battery's own SOC instead of writing the
                 # interval off. Users restart; a night must survive it.
-                capacity_kwh=self.config.get("battery_capacity_kwh"),
+                capacity_kwh=saved_home_size(self.config),
             )
             store = getattr(self, "_storage", None)
             if store is not None:

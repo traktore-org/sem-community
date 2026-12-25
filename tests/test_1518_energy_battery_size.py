@@ -4,10 +4,11 @@ Home Assistant 2026.12 keeps a size per battery there: ``capacity`` (kWh) or
 ``entity_capacity`` (a sensor in an energy unit). SEM asked for its own and
 planned every untouched home on 15 kWh.
 
-Now, while nobody set SEM's own size, a pack takes the size of ITS entry
-there, and the home the sum over the batteries SEM reads. A size the user
-set in SEM stays, and then no pack takes one from there either. A size
-sensor that stops reading keeps its last size of the run.
+Now, while the user set NO size in SEM (not the home's, not one battery's)
+and every battery SEM reads has a size there, a pack takes the size of ITS
+entry and the home the sum. Every reader of the saved size asks one
+function (``saved_home_size``). A good size, once read, stays until another
+good one replaces it; only the user goes back to SEM's saved size.
 
 A whole-home meter (source type "home") is shown in the diagnostics
 download only.
@@ -26,6 +27,9 @@ from custom_components.solar_energy_management.consts.core import (
     DEFAULT_BATTERY_CAPACITY_KWH,
 )
 from custom_components.solar_energy_management.coordinator import coordinator as co
+from custom_components.solar_energy_management.coordinator import (
+    home_battery_size as hbs,
+)
 from custom_components.solar_energy_management.coordinator.charger_types import (
     BatteryPower,
 )
@@ -74,11 +78,13 @@ def _home(states=None, *sources, **config):
            _battery_adapters=None)
     c.energy_settings_battery_kwh = (
         lambda: SEMCoordinator.energy_settings_battery_kwh(c))
+    c.setup_presence = {}
     c._pack_share_kwh = lambda bid, power=None: SEMCoordinator._pack_share_kwh(c, bid, power)
     return r, c, states
 
 
 def _size(c):
+    c._sensor_reader.energy_settings_size_kwh()         # as each cycle does
     return SEMCoordinator.battery_capacity_kwh.fget(c)
 
 
@@ -171,20 +177,43 @@ def test_two_batteries_and_the_users_own_size_plan_as_before():
 
 
 def test_sems_own_size_for_one_battery_comes_first():
-    r, _, _ = _home(None, _battery(1, capacity=10), _battery(2, capacity=5),
+    r, c, _ = _home(None, _battery(1, capacity=10), _battery(2, capacity=5),
                     battery_capacity_kwh=DEFAULT, battery_capacity_kwhs=[8.0, 0])
     assert r._unit_size_kwh("sensor.b1", 0) == 8.0
-    assert r._unit_size_kwh("sensor.b2", 1) == 5.0
-    # …and the home's one number stays SEM's: the packs are summed anyway
+    # one own size is an own size: nothing is taken from the Energy settings
+    assert r._unit_size_kwh("sensor.b2", 1) == 0.0
     assert r.energy_settings_size_kwh() is None
+    assert _size(c) == DEFAULT
+
+
+@pytest.mark.parametrize("own", [[8.0, 0], [0, 6.0], [8.0, 6.0], [0.5]])
+def test_any_own_size_keeps_the_home_as_it_was(own):
+    r, c, _ = _home(None, _battery(1, capacity=10), _battery(2, capacity=5),
+                    battery_capacity_kwh=DEFAULT, battery_capacity_kwhs=own)
+    assert _size(c) == DEFAULT
+    assert hbs.ENERGY_SIZE_KEY not in c.config
+    with_energy = [r._unit_size_kwh(f"sensor.b{i + 1}", i) for i in range(2)]
+    r.set_energy_dashboard_config(_ed(_battery(1), _battery(2)))
+    assert with_energy == [r._unit_size_kwh(f"sensor.b{i + 1}", i) for i in range(2)]
+
+
+def test_the_same_power_sensor_in_two_entries_is_not_used():
+    twin = {**_battery(2, capacity=10), "stat_rate": "sensor.b1"}
+    r, c, _ = _home(None, _battery(1, capacity=10), twin,
+                    battery_capacity_kwh=DEFAULT)
+    assert battery_units(r._energy_dashboard_config) == ["sensor.b1", "sensor.b1"]
+    assert _size(c) == DEFAULT
+    assert _fleet(r, c) == DEFAULT
 
 
 def test_one_of_two_without_a_size_is_not_the_homes_size():
     r, c, _ = _home(None, _battery(1, capacity=10), _battery(2),
                     battery_capacity_kwh=DEFAULT)
-    assert c.energy_settings_battery_kwh() is None
     assert _size(c) == DEFAULT
-    assert r._unit_size_kwh("sensor.b1", 0) == 10.0     # its own stays its own
+    assert c.energy_settings_battery_kwh() is None
+    # all of them or none: the packs stay as they were, too
+    assert r._unit_size_kwh("sensor.b1", 0) == 0.0
+    assert _fleet(r, c) == DEFAULT
 
 
 # ── a size sensor ────────────────────────────────────────────────────
@@ -223,6 +252,45 @@ def test_a_sensor_not_read_yet_is_not_a_size():
     assert _size(c) == 5.0
 
 
+@pytest.mark.parametrize("bad", [(10, "%"), (10, ""), (5000, "W"), (500, "kWh"),
+                                 ("abc", "kWh"), (0, "kWh")])
+def test_a_good_size_stays_until_another_good_one(bad):
+    r, c, states = _home({SIZE2: _state(10, "kWh")},
+                         _battery(2, entity_capacity=SIZE2),
+                         battery_capacity_kwh=DEFAULT)
+    seen = [_size(c)]
+    states[SIZE2] = _state(*bad)
+    seen.append(_size(c))
+    r._energy_dashboard_config = None                    # could not be read
+    seen.append(_size(c))
+    assert seen == [10.0, 10.0, 10.0]
+    r.set_energy_dashboard_config(_ed(_battery(2, entity_capacity=SIZE2)))
+    states[SIZE2] = _state(9000, "Wh")
+    assert _size(c) == 9.0
+
+
+def test_the_plan_waits_at_the_start_for_a_size_sensor(monkeypatch):
+    r, c, states = _home({SIZE2: _state("unavailable", "kWh")},
+                         _battery(2, entity_capacity=SIZE2),
+                         battery_capacity_kwh=DEFAULT)
+    monkeypatch.setattr(co, "presence_of", lambda coordinator: {})
+    power = NS(battery_soc_unavailable=False)
+    c._boot_monotonic = co.time.monotonic()
+    assert r.energy_size_pending() is True
+    assert co.battery_soc_ready_for_plan(c, power) is False
+    c._boot_monotonic = co.time.monotonic() - 601.0      # ten minutes at most
+    assert co.battery_soc_ready_for_plan(c, power) is True
+    c._boot_monotonic = co.time.monotonic()
+    states[SIZE2] = _state(5, "kWh")
+    assert r.energy_size_pending() is False
+    assert co.battery_soc_ready_for_plan(c, power) is True
+    # a home with nothing there never waits
+    r2, c2, _ = _home(None, _battery(1), battery_capacity_kwh=DEFAULT)
+    c2._boot_monotonic = co.time.monotonic()
+    assert r2.energy_size_pending() is False
+    assert co.battery_soc_ready_for_plan(c2, power) is True
+
+
 @pytest.mark.parametrize("value, unit", [(80, "%"), (5, ""), (5000, "W")])
 def test_a_sensor_in_no_energy_unit_is_not_used(value, unit):
     _, c, _ = _home({SIZE2: _state(value, unit)},
@@ -247,7 +315,7 @@ def test_energy_settings_that_arrive_after_the_start_are_taken_up():
     assert _size(c) == 10.0
 
 
-def test_a_change_in_the_energy_settings_counts_without_a_restart():
+def test_a_change_in_the_energy_settings_counts_without_a_restart(caplog):
     r, c, states = _home({SIZE2: _state(6, "kWh")}, _battery(1, capacity=10),
                          battery_capacity_kwh=DEFAULT)
     assert _size(c) == 10.0
@@ -258,8 +326,10 @@ def test_a_change_in_the_energy_settings_counts_without_a_restart():
     assert _size(c) == 8.0
     states["sensor.new"] = _state(9, "kWh")
     assert _size(c) == 9.0
-    r.set_energy_dashboard_config(_ed(_battery(1)))      # the size was removed
-    assert _size(c) == DEFAULT
+    caplog.set_level("INFO")
+    r.set_energy_dashboard_config(_ed(_battery(1)))      # the user took it out
+    assert [_size(c), _size(c)] == [DEFAULT, DEFAULT]
+    assert caplog.text.count("no longer used") == 1      # said once
 
 
 def test_setting_sems_own_size_at_run_time_wins_at_once():
@@ -284,10 +354,100 @@ def test_an_unseen_battery_is_still_zero(monkeypatch):
     assert _size(c) == 0.0
 
 
-def test_a_stand_in_reader_gives_no_size():
-    c = NS(_sensor_reader=MagicMock())
-    assert SEMCoordinator.energy_settings_battery_kwh(c) is None
+def test_a_stand_in_gives_no_size():
+    assert SEMCoordinator.energy_settings_battery_kwh(NS(config=MagicMock())) is None
     assert SEMCoordinator.energy_settings_battery_kwh(NS()) is None
+    mock = MagicMock()
+    assert hbs.saved_home_size(mock, 7) is mock.get.return_value
+    mock.get.assert_called_with("battery_capacity_kwh", 7)
+
+
+# ── one answer for every reader of the saved size ────────────────────
+
+@pytest.mark.parametrize("config", [
+    {}, {"battery_capacity_kwh": 0}, {"battery_capacity_kwh": None},
+    {"battery_capacity_kwh": 15}, {"battery_capacity_kwh": 15.0},
+    {"battery_capacity_kwh": 12.5}, {"battery_capacity_kwh": "12"},
+    {"battery_capacity_kwh": 15, "battery_capacity_kwhs": [8.0, 0]},
+    {"battery_capacity_kwh": 12.5, hbs.ENERGY_SIZE_KEY: 10.0},
+    {"battery_capacity_kwh": 15, "battery_capacity_kwhs": [0, 6],
+     hbs.ENERGY_SIZE_KEY: 10.0},
+])
+@pytest.mark.parametrize("default", [None, 0, 0.0, 10.0, 15])
+def test_without_an_energy_size_in_force_it_is_config_get(config, default):
+    got = hbs.saved_home_size(config, default)
+    want = config.get("battery_capacity_kwh", default)
+    assert got == want and type(got) is type(want)
+
+
+@pytest.mark.parametrize("saved", [{}, {"battery_capacity_kwh": 15},
+                                   {"battery_capacity_kwh": 0},
+                                   {"battery_capacity_kwh": 15,
+                                    "battery_capacity_kwhs": [0, 0]}])
+def test_the_energy_size_is_in_force_only_with_no_own_size(saved):
+    assert hbs.saved_home_size({**saved, hbs.ENERGY_SIZE_KEY: 10.0}, 15) == 10.0
+
+
+def test_the_readers_of_the_saved_size_get_the_one_in_force():
+    from custom_components.solar_energy_management.analytics.simulation import (
+        battery_sim,
+    )
+    from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (
+        SchedulerConfig,
+    )
+    from custom_components.solar_energy_management.coordinator.energy_calculator import (
+        EnergyCalculator,
+    )
+    r, c, _ = _home(None, _battery(1, capacity=10), battery_capacity_kwh=DEFAULT,
+                    update_interval=10)
+    assert _size(c) == 10.0
+    config = c.config
+    assert config[hbs.ENERGY_SIZE_KEY] == 10.0
+    assert SchedulerConfig.from_config(config).battery_capacity_kwh == 10.0
+    assert SchedulerConfig.from_config(config).battery_usable_capacity_kwh == pytest.approx(9.5)
+    assert EnergyCalculator(config, MagicMock())._daily_ceiling("battery_charge") == 30.0
+    params = battery_sim.SimParams.from_config(config)
+    assert params.capacity_kwh == 10.0
+    assert battery_sim.real_capacity_kwh(config, params) == 10.0
+    # a what-if of exactly the default is still the what-if's size
+    what_if = battery_sim.sim_config(config, battery_sim.SimParams.from_config(
+        config, capacity_kwh=DEFAULT))
+    assert hbs.saved_home_size(what_if) == DEFAULT
+
+
+def test_nothing_reads_the_saved_size_but_the_one_function():
+    import ast
+    import pathlib
+    import re
+    root = pathlib.Path(her.__file__).resolve().parent
+    settings = {"coordinator/home_battery_size.py", "config_flow.py",
+                "number.py", "energy_setup.py"}
+    key = "battery_capacity_kwh"
+
+    def is_key(node):
+        return isinstance(node, ast.Constant) and node.value == key
+
+    bad = []
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        if (rel in settings or rel.startswith(("tests/", "scripts/", "node_modules/"))
+                or "/tests/" in rel or "graphify-out" in rel):
+            continue
+        source = path.read_text(encoding="utf-8")
+        if re.search(r"(?<![A-Z_])SIZE_KEY\b", source):
+            bad.append(f"{rel}: uses SIZE_KEY")
+        for node in ast.walk(ast.parse(source)):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in ("get", "pop", "setdefault")
+                    and node.args and is_key(node.args[0])):
+                bad.append(f"{rel}:{node.lineno}")
+            elif (isinstance(node, ast.Subscript) and is_key(node.slice)
+                  and isinstance(node.ctx, ast.Load)
+                  and not (isinstance(node.value, ast.Name)
+                           and node.value.id == "BOUNDS")):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, ("ask saved_home_size() for the saved battery size "
+                     "(#1518):\n" + "\n".join(bad))
 
 
 # ── nothing is offered back to the Energy settings ───────────────────

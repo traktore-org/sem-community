@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "Hranice zóny 3 → zóny 4. Od tohoto SOC smí baterie pomáhat autu naplno, stále jen s dostatkem solárního přebytku. Výchozí 90 %.",
           "daily_ev_target": "SEM v noci dobíjí ze sítě, aby auto mělo ráno alespoň tolik. Je to spodní mez, ne limit — slunce může přidat víc. 0 = nikdy nepoužívat síť.",
           "battery_assist_max_power": "Maximální výkon, kterým smí domácí baterie vybíjet na podporu EV v zóně 3/4. Výchozí 4500 W.",
-          "battery_capacity_kwh": "Celková využitelná kapacita domácí baterie (NIKOLI baterie EV — ta má vlastní pole v kroku EV). Používá ji strategie nabíjení řízená předpovědí. Zůstane-li 15 kWh, použije SEM kapacitu z nastavení Energie v Home Assistant, pokud tam je zadaná.",
+          "battery_capacity_kwh": "Celková využitelná kapacita domácí baterie (NIKOLI baterie EV — ta má vlastní pole v kroku EV). Používá ji strategie nabíjení řízená předpovědí. Zůstane-li 15 kWh, použije SEM kapacitu z nastavení Energie v Home Assistant, pokud tam je zadaná. Má-li baterie opravdu 15 kWh, zadejte 15 i tam.",
           "battery_discharge_protection_enabled": "Je-li ZAPNUTO, SEM během nočního nabíjení EV omezí limit vybíjení měniče tak, aby domácí baterie napájela pouze dům (nikoli EV).",
           "battery_max_discharge_power": "Pevná horní mez vybíjení baterie vynucovaná funkcí ochrany.",
           "electricity_import_rate": "Denní / jednotný tarif (CHF/kWh, včetně DPH). Používá se pro sledování nákladů.",

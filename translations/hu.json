@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "A 3. → 4. zóna határa. Ettől a töltöttségtől az akkumulátor teljesen segíthet az autónak, továbbra is csak elég napelemes többlettel. Alapérték 90 %.",
           "daily_ev_target": "A SEM éjjel a hálózatról tölt, hogy reggelre az autóban legalább ennyi legyen. Ez alsó határ, nem korlát — a nap többet is adhat. 0 = soha ne használja a hálózatot.",
           "battery_assist_max_power": "A maximális teljesítmény, amellyel a házi akkumulátor kisülhet az EV támogatására a 3./4. zónában. Alapértelmezés 4500 W.",
-          "battery_capacity_kwh": "A házi akkumulátor teljes hasznos kapacitása (NEM az EV akkumulátoráé — az külön mező az EV lépésben). Az előrejelzés-vezérelt töltési stratégia használja. Ha 15 kWh marad, a SEM a Home Assistant energiabeállításaiban megadott kapacitást használja, ha ott van ilyen.",
+          "battery_capacity_kwh": "A házi akkumulátor teljes hasznos kapacitása (NEM az EV akkumulátoráé — az külön mező az EV lépésben). Az előrejelzés-vezérelt töltési stratégia használja. Ha 15 kWh marad, a SEM a Home Assistant energiabeállításaiban megadott kapacitást használja, ha ott van ilyen. Ha az akkumulátor valóban 15 kWh-s, ott is adjon meg 15-öt.",
           "battery_discharge_protection_enabled": "Bekapcsolva a SEM korlátozza az inverter kisütési határát az éjszakai EV-töltés alatt, így a házi akkumulátor csak a házat látja el (az EV-t nem).",
           "battery_max_discharge_power": "Az akkumulátor kisütésének kemény felső korlátja, amelyet a védelmi funkció érvényesít.",
           "electricity_import_rate": "Nappali / egységes tarifa (CHF/kWh, áfával). Költségkövetésre használatos.",

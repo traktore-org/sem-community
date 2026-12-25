@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
+from .home_battery_size import saved_home_size
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -110,13 +112,9 @@ def build_diagnostics(coord: Any) -> Dict[str, Any]:
     out["diag_charger_control"] = "number" if any(
         getattr(d, "current_entity_id", None) for d in coord._ev_devices.values()
     ) else "service" if coord._ev_devices else "none"
-    # (#1518) the size in force when it is Home Assistant's; the sensor's
-    # ``source`` attribute says so
-    _ask = getattr(coord, "energy_settings_battery_kwh", None)
-    _from_energy = _ask() if callable(_ask) else None
-    out["diag_battery_capacity"] = (
-        _from_energy if isinstance(_from_energy, float)
-        else coord.config.get("battery_capacity_kwh", 0))
+    # (#1518) the saved size in force; the sensor's ``source`` attribute
+    # says when it is Home Assistant's
+    out["diag_battery_capacity"] = saved_home_size(coord.config, 0)
     out["diag_update_interval"] = coord.update_interval.total_seconds()
     out["diag_observer_mode"] = coord._observer_mode
     # (#814) detection evidence — built at setup / late discovery, published

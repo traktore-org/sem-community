@@ -67,7 +67,7 @@ Configure**, page by page. One line each.
 | `battery_auto_start_soc` | From this the battery may help the car fully (%) | Above this level the battery may give the car its full help. |
 | `battery_assist_max_power` | Battery assist maximum power (W) | The most power the battery gives to the car. |
 | `battery_assist_min_surplus` | Battery assist minimum solar surplus (W) | The spare solar power needed before the battery helps the car. |
-| `battery_capacity_kwh` | Home battery capacity (kWh) | The size of the house battery. Left at 15, SEM uses the size from Home Assistant's Energy settings. |
+| `battery_capacity_kwh` | Home battery capacity (kWh) | The size of the house battery. Left at 15, SEM uses the size from Home Assistant's Energy settings. A real 15 kWh battery: set 15 there too. |
 | `battery_discharge_protection_enabled` | Enable battery discharge protection at night | On: at night the battery feeds the house, not the car. |
 | `battery_max_discharge_power` | Maximum battery discharge power (W) | The limit that protection sets. |
 | `electricity_import_rate` | Electricity import rate (per kWh) | Your day price, or your one price. |
