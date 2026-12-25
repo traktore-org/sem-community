@@ -1,4 +1,6 @@
 from custom_components.solar_energy_management.utils.device_info import device_info_for_key
+from homeassistant.helpers import device_registry as dr
+from custom_components.solar_energy_management.coordinator.coordinator import SEM_MAKER
 
 
 class Coordinator:
@@ -23,6 +25,8 @@ def test_charger_entities_use_a_stable_charger_device():
         ("solar_energy_management", "charger_zaptec")
     }
     assert info["name"] == "Garage"
+    assert info["entry_type"] is dr.DeviceEntryType.SERVICE
+    assert info["manufacturer"] == SEM_MAKER
 
 
 def test_unnamed_chargers_use_their_configured_position():
@@ -50,6 +54,8 @@ def test_battery_entities_use_a_stable_battery_device():
         ("solar_energy_management", "battery_b2")
     }
     assert info["name"] == "Battery 2"
+    assert info["entry_type"] is dr.DeviceEntryType.SERVICE
+    assert info["manufacturer"] == SEM_MAKER
 
 
 def test_inverter_entities_use_a_stable_inverter_device():
@@ -59,6 +65,8 @@ def test_inverter_entities_use_a_stable_inverter_device():
         ("solar_energy_management", "inverter")
     }
     assert info["name"] == "Inverter"
+    assert info["entry_type"] is dr.DeviceEntryType.SERVICE
+    assert info["manufacturer"] == SEM_MAKER
 
 
 def test_other_entities_remain_on_the_sem_device():

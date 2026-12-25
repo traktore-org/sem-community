@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from ..const import DOMAIN
 from .device_names import charger_display_name
+from ..coordinator.coordinator import SEM_MAKER
 
 
 _BATTERY_KEY = re.compile(r"^battery_(?P<id>b\d+)_")
@@ -42,8 +43,9 @@ def device_info_for_key(coordinator: Any, key: str) -> DeviceInfo:
         return DeviceInfo(
             identifiers={(DOMAIN, f"charger_{charger_id}")},
             name=name,
-            manufacturer="SEM",
+            manufacturer=SEM_MAKER,
             model="EV Charger",
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     battery = _BATTERY_KEY.match(key)
@@ -53,16 +55,18 @@ def device_info_for_key(coordinator: Any, key: str) -> DeviceInfo:
         return DeviceInfo(
             identifiers={(DOMAIN, f"battery_{battery_id}")},
             name=f"Battery {number}",
-            manufacturer="SEM",
+            manufacturer=SEM_MAKER,
             model="Battery",
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     if key.startswith(_INVERTER_PREFIXES):
         return DeviceInfo(
             identifiers={(DOMAIN, "inverter")},
             name="Inverter",
-            manufacturer="SEM",
+            manufacturer=SEM_MAKER,
             model="Solar Inverter",
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     dev_info: DeviceInfo = coordinator.device_info
