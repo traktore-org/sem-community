@@ -9955,6 +9955,39 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._dear_hold = NOTHING
         return self._dear_hold
 
+    def _learned_home_w_at(self, now: datetime) -> Callable[[datetime], float | None]:
+        """(#1506) The house draw the profile has LEARNED for an hour, or
+        ``None``: no profile yet, an hour it has no data for, or an hour
+        past the two days it is asked for.
+
+        ``_day_home_w_at`` fills those with the flat estimate from the
+        settings, which is right for a plan that must show something. A
+        rule that makes the house buy now must not act on that guess."""
+        base = now.replace(minute=0, second=0, microsecond=0)
+        hourly: list[Any] = []
+        predictor = getattr(self, "_predictor", None)
+        if predictor is not None:
+            try:
+                first = list(predictor.predict_consumption_24h(base) or [])
+                hourly = first and first + list(
+                    predictor.predict_consumption_24h(
+                        base + timedelta(hours=24)) or [])
+            except Exception:  # noqa: BLE001 — untrained is not an error
+                hourly = []
+
+        def _at(t: datetime) -> float | None:
+            i = int((t - base).total_seconds() // 3600)
+            if not 0 <= i < len(hourly):
+                return None
+            try:
+                w = float(hourly[i])
+            except (TypeError, ValueError):
+                return None
+            # a predicted 0 W hour is a gap in the data, not a dark house
+            return w if w > 0.0 else None
+
+        return _at
+
     def _coming_price_slots(self, now: datetime) -> list[Any]:
         """(#1506) The coming price slots for ``SaveForDearTracker``: the
         tariff's own slots from the one in progress to the end of its known
@@ -9962,23 +9995,25 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         expected in it, and the tariff's word "cheap" (the house sink keeps
         the pack there already). The first slot counts from ``now``.
 
-        ``None`` where nobody can say: a slot with no price; the sun of a
-        slot in daylight with no forecast, no sun frame, or on a day no
-        forecast reaches. A dark slot has 0 sun."""
+        ``None`` where nobody can say: a slot with no price; the house in
+        an hour its profile has not learned; the sun of a slot in daylight
+        with no forecast, no sun frame, or on a day no forecast reaches. A
+        dark slot has 0 sun.
+
+        The prices and the cheap word are read in one pass over the
+        tariff's list (``PriceView.coming_slots``)."""
         from .day_ledger import (day_total_for_rest, expected_solar_kwh_between,
-                                 market_step_s, tariff_price_at)
+                                 market_step_s)
         from .price_view import PriceView
         from .save_for_dear import PriceSlot
         prov = getattr(self, "_tariff_provider", None)
         if prov is None:
             return []
-        points = getattr(prov.get_tariff_data(), "upcoming_prices", None) or []
+        points = PriceView(prov).coming_slots()
+        if not points:
+            return []
         step = timedelta(seconds=market_step_s(prov))
-        # in local time: the verdict's sentence names the hour
-        starts = sorted({dt_util.as_local(p.timestamp) for p in points
-                         if getattr(p, "timestamp", None) is not None})
-        cheap_at = PriceView(prov).cheap_at
-        home_at = self._day_home_w_at(now)
+        home_at = SEMCoordinator._learned_home_w_at(self, now)
         _rise, _down = self._pacing_day_start(), self._pacing_horizon_end()
         frame = ((_rise, _down) if _rise is not None and _down is not None
                  and _down > _rise else None)
@@ -10007,16 +10042,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return kwh
 
         out = []
-        for start in starts:
+        for ts, price, cheap in points:
+            # in local time: the verdict's sentence names the hour
+            start = dt_util.as_local(ts)
             end = start + step
             if end <= now:
                 continue
             a = max(start, now)
+            home_w = home_at(a)
             out.append(PriceSlot(
-                start=start, end=end, price=tariff_price_at(prov, start),
-                house_kwh=max(0.0, float(home_at(a)))
-                * (end - a).total_seconds() / 3_600_000.0,
-                sun_kwh=_sun(a, end), kept_anyway=bool(cheap_at(start))))
+                start=start, end=end, price=price,
+                house_kwh=(None if home_w is None else
+                           home_w * (end - a).total_seconds() / 3_600_000.0),
+                sun_kwh=_sun(a, end), kept_anyway=cheap))
         return out
 
     def _track_save_for_dear(self, power: PowerReadings) -> Any:
@@ -10024,9 +10062,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         which price the pack is spent when it cannot cover every hour until
         the sun refills it. The coordinator only gathers the inputs, once
         per price slot: the house sink switch, the coming price slots, and
-        the pack's energy above its reserve. With the switch off, or under
-        a tariff with a rate word of its own (two rates, a calendar: the
-        #1362 hold answers there), nothing is read."""
+        the pack's energy above its reserve. With the switch off, with
+        "keep the battery for the peak limit" on (that hold answers first),
+        or under a tariff with a rate word of its own (two rates, a
+        calendar: the #1362 hold answers there), nothing is read."""
         from .dear_hold import _has_rate_word
         from .price_view import PriceView
         from .save_for_dear import NOTHING, SaveForDearTracker
@@ -10037,6 +10076,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         try:
             prov = getattr(self, "_tariff_provider", None)
             enabled = (bool(self.config.get("battery_house_sink_enabled", False))
+                       and not bool(self.config.get(
+                           "battery_peak_hold_enabled", False))
                        and prov is not None
                        and not _has_rate_word(PriceView(prov)))
             if not enabled:

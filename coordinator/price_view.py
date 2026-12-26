@@ -356,6 +356,30 @@ class PriceView:
         except Exception:  # noqa: BLE001 — a provider that cannot say has none
             return False
 
+    def coming_slots(self) -> list[tuple[datetime, Optional[float], bool]]:
+        """(#1506) The tariff's own coming price slots, the one in progress
+        first: ``(start, price, cheap)`` per slot, read in ONE pass over the
+        provider's list. ``price`` is what a planner reads for that slot
+        (``get_price_at``: with the grid surcharge), ``cheap`` the hour
+        question (``cheap_at``). Asking those two per slot walks the list
+        once per call. ``[]``: no list (a clock tariff), or it cannot be
+        read."""
+        try:
+            points = getattr(self._p.get_tariff_data(), "upcoming_prices", None) or []
+            all_in = getattr(self._p, "import_rate_for", None)
+            out: list[tuple[datetime, Optional[float], bool]] = []
+            for p in points:
+                ts = getattr(p, "timestamp", None)
+                if ts is None:
+                    continue
+                raw = getattr(p, "price", None)
+                price = (None if raw is None else
+                         float(all_in(raw)) if callable(all_in) else float(raw))
+                out.append((ts, price, is_cheap_name(getattr(p, "level", None))))
+            return sorted(out, key=lambda x: x[0])
+        except Exception:  # noqa: BLE001 — a list that cannot be read is no list
+            return []
+
     # ── comparing hours ───────────────────────────────────────────────
 
     def day_has_cheaper(self, hours: Iterable[datetime]) -> bool:
