@@ -342,8 +342,6 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
                   rate_cheap: bool = False,
                   sun_fits: Optional[bool] = None,
                   dear_from: Optional[datetime] = None,
-                  saved_for_dearer: bool = False,
-                  dearer_from: Optional[datetime] = None,
                   ) -> Dict[str, SinkVerdict]:
     """One verdict per sink. Unknown is OPEN, never CLOSED.
 
@@ -351,11 +349,6 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
     ``export_not_worth`` says so against ``export_threshold``. ``export_at``
     (the value per slot) moves the closed window onto the same rule; without
     it the window follows the NEGATIVE level, as before.
-
-    (#1506) ``saved_for_dearer``: the pack cannot cover every hour until the
-    sun refills it and this hour is clearly cheaper than the ones it reaches
-    (``save_for_dear.SaveForDear.saves``); ``dearer_from``: the hour it
-    waits for. Read only with the house sink on.
     """
     level = str(tariff_level or "").lower()
     out: _Verdicts = _Verdicts()
@@ -425,25 +418,13 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
     _cheap = answer_for_level(level).is_cheap
     # (#1362) a cheap-rate hour on a one-price day, with a dearer hour ahead
     _wait = keeps_for_dear_hour(rate_cheap, _cheap, sun_fits)
-    # (#1506) an hour clearly cheaper than the ones the pack still reaches:
-    # the house sink's own hold, so "keep full" alone never starts it
-    _save = (bool(house_sink_enabled) and bool(saved_for_dearer)
-             and not _cheap and not _wait)
-    if house_keeps_pack(house_sink_enabled, _cheap or _wait or _save, keep_full):
+    if house_keeps_pack(house_sink_enabled, _cheap or _wait, keep_full):
         # (#1439) kept by "keep full until the cheap hours end" alone: its
         # own sentence, so the row says why the pack waits
         _kf = bool(keep_full) and not house_sink_enabled
         _hour = (("cheap rate until " + dear_from.strftime("%a %d.%m %H:%M"))
                  if dear_from is not None else "cheap rate, a dearer hour ahead"
                  ) if _wait else f"{level} hour"
-        if _save:
-            # CAUSE: `saved_for_dearer` is this cycle's `SaveForDear.saves`
-            # for the price now: the pack's energy above its reserve is less
-            # than the house needs until the sun covers it, and this price
-            # is under the cut; `dearer_from` is the next slot at the cut.
-            _hour = ("dearer hours from " + dearer_from.strftime("%H:%M")
-                     if dearer_from is not None else "dearer hours ahead"
-                     ) + " and the pack is too small for them all"
         out["house"] = SinkVerdict(
             "house", HELD,
             (f"{_hour}, little sun coming — keep the battery full until "
@@ -452,10 +433,9 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
             # The Plan card reads ``until`` (and the code) to say "cheap
             # rate until Monday 06:00". A tariff that cannot name the hour
             # (a holiday read from a sensor) leaves it empty.
-            until=dear_from if _wait else dearer_from if _save else None,
+            until=dear_from if _wait else None,
             reason_code=(RC.BATTERY_KEEP_FULL if _kf
-                         else RC.BATTERY_KEPT_FOR_DEAR if _wait
-                         else RC.BATTERY_SAVED_FOR_DEARER if _save else ""))
+                         else RC.BATTERY_KEPT_FOR_DEAR if _wait else ""))
     elif _peak is not None:
         out["house"] = _peak
     elif not house_sink_enabled:
