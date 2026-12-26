@@ -1167,7 +1167,7 @@
         "name": "Házi teljesítmény"
       },
       "inverter_temperature": {
-        "name": "Inverter hőmérséklete"
+        "name": "Hőmérséklet"
       },
       "lifetime_ev_battery_share": {
         "name": "Összes EV akkumulátor-aránya"

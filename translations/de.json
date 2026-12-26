@@ -1167,7 +1167,7 @@
         "name": "Hausverbrauch"
       },
       "inverter_temperature": {
-        "name": "Wechselrichter-Temperatur"
+        "name": "Temperatur"
       },
       "lifetime_ev_battery_share": {
         "name": "Gesamt EV-Batterieanteil"

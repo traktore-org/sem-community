@@ -1167,7 +1167,7 @@
         "name": "Moc domu"
       },
       "inverter_temperature": {
-        "name": "Temperatura falownika"
+        "name": "Temperatura"
       },
       "lifetime_ev_battery_share": {
         "name": "Udział baterii w EV łącznie"

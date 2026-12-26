@@ -1167,7 +1167,7 @@
         "name": "Hemeffekt"
       },
       "inverter_temperature": {
-        "name": "Växelriktartemperatur"
+        "name": "Temperatur"
       },
       "lifetime_ev_battery_share": {
         "name": "EV batteriandel totalt"

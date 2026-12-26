@@ -1167,7 +1167,7 @@
         "name": "Huisverbruik"
       },
       "inverter_temperature": {
-        "name": "Omvormertemperatuur"
+        "name": "Temperatuur"
       },
       "lifetime_ev_battery_share": {
         "name": "Totaal EV Batterij Aandeel"

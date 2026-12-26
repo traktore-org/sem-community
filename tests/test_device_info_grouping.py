@@ -115,14 +115,54 @@ def test_inverter_entities_use_a_stable_inverter_device():
     assert info["manufacturer"] == SEM_MAKER
 
 
-def test_only_the_inverter_power_sensor_uses_the_inverter_device():
+def test_what_the_inverter_reports_uses_the_inverter_device():
+    """A fixed list: the inverter's power, temperature and state, and each
+    PV string. SEM's own PV analyses and the car's solar state stay on SEM."""
     coordinator = Coordinator()
 
-    assert device_info_for_key(coordinator, "solar_power")["identifiers"] == {
-        ("solar_energy_management", "inverter")
-    }
-    for key in ("inverter_temperature", "solar_charging_status"):
+    for key in ("solar_power", "inverter_temperature", "solar_active",
+                "pv_string_pv1_power", "pv_string_pv2_daily_energy"):
+        assert device_info_for_key(coordinator, key)["identifiers"] == {
+            ("solar_energy_management", "inverter")
+        }, key
+    for key in ("solar_charging_status", "pv_health", "pv_performance_vs_forecast",
+                "pv_daily_specific_yield", "solar_forecast_today", "daily_solar_energy",
+                "pv_string_pv1_power_extra", "inverter_temperature_max"):
         assert device_info_for_key(coordinator, key) is coordinator.device_info, key
+
+
+def test_the_temperature_does_not_repeat_the_device_name():
+    """The device is called Inverter, so the entity is Temperature."""
+    for path in [ROOT / "strings.json", *sorted((ROOT / "translations").glob("*.json"))]:
+        name = json.loads(path.read_text(encoding="utf-8"))[
+            "entity"]["sensor"]["inverter_temperature"]["name"]
+        device = {"strings": "Inverter"}.get(path.stem)
+        assert " " not in name and "-" not in name, (path.name, name)
+        if device:
+            assert device not in name
+
+
+def test_a_new_device_starts_in_the_sem_devices_area(hass):
+    """An update moves entities off the SEM device; their room moves along."""
+    from homeassistant.helpers import area_registry as ar
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
+
+    entry = MockConfigEntry(domain="solar_energy_management")
+    entry.add_to_hass(hass)
+    coordinator = Coordinator()
+    coordinator.hass = hass
+    assert "suggested_area" not in device_info_for_key(coordinator, "solar_power")
+
+    sem = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("solar_energy_management", "sem")}, name="SEM")
+    assert "suggested_area" not in device_info_for_key(coordinator, "solar_power")
+
+    area = ar.async_get(hass).async_create("Cellar")
+    dr.async_get(hass).async_update_device(sem.id, area_id=area.id)
+    for key in ("solar_power", "charger_zaptec_power", "battery_b2_power"):
+        assert device_info_for_key(coordinator, key)["suggested_area"] == "Cellar", key
+    assert device_info_for_key(coordinator, "charging_state") is coordinator.device_info
 
 
 def test_other_entities_remain_on_the_sem_device():

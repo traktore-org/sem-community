@@ -6,6 +6,8 @@ import re
 from typing import Any, cast
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from ..const import DOMAIN
@@ -15,7 +17,51 @@ from .translate import get_text
 
 
 _BATTERY_KEY = re.compile(r"^battery_(?P<id>b\d+)_")
-_INVERTER_KEYS = frozenset({"solar_power"})
+#: (#1547) What the inverter itself reports: its power, its temperature,
+#: whether it produces, and each PV string. A fixed list, never a prefix:
+#: ``solar_charging_status`` is the car's state and SEM's own PV analyses
+#: (health, yield against the forecast) stay on the SEM device.
+_INVERTER_KEYS = frozenset({"solar_power", "inverter_temperature", "solar_active"})
+_PV_STRING_KEY = re.compile(r"^pv_string_[a-z0-9]+_(?:power|daily_energy)$")
+
+
+def is_inverter_key(key: str) -> bool:
+    """Does this entity key belong on the Inverter device?"""
+    return key in _INVERTER_KEYS or bool(_PV_STRING_KEY.match(key))
+
+
+def _sem_area(coordinator: Any) -> str | None:
+    """The area the user gave the SEM device, by name. A device made for a
+    charger, a battery or the inverter starts there, so entities that move
+    off the SEM device on an update keep their room. ``None``: SEM has no
+    area, or nobody can be asked (a test double, the very first setup)."""
+    hass = getattr(coordinator, "hass", None)
+    if not isinstance(hass, HomeAssistant):
+        return None
+    try:
+        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "sem")})
+        if device is None or not device.area_id:
+            return None
+        area = ar.async_get(hass).async_get_area(device.area_id)
+        name = getattr(area, "name", None)
+        return name if isinstance(name, str) and name else None
+    except Exception:  # noqa: BLE001 — no area is no suggestion
+        return None
+
+
+def _device(coordinator: Any, identifier: str, name: str, model: str) -> DeviceInfo:
+    """One SEM-made device: a service by the project, in SEM's area."""
+    info = DeviceInfo(
+        identifiers={(DOMAIN, identifier)},
+        name=name,
+        manufacturer=SEM_MAKER,
+        model=model,
+        entry_type=DeviceEntryType.SERVICE,
+    )
+    area = _sem_area(coordinator)
+    if area:
+        info["suggested_area"] = area
+    return info
 
 
 def _configured_chargers(coordinator: Any) -> list[dict[str, Any]]:
@@ -97,66 +143,29 @@ def device_info_for_key(
         if charger is None:
             # A stale entity after a config edit: keep it on a stable
             # charger device rather than falling through to the main SEM.
-            return DeviceInfo(
-                identifiers={(DOMAIN, f"charger_{charger_id}")},
-                name=charger_display_name(coordinator.hass, {}, 0),
-                manufacturer=SEM_MAKER,
-                model="EV Charger",
-                entry_type=DeviceEntryType.SERVICE,
-            )
+            return _device(coordinator, f"charger_{charger_id}", charger_display_name(coordinator.hass, {}, 0), "EV Charger")
         index = next(i for i, c in enumerate(chargers) if _charger_id(c, i) == charger_id)
         name = charger_display_name(coordinator.hass, charger, index)
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"charger_{charger_id}")},
-            name=name,
-            manufacturer=SEM_MAKER,
-            model="EV Charger",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        return _device(coordinator, f"charger_{charger_id}", name, "EV Charger")
 
     charger_match = _charger_for_key(chargers, key)
     if charger_match is not None:
         charger_cfg, index = charger_match
         charger_id = _charger_id(charger_cfg, index)
         name = charger_display_name(coordinator.hass, charger_cfg, index)
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"charger_{charger_id}")},
-            name=name,
-            manufacturer=SEM_MAKER,
-            model="EV Charger",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        return _device(coordinator, f"charger_{charger_id}", name, "EV Charger")
 
     if battery_id is not None:
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"battery_{battery_id}")},
-            name=f"{_localized_text(coordinator, 'battery', 'Battery')} "
-            f"{int(battery_id[1:])}",
-            manufacturer=SEM_MAKER,
-            model="Battery",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        return _device(coordinator, f"battery_{battery_id}", f"{_localized_text(coordinator, 'battery', 'Battery')} " f"{int(battery_id[1:])}", "Battery")
 
     battery = _BATTERY_KEY.match(key)
     if battery:
         battery_id = battery.group("id")
         number = int(battery_id[1:])
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"battery_{battery_id}")},
-            name=f"{_localized_text(coordinator, 'battery', 'Battery')} {number}",
-            manufacturer=SEM_MAKER,
-            model="Battery",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        return _device(coordinator, f"battery_{battery_id}", f"{_localized_text(coordinator, 'battery', 'Battery')} {number}", "Battery")
 
-    if key in _INVERTER_KEYS:
-        return DeviceInfo(
-            identifiers={(DOMAIN, "inverter")},
-            name=_localized_text(coordinator, "inverter", "Inverter"),
-            manufacturer=SEM_MAKER,
-            model="Solar Inverter",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+    if is_inverter_key(key):
+        return _device(coordinator, "inverter", _localized_text(coordinator, "inverter", "Inverter"), "Solar Inverter")
 
     dev_info: DeviceInfo = coordinator.device_info
     return dev_info

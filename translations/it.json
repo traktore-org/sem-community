@@ -1167,7 +1167,7 @@
         "name": "Consumo Casa"
       },
       "inverter_temperature": {
-        "name": "Temperatura dell'inverter"
+        "name": "Temperatura"
       },
       "lifetime_ev_battery_share": {
         "name": "Quota Batteria VE Totale"

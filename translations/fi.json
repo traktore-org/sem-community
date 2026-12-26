@@ -1167,7 +1167,7 @@
         "name": "Kodin teho"
       },
       "inverter_temperature": {
-        "name": "Invertterin lämpötila"
+        "name": "Lämpötila"
       },
       "lifetime_ev_battery_share": {
         "name": "Sähköauton akkuosuus yhteensä"

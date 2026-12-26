@@ -1167,7 +1167,7 @@
         "name": "Výkon domu"
       },
       "inverter_temperature": {
-        "name": "Teplota měniče"
+        "name": "Teplota"
       },
       "lifetime_ev_battery_share": {
         "name": "Celkový podíl baterie EV"

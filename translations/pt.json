@@ -1167,7 +1167,7 @@
         "name": "Potência da casa"
       },
       "inverter_temperature": {
-        "name": "Temperatura do inversor"
+        "name": "Temperatura"
       },
       "lifetime_ev_battery_share": {
         "name": "Quota de bateria total do VE"

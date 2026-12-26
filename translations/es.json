@@ -1167,7 +1167,7 @@
         "name": "Consumo Hogar"
       },
       "inverter_temperature": {
-        "name": "Temperatura del inversor"
+        "name": "Temperatura"
       },
       "lifetime_ev_battery_share": {
         "name": "Parte Batería VE Acumulada"

@@ -1167,7 +1167,7 @@
         "name": "Home Power"
       },
       "inverter_temperature": {
-        "name": "Inverter Temperature"
+        "name": "Temperature"
       },
       "lifetime_ev_battery_share": {
         "name": "Lifetime EV Battery Share"

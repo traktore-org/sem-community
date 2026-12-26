@@ -1167,7 +1167,7 @@
         "name": "Consommation maison"
       },
       "inverter_temperature": {
-        "name": "Température de l'onduleur"
+        "name": "Température"
       },
       "lifetime_ev_battery_share": {
         "name": "Part Batterie VE Cumulée"

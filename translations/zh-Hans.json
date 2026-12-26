@@ -1167,7 +1167,7 @@
         "name": "家庭负荷功率"
       },
       "inverter_temperature": {
-        "name": "逆变器温度"
+        "name": "温度"
       },
       "lifetime_ev_battery_share": {
         "name": "累计车充电池占比"

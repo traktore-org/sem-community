@@ -1167,7 +1167,7 @@
         "name": "Putere casă"
       },
       "inverter_temperature": {
-        "name": "Temperatura invertorului"
+        "name": "Temperatură"
       },
       "lifetime_ev_battery_share": {
         "name": "Cotă baterie VE totală"

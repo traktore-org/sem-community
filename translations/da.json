@@ -1167,7 +1167,7 @@
         "name": "Hjemmets effekt"
       },
       "inverter_temperature": {
-        "name": "Invertertemperatur"
+        "name": "Temperatur"
       },
       "lifetime_ev_battery_share": {
         "name": "EV batteriandel i alt"
