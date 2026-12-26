@@ -1350,55 +1350,55 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Commanded Current"
+        "name": "Commanded Current"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Daily Energy"
+        "name": "Daily Energy"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Estimated SOC"
+        "name": "Estimated SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Battery → EV Energy"
+        "name": "Battery → EV Energy"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Battery → EV Power"
+        "name": "Battery → EV Power"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Grid → EV Energy"
+        "name": "Grid → EV Energy"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Grid → EV Power"
+        "name": "Grid → EV Power"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Solar → EV Energy"
+        "name": "Solar → EV Energy"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Solar → EV Power"
+        "name": "Solar → EV Power"
       },
       "per_charger_power": {
-        "name": "{charger} Power"
+        "name": "Power"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Session Energy"
+        "name": "Session Energy"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Session Energy (charger)"
+        "name": "Session Energy (charger)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Solar Share"
+        "name": "Solar Share"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minutes to Full"
+        "name": "Minutes to Full"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Taper Ratio"
+        "name": "Taper Ratio"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Taper Trend"
+        "name": "Taper Trend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Vehicle SOC"
+        "name": "Vehicle SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariff cost today"
@@ -1599,34 +1599,34 @@
         "name": "Surplus Event Threshold"
       },
       "daily_ev_target": {
-        "name": "{charger} Guarantee at least (kWh)"
+        "name": "Guarantee at least (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min Amps"
+        "name": "Min Amps"
       },
       "ev_max_current": {
-        "name": "{charger} Max Amps"
+        "name": "Max Amps"
       },
       "vehicle_min_current": {
-        "name": "{charger} Vehicle Min Amps"
+        "name": "Vehicle Min Amps"
       },
       "ev_target_soc": {
-        "name": "{charger} Consider full at (%)"
+        "name": "Consider full at (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Never charge past (kWh)"
+        "name": "Never charge past (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Never charge past (%)"
+        "name": "Never charge past (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Battery Capacity"
+        "name": "Battery Capacity"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Consumption"
+        "name": "Consumption"
       },
       "ev_phases": {
-        "name": "{charger} Phases"
+        "name": "Phases"
       },
       "battery_unit_capacity": {
         "name": "Capacity"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV Target Type",
+        "name": "EV Target Type",
         "state": {
           "kwh": "kWh target",
           "soc": "SOC % target"
         }
       },
       "charge_mode": {
-        "name": "{charger} Charge Mode",
+        "name": "Charge Mode",
         "state": {
           "always_max": "Always (max)",
           "min_plus_solar": "Min + Solar",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Phase Mode",
+        "name": "Phase Mode",
         "state": {
           "auto": "Auto",
           "1": "1-phase",
@@ -1685,12 +1685,12 @@
         "name": "Rebuild battery-night history"
       },
       "pause_charging": {
-        "name": "{charger} Pause Charging"
+        "name": "Pause Charging"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Charge By"
+        "name": "Charge By"
       }
     }
   },

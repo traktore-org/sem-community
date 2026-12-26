@@ -1350,55 +1350,55 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Ønsket strøm"
+        "name": "Ønsket strøm"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Dagsenergi"
+        "name": "Dagsenergi"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Anslått SOC"
+        "name": "Anslått SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Batteri → EV energi"
+        "name": "Batteri → EV energi"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Batteri → EV effekt"
+        "name": "Batteri → EV effekt"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Nett → EV energi"
+        "name": "Nett → EV energi"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Nett → EV effekt"
+        "name": "Nett → EV effekt"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Sol → EV energi"
+        "name": "Sol → EV energi"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Sol → EV effekt"
+        "name": "Sol → EV effekt"
       },
       "per_charger_power": {
-        "name": "{charger} Effekt"
+        "name": "Effekt"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Øktenergi"
+        "name": "Øktenergi"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Øktenergi (lader)"
+        "name": "Øktenergi (lader)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Solandel"
+        "name": "Solandel"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minutter til full"
+        "name": "Minutter til full"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Nedtrappingsforhold"
+        "name": "Nedtrappingsforhold"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Nedtrappingstrend"
+        "name": "Nedtrappingstrend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Bilens SOC"
+        "name": "Bilens SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffkostnad i dag"
@@ -1599,34 +1599,34 @@
         "name": "Overskuddshendelse terskel"
       },
       "daily_ev_target": {
-        "name": "{charger} Garanter minst (kWh)"
+        "name": "Garanter minst (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. ampere"
+        "name": "Min. ampere"
       },
       "ev_max_current": {
-        "name": "{charger} Maks. ampere"
+        "name": "Maks. ampere"
       },
       "vehicle_min_current": {
-        "name": "{charger} Kjøretøyets min. ampere"
+        "name": "Kjøretøyets min. ampere"
       },
       "ev_target_soc": {
-        "name": "{charger} Regn som full ved (%)"
+        "name": "Regn som full ved (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Lad aldri utover (kWh)"
+        "name": "Lad aldri utover (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Lad aldri utover (%)"
+        "name": "Lad aldri utover (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Batterikapasitet"
+        "name": "Batterikapasitet"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Forbruk"
+        "name": "Forbruk"
       },
       "ev_phases": {
-        "name": "{charger} Faser"
+        "name": "Faser"
       },
       "battery_unit_capacity": {
         "name": "Kapasitet"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV-måltype",
+        "name": "EV-måltype",
         "state": {
           "kwh": "kWh-mål",
           "soc": "SoC-%-mål"
         }
       },
       "charge_mode": {
-        "name": "{charger} Lademodus",
+        "name": "Lademodus",
         "state": {
           "solar_only": "Kun sol",
           "solar_plus_battery": "Sol + batteri",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Fasemodus",
+        "name": "Fasemodus",
         "state": {
           "auto": "Auto",
           "1": "1-fase",
@@ -1685,12 +1685,12 @@
         "name": "Bygg opp igjen batteri-natthistorikk"
       },
       "pause_charging": {
-        "name": "{charger} Sett lading på pause"
+        "name": "Sett lading på pause"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Lad innen"
+        "name": "Lad innen"
       }
     }
   },

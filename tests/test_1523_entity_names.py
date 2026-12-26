@@ -92,6 +92,20 @@ def test_each_language_names_the_battery_entities():
                 path.name, key, name)
 
 
+def test_each_language_names_the_charger_entities_without_item_prefix():
+    """The device owns the charger name; the entity must not repeat it."""
+    files = sorted((ROOT / "translations").glob("*.json"))
+    for path in files:
+        entity = json.loads(path.read_text(encoding="utf-8"))["entity"]
+        for domain, keys in entity.items():
+            for key, entry in keys.items():
+                if not key.startswith("per_charger_"):
+                    continue
+                name = entry["name"]
+                assert "{charger}" not in name, (path.name, domain, key, name)
+                assert name.strip(), (path.name, domain, key)
+
+
 async def _setup(hass, entry):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
