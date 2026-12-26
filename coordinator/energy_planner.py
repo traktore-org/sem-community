@@ -274,7 +274,8 @@ def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, ma
                 dear=bool(getattr(s, "import_peak", False)), **peak_hold))
         # (#1506) …or saved for a dearer hour. A sun slot's ``price`` is
         # the export rate; its grid price is ``import_price``.
-        if save_for_dear is not None and not s.pack_kept:
+        # Not beside the peak hold: live, that hold answers first.
+        if save_for_dear is not None and not s.pack_kept and not peak_hold:
             s.pack_kept = bool(save_for_dear.saves(
                 s.import_price if s.cap_override_w is not None else s.price,
                 s.start))
