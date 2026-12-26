@@ -23,11 +23,37 @@ _BATTERY_KEY = re.compile(r"^battery_(?P<id>b\d+)_")
 #: (health, yield against the forecast) stay on the SEM device.
 _INVERTER_KEYS = frozenset({"solar_power", "inverter_temperature", "solar_active"})
 _PV_STRING_KEY = re.compile(r"^pv_string_[a-z0-9]+_(?:power|daily_energy)$")
+#: (#1547) What the battery reports and its own settings. A fixed list too:
+#: SEM's battery strategy (zones, holds, the scheduler, savings), the flows
+#: between sources and everything about the car's battery stay on the SEM
+#: device. With several batteries these are the totals; each pack's own
+#: entities (``battery_b<N>_…``) sit on its "Battery N" device.
+_BATTERY_KEYS = frozenset({
+    # what it reports
+    "battery_power", "battery_charge_power", "battery_discharge_power",
+    "battery_soc", "battery_status", "battery_temperature",
+    "battery_charging", "battery_discharging",
+    "battery_session_avg_power",
+    # its health
+    "battery_cycles_estimated", "battery_health_score",
+    "battery_measured_capacity_kwh", "battery_capacity_drift_pct",
+    # its energy today
+    "daily_battery_charge_energy", "daily_battery_discharge_energy",
+    "daily_battery_charge_solar", "daily_battery_charge_grid",
+    # its own settings
+    "battery_mode", "battery_reserve_soc", "battery_capacity",
+    "battery_max_discharge_power", "battery_discharge_limit_caps_charge",
+})
 
 
 def is_inverter_key(key: str) -> bool:
     """Does this entity key belong on the Inverter device?"""
     return key in _INVERTER_KEYS or bool(_PV_STRING_KEY.match(key))
+
+
+def is_battery_key(key: str) -> bool:
+    """Does this entity key belong on the Battery device?"""
+    return key in _BATTERY_KEYS
 
 
 def _sem_area(coordinator: Any) -> str | None:
@@ -163,6 +189,9 @@ def device_info_for_key(
         battery_id = battery.group("id")
         number = int(battery_id[1:])
         return _device(coordinator, f"battery_{battery_id}", f"{_localized_text(coordinator, 'battery', 'Battery')} {number}", "Battery")
+
+    if is_battery_key(key):
+        return _device(coordinator, "battery", _localized_text(coordinator, "battery", "Battery"), "Battery")
 
     if is_inverter_key(key):
         return _device(coordinator, "inverter", _localized_text(coordinator, "inverter", "Inverter"), "Solar Inverter")

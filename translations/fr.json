@@ -807,25 +807,25 @@
         "name": "Dérive de capacité"
       },
       "battery_charge_power": {
-        "name": "Puissance charge batterie"
+        "name": "Puissance charge"
       },
       "battery_cycles_estimated": {
-        "name": "Cycles batterie (estimés)"
+        "name": "Cycles (estimés)"
       },
       "battery_discharge_power": {
-        "name": "Puissance décharge batterie"
+        "name": "Puissance décharge"
       },
       "battery_dynamic_floor_pct": {
         "name": "Seuil dynamique"
       },
       "battery_health_score": {
-        "name": "Score santé batterie"
+        "name": "Score santé"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Capacité mesurée de la batterie"
+        "name": "Capacité mesurée"
       },
       "battery_power": {
-        "name": "Puissance batterie"
+        "name": "Puissance"
       },
       "battery_priority_status": {
         "name": "Priorité batterie"
@@ -843,19 +843,19 @@
         "name": "SOC cible du planificateur"
       },
       "battery_session_avg_power": {
-        "name": "Puissance Moyenne Session Batterie"
+        "name": "Puissance Moyenne Session"
       },
       "battery_soc": {
-        "name": "SOC batterie"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Disponible ce soir"
       },
       "battery_status": {
-        "name": "État batterie"
+        "name": "État"
       },
       "battery_temperature": {
-        "name": "Température batterie"
+        "name": "Température"
       },
       "best_surplus_window": {
         "name": "Meilleur Créneau Surplus"
@@ -1424,10 +1424,10 @@
         "name": "VE en Charge"
       },
       "battery_charging": {
-        "name": "Batterie en Charge"
+        "name": "En Charge"
       },
       "battery_discharging": {
-        "name": "Batterie en Décharge"
+        "name": "En Décharge"
       },
       "grid_export_active": {
         "name": "Export Réseau Actif"
@@ -1566,7 +1566,7 @@
         "name": "SOC Auto-Démarrage Batterie"
       },
       "battery_max_discharge_power": {
-        "name": "Puissance Max Décharge Batterie"
+        "name": "Puissance Max Décharge"
       },
       "system_investment_cost": {
         "name": "Coût Investissement Installation"
@@ -1584,7 +1584,7 @@
         "name": "Fin Nuit Au Plus Tard"
       },
       "battery_capacity": {
-        "name": "Capacité Batterie"
+        "name": "Capacité"
       },
       "hot_water_solar_target": {
         "name": "Cible solaire eau chaude"

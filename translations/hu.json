@@ -807,25 +807,25 @@
         "name": "Kapacitáseltérés"
       },
       "battery_charge_power": {
-        "name": "Akkumulátor töltési teljesítménye"
+        "name": "Töltési teljesítmény"
       },
       "battery_cycles_estimated": {
-        "name": "Akkumulátor-ciklusok (becsült)"
+        "name": "Ciklusok (becsült)"
       },
       "battery_discharge_power": {
-        "name": "Akkumulátor kisütési teljesítménye"
+        "name": "Kisütési teljesítmény"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dinamikus küszöb"
       },
       "battery_health_score": {
-        "name": "Akkumulátor állapotpontszáma"
+        "name": "Állapotpontszám"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Mért akkumulátor-kapacitás"
+        "name": "Mért kapacitás"
       },
       "battery_power": {
-        "name": "Akkumulátor teljesítménye"
+        "name": "Teljesítmény"
       },
       "battery_priority_status": {
         "name": "Akkumulátor prioritása"
@@ -843,19 +843,19 @@
         "name": "Akkuütemező cél-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Akkumulátor-munkamenet átl. teljesítménye"
+        "name": "Munkamenet átl. teljesítménye"
       },
       "battery_soc": {
-        "name": "Akkumulátor SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Ma éjjel elkölthető"
       },
       "battery_status": {
-        "name": "Akkumulátor állapota"
+        "name": "Állapot"
       },
       "battery_temperature": {
-        "name": "Akkumulátor hőmérséklete"
+        "name": "Hőmérséklet"
       },
       "best_surplus_window": {
         "name": "Legjobb többletidőszak"
@@ -1424,10 +1424,10 @@
         "name": "EV töltés"
       },
       "battery_charging": {
-        "name": "Akkumulátor töltése"
+        "name": "Töltés"
       },
       "battery_discharging": {
-        "name": "Akkumulátor kisütése"
+        "name": "Kisütés"
       },
       "grid_export_active": {
         "name": "Hálózati betáplálás aktív"
@@ -1566,7 +1566,7 @@
         "name": "Akkumulátor automatikus indítási SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Akkumulátor max. kisütési teljesítménye"
+        "name": "Max. kisütési teljesítmény"
       },
       "system_investment_cost": {
         "name": "Rendszer beruházási költsége"
@@ -1584,7 +1584,7 @@
         "name": "Éjszakai legkésőbbi befejezés"
       },
       "battery_capacity": {
-        "name": "Akkumulátor kapacitása"
+        "name": "Kapacitás"
       },
       "hot_water_solar_target": {
         "name": "Melegvíz napenergia-célhőmérséklete"

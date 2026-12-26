@@ -807,25 +807,25 @@
         "name": "Deriva di capacità"
       },
       "battery_charge_power": {
-        "name": "Potenza Carica Batteria"
+        "name": "Potenza Carica"
       },
       "battery_cycles_estimated": {
-        "name": "Cicli Batteria (Stimati)"
+        "name": "Cicli (Stimati)"
       },
       "battery_discharge_power": {
-        "name": "Potenza Scarica Batteria"
+        "name": "Potenza Scarica"
       },
       "battery_dynamic_floor_pct": {
         "name": "Soglia dinamica"
       },
       "battery_health_score": {
-        "name": "Salute Batteria"
+        "name": "Salute"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Capacità misurata della batteria"
+        "name": "Capacità misurata"
       },
       "battery_power": {
-        "name": "Potenza Batteria"
+        "name": "Potenza"
       },
       "battery_priority_status": {
         "name": "Priorità Batteria"
@@ -843,19 +843,19 @@
         "name": "SOC obiettivo pianificatore"
       },
       "battery_session_avg_power": {
-        "name": "Potenza Media Sessione Batteria"
+        "name": "Potenza Media Sessione"
       },
       "battery_soc": {
-        "name": "SOC Batteria"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Disponibile stanotte"
       },
       "battery_status": {
-        "name": "Stato Batteria"
+        "name": "Stato"
       },
       "battery_temperature": {
-        "name": "Temperatura Batteria"
+        "name": "Temperatura"
       },
       "best_surplus_window": {
         "name": "Miglior Finestra Eccedenza"
@@ -1424,10 +1424,10 @@
         "name": "VE in Carica"
       },
       "battery_charging": {
-        "name": "Batteria in Carica"
+        "name": "In Carica"
       },
       "battery_discharging": {
-        "name": "Batteria in Scarica"
+        "name": "In Scarica"
       },
       "grid_export_active": {
         "name": "Esportazione Rete Attiva"
@@ -1566,7 +1566,7 @@
         "name": "SOC Auto-Avvio Batteria"
       },
       "battery_max_discharge_power": {
-        "name": "Potenza Max Scarica Batteria"
+        "name": "Potenza Max Scarica"
       },
       "system_investment_cost": {
         "name": "Costo Investimento Impianto"
@@ -1584,7 +1584,7 @@
         "name": "Fine Notte Più Tardi"
       },
       "battery_capacity": {
-        "name": "Capacità Batteria"
+        "name": "Capacità"
       },
       "hot_water_solar_target": {
         "name": "Obiettivo solare acqua calda"

@@ -23,7 +23,10 @@ from homeassistant.helpers import entity_registry as er
 from ..const import DOMAIN
 from ..ha_energy_reader import battery_units
 
-_IDENTIFIER_PREFIXES = ("charger_", "battery_")
+#: Devices that are never removed here: SEM itself, the Inverter and the
+#: Battery (the one battery, or the totals of several). Exact names: a pack
+#: of several is ``battery_b<N>`` and does leave with its slot.
+_KEPT_IDENTIFIERS = frozenset({"sem", "inverter", "battery"})
 
 
 def _active_charger_ids(config: dict[str, Any]) -> set[str]:
@@ -60,9 +63,10 @@ def stale_device_ids(
     A device is stale when *any* of its SEM identifiers names a charger or
     battery slot that is not configured. The main ``sem`` identifier is
     deliberately not removable: it is the fallback device for entities that
-    are not owned by a charger or battery. Inverter devices are not removed
-    here either: they also carry core entities that are not in the active
-    lists, and deleting them would take those entities with them (#1547).
+    are not owned by a charger or battery. The Inverter and the Battery
+    device are not removed here either: they also carry core entities that
+    are not in the active lists, and deleting them would take those
+    entities with them (#1547).
     """
     stale: set[str] = set()
     for device in devices:
@@ -70,33 +74,27 @@ def stale_device_ids(
             # Still in use. entity_sweep removes the last stale entity first,
             # so a device that should be gone normally lands here with zero.
             continue
-        for identifier in getattr(device, "identifiers", ()) or ():
-            if not isinstance(identifier, tuple) or len(identifier) != 2:
-                continue
-            domain, value = identifier
-            if domain != DOMAIN:
-                continue
-            if value == "inverter":
-                # The inverter device also owns core entities that are not in
-                # the active charger/battery lists. Deleting it would delete
-                # the device those entities live on, so leave inverter cleanup
-                # to HA/entity cleanup (#1547).
-                continue
-            for prefix in _IDENTIFIER_PREFIXES:
-                if not value.startswith(prefix):
-                    continue
-                item = value[len(prefix) :]
-                if prefix == "charger_":
-                    if item not in active_charger_ids:
-                        stale.add(device.id)
-                        break
-                else:  # battery_bN
-                    if item not in active_battery_ids:
-                        stale.add(device.id)
-                        break
+        values = [
+            str(identifier[1])
+            for identifier in getattr(device, "identifiers", ()) or ()
+            if isinstance(identifier, tuple) and len(identifier) == 2
+            and identifier[0] == DOMAIN
+        ]
+        if any(value in _KEPT_IDENTIFIERS for value in values):
+            # These devices own core entities that are not in the active
+            # charger/battery lists. Deleting one would delete the device
+            # those entities live on (#1547).
+            continue
+        for value in values:
+            if value.startswith("charger_"):
+                gone = value[len("charger_"):] not in active_charger_ids
+            elif value.startswith("battery_"):
+                gone = value[len("battery_"):] not in active_battery_ids
             else:
                 continue
-            break
+            if gone:
+                stale.add(device.id)
+                break
     return stale
 
 

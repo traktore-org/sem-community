@@ -807,25 +807,25 @@
         "name": "Odchylenie pojemności"
       },
       "battery_charge_power": {
-        "name": "Moc ładowania baterii"
+        "name": "Moc ładowania"
       },
       "battery_cycles_estimated": {
-        "name": "Cykle baterii (szacowane)"
+        "name": "Cykle (szacowane)"
       },
       "battery_discharge_power": {
-        "name": "Moc rozładowania baterii"
+        "name": "Moc rozładowania"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamiczny próg"
       },
       "battery_health_score": {
-        "name": "Kondycja baterii"
+        "name": "Kondycja"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Zmierzona pojemność akumulatora"
+        "name": "Zmierzona pojemność"
       },
       "battery_power": {
-        "name": "Moc baterii"
+        "name": "Moc"
       },
       "battery_priority_status": {
         "name": "Priorytet baterii"
@@ -843,19 +843,19 @@
         "name": "Docelowy SOC harmonogramu baterii"
       },
       "battery_session_avg_power": {
-        "name": "Śr. moc sesji baterii"
+        "name": "Śr. moc sesji"
       },
       "battery_soc": {
-        "name": "SOC baterii"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Dostępne dziś w nocy"
       },
       "battery_status": {
-        "name": "Status baterii"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Temperatura baterii"
+        "name": "Temperatura"
       },
       "best_surplus_window": {
         "name": "Najlepsze okno nadwyżki"
@@ -1424,10 +1424,10 @@
         "name": "Ładowanie EV"
       },
       "battery_charging": {
-        "name": "Bateria ładuje się"
+        "name": "Ładuje się"
       },
       "battery_discharging": {
-        "name": "Bateria rozładowuje się"
+        "name": "Rozładowuje się"
       },
       "grid_export_active": {
         "name": "Eksport do sieci aktywny"
@@ -1566,7 +1566,7 @@
         "name": "SOC autostartu baterii"
       },
       "battery_max_discharge_power": {
-        "name": "Maks. moc rozładowania baterii"
+        "name": "Maks. moc rozładowania"
       },
       "system_investment_cost": {
         "name": "Koszt inwestycji w instalację"
@@ -1584,7 +1584,7 @@
         "name": "Najpóźniejszy koniec nocy"
       },
       "battery_capacity": {
-        "name": "Pojemność baterii"
+        "name": "Pojemność"
       },
       "hot_water_solar_target": {
         "name": "Cel solarny ciepłej wody"

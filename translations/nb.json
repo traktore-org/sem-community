@@ -807,25 +807,25 @@
         "name": "Kapasitetsavvik"
       },
       "battery_charge_power": {
-        "name": "Batteri ladeeffekt"
+        "name": "Ladeeffekt"
       },
       "battery_cycles_estimated": {
-        "name": "Batterisykluser (estimert)"
+        "name": "Sykluser (estimert)"
       },
       "battery_discharge_power": {
-        "name": "Batteri utladeeffekt"
+        "name": "Utladeeffekt"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamisk grense"
       },
       "battery_health_score": {
-        "name": "Batteri helsescore"
+        "name": "Helsescore"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Målt batterikapasitet"
+        "name": "Målt kapasitet"
       },
       "battery_power": {
-        "name": "Batterieffekt"
+        "name": "Effekt"
       },
       "battery_priority_status": {
         "name": "Batteriprioritet"
@@ -843,19 +843,19 @@
         "name": "Batteriplanlegger mål-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Batterisesjon snitteffekt"
+        "name": "Sesjon snitteffekt"
       },
       "battery_soc": {
-        "name": "Batteri-SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Tilgjengelig i natt"
       },
       "battery_status": {
-        "name": "Batteristatus"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Batteritemperatur"
+        "name": "Temperatur"
       },
       "best_surplus_window": {
         "name": "Beste overskuddsvindu"
@@ -1424,10 +1424,10 @@
         "name": "EV lader"
       },
       "battery_charging": {
-        "name": "Batteri lader"
+        "name": "Lader"
       },
       "battery_discharging": {
-        "name": "Batteri utlader"
+        "name": "Utlader"
       },
       "grid_export_active": {
         "name": "Netteksport aktiv"
@@ -1566,7 +1566,7 @@
         "name": "Batteri autostart-SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Batteri maks. utladeeffekt"
+        "name": "Maks. utladeeffekt"
       },
       "system_investment_cost": {
         "name": "Anleggets investeringskostnad"
@@ -1584,7 +1584,7 @@
         "name": "Natt seneste slutt"
       },
       "battery_capacity": {
-        "name": "Batterikapasitet"
+        "name": "Kapasitet"
       },
       "hot_water_solar_target": {
         "name": "Varmtvann solmål"

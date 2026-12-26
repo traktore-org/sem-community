@@ -804,28 +804,28 @@
         "name": "Available Power"
       },
       "battery_capacity_drift_pct": {
-        "name": "Battery Capacity Drift"
+        "name": "Capacity Drift"
       },
       "battery_charge_power": {
-        "name": "Battery Charge Power"
+        "name": "Charge Power"
       },
       "battery_cycles_estimated": {
-        "name": "Battery Cycles (Estimated)"
+        "name": "Cycles (Estimated)"
       },
       "battery_discharge_power": {
-        "name": "Battery Discharge Power"
+        "name": "Discharge Power"
       },
       "battery_dynamic_floor_pct": {
         "name": "Battery Dynamic Floor"
       },
       "battery_health_score": {
-        "name": "Battery Health Score"
+        "name": "Health Score"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Battery Measured Capacity"
+        "name": "Measured Capacity"
       },
       "battery_power": {
-        "name": "Battery Power"
+        "name": "Power"
       },
       "battery_priority_status": {
         "name": "Battery Priority"
@@ -843,19 +843,19 @@
         "name": "Battery Scheduler Target SOC"
       },
       "battery_session_avg_power": {
-        "name": "Battery Session Avg Power"
+        "name": "Session Avg Power"
       },
       "battery_soc": {
-        "name": "Battery SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Battery Spendable Tonight"
       },
       "battery_status": {
-        "name": "Battery Status"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Battery Temperature"
+        "name": "Temperature"
       },
       "best_surplus_window": {
         "name": "Best Surplus Window"
@@ -1424,10 +1424,10 @@
         "name": "EV Charging"
       },
       "battery_charging": {
-        "name": "Battery Charging"
+        "name": "Charging"
       },
       "battery_discharging": {
-        "name": "Battery Discharging"
+        "name": "Discharging"
       },
       "grid_export_active": {
         "name": "Grid Export Active"
@@ -1566,7 +1566,7 @@
         "name": "Battery Auto Start SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Battery Max Discharge Power"
+        "name": "Max Discharge Power"
       },
       "system_investment_cost": {
         "name": "System Investment Cost"
@@ -1584,7 +1584,7 @@
         "name": "Night Latest End"
       },
       "battery_capacity": {
-        "name": "Battery Capacity"
+        "name": "Capacity"
       },
       "hot_water_solar_target": {
         "name": "Hot Water Solar Target"

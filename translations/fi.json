@@ -807,25 +807,25 @@
         "name": "Kapasiteetin poikkeama"
       },
       "battery_charge_power": {
-        "name": "Akun latausteho"
+        "name": "Latausteho"
       },
       "battery_cycles_estimated": {
-        "name": "Akun syklit (arvio)"
+        "name": "Syklit (arvio)"
       },
       "battery_discharge_power": {
-        "name": "Akun purkuteho"
+        "name": "Purkuteho"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynaaminen raja"
       },
       "battery_health_score": {
-        "name": "Akun kuntopisteet"
+        "name": "Kuntopisteet"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Mitattu akun kapasiteetti"
+        "name": "Mitattu kapasiteetti"
       },
       "battery_power": {
-        "name": "Akkuteho"
+        "name": "Teho"
       },
       "battery_priority_status": {
         "name": "Akun etusija"
@@ -843,19 +843,19 @@
         "name": "Akun ajastimen tavoite-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Akkujakson keskiteho"
+        "name": "Jakson keskiteho"
       },
       "battery_soc": {
-        "name": "Akun SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Käytettävissä yöllä"
       },
       "battery_status": {
-        "name": "Akun tila"
+        "name": "Tila"
       },
       "battery_temperature": {
-        "name": "Akun lämpötila"
+        "name": "Lämpötila"
       },
       "best_surplus_window": {
         "name": "Paras ylijäämäjakso"
@@ -1424,10 +1424,10 @@
         "name": "Sähköauto latautuu"
       },
       "battery_charging": {
-        "name": "Akku latautuu"
+        "name": "Latautuu"
       },
       "battery_discharging": {
-        "name": "Akku purkautuu"
+        "name": "Purkautuu"
       },
       "grid_export_active": {
         "name": "Verkkoon syöttö aktiivinen"
@@ -1566,7 +1566,7 @@
         "name": "Akun automaattikäynnistyksen SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Akun purkutehon maksimi"
+        "name": "Purkutehon maksimi"
       },
       "system_investment_cost": {
         "name": "Järjestelmän investointikustannus"
@@ -1584,7 +1584,7 @@
         "name": "Yöjakson myöhäisin loppu"
       },
       "battery_capacity": {
-        "name": "Akun kapasiteetti"
+        "name": "Kapasiteetti"
       },
       "hot_water_solar_target": {
         "name": "Käyttöveden aurinkotavoite"

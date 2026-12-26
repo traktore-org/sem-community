@@ -807,25 +807,25 @@
         "name": "Abatere de capacitate"
       },
       "battery_charge_power": {
-        "name": "Putere de încărcare baterie"
+        "name": "Putere de încărcare"
       },
       "battery_cycles_estimated": {
-        "name": "Cicluri baterie (estimate)"
+        "name": "Cicluri (estimate)"
       },
       "battery_discharge_power": {
-        "name": "Putere de descărcare baterie"
+        "name": "Putere de descărcare"
       },
       "battery_dynamic_floor_pct": {
         "name": "Prag dinamic"
       },
       "battery_health_score": {
-        "name": "Scor de sănătate a bateriei"
+        "name": "Scor de sănătate"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Capacitate măsurată a bateriei"
+        "name": "Capacitate măsurată"
       },
       "battery_power": {
-        "name": "Putere baterie"
+        "name": "Putere"
       },
       "battery_priority_status": {
         "name": "Prioritate baterie"
@@ -843,19 +843,19 @@
         "name": "SOC țintă planificator baterie"
       },
       "battery_session_avg_power": {
-        "name": "Putere medie sesiune baterie"
+        "name": "Putere medie sesiune"
       },
       "battery_soc": {
-        "name": "SOC baterie"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Disponibil la noapte"
       },
       "battery_status": {
-        "name": "Stare baterie"
+        "name": "Stare"
       },
       "battery_temperature": {
-        "name": "Temperatura bateriei"
+        "name": "Temperatură"
       },
       "best_surplus_window": {
         "name": "Cea mai bună fereastră de surplus"
@@ -1424,10 +1424,10 @@
         "name": "Încărcare VE"
       },
       "battery_charging": {
-        "name": "Baterie în încărcare"
+        "name": "În încărcare"
       },
       "battery_discharging": {
-        "name": "Baterie în descărcare"
+        "name": "În descărcare"
       },
       "grid_export_active": {
         "name": "Export în rețea activ"
@@ -1566,7 +1566,7 @@
         "name": "SOC pornire automată baterie"
       },
       "battery_max_discharge_power": {
-        "name": "Putere maximă de descărcare a bateriei"
+        "name": "Putere maximă de descărcare"
       },
       "system_investment_cost": {
         "name": "Costul investiției în sistem"
@@ -1584,7 +1584,7 @@
         "name": "Cea mai târzie încheiere de noapte"
       },
       "battery_capacity": {
-        "name": "Capacitatea bateriei"
+        "name": "Capacitate"
       },
       "hot_water_solar_target": {
         "name": "Țintă solară apă caldă"

@@ -807,25 +807,25 @@
         "name": "容量偏差"
       },
       "battery_charge_power": {
-        "name": "蓄电池充电功率"
+        "name": "充电功率"
       },
       "battery_cycles_estimated": {
-        "name": "蓄电池循环次数（预估）"
+        "name": "循环次数（预估）"
       },
       "battery_discharge_power": {
-        "name": "蓄电池放电功率"
+        "name": "放电功率"
       },
       "battery_dynamic_floor_pct": {
         "name": "动态下限"
       },
       "battery_health_score": {
-        "name": "蓄电池健康度评分"
+        "name": "健康度评分"
       },
       "battery_measured_capacity_kwh": {
-        "name": "电池实测容量"
+        "name": "实测容量"
       },
       "battery_power": {
-        "name": "蓄电池功率"
+        "name": "功率"
       },
       "battery_priority_status": {
         "name": "蓄电池优先级"
@@ -843,19 +843,19 @@
         "name": "蓄电池调度目标电量"
       },
       "battery_session_avg_power": {
-        "name": "蓄电池单次循环平均功率"
+        "name": "单次循环平均功率"
       },
       "battery_soc": {
-        "name": "蓄电池电量 (SOC)"
+        "name": "电量 (SOC)"
       },
       "battery_spendable_kwh": {
         "name": "今夜可用电量"
       },
       "battery_status": {
-        "name": "蓄电池状态"
+        "name": "状态"
       },
       "battery_temperature": {
-        "name": "蓄电池温度"
+        "name": "温度"
       },
       "best_surplus_window": {
         "name": "最佳绿电富余时段"
@@ -882,7 +882,7 @@
         "name": "当前占峰值比例"
       },
       "daily_battery_charge_energy": {
-        "name": "今日蓄电池充电量"
+        "name": "今日充电量"
       },
       "daily_battery_charge_grid": {
         "name": "今日电网充电"
@@ -891,7 +891,7 @@
         "name": "今日光伏充电"
       },
       "daily_battery_discharge_energy": {
-        "name": "今日蓄电池放电量"
+        "name": "今日放电量"
       },
       "daily_battery_savings": {
         "name": "今日蓄电池节省电费"
@@ -1424,10 +1424,10 @@
         "name": "电动汽车充电中"
       },
       "battery_charging": {
-        "name": "蓄电池充电中"
+        "name": "充电中"
       },
       "battery_discharging": {
-        "name": "蓄电池放电中"
+        "name": "放电中"
       },
       "grid_export_active": {
         "name": "电网供电/上网激活"
@@ -1566,7 +1566,7 @@
         "name": "蓄电池自动启动电量 (SOC)"
       },
       "battery_max_discharge_power": {
-        "name": "蓄电池最大放电功率"
+        "name": "最大放电功率"
       },
       "system_investment_cost": {
         "name": "系统初始投资成本"
@@ -1584,7 +1584,7 @@
         "name": "夜间最晚结束时间"
       },
       "battery_capacity": {
-        "name": "蓄电池容量"
+        "name": "容量"
       },
       "hot_water_solar_target": {
         "name": "热水太阳能加热目标"

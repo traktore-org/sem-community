@@ -807,25 +807,25 @@
         "name": "Odchylka kapacity"
       },
       "battery_charge_power": {
-        "name": "Nabíjecí výkon baterie"
+        "name": "Nabíjecí výkon"
       },
       "battery_cycles_estimated": {
-        "name": "Cykly baterie (odhad)"
+        "name": "Cykly (odhad)"
       },
       "battery_discharge_power": {
-        "name": "Vybíjecí výkon baterie"
+        "name": "Vybíjecí výkon"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamická mez"
       },
       "battery_health_score": {
-        "name": "Skóre kondice baterie"
+        "name": "Skóre kondice"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Naměřená kapacita baterie"
+        "name": "Naměřená kapacita"
       },
       "battery_power": {
-        "name": "Výkon baterie"
+        "name": "Výkon"
       },
       "battery_priority_status": {
         "name": "Priorita baterie"
@@ -843,19 +843,19 @@
         "name": "Cílový SOC plánovače"
       },
       "battery_session_avg_power": {
-        "name": "Prům. výkon relace baterie"
+        "name": "Prům. výkon relace"
       },
       "battery_soc": {
-        "name": "SOC baterie"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Dnes v noci k dispozici"
       },
       "battery_status": {
-        "name": "Stav baterie"
+        "name": "Stav"
       },
       "battery_temperature": {
-        "name": "Teplota baterie"
+        "name": "Teplota"
       },
       "best_surplus_window": {
         "name": "Nejlepší okno přebytku"
@@ -1424,10 +1424,10 @@
         "name": "EV nabíjení"
       },
       "battery_charging": {
-        "name": "Baterie se nabíjí"
+        "name": "Nabíjí se"
       },
       "battery_discharging": {
-        "name": "Baterie se vybíjí"
+        "name": "Vybíjí se"
       },
       "grid_export_active": {
         "name": "Dodávka do sítě aktivní"
@@ -1566,7 +1566,7 @@
         "name": "SOC pro automatický start z baterie"
       },
       "battery_max_discharge_power": {
-        "name": "Max. vybíjecí výkon baterie"
+        "name": "Max. vybíjecí výkon"
       },
       "system_investment_cost": {
         "name": "Investiční náklady systému"
@@ -1584,7 +1584,7 @@
         "name": "Nejpozdější konec noci"
       },
       "battery_capacity": {
-        "name": "Kapacita baterie"
+        "name": "Kapacita"
       },
       "hot_water_solar_target": {
         "name": "Solární cíl teplé vody"

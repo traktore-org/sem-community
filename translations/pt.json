@@ -807,25 +807,25 @@
         "name": "Desvio de capacidade"
       },
       "battery_charge_power": {
-        "name": "Potência de carga da bateria"
+        "name": "Potência de carga"
       },
       "battery_cycles_estimated": {
-        "name": "Ciclos da bateria (estimados)"
+        "name": "Ciclos (estimados)"
       },
       "battery_discharge_power": {
-        "name": "Potência de descarga da bateria"
+        "name": "Potência de descarga"
       },
       "battery_dynamic_floor_pct": {
         "name": "Limite dinâmico"
       },
       "battery_health_score": {
-        "name": "Índice de saúde da bateria"
+        "name": "Índice de saúde"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Capacidade medida da bateria"
+        "name": "Capacidade medida"
       },
       "battery_power": {
-        "name": "Potência da bateria"
+        "name": "Potência"
       },
       "battery_priority_status": {
         "name": "Prioridade da bateria"
@@ -843,19 +843,19 @@
         "name": "SOC alvo do agendador da bateria"
       },
       "battery_session_avg_power": {
-        "name": "Potência média da sessão da bateria"
+        "name": "Potência média da sessão"
       },
       "battery_soc": {
-        "name": "SOC da bateria"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Disponível esta noite"
       },
       "battery_status": {
-        "name": "Estado da bateria"
+        "name": "Estado"
       },
       "battery_temperature": {
-        "name": "Temperatura da bateria"
+        "name": "Temperatura"
       },
       "best_surplus_window": {
         "name": "Melhor janela de excedente"
@@ -1424,10 +1424,10 @@
         "name": "VE a carregar"
       },
       "battery_charging": {
-        "name": "Bateria a carregar"
+        "name": "A carregar"
       },
       "battery_discharging": {
-        "name": "Bateria a descarregar"
+        "name": "A descarregar"
       },
       "grid_export_active": {
         "name": "Exportação para a rede ativa"
@@ -1566,7 +1566,7 @@
         "name": "SOC de arranque automático da bateria"
       },
       "battery_max_discharge_power": {
-        "name": "Potência máx. de descarga da bateria"
+        "name": "Potência máx. de descarga"
       },
       "system_investment_cost": {
         "name": "Custo de investimento do sistema"
@@ -1584,7 +1584,7 @@
         "name": "Fim mais tardio do período noturno"
       },
       "battery_capacity": {
-        "name": "Capacidade da bateria"
+        "name": "Capacidade"
       },
       "hot_water_solar_target": {
         "name": "Alvo solar da água quente"

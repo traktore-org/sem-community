@@ -807,25 +807,25 @@
         "name": "Kapazitätsabweichung"
       },
       "battery_charge_power": {
-        "name": "Batterie-Ladeleistung"
+        "name": "Ladeleistung"
       },
       "battery_cycles_estimated": {
-        "name": "Batteriezyklen (geschätzt)"
+        "name": "Zyklen (geschätzt)"
       },
       "battery_discharge_power": {
-        "name": "Batterie-Entladeleistung"
+        "name": "Entladeleistung"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamische Untergrenze"
       },
       "battery_health_score": {
-        "name": "Batterie-Gesundheitswert"
+        "name": "Gesundheitswert"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Gemessene Batteriekapazität"
+        "name": "Gemessene Kapazität"
       },
       "battery_power": {
-        "name": "Batterieleistung"
+        "name": "Leistung"
       },
       "battery_priority_status": {
         "name": "Batteriepriorität"
@@ -843,19 +843,19 @@
         "name": "Batterie-Ladeplaner Ziel-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Batterie-Sitzung Ø-Leistung"
+        "name": "Sitzung Ø-Leistung"
       },
       "battery_soc": {
-        "name": "Batterie-SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Heute Nacht verfügbar"
       },
       "battery_status": {
-        "name": "Batteriestatus"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Batterietemperatur"
+        "name": "Temperatur"
       },
       "best_surplus_window": {
         "name": "Bestes Überschuss-Fenster"
@@ -1424,10 +1424,10 @@
         "name": "EV Laden"
       },
       "battery_charging": {
-        "name": "Batterie Laden"
+        "name": "Laden"
       },
       "battery_discharging": {
-        "name": "Batterie Entladen"
+        "name": "Entladen"
       },
       "grid_export_active": {
         "name": "Netzexport Aktiv"
@@ -1566,7 +1566,7 @@
         "name": "Batterie Auto-Start-SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Batterie Max Entladeleistung"
+        "name": "Max Entladeleistung"
       },
       "system_investment_cost": {
         "name": "Anlageninvestitionskosten"
@@ -1584,7 +1584,7 @@
         "name": "Nacht Spätestes Ende"
       },
       "battery_capacity": {
-        "name": "Batteriekapazität"
+        "name": "Kapazität"
       },
       "hot_water_solar_target": {
         "name": "Warmwasser Solar-Ziel"

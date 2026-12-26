@@ -807,25 +807,25 @@
         "name": "Capaciteitsafwijking"
       },
       "battery_charge_power": {
-        "name": "Batterij Laadvermogen"
+        "name": "Laadvermogen"
       },
       "battery_cycles_estimated": {
-        "name": "Batterijcycli (Geschat)"
+        "name": "Cycli (Geschat)"
       },
       "battery_discharge_power": {
-        "name": "Batterij Ontlaadvermogen"
+        "name": "Ontlaadvermogen"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamische ondergrens"
       },
       "battery_health_score": {
-        "name": "Batterij Gezondheidsscore"
+        "name": "Gezondheidsscore"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Gemeten accucapaciteit"
+        "name": "Gemeten capaciteit"
       },
       "battery_power": {
-        "name": "Batterijvermogen"
+        "name": "Vermogen"
       },
       "battery_priority_status": {
         "name": "Batterijprioriteit"
@@ -843,19 +843,19 @@
         "name": "Batterijplanner Doel-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Batterij Sessie Gemiddeld Vermogen"
+        "name": "Sessie Gemiddeld Vermogen"
       },
       "battery_soc": {
-        "name": "Batterij SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Vanavond beschikbaar"
       },
       "battery_status": {
-        "name": "Batterijstatus"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Batterijtemperatuur"
+        "name": "Temperatuur"
       },
       "best_surplus_window": {
         "name": "Beste Overschotvenster"
@@ -1424,10 +1424,10 @@
         "name": "EV Laden"
       },
       "battery_charging": {
-        "name": "Batterij Laden"
+        "name": "Laden"
       },
       "battery_discharging": {
-        "name": "Batterij Ontladen"
+        "name": "Ontladen"
       },
       "grid_export_active": {
         "name": "Netexport Actief"
@@ -1566,7 +1566,7 @@
         "name": "Batterij Auto-start-SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Batterij Max Ontlaadvermogen"
+        "name": "Max Ontlaadvermogen"
       },
       "system_investment_cost": {
         "name": "Systeem Investeringskosten"
@@ -1584,7 +1584,7 @@
         "name": "Nacht Laatste Einde"
       },
       "battery_capacity": {
-        "name": "Batterijcapaciteit"
+        "name": "Capaciteit"
       },
       "hot_water_solar_target": {
         "name": "Heet Water Zonnepanelen Doel"
