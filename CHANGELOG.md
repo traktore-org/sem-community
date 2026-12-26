@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 🐛 **With several chargers, each car waits for its cheap night hours** (#1553). Before, the others charged at once when the first was done.
 - ✨ **SEM uses the battery size from Home Assistant's Energy settings** (#1518) while its own size is left at 15 kWh. A size you set stays.
+- ✨ **Insights → Forecast shows the expected sun for the whole day** (#1557), not only up to now. Thanks to nuki47.
 
 # [2.4.0-beta.18] — 25.12.2026
 
