@@ -17,6 +17,16 @@ def _device(device_id: str, identifier: str, entities: dict | None = None):
     )
 
 
+class EntityRegistry:
+    """Stand-in for HA's EntityRegistry in the sweep tests."""
+
+    def __init__(self, entries_by_device: dict[str, list] | None = None):
+        self.entries_by_device = entries_by_device or {}
+
+    def async_entries_for_device(self, device_id: str) -> list:
+        return self.entries_by_device.get(device_id, [])
+
+
 def test_stale_charger_and_battery_devices_are_removed():
     devices = [
         _device("charger_old", "charger_gone"),
@@ -100,6 +110,10 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
         ".dr.async_entries_for_config_entry",
         lambda registry, entry_id: registry.devices,
     )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep.er.async_get",
+        lambda hass: EntityRegistry(),
+    )
     coordinator = SimpleNamespace(
         config={"ev_chargers": [{"id": "ok"}]},
         _sensor_reader=SimpleNamespace(
@@ -110,12 +124,8 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
         ),
     )
 
-    class Hass:
-        async def async_block_till_done(self) -> None:
-            return None
-
     removed = await sweep_stale_devices(
-        Hass(),
+        object(),
         SimpleNamespace(entry_id="entry"),
         coordinator,
     )
@@ -128,10 +138,6 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
 async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
     """A stale charger that still has an entity must not be deleted (#1547)."""
 
-    class Hass:
-        async def async_block_till_done(self) -> None:
-            return None
-
     class Registry:
         def __init__(self, devices):
             self.devices = devices
@@ -140,11 +146,9 @@ async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
         def async_remove_device(self, device_id):
             self.removed.append(device_id)
 
-    registry = Registry(
-        [
-            _device("charger_old", "charger_gone", {"sensor.live": object()}),
-        ]
-    )
+    # HA's DeviceEntry has no reliable entities field; the entity registry is
+    # the source of truth for what is still live.
+    registry = Registry([_device("charger_old", "charger_gone")])
     monkeypatch.setattr(
         "custom_components.solar_energy_management.utils.device_sweep.dr.async_get",
         lambda hass: registry,
@@ -153,6 +157,12 @@ async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
         "custom_components.solar_energy_management.utils.device_sweep"
         ".dr.async_entries_for_config_entry",
         lambda registry, entry_id: registry.devices,
+    )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep.er.async_get",
+        lambda hass: EntityRegistry(
+            {"charger_old": [{"entity_id": "sensor.live"}]},
+        ),
     )
     coordinator = SimpleNamespace(
         config={"ev_chargers": []},
@@ -165,7 +175,7 @@ async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
     )
 
     removed = await sweep_stale_devices(
-        Hass(),
+        object(),
         SimpleNamespace(entry_id="entry"),
         coordinator,
     )

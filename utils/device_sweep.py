@@ -18,6 +18,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from ..const import DOMAIN
 from ..ha_energy_reader import battery_units
@@ -113,14 +114,15 @@ async def sweep_stale_devices(
     active_chargers = _active_charger_ids(config)
     active_batteries = _active_battery_ids(config)
 
-    # Entity-registry writes are asynchronous. Give the registry a tick so
-    # device.entities reflects what the platforms just built; otherwise the
-    # sweep can see a device with zero entities and delete it while its
-    # entities are still being registered (#1547).
-    await hass.async_block_till_done()
-
     registry = dr.async_get(hass)
     devices = dr.async_entries_for_config_entry(registry, entry.entry_id)
+    # HA DeviceEntry has no reliable entities field. Count through the entity
+    # registry so a live battery/charger is never deleted just because its
+    # device object looks empty (#1547).
+    entity_registry = er.async_get(hass)
+    devices = [
+        device for device in devices if not entity_registry.async_entries_for_device(device.id)
+    ]
     stale = stale_device_ids(devices, active_chargers, active_batteries)
     for device_id in stale:
         registry.async_remove_device(device_id)
