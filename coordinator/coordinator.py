@@ -5824,8 +5824,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             charging_context = self._build_charging_context(power, energy)
             # (#1530) The night lane: is the fleet's night charge on this
             # cycle. The loop below asks it; the state name is only said
-            # from it, for the screen, and gates nothing.
-            night_lane = self._read_night_lane(charging_context)
+            # from it, for the screen, and gates nothing. (#1553) Open
+            # until the last charger has its own "At least".
+            night_lane = self._read_night_lane(charging_context, energy, power)
             charging_state = self._state_machine.update_state(
                 charging_context, night_lane)
             # (#1084) what this cycle knew, for every command it changes

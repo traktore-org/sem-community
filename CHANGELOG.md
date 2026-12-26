@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **With several chargers, each car waits for its cheap night hours** (#1553). Before, the others charged at once when the first was done.
+
 # [2.4.0-beta.18] — 25.12.2026
 
 - ✨ **Ask your AI assistant why the heat pump, hot water or another load is on or off** (#1535). It reads what the Devices screen shows.
