@@ -21,7 +21,7 @@ import { planNoteText } from '../util/plan-notes.js';
 import { whyLines, batteryEnd } from '../util/plan-why.js';
 import { effectivePlan, planRuns, runsText, shortfalls, dayOffset, kwhAhead, battHouseRuns } from '../util/plan-facts.js';
 import { trustPct } from '../util/forecast-evidence.js';
-import { keptForDear, tariffKind } from '../util/price-level.js';
+import { keptForDear, savedForDearer, tariffKind } from '../util/price-level.js';
 import { OPEN_CHARGE_PLAN_KEY, runningNow, switchStateOf } from '../util/next-devices.js';
 import { semDefineCard } from '../base/sem-shared.js';
 import { planLead, coldHeaters, planGridKwh, fill } from '../util/next-lead.js';
@@ -1239,7 +1239,11 @@ class SEMNextPlanCard extends SEMNextBase {
         const flat = !dear.kept ? this._t('next_one_rate_sub')
             : Number.isFinite(dear.until) ? this._tf('next_kept_for_dear', { until: this._clockDay(dear.until) })
             : this._t('next_kept_for_dear_open');
-        const sub = lead.sub ? this._tf(lead.sub.key, lead.sub.params) + (kind === 'flat' ? ' ' + flat : kind === 'none' ? ' ' + this._t('next_no_prices_yet') + '.' : '') : '';
+        // (#1506) a battery too small for every hour until the sun refills it waits for the dearer ones
+        const save = savedForDearer(this._hass?.states);
+        const saved = !save.saved ? ''
+            : ' ' + (Number.isFinite(save.until) ? this._tf('next_saved_for_dearer', { until: this._clockDay(save.until) }) : this._t('next_saved_for_dearer_open'));
+        const sub = lead.sub ? this._tf(lead.sub.key, lead.sub.params) + (kind === 'flat' ? ' ' + flat : kind === 'none' ? ' ' + this._t('next_no_prices_yet') + '.' : '') + saved : saved.trim();
         return { main, sub };
     }
 
