@@ -63,7 +63,11 @@ from datetime import date as _date, datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING, cast
 
 from ...consts.battery_modes import reserve_soc_of
-from ...consts.core import DEFAULT_NIGHT_LATEST_END
+from ...consts.core import (
+    DEFAULT_LOAD_MANAGEMENT_ENABLED,
+    DEFAULT_NIGHT_LATEST_END,
+    DEFAULT_PEAK_HYSTERESIS,
+)
 from ...consts.ev_charge_modes import DEFAULT_EV_CHARGE_MODE
 from ...coordinator.home_battery_size import saved_home_size
 from ...coordinator.battery_charge_scheduler import (
@@ -86,7 +90,11 @@ from ...coordinator.energy_planner import (
     build_night_ledger,
     pack_night,
 )
-from ...coordinator.peak_guard import clamp_import_command, slot_allowed_import_w
+from ...coordinator.peak_guard import (
+    below_shed_trigger_w,
+    clamp_import_command,
+    slot_allowed_import_w,
+)
 from .balance import balance_hour, cost_hour, one_way, summarise_day
 from .ev_retime import RECORDED, ChargerLimits, retime
 from .hourly_day import HOURS, HourlyDay
@@ -176,6 +184,9 @@ class SimParams:
     #: may the pack feed the car? None = as the install does it; False =
     #: never (SEM's ``may_assist_ev`` off)
     battery_to_ev: Optional[bool] = None
+    #: (#1559) the load manager's hysteresis while it sheds, else None:
+    #: the live allowance never passes ``limit − hysteresis`` then
+    shed_hysteresis_kw: Optional[float] = None
 
     @classmethod
     def from_config(cls, cfg: Mapping[str, Any], **changes: Any) -> "SimParams":
@@ -191,6 +202,10 @@ class SimParams:
             max_discharge_w=float(cfg.get("battery_max_discharge_power")
                                   or 5000.0),
             roundtrip=float(cfg.get("battery_roundtrip_efficiency") or 0.92),
+            shed_hysteresis_kw=(
+                float(cfg.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0)
+                if cfg.get("load_management_enabled",
+                           DEFAULT_LOAD_MANAGEMENT_ENABLED) else None),
         )
         return replace(base, **changes)
 
@@ -341,11 +356,16 @@ def sim_config(cfg: Mapping[str, Any], params: SimParams) -> Dict[str, Any]:
 
 
 def _allowed_w(params: SimParams) -> Optional[float]:
-    """The hour's import allowance: the slot rule over one hour."""
+    """The hour's import allowance: the slot rule over one hour, capped
+    as the live one is while the load manager sheds (#1559)."""
     if not params.peak_limit_kw:
         return None
-    return slot_allowed_import_w(float(params.peak_limit_kw), 0.0, 0.0,
-                                 slot_s=3600.0)
+    allowed = slot_allowed_import_w(float(params.peak_limit_kw), 0.0, 0.0,
+                                    slot_s=3600.0)
+    if allowed is not None and params.shed_hysteresis_kw is not None:
+        allowed = min(float(allowed), below_shed_trigger_w(
+            float(params.peak_limit_kw) * 1000.0, params.shed_hysteresis_kw))
+    return allowed
 
 
 def ev_mode_of(cfg: Mapping[str, Any]) -> str:

@@ -2144,6 +2144,12 @@ class LoadManagementCoordinator:
         """(#896) Load management switched OFF at runtime: shedding stops, and
         what SEM already shed goes back — same hand-change rule, same gate."""
         was, self._enabled = self._enabled, bool(enabled)
+        if not self._enabled:
+            # (#1559) Off, nothing updates the state again
+            # (``process_peak_update`` returns first), and the car's peak
+            # clamp reads it every cycle: a SHEDDING left here held the car
+            # at its minimum until the next restart.
+            self._state = LoadManagementState.NORMAL
         if not self._enabled and (was or self._ledger.records):
             await self.async_restore_all_shed()
 

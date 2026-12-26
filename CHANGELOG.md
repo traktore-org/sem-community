@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Under a peak limit, the car keeps a steady current instead of dropping to its minimum every few minutes** (#1559). Thanks to kris-tant.
 - 🐛 **With several chargers, each car waits for its cheap night hours** (#1553). Before, the others charged at once when the first was done.
 - ✨ **SEM uses the battery size from Home Assistant's Energy settings** (#1518) while its own size is left at 15 kWh. A size you set stays.
 - ✨ **Insights → Forecast shows the expected sun for the whole day** (#1557), not only up to now. Thanks to nuki47.
