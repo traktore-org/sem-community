@@ -151,6 +151,7 @@ def test_a_new_device_starts_in_the_sem_devices_area(hass):
     entry.add_to_hass(hass)
     coordinator = Coordinator()
     coordinator.hass = hass
+    coordinator.config_entry = entry
     assert "suggested_area" not in device_info_for_key(coordinator, "solar_power")
 
     sem = dr.async_get(hass).async_get_or_create(
@@ -347,6 +348,24 @@ def test_every_battery_key_is_placed_on_purpose():
         and key not in _battery_keys() and key not in STAYS_ON_SEM)
     assert not unplaced, unplaced
     assert sum(k.startswith("battery_") for k in _all_keys()) > 30
+
+
+def test_a_battery_or_inverter_word_anywhere_in_a_key_is_placed_on_purpose():
+    """A key such as daily_battery_x or inverter_x does not start with
+    battery_: it is on a device list, on a stay list, or belongs to a flow,
+    the car, a pack or a diagnostic."""
+    import re
+    from custom_components.solar_energy_management.utils.device_info import (
+        is_battery_key, is_inverter_key,
+    )
+    by_rule = re.compile(r"^(flow_|ev_|diag_|forecast_|charger_|battery_b[0-9]+_|pv_string_)")
+    unplaced = sorted(
+        f"{domain}.{key}" for key, domain in _all_keys().items()
+        if ("battery" in key or "inverter" in key)
+        and not by_rule.match(key)
+        and not is_battery_key(key) and not is_inverter_key(key)
+        and key not in STAYS_ON_SEM and key not in ALSO_ON_SEM)
+    assert not unplaced, unplaced
 
 
 def test_a_home_without_a_battery_gets_no_battery_device():

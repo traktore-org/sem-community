@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
-- ✨ **Chargers, batteries and the inverter each get their own device in Home Assistant** (#1547). Entity ids stay the same. Thanks to ViperRNMC.
+- ⚠️ **Chargers, the battery and the inverter each get their own device in Home Assistant** (#1547). Entity ids stay; names change: "SEM Battery Power" is now "Battery Power". Thanks to ViperRNMC.
 - ✨ **A small battery is saved for the dearest hours** (#1506), with hourly prices and "House as a battery sink" on. Thanks to appel1.
 - 🐛 **Norwegian users get SEM in Norwegian** (#1561). Home Assistant calls the language `nb`; SEM named its files `no`, so everything stayed English.
 - 🐛 **Under a peak limit, the car keeps a steady current instead of dropping to its minimum every few minutes** (#1559). Thanks to kris-tant.

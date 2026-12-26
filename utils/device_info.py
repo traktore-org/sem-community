@@ -65,7 +65,12 @@ def _sem_area(coordinator: Any) -> str | None:
     if not isinstance(hass, HomeAssistant):
         return None
     try:
-        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "sem")})
+        entry = getattr(coordinator, "config_entry", None)
+        entry_id = getattr(entry, "entry_id", None)
+        if not isinstance(entry_id, str):
+            return None
+        device = dr.async_get(hass).async_get_device_by_identifier(
+            (DOMAIN, "sem"), entry_id)
         if device is None or not device.area_id:
             return None
         area = ar.async_get(hass).async_get_area(device.area_id)

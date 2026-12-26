@@ -1677,7 +1677,7 @@
         }
       },
       "battery_mode": {
-        "name": "Tila"
+        "name": "Toimintatila"
       }
     },
     "button": {
