@@ -230,7 +230,8 @@ class LedgerSlot:
 def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, max_discharge_w: float,
                        peak_limit_w: float, capacity_kwh: float = 0.0,
                        house_sink_enabled: bool = False, peak_hold: dict[str, Any] | None = None,
-                       keep_for_dear: float | None = None) -> list[Any]:
+                       keep_for_dear: float | None = None,
+                       save_for_dear: Any = None) -> list[Any]:
     """Walk the night once: home draws the battery down to the sunrise floor
     (bounded by discharge power), the remainder lands on the meter, and the
     grid headroom per slot follows. ``_walk`` re-runs whenever packing
@@ -251,6 +252,11 @@ def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, ma
     level the walk reached (``sun_fits_pack``). A pack too full feeds the
     house until it has the room, then waits.
 
+    (#1506) ``save_for_dear``: the cycle's ``SaveForDear`` when the house
+    sink saves a pack that is too small for the dearest hours, else
+    ``None``. Each slot asks the live rule (``SaveForDear.saves``) with its
+    own grid price and start: a saved slot keeps the pack like a cheap one.
+
     (#970, #1460) ``peak_hold``: the live peak hold's inputs (``target_w``,
     ``pack_soc``, ``release_soc``, ``sun_refills_pack``, ``released``) when
     "keep the battery for the peak limit" is on, else ``None``. Each slot
@@ -266,6 +272,12 @@ def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, ma
         s.pack_kept = house_keeps_pack(house_sink_enabled, cheap) or bool(
             peak_hold and peak_hold_keeps(
                 dear=bool(getattr(s, "import_peak", False)), **peak_hold))
+        # (#1506) …or saved for a dearer hour. A sun slot's ``price`` is
+        # the export rate; its grid price is ``import_price``.
+        if save_for_dear is not None and not s.pack_kept:
+            s.pack_kept = bool(save_for_dear.saves(
+                s.import_price if s.cap_override_w is not None else s.price,
+                s.start))
         # (#1362) a slot that waits for the dear hour while the sun fits:
         # the walk asks it with the level it reached
         s.dear_sun_kwh = (
