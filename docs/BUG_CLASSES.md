@@ -827,6 +827,20 @@ which car it feeds. (4) OFF is not stopped first: the generic \`command_off\` ha
 setpoint but does not turn a forced-charge switch off (older than this fix). (5) Huawei's
 \`command_force_charge\` records FORCE_CHARGE on its orphan-clear and stop-a-sale early returns without
 starting a charge, so the flag reads "started" and the clamp comes ~2 cycles late after such a cycle.
+**Live catch 3 (#1536, @RienduPre, NIBE VVM320 on SG Ready relays, 25.12.2026):** a heat pump's
+\`stop_condition_met\` is also true while its comfort band reads \`banked\` (room above Keep at + offset).
+In \`_compute_load_intent_core\`, clause 3 ("done for the day": the daily cap and the stop condition)
+returned on it before clause 3f asked for the step-down, though \`step_down_ready\` accepts \`banked\`.
+In an expensive hour with the house buying, or with the peak limit near, a warm room's pump was never
+blocked, and a block already sent was released once the room warmed past the band. **Fix:** the
+step-down is one rule, \`_step_down_intent\` (peak near, or expensive and buying; a one-off keeps only the
+peak step-down). Clause 3 asks it before its two stops for a load that is not running; the pause in 3e
+and clause 3f ask the same helper. The other off clauses before 3f were checked: disabled, Mode, the
+operator's lock, the shed and the plan close are meant to win; away gives \`step_down_ready\` False; the
+start refusal and the Legionella run are not on a heat pump. **Guard:**
+\`tests/test_1536_step_down_when_warm.py\` — the report's table through real cycles (20.5, 21.5 and
+22.3 °C all block), a block kept while the room warms past the band, and an isolation check: each done
+stop × six causes × no one-off/pause/run now × stepped or not gives the step-down a load not done gives.
 
 ---
 
