@@ -164,6 +164,12 @@ def test_a_new_device_starts_in_the_sem_devices_area(hass):
         assert device_info_for_key(coordinator, key)["suggested_area"] == "Cellar", key
     assert device_info_for_key(coordinator, "charging_state") is coordinator.device_info
 
+    # Home Assistant puts a device made with that suggestion into the area
+    made = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        **device_info_for_key(coordinator, "solar_power"))
+    assert made.area_id == area.id
+
 
 def test_other_entities_remain_on_the_sem_device():
     info = device_info_for_key(Coordinator(), "charging_state")
