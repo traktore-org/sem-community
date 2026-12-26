@@ -106,7 +106,7 @@ class TestPerChargerNumbers:
             coord, desc, entry, "ev_charger_1", "daily_ev_target", 15.0,
         )
 
-        assert num.has_entity_name is False
+        assert num.has_entity_name is True
         assert num._attr_device_info["identifiers"] == {
             (DOMAIN, "charger_ev_charger_1")
         }

@@ -64,10 +64,7 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
             self.devices = devices
             self.removed = []
 
-        def async_entries_for_config_entry(self, entry_id):
-            return self.devices
-
-        async def async_remove_device(self, device_id):
+        def async_remove_device(self, device_id):
             self.removed.append(device_id)
 
     registry = Registry([_device("charger_gone", "charger_gone")])
@@ -75,6 +72,11 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
         "custom_components.solar_energy_management.utils.device_sweep"
         ".dr.async_get",
         lambda hass: registry,
+    )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep"
+        ".dr.async_entries_for_config_entry",
+        lambda registry, entry_id: registry.devices,
     )
     coordinator = SimpleNamespace(
         config={"ev_chargers": [{"id": "ok"}]},

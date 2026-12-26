@@ -62,5 +62,12 @@ async def test_the_device_in_the_registry_is_a_service(
     assert sem_device.manufacturer == coordinator_module.SEM_MAKER
     assert sem_device.name == "SEM"
 
+    # (#1547) Every grouped device is a service made by SEM too, not only
+    # the main one: the registry must not carry a hand-made "Home Assistant"
+    # device or a non-service charger/battery/inverter.
+    for device in devices:
+        assert device.entry_type is dr.DeviceEntryType.SERVICE, device.id
+        assert device.manufacturer == coordinator_module.SEM_MAKER, device.id
+
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

@@ -1350,55 +1350,55 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Požadovaný proud"
+        "name": "Požadovaný proud"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Denní energie"
+        "name": "Denní energie"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Odhadovaný SOC"
+        "name": "Odhadovaný SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Baterie → EV energie"
+        "name": "Baterie → EV energie"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Baterie → EV výkon"
+        "name": "Baterie → EV výkon"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Síť → EV energie"
+        "name": "Síť → EV energie"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Síť → EV výkon"
+        "name": "Síť → EV výkon"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Slunce → EV energie"
+        "name": "Slunce → EV energie"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Slunce → EV výkon"
+        "name": "Slunce → EV výkon"
       },
       "per_charger_power": {
-        "name": "{charger} Výkon"
+        "name": "Výkon"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Energie relace"
+        "name": "Energie relace"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Energie relace (nabíječka)"
+        "name": "Energie relace (nabíječka)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Podíl slunce"
+        "name": "Podíl slunce"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuty do plna"
+        "name": "Minuty do plna"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Poměr útlumu"
+        "name": "Poměr útlumu"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Trend útlumu"
+        "name": "Trend útlumu"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} SOC vozidla"
+        "name": "SOC vozidla"
       },
       "per_device_tariff_cost": {
         "name": "{device} náklady tarifu dnes"
@@ -1599,34 +1599,34 @@
         "name": "Práh události přebytku"
       },
       "daily_ev_target": {
-        "name": "{charger} Zaručit alespoň (kWh)"
+        "name": "Zaručit alespoň (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. proud"
+        "name": "Min. proud"
       },
       "ev_max_current": {
-        "name": "{charger} Max. proud"
+        "name": "Max. proud"
       },
       "vehicle_min_current": {
-        "name": "{charger} Min. proud vozidla"
+        "name": "Min. proud vozidla"
       },
       "ev_target_soc": {
-        "name": "{charger} Považovat za plné při (%)"
+        "name": "Považovat za plné při (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Nikdy nenabíjet nad (kWh)"
+        "name": "Nikdy nenabíjet nad (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Nikdy nenabíjet nad (%)"
+        "name": "Nikdy nenabíjet nad (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Kapacita baterie"
+        "name": "Kapacita baterie"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Spotřeba"
+        "name": "Spotřeba"
       },
       "ev_phases": {
-        "name": "{charger} Fáze"
+        "name": "Fáze"
       },
       "battery_unit_capacity": {
         "name": "Kapacita"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} Typ cíle EV",
+        "name": "Typ cíle EV",
         "state": {
           "kwh": "Cíl kWh",
           "soc": "Cíl SoC %"
         }
       },
       "charge_mode": {
-        "name": "{charger} Režim nabíjení",
+        "name": "Režim nabíjení",
         "state": {
           "solar_only": "Pouze solární",
           "solar_plus_battery": "Slunce + baterie",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Režim fází",
+        "name": "Režim fází",
         "state": {
           "auto": "Auto",
           "1": "1fázový",
@@ -1685,12 +1685,12 @@
         "name": "Sestavit historii nocí baterie"
       },
       "pause_charging": {
-        "name": "{charger} Pozastavit nabíjení"
+        "name": "Pozastavit nabíjení"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Nabít do"
+        "name": "Nabít do"
       }
     }
   },

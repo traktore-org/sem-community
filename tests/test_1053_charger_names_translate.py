@@ -4,8 +4,8 @@ RienduPre (Dutch UI) still saw English after the heat pump fix: an unnamed
 charger was "EV Charger", and its entities read "EV Charger Power",
 "EV Charger Session Energy". A charger without a name of its own now takes
 the default in Home Assistant's language, its entities take their own part
-from the translation files with the charger's name as a placeholder, and a
-name the user typed always stays. Entity ids never change.
+from the translation files, and the device name supplies the charger name.
+Entity ids never change.
 """
 from __future__ import annotations
 
@@ -71,15 +71,22 @@ def test_every_per_charger_sensor_has_a_translated_name_in_every_language():
                              .read_text(encoding="utf-8"))["entity"]["sensor"]
         for key in keys:
             name = sensors.get(key, {}).get("name", "")
-            assert "{charger}" in name, (lang, key, name)
+            assert name.strip(), (lang, key)
+            # The device name supplies the charger; an item placeholder would
+            # duplicate it once has_entity_name=True is on (#1547).
+            assert "{charger}" not in name, (lang, key, name)
     strings = json.loads((ROOT / "strings.json").read_text(encoding="utf-8"))
     for key in keys:
-        assert "{charger}" in strings["entity"]["sensor"][key]["name"], key
+        name = strings["entity"]["sensor"][key]["name"]
+        assert name.strip(), key
+        assert "{charger}" not in name, key
     for lang in LANGS + ["strings"]:
         path = ROOT / ("strings.json" if lang == "strings"
                        else f"translations/{lang}.json")
         time_names = json.loads(path.read_text(encoding="utf-8"))["entity"]["time"]
-        assert "{charger}" in time_names["per_charger_target_time"]["name"], lang
+        name = time_names["per_charger_target_time"]["name"]
+        assert name.strip(), lang
+        assert "{charger}" not in name, lang
 
 
 def test_every_flow_selector_has_its_options_in_every_language():

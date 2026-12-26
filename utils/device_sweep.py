@@ -80,7 +80,7 @@ def stale_device_ids(
             for prefix in _IDENTIFIER_PREFIXES:
                 if not value.startswith(prefix):
                     continue
-                item = value[len(prefix):]
+                item = value[len(prefix) :]
                 if prefix == "charger_":
                     if item not in active_charger_ids:
                         stale.add(device.id)
@@ -110,8 +110,8 @@ async def sweep_stale_devices(
     active_batteries = _active_battery_ids(config)
 
     registry = dr.async_get(hass)
-    devices = registry.async_entries_for_config_entry(entry.entry_id)
+    devices = dr.async_entries_for_config_entry(registry, entry.entry_id)
     stale = stale_device_ids(devices, active_chargers, active_batteries)
     for device_id in stale:
-        await registry.async_remove_device(device_id)
+        registry.async_remove_device(device_id)
     return len(stale)

@@ -40,12 +40,6 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
             charger_id=charger_id,
             battery_id=battery_id,
         )
-        # Per-item entities already name their item. HA would prepend the
-        # device name ("Garage" + "Garage Power"), so keep their own name.
-        self._attr_has_entity_name = not (
-            description.key.startswith("charger_")
-            or description.key.startswith("battery_b")
-        )
         # A stable id in every language: without it Home Assistant builds
         # the id from the device and the translated name, which no card,
         # doc or automation can address.

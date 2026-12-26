@@ -14,7 +14,10 @@
   friendly name with different entity_ids.
 
 The fix is one mechanism for both: bare config key as the translation key,
-charger name supplied as a ``{charger}`` placeholder.
+and generic entity names. The charger name is supplied by the *device* name;
+with ``has_entity_name=True`` HA prepends it, so a name like "Garage Power"
+would render "Garage Garage Power". Per-charger entities must therefore stay
+free of ``{charger}`` and of any item prefix.
 
 That places a live constraint on the pair. HA's
 ``Entity._substitute_name_placeholders`` does ``name.format(**placeholders)``
@@ -122,13 +125,15 @@ class TestPerChargerNamesResolve677:
             "English (#677):\n" + "\n".join(f"  {m}" for m in sorted(missing))
         )
 
-    def test_every_per_charger_name_names_the_charger(self):
-        """Without ``{charger}`` a two-charger install shows duplicate names.
+    def test_every_per_charger_name_is_generic_for_the_device_name(self):
+        """The device owns the charger name; the entity must not repeat it.
 
-        Checked in both directions: a name that omits it loses the
-        discriminator, and a name that invents a *different* placeholder is a
-        ``HomeAssistantError`` at render time, because the entity only ever
-        supplies ``charger``.
+        With ``has_entity_name=True`` HA prepends the device name. A name
+        containing ``{charger}`` would therefore render "Garage Garage Power".
+        Checked in both directions: a name with any placeholder loses or
+        invents the item prefix, and the entity only ever supplies ``charger``,
+        so an unknown placeholder would raise ``HomeAssistantError`` at render
+        time.
         """
         derived = per_charger_translation_keys()
         bad = []
@@ -141,26 +146,28 @@ class TestPerChargerNamesResolve677:
                     if not name:
                         continue  # reported by the parity test above
                     found = set(_PLACEHOLDER.findall(name))
-                    if found != {"charger"}:
+                    if found:
                         bad.append(
                             f"{path.name}: entity.{domain}.{key} = {name!r} "
-                            f"has placeholders {sorted(found) or 'none'}"
+                            f"has placeholders {sorted(found)}; it must stay "
+                            "generic so the device name is not duplicated"
                         )
 
         assert not bad, (
-            f"{len(bad)} per-charger names do not use exactly one "
-            "'{charger}' placeholder — missing it renders identical names on "
-            "multi-charger installs, and any other name raises "
-            "HomeAssistantError in Entity._substitute_name_placeholders "
-            "(#677):\n" + "\n".join(f"  {b}" for b in sorted(bad))
+            f"{len(bad)} per-charger names contain a placeholder; the device "
+            "supplies the charger name, so an item placeholder duplicates it "
+            "with has_entity_name=True (#1547):\n"
+            + "\n".join(f"  {b}" for b in sorted(bad))
         )
 
     def test_the_entities_key_on_the_config_key_and_supply_the_placeholder(self):
         """The code half of the contract — this is the regression that shipped.
 
         ``_attr_translation_key = description.key`` is what made the lookup
-        miss. Both classes must key on the bare config key *and* pass the
-        placeholder the names above depend on.
+        miss. Both classes key on the bare config key. They also still pass
+        the charger name as a placeholder; HA substitutes it only if a name
+        uses it, and the current names are generic because the device owns
+        that name (#1547).
         """
         for fname, cls in (("number.py", "SEMPerChargerNumber"),
                            ("select.py", "SEMPerChargerSelect")):

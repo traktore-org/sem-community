@@ -1350,55 +1350,55 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Corrente richiesta"
+        "name": "Corrente richiesta"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Energia giornaliera"
+        "name": "Energia giornaliera"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} SOC stimato"
+        "name": "SOC stimato"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Batteria → VE energia"
+        "name": "Batteria → VE energia"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Batteria → VE potenza"
+        "name": "Batteria → VE potenza"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Rete → VE energia"
+        "name": "Rete → VE energia"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Rete → VE potenza"
+        "name": "Rete → VE potenza"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Solare → VE energia"
+        "name": "Solare → VE energia"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Solare → VE potenza"
+        "name": "Solare → VE potenza"
       },
       "per_charger_power": {
-        "name": "{charger} Potenza"
+        "name": "Potenza"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Energia sessione"
+        "name": "Energia sessione"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Energia sessione (caricatore)"
+        "name": "Energia sessione (caricatore)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Quota solare"
+        "name": "Quota solare"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuti al pieno"
+        "name": "Minuti al pieno"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Rapporto riduzione"
+        "name": "Rapporto riduzione"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Tendenza riduzione"
+        "name": "Tendenza riduzione"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} SOC veicolo"
+        "name": "SOC veicolo"
       },
       "per_device_tariff_cost": {
         "name": "{device} costo tariffa oggi"
@@ -1599,34 +1599,34 @@
         "name": "Soglia evento surplus"
       },
       "daily_ev_target": {
-        "name": "{charger} Garantire almeno (kWh)"
+        "name": "Garantire almeno (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Ampere min."
+        "name": "Ampere min."
       },
       "ev_max_current": {
-        "name": "{charger} Ampere max."
+        "name": "Ampere max."
       },
       "vehicle_min_current": {
-        "name": "{charger} Ampere min. veicolo"
+        "name": "Ampere min. veicolo"
       },
       "ev_target_soc": {
-        "name": "{charger} Considera pieno al (%)"
+        "name": "Considera pieno al (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Non caricare oltre (kWh)"
+        "name": "Non caricare oltre (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Non caricare oltre (%)"
+        "name": "Non caricare oltre (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Capacità batteria"
+        "name": "Capacità batteria"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Consumo"
+        "name": "Consumo"
       },
       "ev_phases": {
-        "name": "{charger} Fasi"
+        "name": "Fasi"
       },
       "battery_unit_capacity": {
         "name": "Capacità"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} Tipo di obiettivo EV",
+        "name": "Tipo di obiettivo EV",
         "state": {
           "kwh": "Obiettivo kWh",
           "soc": "Obiettivo SoC %"
         }
       },
       "charge_mode": {
-        "name": "{charger} Modalità di ricarica",
+        "name": "Modalità di ricarica",
         "state": {
           "solar_only": "Solo solare",
           "solar_plus_battery": "Solare + batteria",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Modalità fasi",
+        "name": "Modalità fasi",
         "state": {
           "auto": "Auto",
           "1": "Monofase",
@@ -1685,12 +1685,12 @@
         "name": "Ricostruisci la cronologia delle notti di batteria"
       },
       "pause_charging": {
-        "name": "{charger} Metti in pausa la ricarica"
+        "name": "Metti in pausa la ricarica"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Ricarica entro"
+        "name": "Ricarica entro"
       }
     }
   },

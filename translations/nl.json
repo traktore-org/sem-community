@@ -1350,55 +1350,55 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Gevraagde stroom"
+        "name": "Gevraagde stroom"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Dagenergie"
+        "name": "Dagenergie"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Geschatte SOC"
+        "name": "Geschatte SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Batterij → EV energie"
+        "name": "Batterij → EV energie"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Batterij → EV vermogen"
+        "name": "Batterij → EV vermogen"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Net → EV energie"
+        "name": "Net → EV energie"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Net → EV vermogen"
+        "name": "Net → EV vermogen"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Zon → EV energie"
+        "name": "Zon → EV energie"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Zon → EV vermogen"
+        "name": "Zon → EV vermogen"
       },
       "per_charger_power": {
-        "name": "{charger} Vermogen"
+        "name": "Vermogen"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Sessie-energie"
+        "name": "Sessie-energie"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Sessie-energie (lader)"
+        "name": "Sessie-energie (lader)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Zonneaandeel"
+        "name": "Zonneaandeel"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuten tot vol"
+        "name": "Minuten tot vol"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Afregelverhouding"
+        "name": "Afregelverhouding"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Afregeltrend"
+        "name": "Afregeltrend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Voertuig SOC"
+        "name": "Voertuig SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariefkosten vandaag"
@@ -1599,34 +1599,34 @@
         "name": "Overschot-event drempel"
       },
       "daily_ev_target": {
-        "name": "{charger} Minimaal garanderen (kWh)"
+        "name": "Minimaal garanderen (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. ampère"
+        "name": "Min. ampère"
       },
       "ev_max_current": {
-        "name": "{charger} Max. ampère"
+        "name": "Max. ampère"
       },
       "vehicle_min_current": {
-        "name": "{charger} Voertuig min. ampère"
+        "name": "Voertuig min. ampère"
       },
       "ev_target_soc": {
-        "name": "{charger} Beschouw als vol bij (%)"
+        "name": "Beschouw als vol bij (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Nooit verder laden dan (kWh)"
+        "name": "Nooit verder laden dan (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Nooit verder laden dan (%)"
+        "name": "Nooit verder laden dan (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Accucapaciteit"
+        "name": "Accucapaciteit"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Verbruik"
+        "name": "Verbruik"
       },
       "ev_phases": {
-        "name": "{charger} Fasen"
+        "name": "Fasen"
       },
       "battery_unit_capacity": {
         "name": "Capaciteit"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV-doeltype",
+        "name": "EV-doeltype",
         "state": {
           "kwh": "kWh-doel",
           "soc": "SoC-%-doel"
         }
       },
       "charge_mode": {
-        "name": "{charger} Laadmodus",
+        "name": "Laadmodus",
         "state": {
           "solar_only": "Alleen zon",
           "solar_plus_battery": "Zon + accu",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Fasemodus",
+        "name": "Fasemodus",
         "state": {
           "auto": "Automatisch",
           "1": "1-fase",
@@ -1685,12 +1685,12 @@
         "name": "Batterij-nachtgeschiedenis opbouwen"
       },
       "pause_charging": {
-        "name": "{charger} Laden pauzeren"
+        "name": "Laden pauzeren"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Laden vóór"
+        "name": "Laden vóór"
       }
     }
   },

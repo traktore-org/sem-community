@@ -1350,55 +1350,55 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Kért áram"
+        "name": "Kért áram"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Napi energia"
+        "name": "Napi energia"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Becsült SOC"
+        "name": "Becsült SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Akkumulátor → EV energia"
+        "name": "Akkumulátor → EV energia"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Akkumulátor → EV teljesítmény"
+        "name": "Akkumulátor → EV teljesítmény"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Hálózat → EV energia"
+        "name": "Hálózat → EV energia"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Hálózat → EV teljesítmény"
+        "name": "Hálózat → EV teljesítmény"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Nap → EV energia"
+        "name": "Nap → EV energia"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Nap → EV teljesítmény"
+        "name": "Nap → EV teljesítmény"
       },
       "per_charger_power": {
-        "name": "{charger} Teljesítmény"
+        "name": "Teljesítmény"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Munkamenet energia"
+        "name": "Munkamenet energia"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Munkamenet energia (töltő)"
+        "name": "Munkamenet energia (töltő)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Napenergia aránya"
+        "name": "Napenergia aránya"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Perc a telítésig"
+        "name": "Perc a telítésig"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Csökkenési arány"
+        "name": "Csökkenési arány"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Csökkenési trend"
+        "name": "Csökkenési trend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Jármű SOC"
+        "name": "Jármű SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tarifaköltség ma"
@@ -1599,34 +1599,34 @@
         "name": "Többlet esemény küszöb"
       },
       "daily_ev_target": {
-        "name": "{charger} Legalább ennyit garantálj (kWh)"
+        "name": "Legalább ennyit garantálj (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. áramerősség"
+        "name": "Min. áramerősség"
       },
       "ev_max_current": {
-        "name": "{charger} Max. áramerősség"
+        "name": "Max. áramerősség"
       },
       "vehicle_min_current": {
-        "name": "{charger} Jármű min. áramerőssége"
+        "name": "Jármű min. áramerőssége"
       },
       "ev_target_soc": {
-        "name": "{charger} Tekintsd tele ennél (%)"
+        "name": "Tekintsd tele ennél (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Soha ne töltsön ennél többet (kWh)"
+        "name": "Soha ne töltsön ennél többet (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Soha ne tölts (%) fölé"
+        "name": "Soha ne tölts (%) fölé"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Akkumulátor kapacitása"
+        "name": "Akkumulátor kapacitása"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Fogyasztás"
+        "name": "Fogyasztás"
       },
       "ev_phases": {
-        "name": "{charger} Fázisok"
+        "name": "Fázisok"
       },
       "battery_unit_capacity": {
         "name": "Kapacitás"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV céltípus",
+        "name": "EV céltípus",
         "state": {
           "kwh": "kWh cél",
           "soc": "SoC % cél"
         }
       },
       "charge_mode": {
-        "name": "{charger} Töltési mód",
+        "name": "Töltési mód",
         "state": {
           "solar_only": "Csak nap",
           "solar_plus_battery": "Nap + akkumulátor",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Fázismód",
+        "name": "Fázismód",
         "state": {
           "auto": "Auto",
           "1": "1 fázisú",
@@ -1685,12 +1685,12 @@
         "name": "Akkumulátor-éjszaka előzmények újraépítése"
       },
       "pause_charging": {
-        "name": "{charger} Töltés szüneteltetése"
+        "name": "Töltés szüneteltetése"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Töltés eddig"
+        "name": "Töltés eddig"
       }
     }
   },
