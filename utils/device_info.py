@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, cast
 
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from ..const import DOMAIN
@@ -67,9 +68,9 @@ def _localized_text(coordinator: Any, key: str, default: str) -> str:
     stub in tests has no config, so it keeps the English default.
     """
     hass = getattr(coordinator, "hass", None)
-    if getattr(hass, "config", None) is None:
+    if hass is None or getattr(hass, "config", None) is None:
         return default
-    return get_text(hass, key, default)
+    return get_text(cast(HomeAssistant, hass), key, default)
 
 
 def device_info_for_key(
