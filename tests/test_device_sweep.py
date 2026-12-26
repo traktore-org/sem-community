@@ -179,3 +179,30 @@ async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
 
     assert removed == 0
     assert registry.removed == []
+
+
+def test_the_battery_the_inverter_and_sem_are_never_removed():
+    """(#1547) Empty or not, with no battery slot active: the Battery device
+    is ``battery`` exactly, not a pack ``battery_b<N>`` that left."""
+    devices = [
+        _device("battery", "battery"),
+        _device("inverter", "inverter"),
+        _device("sem", "sem"),
+        _device("pack", "battery_b1"),
+    ]
+
+    assert stale_device_ids(
+        devices, active_charger_ids=set(), active_battery_ids=set(),
+    ) == {"pack"}
+
+
+def test_a_kept_identifier_keeps_the_device_whatever_else_it_carries():
+    device = SimpleNamespace(
+        id="both",
+        identifiers={(DOMAIN, "charger_gone"), (DOMAIN, "battery")},
+        entities={},
+    )
+
+    assert stale_device_ids(
+        [device], active_charger_ids=set(), active_battery_ids=set(),
+    ) == set()
