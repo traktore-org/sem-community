@@ -1404,16 +1404,16 @@
         "name": "{device} tariff cost today"
       },
       "per_battery_power": {
-        "name": "Battery {battery} Power"
+        "name": "Power"
       },
       "per_battery_soc": {
-        "name": "Battery {battery} SOC"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Battery {battery} Status"
+        "name": "Status"
       },
       "per_battery_capacity": {
-        "name": "Battery {battery} Capacity"
+        "name": "Capacity"
       }
     },
     "binary_sensor": {

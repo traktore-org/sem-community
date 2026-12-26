@@ -61,8 +61,13 @@ def get_text(hass: HomeAssistant, key: str, default: str = "", **kwargs: Any) ->
     """
     lang = hass.config.language or "en"
     translations = _load_translations()
-
-    lang_dict = translations.get(lang, translations.get("en", {}))
+    lang_dict = translations.get(lang)
+    if lang_dict is None and "-" in lang:
+        # Home Assistant reports regional languages such as zh-Hans; the
+        # shared file has the base language and its strings are the right ones.
+        lang_dict = translations.get(lang.split("-", 1)[0])
+    if lang_dict is None:
+        lang_dict = translations.get("en", {})
     text = lang_dict.get(key, default)
 
     if kwargs:

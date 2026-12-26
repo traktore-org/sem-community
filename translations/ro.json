@@ -1404,16 +1404,16 @@
         "name": "{device} cost tarif azi"
       },
       "per_battery_power": {
-        "name": "Putere baterie {battery}"
+        "name": "Putere"
       },
       "per_battery_soc": {
-        "name": "SOC baterie {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Stare baterie {battery}"
+        "name": "Stare"
       },
       "per_battery_capacity": {
-        "name": "Capacitatea bateriei {battery}"
+        "name": "Capacitate"
       }
     },
     "binary_sensor": {

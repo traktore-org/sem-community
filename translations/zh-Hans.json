@@ -1404,16 +1404,16 @@
         "name": "{device} 今日电价费用"
       },
       "per_battery_power": {
-        "name": "蓄电池功率 {battery}"
+        "name": "功率"
       },
       "per_battery_soc": {
-        "name": "蓄电池电量 (SOC) {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "蓄电池状态 {battery}"
+        "name": "状态"
       },
       "per_battery_capacity": {
-        "name": "蓄电池容量 {battery}"
+        "name": "容量"
       }
     },
     "binary_sensor": {

@@ -1404,16 +1404,16 @@
         "name": "{device} custo da tarifa hoje"
       },
       "per_battery_power": {
-        "name": "Potência da bateria {battery}"
+        "name": "Potência"
       },
       "per_battery_soc": {
-        "name": "SOC da bateria {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Estado da bateria {battery}"
+        "name": "Estado"
       },
       "per_battery_capacity": {
-        "name": "Capacidade da bateria {battery}"
+        "name": "Capacidade"
       }
     },
     "binary_sensor": {

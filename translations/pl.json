@@ -1404,16 +1404,16 @@
         "name": "{device} koszt taryfy dziś"
       },
       "per_battery_power": {
-        "name": "Moc baterii {battery}"
+        "name": "Moc"
       },
       "per_battery_soc": {
-        "name": "SOC baterii {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Status baterii {battery}"
+        "name": "Status"
       },
       "per_battery_capacity": {
-        "name": "Pojemność baterii {battery}"
+        "name": "Pojemność"
       }
     },
     "binary_sensor": {

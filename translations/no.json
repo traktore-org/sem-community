@@ -1404,16 +1404,16 @@
         "name": "{device} tariffkostnad i dag"
       },
       "per_battery_power": {
-        "name": "Batterieffekt {battery}"
+        "name": "Effekt"
       },
       "per_battery_soc": {
-        "name": "Batteri-SOC {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Batteristatus {battery}"
+        "name": "Status"
       },
       "per_battery_capacity": {
-        "name": "Batterikapasitet {battery}"
+        "name": "Kapasitet"
       }
     },
     "binary_sensor": {

@@ -1404,16 +1404,16 @@
         "name": "{device} tarifaköltség ma"
       },
       "per_battery_power": {
-        "name": "Akkumulátor teljesítménye {battery}"
+        "name": "Teljesítmény"
       },
       "per_battery_soc": {
-        "name": "Akkumulátor SOC {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Akkumulátor állapota {battery}"
+        "name": "Állapot"
       },
       "per_battery_capacity": {
-        "name": "Akkumulátor kapacitása {battery}"
+        "name": "Kapacitás"
       }
     },
     "binary_sensor": {

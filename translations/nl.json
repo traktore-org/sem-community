@@ -1404,16 +1404,16 @@
         "name": "{device} tariefkosten vandaag"
       },
       "per_battery_power": {
-        "name": "Batterijvermogen {battery}"
+        "name": "Vermogen"
       },
       "per_battery_soc": {
-        "name": "Batterij SOC {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Batterijstatus {battery}"
+        "name": "Status"
       },
       "per_battery_capacity": {
-        "name": "Batterijcapaciteit {battery}"
+        "name": "Capaciteit"
       }
     },
     "binary_sensor": {

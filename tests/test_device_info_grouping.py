@@ -1,6 +1,12 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
 from custom_components.solar_energy_management.utils.device_info import device_info_for_key
 from homeassistant.helpers import device_registry as dr
 from custom_components.solar_energy_management.coordinator.coordinator import SEM_MAKER
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Coordinator:
@@ -116,3 +122,30 @@ def test_other_entities_remain_on_the_sem_device():
         ("solar_energy_management", "sem")
     }
     assert info["name"] == "SEM"
+
+
+def test_battery_and_inverter_names_follow_the_home_assistant_language():
+    translations = json.loads(
+        (ROOT / "dashboard/translations.json").read_text(encoding="utf-8")
+    )
+    for language, texts in translations.items():
+        coordinator = Coordinator()
+        coordinator.hass = SimpleNamespace(
+            config=SimpleNamespace(language=language)
+        )
+
+        battery = device_info_for_key(coordinator, "battery_b1_soc")
+        inverter = device_info_for_key(coordinator, "solar_power")
+
+        assert battery["name"] == f"{texts['battery']} 1", language
+        assert inverter["name"] == texts["inverter"], language
+
+
+def test_regional_chinese_falls_back_to_the_base_language():
+    coordinator = Coordinator()
+    coordinator.hass = SimpleNamespace(
+        config=SimpleNamespace(language="zh-Hans")
+    )
+
+    assert device_info_for_key(coordinator, "battery_b1_soc")["name"] == "蓄电池 1"
+    assert device_info_for_key(coordinator, "solar_power")["name"] == "逆变器"

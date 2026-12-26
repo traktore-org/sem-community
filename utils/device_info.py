@@ -8,8 +8,9 @@ from typing import Any
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from ..const import DOMAIN
-from .device_names import charger_display_name
 from ..coordinator.coordinator import SEM_MAKER
+from .device_names import charger_display_name
+from .translate import get_text
 
 
 _BATTERY_KEY = re.compile(r"^battery_(?P<id>b\d+)_")
@@ -56,6 +57,19 @@ def battery_id_for_key(coordinator: Any, key: str) -> str | None:
     """Return the battery id a key belongs to, or None."""
     match = _BATTERY_KEY.match(key)
     return match.group("id") if match else None
+
+
+def _localized_text(coordinator: Any, key: str, default: str) -> str:
+    """A device name from the dashboard translations, with an English fallback.
+
+    Device names are not entity names, so Home Assistant does not translate
+    them; the integration picks the language from the config entry. A bare
+    stub in tests has no config, so it keeps the English default.
+    """
+    hass = getattr(coordinator, "hass", None)
+    if getattr(hass, "config", None) is None:
+        return default
+    return get_text(hass, key, default)
 
 
 def device_info_for_key(
@@ -115,7 +129,8 @@ def device_info_for_key(
     if battery_id is not None:
         return DeviceInfo(
             identifiers={(DOMAIN, f"battery_{battery_id}")},
-            name=f"Battery {int(battery_id[1:])}",
+            name=f"{_localized_text(coordinator, 'battery', 'Battery')} "
+            f"{int(battery_id[1:])}",
             manufacturer=SEM_MAKER,
             model="Battery",
             entry_type=DeviceEntryType.SERVICE,
@@ -127,7 +142,7 @@ def device_info_for_key(
         number = int(battery_id[1:])
         return DeviceInfo(
             identifiers={(DOMAIN, f"battery_{battery_id}")},
-            name=f"Battery {number}",
+            name=f"{_localized_text(coordinator, 'battery', 'Battery')} {number}",
             manufacturer=SEM_MAKER,
             model="Battery",
             entry_type=DeviceEntryType.SERVICE,
@@ -136,7 +151,7 @@ def device_info_for_key(
     if key.startswith(_INVERTER_PREFIXES):
         return DeviceInfo(
             identifiers={(DOMAIN, "inverter")},
-            name="Inverter",
+            name=_localized_text(coordinator, "inverter", "Inverter"),
             manufacturer=SEM_MAKER,
             model="Solar Inverter",
             entry_type=DeviceEntryType.SERVICE,

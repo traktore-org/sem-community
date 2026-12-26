@@ -1404,16 +1404,16 @@
         "name": "{device} náklady tarifu dnes"
       },
       "per_battery_power": {
-        "name": "Výkon baterie {battery}"
+        "name": "Výkon"
       },
       "per_battery_soc": {
-        "name": "SOC baterie {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Stav baterie {battery}"
+        "name": "Stav"
       },
       "per_battery_capacity": {
-        "name": "Kapacita baterie {battery}"
+        "name": "Kapacita"
       }
     },
     "binary_sensor": {

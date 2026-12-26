@@ -1404,16 +1404,16 @@
         "name": "{device} tariffikustannus tänään"
       },
       "per_battery_power": {
-        "name": "Akkuteho {battery}"
+        "name": "Teho"
       },
       "per_battery_soc": {
-        "name": "Akun SOC {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Akun tila {battery}"
+        "name": "Tila"
       },
       "per_battery_capacity": {
-        "name": "Akun kapasiteetti {battery}"
+        "name": "Kapasiteetti"
       }
     },
     "binary_sensor": {
