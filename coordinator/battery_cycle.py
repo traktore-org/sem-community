@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 from . import coordinator as _c
+from .home_battery_size import saved_home_size
 from .charger_types import assist_min_surplus_w
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
@@ -723,7 +724,7 @@ class BatteryCycleMixin(_TypedHost):
                 battery_id="primary",
                 last_known_soc=float(getattr(power, "battery_soc", 0.0) or 0.0),
                 last_known_w=float(getattr(power, "battery_power", 0.0) or 0.0),
-                capacity_kwh=float(self.config.get("battery_capacity_kwh", 0.0)),
+                capacity_kwh=float(saved_home_size(self.config, 0.0)),
                 available=not bool(
                     getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — the sell gates ask this (#932)
                 ),

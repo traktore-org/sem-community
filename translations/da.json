@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "Grænsen zone 3 → zone 4. Fra denne SOC må batteriet hjælpe bilen fuldt ud, stadig kun med nok soloverskud. Standard 90 %.",
           "daily_ev_target": "SEM lader op fra nettet om natten, så bilen har mindst dette om morgenen. Det er en bundgrænse, ikke en grænse — solen kan tilføje mere. 0 = brug aldrig nettet.",
           "battery_assist_max_power": "Den maksimale effekt, husbatteriet må aflade for at hjælpe EV'en i zone 3/4. Standard 4500 W.",
-          "battery_capacity_kwh": "Husbatteriets samlede anvendelige kapacitet (IKKE EV-batteriet — det har sit eget felt på EV-trinnet). Bruges af den prognosestyrede opladningsstrategi.",
+          "battery_capacity_kwh": "Husbatteriets samlede anvendelige kapacitet (IKKE EV-batteriet — det har sit eget felt på EV-trinnet). Bruges af den prognosestyrede opladningsstrategi. Står den på 15 kWh, bruger SEM kapaciteten fra Home Assistants energiindstillinger, når den er angivet der. Er batteriet virkelig på 15 kWh, så angiv også 15 der.",
           "battery_discharge_protection_enabled": "Når denne er slået TIL, begrænser SEM inverterens afladegrænse under natopladning af EV'en, så husbatteriet kun forsyner huset (ikke EV'en).",
           "battery_max_discharge_power": "Hård øvre grænse for batteriafladning, som håndhæves af beskyttelsesfunktionen.",
           "electricity_import_rate": "Dag-/fasttarif (CHF/kWh, inkl. moms). Bruges til omkostningsregistrering.",

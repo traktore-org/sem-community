@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast, Any
 from datetime import datetime
 
 from . import coordinator as _c
+from .home_battery_size import saved_home_size
 from ..consts.ev_charge_modes import at_least_kwh
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
@@ -1355,7 +1356,7 @@ class AnalyticsCycleMixin(_TypedHost):
             cap = None
 
         nameplate: Any
-        nameplate = self.config.get("battery_capacity_kwh")
+        nameplate = saved_home_size(self.config)
         drift = None if cap is None else cap.drift_vs(nameplate)
 
         # (#778 phases 3-4) Assemble the budget from measured inputs. Every

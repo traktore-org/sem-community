@@ -101,6 +101,7 @@ from ..ha_energy_reader import (
     battery_units_before_derive, energy_counters, one_battery_soc,
     unit_energy_counters, yield_found_units_to_picks,
 )
+from .home_battery_size import energy_size_in_force, saved_home_size
 from .install_modules import Module, Presence, module_reload_due, module_verdict, presence_of
 from .battery_controls import (  # (#1071, #1195)
     PER_BATTERY_ENTITY_LISTS, PER_BATTERY_SETTING_LISTS, align_battery_slots,
@@ -1089,6 +1090,37 @@ def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeSchedu
     return max(0.0, target - soc) / 100.0 * cap if cap > 0 else None
 
 
+def energy_size_awaited(coordinator: Any) -> bool:
+    """(#1518) Is the battery's size from the Energy settings still awaited?
+
+    Its size sensor has given no good value yet AND the run is younger than
+    ten minutes. After that the saved size is the answer, as it was before:
+    a sensor that never reads well does not hold the plan or the night
+    tracker for the whole run. One rule for both.
+    """
+    pending = getattr(getattr(coordinator, "_sensor_reader", None),
+                      "energy_size_pending", None)
+    boot = getattr(coordinator, "_boot_monotonic", None)
+    return bool(
+        callable(pending)
+        and isinstance(boot, (int, float)) and not isinstance(boot, bool)
+        and time.monotonic() - boot < 600.0 and pending() is True)
+
+
+def night_tracker_size(coordinator: Any) -> Optional[float]:
+    """(#1518) The size the night tracker bridges a sampling hole with: the
+    saved size in force. None while the size from the Energy settings is
+    still awaited: the tracker then cannot know, bridges nothing and leaves
+    that night refused, as with no size at all."""
+    if energy_size_awaited(coordinator):
+        return None
+    size = saved_home_size(getattr(coordinator, "config", None) or {})
+    try:
+        return None if size is None else float(size)
+    except (TypeError, ValueError):
+        return None
+
+
 def battery_unseen(coordinator: Any) -> bool:
     """(#1063 round 2) No battery SEM can see — the one question every
     battery surface asks: the pack size, the plan, the tomorrow preview,
@@ -1161,9 +1193,13 @@ def battery_soc_ready_for_plan(coordinator: Any, power: PowerReadings) -> bool:
         or (battery_unseen(coordinator)
             and time.monotonic() - getattr(
                 coordinator, "_boot_monotonic", 0.0) >= 600.0))
+    # (#1518) The battery's size sensor from the Energy settings still
+    # loads: the same wait, so no plan is made on the default size first.
+    if not no_pack and energy_size_awaited(coordinator):
+        return False
     return (
         no_pack
-        or float(coordinator.config.get("battery_capacity_kwh", 0) or 0) <= 0
+        or float(saved_home_size(coordinator.config, 0) or 0) <= 0
         or not getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: plan — a skipped plan retries next cycle
     )
 
@@ -3048,7 +3084,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         """
         if battery_unseen(self):
             return 0.0
-        val = self.config.get("battery_capacity_kwh")
+        # (#1518) the saved size in force: Home Assistant's Energy settings
+        # have it while the user set none in SEM
+        val = saved_home_size(self.config)
         if val is not None and val > 0:
             return float(val)
         if self._detected_battery_capacity_kwh is None:
@@ -3057,6 +3095,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if self._detected_battery_capacity_kwh > 0:
             return self._detected_battery_capacity_kwh
         return float(DEFAULT_BATTERY_CAPACITY_KWH)
+
+    def energy_settings_battery_kwh(self) -> Optional[float]:
+        """(#1518) The home's battery size when it is the one from Home
+        Assistant's Energy settings, else None. For the screens that name
+        the source; the size itself is ``saved_home_size``."""
+        return energy_size_in_force(getattr(self, "config", None))
 
     def fleet_battery_capacity_kwh(self, power: PowerReadings | None = None) -> float:
         """(#1306) The fleet's nameplate: with two or more packs read this
@@ -7904,7 +7948,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _battery_empty_eta = None
                 try:
                     _bat_kw = (power.battery_power or 0.0) / 1000.0
-                    _bat_cap = self.config.get("battery_capacity_kwh", 15.0)
+                    _bat_cap = saved_home_size(self.config, 15.0)
                     _bat_soc = power.battery_soc if power.battery_soc is not None else None
                     # The battery-empty ETA references the real discharge
                     # floor — the reserve, where the inverter stops — not the
@@ -11832,7 +11876,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#800) The pack size, so a restart's sampling hole can be
                 # bridged from the battery's own SOC instead of writing the
                 # interval off. Users restart; a night must survive it.
-                capacity_kwh=self.config.get("battery_capacity_kwh"),
+                capacity_kwh=night_tracker_size(self),
             )
             store = getattr(self, "_storage", None)
             if store is not None:
@@ -11865,6 +11909,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:  # noqa: BLE001
                 pass
         phase_before = tr.phase
+        # (#1518) asked when it is used: the size in force now, not the one
+        # at the first night of this run
+        tr.capacity_kwh = night_tracker_size(self)
         tr.tick(
             _time.time(), in_night,
             Sample(

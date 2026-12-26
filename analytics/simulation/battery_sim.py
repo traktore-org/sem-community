@@ -65,6 +65,7 @@ from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING, cas
 from ...consts.battery_modes import reserve_soc_of
 from ...consts.core import DEFAULT_NIGHT_LATEST_END
 from ...consts.ev_charge_modes import DEFAULT_EV_CHARGE_MODE
+from ...coordinator.home_battery_size import saved_home_size
 from ...coordinator.battery_charge_scheduler import (
     BatteryChargeScheduler,
     SchedulerConfig,
@@ -181,7 +182,7 @@ class SimParams:
         """The install as configured, with ``changes`` on top."""
         peak = cfg.get("target_peak_limit")
         base = cls(
-            capacity_kwh=float(cfg.get("battery_capacity_kwh") or 10.0),
+            capacity_kwh=float(saved_home_size(cfg) or 10.0),
             reserve_pct=reserve_soc_of(cfg),
             peak_limit_kw=float(peak) if peak else None,
             max_charge_w=float(cfg.get("battery_max_charge_power_w")
@@ -312,7 +313,8 @@ class DayResult:
 def sim_config(cfg: Mapping[str, Any], params: SimParams) -> Dict[str, Any]:
     """The install's config with the what-if laid over it."""
     out = dict(cfg)
-    old_cap = float(cfg.get("battery_capacity_kwh") or 0.0)
+    # (#1518) a plain copy: the what-if's size below is the size
+    old_cap = float(saved_home_size(cfg) or 0.0)
     usable = cfg.get("battery_usable_capacity_kwh")
     # Usable capacity keeps its share of the nameplate on a new size.
     share = (float(usable) / old_cap) if usable and old_cap > 0 else 0.95
@@ -744,7 +746,7 @@ def _over(import_kwh: float, params: SimParams) -> float:
 def real_capacity_kwh(cfg: Mapping[str, Any], params: SimParams) -> float:
     """The install's real pack size — what the recorded SOC % is a share of."""
     try:
-        cap = float(cfg.get("battery_capacity_kwh") or 0.0)
+        cap = float(saved_home_size(cfg) or 0.0)
     except (TypeError, ValueError):
         cap = 0.0
     return cap if cap > 0 else float(params.capacity_kwh)

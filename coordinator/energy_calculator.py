@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from ..const import DEFAULT_ELECTRICITY_IMPORT_RATE, DOMAIN
 from ..consts.core import MAX_PLAUSIBLE_DAILY_KWH, SENSOR_DARK_READ_GRACE_S
 
+from .home_battery_size import saved_home_size
 from .types import (
     PowerReadings, EnergyTotals, CostData, PerformanceMetrics,
     PowerFlows, EnergyFlows, shown_w,
@@ -1671,7 +1672,7 @@ class EnergyCalculator:
         # bogus figure into the home row for a cycle before the net caught it.
         # (#1218) A counter's figure never gets here: the corrections refuse
         # one above the same ceiling, so the cap only sees the integrator.
-        battery_capacity = self.config.get("battery_capacity_kwh", 15)
+        battery_capacity = saved_home_size(self.config, 15)
         max_daily_battery = self._daily_ceiling("battery_charge")
         inverter_kwp = self.config.get("system_size_kwp", 10)
         max_daily_solar = self._daily_ceiling("solar")
@@ -5074,7 +5075,7 @@ class EnergyCalculator:
         """
         if category in ("battery_charge", "battery_discharge"):
             # 3 full cycles/day is generous limit
-            return cast(float, self.config.get("battery_capacity_kwh", 15) * 3)
+            return cast(float, saved_home_size(self.config, 15) * 3)
         if category == "solar":
             # 16 peak sun hours is extreme max
             return cast(float, self.config.get("system_size_kwp", 10) * 16)
@@ -6953,7 +6954,7 @@ class EnergyCalculator:
         """Pin the provenance pool to SOC × capacity, when SOC is real."""
         if getattr(power, "battery_soc_unavailable", False):
             return
-        capacity = float(self.config.get("battery_capacity_kwh", 0) or 0)
+        capacity = float(saved_home_size(self.config, 0) or 0)
         if capacity <= 0:
             return
         try:

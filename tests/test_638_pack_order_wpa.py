@@ -178,7 +178,8 @@ class TestStampWaitsForTheBattery:
             "a boot-time stamp walks the trajectory from nothing and "
             "yields every battery demand (armed night 1, 21:53 stamp)"
         )
-        assert "battery_capacity_kwh" in window, (
+        # (#1518) the saved size is asked through its one function
+        assert "saved_home_size(coordinator.config, 0)" in window, (
             "battery-less installs must keep stamping without a SOC gate"
         )
 
