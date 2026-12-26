@@ -556,7 +556,11 @@ Turn on **All settings** to see these rows.
   With prices that change by the hour, a battery too small to cover the
   house until the sun refills it is also saved in mid-priced hours, and
   feeds the house in the dearest ones. The Plan card names the hour it
-  waits for. This needs a solar forecast and a battery level SEM can read.
+  waits for. SEM is careful here: it counts only half of the house's
+  expected use, so it holds less often than the prices alone suggest. It
+  needs a solar forecast, a battery level SEM can read and a house profile
+  SEM has learned (a few days). With **Keep the battery for the peak limit**
+  on, that rule decides and this one stays off.
   On a day with one price at the cheap rate (a weekend under a day/night
   or weekday/weekend tariff), the battery is kept for the next dear hours
   too, for example Monday 06:00. A battery too full for the sun that comes
