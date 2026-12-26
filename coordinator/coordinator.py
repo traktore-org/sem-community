@@ -9974,7 +9974,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return []
         points = getattr(prov.get_tariff_data(), "upcoming_prices", None) or []
         step = timedelta(seconds=market_step_s(prov))
-        starts = sorted({p.timestamp for p in points
+        # in local time: the verdict's sentence names the hour
+        starts = sorted({dt_util.as_local(p.timestamp) for p in points
                          if getattr(p, "timestamp", None) is not None})
         cheap_at = PriceView(prov).cheap_at
         home_at = self._day_home_w_at(now)
