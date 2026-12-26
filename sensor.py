@@ -47,7 +47,7 @@ from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
 
 from .utils.device_names import charger_display_name  # (#1053)
-from .utils.device_info import battery_id_for_key, charger_id_for_key
+from .utils.device_info import battery_id_for_key
 from .const import DOMAIN, SENSOR_LABEL_MAPPING
 from .consts.labels import SEM_LABELS
 from .coordinator import SEMCoordinator
@@ -2089,6 +2089,13 @@ def _device_tariff_descriptions(hass: HomeAssistant, coordinator: Any) -> list[A
     return out
 
 
+def _charger_descriptions_with_id(
+    descriptions: list[SensorEntityDescription], cid: str
+) -> list[tuple[SensorEntityDescription, str]]:
+    """Attach the configured charger id to a per-charger description."""
+    return [(description, cid) for description in descriptions]
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: SEMConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -2124,7 +2131,7 @@ async def async_setup_entry(
     for _cidx, charger_cfg in enumerate(ev_chargers):
         cid = charger_cfg.get("id", "ev_charger")
         cname = charger_display_name(hass, charger_cfg, _cidx)  # (#1053)
-        per_charger_descriptions.extend([
+        per_charger_descriptions.extend(_charger_descriptions_with_id([
             SensorEntityDescription(
                 key=f"charger_{cid}_power",
                 name=f"{cname} Power",
@@ -2261,7 +2268,7 @@ async def async_setup_entry(
                 native_unit_of_measurement=UnitOfTime.MINUTES,
                 suggested_display_precision=0,
             ),
-        ])
+        ], cid))
 
     # v1.6.15: per-charger flow attribution sensors. Gated on
     # ``len(ev_chargers) > 1`` — for single-charger setups the fleet
@@ -2273,7 +2280,7 @@ async def async_setup_entry(
         for _cidx, charger_cfg in enumerate(ev_chargers):
             cid = charger_cfg.get("id", "ev_charger")
             cname = charger_display_name(hass, charger_cfg, _cidx)  # (#1053)
-            per_charger_descriptions.extend([
+            per_charger_descriptions.extend(_charger_descriptions_with_id([
                 SensorEntityDescription(
                     key=f"charger_{cid}_flow_solar_to_ev_power",
                     name=f"{cname} Solar → EV Power",
@@ -2337,21 +2344,24 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                     suggested_display_precision=2,
                 ),
-            ])
+            ], cid))
 
     # (#923) Battery → EV needs a battery: without one the per-charger split
     # of that flow is not built, and the stale sweep below (fed this same
     # list) removes what an earlier setup registered.
     if not keeps(presence, (Module.BATTERY,)):
         per_charger_descriptions = [
-            d for d in per_charger_descriptions if "_flow_battery_to_ev_" not in d.key]
+            (d, cid)
+            for d, cid in per_charger_descriptions
+            if "_flow_battery_to_ev_" not in d.key
+        ]
 
-    for desc in per_charger_descriptions:
+    for desc, cid in per_charger_descriptions:
         sensors.append(SEMSolarSensor(
             coordinator,
             desc,
             entry.entry_id,
-            charger_id=charger_id_for_key(coordinator, desc.key),
+            charger_id=cid,
         ))
 
     # (#812) A device on its own tariff gets a daily cost sensor: its grid
@@ -2494,7 +2504,7 @@ async def async_setup_entry(
     # Fix entity_ids from pre-translation installs and clean up stale entities
     all_descriptions = (
         list(static_descriptions)
-        + per_charger_descriptions
+        + [d for d, _ in per_charger_descriptions]
         + per_string_descriptions
         + per_battery_descriptions
         + per_device_tariff_descriptions

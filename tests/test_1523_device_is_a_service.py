@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 import custom_components.solar_energy_management as sem
 from custom_components.solar_energy_management.const import DOMAIN
@@ -49,9 +50,9 @@ async def test_the_device_in_the_registry_is_a_service(
     await hass.async_block_till_done()
 
     info = entry.runtime_data.device_info
-    assert info["entry_type"] is dr.DeviceEntryType.SERVICE
-    assert info["manufacturer"] == coordinator_module.SEM_MAKER
-    assert info["configuration_url"].startswith(
+    assert info.entry_type is dr.DeviceEntryType.SERVICE
+    assert info.manufacturer == coordinator_module.SEM_MAKER
+    assert info.configuration_url.startswith(
         f"https://github.com/{coordinator_module.SEM_MAKER}/")
 
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
@@ -68,6 +69,43 @@ async def test_the_device_in_the_registry_is_a_service(
     for device in devices:
         assert device.entry_type is dr.DeviceEntryType.SERVICE, device.id
         assert device.manufacturer == coordinator_module.SEM_MAKER, device.id
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.asyncio
+async def test_charger_ids_with_a_common_prefix_get_their_own_device(
+        sem_real_hass, sem_multi_wallbox_config_entry):
+    from .test_services_real import _seed_sem_input_sensors
+    hass, entry = sem_real_hass, sem_multi_wallbox_config_entry
+    _seed_sem_input_sensors(hass)
+
+    first = dict(entry.data["ev_chargers"][0])
+    first["id"] = "a"
+    first["name"] = "A"
+    second = dict(entry.data["ev_chargers"][1])
+    second["id"] = "a_taper"
+    second["name"] = "A Taper"
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry, data={**dict(entry.data), "ev_chargers": [first, second]}
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_registry = er.async_get(hass)
+    first_entity = entity_registry.async_get("sensor.sem_charger_a_power")
+    taper_entity = entity_registry.async_get("sensor.sem_charger_a_taper_power")
+    assert first_entity is not None
+    assert taper_entity is not None
+    assert first_entity.device_id != taper_entity.device_id
+
+    device_registry = dr.async_get(hass)
+    first_device = device_registry.async_get(first_entity.device_id)
+    taper_device = device_registry.async_get(taper_entity.device_id)
+    assert first_device.identifiers == {(DOMAIN, "charger_a")}
+    assert taper_device.identifiers == {(DOMAIN, "charger_a_taper")}
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

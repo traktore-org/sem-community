@@ -115,6 +115,16 @@ def test_inverter_entities_use_a_stable_inverter_device():
     assert info["manufacturer"] == SEM_MAKER
 
 
+def test_only_the_inverter_power_sensor_uses_the_inverter_device():
+    coordinator = Coordinator()
+
+    assert device_info_for_key(coordinator, "solar_power")["identifiers"] == {
+        ("solar_energy_management", "inverter")
+    }
+    for key in ("inverter_temperature", "solar_charging_status"):
+        assert device_info_for_key(coordinator, key) is coordinator.device_info, key
+
+
 def test_other_entities_remain_on_the_sem_device():
     info = device_info_for_key(Coordinator(), "charging_state")
 

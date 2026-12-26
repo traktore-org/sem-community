@@ -15,7 +15,7 @@ from .translate import get_text
 
 
 _BATTERY_KEY = re.compile(r"^battery_(?P<id>b\d+)_")
-_INVERTER_PREFIXES = ("solar_", "inverter_", "pv_")
+_INVERTER_KEYS = frozenset({"solar_power"})
 
 
 def _configured_chargers(coordinator: Any) -> list[dict[str, Any]]:
@@ -149,7 +149,7 @@ def device_info_for_key(
             entry_type=DeviceEntryType.SERVICE,
         )
 
-    if key.startswith(_INVERTER_PREFIXES):
+    if key in _INVERTER_KEYS:
         return DeviceInfo(
             identifiers={(DOMAIN, "inverter")},
             name=_localized_text(coordinator, "inverter", "Inverter"),
