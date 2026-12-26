@@ -88,7 +88,13 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
         ),
     )
 
-    removed = await sweep_stale_devices(object(), SimpleNamespace(entry_id="entry"), coordinator)
+    class Hass:
+        async def async_block_till_done(self) -> None:
+            return None
+
+    removed = await sweep_stale_devices(
+        Hass(), SimpleNamespace(entry_id="entry"), coordinator,
+    )
 
     assert removed == 1
     assert registry.removed == ["charger_gone"]
