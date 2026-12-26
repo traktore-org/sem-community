@@ -89,6 +89,9 @@ BATTERY_HOUSE_HELD_PEAK = "battery_house_held_peak"
 # (#1362) kept through a one-price day (a weekend under a two-rate tariff)
 # for the next dear hour
 BATTERY_KEPT_FOR_DEAR = "battery_kept_for_dear"
+# (#1506) saved for dearer hours: the battery cannot cover every hour until
+# the sun refills it, so it waits in this one
+BATTERY_SAVED_FOR_DEARER = "battery_saved_for_dearer"
 BATTERY_HOUSE_BLIND = "battery_house_blind"
 # (#1439) kept full until the cheap hours end: little sun is coming
 BATTERY_KEEP_FULL = "battery_keep_full"

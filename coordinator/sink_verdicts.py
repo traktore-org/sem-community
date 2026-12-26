@@ -342,6 +342,8 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
                   rate_cheap: bool = False,
                   sun_fits: Optional[bool] = None,
                   dear_from: Optional[datetime] = None,
+                  saved_for_dearer: bool = False,
+                  dearer_from: Optional[datetime] = None,
                   ) -> Dict[str, SinkVerdict]:
     """One verdict per sink. Unknown is OPEN, never CLOSED.
 
@@ -349,6 +351,12 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
     ``export_not_worth`` says so against ``export_threshold``. ``export_at``
     (the value per slot) moves the closed window onto the same rule; without
     it the window follows the NEGATIVE level, as before.
+
+    (#1506) ``saved_for_dearer``: the pack cannot cover every hour until the
+    sun refills it and this hour is cheaper than the ones it reaches
+    (``save_for_dear.SaveForDear.saves``); ``dearer_from``: the hour it
+    waits for. Read only with the house sink on, and only where neither
+    the cheap-hour hold nor the peak hold has answered.
     """
     level = str(tariff_level or "").lower()
     out: _Verdicts = _Verdicts()
@@ -438,6 +446,20 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
                          else RC.BATTERY_KEPT_FOR_DEAR if _wait else ""))
     elif _peak is not None:
         out["house"] = _peak
+    elif house_sink_enabled and saved_for_dearer:
+        # (#1506) the house sink's own hold, after the two above: "keep
+        # full" alone never starts it, and the peak hold keeps its answer.
+        # CAUSE: `saved_for_dearer` is this cycle's `SaveForDear.saves` for
+        # the price now: half the house's expected need until the sun covers
+        # it is more than the pack holds above its reserve, and this price
+        # is under the cut; `dearer_from` is the next slot at the cut.
+        _from = ("dearer hours from " + dearer_from.strftime("%H:%M")
+                 if dearer_from is not None else "dearer hours ahead")
+        out["house"] = SinkVerdict(
+            "house", HELD,
+            f"{_from} and the pack is too small for them all — let the "
+            "house import, keep the pack",
+            until=dearer_from, reason_code=RC.BATTERY_SAVED_FOR_DEARER)
     elif not house_sink_enabled:
         out["house"] = SinkVerdict(
             "house", OPEN, "house sink off — inverter self-consumption rule")

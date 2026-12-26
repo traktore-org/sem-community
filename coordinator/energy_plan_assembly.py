@@ -338,6 +338,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
         #    cycle's own fact (``DearHold.night_fits``), the coming night's
         #    answer at the pack's level now
         sig.append(("keep_dear", _c._dear_hold_of(self).night_fits))
+        # 9. (#1506) …and so does saving a small pack for the dearest
+        #    hours: a new cut price keeps other hours
+        sig.append(("save_dear", _c._plan_save_for_dear(self).signature()))
         return tuple(sig)
 
     def _compose_tomorrow_preview(self, power: Any = None) -> dict[str, Any] | None:
@@ -581,7 +584,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     peak_hold=_c._plan_peak_hold(self, soc_seed, cap_kwh2),
                     # (#1362) …and the hold through a one-price day: this
                     # is the night AFTER the coming one, so its own sun
-                    keep_for_dear=_c._dear_hold_of(self).later_sun_kwh)
+                    keep_for_dear=_c._dear_hold_of(self).later_sun_kwh,
+                    # (#1506) …and a pack saved for the dearest hours
+                    save_for_dear=_c._plan_save_for_dear(self))
                 plan2 = pack_night(
                     demands2, ledger2, floor_kwh=_floor2,
                     max_discharge_w=_md_w, peak_limit_w=_peak_w)
@@ -1727,7 +1732,10 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 peak_hold=_c._plan_peak_hold(self, soc_kwh, cap_kwh),
                 # (#1362) the hold through a one-price day for the next
                 # dear hour, as the live rule keeps it
-                keep_for_dear=_c._dear_hold_of(self).night_sun_kwh)
+                keep_for_dear=_c._dear_hold_of(self).night_sun_kwh,
+                # (#1506) a pack too small for the dearest hours waits in
+                # the hours the live rule saves it in
+                save_for_dear=_c._plan_save_for_dear(self))
             # ── Arbitrage advice (#638, the last string) ────────────────
             # The advisor reads the SAME walked ledger the pack consumes
             # — prices on both horizons, the home's hour-by-hour grid

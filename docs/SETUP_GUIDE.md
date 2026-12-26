@@ -304,7 +304,7 @@ Some inverters have no number that limits discharge, only a mode select. One opt
 | **Discharge-hold select** | The mode select. |
 | **Option that stops discharge** | The option that keeps the battery, such as `Utility`. |
 
-Turn on **House sink** under **System > Battery rules** (the switch **House as a battery sink**). SEM then keeps the battery in cheap hours for the dear hours that follow, and puts the select back after. A hand change is left alone. SEM writes the select at most 12 times a day for holds and checks that the hold works. A planned grid charge still runs after that.
+Turn on **House sink** under **System > Battery rules** (the switch **House as a battery sink**). SEM then keeps the battery in cheap hours for the dear hours that follow (a small battery also in mid-priced hours, for the dearest ones), and puts the select back after. A hand change is left alone. SEM writes the select at most 12 times a day for holds and checks that the hold works. A planned grid charge still runs after that.
 
 Some inverters charge from the grid only in this mode. So a grid charge also sets the hold option, and the next normal cycle puts the mode back.
 

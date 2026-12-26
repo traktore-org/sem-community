@@ -131,6 +131,7 @@ The plan and the live rules must read the same fact in the same cycle.
 | Cheap hour | `coordinator/price_view.py` |
 | Night charge on or off | `NightLane` in `coordinator/ev_night_targets.py` |
 | Keep the battery for a dear hour | `sink_verdicts.keeps_for_dear_hour`, `dear_hold.sun_fits_pack` |
+| Save a small battery for the dearest hours | `save_for_dear.SaveForDear.saves` |
 | Peak hold | `sink_verdicts.peak_hold_keeps` |
 | Spare sun before the battery helps | `charger_types.assist_min_surplus_w(config, role=)` |
 | Battery help for the car, by charge level | `flow_calculator.battery_assist_potential_w` |
@@ -555,6 +556,7 @@ One decision per device per cycle. No write to a device.
 | `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
 | `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
 | `coordinator/dear_hold.py` | Tracks the facts for keeping the battery through a one-price day: cheap rate now, when it ends, the sun before then (#1362) |
+| `coordinator/save_for_dear.py` | Tracks from which price a battery too small for every hour until the sun refills it is spent; cheaper hours are saved (#1506) |
 | `coordinator/curtailment.py` | What a car may take while the meter is closed to export (#1080) |
 | `coordinator/external_control.py` | A device another party steers: SEM yields (#1079) |
 | `coordinator/shed_signal.py` | The grid operator's reduce-load signal (#1021) |
