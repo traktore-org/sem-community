@@ -25,8 +25,8 @@ def _configured_chargers(coordinator: Any) -> list[dict[str, Any]]:
 def _charger_for_key(chargers: list[dict[str, Any]], key: str) -> tuple[dict[str, Any], int] | None:
     """Return the configured charger and its position for a charger entity key."""
     for index, charger in enumerate(chargers):
-        charger_id = charger.get("id")
-        if charger_id is not None and key.startswith(f"charger_{charger_id}_"):
+        charger_id = charger.get("id") or (f"ev_charger_{index}" if index > 0 else "ev_charger")
+        if key.startswith(f"charger_{charger_id}_"):
             return charger, index
     return None
 
@@ -38,7 +38,7 @@ def device_info_for_key(coordinator: Any, key: str) -> DeviceInfo:
     charger_match = _charger_for_key(chargers, key)
     if charger_match is not None:
         charger_cfg, index = charger_match
-        charger_id = str(charger_cfg["id"])
+        charger_id = charger_cfg.get("id") or (f"ev_charger_{index}" if index > 0 else "ev_charger")
         name = charger_display_name(coordinator.hass, charger_cfg, index)
         return DeviceInfo(
             identifiers={(DOMAIN, f"charger_{charger_id}")},
