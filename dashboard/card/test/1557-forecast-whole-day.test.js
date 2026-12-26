@@ -64,3 +64,12 @@ test('the forecast is read again only after half an hour', async () => {
     el._histKey = ''; await el._load();
     assert.equal(el.__ws.filter((t) => t === WS_SOLAR_FORECAST).length, 2);
 });
+
+test('a failed read keeps the hours of the last good one', async () => {
+    const el = await card('day', named);
+    el._hass.callWS = async () => { throw new Error('gone'); };
+    el._fcAt -= 31 * 60e3;
+    el._histKey = ''; await el._load();
+    await Promise.resolve();
+    assert.match(at(el, 13), /1\.5 kW/);
+});

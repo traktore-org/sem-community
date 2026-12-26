@@ -225,7 +225,8 @@ class SEMNextInsightsCard extends SEMNextBase {
             this._fc = r && typeof r.wh_hours === 'object' && r.wh_hours ? r.wh_hours : {};
             this._fcAt = Date.now();
         } catch (_err) {
-            this._fc = {};
+            // a failed read keeps the hours of the last good one
+            if (this._fc === null) this._fc = {};
         } finally {
             this._sunBusy = false;
         }
