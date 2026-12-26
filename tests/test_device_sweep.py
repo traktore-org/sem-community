@@ -17,7 +17,7 @@ def _device(device_id: str, identifier: str, entities: dict | None = None):
     )
 
 
-def test_stale_charger_battery_and_inverter_devices_are_removed():
+def test_stale_charger_and_battery_devices_are_removed():
     devices = [
         _device("charger_old", "charger_gone"),
         _device("charger_active", "charger_ok"),
@@ -33,7 +33,22 @@ def test_stale_charger_battery_and_inverter_devices_are_removed():
         active_battery_ids={"b1"},
     )
 
-    assert stale == {"charger_old", "battery_old", "inverter"}
+    assert stale == {"charger_old", "battery_old"}
+
+
+def test_inverter_device_is_not_removed_by_the_sweep():
+    """Core inverter entities live on the inverter device; deleting it would
+    take them with it (#1547)."""
+    devices = [_device("inverter", "inverter"), _device("sem", "sem")]
+
+    assert (
+        stale_device_ids(
+            devices,
+            active_charger_ids=set(),
+            active_battery_ids=set(),
+        )
+        == set()
+    )
 
 
 def test_device_with_entities_is_not_removed():
@@ -42,19 +57,27 @@ def test_device_with_entities_is_not_removed():
         _device("inverter", "inverter", {"sensor.sem_y": object()}),
     ]
 
-    assert stale_device_ids(
-        devices, active_charger_ids=set(), active_battery_ids=set(),
-    ) == set()
+    assert (
+        stale_device_ids(
+            devices,
+            active_charger_ids=set(),
+            active_battery_ids=set(),
+        )
+        == set()
+    )
 
 
 def test_positional_charger_ids_match_the_platform_fallback():
     devices = [_device("charger_one", "charger_ev_charger_1")]
 
-    assert stale_device_ids(
-        devices,
-        active_charger_ids={"ev_charger_1"},
-        active_battery_ids=set(),
-    ) == set()
+    assert (
+        stale_device_ids(
+            devices,
+            active_charger_ids={"ev_charger_1"},
+            active_battery_ids=set(),
+        )
+        == set()
+    )
 
 
 @pytest.mark.asyncio
@@ -69,8 +92,7 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
 
     registry = Registry([_device("charger_gone", "charger_gone")])
     monkeypatch.setattr(
-        "custom_components.solar_energy_management.utils.device_sweep"
-        ".dr.async_get",
+        "custom_components.solar_energy_management.utils.device_sweep.dr.async_get",
         lambda hass: registry,
     )
     monkeypatch.setattr(
@@ -93,8 +115,60 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
             return None
 
     removed = await sweep_stale_devices(
-        Hass(), SimpleNamespace(entry_id="entry"), coordinator,
+        Hass(),
+        SimpleNamespace(entry_id="entry"),
+        coordinator,
     )
 
     assert removed == 1
     assert registry.removed == ["charger_gone"]
+
+
+@pytest.mark.asyncio
+async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
+    """A stale charger that still has an entity must not be deleted (#1547)."""
+
+    class Hass:
+        async def async_block_till_done(self) -> None:
+            return None
+
+    class Registry:
+        def __init__(self, devices):
+            self.devices = devices
+            self.removed = []
+
+        def async_remove_device(self, device_id):
+            self.removed.append(device_id)
+
+    registry = Registry(
+        [
+            _device("charger_old", "charger_gone", {"sensor.live": object()}),
+        ]
+    )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep.dr.async_get",
+        lambda hass: registry,
+    )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep"
+        ".dr.async_entries_for_config_entry",
+        lambda registry, entry_id: registry.devices,
+    )
+    coordinator = SimpleNamespace(
+        config={"ev_chargers": []},
+        _sensor_reader=SimpleNamespace(
+            _energy_dashboard_config=SimpleNamespace(
+                battery_power_list=[],
+                battery_power_pairs=[],
+            ),
+        ),
+    )
+
+    removed = await sweep_stale_devices(
+        Hass(),
+        SimpleNamespace(entry_id="entry"),
+        coordinator,
+    )
+
+    assert removed == 0
+    assert registry.removed == []

@@ -57,10 +57,11 @@ def stale_device_ids(
     """Return the ids of SEM devices with no entities that left the config.
 
     A device is stale when *any* of its SEM identifiers names a charger or
-    battery slot that is not configured (or, for the inverter, when it has
-    no entities at all). The main ``sem`` identifier is deliberately not
-    removable: it is the fallback device for entities that are not owned by
-    a charger or battery.
+    battery slot that is not configured. The main ``sem`` identifier is
+    deliberately not removable: it is the fallback device for entities that
+    are not owned by a charger or battery. Inverter devices are not removed
+    here either: they also carry core entities that are not in the active
+    lists, and deleting them would take those entities with them (#1547).
     """
     stale: set[str] = set()
     for device in devices:
@@ -75,8 +76,11 @@ def stale_device_ids(
             if domain != DOMAIN:
                 continue
             if value == "inverter":
-                stale.add(device.id)
-                break
+                # The inverter device also owns core entities that are not in
+                # the active charger/battery lists. Deleting it would delete
+                # the device those entities live on, so leave inverter cleanup
+                # to HA/entity cleanup (#1547).
+                continue
             for prefix in _IDENTIFIER_PREFIXES:
                 if not value.startswith(prefix):
                     continue
