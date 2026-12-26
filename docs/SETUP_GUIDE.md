@@ -12,7 +12,7 @@ An AI assistant can walk you through this: see [AI assistants](AI_ASSISTANTS.md)
 
 ## 1. Requirements
 
-- **Home Assistant 2026.12.0** or newer. Check it in **Settings › System › About**.
+- **Home Assistant 2026.12.2** or newer. Check it in **Settings › System › About**.
 - **HACS**, or Home Assistant's own **Settings › Marketplace**.
 - **Solar and grid power sensors** in watts. Not daily totals.
 - **Energy Dashboard: not needed to steer your devices.** If it is not set up, SEM asks you for the sensors. But SEM's screens read kWh, money and CO₂ from Home Assistant's Energy settings. Without them those numbers stay empty. SEM can add what it knows, see [the Energy settings](#the-energy-settings).

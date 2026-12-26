@@ -44,7 +44,7 @@ Choosing between SEM, evcc, EMHASS and openWB? See [the comparison](docs/COMPARI
 
 **Requirements**
 
-- **Home Assistant 2026.12.0** or newer
+- **Home Assistant 2026.12.2** or newer
 - HACS, or Home Assistant's own **Settings › Marketplace**
 - A solar sensor and a grid sensor, both in watts. The Energy Dashboard is not required to steer your devices. But SEM's screens read kWh, money and CO₂ from **Settings › Dashboards › Energy**. SEM can add what it knows there, after your yes.
 - Optional: a battery, an EV charger, a solar forecast, a dynamic tariff
