@@ -1253,7 +1253,8 @@ class EVControlMixin(_TypedHost):
         everything forward-looking — the night ledger's headroom AND the EV's
         peak-managed rate — sizes against this ONE number. Two copies of the
         subtraction is how the plan and the EV drifted a hysteresis band
-        apart (one-gate build, 2026-08-11).
+        apart (one-gate build, 2026-08-11). (#1559) The live slot allowance
+        now takes the same subtraction, from ``peak_guard.below_shed_trigger_w``.
 
         Semantics carried over from the ledger's inline block:
         ``math.inf`` (unlimited) passes through; 0 stays 0 (the packer's
@@ -1278,11 +1279,10 @@ class EVControlMixin(_TypedHost):
             if cap is not None:
                 peak_w = (cap * 1000.0 if peak_w <= 0.0
                           else min(peak_w, cap * 1000.0))
-        if peak_w > 0.0 and math.isfinite(peak_w):
-            hyst_w = float(self.config.get(
-                "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0) * 1000.0
-            peak_w = max(1.0, peak_w - hyst_w)
-        return peak_w
+        # (#1559) the one subtraction, shared with the live slot allowance
+        from .peak_guard import below_shed_trigger_w
+        return below_shed_trigger_w(peak_w, float(self.config.get(
+            "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0))
 
     def _peak_limit_unlimited(self) -> bool:
         """True when this install declared it has no grid ceiling (#716).

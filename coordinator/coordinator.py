@@ -9750,6 +9750,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     target_kw = warning_kw
             except Exception:  # noqa: BLE001 — no level, the ratio stands
                 pass
+        # (#1559) never above what the slot allowance lets the house buy: a
+        # warning level within the hysteresis of the limit said "up to
+        # 5400 W" while the meter was held at 5300.
+        shed_w = self._shed_ceiling_w(limit_kw)
+        if shed_w is not None:
+            return min(target_kw * 1000.0, shed_w)
         return target_kw * 1000.0
 
     def _peak_hold_was_released(self) -> bool:
@@ -13528,6 +13534,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         slot lands on target. ``None`` means "no cap", which ``decide`` reads
         as no cap at all.
 
+        (#1559) While the load manager sheds, the allowance never passes
+        ``limit − hysteresis`` (:meth:`_shed_ceiling_w`). Its shed fires on
+        the 15-minute rolling average at the limit itself and drops the car
+        to its minimum; an allowance at the limit — or the end-of-slot burst
+        above it — put that average on the line, and the car went 24 A ↔
+        8 A every few minutes on a steady house.
+
         That is why this cannot fail quietly. ``None`` is ALSO what an
         unlimited install publishes when the Control-tab slider sits at MAX
         (#717/#830 — one off-switch, no second toggle), so a bug in
@@ -13582,6 +13595,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     self._peak_slot_tracker.elapsed_s,
                     blind=bool(getattr(self._peak_slot_tracker, "blind", False)),
                 )
+                # (#1559) never onto the load manager's own shed line
+                _shed_w = self._shed_ceiling_w(_ceiling_kw)
+                if allowed is not None and _shed_w is not None:
+                    allowed = min(float(allowed), _shed_w)
         except (AttributeError, TypeError, ValueError,
                 ZeroDivisionError, ImportError):
             _LOGGER.warning(
@@ -13609,6 +13626,29 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 return None
             return float(lm._active_target_kw())
         return self._operator_cap_kw()
+
+    def _shed_ceiling_w(self, limit_kw: float) -> Optional[float]:
+        """(#1559) The most a live offer may fill while the load manager
+        sheds: ``limit − hysteresis``, the level it sheds back down to.
+
+        ``None`` when the load manager does not shed (none, or switched
+        off): no shed line, nothing to keep away from. A load manager that
+        cannot say whether it sheds is taken as shedding — the lower number
+        is the safe one. The hysteresis is the load manager's own, the one
+        its restore uses."""
+        lm = getattr(self, "_load_manager", None)
+        if lm is None:
+            return None
+        enabled = getattr(lm, "is_enabled", None)
+        if callable(enabled) and not enabled():
+            return None
+        from ..consts.core import DEFAULT_PEAK_HYSTERESIS
+        from .peak_guard import below_shed_trigger_w
+        hyst = getattr(lm, "_hysteresis", None)
+        if hyst is None:
+            hyst = (getattr(self, "config", None) or {}).get(
+                "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS)
+        return below_shed_trigger_w(float(limit_kw) * 1000.0, float(hyst or 0.0))
 
     def _battery_forced_grid_w(self, power: PowerReadings) -> float:
         """(#1069) Grid watts of a forced battery charge SEM is running.
