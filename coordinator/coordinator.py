@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from .energy_planner import Demand
     from .battery_adapters.base import BatteryControlAdapter
     from .dear_hold import DearHold
+    from .save_for_dear import SaveForDear
     from .charging_control import ChargingContext
     from .types import EnergyTotals, CostData, PerformanceMetrics
     from .cycle_trace import CycleTrace
@@ -9954,6 +9955,154 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._dear_hold = NOTHING
         return self._dear_hold
 
+    def _learned_home_w_at(self, now: datetime) -> Callable[[datetime], float | None]:
+        """(#1506) The house draw the profile has LEARNED for an hour, or
+        ``None``: no profile yet, an hour it has no data for, or an hour
+        past the two days it is asked for.
+
+        ``_day_home_w_at`` fills those with the flat estimate from the
+        settings, which is right for a plan that must show something. A
+        rule that makes the house buy now must not act on that guess."""
+        base = now.replace(minute=0, second=0, microsecond=0)
+        hourly: list[Any] = []
+        predictor = getattr(self, "_predictor", None)
+        if predictor is not None:
+            try:
+                first = list(predictor.predict_consumption_24h(base) or [])
+                hourly = first and first + list(
+                    predictor.predict_consumption_24h(
+                        base + timedelta(hours=24)) or [])
+            except Exception:  # noqa: BLE001 — untrained is not an error
+                hourly = []
+
+        def _at(t: datetime) -> float | None:
+            i = int((t - base).total_seconds() // 3600)
+            if not 0 <= i < len(hourly):
+                return None
+            try:
+                w = float(hourly[i])
+            except (TypeError, ValueError):
+                return None
+            # a predicted 0 W hour is a gap in the data, not a dark house
+            return w if w > 0.0 else None
+
+        return _at
+
+    def _coming_price_slots(self, now: datetime) -> list[Any]:
+        """(#1506) The coming price slots for ``SaveForDearTracker``: the
+        tariff's own slots from the one in progress to the end of its known
+        prices, each with its price, the house's expected draw, the sun
+        expected in it, and the tariff's word "cheap" (the house sink keeps
+        the pack there already). The first slot counts from ``now``.
+
+        ``None`` where nobody can say: a slot with no price; the house in
+        an hour its profile has not learned; the sun of a slot in daylight
+        with no forecast, no sun frame, or on a day no forecast reaches. A
+        dark slot has 0 sun.
+
+        The prices and the cheap word are read in one pass over the
+        tariff's list (``PriceView.coming_slots``)."""
+        from .day_ledger import (day_total_for_rest, expected_solar_kwh_between,
+                                 market_step_s)
+        from .price_view import PriceView
+        from .save_for_dear import PriceSlot
+        prov = getattr(self, "_tariff_provider", None)
+        if prov is None:
+            return []
+        points = PriceView(prov).coming_slots()
+        if not points:
+            return []
+        step = timedelta(seconds=market_step_s(prov))
+        home_at = SEMCoordinator._learned_home_w_at(self, now)
+        _rise, _down = self._pacing_day_start(), self._pacing_horizon_end()
+        frame = ((_rise, _down) if _rise is not None and _down is not None
+                 and _down > _rise else None)
+        _fd = available_forecast(self)
+        day = timedelta(days=1)
+        # the day's total per coming daylight; None: no forecast reaches it
+        totals: list[float | None] = [None, None, None]
+        if frame is not None and _fd is not None:
+            totals[0] = day_total_for_rest(
+                plan_day_remaining_kwh(self), now,
+                sunrise=frame[0], sunset=frame[1])
+            totals[1] = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
+
+        def _sun(a: datetime, b: datetime) -> float | None:
+            if frame is None:
+                return None
+            kwh = 0.0
+            for i, total in enumerate(totals):
+                rise, down = frame[0] + i * day, frame[1] + i * day
+                if b <= rise or a >= down:
+                    continue                    # dark for this daylight
+                if total is None:
+                    return None
+                kwh += expected_solar_kwh_between(
+                    a, b, day_kwh=total, sunrise=rise, sunset=down)
+            return kwh
+
+        out = []
+        for ts, price, cheap in points:
+            # in local time: the verdict's sentence names the hour
+            start = dt_util.as_local(ts)
+            end = start + step
+            if end <= now:
+                continue
+            a = max(start, now)
+            home_w = home_at(a)
+            out.append(PriceSlot(
+                start=start, end=end, price=price,
+                house_kwh=(None if home_w is None else
+                           home_w * (end - a).total_seconds() / 3_600_000.0),
+                sun_kwh=_sun(a, end), kept_anyway=cheap))
+        return out
+
+    def _track_save_for_dear(self, power: PowerReadings) -> Any:
+        """(#1506) This cycle's ``SaveForDear`` (``save_for_dear.py``): from
+        which price the pack is spent when it cannot cover every hour until
+        the sun refills it. The coordinator only gathers the inputs, once
+        per price slot: the house sink switch, the coming price slots, and
+        the pack's energy above its reserve. With the switch off, with
+        "keep the battery for the peak limit" on (that hold answers first),
+        or under a tariff with a rate word of its own (two rates, a
+        calendar: the #1362 hold answers there), nothing is read."""
+        from .dear_hold import _has_rate_word
+        from .price_view import PriceView
+        from .save_for_dear import NOTHING, SaveForDearTracker
+        tracker = getattr(self, "_save_for_dear_tracker", None)
+        if tracker is None:
+            tracker = self._save_for_dear_tracker = SaveForDearTracker()
+        now = dt_util.now()
+        try:
+            prov = getattr(self, "_tariff_provider", None)
+            enabled = (bool(self.config.get("battery_house_sink_enabled", False))
+                       and not bool(self.config.get(
+                           "battery_peak_hold_enabled", False))
+                       and prov is not None
+                       and not _has_rate_word(PriceView(prov)))
+            if not enabled:
+                self._save_for_dear = tracker.update(
+                    now=now, enabled=False, slots=(), spendable_kwh=None)
+                return self._save_for_dear
+            kept = tracker.standing(now)
+            if kept is not None:
+                self._save_for_dear = kept
+                return kept
+            cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
+            soc = self._peak_hold_pack_soc(power)
+            # DARK-SOC: tracker — an unread level decides nothing this cycle; the next cycle asks again
+            spendable = (None if soc is None or cap <= 0 else max(
+                0.0, cap * (min(100.0, soc)
+                            - float(_battery_floor_for(self)[0])) / 100.0))
+            self._save_for_dear = tracker.update(
+                now=now, enabled=True, spendable_kwh=spendable,
+                slots=(() if spendable is None else
+                       SEMCoordinator._coming_price_slots(self, now)))
+        except Exception:  # noqa: BLE001 — no facts save nothing more
+            _LOGGER.debug("save-for-dearer facts failed", exc_info=True)
+            self._save_for_dear = NOTHING
+        return self._save_for_dear
+
     def _house_kwh_between(self, start: datetime, end: datetime) -> float:
         """(#970) What the house is expected to draw between two times, from
         the day ledgers' own hourly profile (``_day_home_w_at``)."""
@@ -13906,6 +14055,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # (#1362) a one-price day under a two-rate tariff: keep the
                 # pack for the next dear hour while the coming sun fits
                 **_dear_hold_of(self, power).verdict_inputs(),
+                # (#1506) a pack too small for every hour until the sun
+                # refills it waits in the hours below its cut price
+                **_save_inputs(self, power),
             )
             self._note_peak_hold(_verdicts.get("house"))
         except Exception:  # noqa: BLE001 — a verdict bug must not kill a cycle
@@ -15907,6 +16059,55 @@ def _dear_hold_of(coord: Any, power: PowerReadings | None = None) -> DearHold:
     else:
         out = getattr(coord, "_dear_hold", None)
     return out if isinstance(out, DearHold) else NOTHING
+
+
+def _save_for_dear_of(coord: Any, power: PowerReadings | None = None) -> SaveForDear:
+    """(#1506) This cycle's ``SaveForDear``. With ``power`` the tracker runs
+    (the cycle's one call, before the verdicts); without, the value it left
+    is read (the plan). A stand-in without the tracker saves nothing."""
+    from .save_for_dear import NOTHING, SaveForDear
+    if power is not None:
+        fn = getattr(coord, "_track_save_for_dear", None)
+        try:
+            out = fn(power) if callable(fn) else NOTHING
+        except Exception:  # noqa: BLE001 — no answer saves nothing more
+            out = NOTHING
+    else:
+        out = getattr(coord, "_save_for_dear", None)
+    return out if isinstance(out, SaveForDear) else NOTHING
+
+
+def _plan_save_for_dear(coord: Any) -> SaveForDear:
+    """(#1506) The ``SaveForDear`` the plan walks with: the cycle's own,
+    while every battery can be held the way the live hold holds it
+    (``plan_house_sink``); else nothing, and the plan is as before."""
+    from .save_for_dear import NOTHING
+    from .sink_verdicts import plan_house_sink
+    fact = _save_for_dear_of(coord)
+    if fact.cut_price is None:
+        return fact
+    try:
+        held = plan_house_sink(getattr(coord, "config", None) or {},
+                               getattr(coord, "_battery_adapters", None))
+    except Exception:  # noqa: BLE001 — a fleet that cannot say is planned as before
+        held = False
+    return fact if held else NOTHING
+
+
+def _save_inputs(coord: Any, power: PowerReadings) -> dict[str, Any]:
+    """(#1506) The house verdict's inputs for this hour: the cycle's
+    ``SaveForDear`` asked with the price now. ``{}`` when nothing is saved
+    or the price cannot be read."""
+    fact = _save_for_dear_of(coord, power)
+    if fact.cut_price is None:
+        return {}
+    try:
+        from .day_ledger import tariff_price_at
+        now = dt_util.now()
+        return fact.verdict_inputs(
+            tariff_price_at(getattr(coord, "_tariff_provider", None), now), now)
+    except Exception:  # noqa: BLE001 — an unread price saves nothing
+        return {}
 
 
 def _keep_full_now(coord: Any) -> bool:
