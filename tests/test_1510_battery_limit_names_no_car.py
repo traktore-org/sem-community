@@ -50,7 +50,7 @@ CAR = {
     "es": r"\bcoches?\b|veh[ií]culo\w*", "fi": r"\b\w*aut(?:o|on|oa|ot|oon|ojen|olle|olla|osta|ossa)\b",
     "fr": r"\bvoitures?\b|v[ée]hicule\w*", "hu": r"\b\w*autó\w*|jármű\w*",
     "it": r"\b\w*auto\b|veicol\w*", "nl": r"\b\w*auto(?:'s)?\b|voertuig\w*",
-    "no": r"\b(?:el)?bil(?:en|ens|er|ene)?\b", "pl": r"samoch\w*|\baut(?:o|a|u|em)\b|pojazd\w*",
+    "nb": r"\b(?:el)?bil(?:en|ens|er|ene)?\b", "pl": r"samoch\w*|\baut(?:o|a|u|em)\b|pojazd\w*",
     "pt": r"\bcarros?\b|ve[ií]culo\w*", "ro": r"\bmașin\w*|vehicul\w*",
     "sv": r"\b(?:el)?bil(?:en|ens|ar|arna)?\b|fordon\w*", "zh": r"车",
 }
