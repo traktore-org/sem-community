@@ -401,7 +401,7 @@ class TestTranslationsComplete:
 
     LANGUAGES = (
         "en", "de", "nl", "fr", "es", "it", "pt", "pl",
-        "sv", "cs", "da", "fi", "hu", "ro", "no",
+        "sv", "cs", "da", "fi", "hu", "ro", "nb",
     )
 
     def test_every_language_has_charge_mode_block(self):

@@ -76,7 +76,7 @@ class TestPredicate:
         "sem-localize.zh.js",
         "sem-localize.pt.js",
         f"{_STATIC}/card/sem-localize.fr.js",
-        f"{_STATIC}/card/sem-localize.no.js?v=1.7.6-beta.13-d12eae1f",
+        f"{_STATIC}/card/sem-localize.nb.js?v=1.7.6-beta.13-d12eae1f",
     ])
     def test_siblings_are_recognised(self, name):
         assert _is_localize_sibling(name) is True

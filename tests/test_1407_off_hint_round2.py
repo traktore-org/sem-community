@@ -48,7 +48,7 @@ OLD_OFF_HINTS = {
     "hu": ("Nincs töltés. Kontaktor nyitva.", "Nincs töltés."),
     "it": ("Nessuna carica. Contattore aperto.", "Nessuna carica."),
     "nl": ("Geen lading. Schakelaar open.", "Geen lading."),
-    "no": ("Ingen lading. Kontaktor åpen.", "Ingen lading."),
+    "nb": ("Ingen lading. Kontaktor åpen.", "Ingen lading."),
     "pl": ("Brak ładowania. Stycznik otwarty.", "Brak ładowania."),
     "pt": ("Sem carga. Contactor aberto.", "Sem carga."),
     "ro": ("Fără încărcare. Contactor deschis.", "Fără încărcare."),
