@@ -640,7 +640,7 @@ class SEMPerChargerSwitch(SEMEntity, SwitchEntity, RestoreEntity):
         force_off: bool = False,
     ) -> None:
         """Initialize per-charger switch."""
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, charger_id=charger_id)
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"

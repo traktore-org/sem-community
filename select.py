@@ -391,7 +391,7 @@ class SEMPerChargerSelect(SEMEntity, SelectEntity):
         charger_name: str = "EV Charger",
     ) -> None:
         """Initialize per-charger select."""
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, charger_id=charger_id)
         self._entry = entry
         self._charger_id = charger_id
         self._config_key = config_key
@@ -651,7 +651,7 @@ class SEMPerBatterySelect(SEMEntity, SelectEntity):
         count: int,
         initial_value: str,
     ) -> None:
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, battery_id=f"b{idx + 1}" if idx is not None else None)
         self._entry = entry
         self._idx = idx
         self._count = count

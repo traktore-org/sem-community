@@ -118,7 +118,7 @@ class SEMChargerPauseButton(SEMEntity, ButtonEntity):
     def __init__(self, coordinator: Any, description: ButtonEntityDescription,
                  entry: ConfigEntry, charger_id: str,
                  charger_name: str = "EV Charger") -> None:
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, charger_id=charger_id)
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         # (#677) the BARE key translates; the charger rides a placeholder.
         self._attr_translation_key = "pause_charging"

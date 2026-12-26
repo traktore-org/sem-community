@@ -33,10 +33,10 @@ GERMAN = {
     "select.sem_battery_b2_mode": "Modus",
     "number.sem_battery_b1_reserve_soc": "Reserve-SOC",
     "number.sem_battery_b2_capacity_kwh": "Kapazität",
-    "sensor.sem_battery_b1_power": "Batterieleistung b1",
-    "sensor.sem_battery_b2_soc": "Batterie-SOC b2",
-    "sensor.sem_battery_b1_status": "Batteriestatus b1",
-    "sensor.sem_battery_b2_capacity_kwh": "Batteriekapazität b2",
+    "sensor.sem_battery_b1_power": "Leistung",
+    "sensor.sem_battery_b2_soc": "SOC",
+    "sensor.sem_battery_b1_status": "Status",
+    "sensor.sem_battery_b2_capacity_kwh": "Kapazität",
 }
 
 
@@ -88,8 +88,34 @@ def test_each_language_names_the_battery_entities():
         for domain, key in keys:
             name = entity[domain][key]["name"]
             assert name.strip(), (path.name, key)
-            assert ("{battery}" in name) is key.startswith("per_battery_"), (
-                path.name, key, name)
+            assert "{battery}" not in name, (path.name, key, name)
+
+
+def test_german_battery_map_matches_the_german_translations():
+    """The HA test's German map is not allowed to drift from the strings."""
+    sensor = json.loads(
+        (ROOT / "translations/de.json").read_text(encoding="utf-8")
+    )["entity"]["sensor"]
+    assert sensor["per_battery_power"]["name"] == GERMAN["sensor.sem_battery_b1_power"]
+    assert sensor["per_battery_soc"]["name"] == GERMAN["sensor.sem_battery_b2_soc"]
+    assert sensor["per_battery_status"]["name"] == GERMAN["sensor.sem_battery_b1_status"]
+    assert sensor["per_battery_capacity"]["name"] == GERMAN[
+        "sensor.sem_battery_b2_capacity_kwh"
+    ]
+
+
+def test_each_language_names_the_charger_entities_without_item_prefix():
+    """The device owns the charger name; the entity must not repeat it."""
+    files = sorted((ROOT / "translations").glob("*.json"))
+    for path in files:
+        entity = json.loads(path.read_text(encoding="utf-8"))["entity"]
+        for domain, keys in entity.items():
+            for key, entry in keys.items():
+                if not key.startswith("per_charger_"):
+                    continue
+                name = entry["name"]
+                assert "{charger}" not in name, (path.name, domain, key, name)
+                assert name.strip(), (path.name, domain, key)
 
 
 async def _setup(hass, entry):

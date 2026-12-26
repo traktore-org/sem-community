@@ -94,7 +94,7 @@ class SEMPerChargerTime(SEMEntity, TimeEntity):
         initial_value: str,
     ) -> None:
         """Initialize per-charger time entity."""
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, charger_id=charger_id)
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_translation_key = description.translation_key or description.key
         self._attr_suggested_object_id = f"sem_{description.key}"

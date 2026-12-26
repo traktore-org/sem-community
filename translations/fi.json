@@ -807,25 +807,25 @@
         "name": "Kapasiteetin poikkeama"
       },
       "battery_charge_power": {
-        "name": "Akun latausteho"
+        "name": "Latausteho"
       },
       "battery_cycles_estimated": {
-        "name": "Akun syklit (arvio)"
+        "name": "Syklit (arvio)"
       },
       "battery_discharge_power": {
-        "name": "Akun purkuteho"
+        "name": "Purkuteho"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynaaminen raja"
       },
       "battery_health_score": {
-        "name": "Akun kuntopisteet"
+        "name": "Kuntopisteet"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Mitattu akun kapasiteetti"
+        "name": "Mitattu kapasiteetti"
       },
       "battery_power": {
-        "name": "Akkuteho"
+        "name": "Teho"
       },
       "battery_priority_status": {
         "name": "Akun etusija"
@@ -843,19 +843,19 @@
         "name": "Akun ajastimen tavoite-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Akkujakson keskiteho"
+        "name": "Jakson keskiteho"
       },
       "battery_soc": {
-        "name": "Akun SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Käytettävissä yöllä"
       },
       "battery_status": {
-        "name": "Akun tila"
+        "name": "Tila"
       },
       "battery_temperature": {
-        "name": "Akun lämpötila"
+        "name": "Lämpötila"
       },
       "best_surplus_window": {
         "name": "Paras ylijäämäjakso"
@@ -1167,7 +1167,7 @@
         "name": "Kodin teho"
       },
       "inverter_temperature": {
-        "name": "Invertterin lämpötila"
+        "name": "Lämpötila"
       },
       "lifetime_ev_battery_share": {
         "name": "Sähköauton akkuosuus yhteensä"
@@ -1350,70 +1350,70 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Pyydetty virta"
+        "name": "Pyydetty virta"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Päivän energia"
+        "name": "Päivän energia"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Arvioitu SOC"
+        "name": "Arvioitu SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Akku → EV energia"
+        "name": "Akku → EV energia"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Akku → EV teho"
+        "name": "Akku → EV teho"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Verkko → EV energia"
+        "name": "Verkko → EV energia"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Verkko → EV teho"
+        "name": "Verkko → EV teho"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Aurinko → EV energia"
+        "name": "Aurinko → EV energia"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Aurinko → EV teho"
+        "name": "Aurinko → EV teho"
       },
       "per_charger_power": {
-        "name": "{charger} Teho"
+        "name": "Teho"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Istunnon energia"
+        "name": "Istunnon energia"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Istunnon energia (laturi)"
+        "name": "Istunnon energia (laturi)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Aurinko-osuus"
+        "name": "Aurinko-osuus"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuuttia täyteen"
+        "name": "Minuuttia täyteen"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Hiipumissuhde"
+        "name": "Hiipumissuhde"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Hiipumistrendi"
+        "name": "Hiipumistrendi"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Auton SOC"
+        "name": "Auton SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffikustannus tänään"
       },
       "per_battery_power": {
-        "name": "Akkuteho {battery}"
+        "name": "Teho"
       },
       "per_battery_soc": {
-        "name": "Akun SOC {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Akun tila {battery}"
+        "name": "Tila"
       },
       "per_battery_capacity": {
-        "name": "Akun kapasiteetti {battery}"
+        "name": "Kapasiteetti"
       }
     },
     "binary_sensor": {
@@ -1424,10 +1424,10 @@
         "name": "Sähköauto latautuu"
       },
       "battery_charging": {
-        "name": "Akku latautuu"
+        "name": "Latautuu"
       },
       "battery_discharging": {
-        "name": "Akku purkautuu"
+        "name": "Purkautuu"
       },
       "grid_export_active": {
         "name": "Verkkoon syöttö aktiivinen"
@@ -1566,7 +1566,7 @@
         "name": "Akun automaattikäynnistyksen SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Akun purkutehon maksimi"
+        "name": "Purkutehon maksimi"
       },
       "system_investment_cost": {
         "name": "Järjestelmän investointikustannus"
@@ -1584,7 +1584,7 @@
         "name": "Yöjakson myöhäisin loppu"
       },
       "battery_capacity": {
-        "name": "Akun kapasiteetti"
+        "name": "Kapasiteetti"
       },
       "hot_water_solar_target": {
         "name": "Käyttöveden aurinkotavoite"
@@ -1599,34 +1599,34 @@
         "name": "Ylijäämätapahtuman kynnys"
       },
       "daily_ev_target": {
-        "name": "{charger} Takaa vähintään (kWh)"
+        "name": "Takaa vähintään (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Vähimmäisvirta"
+        "name": "Vähimmäisvirta"
       },
       "ev_max_current": {
-        "name": "{charger} Enimmäisvirta"
+        "name": "Enimmäisvirta"
       },
       "vehicle_min_current": {
-        "name": "{charger} Ajoneuvon vähimmäisvirta"
+        "name": "Ajoneuvon vähimmäisvirta"
       },
       "ev_target_soc": {
-        "name": "{charger} Katso täydeksi kohdassa (%)"
+        "name": "Katso täydeksi kohdassa (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Älä koskaan lataa yli (kWh)"
+        "name": "Älä koskaan lataa yli (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Älä koskaan lataa yli (%)"
+        "name": "Älä koskaan lataa yli (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Akun kapasiteetti"
+        "name": "Akun kapasiteetti"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Kulutus"
+        "name": "Kulutus"
       },
       "ev_phases": {
-        "name": "{charger} Vaiheet"
+        "name": "Vaiheet"
       },
       "battery_unit_capacity": {
         "name": "Kapasiteetti"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} Sähköauton tavoitetyyppi",
+        "name": "Sähköauton tavoitetyyppi",
         "state": {
           "kwh": "kWh-tavoite",
           "soc": "SoC-%-tavoite"
         }
       },
       "charge_mode": {
-        "name": "{charger} Lataustila",
+        "name": "Lataustila",
         "state": {
           "solar_only": "Vain aurinko",
           "solar_plus_battery": "Aurinko + akku",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Vaihetila",
+        "name": "Vaihetila",
         "state": {
           "auto": "Auto",
           "1": "1-vaiheinen",
@@ -1677,7 +1677,7 @@
         }
       },
       "battery_mode": {
-        "name": "Tila"
+        "name": "Toimintatila"
       }
     },
     "button": {
@@ -1685,12 +1685,12 @@
         "name": "Rakenna akun yöhistoria uudelleen"
       },
       "pause_charging": {
-        "name": "{charger} Keskeytä lataus"
+        "name": "Keskeytä lataus"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Lataa mennessä"
+        "name": "Lataa mennessä"
       }
     }
   },

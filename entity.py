@@ -14,6 +14,7 @@ from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import SEMCoordinator
+from .utils.device_info import device_info_for_key
 
 
 class SEMEntity(CoordinatorEntity[SEMCoordinator]):
@@ -26,11 +27,19 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
 
     def __init__(
         self, coordinator: SEMCoordinator, description: EntityDescription,
+        *,
+        charger_id: str | None = None,
+        battery_id: str | None = None,
     ) -> None:
         """Take the description, the device and the stable entity id."""
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = device_info_for_key(
+            coordinator,
+            description.key,
+            charger_id=charger_id,
+            battery_id=battery_id,
+        )
         # A stable id in every language: without it Home Assistant builds
         # the id from the device and the translated name, which no card,
         # doc or automation can address.

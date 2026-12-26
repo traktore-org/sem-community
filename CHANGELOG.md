@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ⚠️ **Chargers, the battery and the inverter each get their own device** (#1547). Ids stay; "SEM Battery Power" is now "Battery Power". Thanks to ViperRNMC.
+
 # [2.4.0-beta.19] — 26.12.2026
 
 - ✨ **A small battery is saved for the dearest hours** (#1506), with hourly prices and "House as a battery sink" on. Thanks to appel1.

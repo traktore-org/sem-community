@@ -807,25 +807,25 @@
         "name": "容量偏差"
       },
       "battery_charge_power": {
-        "name": "蓄电池充电功率"
+        "name": "充电功率"
       },
       "battery_cycles_estimated": {
-        "name": "蓄电池循环次数（预估）"
+        "name": "循环次数（预估）"
       },
       "battery_discharge_power": {
-        "name": "蓄电池放电功率"
+        "name": "放电功率"
       },
       "battery_dynamic_floor_pct": {
         "name": "动态下限"
       },
       "battery_health_score": {
-        "name": "蓄电池健康度评分"
+        "name": "健康度评分"
       },
       "battery_measured_capacity_kwh": {
-        "name": "电池实测容量"
+        "name": "实测容量"
       },
       "battery_power": {
-        "name": "蓄电池功率"
+        "name": "功率"
       },
       "battery_priority_status": {
         "name": "蓄电池优先级"
@@ -843,19 +843,19 @@
         "name": "蓄电池调度目标电量"
       },
       "battery_session_avg_power": {
-        "name": "蓄电池单次循环平均功率"
+        "name": "单次循环平均功率"
       },
       "battery_soc": {
-        "name": "蓄电池电量 (SOC)"
+        "name": "电量 (SOC)"
       },
       "battery_spendable_kwh": {
         "name": "今夜可用电量"
       },
       "battery_status": {
-        "name": "蓄电池状态"
+        "name": "状态"
       },
       "battery_temperature": {
-        "name": "蓄电池温度"
+        "name": "温度"
       },
       "best_surplus_window": {
         "name": "最佳绿电富余时段"
@@ -882,7 +882,7 @@
         "name": "当前占峰值比例"
       },
       "daily_battery_charge_energy": {
-        "name": "今日蓄电池充电量"
+        "name": "今日充电量"
       },
       "daily_battery_charge_grid": {
         "name": "今日电网充电"
@@ -891,7 +891,7 @@
         "name": "今日光伏充电"
       },
       "daily_battery_discharge_energy": {
-        "name": "今日蓄电池放电量"
+        "name": "今日放电量"
       },
       "daily_battery_savings": {
         "name": "今日蓄电池节省电费"
@@ -1167,7 +1167,7 @@
         "name": "家庭负荷功率"
       },
       "inverter_temperature": {
-        "name": "逆变器温度"
+        "name": "温度"
       },
       "lifetime_ev_battery_share": {
         "name": "累计车充电池占比"
@@ -1350,70 +1350,70 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} 指令电流"
+        "name": "指令电流"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} 每日能量"
+        "name": "每日能量"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} 估计电量"
+        "name": "估计电量"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} 电池 → 电动车 能量"
+        "name": "电池 → 电动车 能量"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} 电池 → 电动车 功率"
+        "name": "电池 → 电动车 功率"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} 电网 → 电动车 能量"
+        "name": "电网 → 电动车 能量"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} 电网 → 电动车 功率"
+        "name": "电网 → 电动车 功率"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} 太阳能 → 电动车 能量"
+        "name": "太阳能 → 电动车 能量"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} 太阳能 → 电动车 功率"
+        "name": "太阳能 → 电动车 功率"
       },
       "per_charger_power": {
-        "name": "{charger} 功率"
+        "name": "功率"
       },
       "per_charger_session_energy": {
-        "name": "{charger} 本次能量"
+        "name": "本次能量"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} 本次能量（充电桩）"
+        "name": "本次能量（充电桩）"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} 太阳能占比"
+        "name": "太阳能占比"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} 充满剩余分钟"
+        "name": "充满剩余分钟"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} 降流比例"
+        "name": "降流比例"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} 降流趋势"
+        "name": "降流趋势"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} 车辆电量"
+        "name": "车辆电量"
       },
       "per_device_tariff_cost": {
         "name": "{device} 今日电价费用"
       },
       "per_battery_power": {
-        "name": "蓄电池功率 {battery}"
+        "name": "功率"
       },
       "per_battery_soc": {
-        "name": "蓄电池电量 (SOC) {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "蓄电池状态 {battery}"
+        "name": "状态"
       },
       "per_battery_capacity": {
-        "name": "蓄电池容量 {battery}"
+        "name": "容量"
       }
     },
     "binary_sensor": {
@@ -1424,10 +1424,10 @@
         "name": "电动汽车充电中"
       },
       "battery_charging": {
-        "name": "蓄电池充电中"
+        "name": "充电中"
       },
       "battery_discharging": {
-        "name": "蓄电池放电中"
+        "name": "放电中"
       },
       "grid_export_active": {
         "name": "电网供电/上网激活"
@@ -1566,7 +1566,7 @@
         "name": "蓄电池自动启动电量 (SOC)"
       },
       "battery_max_discharge_power": {
-        "name": "蓄电池最大放电功率"
+        "name": "最大放电功率"
       },
       "system_investment_cost": {
         "name": "系统初始投资成本"
@@ -1584,7 +1584,7 @@
         "name": "夜间最晚结束时间"
       },
       "battery_capacity": {
-        "name": "蓄电池容量"
+        "name": "容量"
       },
       "hot_water_solar_target": {
         "name": "热水太阳能加热目标"
@@ -1599,34 +1599,34 @@
         "name": "富余功率事件触发阈值"
       },
       "daily_ev_target": {
-        "name": "{charger}至少保证 (kWh)"
+        "name": "至少保证 (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger}最小电流"
+        "name": "最小电流"
       },
       "ev_max_current": {
-        "name": "{charger}最大电流"
+        "name": "最大电流"
       },
       "vehicle_min_current": {
-        "name": "{charger}车辆最小电流"
+        "name": "车辆最小电流"
       },
       "ev_target_soc": {
-        "name": "{charger}达到此值视为充满 (%)"
+        "name": "达到此值视为充满 (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger}充电不超过 (kWh)"
+        "name": "充电不超过 (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger}充电不超过 (%)"
+        "name": "充电不超过 (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger}车辆电池容量"
+        "name": "车辆电池容量"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger}百公里电耗"
+        "name": "百公里电耗"
       },
       "ev_phases": {
-        "name": "{charger}相数"
+        "name": "相数"
       },
       "battery_unit_capacity": {
         "name": "容量"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger}电动汽车充电目标类型",
+        "name": "电动汽车充电目标类型",
         "state": {
           "kwh": "按目标电量 (kWh)",
           "soc": "按目标电量百分比 (SOC %)"
         }
       },
       "charge_mode": {
-        "name": "{charger}充电模式",
+        "name": "充电模式",
         "state": {
           "solar_only": "纯太阳能绿电",
           "solar_plus_battery": "太阳能 + 电池",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} 相位模式",
+        "name": "相位模式",
         "state": {
           "auto": "自动",
           "1": "单相",
@@ -1685,12 +1685,12 @@
         "name": "从历史记录重建"
       },
       "pause_charging": {
-        "name": "{charger} 暂停充电"
+        "name": "暂停充电"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} 充电截止"
+        "name": "充电截止"
       }
     }
   },

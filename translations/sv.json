@@ -807,25 +807,25 @@
         "name": "Kapacitetsavvikelse"
       },
       "battery_charge_power": {
-        "name": "Batteriets laddeffekt"
+        "name": "Laddeffekt"
       },
       "battery_cycles_estimated": {
-        "name": "Battericykler (uppskattat)"
+        "name": "Cykler (uppskattat)"
       },
       "battery_discharge_power": {
-        "name": "Batteriets urladdningseffekt"
+        "name": "Urladdningseffekt"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamisk gräns"
       },
       "battery_health_score": {
-        "name": "Batteriets hälsopoäng"
+        "name": "Hälsopoäng"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Uppmätt batterikapacitet"
+        "name": "Uppmätt kapacitet"
       },
       "battery_power": {
-        "name": "Batterieffekt"
+        "name": "Effekt"
       },
       "battery_priority_status": {
         "name": "Batteriprioritet"
@@ -843,19 +843,19 @@
         "name": "Batterischemaläggare mål-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Batterisession medeleffekt"
+        "name": "Session medeleffekt"
       },
       "battery_soc": {
-        "name": "Batteri-SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Tillgängligt i natt"
       },
       "battery_status": {
-        "name": "Batteristatus"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Batteritemperatur"
+        "name": "Temperatur"
       },
       "best_surplus_window": {
         "name": "Bästa överskottsfönster"
@@ -1167,7 +1167,7 @@
         "name": "Hemeffekt"
       },
       "inverter_temperature": {
-        "name": "Växelriktartemperatur"
+        "name": "Temperatur"
       },
       "lifetime_ev_battery_share": {
         "name": "EV batteriandel totalt"
@@ -1350,70 +1350,70 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Begärd ström"
+        "name": "Begärd ström"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Dagsenergi"
+        "name": "Dagsenergi"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Uppskattad SOC"
+        "name": "Uppskattad SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Batteri → EV energi"
+        "name": "Batteri → EV energi"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Batteri → EV effekt"
+        "name": "Batteri → EV effekt"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Nät → EV energi"
+        "name": "Nät → EV energi"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Nät → EV effekt"
+        "name": "Nät → EV effekt"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Sol → EV energi"
+        "name": "Sol → EV energi"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Sol → EV effekt"
+        "name": "Sol → EV effekt"
       },
       "per_charger_power": {
-        "name": "{charger} Effekt"
+        "name": "Effekt"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Sessionsenergi"
+        "name": "Sessionsenergi"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Sessionsenergi (laddare)"
+        "name": "Sessionsenergi (laddare)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Solandel"
+        "name": "Solandel"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuter till full"
+        "name": "Minuter till full"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Nedtrappningskvot"
+        "name": "Nedtrappningskvot"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Nedtrappningstrend"
+        "name": "Nedtrappningstrend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Bilens SOC"
+        "name": "Bilens SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffkostnad idag"
       },
       "per_battery_power": {
-        "name": "Batterieffekt {battery}"
+        "name": "Effekt"
       },
       "per_battery_soc": {
-        "name": "Batteri-SOC {battery}"
+        "name": "SOC"
       },
       "per_battery_status": {
-        "name": "Batteristatus {battery}"
+        "name": "Status"
       },
       "per_battery_capacity": {
-        "name": "Batterikapacitet {battery}"
+        "name": "Kapacitet"
       }
     },
     "binary_sensor": {
@@ -1424,10 +1424,10 @@
         "name": "EV laddar"
       },
       "battery_charging": {
-        "name": "Batteriet laddas"
+        "name": "Laddas"
       },
       "battery_discharging": {
-        "name": "Batteriet urladdas"
+        "name": "Urladdas"
       },
       "grid_export_active": {
         "name": "Nätexport aktiv"
@@ -1566,7 +1566,7 @@
         "name": "Batteri autostart-SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Batteriets max urladdningseffekt"
+        "name": "Max urladdningseffekt"
       },
       "system_investment_cost": {
         "name": "Systemets investeringskostnad"
@@ -1584,7 +1584,7 @@
         "name": "Natt senaste slut"
       },
       "battery_capacity": {
-        "name": "Batterikapacitet"
+        "name": "Kapacitet"
       },
       "hot_water_solar_target": {
         "name": "Varmvatten solmål"
@@ -1599,34 +1599,34 @@
         "name": "Överskottshändelse tröskel"
       },
       "daily_ev_target": {
-        "name": "{charger} Garantera minst (kWh)"
+        "name": "Garantera minst (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. ampere"
+        "name": "Min. ampere"
       },
       "ev_max_current": {
-        "name": "{charger} Max. ampere"
+        "name": "Max. ampere"
       },
       "vehicle_min_current": {
-        "name": "{charger} Fordonets min. ampere"
+        "name": "Fordonets min. ampere"
       },
       "ev_target_soc": {
-        "name": "{charger} Betrakta som full vid (%)"
+        "name": "Betrakta som full vid (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Ladda aldrig förbi (kWh)"
+        "name": "Ladda aldrig förbi (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Ladda aldrig förbi (%)"
+        "name": "Ladda aldrig förbi (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Batterikapacitet"
+        "name": "Batterikapacitet"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Förbrukning"
+        "name": "Förbrukning"
       },
       "ev_phases": {
-        "name": "{charger} Faser"
+        "name": "Faser"
       },
       "battery_unit_capacity": {
         "name": "Kapacitet"
@@ -1637,14 +1637,14 @@
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV-måltyp",
+        "name": "EV-måltyp",
         "state": {
           "kwh": "kWh-mål",
           "soc": "SoC-%-mål"
         }
       },
       "charge_mode": {
-        "name": "{charger} Laddningsläge",
+        "name": "Laddningsläge",
         "state": {
           "solar_only": "Endast sol",
           "solar_plus_battery": "Sol + batteri",
@@ -1658,7 +1658,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Fasläge",
+        "name": "Fasläge",
         "state": {
           "auto": "Auto",
           "1": "1-fas",
@@ -1685,12 +1685,12 @@
         "name": "Bygg upp batteriets natthistorik"
       },
       "pause_charging": {
-        "name": "{charger} Pausa laddning"
+        "name": "Pausa laddning"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Ladda före"
+        "name": "Ladda före"
       }
     }
   },

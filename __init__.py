@@ -3884,6 +3884,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
             sweep_stale_entities(hass, entry)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Entity sweep skipped: %s", exc)
+        # (#1523) A removed charger or battery keeps its device in HA even
+        # though its entities are gone. Sweep those devices too — only ones
+        # with no entities and no current charger/battery slot.
+        try:
+            from .utils.device_sweep import sweep_stale_devices
+            removed = await sweep_stale_devices(hass, entry, coordinator)
+            if removed:
+                _LOGGER.info("Removed %d stale SEM device(s)", removed)
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.debug("Device sweep skipped: %s", exc)
     except Exception as err:
         _note_setup_failure(entry.entry_id, "Failed to setup platforms", err)
         from .features.load_management import forget_charger_owned

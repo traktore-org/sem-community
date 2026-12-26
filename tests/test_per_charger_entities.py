@@ -10,6 +10,7 @@ from homeassistant.components.number import NumberEntityDescription
 from homeassistant.components.switch import SwitchEntityDescription
 from homeassistant.helpers.entity import EntityCategory
 
+from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.number import (
     SEMPerChargerNumber,
 )
@@ -91,6 +92,24 @@ class TestPerChargerNumbers:
         assert num._charger_id == "ev_charger_1"
         assert num._config_key == "daily_ev_target"
         assert num.entity_id == "number.sem_charger_ev_charger_1_daily_ev_target"
+
+    def test_per_charger_number_uses_second_charger_device_and_keeps_name(self):
+        """The second charger is not swallowed by the first id's prefix."""
+        coord = _mock_coordinator(TWO_CHARGERS)
+        entry = _mock_entry(TWO_CHARGERS)
+        desc = NumberEntityDescription(
+            key="charger_ev_charger_1_daily_ev_target",
+            name="Wallbox Pulsar Night Target",
+        )
+
+        num = SEMPerChargerNumber(
+            coord, desc, entry, "ev_charger_1", "daily_ev_target", 15.0,
+        )
+
+        assert num.has_entity_name is True
+        assert num._attr_device_info["identifiers"] == {
+            (DOMAIN, "charger_ev_charger_1")
+        }
 
     def test_per_charger_number_unique_id(self):
         """Each per-charger number should have a unique ID."""
