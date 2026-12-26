@@ -12,6 +12,11 @@ const val = (states, id) => {
     return s === undefined || s === null || s === '' || s === 'unknown' || s === 'unavailable' ? NaN : Number(s);
 };
 
+/** (#1518) Is the size in force the one from Home Assistant's Energy settings? */
+export function sizeFromEnergy(states) {
+    return states?.[NAMEPLATE[0]]?.attributes?.source === 'energy_settings';
+}
+
 /** → { nominal, usable } in kWh; usable is null when it is missing or the same as the nameplate. */
 export function batterySize(states) {
     const nominal = NAMEPLATE.map((id) => pos(val(states, id))).find((v) => v !== null) ?? null;

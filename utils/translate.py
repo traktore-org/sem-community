@@ -47,6 +47,23 @@ def preload_translations() -> None:
     _load_translations()
 
 
+# (#1561) Home Assistant calls Norwegian "nb". Nynorsk and the old "no"
+# read the same table.
+_LANGUAGE_ALIASES = {"no": "nb", "nn": "nb"}
+
+
+def _table_for(lang: str) -> Dict[str, str]:
+    """The table for a Home Assistant language: itself, its base language
+    (zh-Hans → zh, de-CH → de), an alias, else English."""
+    translations = _load_translations()
+    base = lang.split("-", 1)[0]
+    for name in (lang, base, _LANGUAGE_ALIASES.get(base, "")):
+        table = translations.get(name)
+        if table is not None:
+            return table
+    return translations.get("en", {})
+
+
 def get_text(hass: HomeAssistant, key: str, default: str = "", **kwargs: Any) -> str:
     """Get translated text for a key.
 
@@ -59,16 +76,7 @@ def get_text(hass: HomeAssistant, key: str, default: str = "", **kwargs: Any) ->
     Returns:
         Translated and formatted string.
     """
-    lang = hass.config.language or "en"
-    translations = _load_translations()
-    lang_dict = translations.get(lang)
-    if lang_dict is None and "-" in lang:
-        # Home Assistant reports regional languages such as zh-Hans; the
-        # shared file has the base language and its strings are the right ones.
-        lang_dict = translations.get(lang.split("-", 1)[0])
-    if lang_dict is None:
-        lang_dict = translations.get("en", {})
-    text = lang_dict.get(key, default)
+    text = _table_for(hass.config.language or "en").get(key, default)
 
     if kwargs:
         try:

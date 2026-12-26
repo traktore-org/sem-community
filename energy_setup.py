@@ -56,7 +56,8 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import entity_registry as er
 
-from .consts.core import DEFAULT_BATTERY_CAPACITY_KWH, DOMAIN
+from .consts.core import DOMAIN
+from .coordinator.home_battery_size import picked_size as _picked_size
 from .coordinator.units import is_power_unit
 
 if TYPE_CHECKING:
@@ -327,16 +328,6 @@ class Known:
     #: how many batteries SEM reads; a field is added only with one
     battery_count: int = 0
     devices: List[_Device] = field(default_factory=list)
-
-
-def _picked_size(value: Any) -> Optional[float]:
-    """A battery size the user set. The size every home starts with is no
-    pick: it cannot be told from one nobody typed."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if value <= 0 or float(value) == float(DEFAULT_BATTERY_CAPACITY_KWH):
-        return None
-    return float(value)
 
 
 def _batteries_read(ed: Any) -> int:

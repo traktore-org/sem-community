@@ -416,6 +416,10 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** In `System › Battery rules`, pick an option the select lists, a hold option that stops the discharge, and as discharge limit the entity for the **largest** discharge power, not the power of a forced discharge.
 
+### SEM shows another battery size than the 15 kWh you set
+
+**Fix:** 15 kWh is the size every home starts with, so SEM takes the size from Home Assistant's Energy settings when there is one. Set 15 kWh there too (`Settings › Dashboards › Energy`, the battery), or remove the size there.
+
 ### Your battery SOC zones are out of order
 
 **Fix:** On the battery card on **Devices**, set **Below this the battery fills first**, **From this the battery may help the car** and **From this it may help fully** to rise in that order. Any values work, as long as they rise.

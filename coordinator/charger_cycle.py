@@ -17,7 +17,7 @@ from . import coordinator as _c
 from .charger_types import assist_min_surplus_w
 from .charging_control import ChargingContext
 from .ev_availability import operational_night_target
-from .ev_night_targets import NightLane, NightModeVote, read_night_lane
+from .ev_night_targets import NightLane, NightModeVote, night_needs, read_night_lane
 
 if TYPE_CHECKING:  # annotations only (strings under __future__)
     from typing import Dict, Optional
@@ -503,17 +503,30 @@ class ChargerCycleMixin(_TypedHost):
             night_departure_floor=bool(getattr(night_plan, "to_departure", False)) if night_plan else False,
         )
 
-    def _read_night_lane(self, context: ChargingContext) -> NightLane:
+    def _read_night_lane(self, context: ChargingContext,
+                         energy: EnergyTotals | None = None,
+                         power: PowerReadings | None = None) -> NightLane:
         """(#1530) This cycle's night lane, from the night clock and the
         charging context. Read ONCE per cycle, after the context: every
-        read counts toward the two-cycle vote (#290)."""
+        read counts toward the two-cycle vote (#290).
+
+        (#1553) With several chargers the lane stays open until the last
+        one that charges tonight has its own "At least" (``night_needs``).
+        With one charger the context's need is that charger's: not asked
+        again."""
         vote = getattr(self, "_night_mode_vote", None)
         if not isinstance(vote, NightModeVote):
             vote = self._night_mode_vote = NightModeVote()
+        night = bool(self.time_manager.is_night_mode())
+        needs = None
+        if (night and context.ev_connected and energy is not None
+                and len(getattr(self, "_ev_devices", None) or {}) > 1):
+            needs = night_needs(self, energy, power)
         return read_night_lane(
-            night=bool(self.time_manager.is_night_mode()),
+            night=night,
             context=context, vote=vote,
             config=self.config, hass=cast(Any, getattr(self, "hass", None)),
+            needs=needs,
         )
 
     def _update_ev_intelligence(

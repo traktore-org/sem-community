@@ -453,7 +453,8 @@ def _cycle_coord(config, *, allowed_w=2500.0, limit_kw=LIMIT_KW, store=None,
                        if warning_kw else None),
         _peak_hold_pack_soc=SEMCoordinator._peak_hold_pack_soc,
         _PEAK_HOLD_TARGET_RATIO=SEMCoordinator._PEAK_HOLD_TARGET_RATIO)
-    for name in ("_peak_hold_inputs", "_peak_hold_target_w",
+    # (#1559) the hold's level never passes the live allowance's cap
+    for name in ("_peak_hold_inputs", "_peak_hold_target_w", "_shed_ceiling_w",
                  "_peak_hold_was_released", "_note_peak_hold"):
         setattr(c, name, getattr(SEMCoordinator, name).__get__(c))
     return c

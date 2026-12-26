@@ -48,6 +48,29 @@ Written once more for a word on the screen: at night a charger with no car
 reads "ready" (820 rows), also beside one that charges. No command, decision
 or reason moved.
 
+(#1553) Written again: the night gate is open while any charger that charges
+tonight still needs its own "At least", not while the first one does. 428 of
+the 5,928 rows moved, all at night with two chargers; no row with one
+charger and no day row moved. The first charger's intent is the same in every
+row. Every moved row is in one class:
+
+* 24, the first charger is set to 0, the second in Sun + tariff at a dear
+  hour: the second waits for its planned hours. It started at once at the
+  lowest current. The reported fault, and the only rows where a call moved.
+* 192, the first is set to 0: the second has a night plan, so "deadline
+  floor" stands for "top-up at 6 A". The start steps are the same in the
+  three cycles a row has.
+* 54, the first is set to 0, the second in Now: only the night target and
+  the state names, as the night is open.
+* 158, the gate was open on a need nobody charges for tonight (that charger's
+  car is away, or it is in Off): the gate is closed. No call and no intent
+  moved. A charger in Off or set to 0 is released or idled by ``decide()``
+  again, not by the night pass (#740), and has a state name of its own.
+
+In the first three classes a first charger in Sun set to 0, or in Off, leaves
+the loop while the night is open for the second one: the night pass keeps it
+stopped (#740), as it did for a second charger.
+
 Only the night clock, the price level and the night plan are set. The
 clock stands still: every row starts at the same noon and each cycle is
 ten seconds after the one before, so no row depends on when or how fast

@@ -211,6 +211,23 @@ export function sunCurve(kwh, nightEnd, nightStart) {
     return sum > 0 ? out.map((v) => v * total / sum) : out;
 }
 
+/** (#1557) The forecast's hours on the day's 24 buckets, in kW (Wh in an hour = mean W).
+ *  Shorter steps add up into their hour. An hour the forecast does not name is null;
+ *  with no hour of this day at all the answer is null. */
+export function forecastHours(whHours, starts) {
+    const out = new Array(starts.length).fill(null);
+    let any = false;
+    for (const [iso, wh] of Object.entries(whHours || {})) {
+        const t = Date.parse(iso), v = Number(wh);
+        if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
+        const i = Math.floor((t - starts[0]) / HOUR);
+        if (i < 0 || i >= starts.length) continue;
+        out[i] = (out[i] || 0) + Math.max(0, v) / 1000;
+        any = true;
+    }
+    return any ? out : null;
+}
+
 /** Catmull-Rom through the points as cubic Beziers; the mockup's smooth(). */
 export function smooth(pts) {
     if (!pts.length) return '';

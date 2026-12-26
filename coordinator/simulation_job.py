@@ -47,6 +47,7 @@ from ..analytics.simulation.battery_sim import (
     real_capacity_kwh,
 )
 from .build_view import _battery_may_assist_ev
+from .home_battery_size import with_energy_size
 from ..analytics.simulation.hourly_day import (
     CORE_ROLES,
     GRID_EXPORT_BATTERY,
@@ -300,7 +301,8 @@ class SimulationJob:
     @property
     def install_config(self) -> Dict[str, Any]:
         cfg = getattr(self.coordinator, "config", None)
-        return dict(cfg) if isinstance(cfg, dict) else {}
+        # (#1518) the copy keeps the battery size in force beside it
+        return with_energy_size(cfg) if isinstance(cfg, dict) else {}
 
     def _currency(self) -> str:
         cur = getattr(getattr(self.hass, "config", None), "currency", None)

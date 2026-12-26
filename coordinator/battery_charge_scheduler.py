@@ -30,6 +30,7 @@ from collections.abc import Sequence
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from .home_battery_size import saved_home_size
 from ..tariff.value_layer import export_not_worth
 
 if TYPE_CHECKING:
@@ -263,11 +264,11 @@ class SchedulerConfig:
             # cycle the coordinator hands in the size it uses (saved, else
             # detected, else 15) through ``set_fleet_capacity_kwh``. The 10
             # stays in force only while SEM sees no battery.
-            battery_capacity_kwh=config.get("battery_capacity_kwh", 10.0),
+            battery_capacity_kwh=saved_home_size(config, 10.0),
             battery_usable_capacity_kwh=(
                 float(config["battery_usable_capacity_kwh"])
                 if config.get("battery_usable_capacity_kwh")
-                else float(config.get("battery_capacity_kwh") or 10.0) * 0.95),
+                else float(saved_home_size(config) or 10.0) * 0.95),
             usable_capacity_explicit=bool(config.get("battery_usable_capacity_kwh")),
             battery_min_soc=config.get("battery_min_soc", 5.0),
             battery_max_charge_power_w=config.get("battery_max_charge_power_w", 5000.0),

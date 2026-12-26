@@ -92,9 +92,10 @@ the charger still says it charges.
 
 ## Night planner
 
-The night charge is on when it is night, a car is plugged in, a charger's mode
-charges at night, and the first charger still needs energy for its *At least*.
-When the first charger has its *At least*, the night charge ends for all.
+The night charge is on when it is night, a car is plugged in, and a charger
+whose mode charges at night still needs energy for its own *At least*.
+A charger that has its *At least* idles; the night charge ends when the last
+one has it.
 
 While it is on, every 10 seconds, for each charger whose mode charges at night:
 

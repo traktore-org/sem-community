@@ -239,7 +239,7 @@
           "daily_ev_target": "SEM lädt nachts aus dem Netz nach, damit das Auto am Morgen mindestens so viel hat. Das ist eine Untergrenze, kein Limit — Sonne kann mehr hinzufügen. 0 = niemals das Netz nutzen.",
           "battery_assist_max_power": "Maximale Leistung, mit der die Hausbatterie entladen darf, um das EV in Zone 3/4 zu unterstützen. Standard 4500 W.",
           "battery_assist_min_surplus": "Mindest-Solarüberschuss, bevor die Hausbatterie das E-Auto laden darf — in jedem Lademodus. Darunter bleibt die Batterie dem Haus vorbehalten (das Auto lädt aus Netz + Solar). Standard 1200 W. Auf 0 setzen, damit die Batterie das E-Auto überall unterstützt, auch nachts.",
-          "battery_capacity_kwh": "Gesamte nutzbare Kapazität der Hausbatterie (NICHT der EV-Batterie — dafür gibt es ein eigenes Feld im EV-Schritt). Wird von der prognosegesteuerten Ladestrategie verwendet.",
+          "battery_capacity_kwh": "Gesamte nutzbare Kapazität der Hausbatterie (NICHT der EV-Batterie — dafür gibt es ein eigenes Feld im EV-Schritt). Wird von der prognosegesteuerten Ladestrategie verwendet. Bleibt der Wert bei 15 kWh, verwendet SEM die Kapazität aus den Energie-Einstellungen von Home Assistant, wenn dort eine eingetragen ist. Hat die Batterie wirklich 15 kWh, tragen Sie auch dort 15 ein.",
           "battery_discharge_protection_enabled": "Wenn EIN, begrenzt SEM das Entladelimit des Wechselrichters während des nächtlichen EV-Ladens, sodass die Hausbatterie nur das Haus versorgt (nicht das EV).",
           "battery_max_discharge_power": "Harte Obergrenze für die Batterieentladung, die von der Schutzfunktion durchgesetzt wird.",
           "electricity_import_rate": "Tag-/Einheitstarif (CHF/kWh, inkl. MwSt.). Wird für die Kostenerfassung verwendet.",

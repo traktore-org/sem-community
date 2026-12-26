@@ -31,6 +31,8 @@ from __future__ import annotations
 import datetime
 from typing import Dict, Iterable, List, Mapping, Optional, Set, Any, TYPE_CHECKING, cast
 
+from .home_battery_size import saved_home_size
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
@@ -332,7 +334,7 @@ async def run_backfill(hass: HomeAssistant, tracker: Any, config: dict[str, Any]
         night_start_hour=NIGHT_START_HOUR,
         night_end_hour=NIGHT_END_HOUR,
         reserve_soc=config.get("battery_reserve_soc"),
-        capacity_kwh=config.get("battery_capacity_kwh"),
+        capacity_kwh=saved_home_size(config),
         known_dates={r.get("date") for r in existing if r.get("date")},
         counters=counters,
         has_ev=has_ev,

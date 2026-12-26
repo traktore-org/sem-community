@@ -40,6 +40,7 @@ from homeassistant.helpers.typing import ConfigType
 from .coordinator.charge_pause import forget_on_mode_write
 from .consts.ev_charge_modes import BATTERY_HELP_KEY, apply_user_mode_write   # (#1381 S9)
 from .coordinator.install_modules import MODULE_EVIDENCE_KEYS
+from .coordinator.home_battery_size import HomeConfig
 from .const import (
     BATTERY_FLIP_SENSORS_KEY,
     DOMAIN,
@@ -3033,7 +3034,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         _LOGGER.debug("Actuation switch rename skipped: %s", exc)
 
     # Merge entry.data and entry.options for complete configuration
-    full_config = {**entry.data, **entry.options}
+    # (#1518) a dict that can hold the Energy settings' battery size
+    # beside its keys, never in them
+    full_config = HomeConfig({**entry.data, **entry.options})
     # (#820) another integration's warning that names an entity SEM writes
     # to (a refused set_value) is kept for the diagnose surface
     try:

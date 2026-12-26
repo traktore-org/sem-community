@@ -238,7 +238,7 @@
           "battery_auto_start_soc": "Limita dintre zona 3 și zona 4. De la acest SOC bateria poate ajuta mașina pe deplin, tot doar cu destul surplus solar. Implicit 90 %.",
           "daily_ev_target": "SEM completează din rețea peste noapte ca mașina să aibă cel puțin atât dimineața. Este un prag minim, nu o limită — soarele poate adăuga mai mult. 0 = nu folosi niciodată rețeaua.",
           "battery_assist_max_power": "Puterea maximă pe care bateria casei o poate descărca pentru a ajuta VE în zonele 3/4. Implicit 4500 W.",
-          "battery_capacity_kwh": "Capacitatea utilizabilă totală a bateriei casnice (NU bateria VE — aceasta are un câmp separat la pasul EV). Folosită de strategia de încărcare bazată pe prognoză.",
+          "battery_capacity_kwh": "Capacitatea utilizabilă totală a bateriei casnice (NU bateria VE — aceasta are un câmp separat la pasul EV). Folosită de strategia de încărcare bazată pe prognoză. Dacă rămâne la 15 kWh, SEM folosește capacitatea din setările Energie din Home Assistant, când este trecută acolo. Dacă bateria are într-adevăr 15 kWh, treceți 15 și acolo.",
           "battery_discharge_protection_enabled": "Când este ACTIVĂ, SEM limitează pragul de descărcare al invertorului în timpul încărcării VE pe timp de noapte, astfel încât bateria casei să alimenteze doar locuința (nu și VE).",
           "battery_max_discharge_power": "Limita superioară strictă a descărcării bateriei, impusă de funcția de protecție.",
           "electricity_import_rate": "Tarif de zi / unic (CHF/kWh, cu TVA inclus). Folosit pentru urmărirea costurilor.",

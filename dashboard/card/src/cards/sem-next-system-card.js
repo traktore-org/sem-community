@@ -31,7 +31,7 @@ import { runsNotStartedBySem, switchStateOf, runningNow } from '../util/next-dev
 import { groups, applyPlan, pendingKey, navTarget, slotText, sentenceText, rowText, setupItems, loadSources, unavailableCount,
          reserveIds, pvStrings, chargerSkeleton, FILTER_CLASSES } from '../util/next-settings.js';
 import { isPowerEntity, isCo2IntensityEntity, isOutdoorTemperatureCandidate } from '../util/detect-rows.js';
-import { batterySize } from '../util/battery-size.js';
+import { batterySize, sizeFromEnergy } from '../util/battery-size.js';
 
 const HA_SETTINGS = '/config/integrations/integration/solar_energy_management';
 const ENTITY_FILTERS = { power: isPowerEntity, co2_intensity: isCo2IntensityEntity, outdoor_temperature: isOutdoorTemperatureCandidate };
@@ -274,8 +274,10 @@ class SEMNextSystemCard extends SEMNextBase {
     /** (#1321) "15.0 kWh battery", with the measured usable size when it differs (one helper for every screen). */
     _batteryText(cap) {
         const { usable } = batterySize(this._hass.states);
-        return usable !== null ? this._tf('next_batt_cap_usable', { kwh: this._fmt(cap, 1), usable: this._fmt(usable, 1) })
+        const text = usable !== null ? this._tf('next_batt_cap_usable', { kwh: this._fmt(cap, 1), usable: this._fmt(usable, 1) })
             : this._tf('next_batt_cap', { kwh: this._fmt(cap, 1) });
+        // (#1518) the size is Home Assistant's: the row says where it comes from
+        return sizeFromEnergy(this._hass.states) ? text + ', ' + this._t('next_batt_from_ha') : text;
     }
 
     _hardwareRow() {

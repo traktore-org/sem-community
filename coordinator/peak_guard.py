@@ -22,6 +22,7 @@ the charger outright).
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Optional, Any
 
@@ -66,6 +67,29 @@ def slot_allowed_import_w(
     allowed_w = remaining_kwh * 3600.0 * 1000.0 / remaining_s
     cap = float(target_kw) * 1000.0 * (1.0 if blind else _ALLOWANCE_CAP_FACTOR)
     return min(allowed_w, cap)
+
+
+def below_shed_trigger_w(limit_w: float, hysteresis_kw: float) -> float:
+    """(#638 finding 6, #1559) The most an allocation may fill: the limit
+    minus the load manager's hysteresis.
+
+    The load manager sheds when its 15-minute ROLLING average reaches the
+    limit, and the car's shed is its minimum current (#747); it lets go as
+    soon as the average is back under. An offer that fills the house to the
+    limit itself puts that average on the shed line, so the car swung
+    between its offer and its minimum every few minutes on a steady house
+    (#1559: 24 A ↔ 8 A all night under a 5.5 kW limit). The plan and the
+    live slot allowance both size against this ONE number — two copies of
+    the subtraction is how they drifted a hysteresis band apart before.
+
+    ``math.inf`` (unlimited) passes through; 0 stays 0 (no limit set); a
+    limit smaller than the hysteresis gives 1 W, never 0 — 0 would read as
+    "no limit" and turn a tight house into an unlimited one.
+    """
+    limit_w = float(limit_w)
+    if limit_w > 0.0 and math.isfinite(limit_w):
+        return max(1.0, limit_w - max(0.0, float(hysteresis_kw or 0.0)) * 1000.0)
+    return limit_w
 
 
 class PeakSlotTracker:

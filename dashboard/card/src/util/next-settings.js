@@ -28,6 +28,7 @@ import { priceAddOns } from './settings-applies.js';
 import { PEAK_KW, PEAK_TEXT, peakQuestion, peakWrites } from './peak-questions.js';
 import { BATTERY_QUESTIONS, batteryLevels } from './battery-questions.js';
 import { fmtNum } from './next-number.js';
+import { batterySize, sizeFromEnergy } from './battery-size.js';
 import { capacityUnset } from './charger-questions.js';
 import { readChecklist, sibling } from './setup-checklist.js';
 import { hasCharger } from './next-battery-line.js';
@@ -446,7 +447,7 @@ export function rowsFor(sentence, items, t, prefix = '') {
         const id = pendingKey(slot) || label;
         if (seen.has(id)) return;
         seen.add(id);
-        const hk = slot.option && ROW_HELP[slot.option];
+        const hk = slot.helpKey || (slot.option && ROW_HELP[slot.option]);
         out.push({ label: prefix ? `${prefix} · ${label}` : label, help: hk ? t(hk) : '', slot, more });
     };
     for (const p of sentence || []) {
@@ -744,9 +745,14 @@ function holdFields(o, states, t) {
 }
 
 /** The night charge scheduler's tuning (classic _renderBatteryScheduler). */
-function batteryScheduler(o, cur) {
+function batteryScheduler(o, cur, states, t) {
+    // (#1518) nobody set SEM's own size and Home Assistant has one: that one is in use
+    const inUse = sizeFromEnergy(states) ? batterySize(states).nominal : null;
+    const size = optNum(o, 'battery_capacity_kwh', { min: 1, max: 100, step: 0.5, unit: 'kWh', default: 10 });
     return [
-        ['config_bs_capacity', optNum(o, 'battery_capacity_kwh', { min: 1, max: 100, step: 0.5, unit: 'kWh', default: 10 })],
+        // the help sits in the row's dialog, where a size is typed
+        ['config_bs_capacity', inUse !== null && size ? { ...size, helpKey: 'config_bs_capacity_in_use_help' } : size],
+        ...(inUse !== null ? [['config_bs_capacity_in_use', text(fmtNum(inUse, 1) + ' kWh, ' + t('next_batt_from_ha'))]] : []),
         ['config_bs_max_charge', optNum(o, 'battery_max_charge_power_w', { min: 500, max: 25000, step: 100, unit: 'W', default: 5000 })],
         ['config_bs_efficiency', optNum(o, 'battery_roundtrip_efficiency', { min: 0.7, max: 0.99, step: 0.01, unit: '', default: 0.92 })],
         ['config_bs_cycle_cost', optNum(o, 'battery_cycle_cost', { min: 0, max: 0.5, step: 0.001, unit: `${cur}/kWh`, default: 0.02 })],
@@ -923,7 +929,7 @@ export function groups(states, t, ctx = {}) {
             ...batteryWiring(o, cur, batteryCount(states), states, t),
             ...batteryListItems(o, batteryCount(states), t),
             ['next_more_scheduler', optSwitch(o, 'battery_charge_scheduler_enabled', false)],
-            ...(o && o.battery_charge_scheduler_enabled ? batteryScheduler(o, cur) : []),
+            ...(o && o.battery_charge_scheduler_enabled ? batteryScheduler(o, cur, states, t) : []),
         ]);
         out.push({ key: 'battery', titleKey: 'next_g_battery', diagnoseSection: DIAGNOSE.battery, sentence, more: m.parts, count: m.count, rows: rowsFor(sentence, m.items, t) });
     }

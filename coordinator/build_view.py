@@ -23,6 +23,7 @@ from .charger_types import (
 from .ev_availability import (
     charger_power_known, charger_power_raw_w, charger_state, has_plug_sensor,
 )
+from .home_battery_size import saved_home_size
 from .plan_verdict import NO_OPINION, PlanVerdict
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
@@ -261,7 +262,7 @@ def build_charger_view(
         auto_start_soc=float(config.get("battery_auto_start_soc", 90)),
         buffer_soc=float(config.get("battery_buffer_soc", 70)),
         priority_soc=float(config.get("battery_priority_soc", 30)),
-        battery_capacity_kwh=float(config.get("battery_capacity_kwh", 15)),
+        battery_capacity_kwh=float(saved_home_size(config, 15)),
         battery_assist_max_power_w=float(config.get(
             "battery_assist_max_power",
             config.get("super_charger_power", 4500),

@@ -351,7 +351,7 @@ class TestProblems:
 
 
 @pytest.mark.parametrize("lang", [
-    "cs", "da", "de", "en", "es", "fi", "fr", "hu", "it", "nl", "no", "pl",
+    "cs", "da", "de", "en", "es", "fi", "fr", "hu", "it", "nb", "nl", "pl",
     "pt", "ro", "sv", "zh-Hans"])
 def test_repair_texts_exist_in_every_language(lang):
     import json

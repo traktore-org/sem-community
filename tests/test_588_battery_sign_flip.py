@@ -519,6 +519,7 @@ class TestH2BrandSeed:
         assert PLATFORM_BATTERY_SIGN_INVERT["powerwall"] is True
         assert PLATFORM_BATTERY_SIGN_INVERT["enphase_envoy"] is True
         assert PLATFORM_BATTERY_SIGN_INVERT["solax"] is True
+        assert PLATFORM_BATTERY_SIGN_INVERT["marstek_modbus"] is True
 
 
 # ── H1: warmup refreshes baselines ───────────────────────────────────────────

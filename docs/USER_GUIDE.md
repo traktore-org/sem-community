@@ -77,6 +77,16 @@ SEM can add the sensors you set in SEM to the Energy settings. It adds:
 - a charge level sensor, a size or a power sensor to an entry that has none
 - each charger and load SEM drives, as a device
 
+SEM reads the battery size from there too. It counts while you set no size
+in SEM (the size is left at 15 kWh, and no battery has its own) and every
+battery has a size in the Energy settings. A size you set in SEM wins.
+**System** shows when the size comes from Home Assistant. If your battery
+really has 15 kWh, set 15 in the Energy settings too.
+
+A whole-home meter in the Energy settings is not used as SEM's house power:
+the meter counts the car and, depending on the wiring, the battery, and
+SEM's house value leaves the car out. The diagnostics download shows both.
+
 It only adds. It never changes or removes an entry or a value you set. It
 adds nothing until you confirm. You need to be an admin.
 
