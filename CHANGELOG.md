@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.19] — 26.12.2026
+
 - ✨ **A small battery is saved for the dearest hours** (#1506), with hourly prices and "House as a battery sink" on. Thanks to appel1.
 - 🐛 **Norwegian users get SEM in Norwegian** (#1561). Home Assistant calls the language `nb`; SEM named its files `no`, so everything stayed English.
 - 🐛 **Under a peak limit, the car keeps a steady current instead of dropping to its minimum every few minutes** (#1559). Thanks to kris-tant.
