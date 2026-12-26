@@ -17,16 +17,6 @@ def _device(device_id: str, identifier: str, entities: dict | None = None):
     )
 
 
-class EntityRegistry:
-    """Stand-in for HA's EntityRegistry in the sweep tests."""
-
-    def __init__(self, entries_by_device: dict[str, list] | None = None):
-        self.entries_by_device = entries_by_device or {}
-
-    def async_entries_for_device(self, device_id: str) -> list:
-        return self.entries_by_device.get(device_id, [])
-
-
 def test_stale_charger_and_battery_devices_are_removed():
     devices = [
         _device("charger_old", "charger_gone"),
@@ -112,7 +102,11 @@ async def test_sweep_removes_a_stale_charger_device(monkeypatch):
     )
     monkeypatch.setattr(
         "custom_components.solar_energy_management.utils.device_sweep.er.async_get",
-        lambda hass: EntityRegistry(),
+        lambda hass: None,
+    )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep.er.async_entries_for_device",
+        lambda registry, device_id, include_disabled_entities=False: [],
     )
     coordinator = SimpleNamespace(
         config={"ev_chargers": [{"id": "ok"}]},
@@ -158,11 +152,14 @@ async def test_sweep_keeps_a_device_with_a_live_entity(monkeypatch):
         ".dr.async_entries_for_config_entry",
         lambda registry, entry_id: registry.devices,
     )
+    entries = {"charger_old": [{"entity_id": "sensor.live"}]}
     monkeypatch.setattr(
         "custom_components.solar_energy_management.utils.device_sweep.er.async_get",
-        lambda hass: EntityRegistry(
-            {"charger_old": [{"entity_id": "sensor.live"}]},
-        ),
+        lambda hass: None,
+    )
+    monkeypatch.setattr(
+        "custom_components.solar_energy_management.utils.device_sweep.er.async_entries_for_device",
+        lambda registry, device_id, include_disabled_entities=False: entries.get(device_id, []),
     )
     coordinator = SimpleNamespace(
         config={"ev_chargers": []},

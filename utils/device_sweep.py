@@ -121,7 +121,11 @@ async def sweep_stale_devices(
     # device object looks empty (#1547).
     entity_registry = er.async_get(hass)
     devices = [
-        device for device in devices if not entity_registry.async_entries_for_device(device.id)
+        device
+        for device in devices
+        if not er.async_entries_for_device(
+            entity_registry, device.id, include_disabled_entities=True
+        )
     ]
     stale = stale_device_ids(devices, active_chargers, active_batteries)
     for device_id in stale:
