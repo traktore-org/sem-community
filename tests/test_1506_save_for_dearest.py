@@ -220,6 +220,9 @@ def _but(hour, **change):
     ([s for s in _slots() if s.start != _at(12)], 2.0, "a slot missing on the way"),
     (_but(10, sun_kwh=None), 2.0, "no sun forecast for a daylight hour"),
     (_but(10, house_kwh=None), 2.0, "the house's draw is not known"),
+    (_but(12, price=float("nan")), 2.0, "a price that is not a number"),
+    (_but(12, house_kwh=float("inf")), 2.0, "a draw that is not a number"),
+    (_slots(), float("nan"), "a battery level that is not a number"),
 ])
 def test_an_unknown_input_saves_nothing(slots, spendable, why):
     assert decide(now=T0, slots=slots, spendable_kwh=spendable) is NOTHING, why

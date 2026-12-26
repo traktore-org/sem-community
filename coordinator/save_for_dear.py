@@ -41,6 +41,7 @@ the sun in each, and the energy above the reserve.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Sequence
@@ -139,7 +140,7 @@ NOTHING = SaveForDear()
 def _decide(now: datetime, slots: Sequence[PriceSlot],
             spendable_kwh: Optional[float]) -> Optional[SaveForDear]:
     """The fact for ``now``, or ``None`` when an input was not read."""
-    if spendable_kwh is None:
+    if spendable_kwh is None or not math.isfinite(float(spendable_kwh)):
         return None
     ahead = sorted((s for s in slots if s.end > now), key=lambda s: s.start)
     # no price for this hour, or none beyond it: nothing to compare
@@ -155,6 +156,9 @@ def _decide(now: datetime, slots: Sequence[PriceSlot],
         if s.price is None or s.house_kwh is None or s.sun_kwh is None:
             return None
         house, sun = float(s.house_kwh), float(s.sun_kwh)
+        if not (math.isfinite(float(s.price)) and math.isfinite(house)
+                and math.isfinite(sun)):
+            return None                     # not a number: not read
         if sun > 0.0 and sun >= house:
             window_end = s.start            # the sun covers the house: refill
             break
