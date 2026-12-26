@@ -31,7 +31,9 @@ def test_the_maker_is_the_owner_of_the_repository():
 def test_nothing_reads_the_old_maker():
     """No code finds SEM's device by the maker it used to name."""
     hits = [str(p.relative_to(ROOT)) for p in sorted(ROOT.rglob("*.py"))
-            if not set(p.relative_to(ROOT).parts) & {"tests", "node_modules", ".git"}
+            if not set(p.relative_to(ROOT).parts) & {
+                "tests", "node_modules", ".git", ".venv",
+            }
             and 'manufacturer="Home Assistant"' in p.read_text(encoding="utf-8")]
     assert not hits
 

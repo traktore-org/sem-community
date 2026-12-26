@@ -142,7 +142,8 @@ async def async_setup_entry(
             device_class=BinarySensorDeviceClass.PLUG,
         )
         per_charger_descriptions.append(description)
-        entities.append(SEMSolarBinarySensor(coordinator, description, entry))
+        entities.append(SEMSolarBinarySensor(
+            coordinator, description, entry, charger_id=cid))
 
     async_add_entities(entities)
 
@@ -186,9 +187,17 @@ class SEMSolarBinarySensor(SEMEntity, BinarySensorEntity):
         coordinator: SEMCoordinator,
         description: BinarySensorEntityDescription,
         entry: ConfigEntry,
+        *,
+        charger_id: str | None = None,
+        battery_id: str | None = None,
     ) -> None:
         """Initialize the binary sensor entity."""
-        super().__init__(coordinator, description)
+        super().__init__(
+            coordinator,
+            description,
+            charger_id=charger_id,
+            battery_id=battery_id,
+        )
         self._attr_unique_id = f"sem_{description.key}"
         self._attr_translation_key = description.key
         self._entry = entry

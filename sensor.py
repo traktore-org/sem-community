@@ -47,6 +47,7 @@ from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
 
 from .utils.device_names import charger_display_name  # (#1053)
+from .utils.device_info import battery_id_for_key, charger_id_for_key
 from .const import DOMAIN, SENSOR_LABEL_MAPPING
 from .consts.labels import SEM_LABELS
 from .coordinator import SEMCoordinator
@@ -2346,7 +2347,12 @@ async def async_setup_entry(
             d for d in per_charger_descriptions if "_flow_battery_to_ev_" not in d.key]
 
     for desc in per_charger_descriptions:
-        sensors.append(SEMSolarSensor(coordinator, desc, entry.entry_id))
+        sensors.append(SEMSolarSensor(
+            coordinator,
+            desc,
+            entry.entry_id,
+            charger_id=charger_id_for_key(coordinator, desc.key),
+        ))
 
     # (#812) A device on its own tariff gets a daily cost sensor: its grid
     # kWh priced at that tariff. No tariff set, no sensor — and since this
@@ -2470,7 +2476,12 @@ async def async_setup_entry(
                 ),
             ])
         for desc in per_battery_descriptions:
-            sensors.append(SEMSolarSensor(coordinator, desc, entry.entry_id))
+            sensors.append(SEMSolarSensor(
+                coordinator,
+                desc,
+                entry.entry_id,
+                battery_id=battery_id_for_key(coordinator, desc.key),
+            ))
         _LOGGER.info(
             "Created %d per-battery sensors for %d batter%s (Phase A)",
             len(per_battery_descriptions), len(batt_list),
@@ -2738,9 +2749,17 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         coordinator: SEMCoordinator,
         description: SensorEntityDescription,
         entry_id: str,
+        *,
+        charger_id: str | None = None,
+        battery_id: str | None = None,
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator, description)
+        super().__init__(
+            coordinator,
+            description,
+            charger_id=charger_id,
+            battery_id=battery_id,
+        )
 
         self._attr_unique_id = f"sem_{description.key}"
         # (#1053) A per-charger sensor carries its own translation key with

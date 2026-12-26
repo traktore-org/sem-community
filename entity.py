@@ -27,11 +27,25 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
 
     def __init__(
         self, coordinator: SEMCoordinator, description: EntityDescription,
+        *,
+        charger_id: str | None = None,
+        battery_id: str | None = None,
     ) -> None:
         """Take the description, the device and the stable entity id."""
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_device_info = device_info_for_key(coordinator, description.key)
+        self._attr_device_info = device_info_for_key(
+            coordinator,
+            description.key,
+            charger_id=charger_id,
+            battery_id=battery_id,
+        )
+        # Per-item entities already name their item. HA would prepend the
+        # device name ("Garage" + "Garage Power"), so keep their own name.
+        self._attr_has_entity_name = not (
+            description.key.startswith("charger_")
+            or description.key.startswith("battery_b")
+        )
         # A stable id in every language: without it Home Assistant builds
         # the id from the device and the translated name, which no card,
         # doc or automation can address.

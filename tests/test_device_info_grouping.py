@@ -47,6 +47,46 @@ def test_charger_key_does_not_match_another_configured_id_prefix():
     assert info is coordinator.device_info
 
 
+def test_charger_id_1_does_not_match_the_id_0_prefix():
+    coordinator = Coordinator()
+    coordinator.config["ev_chargers"] = [
+        {"id": "ev_charger"},
+        {"id": "ev_charger_1"},
+    ]
+
+    info = device_info_for_key(coordinator, "charger_ev_charger_1_power")
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "charger_ev_charger_1")
+    }
+    assert info["name"] == "EV Charger 2"
+
+
+def test_explicit_charger_id_wins_over_key_prefixes():
+    coordinator = Coordinator()
+    coordinator.config["ev_chargers"] = [
+        {"id": "ev_charger"},
+        {"id": "ev_charger_1"},
+    ]
+
+    info = device_info_for_key(
+        coordinator, "charger_ev_charger_power", charger_id="ev_charger_1",
+    )
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "charger_ev_charger_1")
+    }
+
+
+def test_grid_meter_rows_stay_on_the_sem_device():
+    info = device_info_for_key(Coordinator(), "grid_power")
+
+    assert info["identifiers"] == {
+        ("solar_energy_management", "sem")
+    }
+    assert info["name"] == "SEM"
+
+
 def test_battery_entities_use_a_stable_battery_device():
     info = device_info_for_key(Coordinator(), "battery_b2_soc")
 

@@ -864,7 +864,7 @@ class SEMPerChargerNumber(SEMEntity, NumberEntity):
         default: float | None = None,
     ) -> None:
         """Initialize per-charger number entity."""
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, charger_id=charger_id)
         self._factory_default = default
         self._set_here = False
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
@@ -956,7 +956,7 @@ class SEMPerBatteryNumber(SEMEntity, NumberEntity):
         slot_list: str = "battery_reserve_socs",
         translation: str = "battery_reserve_soc",
     ) -> None:
-        super().__init__(coordinator, description)
+        super().__init__(coordinator, description, battery_id=f"b{idx + 1}" if idx is not None else None)
         self._list_key = slot_list
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         # (#1523) the name comes from strings.json ("Reserve SOC",
