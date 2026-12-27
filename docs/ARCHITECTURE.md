@@ -667,7 +667,7 @@ See [Loads](#loads).
 | `setup_status.py`, `setup_check.py`, `setup_assist.py`, `energy_setup.py` | Setup help, see below |
 | `llm.py`, `assist_intents.py`, `issue_draft.py` | AI tools and voice, see below |
 | `entity.py` | The base of every SEM entity: name, id, device |
-| `utils/device_info.py` | Groups each entity onto its stable battery, charger or inverter device. The Battery device holds what the battery reports and its own settings, from a fixed key list; SEM's battery strategy stays on the SEM device |
+| `utils/device_info.py` | Groups each entity onto its stable battery, charger, heat pump or inverter device. The Battery device holds what the battery reports and its own settings, from a fixed key list; SEM's battery strategy stays on the SEM device. A configured heat pump unit gets a device with its own name; no heat pump, no device |
 | `entity_sweep.py`, `cleanup.py`, `going_away.py`, `utils/device_sweep.py` | Remove rows nothing builds, clean up after SEM is removed, remove devices with no live entities left, and say ahead what will go |
 | `persisted_flags.py` | Reads the switches that must survive a restart before the first cycle |
 | `diagnostics.py`, `utils/redact.py` | The diagnostics download, without private data |

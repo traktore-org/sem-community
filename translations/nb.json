@@ -1137,31 +1137,31 @@
         "name": "Nettstatus"
       },
       "heat_pump_energy_month": {
-        "name": "Varmepumpe denne måneden"
+        "name": "Energi denne måneden"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Varmepumpe flyttet i dag"
+        "name": "Flyttet energi i dag"
       },
       "heat_pump_energy_today": {
-        "name": "Varmepumpe i dag"
+        "name": "Energi i dag"
       },
       "heat_pump_energy_total": {
-        "name": "Varmepumpe totalt"
+        "name": "Energi totalt"
       },
       "heat_pump_energy_year": {
-        "name": "Varmepumpe i år"
+        "name": "Energi i år"
       },
       "heat_pump_mode": {
-        "name": "Varmepumpemodus"
+        "name": "Modus"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Varmepumpe varmekostnad"
+        "name": "Varmekostnad"
       },
       "heat_pump_registration_status": {
-        "name": "Varmepumpe registreringsstatus"
+        "name": "Registreringsstatus"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Varmepumpe SG-Ready-tilstand"
+        "name": "SG-Ready-tilstand"
       },
       "home_consumption_power": {
         "name": "Hjemmets effekt"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} tariffkostnad i dag"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Tariffkostnad i dag"
+      },
       "per_battery_power": {
         "name": "Effekt"
       },
@@ -1445,10 +1448,10 @@
         "name": "Dynamisk tariff"
       },
       "heat_pump_solar_boost": {
-        "name": "Varmepumpe solboost"
+        "name": "Solboost"
       },
       "heat_pump_registered": {
-        "name": "Varmepumpe registrert"
+        "name": "Registrert"
       },
       "layer_mismatch": {
         "name": "Lag-avvik"
@@ -1545,10 +1548,10 @@
         "name": "Terskel for dyr pris"
       },
       "heat_pump_boost_offset": {
-        "name": "Varmepumpe boost-offset"
+        "name": "Boost-offset"
       },
       "heat_pump_cop": {
-        "name": "Varmepumpe COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Størrelse på solcelleanlegg"

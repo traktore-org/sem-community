@@ -1137,31 +1137,31 @@
         "name": "État réseau"
       },
       "heat_pump_energy_month": {
-        "name": "Pompe à chaleur ce mois-ci"
+        "name": "Énergie ce mois-ci"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Pompe à chaleur décalée aujourd'hui"
+        "name": "Énergie décalée aujourd'hui"
       },
       "heat_pump_energy_today": {
-        "name": "Pompe à chaleur aujourd'hui"
+        "name": "Énergie aujourd'hui"
       },
       "heat_pump_energy_total": {
-        "name": "Pompe à chaleur total"
+        "name": "Énergie totale"
       },
       "heat_pump_energy_year": {
-        "name": "Pompe à chaleur cette année"
+        "name": "Énergie cette année"
       },
       "heat_pump_mode": {
-        "name": "Mode Pompe à Chaleur"
+        "name": "Mode"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Coût de la chaleur pompe à chaleur"
+        "name": "Coût de la chaleur"
       },
       "heat_pump_registration_status": {
-        "name": "État d'enregistrement pompe à chaleur"
+        "name": "État d'enregistrement"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Pompe à Chaleur SG-Ready"
+        "name": "SG-Ready"
       },
       "home_consumption_power": {
         "name": "Consommation maison"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} coût du tarif aujourd'hui"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Coût du tarif aujourd'hui"
+      },
       "per_battery_power": {
         "name": "Puissance"
       },
@@ -1445,10 +1448,10 @@
         "name": "Tarif Dynamique"
       },
       "heat_pump_solar_boost": {
-        "name": "Boost Solaire Pompe à Chaleur"
+        "name": "Boost Solaire"
       },
       "heat_pump_registered": {
-        "name": "Pompe à chaleur enregistrée"
+        "name": "Enregistrée"
       },
       "layer_mismatch": {
         "name": "Incohérence de couches"
@@ -1545,10 +1548,10 @@
         "name": "Seuil Prix Haut"
       },
       "heat_pump_boost_offset": {
-        "name": "Offset Boost Pompe à Chaleur"
+        "name": "Offset Boost"
       },
       "heat_pump_cop": {
-        "name": "COP Pompe à Chaleur"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Taille Installation PV"

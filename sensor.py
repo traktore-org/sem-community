@@ -48,7 +48,7 @@ from .entity_sweep import report_built_keys
 from homeassistant.helpers import label_registry as lr
 
 from .utils.device_names import charger_display_name  # (#1053)
-from .utils.device_info import battery_id_for_key
+from .utils.device_info import battery_id_for_key, heat_pump_id_for_key
 from .const import DOMAIN, SENSOR_LABEL_MAPPING
 from .consts.labels import SEM_LABELS
 from .coordinator import SEMCoordinator
@@ -2077,15 +2077,29 @@ def _device_tariff_descriptions(hass: HomeAssistant, coordinator: Any) -> list[A
         if not tariff_of(device).configured:
             continue
         name = str(getattr(device, "name", "") or did)
+        key = f"daily_tariff_cost_{did}"
+        fields: dict[str, Any] = {
+            "device_class": SensorDeviceClass.MONETARY,
+            "state_class": SensorStateClass.TOTAL,
+            "native_unit_of_measurement": hass.config.currency,
+            "suggested_display_precision": 2,
+        }
+        if heat_pump_id_for_key(coordinator, key) is not None:
+            # (#1547) A heat pump unit has its own device, which carries the
+            # name: its sensor is "Tariff cost today" without it in front.
+            out.append(SensorEntityDescription(
+                key=key,
+                name="Tariff Cost Today",
+                translation_key="heat_pump_tariff_cost",
+                **fields,
+            ))
+            continue
         out.append(SensorEntityDescription(
-            key=f"daily_tariff_cost_{did}",
+            key=key,
             name=f"{name} Tariff Cost Today",
             translation_key="per_device_tariff_cost",
             translation_placeholders={"device": name},
-            device_class=SensorDeviceClass.MONETARY,
-            state_class=SensorStateClass.TOTAL,
-            native_unit_of_measurement=hass.config.currency,
-            suggested_display_precision=2,
+            **fields,
         ))
     return out
 
@@ -2371,7 +2385,10 @@ async def async_setup_entry(
     per_device_tariff_descriptions = _device_tariff_descriptions(
         hass, coordinator)
     for desc in per_device_tariff_descriptions:
-        sensors.append(SEMSolarSensor(coordinator, desc, entry.entry_id))
+        sensors.append(SEMSolarSensor(
+            coordinator, desc, entry.entry_id,
+            heat_pump_id=heat_pump_id_for_key(coordinator, desc.key),
+        ))
 
     if per_charger_descriptions:
         _LOGGER.info("Created %d per-charger sensors for %d charger(s)",
@@ -2763,6 +2780,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
         *,
         charger_id: str | None = None,
         battery_id: str | None = None,
+        heat_pump_id: str | None = None,
     ) -> None:
         """Initialize the sensor."""
         super().__init__(
@@ -2770,6 +2788,7 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
             description,
             charger_id=charger_id,
             battery_id=battery_id,
+            heat_pump_id=heat_pump_id,
         )
 
         self._attr_unique_id = f"sem_{description.key}"

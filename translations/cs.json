@@ -1137,31 +1137,31 @@
         "name": "Stav sítě"
       },
       "heat_pump_energy_month": {
-        "name": "Tepelné čerpadlo tento měsíc"
+        "name": "Energie tento měsíc"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Tepelné čerpadlo přesunuto dnes"
+        "name": "Přesunutá energie dnes"
       },
       "heat_pump_energy_today": {
-        "name": "Tepelné čerpadlo dnes"
+        "name": "Energie dnes"
       },
       "heat_pump_energy_total": {
-        "name": "Tepelné čerpadlo celkem"
+        "name": "Energie celkem"
       },
       "heat_pump_energy_year": {
-        "name": "Tepelné čerpadlo letos"
+        "name": "Energie letos"
       },
       "heat_pump_mode": {
-        "name": "Režim tepelného čerpadla"
+        "name": "Režim"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Náklady na teplo tepelného čerpadla"
+        "name": "Náklady na teplo"
       },
       "heat_pump_registration_status": {
-        "name": "Stav registrace tepelného čerpadla"
+        "name": "Stav registrace"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Stav SG-Ready tepelného čerpadla"
+        "name": "Stav SG-Ready"
       },
       "home_consumption_power": {
         "name": "Výkon domu"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} náklady tarifu dnes"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Náklady tarifu dnes"
+      },
       "per_battery_power": {
         "name": "Výkon"
       },
@@ -1445,10 +1448,10 @@
         "name": "Dynamický tarif"
       },
       "heat_pump_solar_boost": {
-        "name": "Solární navýšení tepelného čerpadla"
+        "name": "Solární navýšení"
       },
       "heat_pump_registered": {
-        "name": "Tepelné čerpadlo registrováno"
+        "name": "Registrováno"
       },
       "layer_mismatch": {
         "name": "Nesoulad vrstev"
@@ -1545,10 +1548,10 @@
         "name": "Práh vysoké ceny"
       },
       "heat_pump_boost_offset": {
-        "name": "Navýšení teploty tepelného čerpadla"
+        "name": "Navýšení teploty"
       },
       "heat_pump_cop": {
-        "name": "COP tepelného čerpadla"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Velikost FV systému"

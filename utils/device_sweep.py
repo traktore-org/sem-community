@@ -2,8 +2,9 @@
 
 Home Assistant keeps a device entry when the last entity using it is
 removed: the device is not garbage, it may be shared or renamed by a user.
-But a SEM device built for a charger/battery that left the configuration
-(and therefore leaves the registry with no entities) is only a leftover.
+But a SEM device built for a charger, battery or heat pump that left the
+configuration (and therefore leaves the registry with no entities) is only
+a leftover.
 
 The sweep runs once per entry, after every platform has reported the keys
 it built and after :mod:`entity_sweep` removed the stale entities. It
@@ -61,7 +62,7 @@ def stale_device_ids(
     """Return the ids of SEM devices with no entities that left the config.
 
     A device is stale when *any* of its SEM identifiers names a charger or
-    battery slot that is not configured. The main ``sem`` identifier is
+    battery slot that is not configured, or a heat pump. The main ``sem`` identifier is
     deliberately not removable: it is the fallback device for entities that
     are not owned by a charger or battery. The Inverter and the Battery
     device are not removed here either: they also carry core entities that
@@ -90,6 +91,11 @@ def stale_device_ids(
                 gone = value[len("charger_"):] not in active_charger_ids
             elif value.startswith("battery_"):
                 gone = value[len("battery_"):] not in active_battery_ids
+            elif value.startswith("heat_pump_"):
+                # A heat pump with nothing on it is always a leftover: a
+                # configured primary unit has entities, and a further unit
+                # has one only while it is on its own tariff.
+                gone = True
             else:
                 continue
             if gone:

@@ -30,6 +30,7 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
         *,
         charger_id: str | None = None,
         battery_id: str | None = None,
+        heat_pump_id: str | None = None,
     ) -> None:
         """Take the description, the device and the stable entity id."""
         super().__init__(coordinator)
@@ -39,6 +40,7 @@ class SEMEntity(CoordinatorEntity[SEMCoordinator]):
             description.key,
             charger_id=charger_id,
             battery_id=battery_id,
+            heat_pump_id=heat_pump_id,
         )
         # A stable id in every language: without it Home Assistant builds
         # the id from the device and the translated name, which no card,
