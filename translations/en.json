@@ -2052,6 +2052,10 @@
       "title": "Hot water tank does not warm",
       "description": "{name} drew power for {minutes} minutes and stayed at {temp} °C. Check the heating element and the tank's own thermostat or safety cut-out. This clears when the tank warms again."
     },
+    "set_power_exceeded": {
+      "title": "{name} draws more than its set power",
+      "description": "{name} is set to {set_w} W, but its power sensor held {held_w} W. SEM starts it when {set_w} W of sun is spare and buys the rest from the grid. Raise the power in the settings if you do not want that. Ignore this if the sensor also measures something else."
+    },
     "legionella_below_stop": {
       "title": "Legionella run cannot reach its target",
       "description": "{name}: your Stop when at {stop} °C is below the Legionella target {target} °C, so SEM cannot disinfect the tank and skips the run. Raise the stop or lower the target. This clears by itself."

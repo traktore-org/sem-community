@@ -2052,6 +2052,10 @@
       "title": "El termo no se calienta",
       "description": "{name} consumió corriente durante {minutes} minutos y se quedó en {temp} °C. Revisa la resistencia y el termostato o la seguridad del termo. Esto desaparece cuando el termo vuelve a calentarse."
     },
+    "set_power_exceeded": {
+      "title": "{name} consume más que la potencia ajustada",
+      "description": "{name} está ajustado a {set_w} W, pero su sensor de potencia mantuvo {held_w} W. SEM lo arranca cuando sobran {set_w} W de sol y compra el resto a la red. Sube la potencia en los ajustes si no quieres eso. Ignora este aviso si el sensor también mide otra cosa."
+    },
     "legionella_below_stop": {
       "title": "El ciclo antilegionela no alcanza su objetivo",
       "description": "{name}: tu parada en {stop} °C está por debajo del objetivo antilegionela {target} °C. SEM no puede desinfectar el termo y omite el ciclo. Sube la parada o baja el objetivo. Desaparece solo."

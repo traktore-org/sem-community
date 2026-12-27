@@ -2052,6 +2052,10 @@
       "title": "Warmwasserspeicher wird nicht warm",
       "description": "{name} hat {minutes} Minuten Strom bezogen und blieb bei {temp} °C. Prüfe den Heizstab und den Thermostat oder Sicherheitsabschalter des Speichers. Die Meldung verschwindet, sobald der Speicher wieder warm wird."
     },
+    "set_power_exceeded": {
+      "title": "{name} zieht mehr als die eingestellte Leistung",
+      "description": "{name} ist auf {set_w} W eingestellt, der Leistungssensor hielt aber {held_w} W. SEM startet das Gerät, wenn {set_w} W Sonnenstrom übrig sind, und kauft den Rest aus dem Netz. Erhöhe die Leistung in den Einstellungen, wenn du das nicht willst. Ignoriere die Meldung, wenn der Sensor auch anderes misst."
+    },
     "legionella_below_stop": {
       "title": "Legionellen-Lauf erreicht sein Ziel nicht",
       "description": "{name}: Dein Stopp bei {stop} °C liegt unter dem Legionellen-Ziel {target} °C. SEM kann den Speicher nicht desinfizieren und lässt den Lauf aus. Erhöhe den Stopp oder senke das Ziel. Die Meldung verschwindet von selbst."

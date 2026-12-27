@@ -541,6 +541,10 @@ class AnalyticsCycleMixin(_TypedHost):
             self._load_meter_day = meter_day   # observability/back-compat
             for device in self._surplus_controller._devices.values():
                 device.update_daily_runtime(meter_day)
+            # (#1409) the tick that learns is the tick that says "this load
+            # draws more than the power you set"
+            from .repair_issues import raise_set_power_exceeded
+            raise_set_power_exceeded(self.hass, self._surplus_controller._devices)
             # (#769) The tick that accrued the energy is the tick that files
             # it. Same meter day, so the device's four horizons all rest on
             # the one day boundary.

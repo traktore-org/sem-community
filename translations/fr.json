@@ -2052,6 +2052,10 @@
       "title": "Le ballon d'eau chaude ne chauffe pas",
       "description": "{name} a consommé du courant pendant {minutes} minutes et est resté à {temp} °C. Vérifiez la résistance et le thermostat ou la sécurité du ballon. Ce message disparaît dès que le ballon chauffe de nouveau."
     },
+    "set_power_exceeded": {
+      "title": "{name} consomme plus que la puissance réglée",
+      "description": "{name} est réglé sur {set_w} W, mais son capteur de puissance a tenu {held_w} W. SEM le démarre quand {set_w} W de solaire sont disponibles et achète le reste au réseau. Augmentez la puissance dans les réglages si vous ne le voulez pas. Ignorez ce message si le capteur mesure aussi autre chose."
+    },
     "legionella_below_stop": {
       "title": "Le cycle anti-légionelles n'atteint pas sa cible",
       "description": "{name} : votre arrêt à {stop} °C est sous la cible anti-légionelles {target} °C. SEM ne peut pas désinfecter le ballon et saute le cycle. Relevez l'arrêt ou baissez la cible. Ce message disparaît tout seul."

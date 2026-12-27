@@ -2052,6 +2052,10 @@
       "title": "A melegvíztároló nem melegszik",
       "description": "{name} {minutes} percig áramot vett fel, és {temp} °C-on maradt. Ellenőrizd a fűtőbetétet és a tároló termosztátját vagy biztonsági kapcsolóját. Ez eltűnik, amint a tároló újra melegszik."
     },
+    "set_power_exceeded": {
+      "title": "{name} többet vesz fel a beállított teljesítménynél",
+      "description": "{name} beállítása {set_w} W, de a teljesítményszenzor {held_w} W-ot tartott. A SEM akkor indítja, amikor {set_w} W napenergia marad, a többit a hálózatból veszi. Növelje a teljesítményt a beállításokban, ha ezt nem szeretné. Hagyja figyelmen kívül, ha a szenzor mást is mér."
+    },
     "legionella_below_stop": {
       "title": "A legionella-ciklus nem éri el a célját",
       "description": "{name}: a leállításod {stop} °C, ez a legionella-cél ({target} °C) alatt van. A SEM nem tudja fertőtleníteni a tárolót, és kihagyja a ciklust. Emeld a leállítást vagy csökkentsd a célt. Magától eltűnik."

@@ -124,6 +124,8 @@ from ..consts.core import (
     DEFAULT_DEVICE_RATED_POWER,
     DEFAULT_MAX_CHARGING_CURRENT,
     RATED_POWER_HOLD_S,
+    SET_POWER_EXCEEDED_MIN_W,
+    SET_POWER_EXCEEDED_RATIO,
 )
 from ..coordinator.units import energy_state_to_kwh, power_state_to_watts
 from .held_power import HeldPower
@@ -496,6 +498,10 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # A heat pump set to 2 kW was held at the 6 kW it once had, because
         # that old setting was saved as if it had been measured.
         self.rated_power_given: bool = False
+        # (#1409) The level the power sensor HELD well above a given rating,
+        # or None. Learning leaves the user's number alone, so this is how
+        # SEM says "it draws more than you set" instead. A notice only.
+        self.held_above_set_power_w: Optional[float] = None
         # (#1067) The run of readings ``calibrate_rated_power`` learns from:
         # a level counts once the load has held it, never from one reading.
         self._held_power = HeldPower()
@@ -980,11 +986,7 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         No-op for devices without any consumption signal or a ``rated_power``
         (e.g. the modulating EV, which measures draw its own way)."""
         rated = getattr(self, "rated_power", None)
-        if (
-            rated is None or not self.hass or not self.is_active
-            # (#1409) the user's number stands
-            or getattr(self, "rated_power_given", False) is True
-        ):
+        if rated is None or not self.hass or not self.is_active:
             self._held_power.reset()
             return
         # (#744) CALIBRATION ONLY FROM A REAL POWER SENSOR. The energy
@@ -1006,6 +1008,16 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         held = self._held_power.add(
             time.monotonic() if now is None else now, observed)
         if held is None:
+            return
+        if getattr(self, "rated_power_given", False) is True:
+            # (#1409) The user's number stands. A level held well above it
+            # is remembered for a notice; the rating does not move.
+            if (
+                held >= self.rated_power * SET_POWER_EXCEEDED_RATIO
+                and held - self.rated_power >= SET_POWER_EXCEEDED_MIN_W
+                and held > (self.held_above_set_power_w or 0.0)
+            ):
+                self.held_above_set_power_w = held
             return
         # (#744) The up-only ratchet defends a MEASURED peak. It must not
         # defend an invented one: while ``rated_power`` is still the 1 kW

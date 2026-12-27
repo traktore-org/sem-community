@@ -2052,6 +2052,10 @@
       "title": "Varmvattenberedaren blir inte varm",
       "description": "{name} drog ström i {minutes} minuter och stannade på {temp} °C. Kontrollera elpatronen och beredarens termostat eller överhettningsskydd. Detta försvinner när beredaren blir varm igen."
     },
+    "set_power_exceeded": {
+      "title": "{name} drar mer än den inställda effekten",
+      "description": "{name} är inställd på {set_w} W, men effektsensorn höll {held_w} W. SEM startar den när {set_w} W solel är över och köper resten från nätet. Höj effekten i inställningarna om du inte vill det. Ignorera detta om sensorn även mäter något annat."
+    },
     "legionella_below_stop": {
       "title": "Legionellakörningen når inte sitt mål",
       "description": "{name}: ditt stopp vid {stop} °C är under legionellamålet {target} °C. SEM kan inte desinficera beredaren och hoppar över körningen. Höj stoppet eller sänk målet. Försvinner av sig själv."

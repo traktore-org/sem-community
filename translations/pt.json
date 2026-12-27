@@ -2052,6 +2052,10 @@
       "title": "O depósito de água quente não aquece",
       "description": "{name} consumiu energia durante {minutes} minutos e ficou em {temp} °C. Verifique a resistência e o termóstato ou a proteção do depósito. Isto desaparece quando o depósito voltar a aquecer."
     },
+    "set_power_exceeded": {
+      "title": "{name} consome mais do que a potência definida",
+      "description": "{name} está definido para {set_w} W, mas o sensor de potência manteve {held_w} W. O SEM arranca-o quando sobram {set_w} W de sol e compra o resto à rede. Aumente a potência nas definições se não quiser isso. Ignore este aviso se o sensor também medir outra coisa."
+    },
     "legionella_below_stop": {
       "title": "O ciclo anti-legionela não atinge o objetivo",
       "description": "{name}: a tua paragem em {stop} °C está abaixo do objetivo anti-legionela {target} °C. O SEM não pode desinfetar o depósito e salta o ciclo. Sobe a paragem ou baixa o objetivo. Desaparece sozinho."
