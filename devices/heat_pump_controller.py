@@ -125,7 +125,10 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         name: str = "Heat Pump",
         rated_power: float = 2000.0,
         priority: int = 4,
-        min_power_threshold: float = 2000.0,
+        # (#1409) 0 = the rating: the spare sun a boost waits for is the
+        # power the user gave the pump. A fixed 2000 W here kept an 800 W
+        # pump waiting for 2 kW, as every other device derives it.
+        min_power_threshold: float = 0.0,
         relay1_entity_id: Optional[str] = None,
         relay2_entity_id: Optional[str] = None,
         climate_entity_id: Optional[str] = None,
