@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, tzinfo
+import dataclasses
 import json
 import logging
 import math
@@ -2077,30 +2078,25 @@ def _device_tariff_descriptions(hass: HomeAssistant, coordinator: Any) -> list[A
         if not tariff_of(device).configured:
             continue
         name = str(getattr(device, "name", "") or did)
-        key = f"daily_tariff_cost_{did}"
-        fields: dict[str, Any] = {
-            "device_class": SensorDeviceClass.MONETARY,
-            "state_class": SensorStateClass.TOTAL,
-            "native_unit_of_measurement": hass.config.currency,
-            "suggested_display_precision": 2,
-        }
-        if heat_pump_id_for_key(coordinator, key) is not None:
-            # (#1547) A heat pump unit has its own device, which carries the
-            # name: its sensor is "Tariff cost today" without it in front.
-            out.append(SensorEntityDescription(
-                key=key,
-                name="Tariff Cost Today",
-                translation_key="heat_pump_tariff_cost",
-                **fields,
-            ))
-            continue
-        out.append(SensorEntityDescription(
-            key=key,
+        desc = SensorEntityDescription(
+            key=f"daily_tariff_cost_{did}",
             name=f"{name} Tariff Cost Today",
             translation_key="per_device_tariff_cost",
             translation_placeholders={"device": name},
-            **fields,
-        ))
+            device_class=SensorDeviceClass.MONETARY,
+            state_class=SensorStateClass.TOTAL,
+            native_unit_of_measurement=hass.config.currency,
+            suggested_display_precision=2,
+        )
+        if heat_pump_id_for_key(coordinator, desc.key) is not None:
+            # (#1547) A heat pump unit has its own device, which carries the
+            # name: its sensor is "Tariff cost today" without it in front.
+            desc = dataclasses.replace(
+                desc, name="Tariff Cost Today",
+                translation_key="heat_pump_tariff_cost",
+                translation_placeholders=None,
+            )
+        out.append(desc)
     return out
 
 
