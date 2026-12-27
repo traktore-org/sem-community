@@ -66,12 +66,17 @@ class _Hass:
         self.gate = asyncio.Event()
         self.sent: list[str] = []          # in the order they left SEM
         self.landed: list[str] = []        # in the order the inverter took them
+        self.slow = {ZERO}                 # the options that wait for the gate
+        self.refuse = 0                    # calls still to refuse
 
     async def _call(self, domain, service, data, blocking=False, **kw):
         assert (domain, service, blocking) == ("select", "select_option", True)
         option = data["option"]
         self.sent.append(option)
-        if option == ZERO:
+        if self.refuse > 0:
+            self.refuse -= 1
+            raise RuntimeError("busy")
+        if option in self.slow:
             await self.gate.wait()         # the inverter answers late
         self._states[data["entity_id"]] = SimpleNamespace(
             state=option, attributes={"options": [SELL, ZERO, FOUND]})
@@ -216,6 +221,86 @@ class TestThePutBackWhileTheCutIsOut:
         await _cycle(fake, OPEN, 0.0, t + RELEASE_RETRY_S + 1)
         assert hass.landed == [ZERO, FOUND] and hass.read() == FOUND
         assert fake._export_guard.state == "idle"
+
+
+# ── review: a new cut while the put-back is still out ────────────────────
+@pytest.mark.asyncio
+class TestTheCutWhileThePutBackIsOut:
+    """The cut landed, the price came back and the put-back is slow. The
+    price turns negative again before it lands: the select still shows
+    SEM's cut, and that says nothing about the put-back on its way."""
+
+    async def test_the_seam_asks_again_and_cuts_once_the_put_back_landed(self, short_waits):
+        hass = _Hass()
+        hass.slow = {FOUND}
+        ad = _adapter(hass)
+        assert await ae.actuate_export(LIMIT_NOW, ad) is None
+        assert hass.read() == ZERO
+        assert await ae.actuate_export(RELEASE_NOW, ad), "no answer in its wait"
+        assert hass.sent == [ZERO, FOUND] and hass.read() == ZERO, "the put-back is out"
+        again = await ae.actuate_export(LIMIT_NOW, ad)
+        assert again, "a cut was taken as made while the put-back was still out"
+        assert getattr(again, "not_now", False), "asked again next cycle, not refused"
+        assert hass.sent == [ZERO, FOUND], "nothing may cross a write still out"
+        assert ad.export_release_recipe()["data"]["option"] == FOUND
+        await hass.land()
+        assert hass.read() == FOUND, "the put-back landed"
+        assert await ae.actuate_export(LIMIT_NOW, ad) is None
+        assert hass.read() == ZERO and hass.landed == [ZERO, FOUND, ZERO]
+        assert ad.holds_export_cut()
+        assert ad.export_release_recipe()["data"]["option"] == FOUND
+
+    async def test_the_guard_cuts_again_once_the_put_back_landed(self, short_waits):
+        """The coordinator's chain: the guard must not read engaged over an
+        inverter the put-back opened."""
+        hass = _Hass()
+        hass.slow = set()
+        store = _Store()
+        fake, ad = _house(hass, store)
+        await _cut_goes_out(fake)
+        g = fake._export_guard
+        assert g.state == "engaged" and hass.read() == ZERO
+        hass.slow = {FOUND}
+        t = await _release_due(fake)
+        await asyncio.sleep(0.2)                       # the put-back's wait is over
+        assert g.state == "releasing" and hass.sent == [ZERO, FOUND], (g.state, g.reason)
+        assert hass.read() == ZERO, "the put-back is still out"
+        # the price is negative again
+        await _cycle(fake, CLOSED, 3000.0, t + 10)
+        await _cycle(fake, CLOSED, 3000.0, t + 10 + ENGAGE + 1)
+        assert g.state != "engaged", "a cut that was not sent reads as held"
+        assert hass.sent == [ZERO, FOUND], "nothing may cross a write still out"
+        assert ad.export_release_recipe()["data"]["option"] == FOUND
+        await hass.land()
+        assert hass.read() == FOUND, "the put-back landed: the meter is open"
+        await _cycle(fake, CLOSED, 3000.0, t + 10 + ENGAGE + 20)
+        assert hass.read() == ZERO, "the house exports at a negative price"
+        assert g.state == "engaged" and hass.landed == [ZERO, FOUND, ZERO]
+        assert store.rec["recipes"]["b1"]["data"]["option"] == FOUND
+        # and the price comes back: the user's mode, not SEM's cut
+        hass.slow = set()
+        await _release_due(fake, t0=t + 5000.0)
+        assert hass.read() == FOUND and g.state == "idle"
+        assert hass.landed == [ZERO, FOUND, ZERO, FOUND]
+
+    async def test_a_cut_over_a_cut_sem_still_holds_keeps_the_old_mode(self, short_waits):
+        """The mode to put back is the one SEM found before its first cut,
+        not what the select shows when a later cut is asked for."""
+        hass = _Hass()
+        hass.gate.set()
+        ad = _adapter(hass)
+        hass.refuse = 1
+        assert await ae.actuate_export(LIMIT_NOW, ad), "the inverter said no"
+        assert ad.holds_export_cut()
+        assert ad.export_release_recipe()["data"]["option"] == FOUND
+        hass._states[MODE] = SimpleNamespace(state=SELL, attributes={})
+        hass.refuse = 1
+        assert await ae.actuate_export(LIMIT_NOW, ad)
+        assert ad.export_release_recipe()["data"]["option"] == FOUND
+        assert await ae.actuate_export(LIMIT_NOW, ad) is None
+        assert ad.export_release_recipe()["data"]["option"] == FOUND
+        assert await ae.actuate_export(RELEASE_NOW, ad) is None
+        assert hass.read() == FOUND
 
 
 # ── what did not change ──────────────────────────────────────────────────
