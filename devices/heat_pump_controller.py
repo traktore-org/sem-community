@@ -151,12 +151,16 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         relay2_off_value: Optional[str] = None,
         cop: float = 3.0,
         step_down: str = STEP_DOWN_OFF,
+        # (#1409) False when no rating was ever set (the caller fell back
+        # to a default): such a pump still learns from its power sensor.
+        rated_power_given: bool = True,
     ) -> None:
         # (#1409) The bar now follows the rating, so a rating of 0 (a value
         # no screen allows, but ``set_option`` does not check) must not make
         # it 0 — the pump would start on any pool. The old fixed bar hid it.
         if not (isinstance(rated_power, (int, float)) and rated_power > 0):
             rated_power = 2000.0
+            rated_power_given = False    # not a number anyone set
         super().__init__(
             hass=hass,
             device_id=device_id,
@@ -172,6 +176,8 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             min_power_change_interval=min_power_change_interval,
             energy_entity_id=energy_entity_id,  # #600 — heat-pump kWh counter → derived power
         )
+        # (#1409) "Heat pump rated power" is the user's field: it stands.
+        self.rated_power_given = bool(rated_power_given)
         self.daily_min_runtime_sec = daily_min_runtime_sec
         self.relay1_entity_id = relay1_entity_id
         self.relay2_entity_id = relay2_entity_id

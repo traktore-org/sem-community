@@ -490,6 +490,12 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # shower light stayed pinned at 1 kW forever when the "rating" it
         # was defending was never measured at all. This is how they tell.
         self.rated_power_measured: bool = True
+        # (#1409) Is ``rated_power`` the USER'S OWN number — a settings field
+        # or a registration that named one? Then it stands as given: nothing
+        # learned from the power sensor raises it and the store keeps no copy.
+        # A heat pump set to 2 kW was held at the 6 kW it once had, because
+        # that old setting was saved as if it had been measured.
+        self.rated_power_given: bool = False
         # (#1067) The run of readings ``calibrate_rated_power`` learns from:
         # a level counts once the load has held it, never from one reading.
         self._held_power = HeldPower()
@@ -974,7 +980,11 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         No-op for devices without any consumption signal or a ``rated_power``
         (e.g. the modulating EV, which measures draw its own way)."""
         rated = getattr(self, "rated_power", None)
-        if rated is None or not self.hass or not self.is_active:
+        if (
+            rated is None or not self.hass or not self.is_active
+            # (#1409) the user's number stands
+            or getattr(self, "rated_power_given", False) is True
+        ):
             self._held_power.reset()
             return
         # (#744) CALIBRATION ONLY FROM A REAL POWER SENSOR. The energy
@@ -5286,9 +5296,12 @@ def surplus_device_from_spec(
                 power_entity_id = found
         except Exception:  # noqa: BLE001 — best-effort autodetect
             pass
+    # (#1409) A registration that names a rating is the user's own number.
+    given = bool(rated_power and rated_power > 0)
+    built: ControllableDevice
     if dtype == "climate":
         target = spec.get("target_temperature")
-        return ClimateDevice(
+        built = ClimateDevice(
             hass=hass,
             device_id=device_id,
             name=name,
@@ -5305,6 +5318,8 @@ def surplus_device_from_spec(
             comfort_offset=float(spec.get("comfort_offset", 0.0) or 0.0),
             comfort_limit=float(spec.get("comfort_limit", 0.0) or 0.0),
         )
+        built.rated_power_given = given
+        return built
     # (#880) NOT a bare SwitchDevice. Every service-registered device comes
     # back through here at every restart, and the register_surplus_device
     # schema takes ``entity_id`` as a plain string — so a my-PV AC-THOR
@@ -5312,7 +5327,7 @@ def surplus_device_from_spec(
     # ``homeassistant.turn_on`` on a ``number`` entity: no such service, the
     # error swallowed, the device parked in ERROR at 0 W. That IS the bug
     # this issue is about, on the one path its first fix did not reach.
-    return device_class_for_control(entity_id)(
+    built = device_class_for_control(entity_id)(
         hass=hass,
         device_id=device_id,
         name=name,
@@ -5322,6 +5337,8 @@ def surplus_device_from_spec(
         power_entity_id=power_entity_id,
         energy_entity_id=energy_entity_id,
     )
+    built.rated_power_given = given
+    return built
 
 
 # (#880) Re-exported so `from .base import PowerSetpointDevice` works for the

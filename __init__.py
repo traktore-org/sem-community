@@ -3677,6 +3677,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 device_id=str(_row["id"]),
                 name=device_display_name(hass, _row.get("name"), "heat_pump"),
                 rated_power=float(_row.get("heat_pump_rated_power", 2000)),
+                rated_power_given="heat_pump_rated_power" in _row,
                 priority=int(_row.get("heat_pump_priority", 4)),
                 relay1_entity_id=_r1,
                 relay2_entity_id=_r2,
@@ -3761,6 +3762,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 name=device_display_name(
                     hass, full_config.get("hot_water_name"), "hot_water"),
                 rated_power=float(full_config.get("hot_water_rated_power", 2500)),
+                rated_power_given="hot_water_rated_power" in full_config,
                 priority=int(full_config.get("hot_water_priority", 6)),
                 entity_id=hw_entity,
                 power_entity_id=full_config.get("hot_water_power_sensor"),

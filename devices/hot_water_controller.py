@@ -141,6 +141,7 @@ class HotWaterController(SwitchDevice):
         min_off_time: int = 300,
         daily_min_runtime_sec: int = 0,
         energy_entity_id: Optional[str] = None,
+        rated_power_given: bool = True,   # (#1409) False = no rating was set
     ) -> None:
         super().__init__(
             hass=hass,
@@ -155,6 +156,10 @@ class HotWaterController(SwitchDevice):
             daily_min_runtime_sec=daily_min_runtime_sec,
             energy_entity_id=energy_entity_id,  # #600 — DHW kWh counter → derived power
         )
+        # (#1409) "Hot water rated power" is the user's field: it stands.
+        self.rated_power_given = bool(
+            rated_power_given
+            and isinstance(rated_power, (int, float)) and rated_power > 0)
         self.temperature_entity_id = temperature_entity_id
         # (#1062) The lowest useful temperature: the vacation surplus cap and
         # the setpoint a water_heater is left at when it cannot be turned off.
