@@ -982,7 +982,8 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         rated = getattr(self, "rated_power", None)
         if (
             rated is None or not self.hass or not self.is_active
-            or self.rated_power_given   # (#1409) the user's number stands
+            # (#1409) the user's number stands
+            or getattr(self, "rated_power_given", False) is True
         ):
             self._held_power.reset()
             return

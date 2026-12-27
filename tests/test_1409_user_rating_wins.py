@@ -147,3 +147,41 @@ class TestTheStore:
         await reg._seed_and_apply_ratings()
         assert sw.rated_power == 1140.0
         assert reg._rated_power_overrides["d"] == 1140.0
+
+
+@pytest.mark.unit
+class TestNoRatingSet:
+    """A default nobody set is not the user's number: such a load learns."""
+
+    def test_a_heat_pump_with_no_setting_still_learns(self):
+        pump = HeatPumpController(
+            hass=_hass(3000.0), device_id="hp", name="Heat pump",
+            rated_power=2000.0, climate_entity_id="climate.hp",
+            power_entity_id="sensor.hp_power", rated_power_given=False)
+        _hold(pump)
+        assert pump.rated_power == 3000.0
+
+    @pytest.mark.parametrize("bad", [0, -5, None])
+    def test_a_bad_heat_pump_rating_is_not_given(self, bad):
+        assert _pump(bad).rated_power_given is False
+
+    def test_a_hot_water_rating_of_zero_is_not_given(self):
+        hw = HotWaterController(
+            hass=_hass(0), device_id="hot_water", name="Hot water",
+            rated_power=0, entity_id="switch.boiler")
+        assert hw.rated_power_given is False
+
+    def test_setup_says_whether_the_setting_exists(self):
+        import ast
+        import pathlib
+        src = pathlib.Path(__file__).parents[1].joinpath("__init__.py").read_text()
+        seen = {}
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") in (
+                    "HeatPumpController", "HotWaterController"):
+                kw = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                seen[node.func.id] = kw.get("rated_power_given")
+        assert seen == {
+            "HeatPumpController": "'heat_pump_rated_power' in _row",
+            "HotWaterController": "'hot_water_rated_power' in full_config",
+        }
