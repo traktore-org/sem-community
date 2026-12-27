@@ -3717,6 +3717,8 @@ class UnifiedDeviceRegistry:
                 continue
             if not getattr(dev, "rated_power_measured", True):
                 continue          # still the invented placeholder — not ours to keep
+            if getattr(dev, "rated_power_given", False) is True:
+                continue          # (#1409) the user's number: a setting, not a measurement
             rated = float(rated)
             prev = float(self._rated_power_overrides.get(did, 0) or 0)
             if rated > prev:
@@ -3767,7 +3769,24 @@ class UnifiedDeviceRegistry:
                 continue
             if getattr(dev, "rated_power", None) is None:
                 continue
+            if getattr(dev, "rated_power_given", False) is True:
+                continue          # (#1409) the user's number stands
             yield did, dev
+
+    def _drop_ratings_of_given_devices(self) -> bool:
+        """(#1409) Forget the saved rating of a device whose rating is the
+        user's own number. Before, a setting was saved as if it had been
+        measured, and the save only ever went up — so lowering the setting
+        changed nothing. Returns True if anything was dropped."""
+        dirty = False
+        for did, dev in list(getattr(self._surplus_controller, "_devices", {}).items()):
+            if getattr(dev, "rated_power_given", False) is not True:
+                continue
+            if self._rated_power_overrides.pop(did, None) is not None:
+                dirty = True
+            self._ratings_to_recheck.discard(did)
+            self._built_from_store.pop(did, None)
+        return dirty
 
     async def _seed_and_apply_ratings(self) -> bool:
         """(#576) After the rebuild: (a) apply a persisted override to any live
@@ -3784,6 +3803,7 @@ class UnifiedDeviceRegistry:
         # off, so the seed still happens — one pass later, off the setup
         # path.
         held_by_did: Dict[str, float] = {}
+        dropped = self._drop_ratings_of_given_devices()
         if self._history_seeds_enabled:
             for did, dev in self._rated_devices():
                 override = float(self._rated_power_overrides.get(did, 0) or 0)
@@ -3794,7 +3814,7 @@ class UnifiedDeviceRegistry:
                     self._rating_seed_attempted.add(did)
                     held_by_did[did] = await self._history_held_power(
                         dev.power_entity_id)
-        dirty = False
+        dirty = dropped
         for did, dev in self._rated_devices():
             override = float(self._rated_power_overrides.get(did, 0) or 0)
             # (#744) Does the rebuilt device hold a real number or the 1 kW

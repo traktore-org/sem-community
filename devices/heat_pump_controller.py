@@ -172,6 +172,8 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             min_power_change_interval=min_power_change_interval,
             energy_entity_id=energy_entity_id,  # #600 — heat-pump kWh counter → derived power
         )
+        # (#1409) "Heat pump rated power" is the user's field: it stands.
+        self.rated_power_given = True
         self.daily_min_runtime_sec = daily_min_runtime_sec
         self.relay1_entity_id = relay1_entity_id
         self.relay2_entity_id = relay2_entity_id

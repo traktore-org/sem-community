@@ -155,6 +155,8 @@ class HotWaterController(SwitchDevice):
             daily_min_runtime_sec=daily_min_runtime_sec,
             energy_entity_id=energy_entity_id,  # #600 — DHW kWh counter → derived power
         )
+        # (#1409) "Hot water rated power" is the user's field: it stands.
+        self.rated_power_given = True
         self.temperature_entity_id = temperature_entity_id
         # (#1062) The lowest useful temperature: the vacation surplus cap and
         # the setpoint a water_heater is left at when it cannot be turned off.
