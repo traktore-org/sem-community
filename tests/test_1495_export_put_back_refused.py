@@ -450,7 +450,7 @@ class TestTheAdapters:
         a._last_export_intent = ExportIntent.LIMIT
         tries = []
 
-        async def _wv(ent, option, kind):
+        async def _wv(ent, option, kind, answer_s=None):
             tries.append(option)
             return len(tries) > 1
         a._write_and_verify = _wv

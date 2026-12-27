@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A heat pump set below 2000 W boosts on that much spare sun** (#1409). Before, it waited for 2 kW. Thanks to R4ndyyyy.
 - 🐛 **The power you set for a heat pump or hot water is used as set** (#1409). Before, lowering it did nothing.
 - ✨ **A Repair says when a load draws much more than the power you set** (#1409). SEM keeps your number.
+- 🐛 **A Deye inverter no longer stays at zero export** (#1496) when the export guard is switched off while its cut is still being sent.
 
 # [2.4.0-beta.19] — 26.12.2026
 
