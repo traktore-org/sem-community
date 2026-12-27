@@ -1137,31 +1137,31 @@
         "name": "Status sieci"
       },
       "heat_pump_energy_month": {
-        "name": "Pompa ciepła w tym miesiącu"
+        "name": "Energia w tym miesiącu"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Pompa ciepła przesunięta dzisiaj"
+        "name": "Energia przesunięta dzisiaj"
       },
       "heat_pump_energy_today": {
-        "name": "Pompa ciepła dzisiaj"
+        "name": "Energia dzisiaj"
       },
       "heat_pump_energy_total": {
-        "name": "Pompa ciepła łącznie"
+        "name": "Energia łącznie"
       },
       "heat_pump_energy_year": {
-        "name": "Pompa ciepła w tym roku"
+        "name": "Energia w tym roku"
       },
       "heat_pump_mode": {
-        "name": "Tryb pompy ciepła"
+        "name": "Tryb"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Koszt ciepła pompy ciepła"
+        "name": "Koszt ciepła"
       },
       "heat_pump_registration_status": {
-        "name": "Status rejestracji pompy ciepła"
+        "name": "Status rejestracji"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Stan SG-Ready pompy ciepła"
+        "name": "Stan SG-Ready"
       },
       "home_consumption_power": {
         "name": "Moc domu"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} koszt taryfy dziś"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Koszt taryfy dziś"
+      },
       "per_battery_power": {
         "name": "Moc"
       },
@@ -1445,10 +1448,10 @@
         "name": "Taryfa dynamiczna"
       },
       "heat_pump_solar_boost": {
-        "name": "Podbicie solarne pompy ciepła"
+        "name": "Podbicie solarne"
       },
       "heat_pump_registered": {
-        "name": "Pompa ciepła zarejestrowana"
+        "name": "Zarejestrowana"
       },
       "layer_mismatch": {
         "name": "Niezgodność warstw"
@@ -1545,10 +1548,10 @@
         "name": "Próg drogiej ceny"
       },
       "heat_pump_boost_offset": {
-        "name": "Podbicie temperatury pompy ciepła"
+        "name": "Podbicie temperatury"
       },
       "heat_pump_cop": {
-        "name": "COP pompy ciepła"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Moc instalacji PV"
@@ -2051,6 +2054,10 @@
     "heater_no_rise": {
       "title": "Zasobnik ciepłej wody się nie nagrzewa",
       "description": "{name} pobierał prąd przez {minutes} minut i pozostał na {temp} °C. Sprawdź grzałkę oraz termostat lub zabezpieczenie zasobnika. Komunikat zniknie, gdy zasobnik znów się nagrzeje."
+    },
+    "set_power_exceeded": {
+      "title": "{name} pobiera więcej niż ustawiona moc",
+      "description": "{name} ma ustawione {set_w} W, ale czujnik mocy utrzymywał {held_w} W. SEM uruchamia urządzenie, gdy jest {set_w} W nadwyżki ze słońca, a resztę kupuje z sieci. Zwiększ moc w ustawieniach, jeśli tego nie chcesz. Zignoruj to, jeśli czujnik mierzy też coś innego."
     },
     "legionella_below_stop": {
       "title": "Cykl antylegionella nie osiąga celu",

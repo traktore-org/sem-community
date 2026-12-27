@@ -57,7 +57,9 @@ from uuid import uuid4
 
 from homeassistant.util import dt as dt_util
 
-from ..charger_types import BatteryIntent, ExportIntent
+from ..charger_types import BatteryIntent, ExportIntent, ExportNotNow
+from ...utils.answered_call import (
+    SLOW_ANSWER_TIMEOUT_S, AnotherWriteOut, async_call_answered, write_out)
 from ...utils.select_option import unlisted_options
 from .base import BatteryControlAdapter
 from .deye_schedule import (
@@ -482,6 +484,16 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         target = (self._system_work_mode_options or {}).get("zero_export_to_load")
         if not ent or not target:
             raise NotImplementedError("no Deye system work mode select configured")
+        if write_out(getattr(self, "_hass", None), ent):
+            # (#1496) A write of SEM's to this select is still out (a slow
+            # put-back), so what it shows says nothing yet. Before, a new
+            # cut read SEM's old cut there and took itself as made; the
+            # put-back then landed and the meter stood open under a guard
+            # that read "engaged". Nothing is sent and nothing is kept: the
+            # guard asks again next cycle, and the cut goes out once the
+            # write has landed.
+            raise ExportNotNow(
+                f"{ent}: SEM's last write has had no answer yet")
         current = self._select_option(ent)
         if current == target:
             self._last_export_limit_w = 0.0
@@ -493,14 +505,20 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             raise NotImplementedError(
                 f"{ent} is unreadable — nothing to restore to")
         self._export_mode_prior: str | None
-        self._export_mode_prior = str(current)
+        held = getattr(self, "_export_mode_prior", None)
+        if not (held and self.holds_export_cut()):
+            # (#1496) only a first cut reads the mode to put back. A cut
+            # over one SEM still holds (its put-back was refused, or the
+            # cut itself met a "no") keeps the mode SEM found before it.
+            self._export_mode_prior = str(current)
         # (#1496) SEM's from the moment it is sent: a write that was refused
         # or did not read back may still land, so its put-back must go out
         # when the price comes back (the release writes only when the select
         # no longer reads the old mode).
         self._last_export_intent = ExportIntent.LIMIT
         await self._export_cut_leaves()
-        if not await self._write_and_verify(ent, target, "select"):
+        if not await self._write_and_verify(ent, target, "select",
+                                            answer_s=SLOW_ANSWER_TIMEOUT_S):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0
 
@@ -524,8 +542,17 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         prior = getattr(self, "_export_mode_prior", None)
         if not ent:
             raise NotImplementedError("no Deye system work mode select configured")
+        if prior and write_out(getattr(self, "_hass", None), ent):
+            # (#1496) SEM's cut has not landed yet, so the select still
+            # shows the old mode and says nothing about the cut. Before,
+            # that read as "nothing to put back": the old mode was dropped,
+            # the cut landed later and stayed. The put-back stays owed and
+            # goes out again; no write may cross one that is still out.
+            raise AnotherWriteOut(
+                f"{ent}: SEM's last write has had no answer yet")
         if prior and self._select_option(ent) != prior:
-            if not await self._write_and_verify(ent, prior, "select"):
+            if not await self._write_and_verify(ent, prior, "select",
+                                                answer_s=SLOW_ANSWER_TIMEOUT_S):
                 raise RuntimeError("Deye work mode restore did not verify")
         self._export_mode_prior = None
         self._last_export_limit_w = None
@@ -1105,7 +1132,12 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
 
     async def _write_and_verify(
         self, entity_id: str, value: Any, kind: str,
+        answer_s: float | None = None,
     ) -> bool:
+        """``answer_s``: (#1496) the export cut and its put-back. The write
+        joins the record of writes still out and waits this long for its
+        answer; a slower one goes on alone and still lands. Sent as a plain
+        call, nothing knew the cut was out once its cycle had moved on."""
         domain = entity_id.split(".", 1)[0]
         if kind == "switch":
             service = "turn_on" if bool(value) else "turn_off"
@@ -1128,9 +1160,13 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         try:
             if self._session_first_write_at is None:
                 self._session_first_write_at = dt_util.utcnow().timestamp()
-            await self._hass.services.async_call(
-                domain, service, data, blocking=True,
-            )
+            if answer_s is not None:
+                await async_call_answered(
+                    self._hass, domain, service, data, timeout_s=answer_s)
+            else:
+                await self._hass.services.async_call(
+                    domain, service, data, blocking=True,
+                )
         except Exception as err:  # noqa: BLE001
             self._last_error = f"write failed for {entity_id}: {err}"
             return False

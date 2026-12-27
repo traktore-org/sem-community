@@ -4,3 +4,4 @@
 # RATCHET-LOOSENED: #1498 to=134 — a saved export put-back that no battery adapter holds, sent as saved after a restart; it writes no charger
 # RATCHET-LOOSENED: #1362 to=134 — the load manager's shed restore waits through the answered-call helper (its wait no longer cancels the write); the same seam, it writes no charger
 # RATCHET-LOOSENED: #1535 to=132 — the assistant's sensor pick calls SEM's own set_option action with one sensor key; it writes no charger
+# RATCHET-LOOSENED: #1496 to=133 — the Deye export cut and its put-back wait through the answered-call helper, so a cut still out is known; the same write as before, it writes no charger

@@ -232,7 +232,7 @@ class TestTheAdapters:
         a._select_option = lambda ent: mode["now"]
         writes = []
 
-        async def _wv(ent, value, kind):
+        async def _wv(ent, value, kind, answer_s=None):
             writes.append(value)
             return False if value == "Zero Export To Load" else True
         a._write_and_verify = _wv

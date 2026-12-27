@@ -2157,10 +2157,13 @@ def _sweep_orphan_charger_repairs(hass: HomeAssistant, coordinator: Any, charger
         hass, charger_ids=ids, control_entities=pairs)
 
 
-def _heat_pump_rows(full_config: dict[str, Any]) -> list[dict[str, Any]]:
+def _heat_pump_rows(
+    full_config: dict[str, Any], *, warn: bool = True,
+) -> list[dict[str, Any]]:
     """#685: one row per heat pump — flat keys are the PRIMARY unit
     (device_id "heat_pump", full back-compat), the ``heat_pumps`` list
-    holds additional units with the same key names."""
+    holds additional units with the same key names. ``warn=False`` for a
+    caller that only reads the ids: setup already logged a renamed one."""
     rows: list[dict[str, Any]] = [{
         "id": "heat_pump",
         "name": full_config.get("heat_pump_name", HEAT_PUMP_DEFAULT),
@@ -2199,11 +2202,12 @@ def _heat_pump_rows(full_config: dict[str, Any]) -> list[dict[str, Any]]:
             _n = _i + 2
             while f"heat_pump_{_n}" in _seen:
                 _n += 1
-            _LOGGER.warning(
-                "Heat pump #%d reuses device id '%s' — registering it as "
-                "'heat_pump_%d' so it is not dropped (#990)",
-                _i + 2, _id, _n,
-            )
+            if warn:
+                _LOGGER.warning(
+                    "Heat pump #%d reuses device id '%s' — registering it as "
+                    "'heat_pump_%d' so it is not dropped (#990)",
+                    _i + 2, _id, _n,
+                )
             _id = f"heat_pump_{_n}"
         _seen.add(_id)
         rows.append({**_row, "id": _id,

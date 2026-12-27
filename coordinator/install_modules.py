@@ -194,6 +194,12 @@ def _wired(config: Mapping[str, Any], keys: Iterable[str]) -> bool:
     return False
 
 
+def heat_pump_configured(config: Mapping[str, Any]) -> bool:
+    """Does this configuration name a heat pump? The same answer the heat
+    pump module gets, for callers that only have the configuration."""
+    return _wired(config, HEAT_PUMP_WIRING_KEYS)
+
+
 def _declared(ed_config: Any | None, attr: str) -> bool | None:
     """What the Energy Dashboard declares for ``attr`` — None when the
     object cannot say: an unexpected shape is not a "no" (#925)."""
@@ -300,7 +306,7 @@ def module_verdict(
                 config, runtime),
             battery_declared),
         Module.EV: _config_or_dashboard(_wired(config, EV_WIRING_KEYS), ev_declared),
-        Module.HEAT_PUMP: _config_only(_wired(config, HEAT_PUMP_WIRING_KEYS)),
+        Module.HEAT_PUMP: _config_only(heat_pump_configured(config)),
         Module.HOT_WATER: _config_only(_wired(config, HOT_WATER_WIRING_KEYS)),
         Module.DYNAMIC_TARIFF: _config_only(tariff_mode == "dynamic"),
         Module.EXPORT_LIMIT: _config_or_runtime(

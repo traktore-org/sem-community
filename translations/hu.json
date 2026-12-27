@@ -1137,31 +1137,31 @@
         "name": "Hálózat állapota"
       },
       "heat_pump_energy_month": {
-        "name": "Hőszivattyú ebben a hónapban"
+        "name": "Energia ebben a hónapban"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Hőszivattyú áthelyezve ma"
+        "name": "Áthelyezett energia ma"
       },
       "heat_pump_energy_today": {
-        "name": "Hőszivattyú ma"
+        "name": "Energia ma"
       },
       "heat_pump_energy_total": {
-        "name": "Hőszivattyú összesen"
+        "name": "Energia összesen"
       },
       "heat_pump_energy_year": {
-        "name": "Hőszivattyú idén"
+        "name": "Energia idén"
       },
       "heat_pump_mode": {
-        "name": "Hőszivattyú üzemmódja"
+        "name": "Üzemmód"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Hőszivattyú hőköltsége"
+        "name": "Hőköltség"
       },
       "heat_pump_registration_status": {
-        "name": "Hőszivattyú regisztrációs állapota"
+        "name": "Regisztrációs állapot"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Hőszivattyú SG-Ready állapota"
+        "name": "SG-Ready állapot"
       },
       "home_consumption_power": {
         "name": "Házi teljesítmény"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} tarifaköltség ma"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Tarifaköltség ma"
+      },
       "per_battery_power": {
         "name": "Teljesítmény"
       },
@@ -1445,10 +1448,10 @@
         "name": "Dinamikus tarifa"
       },
       "heat_pump_solar_boost": {
-        "name": "Hőszivattyú napenergia-emelés"
+        "name": "Napenergia-emelés"
       },
       "heat_pump_registered": {
-        "name": "Hőszivattyú regisztrálva"
+        "name": "Regisztrálva"
       },
       "layer_mismatch": {
         "name": "Rétegeltérés"
@@ -1545,10 +1548,10 @@
         "name": "Drága ár küszöbe"
       },
       "heat_pump_boost_offset": {
-        "name": "Hőszivattyú emelési eltolása"
+        "name": "Emelési eltolás"
       },
       "heat_pump_cop": {
-        "name": "Hőszivattyú COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "PV-rendszer mérete"
@@ -2051,6 +2054,10 @@
     "heater_no_rise": {
       "title": "A melegvíztároló nem melegszik",
       "description": "{name} {minutes} percig áramot vett fel, és {temp} °C-on maradt. Ellenőrizd a fűtőbetétet és a tároló termosztátját vagy biztonsági kapcsolóját. Ez eltűnik, amint a tároló újra melegszik."
+    },
+    "set_power_exceeded": {
+      "title": "{name} többet vesz fel a beállított teljesítménynél",
+      "description": "{name} beállítása {set_w} W, de a teljesítményszenzor {held_w} W-ot tartott. A SEM akkor indítja, amikor {set_w} W napenergia marad, a többit a hálózatból veszi. Növelje a teljesítményt a beállításokban, ha ezt nem szeretné. Hagyja figyelmen kívül, ha a szenzor mást is mér."
     },
     "legionella_below_stop": {
       "title": "A legionella-ciklus nem éri el a célját",

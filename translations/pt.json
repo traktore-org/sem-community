@@ -1137,31 +1137,31 @@
         "name": "Estado da rede"
       },
       "heat_pump_energy_month": {
-        "name": "Bomba de calor este mês"
+        "name": "Energia este mês"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Bomba de calor deslocada hoje"
+        "name": "Energia deslocada hoje"
       },
       "heat_pump_energy_today": {
-        "name": "Bomba de calor hoje"
+        "name": "Energia hoje"
       },
       "heat_pump_energy_total": {
-        "name": "Bomba de calor total"
+        "name": "Energia total"
       },
       "heat_pump_energy_year": {
-        "name": "Bomba de calor este ano"
+        "name": "Energia este ano"
       },
       "heat_pump_mode": {
-        "name": "Modo da bomba de calor"
+        "name": "Modo"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Custo do calor da bomba de calor"
+        "name": "Custo do calor"
       },
       "heat_pump_registration_status": {
-        "name": "Estado de registo da bomba de calor"
+        "name": "Estado de registo"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Estado SG-Ready da bomba de calor"
+        "name": "Estado SG-Ready"
       },
       "home_consumption_power": {
         "name": "Potência da casa"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} custo da tarifa hoje"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Custo da tarifa hoje"
+      },
       "per_battery_power": {
         "name": "Potência"
       },
@@ -1445,10 +1448,10 @@
         "name": "Tarifa dinâmica"
       },
       "heat_pump_solar_boost": {
-        "name": "Boost solar da bomba de calor"
+        "name": "Boost solar"
       },
       "heat_pump_registered": {
-        "name": "Bomba de calor registrada"
+        "name": "Registrada"
       },
       "layer_mismatch": {
         "name": "Divergência entre camadas"
@@ -1545,10 +1548,10 @@
         "name": "Limiar de preço alto"
       },
       "heat_pump_boost_offset": {
-        "name": "Offset de boost da bomba de calor"
+        "name": "Offset de boost"
       },
       "heat_pump_cop": {
-        "name": "COP da bomba de calor"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Potência do sistema FV"
@@ -2051,6 +2054,10 @@
     "heater_no_rise": {
       "title": "O depósito de água quente não aquece",
       "description": "{name} consumiu energia durante {minutes} minutos e ficou em {temp} °C. Verifique a resistência e o termóstato ou a proteção do depósito. Isto desaparece quando o depósito voltar a aquecer."
+    },
+    "set_power_exceeded": {
+      "title": "{name} consome mais do que a potência definida",
+      "description": "{name} está definido para {set_w} W, mas o sensor de potência manteve {held_w} W. O SEM arranca-o quando sobram {set_w} W de sol e compra o resto à rede. Aumente a potência nas definições se não quiser isso. Ignore este aviso se o sensor também medir outra coisa."
     },
     "legionella_below_stop": {
       "title": "O ciclo anti-legionela não atinge o objetivo",

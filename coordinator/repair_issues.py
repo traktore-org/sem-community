@@ -276,6 +276,8 @@ _DOCS_ANCHORS = {
     "energy_dashboard_export_price_differs": "the-energy-dashboard-uses-another-price",
     # (#1369) the tank draws power but does not warm
     "heater_no_rise": "the-hot-water-tank-draws-power-but-does-not-warm",
+    # (#1409) a load holds much more than the power the user set for it
+    "set_power_exceeded": "a-load-draws-more-than-its-set-power",
     # (#1369) the user's stop sits below the Legionella target
     "legionella_below_stop": "legionella-cycle-not-running",
     # (#1396) the tank's own maximum is below the Legionella target
@@ -2579,6 +2581,44 @@ def clear_heater_no_rise(hass: HomeAssistant, tank_id: str) -> None:
         ir.async_delete_issue(hass, DOMAIN, _heater_issue_id(tank_id))
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete failed for heater %s: %s", tank_id, e)
+
+
+_SET_POWER_ISSUE = "set_power_exceeded_"
+
+
+def raise_set_power_exceeded(hass: HomeAssistant, devices: Any) -> None:
+    """(#1409) One notice per load whose power sensor held well above the
+    power the user set for it. SEM keeps the user's number; this only says
+    so. Cleared when the load no longer reports it (the setting was raised:
+    the rebuilt device starts clean) or the load is gone. Not persistent: a
+    restart drops it until the load holds that level again."""
+    want: dict[str, Any] = {}
+    try:
+        for did, dev in dict(devices or {}).items():
+            held = getattr(dev, "held_above_set_power_w", None)
+            if isinstance(held, (int, float)) and not isinstance(held, bool) and held > 0:
+                want[f"{_SET_POWER_ISSUE}{did}"] = dev
+        registry = ir.async_get(hass)
+        for (domain, issue_id) in list(registry.issues.keys()):
+            if (domain == DOMAIN and issue_id.startswith(_SET_POWER_ISSUE)
+                    and issue_id not in want):
+                ir.async_delete_issue(hass, DOMAIN, issue_id)
+        for issue_id, dev in want.items():
+            ir.async_create_issue(
+                hass, domain=DOMAIN, issue_id=issue_id,
+                is_fixable=False, is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="set_power_exceeded",
+                learn_more_url=next_step_url(
+                    "docs", "set_power_exceeded", **_versions(hass)),
+                translation_placeholders={
+                    "name": str(getattr(dev, "name", "") or issue_id),
+                    "set_w": str(round(float(getattr(dev, "rated_power", 0) or 0))),
+                    "held_w": str(round(float(dev.held_above_set_power_w))),
+                },
+            )
+    except Exception as e:  # noqa: BLE001 — never fail the cycle over a repair
+        _LOGGER.debug("set-power repairs failed: %s", e)
 
 
 def _legionella_stop_issue_id(tank_id: str) -> str:

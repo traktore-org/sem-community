@@ -1137,31 +1137,31 @@
         "name": "Stare rețea"
       },
       "heat_pump_energy_month": {
-        "name": "Pompă de căldură luna aceasta"
+        "name": "Energie luna aceasta"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Pompă de căldură mutată azi"
+        "name": "Energie mutată azi"
       },
       "heat_pump_energy_today": {
-        "name": "Pompă de căldură azi"
+        "name": "Energie azi"
       },
       "heat_pump_energy_total": {
-        "name": "Pompă de căldură total"
+        "name": "Energie totală"
       },
       "heat_pump_energy_year": {
-        "name": "Pompă de căldură anul acesta"
+        "name": "Energie anul acesta"
       },
       "heat_pump_mode": {
-        "name": "Mod pompă de căldură"
+        "name": "Mod"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Costul căldurii pompei de căldură"
+        "name": "Costul căldurii"
       },
       "heat_pump_registration_status": {
-        "name": "Stare înregistrare pompă de căldură"
+        "name": "Stare înregistrare"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Stare SG-Ready pompă de căldură"
+        "name": "Stare SG-Ready"
       },
       "home_consumption_power": {
         "name": "Putere casă"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} cost tarif azi"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Cost tarif azi"
+      },
       "per_battery_power": {
         "name": "Putere"
       },
@@ -1445,10 +1448,10 @@
         "name": "Tarif dinamic"
       },
       "heat_pump_solar_boost": {
-        "name": "Stimulare solară pompă de căldură"
+        "name": "Stimulare solară"
       },
       "heat_pump_registered": {
-        "name": "Pompă de căldură înregistrată"
+        "name": "Înregistrată"
       },
       "layer_mismatch": {
         "name": "Nepotrivire între straturi"
@@ -1545,10 +1548,10 @@
         "name": "Prag preț scump"
       },
       "heat_pump_boost_offset": {
-        "name": "Decalaj de stimulare pompă de căldură"
+        "name": "Decalaj de stimulare"
       },
       "heat_pump_cop": {
-        "name": "COP pompă de căldură"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Puterea instalată PV"
@@ -2051,6 +2054,10 @@
     "heater_no_rise": {
       "title": "Boilerul nu se încălzește",
       "description": "{name} a consumat curent {minutes} minute și a rămas la {temp} °C. Verifică rezistența și termostatul sau siguranța boilerului. Mesajul dispare când boilerul se încălzește din nou."
+    },
+    "set_power_exceeded": {
+      "title": "{name} consumă mai mult decât puterea setată",
+      "description": "{name} este setat la {set_w} W, dar senzorul de putere a ținut {held_w} W. SEM îl pornește când rămân {set_w} W de la soare și cumpără restul din rețea. Măriți puterea în setări dacă nu doriți asta. Ignorați mesajul dacă senzorul măsoară și altceva."
     },
     "legionella_below_stop": {
       "title": "Ciclul anti-legionella nu își atinge ținta",

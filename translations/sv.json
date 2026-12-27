@@ -1137,31 +1137,31 @@
         "name": "Nätstatus"
       },
       "heat_pump_energy_month": {
-        "name": "Värmepump denna månad"
+        "name": "Energi denna månad"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Värmepump flyttad idag"
+        "name": "Flyttad energi idag"
       },
       "heat_pump_energy_today": {
-        "name": "Värmepump idag"
+        "name": "Energi idag"
       },
       "heat_pump_energy_total": {
-        "name": "Värmepump totalt"
+        "name": "Energi totalt"
       },
       "heat_pump_energy_year": {
-        "name": "Värmepump i år"
+        "name": "Energi i år"
       },
       "heat_pump_mode": {
-        "name": "Värmepumpsläge"
+        "name": "Läge"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Värmepump värmekostnad"
+        "name": "Värmekostnad"
       },
       "heat_pump_registration_status": {
-        "name": "Värmepump registreringsstatus"
+        "name": "Registreringsstatus"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Värmepump SG-Ready-tillstånd"
+        "name": "SG-Ready-tillstånd"
       },
       "home_consumption_power": {
         "name": "Hemeffekt"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} tariffkostnad idag"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Tariffkostnad idag"
+      },
       "per_battery_power": {
         "name": "Effekt"
       },
@@ -1445,10 +1448,10 @@
         "name": "Dynamisk tariff"
       },
       "heat_pump_solar_boost": {
-        "name": "Värmepump solboost"
+        "name": "Solboost"
       },
       "heat_pump_registered": {
-        "name": "Värmepump registrerad"
+        "name": "Registrerad"
       },
       "layer_mismatch": {
         "name": "Lageravvikelse"
@@ -1545,10 +1548,10 @@
         "name": "Tröskel för högt pris"
       },
       "heat_pump_boost_offset": {
-        "name": "Värmepump boost-offset"
+        "name": "Boost-offset"
       },
       "heat_pump_cop": {
-        "name": "Värmepump COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "PV-anläggningens storlek"
@@ -2051,6 +2054,10 @@
     "heater_no_rise": {
       "title": "Varmvattenberedaren blir inte varm",
       "description": "{name} drog ström i {minutes} minuter och stannade på {temp} °C. Kontrollera elpatronen och beredarens termostat eller överhettningsskydd. Detta försvinner när beredaren blir varm igen."
+    },
+    "set_power_exceeded": {
+      "title": "{name} drar mer än den inställda effekten",
+      "description": "{name} är inställd på {set_w} W, men effektsensorn höll {held_w} W. SEM startar den när {set_w} W solel är över och köper resten från nätet. Höj effekten i inställningarna om du inte vill det. Ignorera detta om sensorn även mäter något annat."
     },
     "legionella_below_stop": {
       "title": "Legionellakörningen når inte sitt mål",

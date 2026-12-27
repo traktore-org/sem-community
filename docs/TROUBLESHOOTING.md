@@ -550,6 +550,12 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Check the heating element and the tank's own thermostat or safety cut-out. Check that the temperature sensor sits in the tank. The Repair clears when a later run warms the tank.
 
+### A load draws more than its set power
+
+**Cause:** The power sensor of a heat pump, hot water device or registered load held much more than the power you set for it. SEM uses the power you set and does not change it.
+
+**Fix:** SEM starts the load when that much sun is spare and buys the rest from the grid. Raise the power under `System › Heat pump and hot water` if you do not want that. Ignore the Repair if the sensor also measures something else, such as hot water or an electric heater.
+
 ### Legionella cycle not running
 
 **Cause:** The cycle runs when the interval has passed since the water last reached the target.
@@ -712,6 +718,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `hot_water_entity_unavailable` | The hot water control is unavailable. See [Hot water switch unavailable](#hot-water-switch-unavailable). |
 | `hot_water_temperature_sensor_unavailable` | The hot water sensor is unavailable. See [Hot water temperature sensor unavailable](#hot-water-temperature-sensor-unavailable). |
 | `heater_no_rise` | The tank draws power but does not warm. See [The hot water tank draws power but does not warm](#the-hot-water-tank-draws-power-but-does-not-warm). |
+| `set_power_exceeded` | A load draws much more than the power you set. See [A load draws more than its set power](#a-load-draws-more-than-its-set-power). |
 | `legionella_below_stop` | The Legionella target is above **Stop when**. See [Legionella cycle not running](#legionella-cycle-not-running). |
 | `legionella_above_unit_max` | The tank accepts less than the Legionella target. See [Legionella cycle not running](#legionella-cycle-not-running). |
 

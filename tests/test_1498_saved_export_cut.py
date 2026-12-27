@@ -381,7 +381,7 @@ def _deye(mode):
     a._select_option = lambda ent: mode
     a.writes = []
 
-    async def _wv(ent, option, kind):
+    async def _wv(ent, option, kind, answer_s=None):
         a.writes.append(option)
         return True
     a._write_and_verify = _wv

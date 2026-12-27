@@ -1137,31 +1137,31 @@
         "name": "Netstatus"
       },
       "heat_pump_energy_month": {
-        "name": "Warmtepomp deze maand"
+        "name": "Energie deze maand"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Warmtepomp verschoven vandaag"
+        "name": "Verschoven energie vandaag"
       },
       "heat_pump_energy_today": {
-        "name": "Warmtepomp vandaag"
+        "name": "Energie vandaag"
       },
       "heat_pump_energy_total": {
-        "name": "Warmtepomp totaal"
+        "name": "Energie totaal"
       },
       "heat_pump_energy_year": {
-        "name": "Warmtepomp dit jaar"
+        "name": "Energie dit jaar"
       },
       "heat_pump_mode": {
-        "name": "Warmtepomp Modus"
+        "name": "Modus"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Warmtepomp warmtekosten"
+        "name": "Warmtekosten"
       },
       "heat_pump_registration_status": {
-        "name": "Warmtepomp Registratie Status"
+        "name": "Registratie Status"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Warmtepomp SG-Ready"
+        "name": "SG-Ready"
       },
       "home_consumption_power": {
         "name": "Huisverbruik"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} tariefkosten vandaag"
       },
+      "heat_pump_tariff_cost": {
+        "name": "Tariefkosten vandaag"
+      },
       "per_battery_power": {
         "name": "Vermogen"
       },
@@ -1445,10 +1448,10 @@
         "name": "Dynamisch Tarief"
       },
       "heat_pump_solar_boost": {
-        "name": "Warmtepomp Zonne-boost"
+        "name": "Zonne-boost"
       },
       "heat_pump_registered": {
-        "name": "Warmtepomp geregistreerd"
+        "name": "Geregistreerd"
       },
       "layer_mismatch": {
         "name": "Laag-mismatch"
@@ -1545,10 +1548,10 @@
         "name": "Drempel Hoge Prijs"
       },
       "heat_pump_boost_offset": {
-        "name": "Warmtepomp Boost-offset"
+        "name": "Boost-offset"
       },
       "heat_pump_cop": {
-        "name": "Warmtepomp COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "PV-systeemgrootte"
@@ -2051,6 +2054,10 @@
     "heater_no_rise": {
       "title": "Warmwaterboiler wordt niet warm",
       "description": "{name} gebruikte {minutes} minuten stroom en bleef op {temp} °C. Controleer het verwarmingselement en de eigen thermostaat of beveiliging van de boiler. Dit verdwijnt zodra de boiler weer warm wordt."
+    },
+    "set_power_exceeded": {
+      "title": "{name} verbruikt meer dan het ingestelde vermogen",
+      "description": "{name} staat ingesteld op {set_w} W, maar de vermogenssensor hield {held_w} W aan. SEM start het apparaat als er {set_w} W zonnestroom over is en koopt de rest van het net. Verhoog het vermogen in de instellingen als je dat niet wilt. Negeer dit als de sensor ook iets anders meet."
     },
     "legionella_below_stop": {
       "title": "Legionella-run haalt zijn doel niet",
