@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.20] — 27.12.2026
+
 - ⚠️ **Chargers, battery, inverter and heat pump each get their own device** (#1547). Ids stay; "SEM Battery Power" is now "Battery Power". Thanks to ViperRNMC.
 - 🐛 **A heat pump set below 2000 W boosts on that much spare sun** (#1409). Before, it waited for 2 kW. Thanks to R4ndyyyy.
 - 🐛 **The power you set for a heat pump or hot water is used as set** (#1409). Before, lowering it did nothing.
