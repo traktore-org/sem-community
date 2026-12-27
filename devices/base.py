@@ -502,6 +502,10 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # or None. Learning leaves the user's number alone, so this is how
         # SEM says "it draws more than you set" instead. A notice only.
         self.held_above_set_power_w: Optional[float] = None
+        # (#1409) Does the start being sent run on spare sun? Set by the one
+        # activation choke point just before ``activate``. True by default,
+        # so a direct call behaves as before.
+        self.start_on_sun: bool = True
         # (#1067) The run of readings ``calibrate_rated_power`` learns from:
         # a level counts once the load has held it, never from one reading.
         self._held_power = HeldPower()
