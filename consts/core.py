@@ -68,6 +68,10 @@ DEFAULT_DEVICE_RATED_POWER: Final = 1000
 # ``RATED_POWER_SAMPLE_GAP_S`` starts the hold again; it must stay above
 # the longest update interval the options allow (60 s).
 RATED_POWER_HOLD_S: Final = 120.0
+# (#1409) A set power the load exceeds by this much is worth a notice: the
+# held level is at least 1.5x the setting AND 300 W above it.
+SET_POWER_EXCEEDED_RATIO: Final = 1.5
+SET_POWER_EXCEEDED_MIN_W: Final = 300.0
 RATED_POWER_SAMPLE_GAP_S: Final = 90.0
 # The rule a saved rating was learned under. A store without it (or with
 # an older one) holds ratings learned from single readings: each is

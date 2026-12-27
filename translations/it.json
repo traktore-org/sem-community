@@ -2052,6 +2052,10 @@
       "title": "Il bollitore non si scalda",
       "description": "{name} ha assorbito corrente per {minutes} minuti ed è rimasto a {temp} °C. Controlla la resistenza e il termostato o la sicurezza del bollitore. Il messaggio sparisce quando il bollitore si scalda di nuovo."
     },
+    "set_power_exceeded": {
+      "title": "{name} assorbe più della potenza impostata",
+      "description": "{name} è impostato su {set_w} W, ma il sensore di potenza ha tenuto {held_w} W. SEM lo avvia quando avanzano {set_w} W di solare e compra il resto dalla rete. Aumenta la potenza nelle impostazioni se non lo vuoi. Ignora questo avviso se il sensore misura anche altro."
+    },
     "legionella_below_stop": {
       "title": "Il ciclo antilegionella non raggiunge l'obiettivo",
       "description": "{name}: il tuo stop a {stop} °C è sotto l'obiettivo antilegionella {target} °C. SEM non può disinfettare il bollitore e salta il ciclo. Alza lo stop o abbassa l'obiettivo. Sparisce da solo."

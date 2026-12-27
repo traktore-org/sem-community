@@ -2052,6 +2052,10 @@
       "title": "Varmtvannsberederen blir ikke varm",
       "description": "{name} brukte strøm i {minutes} minutter og ble stående på {temp} °C. Sjekk varmeelementet og berederens termostat eller sikring. Dette forsvinner når berederen blir varm igjen."
     },
+    "set_power_exceeded": {
+      "title": "{name} bruker mer enn den innstilte effekten",
+      "description": "{name} er satt til {set_w} W, men effektsensoren holdt {held_w} W. SEM starter den når {set_w} W solstrøm er til overs, og kjøper resten fra nettet. Øk effekten i innstillingene hvis du ikke ønsker det. Ignorer dette hvis sensoren også måler noe annet."
+    },
     "legionella_below_stop": {
       "title": "Legionellakjøringen når ikke målet",
       "description": "{name}: stoppet ditt ved {stop} °C er under legionellamålet {target} °C. SEM kan ikke desinfisere berederen og hopper over kjøringen. Hev stoppet eller senk målet. Forsvinner av seg selv."

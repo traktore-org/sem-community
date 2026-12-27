@@ -2052,6 +2052,10 @@
       "title": "热水器不升温",
       "description": "{name} 用电 {minutes} 分钟后仍停留在 {temp} °C。请检查加热元件以及热水器的恒温器或安全断路器。热水器再次升温后此提示会消失。"
     },
+    "set_power_exceeded": {
+      "title": "{name} 的功率高于设定值",
+      "description": "{name} 设定为 {set_w} W，但其功率传感器持续读到 {held_w} W。当有 {set_w} W 富余太阳能时 SEM 会启动它，其余部分从电网购买。如果不希望这样，请在设置中调高功率。如果传感器还测量其他设备，可忽略此提示。"
+    },
     "legionella_below_stop": {
       "title": "防军团菌运行无法达到目标",
       "description": "{name}：你设置的停止温度 {stop} °C 低于防军团菌目标 {target} °C，SEM 无法对水箱消毒并会跳过此次运行。请提高停止温度或降低目标。此提示会自动消失。"

@@ -2052,6 +2052,10 @@
       "title": "Warmwaterboiler wordt niet warm",
       "description": "{name} gebruikte {minutes} minuten stroom en bleef op {temp} °C. Controleer het verwarmingselement en de eigen thermostaat of beveiliging van de boiler. Dit verdwijnt zodra de boiler weer warm wordt."
     },
+    "set_power_exceeded": {
+      "title": "{name} verbruikt meer dan het ingestelde vermogen",
+      "description": "{name} staat ingesteld op {set_w} W, maar de vermogenssensor hield {held_w} W aan. SEM start het apparaat als er {set_w} W zonnestroom over is en koopt de rest van het net. Verhoog het vermogen in de instellingen als je dat niet wilt. Negeer dit als de sensor ook iets anders meet."
+    },
     "legionella_below_stop": {
       "title": "Legionella-run haalt zijn doel niet",
       "description": "{name}: je stop op {stop} °C ligt onder het legionelladoel {target} °C. SEM kan de boiler niet desinfecteren en slaat de run over. Verhoog de stop of verlaag het doel. Dit verdwijnt vanzelf."

@@ -2052,6 +2052,10 @@
       "title": "Zásobník teplé vody se neohřívá",
       "description": "{name} odebíral proud {minutes} minut a zůstal na {temp} °C. Zkontrolujte topné těleso a termostat nebo pojistku zásobníku. Hlášení zmizí, jakmile se zásobník znovu ohřeje."
     },
+    "set_power_exceeded": {
+      "title": "{name} odebírá víc než nastavený výkon",
+      "description": "{name} má nastaveno {set_w} W, ale senzor výkonu držel {held_w} W. SEM zařízení spustí, když zbývá {set_w} W ze slunce, a zbytek koupí ze sítě. Zvyšte výkon v nastavení, pokud to nechcete. Ignorujte to, pokud senzor měří i něco jiného."
+    },
     "legionella_below_stop": {
       "title": "Cyklus proti legionele nedosáhne cíle",
       "description": "{name}: vaše zastavení na {stop} °C je pod cílem proti legionele {target} °C. SEM nemůže zásobník dezinfikovat a cyklus vynechá. Zvyšte zastavení nebo snižte cíl. Zmizí samo."

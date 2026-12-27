@@ -2052,6 +2052,10 @@
       "title": "Lämminvesivaraaja ei lämpene",
       "description": "{name} käytti sähköä {minutes} minuuttia ja jäi {temp} °C:een. Tarkista vastus ja varaajan termostaatti tai ylikuumenemissuoja. Ilmoitus poistuu, kun varaaja lämpenee taas."
     },
+    "set_power_exceeded": {
+      "title": "{name} käyttää enemmän kuin asetettu teho",
+      "description": "{name} on asetettu arvoon {set_w} W, mutta tehoanturi pysyi arvossa {held_w} W. SEM käynnistää sen, kun aurinkosähköä on yli {set_w} W, ja ostaa loput verkosta. Nosta tehoa asetuksissa, jos et halua sitä. Ohita tämä, jos anturi mittaa myös jotain muuta."
+    },
     "legionella_below_stop": {
       "title": "Legionellakierto ei saavuta tavoitettaan",
       "description": "{name}: pysäytyksesi {stop} °C on legionellatavoitteen {target} °C alapuolella. SEM ei voi desinfioida varaajaa ja ohittaa kierron. Nosta pysäytystä tai laske tavoitetta. Poistuu itsestään."

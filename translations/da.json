@@ -2052,6 +2052,10 @@
       "title": "Varmtvandsbeholderen bliver ikke varm",
       "description": "{name} brugte strøm i {minutes} minutter og blev ved {temp} °C. Tjek varmelegemet og beholderens termostat eller sikring. Dette forsvinder, når beholderen bliver varm igen."
     },
+    "set_power_exceeded": {
+      "title": "{name} bruger mere end den indstillede effekt",
+      "description": "{name} er indstillet til {set_w} W, men effektsensoren holdt {held_w} W. SEM starter den, når der er {set_w} W solstrøm til overs, og køber resten fra nettet. Hæv effekten i indstillingerne, hvis du ikke ønsker det. Ignorer dette, hvis sensoren også måler andet."
+    },
     "legionella_below_stop": {
       "title": "Legionella-kørsel når ikke sit mål",
       "description": "{name}: dit stop ved {stop} °C er under legionellamålet {target} °C. SEM kan ikke desinficere beholderen og springer kørslen over. Hæv stoppet eller sænk målet. Forsvinder af sig selv."
