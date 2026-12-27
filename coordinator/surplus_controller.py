@@ -2114,7 +2114,8 @@ def _note_load(device: ControllableDevice, *, on: bool, watts: Optional[float] =
 
 
 async def _activate_owned(device: "ControllableDevice", watts: float,
-                          *, reason_code: str = "", text: str = "") -> float:
+                          *, reason_code: str = "", text: str = "",
+                          source: Optional[str] = "solar") -> float:
     """Actuate ON **and** record ownership — the single choke point.
 
     Ownership follows from SEM having actuated the device, so it belongs next to
@@ -2128,6 +2129,10 @@ async def _activate_owned(device: "ControllableDevice", watts: float,
     2026-07-26 — a towel heater started by the Tier-2 pass kept heating 5 minutes
     after Mode → Off. Guarded by ``tests/test_load_ownership_choke_point.py``.
     """
+    # (#1409) The device is told whether this start runs on spare sun. A
+    # heat pump sends its strongest signal (SG-Ready 4) only then; a start
+    # on bought power, the battery or the user's "run now" asks for less.
+    device.start_on_sun = source == "solar"
     consumed = await device.activate(watts)
     if consumed > 0:
         device.record_activated()
@@ -2279,7 +2284,7 @@ async def reconcile_load(device: Any, intent: LoadIntent,
         consumed = await _activate_owned(
             device, command,
             reason_code=intent.code or intent.source or RC.LOAD_START,
-            text=intent.reason)
+            text=intent.reason, source=intent.source)
         if consumed > 0:
             device.reset_surplus_timer()
             _apply_source_markers(device, intent)

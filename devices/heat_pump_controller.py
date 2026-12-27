@@ -356,7 +356,10 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
             return self._refuse_start("vacation_blocked", "vacation is on")
         # (arch audit 3A) Not a decision: the commanded power maps to the
         # relay state, as an adapter maps a command to its entity.
-        if available_watts >= self.force_on_threshold:
+        # (#1409) SG-Ready 4 forces the pump to its maximum: only on spare
+        # sun. Bought power, the battery or "run now" recommend (state 3).
+        if (available_watts >= self.force_on_threshold
+                and getattr(self, "start_on_sun", True) is not False):
             target_state = SGReadyState.FORCE_ON
             self._last_activation_path = "force_on"
         else:

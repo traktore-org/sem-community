@@ -496,6 +496,10 @@ class ControllableDevice(SetpointMemoMixin, ABC):
         # A heat pump set to 2 kW was held at the 6 kW it once had, because
         # that old setting was saved as if it had been measured.
         self.rated_power_given: bool = False
+        # (#1409) Does the start being sent run on spare sun? Set by the one
+        # activation choke point just before ``activate``. True by default,
+        # so a direct call behaves as before.
+        self.start_on_sun: bool = True
         # (#1067) The run of readings ``calibrate_rated_power`` learns from:
         # a level counts once the load has held it, never from one reading.
         self._held_power = HeldPower()
