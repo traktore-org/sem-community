@@ -54,7 +54,11 @@ class TestTheBoostWaitsForTheRating:
         sc, hp = _pump(_Hass(), rated_power=6000.0)
         await _sun(sc, 2800.0)
         assert not hp.is_active
-        assert sc.load_intent(hp.device_id)["on"] is False
+        intent = sc.load_intent(hp.device_id)
+        assert intent["on"] is False
+        # the pump itself waits for its rating; it is no longer asked to
+        # start at 2000 W and then cancelled by the walk ("surplus_short")
+        assert intent["code"] == "no_source"
 
     async def test_two_kw_boosts_on_2_8_kw(self):
         sc, hp = _pump(_Hass(), rated_power=2000.0)
@@ -84,6 +88,12 @@ class TestTheBarIsTheRating:
     def test_zero_config_is_unchanged(self):
         hp = HeatPumpController(_Hass())
         assert (hp.rated_power, hp.min_power_threshold) == (2000.0, 2000.0)
+
+    def test_no_rating_keeps_the_old_bar(self):
+        # a 0 or broken rating must not make the bar 0 (start on any pool)
+        for bad in (0, 0.0, -5.0, None):
+            hp = HeatPumpController(_Hass(), rated_power=bad)
+            assert (hp.rated_power, hp.min_power_threshold) == (2000.0, 2000.0)
 
     def test_a_bar_given_on_purpose_still_wins(self):
         hp = HeatPumpController(_Hass(), rated_power=3000.0,
@@ -123,11 +133,41 @@ def _device_init_defaults():
                     yield f"{path.name}:{fn.lineno}", default
 
 
+def _zero(node):
+    return isinstance(node, ast.Constant) and node.value in (0, 0.0)
+
+
 def test_no_device_restates_a_start_bar():
     """Class 46(a) guard: a device's start bar defaults to 0 (= its
     rating), never to a number of its own beside the rating's default."""
     found = list(_device_init_defaults())
-    assert len(found) >= 4, found   # base, switch, setpoint, watt, heat pump
-    bad = [(where, ast.unparse(d)) for where, d in found
-           if not (isinstance(d, ast.Constant) and d.value in (0, 0.0))]
+    names = {where.split(":")[0] for where, _ in found}
+    assert {"base.py", "heat_pump_controller.py",
+            "power_setpoint.py"} <= names, found
+    bad = [(where, ast.unparse(d)) for where, d in found if not _zero(d)]
     assert not bad, f"a start bar restated as a literal: {bad}"
+
+
+def test_no_start_bar_literal_is_passed_or_set():
+    """…nor handed in as a literal (``min_power_threshold=2000.0`` in a
+    call) or set as one (``self.min_power_threshold = 2000.0``) by a
+    device or by setup."""
+    bad = []
+    for path in [*sorted((_ROOT / "devices").glob("*.py")),
+                 _ROOT / "__init__.py"]:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if (kw.arg == "min_power_threshold"
+                            and isinstance(kw.value, ast.Constant)
+                            and not _zero(kw.value)):
+                        bad.append(f"{path.name}:{node.lineno}")
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if (isinstance(target, ast.Attribute)
+                            and target.attr == "min_power_threshold"
+                            and isinstance(node.value, ast.Constant)
+                            and not _zero(node.value)):
+                        bad.append(f"{path.name}:{node.lineno}")
+    assert not bad, f"a start bar written as a number: {bad}"

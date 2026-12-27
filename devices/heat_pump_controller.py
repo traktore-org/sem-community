@@ -152,6 +152,11 @@ class HeatPumpController(ComfortBandMixin, SetpointDevice):
         cop: float = 3.0,
         step_down: str = STEP_DOWN_OFF,
     ) -> None:
+        # (#1409) The bar now follows the rating, so a rating of 0 (a value
+        # no screen allows, but ``set_option`` does not check) must not make
+        # it 0 — the pump would start on any pool. The old fixed bar hid it.
+        if not (isinstance(rated_power, (int, float)) and rated_power > 0):
+            rated_power = 2000.0
         super().__init__(
             hass=hass,
             device_id=device_id,
