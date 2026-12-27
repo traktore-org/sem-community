@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any, cast
 
 from homeassistant.core import HomeAssistant
@@ -12,7 +13,8 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from ..const import DOMAIN
 from ..coordinator.coordinator import SEM_MAKER
-from .device_names import charger_display_name
+from ..coordinator.install_modules import heat_pump_configured
+from .device_names import charger_display_name, device_display_name
 from .translate import get_text
 
 
@@ -44,6 +46,25 @@ _BATTERY_KEYS = frozenset({
     "battery_mode", "battery_reserve_soc", "battery_capacity",
     "battery_max_discharge_power", "battery_discharge_limit_caps_charge",
 })
+#: (#1547) What SEM shows and sets for the heat pump. A fixed list, never a
+#: prefix. All of these describe the primary unit (id ``heat_pump``).
+_HEAT_PUMP_KEYS = frozenset({
+    # what it does now
+    "heat_pump_mode", "heat_pump_sg_ready_state", "heat_pump_solar_boost",
+    "heat_pump_registered", "heat_pump_registration_status",
+    # its energy and the price of its heat
+    "heat_pump_energy_today", "heat_pump_energy_month",
+    "heat_pump_energy_year", "heat_pump_energy_total",
+    "heat_pump_energy_shifted_today", "heat_pump_cost_of_heat",
+    # its own settings
+    "heat_pump_boost_offset", "heat_pump_cop",
+})
+#: The id of the unit the flat ``heat_pump_*`` keys describe.
+_PRIMARY_HEAT_PUMP = "heat_pump"
+#: (#812) The one entity a unit of its own has: the cost on its own tariff.
+#: Everything after the fixed head is the id, compared whole with the
+#: configured unit ids, so ``a`` never takes what belongs to ``a_taper``.
+_TARIFF_COST_KEY = re.compile(r"^daily_tariff_cost_(?P<id>.+)$")
 
 
 def is_inverter_key(key: str) -> bool:
@@ -58,7 +79,7 @@ def is_battery_key(key: str) -> bool:
 
 def _sem_area(coordinator: Any) -> str | None:
     """The area the user gave the SEM device, by name. A device made for a
-    charger, a battery or the inverter starts there, so entities that move
+    charger, a battery, a heat pump or the inverter starts there, so entities that move
     off the SEM device on an update keep their room. ``None``: SEM has no
     area, or nobody can be asked (a test double, the very first setup)."""
     hass = getattr(coordinator, "hass", None)
@@ -137,6 +158,41 @@ def battery_id_for_key(coordinator: Any, key: str) -> str | None:
     return match.group("id") if match else None
 
 
+def _heat_pump_units(coordinator: Any) -> list[dict[str, Any]]:
+    """The configured heat pump units, the primary first. None configured,
+    or a test double without a configuration: no units, so no device."""
+    config = getattr(coordinator, "config", None)
+    if not isinstance(config, Mapping) or not heat_pump_configured(config):
+        return []
+    from .. import _heat_pump_rows
+    return _heat_pump_rows(dict(config), warn=False)
+
+
+def heat_pump_id_for_key(coordinator: Any, key: str) -> str | None:
+    """Return the heat pump unit a key belongs to, or None.
+
+    Only a configured unit owns a key: a home without a heat pump keeps
+    every entity on the SEM device.
+    """
+    ids = [str(unit["id"]) for unit in _heat_pump_units(coordinator)]
+    if key in _HEAT_PUMP_KEYS:
+        return _PRIMARY_HEAT_PUMP if _PRIMARY_HEAT_PUMP in ids else None
+    match = _TARIFF_COST_KEY.match(key)
+    if match and match.group("id") in ids:
+        return match.group("id")
+    return None
+
+
+def _heat_pump_device(coordinator: Any, unit_id: str) -> DeviceInfo | None:
+    """The device of one configured unit, named as its controller is."""
+    for unit in _heat_pump_units(coordinator):
+        if str(unit["id"]) == unit_id:
+            name = device_display_name(
+                getattr(coordinator, "hass", None), unit.get("name"), "heat_pump")
+            return _device(coordinator, f"heat_pump_{unit_id}", name, "Heat Pump")
+    return None
+
+
 def _localized_text(coordinator: Any, key: str, default: str) -> str:
     """A device name from the dashboard translations, with an English fallback.
 
@@ -156,12 +212,13 @@ def device_info_for_key(
     *,
     charger_id: str | None = None,
     battery_id: str | None = None,
+    heat_pump_id: str | None = None,
 ) -> DeviceInfo:
     """Return the HA device that owns a SEM entity key.
 
-    ``charger_id`` / ``battery_id`` are passed by the platform loop that
-    built the entity, so key prefixes never have to be guessed. They are
-    optional for callers (and tests) that only have a key.
+    ``charger_id`` / ``battery_id`` / ``heat_pump_id`` are passed by the
+    platform loop that built the entity, so key prefixes never have to be
+    guessed. They are optional for callers (and tests) that only have a key.
     """
     key = str(key)
     chargers = _configured_chargers(coordinator)
@@ -197,6 +254,12 @@ def device_info_for_key(
 
     if is_battery_key(key):
         return _device(coordinator, "battery", _localized_text(coordinator, "battery", "Battery"), "Battery")
+
+    heat_pump_id = heat_pump_id or heat_pump_id_for_key(coordinator, key)
+    if heat_pump_id is not None:
+        heat_pump = _heat_pump_device(coordinator, heat_pump_id)
+        if heat_pump is not None:
+            return heat_pump
 
     if is_inverter_key(key):
         return _device(coordinator, "inverter", _localized_text(coordinator, "inverter", "Inverter"), "Solar Inverter")

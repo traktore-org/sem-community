@@ -1137,31 +1137,31 @@
         "name": "电网状态"
       },
       "heat_pump_energy_month": {
-        "name": "热泵本月"
+        "name": "本月用电量"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "热泵今日转移"
+        "name": "今日转移电量"
       },
       "heat_pump_energy_today": {
-        "name": "热泵今日"
+        "name": "今日用电量"
       },
       "heat_pump_energy_total": {
-        "name": "热泵总计"
+        "name": "总用电量"
       },
       "heat_pump_energy_year": {
-        "name": "热泵今年"
+        "name": "今年用电量"
       },
       "heat_pump_mode": {
-        "name": "热泵模式"
+        "name": "模式"
       },
       "heat_pump_cost_of_heat": {
-        "name": "热泵热量成本"
+        "name": "热量成本"
       },
       "heat_pump_registration_status": {
-        "name": "热泵注册状态"
+        "name": "注册状态"
       },
       "heat_pump_sg_ready_state": {
-        "name": "热泵 SG-Ready 状态"
+        "name": "SG-Ready 状态"
       },
       "home_consumption_power": {
         "name": "家庭负荷功率"
@@ -1403,6 +1403,9 @@
       "per_device_tariff_cost": {
         "name": "{device} 今日电价费用"
       },
+      "heat_pump_tariff_cost": {
+        "name": "今日电价费用"
+      },
       "per_battery_power": {
         "name": "功率"
       },
@@ -1445,10 +1448,10 @@
         "name": "动态电价"
       },
       "heat_pump_solar_boost": {
-        "name": "热泵太阳能增强激发"
+        "name": "太阳能增强激发"
       },
       "heat_pump_registered": {
-        "name": "热泵已注册"
+        "name": "已注册"
       },
       "layer_mismatch": {
         "name": "控制层级不一致"
@@ -1545,10 +1548,10 @@
         "name": "高电价/峰电阈值"
       },
       "heat_pump_boost_offset": {
-        "name": "热泵增强运行偏置"
+        "name": "增强运行偏置"
       },
       "heat_pump_cop": {
-        "name": "热泵能效系数(COP)"
+        "name": "能效系数(COP)"
       },
       "system_size_kwp": {
         "name": "光伏系统装机容量 (kWp)"
