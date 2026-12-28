@@ -70,9 +70,6 @@ Configure**, page by page. One line each.
 | `battery_capacity_kwh` | Home battery capacity (kWh) | The size of the house battery. Left at 15, SEM uses the size from Home Assistant's Energy settings. A real 15 kWh battery: set 15 there too. |
 | `battery_discharge_protection_enabled` | Enable battery discharge protection at night | On: at night the battery feeds the house, not the car. |
 | `battery_max_discharge_power` | Maximum battery discharge power (W) | The limit that protection sets. |
-| `electricity_import_rate` | Electricity import rate (per kWh) | Your day price, or your one price. |
-| `electricity_off_peak_rate` | Electricity NT rate (per kWh) | Your night price. The same as the day price if you have one price. |
-| `electricity_export_rate` | Electricity export rate (per kWh) | What you are paid for a kWh you send to the grid. |
 | `demand_charge_rate` | Demand charge rate | What you pay per kW of your monthly peak. 0 if your contract has none. |
 | `battery_discharge_control_entity` | Battery discharge control entity | The number entity that limits the inverter's discharge power. |
 | `grid_sign_invert` | Invert grid power sign | On only if your meter shows import as a positive number. |
@@ -123,23 +120,26 @@ for each battery.
 |---|---|---|
 | `tariff_mode` | Tariff mode | Static (fixed prices), Dynamic (a price sensor) or Calendar (a schedule). |
 | `tariff_schedule_entity` | Peak-time schedule (Calendar mode) | A Schedule helper. Its blocks are the day-price hours. |
-| `dynamic_tariff_entity` | Dynamic price entity | The sensor with the price now. Found by SEM if left empty. |
-| `dynamic_forecast_entity` | Price forecast entity | The sensor with the prices of the next hours. |
-| `dynamic_feedin_entity` | Feed-in price entity | The sensor with the price you are paid now. |
-| `grid_import_surcharge` | Variable network-owner fee | A fee added to every kWh you buy. |
+| `dynamic_tariff_entity` | Buy price sensor | The sensor with the price you pay now. Found by SEM if left empty. |
+| `dynamic_forecast_entity` | Buy price forecast sensor | The sensor with the buy prices of the next hours. Not the solar forecast. |
+| `dynamic_feedin_entity` | Sell price sensor | The sensor with the price you are paid now. |
+| `electricity_import_rate` | Buy price | The price you pay for a kWh. In Calendar mode, the peak price. |
+| `electricity_off_peak_rate` | Off-peak buy price | Your night price. The same as the buy price if you have one price. |
+| `electricity_export_rate` | Sell price | What you are paid for a kWh you send to the grid. |
+| `grid_import_surcharge` | Grid fee per kWh bought | A fee added to every kWh you buy. |
 | `tariff_classification_mode` | Price classification mode | How SEM calls an hour cheap: against today's prices, or against fixed limits. |
 | `solar_forecast_source` | Solar forecast source | Which forecast SEM reads. Auto picks one. |
 | `grid_co2_entity` | Grid CO₂ intensity sensor | A sensor in g or kg CO₂ per kWh. Pick one only if SEM found the wrong one. |
 | `outdoor_temperature_entity` | Outdoor temperature | An outdoor thermometer. Pick one only if SEM chose the wrong one. |
 | `tariff_value_preset` | Taxes and fees preset | Fills the tax and fee fields for a country. |
-| `import_price_basis` | What your import price includes | All-in, spot with VAT, or spot without. It decides what SEM adds. |
-| `import_markup` | Supplier markup | What your supplier adds per kWh, without VAT. |
-| `import_energy_tax` | Energy tax | The energy tax per kWh, without VAT. |
-| `import_vat_percent` | VAT | VAT on a bought kWh, in percent. |
-| `feed_in_fee_model` | Feed-in fee | How your supplier charges for a kWh you send: per kWh, or in steps by the kWh sent this year. |
-| `feed_in_fee` | Feed-in fee amount | The fee per kWh. |
-| `feed_in_fee_tiers` | Feed-in fee tiers | The steps, as kWh sent this year and the fee from there, for example `0:0, 1000:0.02`. |
-| `export_value_threshold` | Stop exporting below | When a sold kWh is worth less than this, the battery and loads take the sun first. |
+| `import_price_basis` | What the buy price includes | All-in, spot with VAT, or spot without. It decides what SEM adds. |
+| `import_markup` | Markup per kWh bought | What your supplier adds per kWh, without VAT. |
+| `import_energy_tax` | Energy tax per kWh bought | The energy tax per kWh, without VAT. |
+| `import_vat_percent` | VAT on the buy price | VAT on a bought kWh, in percent. |
+| `feed_in_fee_model` | Fee you pay to sell | How your supplier charges for a kWh you send: per kWh, or in steps by the kWh sent this year. |
+| `feed_in_fee` | Fee per kWh sold | The fee per kWh. |
+| `feed_in_fee_tiers` | Fee tiers for kWh sold | The steps, as kWh sent this year and the fee from there, for example `0:0, 1000:0.02`. |
+| `export_value_threshold` | Stop selling below | When a sold kWh is worth less than this, the battery and loads take the sun first. |
 
 ## Load management
 

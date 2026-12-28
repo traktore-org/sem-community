@@ -177,7 +177,7 @@ SEM does not see a template sensor written in YAML, or an automation Home Assist
 | VPP dispatch (grid events from an aggregator) | An automation that sets the battery mode and the charge mode when an event starts and ends. |
 | Curtailment probe | Nothing. |
 | Hints | Nothing. |
-| Feed-in fee **Fixed per month** | Nothing. SEM counted it nowhere. A saved one reads as no fee. |
+| **Fee you pay to sell** (was Feed-in fee): **Fixed per month** | Nothing. SEM counted it nowhere. A saved one reads as no fee. |
 | The **Start current** field on the charger pages | Nothing. SEM had stopped reading it. Charging starts as before. |
 
 | Action | Use instead |
