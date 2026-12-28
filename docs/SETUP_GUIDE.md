@@ -156,14 +156,14 @@ Option keys for the settings above, for automations and `set_option`. Three rows
 | Watch only | `observer_mode` |
 | Update every | `update_interval` |
 | Tariff mode | `tariff_mode` |
-| Import rate | `electricity_import_rate` |
-| Export rate | `electricity_export_rate` |
-| Dynamic price entity | `dynamic_tariff_entity` |
-| Feed-in entity | `dynamic_feedin_entity` |
+| Buy price | `electricity_import_rate` |
+| Sell price | `electricity_export_rate` |
+| Buy price sensor | `dynamic_tariff_entity` |
+| Sell price sensor | `dynamic_feedin_entity` |
 | Classification mode | `tariff_classification_mode` |
-| Price basis | `import_price_basis` |
-| Feed-in fee | `feed_in_fee_model` |
-| Stop exporting below | `export_value_threshold` |
+| What the buy price includes | `import_price_basis` |
+| Fee you pay to sell | `feed_in_fee_model` |
+| Stop selling below | `export_value_threshold` |
 | Forecast (the solar forecast source) | `solar_forecast_source` |
 | Below this the battery fills first | `battery_priority_soc` |
 | From this the battery may help the car | `battery_buffer_soc` |
@@ -354,13 +354,13 @@ Open **How I pay** on **System**. Turn on **All settings** to see every row.
 | Row | Choices or meaning |
 |---|---|
 | **Tariff mode** | **fixed**: one import and export rate. **dynamic**: an hourly price sensor. **by schedule**: a Schedule helper with peak hours. |
-| **Import rate**, **Export rate** | Your prices per kWh. Used for costs and savings. |
-| **Dynamic price entity** | A sensor whose state is the current price per kWh. |
-| **Feed-in entity** | A sensor with the export price. Optional. |
+| **Buy price**, **Sell price** | Your prices per kWh. Used for costs and savings. |
+| **Buy price sensor** | A sensor whose state is the current buy price per kWh. |
+| **Sell price sensor** | A sensor with the sell price. Optional. |
 | **Classification mode** | **by price range** (default): cheap and expensive are relative to today's prices. **fixed thresholds**: your own cheap and expensive limits. |
-| **Price basis** | **All-in (taxes included)**: the price already has taxes. **Spot price incl. VAT** or **Spot price (no taxes)**: SEM adds what is missing: markup, energy tax and VAT. |
+| **What the buy price includes** | **All-in (taxes included)**: the price already has taxes. **Spot price incl. VAT** or **Spot price (no taxes)**: SEM adds what is missing: markup, energy tax and VAT. |
 | **Preset** (taxes and fees) | **None**, **Netherlands from 2027**, or **Custom**. |
-| **Feed-in fee** | **None**, **Per kWh** or **Tiers by kWh per year**. |
+| **Fee you pay to sell** | **None**, **Per kWh** or **Tiers by kWh per year**. |
 
 Any price sensor works if its state is the current price per kWh. For a day-ahead curve, the sensor can also expose `raw_today` and `raw_tomorrow`. SEM reads them to find the cheap hours. A map of hour to price also works, such as `today_prices: {0: 0.52, 1: 0.48}` from Energy Hub Poland.
 

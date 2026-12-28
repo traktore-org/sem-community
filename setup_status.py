@@ -264,7 +264,7 @@ CHECKLIST_TEXTS: dict[str, dict[str, str]] = {
         "open": "No electricity price yet. SEM needs one for costs and cheap hours.",
         "next_step": (
             "On the SEM dashboard open System › How I pay. Set Tariff mode "
-            "and Import rate, or pick a price sensor."),
+            "and Buy price, or pick a Buy price sensor."),
     },
 }
 

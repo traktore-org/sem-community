@@ -748,13 +748,13 @@ Set under **System > How I pay > Tariff mode**.
 | **dynamic** | Tibber, Nordpool, aWATTar, ENTSO-e, Amber, Octopus | Reads live prices. Shows cheap and expensive hours. |
 | **by schedule** | A fixed time-of-use tariff | Uses a schedule helper for the peak hours. |
 
-- With **Dynamic**, pick the price entity, or let SEM find it.
+- With **Dynamic**, pick the **Buy price sensor**, or let SEM find it.
 - SEM finds Amber and Octopus feed-in rates on their own.
 - Cheap and expensive hours: **Cheap below** and **Expensive above**, or the classification mode **by price range** or **fixed thresholds**.
 
 <a id="taxes-markup-and-feed-in-fee"></a>
 
-### Price basis
+### What the buy price includes
 
 - **All-in (taxes included)**: your price already includes tax and VAT. SEM adds nothing.
 - **Spot price incl. VAT**: a market price with VAT.
@@ -764,8 +764,8 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
 
 ### Feed-in fee and export
 
-- **Feed-in fee**: **None**, **Per kWh** or **Tiers by kWh per year**.
-- **Stop exporting below**: SEM stops selling when the price is below this
+- **Fee you pay to sell**: **None**, **Per kWh** or **Tiers by kWh per year**.
+- **Stop selling below**: SEM stops selling when the price is below this
   after the fee. Default 0. It needs the export guard.
 - **Export guard**: while the export price is negative, SEM caps the feed-in at zero at
   the inverter. It needs a dynamic feed-in price. Huawei, Deye and other brands are supported.
@@ -787,7 +787,7 @@ SEM and HA's Energy Dashboard show the same money when both use the same price. 
 | Day and night rates | Use SEM's sensors. A fixed price there cannot change by the hour. |
 | A dynamic price that is already **All-in** | Use the sensor of your price integration, or SEM's. Both show the same price. |
 | A bare market price with markup, tax or VAT set in SEM | Use SEM's sensors. Only they hold the full price. |
-| A **Feed-in fee** set in SEM | Use SEM's export sensor. The fee is already taken off. |
+| A **Fee you pay to sell** set in SEM | Use SEM's export sensor. The fee is already taken off. |
 
 SEM's sensors are optional. SEM does not read prices from the Energy Dashboard. When both hold a typed price and the two differ, a Repair tells you.
 
@@ -1299,7 +1299,7 @@ default and its place now. Values are in the units shown.
 | `ev_phase_switch_value_1p` | — | System > Chargers, 1-phase value |
 | `vehicle_soc_entity` | — | System > Chargers, Car charge level sensor |
 | `minimum_solar_power` | 1000 W | System > Notifications and more, Min solar |
-| `dynamic_feedin_entity` | — | System > How I pay, Feed-in entity |
+| `dynamic_feedin_entity` | — | System > How I pay, Sell price sensor |
 | `battery_capacity_kwh` | 15 kWh | Devices > battery, Size (kWh) |
 | `battery_priority_soc` | 30 % | Devices > battery, Below this the battery fills first |
 | `battery_buffer_soc` | 70 % | Devices > battery, From this the battery may help the car |

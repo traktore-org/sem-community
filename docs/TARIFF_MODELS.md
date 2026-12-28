@@ -92,7 +92,7 @@ The preset **None** adds nothing.
 
 Tax moves every hour the same way, so the level (cheap, dear) does not change.
 
-## Feed-in fee
+## Fee you pay to sell
 
 | Model | What SEM uses |
 |---|---|
@@ -106,9 +106,9 @@ The yearly export counter starts at 0 on 1 January.
 sensor as the export price in Home Assistant's Energy settings, so its
 compensation counts the fee too.
 
-## Stop exporting below
+## Stop selling below
 
-Field **Stop exporting below** (per kWh). When a sold kWh is worth less
+Field **Stop selling below** (per kWh). When a sold kWh is worth less
 than this, SEM stops exporting. The battery and the loads take the sun first.
 SEM never buys to do this.
 
