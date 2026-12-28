@@ -362,7 +362,7 @@ Open **How I pay** on **System**. Turn on **All settings** to see every row.
 | **Preset** (taxes and fees) | **None**, **Netherlands from 2027**, or **Custom**. |
 | **Feed-in fee** | **None**, **Per kWh** or **Tiers by kWh per year**. |
 
-Any price sensor works if its state is the current price per kWh. For a day-ahead curve, the sensor can also expose `raw_today` and `raw_tomorrow`. SEM reads them to find the cheap hours.
+Any price sensor works if its state is the current price per kWh. For a day-ahead curve, the sensor can also expose `raw_today` and `raw_tomorrow`. SEM reads them to find the cheap hours. A map of hour to price also works, such as `today_prices: {0: 0.52, 1: 0.48}` from Energy Hub Poland.
 
 Tiered tariffs, such as Spain's 2.0TD or US time-of-use, are covered in [Tariff models](TARIFF_MODELS.md).
 

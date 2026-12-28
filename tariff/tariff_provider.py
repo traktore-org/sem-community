@@ -15,8 +15,9 @@ import logging
 import math
 from abc import ABC, abstractmethod
 from bisect import bisect_left, bisect_right
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
 
@@ -81,6 +82,8 @@ def _local_date(timestamp: datetime) -> date:
 DAY_KEYED_PRICE_ATTRS: Tuple[str, ...] = (
     "prices_today", "prices_tomorrow", "today", "tomorrow",
     "prices", "today_raw", "tomorrow_raw", "raw_today", "raw_tomorrow",
+    # (#1562) Energy Hub Poland: a map of hour (0–23) to price
+    "today_prices", "tomorrow_prices",
 )
 
 # (#1051) ENTSO-e (JaccoR/hass-entso-e) is found by its registry platform,
@@ -146,6 +149,68 @@ def _flat_list_interval(n: int) -> timedelta:
     return timedelta(minutes=15)
 
 
+def _map_key_time(key: Any, day_base: Optional[datetime]) -> Optional[datetime]:
+    """(#1562) The slot start a price-map key names, or ``None`` when the key
+    cannot be read.
+
+    An hour of the day (``13``, or ``"13"`` once the map went through JSON)
+    and a clock time (``"13:15"``) need the day the attribute name gives;
+    a full timestamp (``"2026-12-28T13:00:00+01:00"`` or a ``datetime``)
+    carries its own. An hour outside 0–23 is a 1–24 count or no hour at
+    all, and a date with no time is a day, not a slot: both are refused.
+    """
+    if isinstance(key, bool):
+        return None
+    if isinstance(key, datetime):
+        return key
+    if isinstance(key, str):
+        text = key.strip()
+        if text.isascii() and text.isdigit():
+            key = int(text)
+        elif "T" in text or " " in text:
+            try:
+                return datetime.fromisoformat(text)
+            except ValueError:
+                return None
+        else:
+            try:
+                clock = time.fromisoformat(text)
+            except ValueError:
+                return None
+            if day_base is None or clock.tzinfo is not None:
+                return None
+            return day_base + timedelta(hours=clock.hour, minutes=clock.minute,
+                                        seconds=clock.second)
+    if isinstance(key, int) and day_base is not None and 0 <= key <= 23:
+        return day_base + timedelta(hours=key)
+    return None
+
+
+def _parse_price_map(
+    price_map: Mapping[Any, Any], day_base: Optional[datetime],
+) -> List[Tuple[datetime, float]]:
+    """(#1562) ``(timestamp, price)`` pairs from a map of slot → price.
+
+    Energy Hub Poland keeps ``today_prices: {0: 0.52, 1: 0.48, …}``. One key
+    it cannot read refuses the whole map: a map that mixes in another kind
+    of key (``average``, an hour 24) follows a rule SEM does not know, and
+    no curve beats a wrong one. A slot with no price (``None``, text, a
+    bool) is skipped by its own key, so the other slots keep their time.
+    """
+    out: List[Tuple[datetime, float]] = []
+    for key, raw in price_map.items():
+        when = _map_key_time(key, day_base)
+        if when is None:
+            return []
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            out.append((when, finite_float(raw)))
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
 def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional[str]]:
     """``(timestamp, price)`` pairs from the day-keyed arrays in ``attrs``,
     and the first key that yielded any.
@@ -153,11 +218,19 @@ def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional
     One parser for every curve SEM reads (#1162): the import price and the
     feed-in price come from the same integrations in the same shapes, so a
     second copy would drift the day one of them learns a new shape.
+
+    Three shapes under every name (class 34): a list of slot dicts, a flat
+    list of numbers (#732) and a map of slot → price (#1562).
     """
     out: List[Tuple[datetime, float]] = []
     first_key: Optional[str] = None
     for key in DAY_KEYED_PRICE_ATTRS:
         price_list = attrs.get(key, [])
+        if isinstance(price_list, Mapping):
+            out.extend(_parse_price_map(price_list, _flat_list_base(key)))
+            if out and first_key is None:
+                first_key = key
+            continue
         if not isinstance(price_list, list):
             continue
         flat_base = _flat_list_base(key)
@@ -187,7 +260,9 @@ def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional
                 if ts and price is not None:
                     try:
                         dt = datetime.fromisoformat(ts) if isinstance(ts, str) else ts
-                        out.append((dt, float(price)))
+                        # (#1562) "nan" parses as a float and then fails
+                        # every compare: not a price
+                        out.append((dt, finite_float(price)))
                     except (ValueError, TypeError):
                         continue
             elif flat_ok and not isinstance(item, bool):
@@ -197,7 +272,7 @@ def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional
                 # (Nordpool leaves ``None`` for unpublished hours) is
                 # skipped without shifting the remaining slots.
                 try:
-                    val = float(item)
+                    val = finite_float(item)
                 except (ValueError, TypeError):
                     continue
                 out.append((flat_base + flat_interval * idx, val))  # type: ignore[arg-type,operator]  # flat_ok means both are known
@@ -226,7 +301,7 @@ def _parse_forecast_list(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Opti
                 if ts and price is not None:
                     try:
                         dt = datetime.fromisoformat(ts) if isinstance(ts, str) else ts
-                        out.append((dt, float(price)))
+                        out.append((dt, finite_float(price)))
                     except (ValueError, TypeError):
                         continue
             return out, (attr_key if out else None)
@@ -1471,6 +1546,9 @@ class DynamicTariffProvider(TariffProvider):
           ``prices`` array with ``time`` + ``price``.
         * **Amber Electric** / **Octopus Energy**: ``forecasts`` /
           ``rates`` with ``start_time`` + ``per_kwh``.
+        * **Energy Hub Poland** (#1562): ``today_prices`` /
+          ``tomorrow_prices``, a map of hour (0–23) to price. Every
+          day-keyed name reads that map shape too.
         * **Tibber Grid Reward** (HACS, #491 — covers Tibber Pulse
           accounts where the core integration provisions no
           ``electricity_price`` forecast sensor, upstream
@@ -1672,20 +1750,22 @@ class DynamicTariffProvider(TariffProvider):
             and not self._no_price_array_warned
         ):
             self._no_price_array_warned = True
+            # (#1562) the names come from the parser's own list, so the
+            # message cannot leave out one it reads (class 24)
             _LOGGER.warning(
                 "Tariff entity %s has a readable state but exposes no "
-                "recognised price-array attribute (prices_today / today / "
-                "tomorrow / prices / today_raw / raw_today / forecasts / "
-                "rates). Each must hold EITHER a list of {start, value} "
-                "entries OR a flat list of numbers (one per hourly/30-min/"
-                "15-min slot from local midnight, #732). "
+                "recognised price-array attribute (%s / forecasts / "
+                "rates). Each must hold a list of {start, value} "
+                "entries, a flat list of numbers (one per hourly/30-min/"
+                "15-min slot from local midnight, #732) or a map of hour "
+                "(0-23) to price (#1562). "
                 "Percentile classification and cheap-window planning are "
                 "degraded (#359). If this is a derivative/template sensor, "
                 "pass the provider's array through (attributes: "
                 "prices_today: \"{{ state_attr('sensor.<provider>', "
                 "'prices_today') }}\") or point SEM at the provider's "
                 "native sensor.",
-                self._price_entity,
+                self._price_entity, " / ".join(DAY_KEYED_PRICE_ATTRS),
             )
 
         # Entity flap guard (HA core#166742: Tibber reads ``unavailable``
