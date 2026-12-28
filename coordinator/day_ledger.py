@@ -290,7 +290,7 @@ def tomorrow_preview(*, day_start: datetime, day_end: datetime, day_kwh: float, 
     verdicts: the plan for that day honestly does not exist until it
     stamps at ``stamps_at``.
     """
-    slots = build_day_slots(
+    slots = build_day_slots(   # NO-PEAK-WALK: windows only, no pack walked
         start=day_start, end=day_end, day_kwh=day_kwh,
         sunrise=sunrise, sunset=sunset, home_w_at=home_w_at,
         price_at=price_at, level_cheap_at=level_cheap_at,

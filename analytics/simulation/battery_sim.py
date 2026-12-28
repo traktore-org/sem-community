@@ -603,7 +603,7 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
                            sched_cfg, one_way(params.roundtrip)))
     end = night_end(day, cfg) if end_hour is None else int(end_hour)
     peak_w = float(params.peak_limit_kw or 0.0) * 1000.0
-    slots = [LedgerSlot(start=h.start, end=h.start + timedelta(hours=1),
+    slots = [LedgerSlot(start=h.start, end=h.start + timedelta(hours=1),  # NO-PEAK-WALK: no peak hold below (#1362)
                         price=h.import_rate, home_w=h.home * 1000.0)
              for h in hours[:max(1, end)]]
     ledger = build_night_ledger(

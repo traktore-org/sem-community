@@ -16,6 +16,7 @@ provisional plan built its day slots with no peak word at all.
 from __future__ import annotations
 
 import ast
+import re
 import textwrap
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -265,7 +266,26 @@ def test_tomorrows_provisional_day_slots_carry_the_word(freeze_targets, monkeypa
     assert not any(s.import_peak for s in slots if not 17 <= s.start.hour < 21)
 
 
-# ── the guard: every slot the coordinator walks carries the word ─────────
+# ── the guard: every slot builder in production carries the word ───────
+#
+# Opt-out, for a builder whose slots no peak hold ever walks:
+#
+#     build_day_slots(...)   # NO-PEAK-WALK: <why no peak hold reads these>
+#
+# The marker sits on a line of the call. Typed and visible, like the
+# ``# UNPRICED:`` marker of #924.
+
+_SKIP_DIRS = {"tests", "scripts", "node_modules", "dashboard", ".git"}
+_NO_PEAK_WALK = re.compile(r"#\s*NO-PEAK-WALK:\s*\S")
+_WORDS = (("build_day_slots", "level_peak_at"), ("LedgerSlot", "import_peak"))
+
+
+def _production_files():
+    out = [p for p in sorted(PKG.rglob("*.py"))
+           if not set(p.relative_to(PKG).parts) & _SKIP_DIRS]
+    assert out, "no production python found — the walker is broken"
+    return out
+
 
 def _calls(tree, name):
     for node in ast.walk(tree):
@@ -276,39 +296,41 @@ def _calls(tree, name):
                 yield node
 
 
-_WORDS = (("build_day_slots", "level_peak_at"), ("LedgerSlot", "import_peak"))
-
-
-def _wordless(source, words=_WORDS):
+def _wordless(source):
     """Lines of ``build_day_slots`` calls with no ``level_peak_at`` and of
-    ``LedgerSlot`` calls with no ``import_peak``."""
+    ``LedgerSlot`` calls with no ``import_peak``, unless a line of the call
+    carries the ``# NO-PEAK-WALK:`` marker."""
     tree = ast.parse(source)
+    lines = source.splitlines()
     bad = []
-    for name, word in words:
+    for name, word in _WORDS:
         for c in _calls(tree, name):
-            if word not in {k.arg for k in c.keywords}:
-                bad.append(c.lineno)
+            if word in {k.arg for k in c.keywords}:
+                continue
+            span = lines[c.lineno - 1:(c.end_lineno or c.lineno)]
+            if any(_NO_PEAK_WALK.search(line) for line in span):
+                continue
+            bad.append(c.lineno)
     return sorted(bad)
 
 
 class TestTheGuard:
 
-    def test_every_coordinator_builder_passes_the_peak_word(self):
+    def test_every_production_builder_carries_the_peak_word(self):
+        bad = {str(p.relative_to(PKG)): _wordless(p.read_text(encoding="utf-8"))
+               for p in _production_files()}
+        assert {k: v for k, v in bad.items() if v} == {}
+
+    def test_the_guard_sees_the_builders(self):
+        """Not vacuous: the walk finds the coordinator's builders and the
+        day slots, so a rename cannot empty it."""
         src = coordinator_source()
-        tree = ast.parse(src)
-        assert len(list(_calls(tree, "build_day_slots"))) >= 2
-        assert list(_calls(tree, "LedgerSlot"))
-        assert _wordless(src) == []
-
-    def test_every_day_slot_carries_the_peak_word(self):
-        """``tomorrow_preview`` reads windows and walks no pack, so only the
-        slots themselves are asked here."""
-        src = (PKG / "coordinator" / "day_ledger.py").read_text(encoding="utf-8")
-        assert len(list(_calls(ast.parse(src), "LedgerSlot"))) >= 2
-        assert _wordless(src, words=_WORDS[1:]) == []
-
-    def test_the_guard_reads_every_coordinator_file(self):
+        assert len(list(_calls(ast.parse(src), "build_day_slots"))) >= 2
+        assert list(_calls(ast.parse(src), "LedgerSlot"))
+        day = (PKG / "coordinator" / "day_ledger.py").read_text(encoding="utf-8")
+        assert len(list(_calls(ast.parse(day), "LedgerSlot"))) >= 2
         assert any(p.name == "energy_plan_assembly.py" for p in COORDINATOR_FILES)
+        assert any(p.name == "battery_sim.py" for p in _production_files())
 
     def test_the_guard_catches_the_old_lines(self):
         old = textwrap.dedent("""
@@ -316,5 +338,8 @@ class TestTheGuard:
             build_day_slots(start=day_start, end=day_end)
             LedgerSlot(start=t, end=end, import_peak=_peak(t))
             LedgerSlot(start=t, end=slot_end, price=price)
+            LedgerSlot(start=t, end=slot_end,
+                       price=price)   # NO-PEAK-WALK: a test probe
+            LedgerSlot(start=t)   # NO-PEAK-WALK:
         """)
-        assert _wordless(old) == [3, 5]
+        assert _wordless(old) == [3, 5, 8]
