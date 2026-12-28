@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from abc import ABC, abstractmethod
 from bisect import bisect_left, bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
 
@@ -149,6 +150,15 @@ def _flat_list_interval(n: int) -> timedelta:
     return timedelta(minutes=15)
 
 
+#: (#1562) price-map keys that name a slot of the day the attribute name
+#: gives: an hour as text ("7", "13") and a clock time ("13:15", "13:15:00").
+#: Written out, not ``time.fromisoformat``: on Python 3.14 that reads "24:00"
+#: as 00:00, "1315" as 13:15 and "13" as 13:00, so a 1–24 count would land
+#: one hour early instead of being refused.
+_HOUR_TEXT_KEY = re.compile(r"[0-9]{1,2}")
+_CLOCK_TEXT_KEY = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])(?::([0-5][0-9]))?")
+
+
 def _map_key_time(key: Any, day_base: Optional[datetime]) -> Optional[datetime]:
     """(#1562) The slot start a price-map key names, or ``None`` when the key
     cannot be read.
@@ -158,6 +168,7 @@ def _map_key_time(key: Any, day_base: Optional[datetime]) -> Optional[datetime]:
     a full timestamp (``"2026-12-28T13:00:00+01:00"`` or a ``datetime``)
     carries its own. An hour outside 0–23 is a 1–24 count or no hour at
     all, and a date with no time is a day, not a slot: both are refused.
+    The hour is the wall-clock hour of HA's time zone, as for a flat list.
     """
     if isinstance(key, bool):
         return None
@@ -165,7 +176,7 @@ def _map_key_time(key: Any, day_base: Optional[datetime]) -> Optional[datetime]:
         return key
     if isinstance(key, str):
         text = key.strip()
-        if text.isascii() and text.isdigit():
+        if _HOUR_TEXT_KEY.fullmatch(text):
             key = int(text)
         elif "T" in text or " " in text:
             try:
@@ -173,14 +184,12 @@ def _map_key_time(key: Any, day_base: Optional[datetime]) -> Optional[datetime]:
             except ValueError:
                 return None
         else:
-            try:
-                clock = time.fromisoformat(text)
-            except ValueError:
+            clock = _CLOCK_TEXT_KEY.fullmatch(text)
+            if clock is None or day_base is None:
                 return None
-            if day_base is None or clock.tzinfo is not None:
-                return None
-            return day_base + timedelta(hours=clock.hour, minutes=clock.minute,
-                                        seconds=clock.second)
+            return day_base + timedelta(hours=int(clock[1]),
+                                        minutes=int(clock[2]),
+                                        seconds=int(clock[3] or 0))
     if isinstance(key, int) and day_base is not None and 0 <= key <= 23:
         return day_base + timedelta(hours=key)
     return None
@@ -196,6 +205,10 @@ def _parse_price_map(
     of key (``average``, an hour 24) follows a rule SEM does not know, and
     no curve beats a wrong one. A slot with no price (``None``, text, a
     bool) is skipped by its own key, so the other slots keep their time.
+
+    Left open: hour keys carry no date, so a provider that moves tomorrow
+    into today a few minutes after midnight is read one day off until it
+    does, as a flat list is (#732). The name is the only date there is.
     """
     out: List[Tuple[datetime, float]] = []
     for key, raw in price_map.items():
@@ -206,7 +219,7 @@ def _parse_price_map(
             continue
         try:
             out.append((when, finite_float(raw)))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             continue
     return out
 
@@ -263,7 +276,7 @@ def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional
                         # (#1562) "nan" parses as a float and then fails
                         # every compare: not a price
                         out.append((dt, finite_float(price)))
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, OverflowError):
                         continue
             elif flat_ok and not isinstance(item, bool):
                 # Flat numeric list (#732): the index IS the slot,
@@ -273,7 +286,7 @@ def _parse_day_keyed(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Optional
                 # skipped without shifting the remaining slots.
                 try:
                     val = finite_float(item)
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, OverflowError):
                     continue
                 out.append((flat_base + flat_interval * idx, val))  # type: ignore[arg-type,operator]  # flat_ok means both are known
         if out and first_key is None:
@@ -302,7 +315,7 @@ def _parse_forecast_list(attrs: Any) -> Tuple[List[Tuple[datetime, float]], Opti
                     try:
                         dt = datetime.fromisoformat(ts) if isinstance(ts, str) else ts
                         out.append((dt, finite_float(price)))
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, OverflowError):
                         continue
             return out, (attr_key if out else None)
     return out, None

@@ -141,6 +141,10 @@ class TestNothingIsGuessed:
         {True: 0.5, 0: 0.4, 2: 0.3},             # True would read as hour 1
         {**{h: 0.5 for h in range(24)}, 13.5: 0.5},
         {**{h: 0.5 for h in range(24)}, "2026-12-28": 0.5},  # a day, no slot
+        # a 1–24 count as clock times: Python 3.14 reads "24:00" as 00:00
+        {f"{h:02d}:00": 0.5 for h in range(1, 25)},
+        {**{h: 0.5 for h in range(24)}, "1315": 0.5},   # 3.14 reads 13:15
+        {**{h: 0.5 for h in range(24)}, "9" * 5000: 0.5},  # no int() error
     ])
     def test_a_key_it_cannot_read_refuses_the_whole_map(self, bad):
         p = _provider({"today_prices": bad})
@@ -153,6 +157,12 @@ class TestNothingIsGuessed:
         prices = _provider({"today_prices": today})._read_prices_list()
         assert len(prices) == 22
         assert all(pp.price == pp.price for pp in prices)
+
+    def test_a_number_too_big_for_a_float_is_skipped(self):
+        today = _today_map()
+        today[9] = 10 ** 400
+        prices = _provider({"today_prices": today})._read_prices_list()
+        assert len(prices) == 23
 
     def test_a_bool_is_not_a_price(self):
         today = _today_map()
