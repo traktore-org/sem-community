@@ -21,16 +21,17 @@ house power again. Home Assistant measures that; SEM only asks:
 - ``None``: could not ask (no reading, sun, an empty pack, no load). Nothing
   is concluded from it (#925).
 
-A select that shows SEM's own option again while SEM wants no hold is the
-same unfinished put-back, not the user's hand: it goes out again too.
+SEM writes only on that "no". A select that shows SEM's own option again
+is the same unfinished put-back when the battery is needed and gives
+nothing: it goes out again at once. While nothing can be asked, a read
+alone sends nothing, so a mode the user sets by hand in the sun is left.
 
-Bounded: ``MAX_SENDS`` writes, the wait doubling from ``FIRST_WAIT_S`` to
-``MAX_WAIT_S``. After that it is LEFT: the story stands (a Repair) and one
-write an hour still goes out for the first ``WATCH_MAX_S``, so a cloud that
-works again in the afternoon gives the battery back without the user. After
-that nothing is written. A left watch ends only when the battery gives
-power or the select shows a third option (the user's); one that is not left
-ends when it is ``WATCH_MAX_S`` old with nothing ever asked.
+Bounded: ``MAX_SENDS`` writes over 75 minutes. After that it is LEFT: the
+story stands (a Repair) and one write an hour still goes out, on the same
+evidence, for the first ``WATCH_MAX_S``, so a cloud that works again in the
+afternoon gives the battery back without the user. A watch ends when the
+battery gives power, when the select shows a third option (the user's), or
+by age: one day, two when it is left.
 
 Pure: no Home Assistant, no clock of its own. The caller gives the reads
 and the time and does the write. One watch per entity, kept by the caller's
@@ -39,6 +40,7 @@ the hold select is its first user.
 """
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
@@ -46,9 +48,6 @@ from typing import Any, Optional
 
 #: a pack that sends nothing this long while the house buys is not back
 EFFECT_MISSING_S = 5 * 60.0
-#: the first wait before a put-back goes out again; doubled per send
-FIRST_WAIT_S = 60.0
-MAX_WAIT_S = 15 * 60.0
 #: put-backs the watch may send; then it is left, and said
 MAX_SENDS = 4
 #: once left: one write per this long, for the first ``WATCH_MAX_S``
@@ -94,8 +93,11 @@ class Watch:
     def from_row(cls, row: Any) -> "Optional[Watch]":
         if (not isinstance(row, list) or len(row) != 5
                 or not all(isinstance(x, str) and x for x in row[:2])
+                or row[0] == row[1]
                 or isinstance(row[2], bool) or not isinstance(row[2], (int, float))
+                or not math.isfinite(row[2])
                 or isinstance(row[3], bool) or not isinstance(row[3], int)
+                or not 0 <= row[3] <= 1000
                 or not isinstance(row[4], bool)):
             return None
         return cls(row[0], row[1], float(row[2]), int(row[3]), bool(row[4]))
@@ -116,8 +118,9 @@ def effect_of(pack_w: Optional[float], idle_soc: Optional[float]) -> Optional[bo
 
 
 def wait_s(sent: int) -> float:
-    """The wait before the next send after ``sent`` sends."""
-    return min(FIRST_WAIT_S * 2 ** max(0, sent - 1), MAX_WAIT_S)
+    """The wait for the battery before send number ``sent + 1``: 5, 10, 20,
+    40 minutes."""
+    return float(EFFECT_MISSING_S * 2 ** min(max(0, sent), MAX_SENDS - 1))
 
 
 def step(watch: Watch, shown: Optional[str], effect: Optional[bool],
@@ -125,45 +128,51 @@ def step(watch: Watch, shown: Optional[str], effect: Optional[bool],
     """One cycle of a watch. ``shown`` is the select's read (None: it cannot
     be read), ``now`` monotonic seconds, ``epoch`` wall seconds. Returns the
     step and, when the put-back is not done, why. Moves ``watch``'s counts;
-    the caller writes on ``SEND`` and then calls :func:`sent`."""
-    # once a put-back went out again, the story stands until it is done
-    said = (f"was put back to '{watch.back}' and the battery gives the house "
-            f"nothing yet — SEM sent it again ({watch.sent}x) and waits"
-            ) if watch.sent and not watch.left else None
+    the caller writes on ``SEND`` and then calls :func:`sent`.
+
+    SEM writes only on evidence: the battery is needed and gives nothing
+    (``effect`` is False). A read alone never sends anything, so a mode the
+    user sets by hand while the battery is not needed is left alone."""
+    age = epoch - watch.since
+    again = shown == watch.sem_value
+    story = (f"shows '{watch.sem_value}' again after SEM put back "
+             f"'{watch.back}'" if again else
+             f"shows '{watch.back}' but the battery gives the house nothing")
+    if watch.left:
+        said: Optional[str] = (f"{story} — SEM sent '{watch.back}' "
+                               f"{watch.sent} times; set it by hand")
+    elif watch.sent:
+        said = (f"{story} — SEM sent '{watch.back}' again ({watch.sent}x) "
+                "and waits for the battery")
+    else:
+        said = None
+    quiet = Step.LEFT if watch.left else Step.KEEP
     if shown is None:
-        return Step.KEEP, said                  # could not ask
+        return quiet, said                      # could not ask the select
     if shown not in (watch.sem_value, watch.back):
         return Step.DONE, None                  # a third option: the user's
-    if shown == watch.back and effect is True:
+    if effect is True:
         return Step.DONE, None                  # the battery gives: back
-    old = epoch - watch.since > WATCH_MAX_S
-    if old and not watch.left:
+    if age > (2 if watch.left else 1) * WATCH_MAX_S:
         return Step.DONE, None
-    if shown == watch.sem_value:
-        watch.missing_since = None
-        why = (f"shows '{watch.sem_value}' again after SEM put back "
-               f"'{watch.back}'")
-    else:
-        if effect is None and not watch.left:
-            return Step.KEEP, said              # keeps the count, adds none
-        if watch.missing_since is None:
-            watch.missing_since = now
-        if (not watch.left and now - watch.missing_since
-                < EFFECT_MISSING_S * 2 ** min(watch.sent, MAX_SENDS - 1)):
-            return Step.KEEP, said
-        why = (f"shows '{watch.back}' but the battery gives the house "
-               "nothing")
-    if watch.left or watch.sent >= MAX_SENDS:
+    if effect is None:
+        return quiet, said                      # keeps the count, adds none
+    if watch.missing_since is None:
+        watch.missing_since = now
+    if watch.left:
+        if watch.last_sent is None:
+            watch.last_sent = now               # a restart sends nothing at once
+        if age <= WATCH_MAX_S and now - watch.last_sent >= SLOW_WAIT_S:
+            return Step.SEND, said              # once an hour, for a day
+        return Step.LEFT, said
+    if watch.sent >= MAX_SENDS:
         watch.left = True
-        why = (f"{why} — SEM sent '{watch.back}' {watch.sent} times; set it "
-               "by hand")
-        if not old and (watch.last_sent is None
-                        or now - watch.last_sent >= SLOW_WAIT_S):
-            return Step.SEND, why               # once an hour, for a day
-        return Step.LEFT, why
-    if watch.last_sent is not None and now - watch.last_sent < wait_s(watch.sent):
-        return Step.KEEP, f"{why} — SEM sends '{watch.back}' again"
-    return Step.SEND, f"{why} — SEM sends '{watch.back}' again"
+        return Step.LEFT, (f"{story} — SEM sent '{watch.back}' {watch.sent} "
+                           "times; set it by hand")
+    since = watch.last_sent if watch.last_sent is not None else watch.missing_since
+    if not (again and not watch.sent) and now - since < wait_s(watch.sent):
+        return Step.KEEP, said
+    return Step.SEND, f"{story} — SEM sends '{watch.back}' again"
 
 
 def sent(watch: Watch, now: float) -> None:
@@ -171,7 +180,6 @@ def sent(watch: Watch, now: float) -> None:
     is not asked more often because it said no)."""
     watch.sent += 1
     watch.last_sent = now
-    watch.missing_since = None                  # its effect is asked anew
 
 
 class Events:

@@ -8450,7 +8450,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                       options=", ".join(f[1])),
                   lambda e=ent: _ri.clear_battery_option_not_listed(self.hass, e))
 
-        _tell("put_back", left,
+        _tell("put_back", left[:2] if left else None,   # the read may flip
               lambda: _ri.raise_battery_put_back_not_done(
                   self.hass, entity_id=left[0], back=left[1], shown=left[2]),
               lambda: _ri.clear_battery_put_back_not_done(self.hass))

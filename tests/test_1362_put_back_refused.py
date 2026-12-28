@@ -545,11 +545,8 @@ class TestNoSingleReadEndsIt:
         for _ in range(int(3 * 3600 / 30)):
             await actuate_battery(_normal(), a)
             clock += 30
-        # (28.12.2026) four in the first quarter of an hour, as before; then
-        # it is left with a standing story and one more write an hour, so a
-        # cloud that works again later gives the battery back
-        sent = hass.sent().count(SBU)
-        assert hold_select.PUT_BACK_TAKEN_TRIES < sent <= hold_select.PUT_BACK_TAKEN_TRIES + 3
+        assert hass.sent().count(SBU) == hold_select.PUT_BACK_TAKEN_TRIES
+        # (28.12.2026) left as before, and now said: the story stands
         assert _running(store) == {}
         assert a.put_back_left == (MODE, SBU, UTILITY)
         assert "set it by hand" in a.last_error

@@ -470,7 +470,7 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Set the mode select to the old option by hand. If that does not help, set it in the inverter's own app. The Repair clears when the battery gives power again or you change the select.
 
-If you set the hold mode yourself on purpose, you can ignore the Repair. SEM stops after a day.
+SEM sends the old mode only while the house buys from the grid and the battery gives nothing. If you set the hold mode yourself on purpose, you can ignore the Repair. SEM stops after a day.
 
 ### The battery platform is pinned to generic
 
