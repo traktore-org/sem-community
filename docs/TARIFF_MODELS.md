@@ -62,7 +62,7 @@ if the price entity publishes only the current state.
 
 ## ENTSO-e
 
-Choose **Dynamic** and leave the price entity empty. SEM finds the
+Choose **Dynamic** and leave **Buy price sensor** empty. SEM finds the
 [ENTSO-e integration](https://github.com/JaccoR/hass-entso-e) and reads
 the current price and the day-ahead curve.
 
@@ -70,12 +70,11 @@ the current price and the day-ahead curve.
 - ENTSO-e gives the wholesale price only: no tax, no grid fee, no margin.
   Add these in one place only, or they count twice:
   - in ENTSO-e's own setup (price modifier and VAT), or
-  - in SEM's tax fields, with **price basis** set to **Spot price (no taxes)**
-    (the options flow calls it **What your import price includes**).
+  - in SEM's tax fields, with **What the buy price includes** set to **Spot price (no taxes)**.
 
 ## Tax is never added twice
 
-**price basis** says what your price already has. It is a row in **How I pay** on **System**. The options flow calls it **What your import price includes**.
+**What the buy price includes** says what your price already has. It is a row in **How I pay** on **System**, and a field in Configure.
 
 | Setting | Use it when | SEM adds |
 |---|---|---|

@@ -141,7 +141,7 @@ After setup, change settings on the dashboard, not in the integration's options.
 | System group | What it holds |
 |---|---|
 | **Health** | Setup check, hardware, source freshness, watch-only switch. |
-| **How I pay** | Tariff mode, import and export rates, price sensors, taxes and fees. |
+| **How I pay** | Tariff mode, buy and sell prices, price sensors, taxes and fees. |
 | **What SEM may do** | Peak limit, load management, AC limit, export guard. |
 | **Battery rules** | Battery levels (read only, change them on **Devices**), discharge limit, battery wiring, charge scheduler. |
 | **Chargers** | Each charger's phases, current limits, target unit and sensors. Add or remove a charger. The charge mode is on **Devices**. |
@@ -353,7 +353,7 @@ Open **How I pay** on **System**. Turn on **All settings** to see every row.
 
 | Row | Choices or meaning |
 |---|---|
-| **Tariff mode** | **fixed**: one import and export rate. **dynamic**: an hourly price sensor. **by schedule**: a Schedule helper with peak hours. |
+| **Tariff mode** | **fixed**: one buy and one sell price. **dynamic**: an hourly price sensor. **by schedule**: a Schedule helper with peak hours. |
 | **Buy price**, **Sell price** | Your prices per kWh. Used for costs and savings. |
 | **Buy price sensor** | A sensor whose state is the current buy price per kWh. |
 | **Sell price sensor** | A sensor with the sell price. Optional. |

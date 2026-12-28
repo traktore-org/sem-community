@@ -283,7 +283,7 @@
         "description": "Stromtarife und erweiterte Optimierungsparameter.",
         "data": {
           "electricity_import_rate": "Kaufpreis",
-          "grid_import_surcharge": "Netzgebühr pro gekaufter kWh",
+          "grid_import_surcharge": "Netzgebühr pro gekaufte kWh",
           "electricity_off_peak_rate": "Kaufpreis Niedertarif (falls abweichend)",
           "electricity_export_rate": "Verkaufspreis",
           "demand_charge_rate": "Leistungspreis",
@@ -301,10 +301,10 @@
           "outdoor_temperature_entity": "Aussentemperatur (optional)",
           "tariff_value_preset": "Vorlage für Steuern und Gebühren",
           "import_price_basis": "Was der Kaufpreis enthält",
-          "import_markup": "Aufschlag pro gekaufter kWh",
-          "import_energy_tax": "Energiesteuer pro gekaufter kWh",
+          "import_markup": "Aufschlag pro gekaufte kWh",
+          "import_energy_tax": "Energiesteuer pro gekaufte kWh",
           "import_vat_percent": "MwSt. auf den Kaufpreis",
-          "feed_in_fee": "Gebühr pro verkaufter kWh",
+          "feed_in_fee": "Gebühr pro verkaufte kWh",
           "feed_in_fee_model": "Gebühr, die Sie fürs Verkaufen zahlen",
           "feed_in_fee_tiers": "Gebührenstufen für verkaufte kWh",
           "export_value_threshold": "Nicht verkaufen unter"

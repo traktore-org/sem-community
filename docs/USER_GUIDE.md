@@ -762,7 +762,7 @@ Set under **System > How I pay > Tariff mode**.
 
 The **preset** **Netherlands from 2027** fills tax and VAT.
 
-### Feed-in fee and export
+### Fee to sell and export
 
 - **Fee you pay to sell**: **None**, **Per kWh** or **Tiers by kWh per year**.
 - **Stop selling below**: SEM stops selling when the price is below this

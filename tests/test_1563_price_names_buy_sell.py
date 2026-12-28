@@ -239,11 +239,45 @@ def test_the_reported_names_are_gone():
 
 # ── 3. one name on both screens ──
 
-def test_the_pairs_follow_the_card_maps():
+_OPT_CALL = r"opt(?:Num|Select|Text|Entity|Switch)\(o, '([a-z_0-9]+)'"
+
+
+def _field_labels() -> dict:
+    """Field -> every label key the "How I pay" group can give its row:
+    the sentence slot's (``ROW_LABEL`` / ``ENTITY_FIELDS``) and the
+    All-settings entry that holds it, inline or through a ``const``."""
+    block = _block()
+    var_opt = {}
+    for var, rest in re.findall(r"const (\w+) = (.+)", block):
+        found = re.findall(_OPT_CALL, rest)
+        if found:
+            var_opt[var] = found[0]
+    out: dict = {}
+    for field, key in [*ROW_LABEL.items(), *ENTITY_LABEL.items()]:
+        out.setdefault(field, set()).add(key)
+    for key, expr in re.findall(r"\[\s*'((?:next|config)_[a-z_0-9]+)'\s*,\s*([^\]]+)\]", block):
+        fields = re.findall(_OPT_CALL, expr)
+        fields += [var_opt[v] for v in re.findall(r"\b(\w+)\b", expr) if v in var_opt]
+        for field in fields:
+            out.setdefault(field, set()).add(key)
+    return out
+
+
+def test_the_pairs_follow_the_card():
+    """Each pair is the key the card really gives that field."""
+    labels = _field_labels()
     for field, key in SAME_NAME.items():
-        mapped = ROW_LABEL.get(field) or ENTITY_LABEL.get(field)
-        if mapped:
-            assert mapped == key, (field, mapped, key)
+        assert key in labels.get(field, set()), (field, key, labels.get(field))
+
+
+@pytest.mark.parametrize("lang", sorted(WORDS))
+def test_a_field_has_one_name_on_the_card(lang):
+    """A field reached by two keys (sentence and All settings) reads the same."""
+    t = CATALOGUE[lang]
+    labels = _field_labels()
+    for field in SAME_NAME:
+        names = {_row(t[k]) for k in labels[field]}
+        assert len(names) == 1, (field, names)
 
 
 @pytest.mark.parametrize("path", DIALOG_FILES, ids=lambda p: p.name)
@@ -256,8 +290,11 @@ def test_the_dialog_uses_the_card_name(path):
 
 def test_the_schedule_help_names_the_two_buy_prices():
     for lang, t in CATALOGUE.items():
-        for key in ("config_import_rate", "config_off_peak_rate"):
-            assert t[key].lower() in t["config_help_tariff_schedule_entity"].lower(), (lang, key)
+        help_text = t["config_help_tariff_schedule_entity"].lower()
+        off_peak = t["config_off_peak_rate"].lower()
+        assert off_peak in help_text, lang
+        # the peak price is named on its own, not only inside the off-peak name
+        assert t["config_import_rate"].lower() in help_text.replace(off_peak, ""), lang
 
 
 # ── 4. the AI setup hint ──
@@ -268,6 +305,6 @@ def test_the_setup_hint_names_the_fields_on_screen():
     items = {i["key"]: i for i in describe_checklist({"items": [{"key": "price", "done": False}]})}
     step = items["price"]["next_step"]
     en = CATALOGUE["en"]
-    assert en["config_import_rate"] in step, step
     assert en["config_dynamic_tariff_entity"] in step, step
+    assert en["config_import_rate"] in step.replace(en["config_dynamic_tariff_entity"], ""), step
     assert "Import rate" not in step
