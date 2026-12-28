@@ -2130,6 +2130,10 @@
       "title": "SEM 未保持电池：它会从电网充电",
       "description": "SEM 通过 {hold_entity} 保持电池。在该模式下，如果充电来源 {entity_id} 允许，逆变器也会从电网给电池充电；它当前显示“{state}”。SEM 在其中找不到确定不使用电网的选项，因此不保持电池。请将 {entity_id} 设为从不从电网充电的选项，或关闭“住宅作为电池去向”。"
     },
+    "battery_put_back_not_done": {
+      "title": "电池仍被保持：{entity_id}",
+      "description": "SEM 通过 **`{entity_id}`** 保持电池，并多次将其改回 **{back}**。它显示 **{shown}**，但电池仍不向家中供电。逆变器没有执行。当它的云端接受了更改却没有下发时，就会这样。**解决：** 手动将 `{entity_id}` 设为 **{back}**，必要时在逆变器的应用中设置。SEM 在一天内每小时重试一次。电池重新供电或选项被更改后，此提示消失。"
+    },
     "sensors_going_away": {
       "title": "您使用的传感器将被移除",
       "description": "这些传感器将在 SEM {version} 中移除。您仍在自动化、脚本、仪表板、辅助元素或能源面板中使用它们：\n\n{uses}\n\n请在这些位置改用其他传感器。如果您仍需要此传感器，请在此之前到 GitHub 提交 issue 告诉我们。"

@@ -65,6 +65,7 @@ Rules that hold the layers apart:
 - **The deciders are pure.** `decide`, `decide_battery`, `decide_export` and `compute_load_intent` call no service and hold no state. The same view gives the same decision.
 - **The plan says when, the live rules say whether, the user says what is allowed.**
 - **Only execution writes to a device.** If a change needs both a decision and a device call in the same place, it is in the wrong layer.
+- **A command is done when the device does it.** Execution compares what SEM wants with what the device does, not with what its entity shows. A charger must draw the current; a battery that SEM gives back to the house must give power (`put_back_watch.py`).
 - **Observer mode ("Watch only" on the screens) cuts at the write.** The first two layers run for real. SEM records the call it would have sent.
 
 [SEM_TRACE.md](SEM_TRACE.md) shows how to read the three layers of a running home. The trace calls the third layer `integration`.
@@ -612,6 +613,7 @@ See [Charger command owner](#charger-command-owner-1381) and [MULTI_CHARGER.md](
 | `coordinator/battery_adapters/charge_select.py` | A grid charge started by a select (#1346) |
 | `coordinator/battery_adapters/charge_target.py` | The pack's charge-target number, put back after a charge (#1180) |
 | `coordinator/battery_adapters/hold_select.py` | A battery held by a select (#1362) |
+| `coordinator/put_back_watch.py` | Execution: a setting SEM gave back is followed until the battery gives power again (#1362) |
 | `coordinator/battery_adapters/limit_watch.py` | Whether the battery follows the discharge limit SEM wrote (#1544) |
 
 ### Loads: all three layers

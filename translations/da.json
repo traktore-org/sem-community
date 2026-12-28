@@ -2130,6 +2130,10 @@
       "title": "SEM holder ikke batteriet: det ville lade fra nettet",
       "description": "SEM holder batteriet med {hold_entity}. I den tilstand lader inverteren også batteriet fra nettet, hvis ladekilden {entity_id} tillader det; den viser “{state}”. SEM fandt ingen mulighed der, der sikkert ikke bruger nettet, så det holder ikke. Sæt {entity_id} til en mulighed, der aldrig lader fra nettet, eller slå Huset som batteriaftager fra."
     },
+    "battery_put_back_not_done": {
+      "title": "Batteriet holdes stadig tilbage: {entity_id}",
+      "description": "SEM holdt batteriet tilbage med **`{entity_id}`** og satte den flere gange tilbage til **{back}**. Den viser **{shown}**, og batteriet giver stadig ikke huset noget. Inverteren fulgte ikke med. Det sker, når dens cloud tager imod en ændring og ikke sender den videre. **Løsning:** sæt `{entity_id}` til **{back}** i hånden, om nødvendigt i inverterens app. SEM prøver én gang i timen i et døgn. Forsvinder, når batteriet igen giver strøm, eller valget ændres."
+    },
     "sensors_going_away": {
       "title": "Sensorer, du bruger, bliver fjernet",
       "description": "Disse sensorer bliver fjernet i SEM {version}. Du bruger dem stadig i en automatisering, et script, et dashboard, en hjælper eller Energioversigten:\n\n{uses}\n\nBrug en anden sensor dér. Har du stadig brug for denne sensor, så skriv det til os i et issue på GitHub inden da."

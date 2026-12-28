@@ -2130,6 +2130,10 @@
       "title": "SEM hält die Batterie nicht: sie würde aus dem Netz laden",
       "description": "SEM hält die Batterie mit {hold_entity}. In diesem Modus lädt der Wechselrichter die Batterie auch aus dem Netz, wenn die Ladequelle {entity_id} das erlaubt; sie zeigt „{state}“. SEM fand dort keine Option, die sicher kein Netz nutzt, und hält deshalb nicht. Stelle {entity_id} auf eine Option, die nie aus dem Netz lädt, oder schalte „Haus als Batterie-Senke“ aus."
     },
+    "battery_put_back_not_done": {
+      "title": "Die Batterie wird noch gehalten: {entity_id}",
+      "description": "SEM hat die Batterie mit **`{entity_id}`** gehalten und mehrmals auf **{back}** zurückgestellt. Angezeigt wird **{shown}**, und die Batterie gibt dem Haus weiter nichts. Der Wechselrichter ist nicht gefolgt. Das passiert, wenn seine Cloud eine Änderung annimmt und nicht weitergibt. **Lösung:** `{entity_id}` von Hand auf **{back}** stellen, wenn nötig in der App des Wechselrichters. SEM versucht es einen Tag lang einmal pro Stunde. Verschwindet, sobald die Batterie wieder Strom gibt oder die Auswahl geändert wird."
+    },
     "sensors_going_away": {
       "title": "Sensoren, die du nutzt, werden entfernt",
       "description": "Diese Sensoren werden in SEM {version} entfernt. Du nutzt sie noch in einer Automation, einem Skript, einem Dashboard, einem Helfer oder im Energie-Dashboard:\n\n{uses}\n\nNutze dort jeweils einen anderen Sensor. Wenn du diesen Sensor weiter brauchst, melde es uns vorher in einem Issue auf GitHub."

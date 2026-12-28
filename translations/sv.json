@@ -2130,6 +2130,10 @@
       "title": "SEM håller inte batteriet: det skulle laddas från nätet",
       "description": "SEM håller batteriet med {hold_entity}. I det läget laddar växelriktaren också batteriet från nätet om laddkällan {entity_id} tillåter det; den visar ”{state}”. SEM hittade inget alternativ där som säkert inte använder nätet, så det håller inte. Ställ {entity_id} på ett alternativ som aldrig laddar från nätet, eller stäng av Huset som batterisänka."
     },
+    "battery_put_back_not_done": {
+      "title": "Batteriet hålls fortfarande kvar: {entity_id}",
+      "description": "SEM höll kvar batteriet med **`{entity_id}`** och ställde tillbaka den flera gånger till **{back}**. Den visar **{shown}**, och batteriet ger fortfarande inget till huset. Växelriktaren följde inte med. Det händer när dess moln tar emot en ändring och inte skickar den vidare. **Lösning:** ställ `{entity_id}` på **{back}** för hand, vid behov i växelriktarens app. SEM försöker en gång i timmen under ett dygn. Försvinner när batteriet ger ström igen eller valet ändras."
+    },
     "sensors_going_away": {
       "title": "Sensorer du använder tas bort",
       "description": "De här sensorerna tas bort i SEM {version}. Du använder dem fortfarande i en automation, ett skript, en panel, en hjälpare eller Energipanelen:\n\n{uses}\n\nAnvänd en annan sensor där. Behöver du fortfarande den här sensorn, säg till oss i ett issue på GitHub innan dess."

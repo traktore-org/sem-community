@@ -53,6 +53,7 @@ import logging
 from typing import Any, cast
 
 from ...utils.log_gate import log_on_change
+from ..put_back_watch import Events, Watch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,6 +92,12 @@ class ForcedChargeRecord:
         #: one per entity, so two packs on one select share it: a cloud
         #: that says no is not asked once per pack.
         self.start_waits: dict[str, Any] = {}
+        #: (#1362, 28.12.2026) entity → the put-back SEM still watches: the
+        #: select showed it, the battery has not been seen at work since
+        #: (``put_back_watch``)
+        self._watch: dict[str, Watch] = {}
+        #: (#1362) the last writes and what followed, for the diagnostics
+        self.events = Events()
         self._loaded = store is None
         self._readable = store is not None
         self._lock = asyncio.Lock()
@@ -248,6 +255,42 @@ class ForcedChargeRecord:
             await self._load()
             if self._put_back.pop(str(entity_id or ""), None) is not None:
                 await self._save()
+
+    async def watch_start(self, entity_id: str, sem_value: str, back: str,
+                          at: float, sent: int = 0, left: bool = False) -> None:
+        """(#1362) The select shows SEM's put-back; from now SEM asks the
+        battery whether it is back (``put_back_watch``)."""
+        entity_id = str(entity_id or "")
+        if not entity_id or not sem_value or not back or sem_value == back:
+            return
+        async with self._lock:
+            await self._load()
+            self._watch[entity_id] = Watch(str(sem_value), str(back),
+                                           float(at), int(sent), bool(left))
+            await self._save()
+
+    async def watch_of(self, entity_id: str) -> "Watch | None":
+        """(#1362) The watch itself: its counts of this lifetime stay on it."""
+        async with self._lock:
+            await self._load()
+            return self._watch.get(str(entity_id or ""))
+
+    async def watch_save(self) -> None:
+        async with self._lock:
+            await self._load()
+            await self._save()
+
+    async def watch_end(self, entity_id: str) -> None:
+        async with self._lock:
+            await self._load()
+            if self._watch.pop(str(entity_id or ""), None) is not None:
+                await self._save()
+
+    def watch_snapshot(self) -> dict[str, Any]:
+        """For diagnostics: each put-back SEM still watches."""
+        return {e: {"sem_value": w.sem_value, "back": w.back,
+                    "since": w.since, "sent": w.sent, "left": w.left}
+                for e, w in sorted(self._watch.items())}
 
     async def prior_of(self, entity_id: str) -> "str | None":
         """(#1346) The option a select showed before SEM's start, or None."""
@@ -412,6 +455,11 @@ class ForcedChargeRecord:
         self._wrote = {e: [str(r[0]), int(r[1])] for e, r in (
             wrote.items() if isinstance(wrote, dict) else ())
             if isinstance(r, list) and len(r) == 2 and isinstance(r[1], int)}
+        watch = record.get("watch", {})             # (#1362) a hint only
+        self._watch = {e: w for e, w in (
+            (str(e), Watch.from_row(r)) for e, r in (
+                watch.items() if isinstance(watch, dict) else ()))
+            if e and w is not None}
         put_back = record.get("put_back", {})       # (#1426) a hint only
         # (#1429) what shows, beside the rows: a SEM before it reads them
         shown = record.get("put_back_shown", {})
@@ -446,6 +494,8 @@ class ForcedChargeRecord:
                 record["refused"] = dict(self._refused)
             if self._wrote:
                 record["wrote"] = {e: list(r) for e, r in self._wrote.items()}
+            if self._watch:         # (#1362)
+                record["watch"] = {e: w.row() for e, w in self._watch.items()}
             if self._put_back:      # (#1426)
                 record["put_back"] = {e: list(r[:3])
                                       for e, r in self._put_back.items()}

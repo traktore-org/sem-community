@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The battery comes back after a hold on a cloud inverter** (#1362). SEM now checks that it gives power again. Thanks to matekogon.
+
 # [2.4.0-beta.20] — 27.12.2026
 
 - ⚠️ **Chargers, battery, inverter and heat pump each get their own device** (#1547). Ids stay; "SEM Battery Power" is now "Battery Power". Thanks to ViperRNMC.

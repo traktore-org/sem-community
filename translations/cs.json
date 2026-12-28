@@ -2130,6 +2130,10 @@
       "title": "SEM nedrží baterii: nabíjela by se ze sítě",
       "description": "SEM drží baterii pomocí {hold_entity}. V tomto režimu střídač nabíjí baterii i ze sítě, pokud to zdroj nabíjení {entity_id} dovolí; ukazuje „{state}“. SEM tam nenašel volbu jistě bez sítě, proto nedrží. Nastavte {entity_id} na volbu, která nikdy nenabíjí ze sítě, nebo vypněte Dům jako odběratel baterie."
     },
+    "battery_put_back_not_done": {
+      "title": "Baterie je stále držena: {entity_id}",
+      "description": "SEM držel baterii pomocí **`{entity_id}`** a několikrát jej vrátil na **{back}**. Ukazuje **{shown}** a baterie domu stále nic nedává. Střídač změnu neprovedl. Stává se to, když jeho cloud změnu přijme a nepředá ji dál. **Řešení:** nastavte `{entity_id}` ručně na **{back}**, případně v aplikaci střídače. SEM to zkouší jednou za hodinu po dobu jednoho dne. Zmizí, jakmile baterie znovu dává proud nebo se výběr změní."
+    },
     "sensors_going_away": {
       "title": "Senzory, které používáte, budou odstraněny",
       "description": "Tyto senzory budou v SEM {version} odstraněny. Stále je používáte v automatizaci, skriptu, panelu, pomocníkovi nebo v panelu Energie:\n\n{uses}\n\nPoužijte tam jiný senzor. Pokud tento senzor stále potřebujete, napište nám to předtím do issue na GitHubu."

@@ -2130,6 +2130,10 @@
       "title": "SEM houdt de batterij niet vast: die zou van het net laden",
       "description": "SEM houdt de batterij vast met {hold_entity}. In die stand laadt de omvormer de batterij ook van het net als de laadbron {entity_id} dat toestaat; die toont “{state}”. SEM vond daar geen optie die zeker geen net gebruikt, dus houdt hij niet vast. Zet {entity_id} op een optie die nooit van het net laadt, of zet Huis als batterij-afnemer uit."
     },
+    "battery_put_back_not_done": {
+      "title": "De batterij wordt nog vastgehouden: {entity_id}",
+      "description": "SEM hield de batterij vast met **`{entity_id}`** en zette die meerdere keren terug op **{back}**. Er staat **{shown}**, en de batterij geeft het huis nog steeds niets. De omvormer volgde niet. Dat gebeurt als zijn cloud een wijziging aanneemt en niet doorgeeft. **Oplossing:** zet `{entity_id}` met de hand op **{back}**, zo nodig in de app van de omvormer. SEM probeert het een dag lang één keer per uur. Verdwijnt zodra de batterij weer stroom geeft of de keuze wordt gewijzigd."
+    },
     "sensors_going_away": {
       "title": "Sensoren die je gebruikt worden verwijderd",
       "description": "Deze sensoren worden verwijderd in SEM {version}. Je gebruikt ze nog in een automatisering, een script, een dashboard, een helper of het Energiedashboard:\n\n{uses}\n\nGebruik daar een andere sensor. Heb je deze sensor nog nodig, meld het ons dan vóór die tijd in een issue op GitHub."

@@ -2130,6 +2130,10 @@
       "title": "SEM nie wstrzymuje baterii: ładowałaby się z sieci",
       "description": "SEM wstrzymuje baterię przez {hold_entity}. W tym trybie falownik ładuje baterię także z sieci, jeśli źródło ładowania {entity_id} na to pozwala; pokazuje „{state}”. SEM nie znalazł tam opcji na pewno bez sieci, więc nie wstrzymuje. Ustaw {entity_id} na opcję, która nigdy nie ładuje z sieci, albo wyłącz Dom jako odbiorca baterii."
     },
+    "battery_put_back_not_done": {
+      "title": "Bateria jest nadal wstrzymana: {entity_id}",
+      "description": "SEM wstrzymał baterię przez **`{entity_id}`** i kilka razy przywrócił ustawienie **{back}**. Widać **{shown}**, a bateria nadal nic nie oddaje do domu. Falownik nie wykonał zmiany. Tak bywa, gdy jego chmura przyjmuje zmianę i jej nie przekazuje. **Rozwiązanie:** ustaw `{entity_id}` ręcznie na **{back}**, w razie potrzeby w aplikacji falownika. SEM próbuje raz na godzinę przez jedną dobę. Znika, gdy bateria znów oddaje energię albo wybór zostanie zmieniony."
+    },
     "sensors_going_away": {
       "title": "Czujniki, których używasz, zostaną usunięte",
       "description": "Te czujniki zostaną usunięte w SEM {version}. Nadal używasz ich w automatyzacji, skrypcie, panelu, pomocniku lub panelu Energia:\n\n{uses}\n\nUżyj tam innego czujnika. Jeśli nadal potrzebujesz tego czujnika, napisz nam o tym wcześniej w zgłoszeniu na GitHubie."
