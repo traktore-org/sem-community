@@ -540,6 +540,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     co2_at=lambda ts: self._co2_at(ts),
                     # (#1456) the same slots tomorrow_preview read
                     edges=_edges,
+                    # (#1566) the peak hold below asks each slot's peak word
+                    level_peak_at=lambda ts: PriceView(prov).at(ts).peak,
                 )
                 labels2 = {}
                 demands2 = []

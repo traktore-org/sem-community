@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A price that is not a number is left out of the price list** (#1562). Before, "nan" counted as a price.
 - 🐛 **Arrows in the flow picture point the way the energy moves** (#1564): down while the battery charges. Thanks to bjasiewicz.
 - 🐛 **Each price field says if it is to buy or to sell** (#1563), on How I pay and in Configure. Thanks to bjasiewicz.
+- 🐛 **The plan shows the battery giving power in expensive day hours** (#1566), as SEM does. Before, it said the battery was held. Thanks to ViperRNMC.
 
 # [2.4.0-beta.21] — 28.12.2026
 

@@ -150,7 +150,8 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
     outside the cheap level only against a KNOWN export price.
 
     ``level_peak_at(t)`` (#1411) — is the tariff at a peak level then?
-    Carried on a sun slot as ``import_peak``; ``None`` = never.
+    Carried on every slot as ``import_peak``; ``None`` = never. The thin-sun
+    rule reads it on a sun slot, the plan's peak hold on every slot (#1566).
 
     ``co2_at`` (#1085 Part A) — grid CO2 intensity (kg/kWh) at the slot
     start, or ``None`` when no CO2 source is configured. Carried on every
@@ -246,6 +247,10 @@ def build_day_slots(*, start: datetime, end: datetime, day_kwh: float,
                 price=price, level_cheap=level_cheap,
                 tariff_cheap=tariff_cheap,
                 home_w=max(0.0, home_w - solar_w),
+                # (#1566) the plan's peak hold asks it here too: without
+                # it a dear day hour read "not dear" and the plan kept the
+                # pack where SEM lets it cover the house
+                import_peak=_peak(t),
                 solar_w=solar_w, home_gross_w=home_w,
                 co2=co2, day=True,
             ))

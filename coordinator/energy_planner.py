@@ -200,7 +200,8 @@ class LedgerSlot:
     export_known: bool = False
     # (#1411) Is the tariff at a PEAK level this hour? The live gate pauses
     # every grid top-up of the car then, so no thin sun slot takes grid
-    # power there.
+    # power there. (#1460, #1566) The plan's peak hold lets go of the pack
+    # in such an hour, as live does: every slot builder sets it.
     import_peak: bool = False
     # (#1362) SEM keeps the pack this slot (the house sink in a cheap hour,
     # ``sink_verdicts.house_keeps_pack``): the house buys from the grid and
