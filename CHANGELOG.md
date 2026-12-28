@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 🐛 **SEM reads prices kept as a map of hour to price** (#1562), such as Energy Hub Poland, to buy and sell. Thanks to bjasiewicz.
 - 🐛 **A price that is not a number is left out of the price list** (#1562). Before, "nan" counted as a price.
+- 🐛 **Arrows in the flow picture point the way the energy moves** (#1564): down while the battery charges. Thanks to bjasiewicz.
 
 # [2.4.0-beta.21] — 28.12.2026
 
