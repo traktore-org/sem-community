@@ -2130,6 +2130,10 @@
       "title": "SEM did not hold the battery: it would charge from the grid",
       "description": "SEM holds the battery with {hold_entity}. In that mode the inverter also charges the battery from the grid when the charge source {entity_id} allows it, and it shows “{state}”. SEM found no option there that surely takes no grid, so it does not hold. Set {entity_id} to an option that never charges from the grid, or turn off House as a battery sink."
     },
+    "battery_put_back_not_done": {
+      "title": "The battery is still held: {entity_id}",
+      "description": "SEM held the battery with **`{entity_id}`** and put it back to **{back}** several times. It shows **{shown}**, and the battery still gives the house nothing. The inverter did not follow, which happens when its cloud takes a change and does not pass it on. **Fix:** set `{entity_id}` to **{back}** by hand, in the inverter's app if needed. SEM tries once an hour for a day. Clears when the battery gives power again or the select is changed."
+    },
     "sensors_going_away": {
       "title": "Sensors you use will be removed",
       "description": "These sensors will be removed in SEM {version}. You still use them in an automation, a script, a dashboard, a helper or the Energy dashboard:\n\n{uses}\n\nUse another sensor in each place. If you still need this sensor, tell us in an issue on GitHub before then."

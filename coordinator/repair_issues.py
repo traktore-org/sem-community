@@ -265,6 +265,7 @@ _SIGN_DIRECTION_ANCHOR = "the-direction-of-a-power-sensor-is-in-doubt"
 _DOCS_ANCHORS = {
     # (#1362) a hold by select would charge the battery from the grid
     "battery_hold_would_charge": "holding-the-battery-would-charge-it-from-the-grid",
+    "battery_put_back_not_done": "the-battery-is-still-held-after-a-hold",
     # (#1417) devices that share one meter carry different prices
     "shared_meter_two_prices": "one-meter-shows-two-prices",
     # (#1487) the price SEM counts with is a stand-in
@@ -948,6 +949,37 @@ def clear_battery_hold_would_charge(hass: HomeAssistant, entity_id: str) -> None
         ir.async_delete_issue(hass, DOMAIN, _hold_charges_issue_id(entity_id))
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete failed for %s: %s", entity_id, e)
+
+
+def raise_battery_put_back_not_done(hass: HomeAssistant, *, entity_id: str,
+                                    back: str, shown: str) -> None:
+    """(#1362, 28.12.2026) SEM held the battery through a mode select and
+    put the select back as often as it may. The battery still gives the
+    house nothing: the select shows the hold option again, or it shows the
+    old option and the inverter did not follow (a cloud that took the write
+    and never passed it on). The user sets it by hand. One Repair for the
+    entry; cleared once the battery gives power or the select is changed."""
+    try:
+        ir.async_create_issue(
+            hass, domain=DOMAIN, issue_id="battery_put_back_not_done",
+            is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="battery_put_back_not_done",
+            translation_placeholders={
+                "entity_id": entity_id, "back": str(back), "shown": str(shown),
+            },
+            learn_more_url=next_step_url(
+                "docs", "battery_put_back_not_done", **_versions(hass)),
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create failed for %s: %s", entity_id, e)
+
+
+def clear_battery_put_back_not_done(hass: HomeAssistant) -> None:
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "battery_put_back_not_done")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete failed: %s", e)
 
 
 def _battery_force_discharge_issue_id(entity_id: str) -> str:

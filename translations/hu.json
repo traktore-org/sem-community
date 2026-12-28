@@ -2130,6 +2130,10 @@
       "title": "A SEM nem tartja vissza az akkut: a hálózatról töltődne",
       "description": "A SEM a(z) {hold_entity} segítségével tartja vissza az akkut. Ebben a módban az inverter a hálózatról is tölti az akkut, ha a töltési forrás ({entity_id}) engedi; ez most „{state}”. A SEM nem talált ott biztosan hálózat nélküli opciót, ezért nem tartja vissza. Állítsa a(z) {entity_id} értékét olyan opcióra, amely soha nem tölt a hálózatról, vagy kapcsolja ki a Ház mint akkumulátor-nyelő beállítást."
     },
+    "battery_put_back_not_done": {
+      "title": "Az akkumulátor még vissza van tartva: {entity_id}",
+      "description": "A SEM a **`{entity_id}`** segítségével tartotta vissza az akkumulátort, és többször visszaállította erre: **{back}**. Most ezt mutatja: **{shown}**, és az akkumulátor továbbra sem ad semmit a háznak. Az inverter nem követte. Ez akkor fordul elő, ha a felhője elfogad egy változtatást, de nem adja tovább. **Megoldás:** állítsa a `{entity_id}` értékét kézzel erre: **{back}**, szükség esetén az inverter alkalmazásában. A SEM egy napig óránként egyszer próbálkozik. Eltűnik, amint az akkumulátor újra áramot ad, vagy a választás megváltozik."
+    },
     "sensors_going_away": {
       "title": "Az általad használt érzékelők megszűnnek",
       "description": "Ezek az érzékelők a SEM {version} verzióban megszűnnek. Még használod őket egy automatizálásban, szkriptben, irányítópulton, segítőben vagy az Energia irányítópulton:\n\n{uses}\n\nHasználj ott másik érzékelőt. Ha továbbra is szükséged van erre az érzékelőre, jelezd nekünk előtte egy GitHub-issue-ban."

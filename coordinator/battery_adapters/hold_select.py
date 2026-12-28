@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from ...utils.answered_call import AnswerLate, async_call_answered, write_out
 from ...utils.log_gate import log_on_change
 from ...utils.select_option import listed_option
+from .. import put_back_watch as pbw
 from .charge_record import ForcedChargeRecord
 from ...consts.role_lexicon import hold_charge_source, hold_option_order
 from .charge_select import (
@@ -199,6 +200,15 @@ class SelectHold:
         #: (#1362, review 2) this pack's own hold of the last lifetime,
         #: adopted: it is written again as before, not joined
         self._adopted_hold = False
+        #: (#1362, 28.12.2026) why a put-back the select showed is not done
+        #: yet (``put_back_watch``), or None
+        self.watch_text: Optional[str] = None
+        #: (#1362) ``(entity, option put back, option shown)`` once SEM has
+        #: sent it as often as it may and leaves it: for the Repair
+        self.watch_left: Optional[tuple[str, str, str]] = None
+        #: (review 2) when the watch was last asked: a story nobody has
+        #: asked about for a while (Off, watch only) is not told as true
+        self._watch_at: Optional[float] = None
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
@@ -251,15 +261,30 @@ class SelectHold:
         for the day. Raises what the service raises. (#1362) It waits for
         the answer: sent without it, a cloud's "no" reached only Home
         Assistant's log, and SEM took its put-back as done."""
-        await async_call_answered(
-            self.hass, "select", "select_option",
-            {"entity_id": entity,
-             "option": listed_option(self.hass, entity, option)})
+        listed = listed_option(self.hass, entity, option)
+        try:
+            await async_call_answered(
+                self.hass, "select", "select_option",
+                {"entity_id": entity, "option": listed})
+        except Exception as exc:
+            self._event(entity, "write", listed, _failed(exc))
+            raise
+        self._event(entity, "write", listed, "taken")
         if entity == (hold_setup(self.config) or ("",))[0]:
             # (#1362) the minimum hold is about the mode: the charge
             # source's write before a hold made the hold wait 30 min
             self._wrote_at = time.monotonic()
         await self.record.count_write(entity, self._day())
+
+    def _event(self, entity: str, what: str, value: Any = None,
+               result: Any = None) -> None:
+        """(#1362) One line for the diagnostics. Never raises."""
+        try:
+            self.record.events.add(
+                dt_util.now().isoformat(timespec="seconds"), entity, what,
+                value, result)
+        except Exception:  # noqa: BLE001 — a note never costs a cycle
+            _LOGGER.debug("hold event not kept", exc_info=True)
 
     def _hold_waits(self) -> bool:
         """(#1362) A hold write raised lately and its wait is not over."""
@@ -311,6 +336,7 @@ class SelectHold:
             return "no hold select set"
         entity, option = chosen
         self._for_charge = for_charge
+        self.watch_text = self.watch_left = None    # (#1362) a hold is asked
         if self._own_write_out():
             # (#1362) a write of SEM's has had no answer yet: what the
             # selects show says nothing about it, so nothing is decided
@@ -417,13 +443,26 @@ class SelectHold:
         pack's) gains this pack as an owner; any other is the user's and is
         left alone. A hold of SEM's is watched against the pack's own power."""
         if await self.record.prior_of(entity) is None:
-            # (#1426) right after SEM's own release a cloud poll can still
-            # show the hold option: it reads as the user's hold for those
-            # minutes; nothing is saved or written (left open, low)
-            self.active = False
-            return None
+            watch = await self.record.watch_of(entity)
+            state = read_select(self.hass, entity)[0]
+            if watch is None or not watch.sent or state != watch.sem_value:
+                # (#1426) the user's hold: nothing is saved or written.
+                # (review 2) Also with a watch that never had to send: no
+                # reading said the put-back was lost, so a hold option on
+                # the select is a hand's
+                self.active = False
+                return None
+            # (#1362, 28.12.2026) the hold option of a put-back that never
+            # reached the inverter (SEM had to send it again): it is SEM's,
+            # with the option to put back
+            if not await self.record.started(
+                    entity, self._battery(), prior=watch.back,
+                    option=watch.sem_value):
+                return self._fail("SEM could not save its record")
+            self._event(entity, "hold", state, "SEM's own, never put back")
         if not await self.record.started(entity, self._battery()):
             return self._fail("SEM could not save its record")
+        await self.record.watch_end(entity)     # (#1362) held again
         self._back.pop(entity, None)            # (#1362) held again
         if not self._writes and not self._adopted_hold:
             self._joined = True                 # (#1362) not this pack's write
@@ -513,6 +552,7 @@ class SelectHold:
                 entity, self._battery(), prior=state, option=wanted)
             if not saved:                       # saved BEFORE the write
                 return self._fail("SEM could not save its record")
+            await self.record.watch_end(entity)     # (#1362) a new hold
         self._back.pop(entity, None)            # (#1362) SEM's again
         try:
             await self._select(entity, wanted)
@@ -667,7 +707,9 @@ class SelectHold:
             _LOGGER.debug("charge source not put back after the hold",
                           exc_info=True)
 
-    async def release(self, urgent: bool = True) -> Optional[str]:
+    async def release(self, urgent: bool = True,
+                      pack_w: Optional[float] = None,
+                      idle_soc: Optional[float] = None) -> Optional[str]:
         """Put the select back to what it showed before SEM's hold, but only
         while it still shows the hold option: a choice made by hand since is
         the user's. A select another pack still holds goes back with the
@@ -683,7 +725,69 @@ class SelectHold:
         err = await self._release(entity, option, urgent)
         if err is None:
             await self._unguard()               # mode first, then the source
+            # (#1362) the select shows the put-back: is the battery back?
+            self.watch_text = await self._watch_step(entity, pack_w, idle_soc)
+        else:
+            self.watch_text = self.watch_left = None
         return err
+
+    async def _watch_step(self, entity: str, pack_w: Optional[float],
+                          idle_soc: Optional[float]) -> Optional[str]:
+        """(#1362, 28.12.2026) One cycle of the watch on a put-back the
+        select showed (``put_back_watch``): done once a pack gives the house
+        power; sent again while the pack sends nothing although the house
+        buys, or while the select shows the hold option again. None: done,
+        or nothing to say. Text: why the battery is not back. Never raises."""
+        try:
+            self._watch_at = time.monotonic()
+            watch = await self.record.watch_of(entity)
+            if watch is None:
+                self.watch_left = None
+                return None
+            if self._own_write_out():
+                return self.watch_text          # nothing is read as its result
+            shown, options = read_select(self.hass, entity)
+            now, was_left = time.monotonic(), watch.left
+            what, why = pbw.step(watch, shown, pbw.effect_of(pack_w, idle_soc),
+                                 now, time.time())
+            if what is pbw.Step.DONE:
+                self._event(entity, "put back", shown, "done")
+                await self.record.watch_end(entity)
+                self.watch_left = None
+                return None
+            if what is pbw.Step.SEND and watch.back not in options:
+                what, why = pbw.Step.KEEP, (
+                    f"no longer lists '{watch.back}' — set it by hand")
+            if what is pbw.Step.SEND:
+                pbw.sent(watch, now)
+                try:
+                    await self._select(entity, watch.back)
+                except Exception as exc:  # noqa: BLE001 — sent again later
+                    why = f"{why} ({_failed(exc)})"
+                await self.record.watch_save()
+            if watch.left:
+                if not was_left:
+                    self._event(entity, "put back", shown, "left")
+                    await self.record.watch_save()
+                self.watch_left = (entity, watch.back,
+                                   "unavailable" if shown is None else shown)
+            if why is None:
+                return None
+            return self._fail(f"{entity} {why}")
+        except Exception:  # noqa: BLE001 — a watch never costs a cycle
+            _LOGGER.debug("put-back watch failed", exc_info=True)
+            self.watch_left = None
+            return None
+
+    #: a left story is told this long after the watch was last asked
+    WATCH_TOLD_S = 15 * 60.0
+
+    def left_story(self) -> Optional[tuple[str, str, str]]:
+        """(#1362) ``watch_left`` while the watch is still being asked."""
+        if (self.watch_left is None or self._watch_at is None
+                or time.monotonic() - self._watch_at > self.WATCH_TOLD_S):
+            return None
+        return self.watch_left
 
     async def _release(self, entity: str, option: str, urgent: bool) -> Optional[str]:
         if not await self.record.running(entity, self._battery()):
@@ -767,7 +871,7 @@ class SelectHold:
             back.prior_since = None
             if (back.taken >= PUT_BACK_TAKEN_TRIES
                     and now - back.at >= self._retry_wait(back.tries)):  # type: ignore[operator]  # a put-back that was taken has its time
-                await self._back_done(entity)
+                await self._back_done(entity, left=True)
                 return (f"{entity} still shows '{shown}' after SEM put back "
                         f"'{prior}' {back.taken} times — SEM leaves it; set "
                         "it by hand if it should not hold the battery")
@@ -792,11 +896,42 @@ class SelectHold:
         if (back is not None and back.at is not None
                 and time.monotonic() - back.at < max(self.SHOW_WITHIN_S,
                                                      self.AWAY_FOR_S)):
+            await self._watch_begin(entity, back)   # (#1362) asked from now
             return None
         return await self._back_done(entity)
 
-    async def _back_done(self, entity: str) -> Optional[str]:
-        self._back.pop(entity, None)
+    async def _watch_begin(self, entity: str, back: Optional[_Back],
+                           left: bool = False) -> None:
+        """(#1362, 28.12.2026) The mode select shows a put-back SEM sent:
+        from here the battery is asked whether it is back
+        (``put_back_watch``). One watch per put-back; ``left`` marks one SEM
+        sent as often as it may while the select kept the hold option."""
+        chosen = hold_setup(self.config)
+        if (back is None or not back.tries or chosen is None
+                or entity != chosen[0]):
+            return
+        watch = await self.record.watch_of(entity)
+        if watch is not None:
+            if left and not watch.left:
+                watch.left, watch.sent = True, max(watch.sent, back.taken)
+                await self.record.watch_save()
+            return
+        prior = await self.record.prior_of(entity)
+        if not prior:
+            return
+        await self.record.watch_start(
+            entity, listed_option(self.hass, *chosen), prior, time.time(),
+            sent=back.taken if left else 0, left=left)
+        self._event(entity, "put back", prior,
+                    "left" if left else "shown, watched")
+
+    async def _back_done(self, entity: str, left: bool = False) -> Optional[str]:
+        """The read rule is met: the record drops the entity. (#1362,
+        28.12.2026) A put-back SEM sent to the mode select is watched from
+        here until the battery gives the house power: a cloud select shows
+        a write the inverter never got. ``left``: SEM sent it as often as it
+        may and the select still shows the hold option."""
+        await self._watch_begin(entity, self._back.pop(entity, None), left)
         await self.record.stopped(entity)
         return None
 
@@ -852,7 +987,14 @@ class SelectHold:
             self.active = True
             self._adopted_hold = True
         else:
+            # (#1362, 28.12.2026) the last lifetime's put-back shows: it is
+            # watched until the battery gives power, like one of this lifetime
+            prior = await self.record.prior_of(entity)
             await self.record.left(entity, self._battery())
+            if prior and not await self.record.others(entity, ""):
+                await self.record.watch_start(
+                    entity, listed_option(self.hass, entity, option), prior,
+                    time.time())
 
     async def restore_orphan(self, observer: bool = False) -> None:
         """A restart with the hold settings cleared: the record still names a

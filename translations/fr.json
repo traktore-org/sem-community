@@ -2130,6 +2130,10 @@
       "title": "SEM ne retient pas la batterie : elle se chargerait sur le réseau",
       "description": "SEM retient la batterie avec {hold_entity}. Dans ce mode, l’onduleur charge aussi la batterie sur le réseau si la source de charge {entity_id} le permet ; elle affiche « {state} ». SEM n’y a trouvé aucune option sûrement sans réseau, il ne retient donc pas. Réglez {entity_id} sur une option qui ne charge jamais sur le réseau, ou désactivez Maison comme puits de batterie."
     },
+    "battery_put_back_not_done": {
+      "title": "La batterie est encore retenue : {entity_id}",
+      "description": "SEM a retenu la batterie avec **`{entity_id}`** et l'a remis plusieurs fois sur **{back}**. Il affiche **{shown}**, et la batterie ne donne toujours rien à la maison. L'onduleur n'a pas suivi. Cela arrive quand son cloud accepte un changement sans le transmettre. **Solution :** réglez `{entity_id}` sur **{back}** à la main, dans l'application de l'onduleur si besoin. SEM réessaie une fois par heure pendant un jour. Disparaît quand la batterie redonne du courant ou que la sélection est changée."
+    },
     "sensors_going_away": {
       "title": "Des capteurs que vous utilisez seront supprimés",
       "description": "Ces capteurs seront supprimés dans SEM {version}. Vous les utilisez encore dans une automatisation, un script, un tableau de bord, une entrée (helper) ou le tableau de bord Énergie :\n\n{uses}\n\nUtilisez-y un autre capteur. Si vous avez encore besoin de ce capteur, dites-le-nous avant dans une issue sur GitHub."

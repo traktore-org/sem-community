@@ -2130,6 +2130,10 @@
       "title": "O SEM não retém a bateria: ela carregaria da rede",
       "description": "O SEM retém a bateria com {hold_entity}. Nesse modo o inversor também carrega a bateria da rede se a fonte de carga {entity_id} o permitir; mostra “{state}”. O SEM não encontrou aí nenhuma opção seguramente sem rede, por isso não retém. Ponha {entity_id} numa opção que nunca carregue da rede, ou desligue Casa como destino da bateria."
     },
+    "battery_put_back_not_done": {
+      "title": "A bateria continua retida: {entity_id}",
+      "description": "O SEM reteve a bateria com **`{entity_id}`** e voltou a pô-lo várias vezes em **{back}**. Mostra **{shown}**, e a bateria continua sem dar nada à casa. O inversor não seguiu. Acontece quando a sua cloud aceita uma alteração e não a transmite. **Solução:** defina `{entity_id}` para **{back}** à mão, se necessário na app do inversor. O SEM tenta uma vez por hora durante um dia. Desaparece quando a bateria voltar a dar energia ou a seleção for alterada."
+    },
     "sensors_going_away": {
       "title": "Sensores que utiliza serão removidos",
       "description": "Estes sensores serão removidos no SEM {version}. Ainda os usa numa automação, num script, num painel, num auxiliar ou no painel de Energia:\n\n{uses}\n\nUse aí outro sensor. Se ainda precisar deste sensor, diga-nos antes numa issue no GitHub."

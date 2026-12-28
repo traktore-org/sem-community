@@ -8423,7 +8423,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
         misfits: dict[str, Any] = {}
         ignoring: Any = None
+        left: Any = None
         for _bid, ad in self._live_battery_adapters():
+            # (#1362) a hold select SEM put back and the battery is not back
+            story = getattr(ad, "put_back_left", None)
+            if isinstance(story, tuple) and len(story) == 3:
+                left = story
             ask = getattr(ad, "select_misfits", None)
             found = ask() if callable(ask) else None
             if isinstance(found, dict):
@@ -8444,6 +8449,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                       self.hass, e, wanted=", ".join(f[0]),
                       options=", ".join(f[1])),
                   lambda e=ent: _ri.clear_battery_option_not_listed(self.hass, e))
+
+        _tell("put_back", left[:2] if left else None,   # the read may flip
+              lambda: _ri.raise_battery_put_back_not_done(
+                  self.hass, entity_id=left[0], back=left[1], shown=left[2]),
+              lambda: _ri.clear_battery_put_back_not_done(self.hass))
 
         if ignoring is not None and not self._one_battery_home():
             ignoring = None

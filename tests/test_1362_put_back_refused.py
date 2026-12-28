@@ -546,7 +546,10 @@ class TestNoSingleReadEndsIt:
             await actuate_battery(_normal(), a)
             clock += 30
         assert hass.sent().count(SBU) == hold_select.PUT_BACK_TAKEN_TRIES
+        # (28.12.2026) left as before, and now said: the story stands
         assert _running(store) == {}
+        assert a.put_back_left == (MODE, SBU, UTILITY)
+        assert "set it by hand" in a.last_error
 
     async def test_two_packs_a_refusal_shown_then_undone(self, clock):
         """Review HIGH: b2's refused "SBU" showed, b1 read it and put the

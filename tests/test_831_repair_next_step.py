@@ -67,6 +67,7 @@ DOCS_SIDE = {
     "energy_dashboard_import_price_differs",
     "energy_dashboard_export_price_differs",
     "battery_hold_would_charge",         # (#1362) a hold that would grid-charge
+    "battery_put_back_not_done",         # (#1362) set the mode select by hand
     "battery_platform_pinned_generic",   # (#900) the wizard pinned it — docs say how to unpin
     "battery_operating_mode_unexpected",
     "sensor_unavailable", "sensor_stale", "no_forecast_integration",

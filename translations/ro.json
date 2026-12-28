@@ -2130,6 +2130,10 @@
       "title": "SEM nu reține bateria: s-ar încărca din rețea",
       "description": "SEM reține bateria cu {hold_entity}. În acest mod invertorul încarcă bateria și din rețea dacă sursa de încărcare {entity_id} permite; arată „{state}”. SEM nu a găsit acolo nicio opțiune sigur fără rețea, deci nu reține. Setați {entity_id} pe o opțiune care nu încarcă niciodată din rețea sau dezactivați Casa ca destinație a bateriei."
     },
+    "battery_put_back_not_done": {
+      "title": "Bateria este încă reținută: {entity_id}",
+      "description": "SEM a reținut bateria cu **`{entity_id}`** și l-a pus înapoi de mai multe ori pe **{back}**. Arată **{shown}**, iar bateria tot nu dă nimic casei. Invertorul nu a urmat. Se întâmplă când cloudul lui acceptă o schimbare și nu o transmite. **Soluție:** setați `{entity_id}` pe **{back}** manual, la nevoie în aplicația invertorului. SEM încearcă o dată pe oră timp de o zi. Dispare când bateria dă din nou curent sau selecția este schimbată."
+    },
     "sensors_going_away": {
       "title": "Senzori pe care îi folosești vor fi eliminați",
       "description": "Acești senzori vor fi eliminați în SEM {version}. Încă îi folosești într-o automatizare, un script, un panou, un ajutor (helper) sau în tabloul de bord Energie:\n\n{uses}\n\nFolosește acolo alt senzor. Dacă mai ai nevoie de acest senzor, spune-ne înainte într-un issue pe GitHub."

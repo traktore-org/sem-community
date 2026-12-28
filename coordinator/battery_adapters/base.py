@@ -560,6 +560,9 @@ class BatteryControlAdapter(ABC):
     #: (#1362) this battery's own power this cycle (SEM's sign), set by the
     #: actuator from the decision; None = no reading
     _pack_w: "Optional[float]" = None
+    #: (#1362) the pack's level when it sent nothing while the house bought
+    #: from the grid with no sun (``decide_battery.pack_reading``), else None
+    _pack_idle_soc: "Optional[float]" = None
     #: (#1362) how ``last_error`` names a hold that did not go out or back
     HOLD_ERROR = "hold by select"
 

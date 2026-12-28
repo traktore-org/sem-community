@@ -711,6 +711,13 @@ class GenericBatteryAdapter(BatteryControlAdapter):
             await self._hold.read_refusal()
 
     @property
+    def put_back_left(self) -> "Optional[tuple[str, str, str]]":
+        """(#1362) ``(select, option put back, option shown)`` when SEM put
+        the hold select back as often as it may and the battery still does
+        not give the house power: for the Repair. Else None."""
+        return self._hold.left_story() if self._hold_wired() else None
+
+    @property
     def hold_refused(self) -> bool:
         """The inverter did not keep SEM's hold lately: none is tried for
         24 h, and nothing may count a battery as held."""
@@ -720,10 +727,17 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         """Put the select back. False: it is still held (``last_error``).
         Off and the unload hand-back never wait for the minimum hold."""
         err = await self._hold.release(
-            self._hand_back if urgent is None else urgent)
+            self._hand_back if urgent is None else urgent,
+            pack_w=self._pack_w, idle_soc=self._pack_idle_soc)
         if err is None:
             self._charge_took_hold = False              # (#1362)
-            self._clear_hold_error()
+            # (#1362, 28.12.2026) the select shows the put-back, but the
+            # battery is not back yet: said, and the release still counts
+            note = self._hold.watch_text
+            if note:
+                self._last_error = f"{self.HOLD_ERROR}: {note}"
+            else:
+                self._clear_hold_error()
             return True
         if err != SETTLING:
             self._last_error = f"{self.HOLD_ERROR}: {err}"

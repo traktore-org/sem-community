@@ -2130,6 +2130,10 @@
       "title": "SEM non trattiene la batteria: si caricherebbe dalla rete",
       "description": "SEM trattiene la batteria con {hold_entity}. In quella modalità l’inverter carica la batteria anche dalla rete se la sorgente di carica {entity_id} lo consente; mostra “{state}”. SEM non vi ha trovato un’opzione sicuramente senza rete, quindi non trattiene. Imposta {entity_id} su un’opzione che non carica mai dalla rete, o disattiva Casa come destinazione della batteria."
     },
+    "battery_put_back_not_done": {
+      "title": "La batteria è ancora trattenuta: {entity_id}",
+      "description": "SEM ha trattenuto la batteria con **`{entity_id}`** e l'ha riportato più volte su **{back}**. Mostra **{shown}**, e la batteria non dà ancora nulla alla casa. L'inverter non ha seguito. Succede quando il suo cloud accetta una modifica e non la inoltra. **Soluzione:** imposta `{entity_id}` su **{back}** a mano, se serve nell'app dell'inverter. SEM riprova una volta all'ora per un giorno. Scompare quando la batteria torna a dare corrente o la selezione viene cambiata."
+    },
     "sensors_going_away": {
       "title": "Sensori che usi saranno rimossi",
       "description": "Questi sensori saranno rimossi in SEM {version}. Li usi ancora in un'automazione, uno script, una dashboard, un aiutante o nella dashboard Energia:\n\n{uses}\n\nUsa lì un altro sensore. Se ti serve ancora questo sensore, diccelo prima con una issue su GitHub."

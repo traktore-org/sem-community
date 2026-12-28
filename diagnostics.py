@@ -766,6 +766,10 @@ async def async_get_config_entry_diagnostics(
         _held = getattr(coordinator, "_battery_hold_record_obj", None)
         if isinstance(_held, ForcedChargeRecord):
             battery_info["battery_hold_running"] = _held.snapshot()
+            # (#1362) a put-back the select shows and the battery has not
+            # confirmed, and the last writes with what followed
+            battery_info["battery_put_back_watch"] = _held.watch_snapshot()
+            battery_info["battery_hold_events"] = _held.events.snapshot()
         # #709 — Deye forced-grid-charge observability. Read-only. Keep the
         # generic payload unchanged when no Deye adapter exists.
         deye_info = _build_deye_diagnostics(_adapters)

@@ -2130,6 +2130,10 @@
       "title": "SEM holder ikke batteriet: det ville lade fra nettet",
       "description": "SEM holder batteriet med {hold_entity}. I den modusen lader vekselretteren også batteriet fra nettet hvis ladekilden {entity_id} tillater det; den viser «{state}». SEM fant ikke noe valg der som sikkert ikke bruker nettet, så det holder ikke. Sett {entity_id} til et valg som aldri lader fra nettet, eller slå av Huset som batterisluk."
     },
+    "battery_put_back_not_done": {
+      "title": "Batteriet holdes fortsatt tilbake: {entity_id}",
+      "description": "SEM holdt batteriet tilbake med **`{entity_id}`** og satte den flere ganger tilbake til **{back}**. Den viser **{shown}**, og batteriet gir fortsatt ikke huset noe. Vekselretteren fulgte ikke med. Det skjer når skyen dens tar imot en endring og ikke sender den videre. **Løsning:** sett `{entity_id}` til **{back}** for hånd, om nødvendig i vekselretterens app. SEM prøver én gang i timen i et døgn. Forsvinner når batteriet gir strøm igjen eller valget endres."
+    },
     "sensors_going_away": {
       "title": "Sensorer du bruker, blir fjernet",
       "description": "Disse sensorene blir fjernet i SEM {version}. Du bruker dem fortsatt i en automasjon, et skript, et dashbord, en hjelper eller Energioversikten:\n\n{uses}\n\nBruk en annen sensor der. Trenger du fortsatt denne sensoren, si fra til oss i en issue på GitHub før det."

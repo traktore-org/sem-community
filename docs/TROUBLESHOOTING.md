@@ -462,6 +462,16 @@ After a restart, SEM sends that device nothing until it can read the entity you 
 
 **Fix:** Set the charge source to an option that never charges from the grid, or turn off **House as a battery sink**.
 
+### The battery is still held after a hold
+
+**Symptom:** The cheap hours are over, but the house still runs from the grid and the battery gives nothing. A Repair says the battery is still held.
+
+**Why:** SEM holds the battery with a mode of the inverter, such as "Utility", and puts the old mode back after. Some inverters take the change through a cloud. The cloud can accept the change and show it without passing it on to the inverter. SEM checks the battery itself: if it gives the house nothing for five minutes while the house buys from the grid, SEM sends the old mode again, up to four times. Then it raises the Repair and tries once an hour for a day.
+
+**Fix:** Set the mode select to the old option by hand. If that does not help, set it in the inverter's own app. The Repair clears when the battery gives power again or you change the select.
+
+SEM sends the old mode only while the house buys from the grid and the battery gives nothing. If you set the hold mode yourself on purpose, you can ignore the Repair. SEM stops after a day.
+
 ### The battery platform is pinned to generic
 
 **Symptom:** A brand battery is loaded, but its controls act crudely. A Repair says the platform is Generic.
@@ -665,6 +675,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | Repair | What it means and what to do |
 |---|---|
 | `battery_hold_would_charge` | Holding the battery would charge it from the grid. See [Holding the battery would charge it from the grid](#holding-the-battery-would-charge-it-from-the-grid). |
+| `battery_put_back_not_done` | The inverter stayed in the hold mode after SEM put it back. Set the mode by hand. See [The battery is still held after a hold](#the-battery-is-still-held-after-a-hold). |
 | `battery_platform_pinned_generic` | The battery platform is Generic on a brand install. See [The battery platform is pinned to generic](#the-battery-platform-is-pinned-to-generic). |
 | `soc_zones_out_of_order` | The battery zones do not rise. See [Your battery SOC zones are out of order](#your-battery-soc-zones-are-out-of-order). |
 | `battery_charge_limit_not_put_back`, `battery_charge_limit_not_put_back_unread` | SEM could not put back a charge limit it had lowered. Set the entity by hand. See [The battery's charge limit was not put back](#the-batterys-charge-limit-was-not-put-back). |
