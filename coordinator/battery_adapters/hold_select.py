@@ -206,6 +206,9 @@ class SelectHold:
         #: (#1362) ``(entity, option put back, option shown)`` once SEM has
         #: sent it as often as it may and leaves it: for the Repair
         self.watch_left: Optional[tuple[str, str, str]] = None
+        #: (review 2) when the watch was last asked: a story nobody has
+        #: asked about for a while (Off, watch only) is not told as true
+        self._watch_at: Optional[float] = None
 
     def _battery(self) -> str:
         return str(self.config.get("battery_id", "") or "")
@@ -442,12 +445,16 @@ class SelectHold:
         if await self.record.prior_of(entity) is None:
             watch = await self.record.watch_of(entity)
             state = read_select(self.hass, entity)[0]
-            if watch is None or state != watch.sem_value:
-                # (#1426) the user's hold: nothing is saved or written
+            if watch is None or not watch.sent or state != watch.sem_value:
+                # (#1426) the user's hold: nothing is saved or written.
+                # (review 2) Also with a watch that never had to send: no
+                # reading said the put-back was lost, so a hold option on
+                # the select is a hand's
                 self.active = False
                 return None
             # (#1362, 28.12.2026) the hold option of a put-back that never
-            # reached the inverter: it is SEM's, with the option to put back
+            # reached the inverter (SEM had to send it again): it is SEM's,
+            # with the option to put back
             if not await self.record.started(
                     entity, self._battery(), prior=watch.back,
                     option=watch.sem_value):
@@ -732,6 +739,7 @@ class SelectHold:
         buys, or while the select shows the hold option again. None: done,
         or nothing to say. Text: why the battery is not back. Never raises."""
         try:
+            self._watch_at = time.monotonic()
             watch = await self.record.watch_of(entity)
             if watch is None:
                 self.watch_left = None
@@ -761,13 +769,25 @@ class SelectHold:
                 if not was_left:
                     self._event(entity, "put back", shown, "left")
                     await self.record.watch_save()
-                self.watch_left = (entity, watch.back, str(shown))
+                self.watch_left = (entity, watch.back,
+                                   "unavailable" if shown is None else shown)
             if why is None:
                 return None
             return self._fail(f"{entity} {why}")
         except Exception:  # noqa: BLE001 — a watch never costs a cycle
             _LOGGER.debug("put-back watch failed", exc_info=True)
+            self.watch_left = None
             return None
+
+    #: a left story is told this long after the watch was last asked
+    WATCH_TOLD_S = 15 * 60.0
+
+    def left_story(self) -> Optional[tuple[str, str, str]]:
+        """(#1362) ``watch_left`` while the watch is still being asked."""
+        if (self.watch_left is None or self._watch_at is None
+                or time.monotonic() - self._watch_at > self.WATCH_TOLD_S):
+            return None
+        return self.watch_left
 
     async def _release(self, entity: str, option: str, urgent: bool) -> Optional[str]:
         if not await self.record.running(entity, self._battery()):

@@ -40,7 +40,6 @@ the hold select is its first user.
 """
 from __future__ import annotations
 
-import math
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
@@ -91,16 +90,20 @@ class Watch:
 
     @classmethod
     def from_row(cls, row: Any) -> "Optional[Watch]":
-        if (not isinstance(row, list) or len(row) != 5
-                or not all(isinstance(x, str) and x for x in row[:2])
-                or row[0] == row[1]
-                or isinstance(row[2], bool) or not isinstance(row[2], (int, float))
-                or not math.isfinite(row[2])
-                or isinstance(row[3], bool) or not isinstance(row[3], int)
-                or not 0 <= row[3] <= 1000
-                or not isinstance(row[4], bool)):
-            return None
-        return cls(row[0], row[1], float(row[2]), int(row[3]), bool(row[4]))
+        try:
+            if (not isinstance(row, list) or len(row) != 5
+                    or not all(isinstance(x, str) and x for x in row[:2])
+                    or row[0] == row[1]
+                    or isinstance(row[2], bool)
+                    or not isinstance(row[2], (int, float))
+                    or not 0 < float(row[2]) < 1e11       # a time, in seconds
+                    or isinstance(row[3], bool) or not isinstance(row[3], int)
+                    or not 0 <= row[3] <= 1000
+                    or not isinstance(row[4], bool)):
+                return None
+            return cls(row[0], row[1], float(row[2]), int(row[3]), bool(row[4]))
+        except (OverflowError, ValueError, TypeError):
+            return None                         # a number no clock gives
 
 
 def effect_of(pack_w: Optional[float], idle_soc: Optional[float]) -> Optional[bool]:
@@ -147,16 +150,19 @@ def step(watch: Watch, shown: Optional[str], effect: Optional[bool],
     else:
         said = None
     quiet = Step.LEFT if watch.left else Step.KEEP
+    # by age first, whatever the reads say; a time from a clock that was
+    # ahead ends it too
+    if age > (2 if watch.left else 1) * WATCH_MAX_S or age < -3600.0:
+        return Step.DONE, None
     if shown is None:
         return quiet, said                      # could not ask the select
     if shown not in (watch.sem_value, watch.back):
         return Step.DONE, None                  # a third option: the user's
     if effect is True:
         return Step.DONE, None                  # the battery gives: back
-    if age > (2 if watch.left else 1) * WATCH_MAX_S:
-        return Step.DONE, None
     if effect is None:
-        return quiet, said                      # keeps the count, adds none
+        watch.missing_since = None              # the five minutes start again
+        return quiet, said
     if watch.missing_since is None:
         watch.missing_since = now
     if watch.left:

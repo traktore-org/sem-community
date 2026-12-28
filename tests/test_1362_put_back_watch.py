@@ -76,11 +76,26 @@ class TestTheRule:
         what, why = pbw.step(w, SBU, False, pbw.EFFECT_MISSING_S, T0)
         assert what is Step.SEND and "gives the house nothing" in why
 
-    def test_a_cycle_with_no_answer_keeps_the_count(self):
+    def test_a_cycle_with_no_answer_starts_the_five_minutes_again(self):
+        """Review 2: a "no" in the morning and one in the evening, with a
+        day of sun between, are not five minutes of nothing."""
         w = _watch()
         pbw.step(w, SBU, False, 0.0, T0)
         assert pbw.step(w, SBU, None, 200.0, T0)[0] is Step.KEEP
-        assert pbw.step(w, SBU, False, pbw.EFFECT_MISSING_S, T0)[0] is Step.SEND
+        assert pbw.step(w, SBU, False, 36000.0, T0)[0] is Step.KEEP
+        assert pbw.step(w, SBU, False, 36000.0 + pbw.EFFECT_MISSING_S, T0)[0] is Step.SEND
+
+    @pytest.mark.parametrize("left, days", [(False, 1), (True, 2)])
+    def test_it_ends_by_age_whatever_the_select_shows(self, left, days):
+        """Review 2: an unreadable select kept a watch for ever."""
+        w = _watch(sent=4 if left else 0, left=left)
+        late = T0 + days * pbw.WATCH_MAX_S + 1
+        for shown in (None, SBU, UTILITY):
+            assert pbw.step(w, shown, False, 0.0, late)[0] is Step.DONE
+
+    def test_a_time_from_a_clock_that_was_ahead_ends_it(self):
+        w = Watch(UTILITY, SBU, T0 + 10 * 86400.0, 4, True)
+        assert pbw.step(w, SBU, False, 0.0, T0)[0] is Step.DONE
 
     def test_the_hold_option_shown_again_goes_out_at_once_when_needed(self):
         what, why = pbw.step(_watch(), UTILITY, False, 0.0, T0)
@@ -128,7 +143,9 @@ class TestTheRule:
         for junk in (None, [], ["a", "b", 1.0], ["", "b", 1.0, 0, False],
                      ["a", "b", True, 0, False], ["a", "b", 1.0, "0", False],
                      ["a", "a", 1.0, 0, False], ["a", "b", float("nan"), 0, False],
-                     ["a", "b", 1.0, -1, False], ["a", "b", 1.0, 10 ** 400, False]):
+                     ["a", "b", 1.0, -1, False], ["a", "b", 1.0, 10 ** 400, False],
+                     ["a", "b", 10 ** 400, 0, False], ["a", "b", -(10 ** 400), 0, False],
+                     ["a", "b", 1e300, 0, False], ["a", "b", 0.0, 0, False]):
             assert Watch.from_row(junk) is None
 
 
@@ -267,6 +284,53 @@ class TestTheHoldOnACloudInverter:
         n = len(inv.calls)
         await house.run(NORMAL, 6 * 3600)
         assert len(inv.calls) == n and inv.truth[MODE] == UTILITY
+
+    async def test_a_hand_set_hold_is_not_taken_as_sems_at_the_next_hold(self, inv):
+        """Review 2: a clean put-back in the sun (the watch never had to
+        send), the user sets the hold option, SEM holds later: at the end
+        SEM puts nothing back."""
+        house = House(inv)
+        await _held(house)
+        inv.house_w = 0.0
+        await house.run(NORMAL, 3600)
+        inv.shown[MODE] = inv.truth[MODE] = UTILITY     # by hand
+        await house.run(NORMAL, 3 * 3600)
+        await house.run(HOLD, 3600)
+        assert house.packs[0][1]._hold.record.snapshot() == {}, "taken as SEM's"
+        n = len(inv.calls)
+        await house.run(NORMAL, 2 * 3600)
+        assert len(inv.calls) == n and inv.truth[MODE] == UTILITY
+
+    async def test_a_hand_set_hold_goes_back_once_when_the_battery_is_needed(self, inv):
+        """The known cost: SEM cannot tell a hold set by hand, before the
+        battery gave power once, from a put-back the inverter never got.
+        When the house then buys and the battery gives nothing, the old
+        option goes out ONCE; it lands, the battery gives, the watch ends,
+        and a hold set by hand after that is left."""
+        house = House(inv)
+        await _held(house)
+        inv.house_w = 0.0
+        await house.run(NORMAL, 3600)
+        inv.shown[MODE] = inv.truth[MODE] = UTILITY     # by hand
+        inv.house_w = 600.0                             # dusk
+        n = len(inv.calls)
+        await house.run(NORMAL, 3600)
+        assert len(inv.calls) == n + 1 and inv.truth[MODE] == SBU
+        inv.shown[MODE] = inv.truth[MODE] = UTILITY     # by hand again
+        await house.run(NORMAL, 6 * 3600)
+        assert len(inv.calls) == n + 1 and inv.truth[MODE] == UTILITY
+
+    async def test_a_story_nobody_asks_about_is_not_told(self, inv):
+        """Review 2: Off and watch-only do not ask the watch; the Repair
+        must not stand on an old answer."""
+        house = House(inv)
+        await _held(house)
+        inv.swallow_until = inv.t + 4 * 3600
+        await house.run(NORMAL, 2 * 3600)
+        adapter = house.packs[0][1]
+        assert adapter.put_back_left is not None
+        inv.advance(adapter._hold.WATCH_TOLD_S + 1)
+        assert adapter.put_back_left is None
 
     async def test_a_hold_the_user_set_is_still_left_alone(self, inv):
         """No hold of SEM's before it: the select is the user's (#1426)."""

@@ -715,7 +715,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         """(#1362) ``(select, option put back, option shown)`` when SEM put
         the hold select back as often as it may and the battery still does
         not give the house power: for the Repair. Else None."""
-        return self._hold.watch_left if self._hold_wired() else None
+        return self._hold.left_story() if self._hold_wired() else None
 
     @property
     def hold_refused(self) -> bool:

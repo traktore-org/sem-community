@@ -265,6 +265,8 @@ class ForcedChargeRecord:
             return
         async with self._lock:
             await self._load()
+            if entity_id in self._watch:
+                return                  # one watch per put-back: its counts stay
             self._watch[entity_id] = Watch(str(sem_value), str(back),
                                            float(at), int(sent), bool(left))
             await self._save()
