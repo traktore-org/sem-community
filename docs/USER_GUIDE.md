@@ -710,6 +710,11 @@ Extra notes:
 
 - **SG-Ready contacts** or a **climate entity** or a **service call**: how SEM
   drives the pump. Choose what you have.
+- **Heat pump rated power (W)**: the pump's electrical draw. SEM boosts when this
+  much sun is spare, and uses the number as you set it. If the pump draws much
+  more, a Repair says so: see
+  [TROUBLESHOOTING](TROUBLESHOOTING.md#a-load-draws-more-than-its-set-power).
+  **Hot water rated power (W)** works the same way.
 - **Boost offset**: how much SEM raises the setpoint for a surplus run.
   SEM puts back the old setpoint after the run.
 - **Step down when power is short**: off, lower the setpoint, or send the blocked signal.
@@ -1068,6 +1073,10 @@ Power sensors are in watts. Energy sensors are in kWh. Costs are in your currenc
 For kWh per month or year, use the counters in Home Assistant's Energy settings.
 For one figure per month in an automation, make a **Utility meter** helper from a
 counter. SEM's screens show the same counters.
+
+Each charger, the battery, the inverter and the heat pump have their own device
+under **Settings > Devices & Services > SEM**. Entity ids are the same as before;
+only the shown names lost the "SEM" prefix, for example "Battery Power".
 
 New installs start with a few rarely used diagnostic sensors switched off. Switch
 one on under **Settings > Devices & Services > Entities**.

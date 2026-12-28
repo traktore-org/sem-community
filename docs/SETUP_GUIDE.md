@@ -323,7 +323,7 @@ SG-Ready is a German standard for heat pumps. Two relay contacts give the pump f
 
 This is not a 2-bit count. State 1 is `1:0`, and state 2 is `0:0`. Do not read the states as binary numbers.
 
-SEM sets Boost when there is moderate spare sun, and Force on when there is a lot. If the pump does the opposite, turn on **Invert contacts** under **System > Heat pump and hot water**. Do not swap the contacts.
+SEM sets Boost when there is moderate spare sun, and Force on when there is a lot. Force on is for spare sun only: on cheap grid power, on the battery or after **Run now**, SEM sets Boost. If the pump does the opposite, turn on **Invert contacts** under **System > Heat pump and hot water**. Do not swap the contacts.
 
 ### Contacts
 
