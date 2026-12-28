@@ -898,7 +898,12 @@ class SEMSystemDiagramCard extends SEMLitBase {
 
         // Animated display strings
         const dispSolar = semFormatPower(solarOut ? null : (this._solarDisp ?? 0));
-        const battArrow = battCharge > 10 ? '↑ ' : battDischarge > 10 ? '↓ ' : '';
+        // (#1564) The arrow points the way the battery's dots move on screen:
+        // it reads the same path and the same direction as the dots below.
+        // It said ↑ while charging dots ran down into the battery.
+        const flowBattReverse = battery < 0;
+        const battArrow = Math.abs(battery) > 10
+            ? `${this._flowArrow(L.paths.battery, flowBattReverse)} ` : '';
         const dispBatt  = battArrow + semFormatPower(this._battDisp ?? 0);
         const dispHome  = semFormatPower(homeOut ? null : (this._homeDisp ?? 0));
         const dispEv    = semFormatPower(evOut ? null : (this._evDisp ?? 0));
@@ -914,7 +919,6 @@ class SEMSystemDiagramCard extends SEMLitBase {
         // Flow predicates
         const flowSolarActive = solar > 10;
         const flowBattActive  = Math.abs(battery) > 10;
-        const flowBattReverse = battery < 0;
         const flowBattColor   = battCharge > 10 ? '#f06292' : '#4db6ac';
         const flowGridActive  = gridImport > 10 || gridExport > 10;
         const flowGridReverse = gridImport > gridExport;
@@ -1873,6 +1877,18 @@ class SEMSystemDiagramCard extends SEMLitBase {
                       font-weight="700" fill="${color}" opacity="${isOn ? 0.95 : 0.75}">${semFormatPower(dev.power)}</text>
             `;
         });
+    }
+
+    // (#1564) Which way the dots on a flow path move on screen: '↓' or '↑'.
+    // _renderFlow runs them from the path's first point to its last, or back
+    // when reverse is set. SVG y grows downward. '' for a flat path.
+    _flowArrow(pathD, reverse) {
+        const nums = String(pathD || '').match(/-?\d+(?:\.\d+)?/g) || [];
+        if (nums.length < 4) return '';
+        const startY = Number(nums[1]);
+        const endY = Number(nums[nums.length - 1]);
+        if (endY === startY) return '';
+        return (endY > startY) !== Boolean(reverse) ? '↓' : '↑';
     }
 
     _glowFilter(id, color, blur) {

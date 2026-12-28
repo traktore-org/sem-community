@@ -475,12 +475,12 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                 .flow-group { transition: none; }
                 animate, animateMotion { display: none; }
             }
-        `}render(){if(!this._config)return H;const t=this._getLayout(),e=this._compact,s="'Segoe UI','Roboto',sans-serif",n=t.font.label,r=t.font.value,i=t.font.sub,o=this._flowSolar(),{gridImport:a,gridExport:l}=this._flowGridPair(),_=this._flowEv();let c,h;this._entities?.battery?.charge||this._entities?.battery?.discharge?(c=this._flowBattery(),h=Ft(this._hass?.states,[this._eid("battery_charge_power"),this._eid("battery_discharge_power")])):(({value:c,stale:h}=this._readWithHold("battery_power","this._lastBattPower",6e4)),this._entities?.battery?.reverse&&(c=-c));const{value:d,stale:u}=this._readWithHold("battery_soc","this._lastBattSoc",6e4),p=h||u,m=Mt(d,u),f=Math.max(0,c),g=Math.max(0,-c),y=this._flowHome(o,a,l,f,g,_),b=this._computeSunPose(),{isNight:w}=b,v=w?this._computeMoonPhase():{k:0,waxing:!0},x=w?.3:.85,$=o>50?Math.min(1,.3+o/5e3):0,k=this._hass?.states["sun.sun"]?.attributes,S=this._hass?.config?.time_zone||void 0,N=k?.next_rising?ut(k.next_rising,S):"",M=k?.next_setting?ut(k.next_setting,S):"",C=mt(this).isDark,F=C?"#FCD170":"#a06a00",A=C?.45:.8,D=C?"#ff9800":"#b35c00",z=C?.4:.8,E=C?"#96CAEE":"#3d6e94",O=C?.6:.85,I=C?.35:.8,T=t.B.r/50,L=64*T,W=L-12*T,j=t.B.cy-L/2+8*T,B=W*m.fraction,R=j+W-B,q=f>10?"#f06292":"url(#battFillGrad)",U=f>10,G=l>a?"#8353d1":"#488fc2",Y=l>10&&l>a?this._t("exporting"):a>10?this._t("importing"):"",X=l>10&&l>a?"#8353d1":"#488fc2",Z=f>10?"#f06292":"#4db6ac",V=f>10?this._t("charging"):g>10?this._t("discharging"):"",J=f>10?"#f06292":"#4db6ac",Q="on"===this._hass?.states["binary_sensor.sem_ev_connected"]?.state;let tt="",et="#8DC892";"on"===this._hass?.states["binary_sensor.sem_ev_charging"]?.state||_>10?(tt=this._t("charging"),et="#8DC892"):Q&&(tt=this._t("connected")||"Verbunden",et="rgba(141,200,146,0.6)");const st=this._showEv?this._evSocLabel(this._hass):"",nt=this._t("today"),rt=`${nt} ${"entities"===this._mode?this._rawOrMissing("daily_solar_energy"):Nt(this._dayKwh("daily_solar_energy"),2)} kWh`,it=this._val("forecast_today_kwh"),ot=it>0?`☀ ${it.toFixed(1)} kWh ${this._t("forecast")||"Forecast"}`:"",at=`${nt} ${this._rawOrMissing("daily_ev_energy")} kWh`,lt=`${nt} ${Nt(this._dayKwh("daily_home_energy"),1)} kWh`,_t=`+${Nt(this._dayKwh("daily_battery_charge_energy"),1)} / -${Nt(this._dayKwh("daily_battery_discharge_energy"),1)} kWh`,ct=`↓${Nt(this._dayKwh("daily_grid_import_energy"),1)} / ↑${Nt(this._dayKwh("daily_grid_export_energy"),1)} kWh`,ht=function(t,e,s={}){const{decimals:n=0,space:r=!1}=s;if(null==t||""===t||isNaN(parseFloat(t)))return"";const i=e||"°C";return`${parseFloat(t).toFixed(n)}${r?" ":""}${i}`}(this._valStr("inverter_temperature"),this._unitStr("inverter_temperature")),gt=this._valStr("charging_state"),yt=e?22:30,bt=gt.length>yt?gt.substring(0,yt-1)+"…":gt,wt=[],vt=["solar_power","grid_import_power","grid_export_power"];this._showBattery&&vt.push("battery_power","battery_soc"),this._showEv&&vt.push("ev_power");for(const t of vt){const e=this._eid(t);e?kt(this._hass?.states[e])&&wt.push(t):"prefix"===this._mode&&wt.push(t)}const xt=new Set(wt),$t=xt.has("solar_power"),St=this._hass?.states,Ct="entities"===this._mode&&this._entities?.grid?.entity?Ft(St,[this._entities.grid.entity]):Ft(St,[this._eid("grid_import_power"),this._eid("grid_export_power")]),At=xt.has("ev_power"),Dt=this._powerSnapshot()?.home_w,zt=null==Dt&&kt(this._hass?.states[this._eid("home_consumption_power")])&&($t||Ct),Et=dt($t?null:this._solarDisp??0),Ot=(f>10?"↑ ":g>10?"↓ ":"")+dt(this._battDisp??0),It=dt(zt?null:this._homeDisp??0),Tt=dt(At?null:this._evDisp??0),Lt=Ct?dt(null):this._gridDispMode?`${this._gridDispMode} ${dt(this._gridDisp??0)}`:dt(0),Wt="↑"===this._gridDispMode?"#8353d1":"#488fc2",jt=ft(this._hass,this._prefix),Bt=o>10,Rt=Math.abs(c)>10,qt=c<0,Kt=f>10?"#f06292":"#4db6ac",Pt=a>10||l>10,Ut=a>l,Ht=l>a?"#8353d1":"#488fc2",Gt=y>10,Yt=_>10;return K`
+        `}render(){if(!this._config)return H;const t=this._getLayout(),e=this._compact,s="'Segoe UI','Roboto',sans-serif",n=t.font.label,r=t.font.value,i=t.font.sub,o=this._flowSolar(),{gridImport:a,gridExport:l}=this._flowGridPair(),_=this._flowEv();let c,h;this._entities?.battery?.charge||this._entities?.battery?.discharge?(c=this._flowBattery(),h=Ft(this._hass?.states,[this._eid("battery_charge_power"),this._eid("battery_discharge_power")])):(({value:c,stale:h}=this._readWithHold("battery_power","this._lastBattPower",6e4)),this._entities?.battery?.reverse&&(c=-c));const{value:d,stale:u}=this._readWithHold("battery_soc","this._lastBattSoc",6e4),p=h||u,m=Mt(d,u),f=Math.max(0,c),g=Math.max(0,-c),y=this._flowHome(o,a,l,f,g,_),b=this._computeSunPose(),{isNight:w}=b,v=w?this._computeMoonPhase():{k:0,waxing:!0},x=w?.3:.85,$=o>50?Math.min(1,.3+o/5e3):0,k=this._hass?.states["sun.sun"]?.attributes,S=this._hass?.config?.time_zone||void 0,N=k?.next_rising?ut(k.next_rising,S):"",M=k?.next_setting?ut(k.next_setting,S):"",C=mt(this).isDark,F=C?"#FCD170":"#a06a00",A=C?.45:.8,D=C?"#ff9800":"#b35c00",z=C?.4:.8,E=C?"#96CAEE":"#3d6e94",O=C?.6:.85,I=C?.35:.8,T=t.B.r/50,L=64*T,W=L-12*T,j=t.B.cy-L/2+8*T,B=W*m.fraction,R=j+W-B,q=f>10?"#f06292":"url(#battFillGrad)",U=f>10,G=l>a?"#8353d1":"#488fc2",Y=l>10&&l>a?this._t("exporting"):a>10?this._t("importing"):"",X=l>10&&l>a?"#8353d1":"#488fc2",Z=f>10?"#f06292":"#4db6ac",V=f>10?this._t("charging"):g>10?this._t("discharging"):"",J=f>10?"#f06292":"#4db6ac",Q="on"===this._hass?.states["binary_sensor.sem_ev_connected"]?.state;let tt="",et="#8DC892";"on"===this._hass?.states["binary_sensor.sem_ev_charging"]?.state||_>10?(tt=this._t("charging"),et="#8DC892"):Q&&(tt=this._t("connected")||"Verbunden",et="rgba(141,200,146,0.6)");const st=this._showEv?this._evSocLabel(this._hass):"",nt=this._t("today"),rt=`${nt} ${"entities"===this._mode?this._rawOrMissing("daily_solar_energy"):Nt(this._dayKwh("daily_solar_energy"),2)} kWh`,it=this._val("forecast_today_kwh"),ot=it>0?`☀ ${it.toFixed(1)} kWh ${this._t("forecast")||"Forecast"}`:"",at=`${nt} ${this._rawOrMissing("daily_ev_energy")} kWh`,lt=`${nt} ${Nt(this._dayKwh("daily_home_energy"),1)} kWh`,_t=`+${Nt(this._dayKwh("daily_battery_charge_energy"),1)} / -${Nt(this._dayKwh("daily_battery_discharge_energy"),1)} kWh`,ct=`↓${Nt(this._dayKwh("daily_grid_import_energy"),1)} / ↑${Nt(this._dayKwh("daily_grid_export_energy"),1)} kWh`,ht=function(t,e,s={}){const{decimals:n=0,space:r=!1}=s;if(null==t||""===t||isNaN(parseFloat(t)))return"";const i=e||"°C";return`${parseFloat(t).toFixed(n)}${r?" ":""}${i}`}(this._valStr("inverter_temperature"),this._unitStr("inverter_temperature")),gt=this._valStr("charging_state"),yt=e?22:30,bt=gt.length>yt?gt.substring(0,yt-1)+"…":gt,wt=[],vt=["solar_power","grid_import_power","grid_export_power"];this._showBattery&&vt.push("battery_power","battery_soc"),this._showEv&&vt.push("ev_power");for(const t of vt){const e=this._eid(t);e?kt(this._hass?.states[e])&&wt.push(t):"prefix"===this._mode&&wt.push(t)}const xt=new Set(wt),$t=xt.has("solar_power"),St=this._hass?.states,Ct="entities"===this._mode&&this._entities?.grid?.entity?Ft(St,[this._entities.grid.entity]):Ft(St,[this._eid("grid_import_power"),this._eid("grid_export_power")]),At=xt.has("ev_power"),Dt=this._powerSnapshot()?.home_w,zt=null==Dt&&kt(this._hass?.states[this._eid("home_consumption_power")])&&($t||Ct),Et=dt($t?null:this._solarDisp??0),Ot=c<0,It=(Math.abs(c)>10?`${this._flowArrow(t.paths.battery,Ot)} `:"")+dt(this._battDisp??0),Tt=dt(zt?null:this._homeDisp??0),Lt=dt(At?null:this._evDisp??0),Wt=Ct?dt(null):this._gridDispMode?`${this._gridDispMode} ${dt(this._gridDisp??0)}`:dt(0),jt="↑"===this._gridDispMode?"#8353d1":"#488fc2",Bt=ft(this._hass,this._prefix),Rt=o>10,qt=Math.abs(c)>10,Kt=f>10?"#f06292":"#4db6ac",Pt=a>10||l>10,Ut=a>l,Ht=l>a?"#8353d1":"#488fc2",Gt=y>10,Yt=_>10;return K`
             <ha-card>
                 <style>${"\n    .pv-strings-row {\n        display: flex;\n        flex-wrap: wrap;\n        gap: 6px;\n        padding: 6px 12px;\n        font-family: 'Segoe UI','Roboto',sans-serif;\n        font-size: 12px;\n    }\n    .pv-chip {\n        display: inline-flex;\n        align-items: baseline;\n        gap: 4px;\n        padding: 2px 8px;\n        background: rgba(255, 152, 0, 0.10);\n        border: 1px solid rgba(255, 152, 0, 0.25);\n        border-radius: 999px;\n        color: var(--secondary-text-color, #aaa);\n        cursor: pointer;\n        transition: background 120ms ease;\n    }\n    .pv-chip:hover { background: rgba(255, 152, 0, 0.18); }\n    .pv-chip-label {\n        font-size: 11px;\n        letter-spacing: 0.5px;\n        text-transform: uppercase;\n        opacity: 0.7;\n    }\n    .pv-chip-value {\n        color: var(--sem-solar, #ff9800);\n        font-weight: 600;\n        font-variant-numeric: tabular-nums;\n    }\n"}</style>
-                ${jt.length>=2?K`
+                ${Bt.length>=2?K`
                     <div class="pv-strings-row">
-                        ${jt.map(t=>K`
+                        ${Bt.map(t=>K`
                             <div class="pv-chip"
                                  title="${t.entityId}"
                                  data-entity="${t.entityId}"
@@ -643,11 +643,11 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                           stroke-dasharray="5,7" opacity="0.22"/>`:H}
 
                     <!-- Flow animation groups -->
-                    <g class="flow-group" style="opacity:${Bt?1:0}">
+                    <g class="flow-group" style="opacity:${Rt?1:0}">
                         ${this._renderFlow(!1,"#ff9800",pt(o),t.paths.solar,2)}
                     </g>
-                    ${this._showBattery?P`<g class="flow-group" style="opacity:${Rt?1:0}">
-                        ${this._renderFlow(qt,Kt,pt(c),t.paths.battery,3)}
+                    ${this._showBattery?P`<g class="flow-group" style="opacity:${qt?1:0}">
+                        ${this._renderFlow(Ot,Kt,pt(c),t.paths.battery,3)}
                     </g>`:H}
                     <g class="flow-group" style="opacity:${Pt?1:0}">
                         ${this._renderFlow(Ut,Ht,pt(a||l),t.paths.grid,3)}
@@ -713,7 +713,7 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                           @click=${()=>this._showMoreInfo("battery_power")}
                           text-anchor="middle" font-family="${s}" font-size="${r}"
                           font-weight="800" fill="${Z}"
-                          opacity="${p?.4:1}">${p?"— W":Ot}</text>
+                          opacity="${p?.4:1}">${p?"— W":It}</text>
                     <text x="${t.B.cx}" y="${t.B.labelY+1*r+n}"
                           text-anchor="middle" font-family="${s}" font-size="${n}"
                           fill="${J}" opacity="0.6">${p?this._t("sensor_unavailable"):V}</text>
@@ -732,7 +732,7 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                     <text x="${t.G.cx}" y="${t.G.labelY+r}" class="clickable"
                           @click=${()=>this._showMoreInfo("grid_power")}
                           text-anchor="middle" font-family="${s}" font-size="${r}"
-                          font-weight="800" fill="${Wt}">${Lt}</text>
+                          font-weight="800" fill="${jt}">${Wt}</text>
                     <text x="${t.G.cx}" y="${t.G.labelY+r+n+1}"
                           text-anchor="middle" font-family="${s}" font-size="${n}"
                           fill="${X}" opacity="0.6">${Y}</text>
@@ -751,7 +751,7 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                     <text x="${t.H.cx}" y="${t.H.labelY+1.1*r}" class="clickable"
                           @click=${()=>this._showMoreInfo("home_consumption_power")}
                           text-anchor="middle" font-family="${s}" font-size="${r}"
-                          font-weight="800" fill="#5BC8D8">${It}</text>
+                          font-weight="800" fill="#5BC8D8">${Tt}</text>
                     <text x="${t.H.cx}" y="${t.H.labelY+1.1*r+i+3}" class="clickable"
                           @click=${()=>this._showDayInfo("daily_home_energy")}
                           text-anchor="middle" font-family="${s}" font-size="${i+1}"
@@ -767,7 +767,7 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                     <text x="${t.E.cx}" y="${t.E.labelY+1*r}" class="clickable"
                           @click=${()=>this._showMoreInfo("ev_power")}
                           text-anchor="middle" font-family="${s}" font-size="${r}"
-                          font-weight="800" fill="#8DC892">${Tt}</text>
+                          font-weight="800" fill="#8DC892">${Lt}</text>
                     <text x="${t.E.cx}" y="${t.E.labelY+1*r+n}"
                           text-anchor="middle" font-family="${s}" font-size="${n}"
                           fill="${et}" fill-opacity="0.6">${tt}${st?P`${tt?" · ":""}<tspan fill="#8DC892" fill-opacity="1" font-weight="800">${st}</tspan>`:H}</text>
@@ -1152,7 +1152,7 @@ const t=globalThis,e=t.ShadowRoot&&(void 0===t.ShadyCSS||t.ShadyCSS.nativeShadow
                       font-weight="500" fill="${i}" opacity="0.85">${r}</text>
                 <text x="${560}" y="${a+11}" font-family="${s}" font-size="10"
                       font-weight="700" fill="${i}" opacity="${o?.95:.75}">${dt(e.power)}</text>
-            `})}_glowFilter(t,e,s){return P`<filter id="${t}" x="-35%" y="-35%" width="170%" height="170%">
+            `})}_flowArrow(t,e){const s=String(t||"").match(/-?\d+(?:\.\d+)?/g)||[];if(s.length<4)return"";const n=Number(s[1]),r=Number(s[s.length-1]);return r===n?"":r>n!==Boolean(e)?"↓":"↑"}_glowFilter(t,e,s){return P`<filter id="${t}" x="-35%" y="-35%" width="170%" height="170%">
             <feGaussianBlur stdDeviation="${s}" result="blur"/>
             <feFlood flood-color="${e}" flood-opacity="0.28"/>
             <feComposite in2="blur" operator="in"/>
