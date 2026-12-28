@@ -1479,6 +1479,21 @@ both cases where the length→granularity heuristic can't disambiguate, so it de
 `DAY_KEYED_PRICE_ATTRS` *derived from the parser* (per class 24: the list is read from the source,
 not retyped), so re-narrowing any recognised key to dict-only fails CI; plus a vacuity floor and a
 bool-isn't-a-price case. Refs #732 #359.
+**Second catch (#1562, Energy Hub Poland):** `today_prices` / `tomorrow_prices` hold a **map of hour
+(0–23) to price**. Neither the names nor the map shape were known, so the buy price had no cheap hours
+and the feed-in curve fell back to the price now. `_parse_day_keyed` (shared by the import and the
+feed-in curve, #1162) now reads a map under every day-keyed name: hour keys (int or digit text after
+JSON) and `"HH:MM"` keys take the name's day, full timestamps their own; one unreadable key or an hour
+outside 0–23 (a 1–24 count) refuses the whole map. Clock keys are matched by a written-out pattern, not
+`time.fromisoformat`: on Python 3.14 that reads `"24:00"` as 00:00, so a 1–24 count would land one
+hour early (found in review). The same pass made all three shapes and the
+`forecasts`/`rates` loop refuse a non-finite price (`finite_float`), and the #359 warning now lists
+names from `DAY_KEYED_PRICE_ATTRS` instead of a retyped copy. **Guard:**
+`tests/test_1562_hour_price_map.py` parametrizes a map case over the derived day-keyed names, with a
+floor. **Left:** `hardware_detection._SERIES_ATTRS` (CO2) is a retyped copy, but it only orders the
+search; every attribute is still scanned. Name-dated shapes (hour map, flat list) have no date of their
+own, so a provider that moves tomorrow into today minutes after midnight is read one day off until it
+does — a design choice, left open. Refs #1562.
 **Sweep question:** for every parser that advertises accepted names — does it accept the *shape* a
 user would most naturally put under each name, or only the one shape the first provider happened to
 use? And: does the "unrecognised" diagnostic distinguish *name* from *shape*, or blame the name for a
