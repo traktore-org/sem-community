@@ -385,7 +385,9 @@ class SEMSystemDiagramCard extends SEMLitBase {
             home,
             ev,
             grid: gridExport > 10 ? gridExport : (gridImport > 10 ? gridImport : 0),
-            gridMode: gridExport > 10 ? '↑' : (gridImport > 10 ? '↓' : null),
+            // (#1564) which way, not a glyph: render draws the arrow from
+            // the grid path, so it runs the way the grid's dots run.
+            gridMode: gridExport > 10 ? 'export' : (gridImport > 10 ? 'import' : null),
         };
         this._startTickIfIdle();
 
@@ -840,7 +842,10 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const evKwh      = `${todayLbl} ${this._rawOrMissing('daily_ev_energy')} kWh`;
         const homeKwh    = `${todayLbl} ${fmtValue(this._dayKwh('daily_home_energy'), 1)} kWh`;
         const battKwh    = `+${fmtValue(this._dayKwh('daily_battery_charge_energy'), 1)} / -${fmtValue(this._dayKwh('daily_battery_discharge_energy'), 1)} kWh`;
-        const gridKwh    = `↓${fmtValue(this._dayKwh('daily_grid_import_energy'), 1)} / ↑${fmtValue(this._dayKwh('daily_grid_export_energy'), 1)} kWh`;
+        // (#1564) import runs the grid path backwards, export forwards (the
+        // dots below): ↓ import on the wide layout, ↑ on the phone layout,
+        // where the grid sits below the inverter.
+        const gridKwh    = `${this._flowArrow(L.paths.grid, true)}${fmtValue(this._dayKwh('daily_grid_import_energy'), 1)} / ${this._flowArrow(L.paths.grid, false)}${fmtValue(this._dayKwh('daily_grid_export_energy'), 1)} kWh`;
 
         // Inverter status. #564 — this is the INVERTER node, so show the
         // inverter's own temperature (sensor.sem_inverter_temperature). It
@@ -898,20 +903,22 @@ class SEMSystemDiagramCard extends SEMLitBase {
 
         // Animated display strings
         const dispSolar = semFormatPower(solarOut ? null : (this._solarDisp ?? 0));
-        // (#1564) The arrow points the way the battery's dots move on screen:
-        // it reads the same path and the same direction as the dots below.
-        // It said ↑ while charging dots ran down into the battery.
+        // (#1564) An arrow by a figure points the way that node's dots move
+        // on screen: it reads the same path and the same direction as the
+        // dots below. It said ↑ while charging dots ran down into the battery.
+        const withArrow = (arrow, value) => (arrow ? `${arrow} ${value}` : value);
         const flowBattReverse = battery < 0;
-        const battArrow = Math.abs(battery) > 10
-            ? `${this._flowArrow(L.paths.battery, flowBattReverse)} ` : '';
-        const dispBatt  = battArrow + semFormatPower(this._battDisp ?? 0);
+        const dispBatt  = withArrow(Math.abs(battery) > 10
+            ? this._flowArrow(L.paths.battery, flowBattReverse) : '',
+            semFormatPower(this._battDisp ?? 0));
         const dispHome  = semFormatPower(homeOut ? null : (this._homeDisp ?? 0));
         const dispEv    = semFormatPower(evOut ? null : (this._evDisp ?? 0));
         const dispGrid  = gridOut ? semFormatPower(null)
             : this._gridDispMode
-            ? `${this._gridDispMode} ${semFormatPower(this._gridDisp ?? 0)}`
+            ? withArrow(this._flowArrow(L.paths.grid, this._gridDispMode === 'import'),
+                semFormatPower(this._gridDisp ?? 0))
             : semFormatPower(0);
-        const gridSingleFill = this._gridDispMode === '↑' ? '#8353d1' : '#488fc2';
+        const gridSingleFill = this._gridDispMode === 'export' ? '#8353d1' : '#488fc2';
 
         // PV strings sub-card row
         const pvStrings = semDiscoverPVStrings(this._hass, this._prefix);
