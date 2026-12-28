@@ -379,15 +379,16 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const { gridImport, gridExport } = this._flowGridPair();
         const ev = this._flowEv();
         const home = this._flowHome(solar, gridImport, gridExport, battCharge, battDischarge, ev);
+        // (#1564) which way, not a glyph: render draws the arrow from the
+        // grid path, so it runs the way the grid's dots run.
+        const gridWay = this._gridWay(gridImport, gridExport);
         this._targets = {
             solar,
             batt: Math.abs(battery),
             home,
             ev,
-            grid: gridExport > 10 ? gridExport : (gridImport > 10 ? gridImport : 0),
-            // (#1564) which way, not a glyph: render draws the arrow from
-            // the grid path, so it runs the way the grid's dots run.
-            gridMode: gridExport > 10 ? 'export' : (gridImport > 10 ? 'import' : null),
+            grid: gridWay === 'export' ? gridExport : (gridWay === 'import' ? gridImport : 0),
+            gridMode: gridWay,
         };
         this._startTickIfIdle();
 
@@ -805,9 +806,10 @@ class SEMSystemDiagramCard extends SEMLitBase {
 
         // Colors / state texts
         const gridColor = gridExport > gridImport ? '#8353d1' : '#488fc2';
-        const gridStateText = (gridExport > 10 && gridExport > gridImport) ? this._t('exporting')
-                            : gridImport > 10 ? this._t('importing') : '';
-        const gridStateFill = (gridExport > 10 && gridExport > gridImport) ? '#8353d1' : '#488fc2';
+        const gridWay = this._gridWay(gridImport, gridExport);
+        const gridStateText = gridWay === 'export' ? this._t('exporting')
+                            : gridWay === 'import' ? this._t('importing') : '';
+        const gridStateFill = gridWay === 'export' ? '#8353d1' : '#488fc2';
         const battColor = battCharge > 10 ? '#f06292' : '#4db6ac';
         const battStateText = battCharge > 10 ? this._t('charging')
                             : battDischarge > 10 ? this._t('discharging') : '';
@@ -928,7 +930,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const flowBattActive  = Math.abs(battery) > 10;
         const flowBattColor   = battCharge > 10 ? '#f06292' : '#4db6ac';
         const flowGridActive  = gridImport > 10 || gridExport > 10;
-        const flowGridReverse = gridImport > gridExport;
+        const flowGridReverse = gridWay === 'import';
         const flowGridColor   = gridExport > gridImport ? '#8353d1' : '#488fc2';
         const flowHomeActive  = home > 10;
         const flowEvActive    = ev > 10;
@@ -1884,6 +1886,15 @@ class SEMSystemDiagramCard extends SEMLitBase {
                       font-weight="700" fill="${color}" opacity="${isOn ? 0.95 : 0.75}">${semFormatPower(dev.power)}</text>
             `;
         });
+    }
+
+    // (#1564) One rule for which way the grid runs: the figure's arrow and
+    // number, its word and its dots all read it. With separate import and
+    // export sensors both can read above 10 W at once.
+    _gridWay(gridImport, gridExport) {
+        if (gridExport > 10 && gridExport > gridImport) return 'export';
+        if (gridImport > 10) return 'import';
+        return null;
     }
 
     // (#1564) Which way the dots on a flow path move on screen: '↓' or '↑'.

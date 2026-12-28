@@ -84,7 +84,7 @@ const words = (s) => s
     .replace(/\s+/g, ' ')
     .trim();
 
-function hassWith(batteryW, gridW = 0) {
+function hassWith(batteryW, gridW = 0, both = null) {
     const states = {
         'sensor.sem_solar_power': { state: '1500', attributes: {} },
         'sensor.sem_battery_power': { state: String(batteryW), attributes: {} },
@@ -93,6 +93,10 @@ function hassWith(batteryW, gridW = 0) {
         'sensor.sem_grid_export_power': { state: String(Math.max(0, -gridW)), attributes: {} },
         'sensor.sem_home_consumption_power': { state: '400', attributes: {} },
     };
+    if (both) {   // separate import and export sensors that both read
+        states['sensor.sem_grid_import_power'].state = String(both.import);
+        states['sensor.sem_grid_export_power'].state = String(both.export);
+    }
     return {
         states, language: 'en', locale: { language: 'en' },
         config: { unit_system: { temperature: '°C' }, time_zone: 'UTC' },
@@ -103,13 +107,13 @@ function hassWith(batteryW, gridW = 0) {
 
 // Draws the card (gridW > 0 imports, < 0 exports). Returns the arrows by the
 // battery's and the grid's figures, the grid's kWh line arrows and the dots.
-function draw(batteryW, { compact = false, layout, gridW = 0 } = {}) {
+function draw(batteryW, { compact = false, layout, gridW = 0, both = null } = {}) {
     const el = new (customElements.get('sem-system-diagram-card'))();
     el.setConfig({ entity_prefix: 'sensor.sem_' });
     el._scheduleUpdate = () => {};
     el._compact = compact;
     if (layout) el._getLayout = layout;
-    el.hass = hassWith(batteryW, gridW);
+    el.hass = hassWith(batteryW, gridW, both);
     el._gridDispMode = el._targets?.gridMode;   // the eased tick, done
     const L = el._getLayout();
     const flows = [];
@@ -195,6 +199,24 @@ test('the grid figure keeps its colours: export purple, import blue', () => {
     for (const compact of [false, true]) {
         assert.equal(fillOf(draw(0, { compact, gridW: -500 }).raw), '#8353d1');
         assert.equal(fillOf(draw(0, { compact, gridW: 500 }).raw), '#488fc2');
+    }
+});
+
+test('import and export both reading: figure, number, word and dots agree', () => {
+    for (const compact of [false, true]) {
+        const want = EXPECT[compact ? 'phone' : 'wide'];
+        const imp = draw(0, { compact, both: { import: 500, export: 20 } });
+        assert.deepEqual(imp.figures, [want.import], imp.out);
+        assert.equal(imp.gridDots.reverse, true);
+        assert.match(imp.out, /importing/i);
+        const el = new (customElements.get('sem-system-diagram-card'))();
+        el.setConfig({ entity_prefix: 'sensor.sem_' });
+        el.hass = hassWith(0, 0, { import: 500, export: 20 });
+        assert.equal(el._targets.grid, 500, 'the figure shows the import, not the 20 W');
+        const exp = draw(0, { compact, both: { import: 20, export: 500 } });
+        assert.deepEqual(exp.figures, [want.export], exp.out);
+        assert.equal(exp.gridDots.reverse, false);
+        assert.match(exp.out, /exporting/i);
     }
 });
 
