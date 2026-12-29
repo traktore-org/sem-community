@@ -129,6 +129,14 @@ def _cannot(decision: "BatteryDecision", verb: str, why: str) -> "BatteryDecisio
                                            reason_params={}, reason=why))
 
 
+def _note_unsent(log: "DecisionLog | None", decision: "BatteryDecision",
+                 verb: str, why: str) -> None:
+    """(#1569) The live row for a forced op SEM cannot send. It is no start
+    row (#1413): nothing goes out, so there is no answer to wait for, and
+    the row says SEM cannot, never that the op runs."""
+    record_battery(log, _cannot(decision, verb, why), verb=verb)
+
+
 def sale_stands(decision: "BatteryDecision", adapter: Any, *,
                 observer: bool = False, yielded: bool = False) -> bool:
     """(#1569) After this cycle's command: does a sale SEM sent stand on this
@@ -863,8 +871,7 @@ async def _dispatch_battery(
                 _would(_cannot(decision, NO_CHARGE_VERB, _why),
                        verb=NO_CHARGE_VERB, action=NO_CHARGE_VERB)
             else:
-                record_battery(_log, _cannot(decision, NO_CHARGE_VERB, _why),
-                               verb=NO_CHARGE_VERB)
+                _note_unsent(_log, decision, NO_CHARGE_VERB, _why)
             return
         if observer:
             _would(decision, value_w=decision.charge_power_w,
@@ -949,8 +956,7 @@ async def _dispatch_battery(
                 _would(_cannot(decision, NO_SALE_VERB, _why),
                        verb=NO_SALE_VERB, action=NO_SALE_VERB)
             else:
-                record_battery(_log, _cannot(decision, NO_SALE_VERB, _why),
-                               verb=NO_SALE_VERB)
+                _note_unsent(_log, decision, NO_SALE_VERB, _why)
             return
         if observer:
             _would(decision, value_w=decision.discharge_power_w,
