@@ -18,7 +18,7 @@ import { noAskKey } from '../util/plan-no-ask.js';
 import { batteryFacts, batteryNeedText } from '../util/next-battery-line.js';
 import { reviewRows } from '../util/next-review.js';
 import { planNoteText } from '../util/plan-notes.js';
-import { whyLines, batteryEnd } from '../util/plan-why.js';
+import { whyLines, batteryEnd, arbReason } from '../util/plan-why.js';
 import { effectivePlan, planRuns, runsText, shortfalls, dayOffset, kwhAhead, battHouseRuns } from '../util/plan-facts.js';
 import { trustPct } from '../util/forecast-evidence.js';
 import { keptForDear, savedForDearer, tariffKind } from '../util/price-level.js';
@@ -968,7 +968,7 @@ class SEMNextPlanCard extends SEMNextBase {
         // (#1367) a battery SEM cannot charge says so, instead of nothing
         const left = notSched.filter((n) => n && String(n.id).startsWith('battery'));
         const sub = left.length ? this._whyText(left[0])
-            : d?.note || d?.notes ? (this._noteText(d) || '') : (this._whyCodes(plan) || (arb && arb.enabled && arb.reason ? String(arb.reason) : ''));
+            : d?.note || d?.notes ? (this._noteText(d) || '') : (this._whyCodes(plan) || (arb && arb.enabled ? arbReason(arb, t) : ''));
         const mode = this._str('select.sem_battery_mode');
         const options = this._attrs('select.sem_battery_mode').options || [];
         const btns = [];
@@ -1104,7 +1104,7 @@ class SEMNextPlanCard extends SEMNextBase {
         const arb = plan.arbitrage;
         if (arb && arb.enabled) {
             const profit = Number(arb.est_profit);
-            rows.push(this._row('mdi:swap-vertical', t('next_arbitrage'), arb.opportunity ? (Number.isFinite(profit) ? this._money(profit) : t('next_yes')) : t('next_off'), arb.reason || ''));
+            rows.push(this._row('mdi:swap-vertical', t('next_arbitrage'), arb.opportunity ? (Number.isFinite(profit) ? this._money(profit) : t('next_yes')) : t('next_off'), arbReason(arb, t)));
         }
         if (this._has('switch.sem_energy_plan_actuation')) {
             const on = this._str('switch.sem_energy_plan_actuation') === 'on';

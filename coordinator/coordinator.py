@@ -795,6 +795,8 @@ def plan_decision_core(plan: Any) -> tuple[Any, ...]:
                      round(float(b.get("kwh") or 0.0), 1))
                     for b in (arb.get("discharge_blocks") or [])
                     if isinstance(b, dict))),
+                # (#1570) "no battery can sell" is the plan's answer too
+                str(arb.get("reason_code")),
             )
         else:
             arb_core = None
@@ -2353,6 +2355,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # during the night re-derives the plan (the doc's replan trigger).
         self._plan_ev_conn_sig: tuple[Any, ...] | None
         self._plan_ev_conn_sig = None
+        # (#1570) the last "no battery can sell" answer (plan_no_sale)
+        self._plan_no_sale_seen: bool | None = None
 
         # Observer mode: read-only monitoring, no hardware control
         self._observer_mode = config.get("observer_mode", False)
@@ -8529,11 +8533,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         self._charge_refused_ids = set()
         # (#1413) packs whose charge SEM gave up lately: no charge target set
         self._charge_unset_ids = set()
+        from .battery_adapters import stand_in
         for bid, ad in adapters:
             try:
                 # a configuration fact, never a live gate (the plan is
                 # stamped once a night)
                 ok = ad.charge_command_configured
+                # (#1570) a generic stand-in for a brand still loading
+                # answers for itself: could not ask
+                if ok is False and stand_in(ad):
+                    return None
             except Exception:  # noqa: BLE001 — could not ask
                 return None
             if not isinstance(ok, bool):
@@ -8559,6 +8568,40 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         share = (sum(caps[b] for b in able) / total if total > 0
                  else len(able) / len(adapters))
         return share, unable
+
+    def _sale_command_set(self, power: PowerReadings | None = None) -> bool | None:
+        """(#1570) Does any battery take a sale command? The sale's twin of
+        :meth:`_charge_command_share`, read when the plan is made.
+
+        It asks ``supports_forced_discharge``, the rule the actuator drops a
+        sale by (``unsent_why``): no sale control set, or one withdrawn after
+        refusals (#840). False only when every battery says no. None when SEM
+        could not ask (no adapter built yet, a pack read with no adapter, an
+        answer that is no bool, a generic stand-in the cycle will still swap
+        for its brand's, ``stand_in``): the plan then plans the sale as
+        before.
+        The user's mode and "may sell" switch are not asked: they change
+        between plans, and the live sale reads them each cycle."""
+        adapters = self._live_battery_adapters()
+        if not adapters:
+            return None
+        packs = getattr(power, "batteries", None) or {}
+        if len(packs) > len(adapters):
+            return None
+        from .battery_adapters import stand_in
+        for _bid, ad in adapters:
+            try:
+                ok = ad.supports_forced_discharge
+                # a stand-in's "no" is its own, not the battery's (review)
+                if ok is False and stand_in(ad):
+                    return None
+            except Exception:  # noqa: BLE001 — could not ask
+                return None
+            if not isinstance(ok, bool):
+                return None
+            if ok:
+                return True
+        return False
 
     def _legionella_cheap_hours_left(self, hw: Any) -> Optional[float]:
         """(#1368) The cheap hours between now and the Legionella run's due

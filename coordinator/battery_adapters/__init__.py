@@ -265,6 +265,36 @@ def pinned_generic_pending(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     return False
 
 
+def stand_in(adapter: Any) -> bool:
+    """(#1570) Is ``adapter`` a generic one the battery cycle will still swap
+    for its brand's? Built before Huawei/GoodWe finished loading, it answers
+    for itself, not for the battery ("no sale control", "no charge
+    control"), so those answers are "not yet", not "no".
+
+    True for a generic adapter on the auto platform, with no control surface
+    of its own (#531), when one of its own brands (#1183) has a config entry
+    that is not disabled: loaded, the swap comes next cycle; not loaded yet,
+    it comes when it loads (#933's "not yet"). Reads only."""
+    if type(adapter).__name__ != "GenericBatteryAdapter":
+        return False
+    config = getattr(adapter, "_config", None)
+    hass = getattr(adapter, "_hass", None)
+    if not isinstance(config, dict) or hass is None:
+        return False
+    if ((config.get("battery_charge_platform") or "auto").lower() != "auto"
+            or _own_control_surface(config)):
+        return False
+    for domain in _own_brand_domains(hass, config):
+        try:
+            entries = hass.config_entries.async_entries(domain)
+        except (AttributeError, TypeError):
+            continue
+        if isinstance(entries, (list, tuple)) and any(
+                not getattr(e, "disabled_by", None) for e in entries):
+            return True
+    return False
+
+
 def _integration_loaded(hass: HomeAssistant, domain: str) -> bool:
     """True if ``domain`` is set up — robust to hass.data vs runtime_data."""
     if not hass:
