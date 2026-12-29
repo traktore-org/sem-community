@@ -39,6 +39,15 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+#: (#1566) The break-even prices a charge at the cheapest price step ahead:
+#: one quarter hour (an hourly price list answers with its hour). The plan
+#: opens each hour priced under ``max_charge_price``, the same break-even
+#: asked per hour (class 209), so the verdict asks it of the best hour. The
+#: mean of the cheapest 4 hours refused hours the plan books, and a re-plan
+#: during the charge lost the hours already used: at 04:00 the 03:00 hour
+#: left the mean, and the charge stopped at 57 %.
+BREAK_EVEN_STEP_H = 0.25
+
 
 class SchedulerState(Enum):
     """State of the battery charge scheduler."""

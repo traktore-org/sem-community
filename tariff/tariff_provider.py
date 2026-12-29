@@ -696,7 +696,9 @@ class TariffProvider(ABC):
         self, hours: float = 4.0, within_hours: int = 12,
     ) -> Optional[float]:
         """(#1362) Average price of the cheapest ``hours`` of the next
-        ``within_hours`` — the rate a night charge pays.
+        ``within_hours`` — the rate a night charge pays. (#1566) The
+        battery break-even asks one price step (``BREAK_EVEN_STEP_H``): the
+        cheapest hour ahead, as the plan asks each hour.
 
         The same question ``DynamicTariffProvider`` answers from its
         series, asked here of ``get_price_at`` for a static or calendar
@@ -2774,8 +2776,10 @@ class DynamicTariffProvider(TariffProvider):
         """Average price of the cheapest ``hours`` worth of upcoming slots.
 
         This is the rate a night charge would actually pay — the break-even
-        input the battery scheduler needs. Returns ``None`` when no price
-        data is known (caller falls back to static config rates).
+        input the battery scheduler needs (#1566: it asks one price step,
+        ``BREAK_EVEN_STEP_H``, the cheapest slot ahead). Returns ``None``
+        when no price data is known (caller falls back to static config
+        rates).
         """
         slots = self.find_cheapest_hours(hours, within_hours=within_hours)
         if not slots:

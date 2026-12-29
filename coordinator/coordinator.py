@@ -10709,11 +10709,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # the wrong day. Every provider answers both questions now (the
         # base class asks get_price_at hour by hour); one that cannot
         # answers None and the configured rates stand in.
+        # (#1566) The charge side is the cheapest price step ahead, the one
+        # in progress too: the plan books each hour under the verdict's
+        # ``max_charge_price``, so the verdict refuses only when no hour
+        # pays. The mean of the cheapest 4 h lost the hours a running
+        # charge had used, and stopped it while its hour still paid.
+        from .battery_charge_scheduler import BREAK_EVEN_STEP_H
         off_peak_rate = None
         peak_rate = None
         if hasattr(self._tariff_provider, "get_charge_window_rate"):
             off_peak_rate = self._tariff_provider.get_charge_window_rate(
-                hours=4.0, within_hours=12,
+                hours=BREAK_EVEN_STEP_H, within_hours=12,
             )
         if hasattr(self._tariff_provider, "get_next_daytime_rate"):
             peak_rate = self._tariff_provider.get_next_daytime_rate(
