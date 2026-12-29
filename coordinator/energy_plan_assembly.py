@@ -1770,7 +1770,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
             _no_sale = plan_no_sale(self, power)
             arb = None
             try:
-                from .arbitrage import NO_SALE_CONTROL, arbitrage_advice, cannot_sell
+                from .arbitrage import arbitrage_advice
+                from .arbitrage import NO_SALE_CONTROL, cannot_sell   # (#1570)
                 try:
                     _fd2 = _c.available_forecast(self)
                     _tom = float(getattr(
