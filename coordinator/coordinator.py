@@ -919,7 +919,8 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     """(#765) Did the night's ASK really change between two signatures?
 
     Every term compares strictly except a running load's shrinking
-    deficit, a car's level going dark (#1509, see below) and ``price``,
+    deficit, a car's shrinking need and its level going dark (#1509, see
+    below) and ``price``,
     which gets the one rule the sliding window needs: a price differing at a SHARED absolute
     timestamp is a change, NEW timestamps (tomorrow's curve landing) are a
     change, and a PAST slot expiring off the front of the window is
@@ -930,8 +931,8 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     if old == new:
         return False
     try:
-        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]]]:
-            rest, price, loads, needs = [], (), {}, {}
+        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]], dict[str, Any]]:
+            rest, price, loads, needs, asks = [], (), {}, {}, {}
             for term in sig:
                 if isinstance(term, tuple) and term and term[0] == "price":
                     price = term[1] if len(term) > 1 else ()
@@ -941,12 +942,15 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
                 elif (isinstance(term, tuple) and len(term) >= 3
                         and term[0] == "ev_need"):
                     needs[term[1]] = term[2:]
+                elif (isinstance(term, tuple) and len(term) == 3
+                        and term[0] == "ev_ask"):
+                    asks[term[1]] = float(term[2])
                 else:
                     rest.append(term)
-            return tuple(rest), price, loads, needs
+            return tuple(rest), price, loads, needs, asks
 
-        old_rest, old_price, old_loads, old_needs = _split(old)
-        new_rest, new_price, new_loads, new_needs = _split(new)
+        old_rest, old_price, old_loads, old_needs, old_asks = _split(old)
+        new_rest, new_price, new_loads, new_needs, new_asks = _split(new)
         if old_rest != new_rest:
             return True
 
@@ -964,6 +968,26 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
                 continue
             if (old_need[:-1] == new_need[:-1]
                     and old_need[-1] is True and new_need[-1] is False):
+                continue                         # the level went dark
+            return True
+
+        # (#1509 round 3) The car's need itself, as the collector books it.
+        # It SHRINKS while the car charges: the plan working, as a running
+        # load's deficit. It GROWS when the level reads lower than the plan
+        # was made for (a stale reading put right, a car that cooled or was
+        # driven, a day counter that rolled), and then the plan has too
+        # little or nothing for the car: the night start finds it not
+        # covered and charges at once, at any price. That is news. Growing
+        # because the level went dark is not (the rule above). A car that
+        # joins or leaves moves its ``ev_need`` term; an ask on one side
+        # only (a signature saved before this term, a need not read this
+        # cycle) is no news by itself.
+        for cid, new_kwh in new_asks.items():
+            if cid not in old_asks or new_kwh <= old_asks[cid]:
+                continue                         # the plan working
+            was_term, now_term = old_needs.get(cid), new_needs.get(cid)
+            if (was_term is not None and now_term is not None
+                    and was_term[-1] is True and now_term[-1] is False):
                 continue                         # the level went dark
             return True
 
@@ -5833,18 +5857,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 power, energy, energy_flows,
             )
 
-            # Step 4.4: The energy plan stamp/replan trigger — BEFORE the
-            # charging decisions (#638 night 3). The EV chain used to run
-            # first, so the cycle in which a car connected was decided
-            # against the stale plan: a 10 s `active` blip in observer mode;
-            # against real hardware, an enable command taken straight back.
-            # The plan's authority begins at the stamp — the stamp must come
-            # before the first decision that reads it. Inputs (`power`,
-            # `energy`) exist since Step 2; the scheduler's decision it
-            # reads is last cycle's either way (the battery pipeline runs
-            # later in both orderings).
-            self._energy_plan_tick(power, energy)
-
             # Step 4.5: Update session tracking (before charging decisions)
             # Multi-charger (#112): track sessions for each charger (#1462)
             self._track_charger_sessions(power, book_flows)
@@ -5856,6 +5868,24 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             # Step 4.6: EV taper detection and intelligence (#106)
             ev_intelligence = self._update_ev_intelligence(power, energy)
             self._last_ev_intelligence = ev_intelligence  # For notifications (#106)
+
+            # Step 4.7: The energy plan stamp/replan trigger — BEFORE the
+            # charging decisions (#638 night 3). The EV chain used to run
+            # first, so the cycle in which a car connected was decided
+            # against the stale plan: a 10 s `active` blip in observer mode;
+            # against real hardware, an enable command taken straight back.
+            # The plan's authority begins at the stamp — the stamp must come
+            # before the first decision that reads it. Inputs (`power`,
+            # `energy`) exist since Step 2; the scheduler's decision it
+            # reads is last cycle's either way (the battery pipeline runs
+            # later in both orderings).
+            # (#1509 round 3) …and AFTER the steps above, so the plan reads
+            # the car as the decisions do: a new level is taken in by the
+            # taper step (its measured ceiling), a plug-in or unplug by the
+            # session step, today's kWh per charger by both. Before them, a
+            # car that read 2 % lower was planned on the old level while the
+            # decision charged on the new one, for one cycle at the dear rate.
+            self._energy_plan_tick(power, energy)
 
             # (``energy_flows`` was already computed up at step 2c so
             # ``calculate_performance`` could feed the autarky calculator

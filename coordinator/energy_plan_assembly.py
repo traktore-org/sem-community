@@ -104,9 +104,19 @@ class EnergyPlanAssemblyMixin(_TypedHost):
         #    direction the collector takes, for the same reason.
         from ..devices.base import DeviceControlMode as _DCM_SIG
         from ..consts.ev_charge_modes import at_least_kwh
-        from .ev_night_targets import night_need_term
+        from .ev_night_targets import build_night_target_map, night_need_term
         _cfgs = {str(c.get("id") or ""): c
                  for c in (self.config.get("ev_chargers") or [])}
+        # (#1509 round 3) Each car's night need itself, read by the
+        # collector's own reader. The terms below name what the need is
+        # made of; a level that moves is in none of them. A plan made by
+        # day for a car that needed nothing stood when its level then read
+        # 3.2 kWh lower, and the car charged at the dear rate from 17:16.
+        try:
+            _asks = (build_night_target_map(self, energy)
+                     if energy is not None else {})
+        except Exception:  # noqa: BLE001 — no need read is no term
+            _asks = {}
 
         def _night_ok(cid: str) -> bool:
             """This charger's mode gate — ``off``, and ``solar_only`` with
@@ -184,9 +194,18 @@ class EnergyPlanAssemblyMixin(_TypedHost):
             # the car's level was dark (the whole pack) stood after the car
             # said 1.6 kWh, and the car charged on at the dear rate.
             try:
-                if (_night_ok(cid)
-                        and self._plan_ev_connected(cid, cfg, power) is not False):
+                _plug = (self._plan_ev_connected(cid, cfg, power)
+                         if _night_ok(cid) else False)
+                if _plug is not False:
                     sig.append(night_need_term(self, cid, cfg))
+                    # (#1509 round 3) the need the collector books: news
+                    # when it GROWS (``demand_signature_changed``). Only
+                    # while a plug sensor says the car is here: with none,
+                    # a car on the road reads lower at each percent it
+                    # uses, and each would make a new plan.
+                    if _plug is True and cid in _asks:
+                        sig.append(("ev_ask", cid,
+                                    round(max(0.0, float(_asks[cid])), 1)))
                     # (#1509 sweep) the sizes the collector packs the car
                     # with: a lower max current left blocks sized for the
                     # old one, and a wait counted on power the car no
