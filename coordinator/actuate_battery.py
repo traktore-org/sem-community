@@ -142,17 +142,18 @@ def sale_stands(decision: "BatteryDecision", adapter: Any, *,
     """(#1569) After this cycle's command: does a sale SEM sent stand on this
     battery? The status word "selling" asks this, never the decision.
 
-    All of: the decision is a sale, this cycle is live (watch-only and a
-    yield send nothing), the adapter can take it (:func:`unsent_why`), and
-    the sale landed and was not stopped (``forced_ops``, kept by
-    :func:`_note_forced_op` from what landed: a refused start, a setpoint
-    held back (#978) or a write that failed is no sale)."""
-    if observer or yielded or decision.intent is not BatteryIntent.FORCE_DISCHARGE:
-        return False
-    if unsent_why(decision, adapter) is not None:
-        return False
-    from .decide_battery import forced_ops
-    return forced_ops(adapter)[1] is True
+    A sale stands when it landed and was not stopped: ``_sem_forced_discharge``,
+    kept by :func:`_note_forced_op` from what landed (a refused start, a
+    setpoint held back (#978) or a write that failed is no sale). Not
+    Huawei's own ``_forcible_discharging``: its number path sets that after
+    a write that failed (review). Live, the decision is a sale the adapter
+    can take (:func:`unsent_why`). In watch-only or while SEM yields nothing
+    goes out, so only a sale SEM sent before, still in force, counts."""
+    landed = getattr(adapter, "_sem_forced_discharge", None) is True
+    if observer or yielded:
+        return landed
+    return (decision.intent is BatteryIntent.FORCE_DISCHARGE
+            and unsent_why(decision, adapter) is None and landed)
 
 
 # (#818) The two intents that are decided from POWER numbers — the EV

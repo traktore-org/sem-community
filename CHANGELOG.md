@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **Discharge no longer says "Selling to grid" when SEM cannot sell** (#1569). The card now says so and names the field to check. Thanks to bjasiewicz.
 - 🐛 **The battery no longer stops its night grid charge too early** (#1566). It stopped at 57 % while the hour was still cheap. Thanks to ViperRNMC.
 
 # [2.4.0-beta.22] — 28.12.2026

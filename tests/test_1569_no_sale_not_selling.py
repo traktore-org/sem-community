@@ -13,9 +13,10 @@ Pinned here:
 
 * the reporter's battery through the real battery pipeline: no "selling",
   the row says ``no_sale`` with its own reason, it stays the battery's
-  current reason, it is no command (``_battery_commanded``);
-* "selling" is a sale that went out and stands (``sale_stands``): not in
-  watch-only, not while SEM yields, not for a refused start;
+  current reason, and the live answer keeps it after the row ages out;
+* the user's charge still keeps its sun (``_battery_commanded``, review);
+* "selling" is a sale that went out and stands (``sale_stands``): not for
+  a refused start; in watch-only or a yield, only a sale sent before;
 * the twins: a battery with a sale control sells and says so;
 * the forced charge the adapter cannot take says ``no_charge``;
 * the plan's sale window reads "selling" only while a battery sells;
@@ -47,6 +48,9 @@ from custom_components.solar_energy_management.coordinator.coordinator import (
 )
 from custom_components.solar_energy_management.coordinator.decision_log import (
     KIND_BATTERY, NO_CHARGE_VERB, NO_SALE_VERB, current,
+)
+from custom_components.solar_energy_management.coordinator.forecast_sell import (
+    shown_sell_state,
 )
 from custom_components.solar_energy_management.coordinator.install_modules import (
     Module, Presence,
@@ -192,7 +196,6 @@ def _rows(stub):
 # 1. The reporter's battery, through the real pipeline
 # ─────────────────────────────────────────────────────────────────
 
-@pytest.mark.asyncio
 class TestTheReportersBattery:
 
     async def test_discharge_with_no_sale_control_is_not_selling(self, monkeypatch):
@@ -217,13 +220,26 @@ class TestTheReportersBattery:
         assert now.get("live") is not True, "the row is the battery's current reason"
         assert now["reason_code"] == RC.BATTERY_NO_SALE
 
-    async def test_an_unsent_sale_is_no_command(self, monkeypatch):
-        """``_battery_commanded`` keeps a commanded battery from being
-        reclaimed: a sale that never went out commands nothing."""
+    async def test_the_users_charge_still_keeps_its_sun(self, monkeypatch):
+        """(review) ``_battery_commanded`` keeps the pack's own solar charge
+        from loads and the car (U6). The user asked for the charge; that SEM
+        cannot take it from the grid does not hand its sun away."""
+        hass = _Hass()
+        stub = _stub(hass, _battery(hass, sale=False))
+        await _cycle(monkeypatch, stub, _manual_charge())
+        assert stub._last_battery_decisions["b1"]["unsent"] == NO_CHARGE_VERB
+        assert SEMCoordinator._battery_commanded(stub) is True
+
+    async def test_an_old_cannot_row_keeps_its_reason(self, monkeypatch):
+        """After six hours the row is no longer current; the live answer
+        still says why, so the Why? card keeps the sentence."""
         hass = _Hass()
         stub = _stub(hass, _battery(hass, sale=False))
         await _cycle(monkeypatch, stub, _manual_sell())
-        assert SEMCoordinator._battery_commanded(stub) is False
+        stub.decision_log = None     # no row at all: the live answer alone
+        now = current(KIND_BATTERY, "b1", stub)
+        assert now["live"] is True
+        assert (now["new"], now["reason_code"]) == (NO_SALE_VERB, RC.BATTERY_NO_SALE)
 
     async def test_twin_a_battery_with_a_sale_control_sells(self, monkeypatch):
         hass = _Hass()
@@ -233,7 +249,6 @@ class TestTheReportersBattery:
         assert stub._battery_arbitrage_active is True
         assert _status(stub) == "selling"
         assert "unsent" not in stub._last_battery_decisions["b1"]
-        assert SEMCoordinator._battery_commanded(stub) is True
         assert _rows(stub) == [("force_discharge", RC.BATTERY_MANUAL_SELL)]
 
     async def test_watch_only_is_not_selling(self, monkeypatch):
@@ -250,6 +265,21 @@ class TestTheReportersBattery:
         await _cycle(monkeypatch, stub, _manual_sell())
         assert hass.writes(SALE) == []
         assert stub._battery_arbitrage_active is False
+
+    @pytest.mark.parametrize("mode", ["observer", "yielded"])
+    async def test_a_sale_sent_before_still_stands(self, monkeypatch, mode):
+        """(review) Watch-only or a yield turned on mid-sale sends no stop:
+        the sale SEM sent stays on the inverter, and it is still selling."""
+        hass = _Hass()
+        stub = _stub(hass, _battery(hass, sale=True))
+        await _cycle(monkeypatch, stub, _manual_sell())
+        if mode == "observer":
+            stub._observer_mode = True
+        else:
+            stub.external_yielding = lambda key: True
+        await _cycle(monkeypatch, stub, _manual_sell())
+        assert len(hass.writes(SALE)) == 1, "nothing more went out"
+        assert stub._battery_arbitrage_active is True
 
     async def test_a_refused_start_is_not_selling(self, monkeypatch):
         hass = _Hass(refuse=True)
@@ -273,7 +303,6 @@ class TestTheReportersBattery:
 # 2. The plan's sale window
 # ─────────────────────────────────────────────────────────────────
 
-@pytest.mark.asyncio
 class TestTheSaleWindow:
     """The forecast spend's window is open: "selling" only if a battery
     sells in it."""
@@ -298,22 +327,43 @@ class TestTheSaleWindow:
         monkeypatch.setattr(forecast_sell, "evaluate_forecast_sell",
                             lambda *a, **k: _open)
         await _cycle(monkeypatch, stub, _manual_sell())
-        return stub._forecast_sell_status
+        assert stub._forecast_sell_status["state"] == "selling", "the window is open"
+        return shown_sell_state(stub._forecast_sell_status,
+                                stub._battery_arbitrage_active)
 
     async def test_no_battery_sells_reads_planned(self, monkeypatch):
-        st = await self._open_window(monkeypatch, sale=False)
-        assert st["state"] == "scheduled", st
+        assert await self._open_window(monkeypatch, sale=False) == "scheduled"
 
     async def test_twin_a_battery_sells_reads_selling(self, monkeypatch):
-        st = await self._open_window(monkeypatch, sale=True)
-        assert st["state"] == "selling", st
+        assert await self._open_window(monkeypatch, sale=True) == "selling"
+
+    def test_the_shown_state(self):
+        open_ = {"state": "selling", "until": "2026-12-29T17:00:00+01:00"}
+        assert shown_sell_state(open_, False) == "scheduled"
+        assert shown_sell_state({"state": "selling", "until": None}, False) is None
+        assert shown_sell_state(open_, True) == "selling"
+        assert shown_sell_state({"state": "scheduled", "until": "x"}, False) == "scheduled"
+        assert shown_sell_state(None, False) is None
+
+    def test_the_card_reads_the_shown_state(self):
+        """The sensor attribute is built by ``shown_sell_state``, not from
+        the raw status (a source check: that builder is a long method)."""
+        import ast
+        src = (ROOT / "coordinator" / "coordinator.py").read_text("utf-8")
+        hits = [n for n in ast.walk(ast.parse(src))
+                if isinstance(n, ast.Assign) and any(
+                    isinstance(t, ast.Subscript)
+                    and getattr(t.slice, "value", None) == "battery_sell_state"
+                    for t in n.targets)]
+        assert len(hits) == 1
+        call = hits[0].value
+        assert isinstance(call, ast.Call) and getattr(call.func, "id", "") == "shown_sell_state"
 
 
 # ─────────────────────────────────────────────────────────────────
 # 3. The actuator's rows
 # ─────────────────────────────────────────────────────────────────
 
-@pytest.mark.asyncio
 class TestTheRows:
 
     @pytest.mark.parametrize("observer", [False, True])
@@ -373,9 +423,19 @@ class TestTheRows:
         assert sale_stands(d, ad) is False, "nothing sent yet"
         await actuate_battery(d, ad)
         assert sale_stands(d, ad) is True
-        assert sale_stands(d, ad, observer=True) is False
-        assert sale_stands(d, ad, yielded=True) is False
+        # watch-only and a yield send nothing: the sale sent before stands
+        assert sale_stands(d, ad, observer=True) is True
+        assert sale_stands(d, ad, yielded=True) is True
         assert sale_stands(_manual_charge(), ad) is False
+        fresh = _battery(_Hass(), sale=True)
+        assert sale_stands(d, fresh, observer=True) is False, "watch-only sent none"
+
+    def test_huaweis_own_flag_is_not_a_landed_sale(self):
+        """(review) Huawei's number path sets ``_forcible_discharging``
+        after a write that failed; only what landed counts."""
+        ad = _battery(_Hass(), sale=True)
+        ad._forcible_discharging = True
+        assert sale_stands(_manual_sell(), ad) is False
 
 
 # ─────────────────────────────────────────────────────────────────

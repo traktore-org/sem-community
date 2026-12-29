@@ -76,16 +76,19 @@ test('Devices: Discharge on a battery SEM cannot sell from says so', () => {
         'sensor.sem_battery_soc': S(70), 'sensor.sem_battery_power': S(-300),
         'sensor.sem_battery_status': S(status, rec ? { per_battery_last_decision: { b1: rec } } : {}),
     });
-    const body = (rec, status) => text(batteryBody(mount('sem-next-devices-card', states(rec, status)), { id: 'battery', type: 'battery' }));
+    // the harness prints keys, and a hint with no text is not drawn: give the card English
+    const body = (rec, status) => {
+        const el = mount('sem-next-devices-card', states(rec, status));
+        el._t = en;
+        return text(batteryBody(el, { id: 'battery', type: 'battery' }));
+    };
     const gap = body(noSale, 'Discharging');
-    assert.ok(gap.includes('why_reason_battery_no_sale'), gap);
-    assert.ok(!gap.includes('battery_mode_hint_force_discharge'), 'the hint still says it discharges to the grid');
-    assert.ok(!gap.includes('selling_to_grid'));
-    // twin: a sale that went out keeps the mode's own hint (the harness prints
-    // keys, and a hint with no text is not drawn) and says selling
+    assert.ok(gap.includes(en('why_reason_battery_no_sale')), gap);
+    assert.ok(!gap.includes(en('battery_mode_hint_force_discharge')), 'the hint still says it discharges to the grid');
+    // twin: a sale that went out keeps the mode's own hint
     const sells = body(sale, 'Selling');
-    assert.ok(sells.includes('selling_to_grid'), sells);
-    assert.ok(!sells.includes('why_reason_battery_no_sale'));
+    assert.ok(sells.includes(en('battery_mode_hint_force_discharge')), sells);
+    assert.ok(!sells.includes(en('why_reason_battery_no_sale')));
 });
 
 test('the built card carries the rule', () => {

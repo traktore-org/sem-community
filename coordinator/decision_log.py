@@ -83,6 +83,8 @@ _INTENT_OF_VERB = {NO_LIMIT_VERB: "limit_discharge"}
 #: and that is what the battery does now (``_live_reason``).
 NO_SALE_VERB = "no_sale"
 NO_CHARGE_VERB = "no_charge"
+_CODE_OF_UNSENT = {NO_SALE_VERB: RC.BATTERY_NO_SALE,
+                   NO_CHARGE_VERB: RC.BATTERY_NO_CHARGE}
 
 _TEXT_MAX = 120
 _NAME_MAX = 60
@@ -368,6 +370,7 @@ def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[s
     if kind == KIND_CHARGER:
         data = getattr(coordinator, "data", None) or {}
         text = data.get(f"charger_{device_id}_strategy")
+        code = ""
         amps = _num(data.get(f"charger_{device_id}_commanded_current"))
         watts = _num(data.get(f"charger_{device_id}_power"))
         active = (None if amps is None and watts is None
@@ -379,13 +382,14 @@ def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[s
         if not isinstance(live, dict):
             return None
         # (#1569) a forced op SEM cannot send is not what the battery does
-        text, verb, active = (live.get("reason"),
-                              live.get("unsent") or live.get("intent"), None)
+        unsent = live.get("unsent")
+        text, verb, active = (live.get("reason"), unsent or live.get("intent"), None)
+        code = _CODE_OF_UNSENT.get(unsent, "") if isinstance(unsent, str) else ""
     else:
         return None
     if not isinstance(text, str) or not text.strip():
         return None
-    return {"text": text.strip(), "verb": verb, "active": active}
+    return {"text": text.strip(), "verb": verb, "active": active, "code": code}
 
 
 def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
@@ -422,7 +426,9 @@ def current(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[str, A
         return rec
     return {"time": None, "device_id": device_id, "device_kind": kind,
             "name": device_id, "old": None, "new": live["verb"] or "",
-            "reason_code": "", "params": {}, "text": live["text"][:_TEXT_MAX],
+            # (#1569) an old "cannot sell" row keeps its reason
+            "reason_code": live.get("code") or "", "params": {},
+            "text": live["text"][:_TEXT_MAX],
             "inputs": {}, "observer": False, "live": True}
 
 

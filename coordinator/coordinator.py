@@ -7801,7 +7801,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             result["battery_operating_mode"] = getattr(
                 self, "_battery_operating_mode", None)
             _fss = getattr(self, "_forecast_sell_status", None) or {}
-            result["battery_sell_state"] = _fss.get("state")
+            from .forecast_sell import shown_sell_state   # (#1569)
+            result["battery_sell_state"] = shown_sell_state(
+                _fss, getattr(self, "_battery_arbitrage_active", False) is True)
             result["battery_sell_until"] = _fss.get("until")
             result["battery_sell_rate_w"] = _fss.get("rate_w")
 
@@ -14221,12 +14223,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
           reads THIS cycle's decision.
         Reads ``_last_battery_decisions`` (intent stored as its ``.value``
         string). ``scheduled`` night charge emits ``force_charge`` — covered,
-        no U6 leak. (#1569) A forced op the battery cannot take (``unsent``)
-        sends nothing, so it is no command."""
+        no U6 leak. (#1569 review) A forced op the battery cannot take
+        (``unsent``) still counts: the user asked for the charge, so its sun
+        stays the battery's."""
         decisions = getattr(self, "_last_battery_decisions", None) or {}
         return any(
             d.get("intent") in ("force_charge", "force_discharge")
-            and not d.get("unsent")
             for d in decisions.values()
         )
 

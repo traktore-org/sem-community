@@ -1041,11 +1041,6 @@ class BatteryCycleMixin(_TypedHost):
         self._battery_arbitrage_active = any(
             sale_stands(d, a, observer=self._observer_mode, yielded=_yielded)
             for _bid, a, d in _cycle_rows)
-        _fss = getattr(self, "_forecast_sell_status", None)
-        if (isinstance(_fss, dict) and _fss.get("state") == "selling"
-                and not self._battery_arbitrage_active):
-            # the plan's sale window is open, but no battery sells in it
-            _fss["state"] = "scheduled" if _fss.get("until") else None
 
         # Reset scheduler when night ends — preserved from legacy
         # (#1362) A verdict planned in the DAY window is the day's own: the
