@@ -1,6 +1,6 @@
 /**
  * (#1570) With no battery that can sell, the plan carries no sale and no money,
- * and says why (`arbitrage.why = 'no_sale_control'`). The Plan card shows that
+ * and says why (`arbitrage.reason_code = 'no_sale_control'`). The Plan card shows that
  * reason in the user's language, never the advisor's English line or a profit.
  */
 import { test } from 'node:test';
@@ -14,20 +14,20 @@ const EN = tr.en;
 const en = (k) => (k in EN ? EN[k] : k);
 const NO_SALE = { enabled: true, opportunity: false, est_profit: 0, charge_kwh: 0,
     reason: 'no battery can sell: none has a Forcible-discharge power entity SEM can use',
-    charge_blocks: [], discharge_blocks: [], why: 'no_sale_control' };
+    charge_blocks: [], discharge_blocks: [], reason_code: 'no_sale_control' };
 const SALE = { enabled: true, opportunity: true, est_profit: 1.2, charge_kwh: 4,
     reason: 'buy 4.0 kWh @ ~0.10, deliver 3.7 kWh @ ~0.50 — est +1.20',
-    charge_blocks: [], discharge_blocks: [], why: null };
+    charge_blocks: [], discharge_blocks: [], reason_code: null };
 
 test('no battery can sell: the words that say so', () => {
     assert.equal(arbReason(NO_SALE, en), EN.why_reason_battery_no_sale);
     assert.match(arbReason(NO_SALE, en), /Forcible-discharge/);
 });
 
-test('twins: the advisor reason, an old plan with no why, nothing', () => {
+test('twins: the advisor reason, an old plan with no code, nothing', () => {
     assert.equal(arbReason(SALE, en), SALE.reason);
-    const { why, ...old } = SALE;
-    assert.equal(why, null);
+    const { reason_code: code, ...old } = SALE;
+    assert.equal(code, null);
     assert.equal(arbReason(old, en), SALE.reason);
     assert.equal(arbReason({ ...SALE, reason: '' }, en), '');
     assert.equal(arbReason(null, en), '');

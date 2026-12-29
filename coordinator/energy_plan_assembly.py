@@ -1825,7 +1825,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     "charge_blocks": _iso(_adv.charge_blocks),
                     "discharge_blocks": _iso(_adv.discharge_blocks),
                     # (#1570) why there is no sale, for the card
-                    "why": NO_SALE_CONTROL if _no_sale else None,
+                    "reason_code": NO_SALE_CONTROL if _no_sale else None,
                 }
                 _c._LOGGER.info("ENERGY-PLAN (%s) arbitrage: %s",
                              tag, _adv.reason)

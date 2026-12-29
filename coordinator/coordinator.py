@@ -796,7 +796,7 @@ def plan_decision_core(plan: Any) -> tuple[Any, ...]:
                     for b in (arb.get("discharge_blocks") or [])
                     if isinstance(b, dict))),
                 # (#1570) "no battery can sell" is the plan's answer too
-                str(arb.get("why")),
+                str(arb.get("reason_code")),
             )
         else:
             arb_core = None

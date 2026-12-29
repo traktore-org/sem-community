@@ -195,7 +195,7 @@ class TestThePlan:
         arb = plan["arbitrage"]
         assert arb["opportunity"] is True and arb["est_profit"] == 1.2
         assert arb["discharge_blocks"] and arb["charge_blocks"]
-        assert arb["why"] is None
+        assert arb["reason_code"] is None
         assert plan["forecast_sell"]["blocks"], "the spend block is planned"
         assert any(d["id"] == "arbitrage:battery" for d in plan["demands"])
 
@@ -208,7 +208,7 @@ class TestThePlan:
         assert arb["opportunity"] is False
         assert arb["est_profit"] == 0.0 and arb["charge_kwh"] == 0.0
         assert arb["discharge_blocks"] == [] and arb["charge_blocks"] == []
-        assert arb["why"] == NO_SALE_CONTROL
+        assert arb["reason_code"] == NO_SALE_CONTROL
         assert plan.get("forecast_sell") is None, "no spend block"
         assert not any(d["id"] == "arbitrage:battery"
                        for d in plan.get("demands") or []), "no buy for a sale nobody sends"
@@ -241,12 +241,12 @@ class TestThePlanIsMadeAgain:
     def test_the_decision_core_reads_the_reason(self, monkeypatch):
         cannot = _plan(monkeypatch, {"b1": _ad(False)})
         other = json.loads(json.dumps(cannot))
-        other["arbitrage"]["why"] = None
+        other["arbitrage"]["reason_code"] = None
         other["arbitrage"]["reason"] = "no room to buy into"
         assert plan_decision_core(cannot) != plan_decision_core(other)
-        # an older plan (no "why") reads as a plan with no reason
+        # an older plan (no code) reads as a plan with no code
         old = json.loads(json.dumps(other))
-        del old["arbitrage"]["why"]
+        del old["arbitrage"]["reason_code"]
         assert plan_decision_core(old) == plan_decision_core(other)
 
 
