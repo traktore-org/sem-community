@@ -410,6 +410,8 @@ const ROW_HELP = {
     heat_pump_rated_power: 'config_help_hp_rated_power',
     hot_water_rated_power: 'config_help_hw_rated_power',
     heat_pump_tariff_rate: 'config_help_hp_tariff_rate',
+    // (#1574) the value is the wear each way; a stored kWh counts it twice
+    battery_cycle_cost: 'config_help_bs_cycle_cost',
 };
 
 /** Sentence case, and the unit in brackets dropped: the value carries it. */
