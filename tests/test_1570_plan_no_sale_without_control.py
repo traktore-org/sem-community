@@ -40,8 +40,12 @@ from custom_components.solar_energy_management.coordinator import ev_night_targe
 from custom_components.solar_energy_management.coordinator.arbitrage import (
     NO_SALE_CONTROL, ArbitrageAdvice,
 )
+from custom_components.solar_energy_management.coordinator.battery_adapters import stand_in
 from custom_components.solar_energy_management.coordinator.battery_adapters.generic import (
     GenericBatteryAdapter,
+)
+from custom_components.solar_energy_management.coordinator.battery_adapters.goodwe import (
+    GoodWeBatteryAdapter,
 )
 from custom_components.solar_energy_management.coordinator.battery_adapters.huawei import (
     HuaweiBatteryAdapter,
@@ -50,7 +54,7 @@ from custom_components.solar_energy_management.coordinator.battery_charge_schedu
     SchedulerState,
 )
 from custom_components.solar_energy_management.coordinator.coordinator import (
-    SEMCoordinator, plan_decision_core,
+    SEMCoordinator, demand_signature_changed, plan_decision_core,
 )
 from custom_components.solar_energy_management.coordinator.energy_plan_actuation import (
     arbitrage_sell_gate, forecast_sell_gate,
@@ -140,6 +144,80 @@ class TestTheRealAdapters:
         ad = HuaweiBatteryAdapter(MagicMock(), {"inverter_device_id": "dev1"})
         assert _ask({"b1": ad}) is True
 
+    def test_goodwe_answers_by_its_sale_control(self):
+        assert _ask({"b1": GoodWeBatteryAdapter(MagicMock(), {})}) is False
+        assert _ask({"b1": GoodWeBatteryAdapter(
+            MagicMock(), {"battery_force_discharge_control_entity": SALE})}) is True
+
+
+class _Entries:
+    """``hass.config_entries`` with one entry per domain, or none."""
+
+    def __init__(self, domains, disabled=False):
+        self._d, self._off = set(domains), disabled
+
+    def async_entries(self, domain):
+        return ([SimpleNamespace(disabled_by="user" if self._off else None)]
+                if domain in self._d else [])
+
+
+class TestAStandInIsNotTheBattery:
+    """(review) Before huawei_solar or goodwe has loaded, the cycle caches a
+    generic adapter and swaps it later. Its "no" is its own, not the
+    battery's: the plan could not ask yet."""
+
+    def _stand_in(self, domains=("huawei_solar",), disabled=False, **cfg):
+        hass = SimpleNamespace(config_entries=_Entries(domains, disabled), data={})
+        return GenericBatteryAdapter(hass, {"battery_discharge_control_entity": LIMIT, **cfg})
+
+    def test_a_generic_adapter_while_its_brand_loads_could_not_ask(self):
+        ad = self._stand_in()
+        assert ad.supports_forced_discharge is False and stand_in(ad) is True
+        assert _ask({"b1": ad}) is None
+
+    def test_the_grid_charge_asks_the_same(self):
+        ad = self._stand_in(domains=("goodwe",))
+        assert ad.charge_command_configured is False
+        fake = SimpleNamespace(_live_battery_adapters=lambda: [("b1", ad)])
+        assert SEMCoordinator._charge_command_share(fake, None) is None
+
+    def test_twins_that_are_the_battery_itself(self):
+        # no brand at all (the reporter), a disabled brand, a generic pin,
+        # a battery with its own control surface (#531), a real brand adapter
+        for ad in (self._stand_in(domains=()),
+                   self._stand_in(disabled=True),
+                   self._stand_in(battery_charge_platform="generic"),
+                   self._stand_in(battery_strategy_control_entity="select.mode")):
+            assert stand_in(ad) is False
+            assert _ask({"b1": ad}) is False
+        assert stand_in(HuaweiBatteryAdapter(MagicMock(), {})) is False
+        assert stand_in(GenericBatteryAdapter(MagicMock(), {})) is False, "no list of entries"
+
+
+class TestTheLastAnswerHolds:
+    """(review) A cycle that cannot ask keeps the last answer, and after a
+    restart the saved plan's, so a restored plan is not made again."""
+
+    def test_could_not_ask_keeps_the_last_answer(self):
+        answers = iter([False, None, True, None])
+        host = SimpleNamespace(_sale_command_set=lambda power=None: next(answers))
+        assert [plan_no_sale(host) for _ in range(4)] == [True, True, False, False]
+
+    def test_after_a_restart_the_saved_plan_answers(self):
+        for saved, want in (((("price", ()), ("no_sale", True)), True),
+                            ((("price", ()), ("no_sale", False)), False),
+                            ((("price", ()),), False), (None, False)):
+            host = SimpleNamespace(_sale_command_set=lambda power=None: None,
+                                   _plan_ev_conn_sig=saved)
+            assert plan_no_sale(host) is want, saved
+
+    def test_the_answer_moves_the_ask(self):
+        base = (("conn", ()), ("price", ()), ("keep_pack", False))
+        assert demand_signature_changed(base + (("no_sale", False),),
+                                        base + (("no_sale", True),)) is True
+        assert demand_signature_changed(base + (("no_sale", True),),
+                                        base + (("no_sale", True),)) is False
+
 
 # ── the whole plan ───────────────────────────────────────────────────────
 
@@ -163,7 +241,7 @@ def _advice(*a, **k):
         max_buy_price=0.3)
 
 
-def _plan(monkeypatch, adapters, *, with_ask=True, deficit=0.0):
+def _plan(monkeypatch, adapters, *, with_ask=True, deficit=0.0, arb_on=True):
     monkeypatch.setattr(ev_night_targets, "build_night_target_map",
                         lambda coord, energy: {})
     monkeypatch.setattr(arb_mod, "arbitrage_advice", _advice)
@@ -172,9 +250,9 @@ def _plan(monkeypatch, adapters, *, with_ask=True, deficit=0.0):
     fake.time_manager = _Time()
     fake._tariff_provider = _MiddayAndNightCheap()
     fake.config.update({"forecast_spending_enabled": True,
-                        "battery_grid_arbitrage_enabled": True,
+                        "battery_grid_arbitrage_enabled": arb_on,
                         "arbitrage_shadow_demand": True})
-    fake._battery_scheduler_config = SimpleNamespace(arbitrage_enabled=True)
+    fake._battery_scheduler_config = SimpleNamespace(arbitrage_enabled=arb_on)
     fake._planning_evidence = {"battery_spendable_kwh": 3.0}
     fake._live_battery_adapters = lambda: list(adapters.items())
     fake._pack_share_kwh = lambda bid, power=None: 10.0
@@ -213,6 +291,14 @@ class TestThePlan:
         assert not any(d["id"] == "arbitrage:battery"
                        for d in plan.get("demands") or []), "no buy for a sale nobody sends"
 
+    def test_with_arbitrage_off_the_closed_advice_carries_no_sale_either(self, monkeypatch):
+        plan = _plan(monkeypatch, {"b1": _ad(False)}, arb_on=False)
+        arb = plan["arbitrage"]
+        assert arb["enabled"] is False
+        assert arb["discharge_blocks"] == [] and arb["reason_code"] == NO_SALE_CONTROL
+        twin = _plan(monkeypatch, {"b1": _ad(True)}, arb_on=False)
+        assert twin["arbitrage"]["enabled"] is False and twin["arbitrage"]["discharge_blocks"]
+
     def test_the_live_gates_stay_closed_on_it(self, monkeypatch):
         plan = _plan(monkeypatch, {"b1": _ad(False)})
         for t in (NOW, NOW.replace(hour=20, minute=30),
@@ -248,6 +334,10 @@ class TestThePlanIsMadeAgain:
         old = json.loads(json.dumps(other))
         del old["arbitrage"]["reason_code"]
         assert plan_decision_core(old) == plan_decision_core(other)
+        # the advisor's words alone are no new decision (#775)
+        reworded = json.loads(json.dumps(cannot))
+        reworded["arbitrage"]["reason"] = "other words"
+        assert plan_decision_core(reworded) == plan_decision_core(cannot)
 
 
 # ── the card ─────────────────────────────────────────────────────────────

@@ -50,7 +50,8 @@ function card(arb) {
 }
 
 test('the Plan card: no money, the reason, in the arbitrage row', () => {
-    const el = card(NO_SALE);
+    // the advisor's own line rides along: the card must not show it
+    const el = card({ ...NO_SALE, reason: SALE.reason });
     const out = text(el._expectedSec(el._plan(), el._model()));
     assert.ok(out.includes(EN.next_arbitrage), 'the row is there: the user switched it on');
     assert.ok(out.includes(EN.why_reason_battery_no_sale));

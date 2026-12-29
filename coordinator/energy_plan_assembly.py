@@ -39,15 +39,35 @@ def plan_ev_size(host: Any, cid: str, cfg: dict[str, Any]) -> tuple[int, float, 
 
 
 def plan_no_sale(host: Any, power: Any = None) -> bool:
-    """(#1570) Does the plan leave the sale out? True only when the host
-    could ask its batteries and none takes a sale command
-    (``_sale_command_set`` is False). The sale blocks and the ask signature
-    both read it here, so a fleet found unable to sell makes the plan
-    again. Could not ask: False, the plan plans the sale as before."""
+    """(#1570) Does the plan leave the sale out? True when the host asked
+    its batteries and none takes a sale command (``_sale_command_set`` is
+    False). The sale blocks and the ask signature both read it here, so a
+    fleet found unable to sell makes the plan again.
+
+    Could not ask (no adapter yet, a stand-in, a raise): the last answer it
+    had (``_plan_no_sale_seen``); after a restart, the one the saved plan
+    was made with (its signature's ``no_sale`` term), so a restored plan is
+    not made again for a cycle that cannot ask (review). Never asked: False,
+    the plan plans the sale as before."""
     try:
         fn = getattr(host, "_sale_command_set", None)
-        return callable(fn) and fn(power) is False
-    except Exception:  # noqa: BLE001 — could not ask: as before
+        got = fn(power) if callable(fn) else None
+    except Exception:  # noqa: BLE001 — could not ask
+        got = None
+    if isinstance(got, bool):
+        try:
+            host._plan_no_sale_seen = not got
+        except Exception:  # noqa: BLE001 — a host that keeps nothing
+            pass
+        return not got
+    seen = getattr(host, "_plan_no_sale_seen", None)
+    if isinstance(seen, bool):
+        return seen
+    saved = getattr(host, "_plan_ev_conn_sig", None)
+    try:
+        return any(isinstance(t, tuple) and len(t) == 2 and t[0] == "no_sale"
+                   and t[1] is True for t in (saved or ()))
+    except TypeError:
         return False
 
 
